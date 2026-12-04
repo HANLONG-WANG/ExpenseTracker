@@ -47,7 +47,7 @@ internal fun LedgerRepository.confirmationUpdate(before:FinancialReviewState,aft
         if(needsCalculation) {
             val blocker=autoPredictionIssue(after,plan,input,facts)
             issues=when {
-                bill.principalMinor==null->listOf("plan.confirmedPrincipal")
+                bill.principalMinor==null && pool?.minimumPaymentOnly!=true->listOf("plan.confirmedPrincipal")
                 blocker!=null->listOf(blocker.name)
                 else->poolFacts?.issues.orEmpty()
             }

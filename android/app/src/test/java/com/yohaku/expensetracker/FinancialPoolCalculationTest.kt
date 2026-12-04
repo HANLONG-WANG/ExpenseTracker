@@ -26,6 +26,15 @@ class FinancialPoolCalculationTest {
         assertEquals(4,withBill.number);assertEquals(fixture.bill.date,withBill.payment.toString())
     }
 
+    @Test fun percentageMinimumUsesLastDrawBalanceAndRoundsOncePerPayment() {
+        val percent=PercentagePayment(listOf(RateTier(300000,"0.0361"),RateTier(1000000,"0.0253"),RateTier(null,"0.0199")),
+            1000,"UP",listOf(5,15,25,31),RuleEvidence.RULE_PAGE)
+        val date=LocalDate.parse("2026-01-10")
+        val changes=listOf(PrincipalChange(date,250000),PrincipalChange(date.plusDays(1),-10000),PrincipalChange(date.plusDays(2),110000))
+        assertEquals(10000L,percent.minimum(requireNotNull(lastDrawBalance(0,changes,date))))
+        assertEquals(10000L,percent.minimum(requireNotNull(lastDrawBalance(0,changes,date.plusDays(1)))))
+        assertEquals(9000L,percent.minimum(requireNotNull(lastDrawBalance(0,changes,date.plusDays(2)))))
+    }
     @Test fun combinedAdvancesAndActualClearingUseOnePaymentAndTheirOwnInterestDates() {
         val terms=FinancialScheduleTerms("2026-01-01",listOf("2026-01-30"),listOf(AccrualWindow("2026-01-01","2026-01-30")))
         val result=reconciledSchedule(100000,FinanceMode.REVOLVING,terms,listOf(version()),emptyList(),listOf(SchedulePrincipalFact("paid","2026-01-21",20000)),LocalDate.parse("2026-01-15"),listOf(SchedulePrincipalAddition("draw","2026-01-16",50000))) as Calculation.Ready

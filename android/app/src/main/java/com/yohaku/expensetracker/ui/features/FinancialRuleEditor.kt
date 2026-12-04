@@ -87,7 +87,7 @@ import java.time.LocalDate
             if(base!=null)YToggle(word("沿用基础账期 v${base.version}","共通条件 v${base.version} を使用"),inherit,{enabled->
                 if(!enabled && inherit) {
                     val seeded=base.definition().toForm(currency)
-                    val keys=setOf("closing","closingIncluded","monthOffset","payday","bank","shiftWeekend")
+                    val keys=setOf("closing","closingIncluded","monthOffset","payday","bank","shiftWeekend","shiftHolidays")
                     encoded=vm.repository.json.encodeToString(draft.copy(values=(draft.values-keys)+seeded.values.filterKeys{it in keys}))
                 }
                 linked=true;inherit=enabled;trial=null
@@ -102,6 +102,7 @@ import java.time.LocalDate
             RuleText(draft,"monthOffset",word("还款月距结账月的月数（0为当月）","締月から支払月までの月数（0は当月）"),{k,v->change(k,v);trial=null},numeric=true)
             YSelect(word("付款账户","引落口座"),draft["bank"],listOf("" to word("未填写","未入力"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id to (it.name+" · "+it.currency)},{change("bank",it);trial=null},columns=2)
             RuleBoolean(draft,"shiftWeekend",word("周末顺延至周一","土日は月曜に繰り下げ"),{k,v->change(k,v);trial=null})
+            if(mode==FinanceMode.CREDIT_LINE)RuleBoolean(draft,"shiftHolidays",word("节假日顺延至下个营业日","祝日は翌営業日へ繰り下げ"),{k,v->change(k,v);trial=null})
             BillingExample(runCatching{draft.build(s.book.id,account.id,currency).billing}.getOrNull(),draft["effective"],s)
             }
             YText(word("31日遇短月按月末。未配置营业日历时，本期实际扣款日期需手动确认。","31日がない月は月末です。営業日カレンダー未設定の場合、当期の引落日は手動確認してください。"),11,color=LocalYohaku.current.muted)
@@ -284,11 +285,39 @@ import java.time.LocalDate
             if(revolving) {
                 RuleChoice(draft,"paymentMethod",word("每月还款方式","毎月の支払方式"),PaymentMethod.entries.map{it.name},onChange)
                 if(draft["paymentMethod"]==PaymentMethod.BALANCE_TIERS.name) {
-                    RuleText(draft,"tiers",word("上限:月金额，最后一档用 *，逗号分隔","残高上限:月額、最終区分は *、カンマ区切り"),onChange)
-                    YSelect(word("阶梯金额按哪个时点的余额","残高別コースの判定時点"),draft["tierBalanceDate"],listOf("" to word("未填写","未入力"),"BILL_CLOSING" to word("本期计费截止余额","当期計算終了時点の残高"),"PAYMENT_DATE" to word("付款日还本前余额","支払日の元金返済前残高")),{onChange("tierBalanceDate",it)})
-                    RuleBoolean(draft,"tiersIncludeFees",word("阶梯金额包含费用","コースの月額に手数料を含む"),onChange)
+                    if(mode==FinanceMode.CREDIT_LINE)YToggle(word("按余额比例计算含息月还","残高に対する割合で元利月額を計算"),draft["tierType"]=="PERCENT",{onChange("tierType",if(it)"PERCENT" else "")})
+                    val percent=draft["tierType"]=="PERCENT"
+                    PaymentTierFields(draft,percent,onChange)
+                    if(percent){
+                        RuleText(draft,"roundUnit",word("取整单位","丸め単位")+" · "+currency.name,onChange,numeric=true)
+                        RuleChoice(draft,"paymentRound",word("月还取整","月額の端数処理"),listOf("UP","DOWN","HALF_UP"),onChange)
+                        RuleText(draft,"allowedDays",word("可选付款日（逗号分隔，31 表示月末）","選択可能な返済日（カンマ区切り、31 は月末）"),onChange)
+                        RuleChoice(draft,"ruleSource",word("月还规则来源","月額条件の根拠"),RuleEvidence.entries.map{it.name},onChange)
+                    }
+                    YSelect(word("阶梯金额按哪个时点的余额","残高別コースの判定時点"),draft["tierBalanceDate"],listOf("" to word("未填写","未入力"),"LAST_BORROWING" to financeLabel("LAST_BORROWING"),"BILL_CLOSING" to word("本期计费截止余额","当期計算終了時点の残高"),"PAYMENT_DATE" to word("付款日还本前余额","支払日の元金返済前残高")),{onChange("tierBalanceDate",it)})
+                    if(!percent)RuleBoolean(draft,"tiersIncludeFees",word("阶梯金额包含费用","コースの月額に手数料を含む"),onChange)
                 }else RuleText(draft,"payment",word("月还款设定金额","月々の設定額")+" · "+currency.name,onChange,numeric=true)
                 if(mode==FinanceMode.REVOLVING)RuleBoolean(draft,"automatic",word("自动循环还款","自動リボ"),onChange)
             }
         }
+}
+
+@Composable internal fun PaymentTierFields(draft:FinancialRuleDraft,percent:Boolean,onChange:(String,String)->Unit){
+    val key=if(percent)"rateTiers" else "tiers"
+    val rows=draft[key].ifBlank{"*:"}.split(',')
+    fun replace(index:Int,bound:String,value:String){
+        onChange(key,rows.mapIndexed{i,r->if(i==index)"$bound:$value" else r}.joinToString(","))
+    }
+    Column(Modifier.testTag("finance-tier-table"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        rows.forEachIndexed{i,row->
+            val bound=row.substringBefore(':');val value=row.substringAfter(':',"")
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                if(i==rows.lastIndex)YText(word("超过上档","上記を超える残高"),12,Modifier.weight(1f))
+                else YField(word("余额上限（含）","残高上限（以下）"),bound,{replace(i,it,value)},Modifier.weight(1f),numeric=true)
+                YField(if(percent)word("比例（%）","割合（%）")else word("月还额","月額"),value,{replace(i,bound,it)},Modifier.weight(1f),numeric=true)
+            }
+            if(i<rows.lastIndex)YButton(word("移除此档","この区分を削除"),{onChange(key,rows.filterIndexed{j,_->j!=i}.joinToString(","))})
+        }
+        YButton(word("添加一档","区分を追加"),{onChange(key,(rows.dropLast(1)+listOf(":",rows.last())).joinToString(","))})
+    }
 }

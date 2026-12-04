@@ -122,3 +122,5 @@ command-plan schema 由注册表完整生成，含全部91条命令的 inputSche
 还款按目标记录归属。financialRepayment.save / confirm 的 allocations 可分别传债务币种的 credited 与 creditEvidence。记录范围内导出 creditedMinor、creditedCurrency、creditEvidence。既有银行出账传 eventId，可附 expectedEventRevision；整期凭据可传 requestId 和 requestVersion。补证与确认都修订原付款，只有经确认的本金减少欠款。
 
 账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
+
+手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。

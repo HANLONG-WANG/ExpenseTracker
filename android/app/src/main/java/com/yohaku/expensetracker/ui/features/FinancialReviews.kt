@@ -94,6 +94,16 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
     r.rule.billingBaseId?.let{id->r.before.finance.storedRules.single{it.id==id}.let{base->
         YText(word("引用账户基础账期","参照する口座共通条件")+" · v"+base.version+" · "+base.effectiveFrom,12)
     }}
+    r.rule.revolving?.percentagePayment?.let{p->
+        val c=Currency.valueOf(account.currency)
+        FinancialReviewSection(word("最低月还依据","最低返済額の根拠")){
+            RecordFacts(listOf(word("来源","根拠") to financeLabel(p.source.name),
+                word("余额取值","基準残高") to financeLabel(r.rule.revolving.tierBalanceDate?.name.orEmpty()),
+                word("取整","端数処理") to (Money(c,p.roundingUnitMinor).display()+" · "+financeLabel(p.roundingMode)),
+                word("可选付款日","選択できる返済日") to p.allowedPaymentDays.joinToString(" / "){if(it==31) "月末" else it.toString()}))
+            p.tiers.forEach{tier->RecordFacts(listOf((tier.upToMinor?.let{"≤ "+Money(c,it).display()}?:word("剩余档","最終区分")) to (tier.rate.toBigDecimal().movePointRight(2).toPlainString()+"%")))}
+        }
+    }
     BillingExample(r.rule.billing,r.rule.effectiveFrom,r.before.ledger)
     when(val readiness=r.readiness) {
         is RuleReadiness.Incomplete->{
@@ -140,17 +150,17 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
         "includeStart" to financialIssueName("interest.includeStart"),"includeEnd" to financialIssueName("interest.includeEnd"),"yearDays" to financialIssueName("interest.yearDays"),
         "roundAt" to financialIssueName("interest.rounding"),"rounding" to financialIssueName("interest.roundingMode"),"first" to financialIssueName("interest.firstCharge"),
         "paymentMethod" to financialIssueName("revolving.method"),"payment" to financialIssueName("revolving.payment"),"tiers" to word("余额阶梯表","残高別コース表"),
-        "tierBalanceDate" to financialIssueName("revolving.tierBalanceDate"),"tiersIncludeFees" to financialIssueName("revolving.tierPaymentIncludesFees"),"automatic" to financialIssueName("revolving.automatic"),
+        "rateTiers" to word("余额上限及比例（%）","上限残高と割合（%）"),"ruleSource" to word("规则来源","条件の根拠"),"paymentRound" to word("月还取整","月額の丸め"),"allowedDays" to word("可选付款日","選択可能な返済日"),"roundUnit" to word("取整单位","丸め単位"),"tierBalanceDate" to financialIssueName("revolving.tierBalanceDate"),"tiersIncludeFees" to financialIssueName("revolving.tierPaymentIncludesFees"),"automatic" to financialIssueName("revolving.automatic"),
         "periods" to financialIssueName("installment.supportedPeriods"),"feeMethod" to financialIssueName("installment.feeMethod"),"totalFee" to financialIssueName("installment.totalFee"),
         "totalRate" to word("总费率（%）","総料率（%）"),"feeTable" to word("每100单位费用表","100通貨単位当たり手数料表"),
         "principalRemainder" to financialIssueName("installment.principalRemainder"),"feeRemainder" to financialIssueName("installment.feeRemainder"),
         "loanMethod" to financialIssueName("loan.method"),"allocation" to financialIssueName("loan.allocation"),"unsupported" to word("特殊算法说明","特殊な計算条件"))
-    val choices=setOf("frequency","balance","roundAt","rounding","first","paymentMethod","feeMethod","principalRemainder","feeRemainder","loanMethod","allocation")
+    val choices=setOf("paymentRound","ruleSource","frequency","balance","roundAt","rounding","first","paymentMethod","feeMethod","principalRemainder","feeRemainder","loanMethod","allocation")
     val booleans=setOf("closingIncluded","includeStart","includeEnd","tiersIncludeFees","automatic")
     RecordFacts(names.filter{!values[it.first].isNullOrBlank()&&(it.first!="automatic"||rule.mode==FinanceMode.REVOLVING)}.map{(key,label)->val raw=values.getValue(key)
         label to when {key in setOf("apr","totalRate") && raw.rateValue()==null->word("无效费率","無効な料率")+" · "+raw
             key=="bank"->s.accounts.firstOrNull{it.id==raw}?.name?:word("账户已不可用","口座が利用できません")
-            key=="tierBalanceDate"->if(raw=="BILL_CLOSING")word("本期计费截止余额","当期計算終了時点の残高")else word("付款日还本前余额","支払日の元金返済前残高")
+            key=="tierBalanceDate"->if(raw=="LAST_BORROWING")financeLabel(raw)else if(raw=="BILL_CLOSING")word("本期计费截止余额","当期計算終了時点の残高")else word("付款日还本前余额","支払日の元金返済前残高")
             key in choices->financeLabel(raw)
             key in booleans->if(raw=="true")word("是","はい")else word("否","いいえ")
             key in setOf("payment","totalFee")->raw+" "+currency.name

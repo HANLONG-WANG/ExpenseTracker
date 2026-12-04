@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "1576fe437d952dbeee7a6e4b01c2b094dcf5081d9d027a5771afea8298472d86",
+    "catalogDigest": "7d9d702f320c2220613e001d5b31b253a32f50e01a45e1ad8d199fc5a3e52794",
     "commands": [
         {
             "comparisonFields": [
@@ -324,7 +324,7 @@
                 "INFORMATION",
                 "RISK"
             ],
-            "defaults": "Append a version. With billingBaseOnly=true use SINGLE for a card or CREDIT_LINE for a loan and complete billing; settings alone do not enable a mode or backfill. A mode may pin the account base via billingBaseId (rule output reference); omit billing to inherit, or set individual non-null billing fields as exceptions. shiftWeekend=true moves Saturday/Sunday candidates to Monday; actual platform dates take precedence. Record technicalDefaultsVersion and technicalSources for supplied technical values. For current/now conditions, explicitly set rule.effectiveFrom=task asOfDate and zoneId=task zoneId (Japanese card: Asia/Tokyo if no contrary evidence). Japanese credit card mode omitted in the request: propose SINGLE; month-end closing: billing.closingDay=31; closing-day purchases: billing.closingDayInCurrentBill=true; next-month payment: billing.paymentMonthOffset=1, with paymentDay taken from the request. State these assumptions in message. Do not invent unknown fees, rates or historical facts from an institution name. Outer paymentAccount, when supplied, overrides rule.billing.paymentAccountId; omitted/null leaves the supplied rule billing unchanged. Payment account and deadline bill IDs accept typed earlier-step references, including nested billing.paymentAccountId/deadlines.billId.",
+            "defaults": "Append a version. With billingBaseOnly=true use SINGLE for a card or CREDIT_LINE for a loan and complete billing; settings alone do not enable a mode or backfill. A mode may pin the account base via billingBaseId (rule output reference); omit billing to inherit, or set individual non-null billing fields as exceptions. shiftWeekend=true moves Saturday/Sunday candidates to Monday; actual platform dates take precedence. CREDIT_LINE revolving.method=BALANCE_TIERS supports percentagePayment (ordered inclusive upper bounds, last null, decimal fraction rate, roundingUnitMinor, roundingMode UP/DOWN/HALF_UP, allowedPaymentDays with 31 for month end, source RULE_PAGE/USER_DESCRIPTION); tierBalanceDate=LAST_BORROWING keeps the minimum until another advance. Set tierPaymentIncludesFees=true. Record technicalDefaultsVersion and technicalSources for supplied technical values. For current/now conditions, explicitly set rule.effectiveFrom=task asOfDate and zoneId=task zoneId (Japanese card: Asia/Tokyo if no contrary evidence). Japanese credit card mode omitted in the request: propose SINGLE; month-end closing: billing.closingDay=31; closing-day purchases: billing.closingDayInCurrentBill=true; next-month payment: billing.paymentMonthOffset=1, with paymentDay taken from the request. State these assumptions in message. Do not invent unknown fees, rates or historical facts from an institution name. Outer paymentAccount, when supplied, overrides rule.billing.paymentAccountId; omitted/null leaves the supplied rule billing unchanged. Payment account and deadline bill IDs accept typed earlier-step references, including nested billing.paymentAccountId/deadlines.billId.",
             "description": "Append a rule version: SINGLE (billing and bonus windows), INSTALLMENT (fees, remainder), REVOLVING (interest, tiers, automatic mode), FIXED_LOAN/CREDIT_LINE, all loan methods (EQUAL_PRINCIPAL/ANNUITY/INTEREST_ONLY/MANUAL) and revolving methods (FIXED_PRINCIPAL/TOTAL_PAYMENT/BALANCE_TIERS). Rebuild eligible periods and backfill unclaimed purchases with recorded SINGLE or INSTALLMENT in the effective interval. Preserve paid, confirmed, overdue and applied obligations. Blocked items keep their previous facts.",
             "example": {
                 "account": {
@@ -495,6 +495,16 @@
                                                     },
                                                     "when": "Billing calculation requires these bounds; saving an incomplete rule remains allowed."
                                                 }
+                                            },
+                                            "shiftHolidays": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "boolean"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
                                             },
                                             "shiftWeekend": {
                                                 "anyOf": [
@@ -1209,12 +1219,80 @@
                                                     "when": "FIXED_PRINCIPAL or TOTAL_PAYMENT calculation; saving an incomplete rule remains allowed."
                                                 }
                                             },
+                                            "percentagePayment": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "allowedPaymentDays": {
+                                                                "items": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "type": "array"
+                                                            },
+                                                            "roundingMode": {
+                                                                "type": "string"
+                                                            },
+                                                            "roundingUnitMinor": {
+                                                                "minimum": 1,
+                                                                "type": "integer"
+                                                            },
+                                                            "source": {
+                                                                "enum": [
+                                                                    "RULE_PAGE",
+                                                                    "USER_DESCRIPTION"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            "tiers": {
+                                                                "items": {
+                                                                    "additionalProperties": false,
+                                                                    "properties": {
+                                                                        "rate": {
+                                                                            "pattern": "^[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$",
+                                                                            "type": "string"
+                                                                        },
+                                                                        "upToMinor": {
+                                                                            "anyOf": [
+                                                                                {
+                                                                                    "type": "integer"
+                                                                                },
+                                                                                {
+                                                                                    "type": "null"
+                                                                                }
+                                                                            ]
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "upToMinor",
+                                                                        "rate"
+                                                                    ],
+                                                                    "type": "object"
+                                                                },
+                                                                "type": "array"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "tiers",
+                                                            "roundingUnitMinor",
+                                                            "roundingMode",
+                                                            "allowedPaymentDays",
+                                                            "source"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
                                             "tierBalanceDate": {
                                                 "anyOf": [
                                                     {
                                                         "enum": [
                                                             "BILL_CLOSING",
-                                                            "PAYMENT_DATE"
+                                                            "PAYMENT_DATE",
+                                                            "LAST_BORROWING"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -1720,7 +1798,8 @@
                                                         {
                                                             "enum": [
                                                                 "BILL_CLOSING",
-                                                                "PAYMENT_DATE"
+                                                                "PAYMENT_DATE",
+                                                                "LAST_BORROWING"
                                                             ],
                                                             "type": "string"
                                                         },
@@ -13446,7 +13525,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Required openingMinor/sourceDate. Supply explicit terms or, only for a new pool, candidateCount to derive editable dates and first number from the applicable billing rule and confirmed bill. Explicit terms on existing pools preserve their original basis. No invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
+            "defaults": "For CREDIT_LINE with a documented LAST_BORROWING percentagePayment and no interest breakdown, minimumPaymentOnly=true forecasts the next minimum with unknown principal and fee. Required openingMinor/sourceDate. Supply explicit terms or, only for a new pool, candidateCount to derive editable dates and first number from the applicable billing rule and confirmed bill. Explicit terms on existing pools preserve their original basis. No invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
             "description": "Create, adopt existing arrangements into, reconcile or recalculate the account balance pool. Uses previewFinancialPool/commitFinancialPrediction; no fake transfer.",
             "example": {
                 "accountId": "card-id",
@@ -13533,6 +13612,16 @@
                                 "maximum": 1200,
                                 "minimum": 1,
                                 "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "minimumPaymentOnly": {
+                        "anyOf": [
+                            {
+                                "type": "boolean"
                             },
                             {
                                 "type": "null"
@@ -13744,7 +13833,8 @@
                                                         {
                                                             "enum": [
                                                                 "BILL_CLOSING",
-                                                                "PAYMENT_DATE"
+                                                                "PAYMENT_DATE",
+                                                                "LAST_BORROWING"
                                                             ],
                                                             "type": "string"
                                                         },
@@ -14436,7 +14526,8 @@
                                                         {
                                                             "enum": [
                                                                 "BILL_CLOSING",
-                                                                "PAYMENT_DATE"
+                                                                "PAYMENT_DATE",
+                                                                "LAST_BORROWING"
                                                             ],
                                                             "type": "string"
                                                         },
@@ -15044,7 +15135,8 @@
                                             {
                                                 "enum": [
                                                     "BILL_CLOSING",
-                                                    "PAYMENT_DATE"
+                                                    "PAYMENT_DATE",
+                                                    "LAST_BORROWING"
                                                 ],
                                                 "type": "string"
                                             },

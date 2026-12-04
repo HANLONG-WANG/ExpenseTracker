@@ -19,7 +19,7 @@ import kotlinx.serialization.json.*
         YText(if(changes.firstVersion)word("首次建立规则","条件を初めて作成")else word("与上一版相比","前のバージョンとの比較"),15)
         val conditions=changes.fields.filterNot{it.fieldKey in setOf("effectiveFrom","zoneId","version","mode")}
         if(conditions.isEmpty()&&!changes.firstVersion)YText(word("业务条件相同；版本与生效信息另列。","計算条件は同じです。版・適用情報は別に表示します。"),12)
-        val visible=if(changes.firstVersion)conditions.filter{it.fieldKey in setOf("billing.closingDay","billing.paymentDay","billing.paymentAccountId","installment.feeMethod","installment.totalFeeMinor","installment.totalRate","revolving.interest.annualRate","revolving.method","revolving.paymentMinor","loanMethod","loanInterest.annualRate","unsupportedReason")||listOf("installment.supportedPeriods.","installment.feeTable.","revolving.tiers.","bonusPayments.").any{prefix->it.fieldKey.startsWith(prefix)}}else conditions
+        val visible=if(changes.firstVersion)conditions.filter{it.fieldKey in setOf("billing.closingDay","billing.paymentDay","billing.paymentAccountId","installment.feeMethod","installment.totalFeeMinor","installment.totalRate","revolving.interest.annualRate","revolving.method","revolving.paymentMinor","loanMethod","loanInterest.annualRate","unsupportedReason")||listOf("installment.supportedPeriods.","installment.feeTable.","revolving.tiers.","revolving.percentagePayment.","bonusPayments.").any{prefix->it.fieldKey.startsWith(prefix)}}else conditions
         visible.forEach{d->
             val key=d.fieldKey.substringAfterLast('.')
             Column(Modifier.testTag("finance-rule-diff-${d.fieldKey}"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -44,11 +44,12 @@ import kotlinx.serialization.json.*
     if(value==null)return word("已移除","削除済み")
     val raw=(value as? JsonPrimitive)?.contentOrNull
     if(raw==null)return word("未填写","未入力")
-    if(key in setOf("annualRate","totalRate")) {
+    if(key in setOf("annualRate","totalRate","rate")) {
         val rate=raw.rateValue() ?: return word("无效费率","無効な料率")+" · "+raw
         return rate.movePointRight(2).stripTrailingZeros().toPlainString()+"%"
     }
     if(raw.isEmpty())return word("未填写","未入力")
+    if(key=="source" && raw in listOf("RULE_PAGE","USER_DESCRIPTION"))return financeLabel(raw)
     if(key=="field")return technicalFieldLabel(raw)
     if(key=="source")com.yohaku.expensetracker.domain.finance.TechnicalSource.entries.firstOrNull{it.name==raw}?.let{return technicalSourceLabel(it)}
     if(key in setOf("billingBaseId","paymentAccountId","billId"))return referenceName(raw)
@@ -56,7 +57,7 @@ import kotlinx.serialization.json.*
     if(raw=="true")return word("是","はい")
     if(raw=="false")return word("否","いいえ")
     if(key in setOf("frequency","balanceBasis","rounding","roundingMode","firstCharge","method","allocation","feeMethod","principalRemainder","feeRemainder","loanMethod","loanPrincipalRemainder","mode","changeType"))return financeLabel(raw)
-    if(key=="tierBalanceDate")return if(raw=="BILL_CLOSING")word("计费截止余额","計算終了時点の残高")else word("付款日前余额","支払前残高")
+    if(key=="tierBalanceDate")return if(raw=="LAST_BORROWING")financeLabel(raw)else if(raw=="BILL_CLOSING")word("计费截止余额","計算終了時点の残高")else word("付款日前余额","支払前残高")
     if(key=="limitRecovery")return limitLabel(raw)
     return raw
 }

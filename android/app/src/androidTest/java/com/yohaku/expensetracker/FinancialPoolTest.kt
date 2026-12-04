@@ -33,6 +33,43 @@ class FinancialPoolTest {
         r.commitFinancialRule(r.previewFinancialRule(b,a,rule))
         return Fixture(r,b,a,bank,c)
     }
+    @Test fun openingAndReceiptOnlyCanLaterJoinOneMinimumPaymentPool()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val repo=LedgerRepository(db,clock)
+            fun yen(n:Long)=Money(Currency.JPY,n)
+            val b=repo.createBook("月額",Currency.JPY)
+            val a=repo.saveAccount(b,"借入先",AccountType.LOAN,Currency.JPY,yen(200000),"2026-10-01")
+            val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,yen(0),"2026-10-01")
+            val dao=db.financialDao()
+            assertTrue(dao.plans(b,a).isEmpty())
+            suspend fun draw(n:Long,date:String)=repo.previewBorrowing(b,FinancialBorrowingInput(a,"借入",FinanceMode.CREDIT_LINE,yen(n),date,bank,yen(n)))
+            val first=draw(50000,"2026-10-10")
+            assertNull(first.firstPool)
+            repo.commitFinancialLedger(first)
+            assertTrue(dao.plans(b,a).isEmpty())
+            assertEquals(250000L,first.after.balance(first.after.accounts.single{it.id==a}))
+            val percent=PercentagePayment(listOf(RateTier(300000,"0.0361"),RateTier(1000000,"0.0253"),RateTier(null,"0.0199")),1000,"UP",listOf(5,15,25,31),RuleEvidence.USER_DESCRIPTION)
+            val rule=FinancialRuleVersion("",b,a,FinanceMode.CREDIT_LINE,"2026-10-01","Asia/Tokyo",BillingRule(paymentDay=25,paymentAccountId=bank,shiftWeekend=true,shiftHolidays=true),
+                revolving=RevolvingRule(method=PaymentMethod.BALANCE_TIERS,tierPaymentIncludesFees=true,tierBalanceDate=TierBalanceDate.LAST_BORROWING,percentagePayment=percent))
+            repo.commitFinancialRule(repo.previewFinancialRule(b,a,rule))
+            val terms=FinancialScheduleTerms("2026-10-01",listOf("2026-10-26"),listOf(AccrualWindow("2026-10-01","2026-10-25")))
+            val preview=repo.previewFinancialPool(b,FinancialPredictionInput(a,"月額",FinanceMode.CREDIT_LINE,terms,paymentAccountId=bank,pool=FinancialPoolInput(200000,PoolSourceDate.TRANSACTION,minimumPaymentOnly=true)))
+            val id=requireNotNull(repo.commitFinancialPrediction(preview))
+            fun amount(rows:List<FinancialBillEntity>)=rows.single{it.active}.totalMinor
+            assertEquals(10000L,amount(dao.bills(b,id)))
+            val repay=FinancialRepaymentInput(bank,a,yen(10000),"2026-10-11",yen(10000),yen(10000),yen(0),yen(0),platformConfirmed=true,clearingDate="2026-10-11",
+                allocations=listOf(RepaymentAllocationInput(contractId=first.contract!!.id,principalMinor=10000,interestMinor=0,feeMinor=0)))
+            repo.commitFinancialLedger(repo.previewRepayment(b,repay))
+            assertEquals(10000L,amount(dao.bills(b,id)))
+            repo.commitFinancialLedger(draw(110000,"2026-10-12"))
+            assertEquals(9000L,amount(dao.bills(b,id)))
+            assertEquals(1,dao.plans(b,a).size)
+            val snapshot=repo.snapshot(repo.dao.book(b)!!).first()
+            assertEquals(350000L,snapshot.balance(snapshot.accounts.single{it.id==a}))
+            assertEquals(150000L,snapshot.balance(snapshot.accounts.single{it.id==bank}))
+        }finally{db.close()}
+    }
     @Test fun cardPoolUpdatesForNewSpendingAndActualPaymentWithoutDuplicatingDebtOrCash()=runBlocking {
         val file="pool-reopen.db";context.deleteDatabase(file)
         var db=Room.databaseBuilder(context,YohakuDatabase::class.java,file).build()

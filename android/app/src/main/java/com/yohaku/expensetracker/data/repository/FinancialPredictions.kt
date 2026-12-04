@@ -30,6 +30,7 @@ fun BookSnapshot.financialSourcePrincipal(eventId:String,accountId:String):Money
 
 /** Fixed contracts lock the rule on agreement. Revolving periods use each version in their accrual window. */
 internal fun FinancialPredictionInput.ruleWindow(bill:FinancialBillEntity,basis:FinancialCalculationBasis):AccrualWindow {
+    if(basis.minimumBasisMinor!=null)return AccrualWindow(bill.date,bill.date)
     if(mode!=FinanceMode.REVOLVING&&mode!=FinanceMode.CREDIT_LINE) {
         val agreement=basis.agreementDate?:terms.agreementDate
         return AccrualWindow(agreement,agreement)

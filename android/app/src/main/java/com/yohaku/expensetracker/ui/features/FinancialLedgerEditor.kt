@@ -29,10 +29,12 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 }
 
 @Composable private fun FinancialBorrowingEditorContent(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,opening:Boolean=false,contract:DebtContractEntity?=null,eventId:String?=contract?.fundingEventId,statementSeed:StatementSupplementSeed?=null) {
+    val graph by vm.financialState.collectAsStateWithLifecycle()
+    val previousMode=eventId?.let{source->graph?.plans?.firstOrNull{it.active && it.sourceEventId==source}?.mode}
     val original=eventId?.let{id->s.events.firstOrNull{it.id==id}}
     val legacyReceipt=if(contract==null&&original!=null)s.storedPostings.firstOrNull{it.eventId==original.id&&it.deltaMinor>=0&&s.accounts.any{a->a.id==it.accountId&&!AccountType.valueOf(a.type).debt}}else null
     var encoded by financialField("encoded"){vm.repository.json.encodeToString(
-        BorrowingDraft(contract?.name?:original?.merchant.orEmpty(),contract?.mode?:FinanceMode.FIXED_LOAN.name,amount(account.currency,contract?.principalMinor?:original?.amountMinor),contract?.date?:original?.date?:if(opening)account.openingDate else LocalDate.now(vm.repository.clock).toString(),
+        BorrowingDraft(contract?.name?:original?.merchant.orEmpty(),contract?.mode?:previousMode?:FinanceMode.CREDIT_LINE.name,amount(account.currency,contract?.principalMinor?:original?.amountMinor),contract?.date?:original?.date?:if(opening)account.openingDate else LocalDate.now(vm.repository.clock).toString(),
             (contract?.fundingAccountId?:legacyReceipt?.accountId),amount(s.accounts.firstOrNull{it.id==(contract?.fundingAccountId?:legacyReceipt?.accountId)}?.currency?:account.currency,contract?.receivedMinor?:legacyReceipt?.deltaMinor),amount(account.currency,contract?.withheldFeeMinor),amount(s.book.currency,contract?.withheldFeeBaseMinor),contract?.separateFeeAccountId,
             amount(s.accounts.firstOrNull{it.id==contract?.separateFeeAccountId}?.currency?:account.currency,contract?.separateFeeMinor),amount(s.book.currency,contract?.separateFeeBaseMinor),original?.note.orEmpty(),eventId?.let{id->s.storedPostings.firstOrNull{it.id==id+":received"}?.date?.takeIf{it!=original?.date}}).let{draft->
             if(statementSeed==null)draft else {
@@ -46,6 +48,15 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     fun update(v:BorrowingDraft){encoded=vm.repository.json.encodeToString(v)}
     val funds=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}
     val currency=s.accounts.firstOrNull{it.id==d.funds}?.currency?:account.currency
+    val today=LocalDate.now(vm.repository.clock).toString()
+    val candidate=graph?.poolBillingCandidate(account,FinanceMode.CREDIT_LINE,maxOf(today,d.date),ruleDate=d.date)
+    val hasPool=graph?.plans.orEmpty().any{it.accountId==account.id && it.active && it.origin=="POOL"}
+    val members=graph?.plans.orEmpty().filter{it.accountId==account.id && it.active && it.mode==FinanceMode.CREDIT_LINE.name}
+    var createPool by financialField("createPool"){false}
+    var adopt by financialField("adoptPool"){false}
+    var poolOpening by financialField("poolOpening"){if(account.openingMinor==0L)"0" else ""}
+    var firstDate by financialField<String?>("poolFirstDate"){null}
+    val firstPayment=firstDate?:candidate?.payment?.toString()
     val feeCurrency=s.accounts.firstOrNull{it.id==(d.separatePayer?:d.funds)}?.currency?:currency
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -62,7 +73,10 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         statementSeed?.let{StatementFundingSource(s,it)}
         FinancialReviewSection(account.name){YText(if(opening)word("期初欠款已包含在账户余额中，此处只补充合同，不再次增加本金或到账。","期首債務は口座残高に含まれています。契約のみ補完し、元金・入金を再加算しません。")else word("合同本金、实际到账与费用分别记录。未知费用留空，不把到账差额自动当作费用。","契約元金・実入金・手数料を分けて記録します。不明な手数料は空欄にし、入金差額から推定しません。"),11)}
         YField(word("合同名称","契約名"),d.name,{update(d.copy(name=it))})
-        YSelect(word("借款模式","借入方式"),d.mode,listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE).map{it.name to financeLabel(it.name)},{update(d.copy(mode=it))})
+        var more by financialField("moreModes"){d.mode==FinanceMode.FIXED_LOAN.name}
+        YButton(word("更多借款方式","その他の借入方式"),{more=!more})
+        if(!more)YText(financeLabel(d.mode),12)
+        if(more)YSelect(word("借款模式","借入方式"),d.mode,listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE).map{it.name to financeLabel(it.name)},{update(d.copy(mode=it))})
         YField(word("合同本金","契約元金")+" · "+account.currency,d.principal,{update(d.copy(principal=it))},numeric=true)
         YDateFields(listOf(YDateField("date",word("借入日期","借入日"),d.date)),dateOwner,{dateOwner=it},{_,v->update(d.copy(date=v))})
         if(!opening) {
@@ -76,11 +90,34 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             if(feeCurrency!=s.book.currency)YField(word("另付费用统计金额","別払い手数料の集計額")+" · "+s.book.currency,d.separateBase,{update(d.copy(separateBase=it))},numeric=true)
             YField(word("备注","メモ"),d.note,{update(d.copy(note=it))})
         }
+        if(!opening && d.mode==FinanceMode.CREDIT_LINE.name && !hasPool){
+            val available=candidate?.rule?.revolving!=null && firstPayment!=null && candidate.bank!=null
+            if(available){
+                YToggle(word("同本次到账建立共同月还计划","入金と一緒に共通月払いを設定"),createPool,{createPool=it},Modifier.testTag("borrow-create-pool"))
+                if(createPool){
+                    YField(word("期初欠款中归入共同月还的本金","共通月払いに含める期首元金"),poolOpening,{poolOpening=it},numeric=true)
+                    YDateFields(listOf(YDateField("first",word("首期付款日候选 · 按平台核对","初回返済日の候補・返済先で確認"),requireNotNull(firstPayment))),dateOwner,{dateOwner=it},{_,v->firstDate=v},group="borrow-pool-date")
+                    if(members.isNotEmpty())YToggle(word("确认并入已有计划","既存の予定を統合する"),adopt,{adopt=it})
+                }
+            }else YText(word("本次可只记到账。共同月还还需核对以下资料。","入金だけ記録できます。共通月払いには次の情報を確認してください。"),12)
+            if(!available)YText(listOfNotNull(if(candidate?.rule?.revolving==null)word("月还规则","月額条件")else null,
+                if(firstPayment==null)word("首期付款日","初回返済日")else null,if(candidate?.bank==null)word("付款账户","引落口座")else null).joinToString(" · "),12)
+        }
         YButton(word("预览借入记录","借入記録を確認"),{vm.execute {
             val input=FinancialBorrowingInput(account.id,d.name,FinanceMode.valueOf(d.mode),requireNotNull(money(account.currency,d.principal)),d.date,
                 if(opening)null else d.funds,if(opening)null else money(currency,d.received),if(opening)null else money(account.currency,d.withheld),if(opening)null else money(s.book.currency,d.withheldBase),
                 if(opening)null else d.separatePayer,if(opening)null else money(feeCurrency,d.separate),if(opening)null else money(s.book.currency,d.separateBase),opening,eventId,contract?.id,d.note,d.receivedDate)
-            vm.financialReviewRefreshed.value=false;vm.financialLedgerReview.value=vm.repository.previewBorrowing(s.book.id,input)
+            vm.financialReviewRefreshed.value=false;vm.financialLedgerReview.value=vm.repository.previewBorrowing(s.book.id,input,if(createPool && candidate?.bank!=null && firstPayment!=null && candidate.rule?.revolving!=null && !hasPool && !opening && d.mode==FinanceMode.CREDIT_LINE.name){
+                val seed=requireNotNull(candidate)
+                val rule=requireNotNull(seed.rule)
+                val start=LocalDate.parse(maxOf(account.openingDate,rule.effectiveFrom))
+                val payment=LocalDate.parse(requireNotNull(firstPayment))
+                require(payment>=LocalDate.parse(d.date)){"首期付款日早于借入日 / 初回返済日が借入日より前です"}
+                val rows=monthlyCandidates(12,start,payment,seed.end?.coerceIn(start,payment)?:payment,rule,FinanceMode.CREDIT_LINE)
+                FinancialPredictionInput(account.id,account.name,FinanceMode.CREDIT_LINE,FinancialScheduleTerms(account.openingDate,rows.map{it.first},rows.map{it.second},firstPeriodNumber=seed.number),
+                    paymentAccountId=seed.bank,pool=FinancialPoolInput(requireNotNull(money(account.currency,poolOpening)){"请填写归入共同月还的期初本金 / 共通月払いに含める期首元金を入力してください"}.minor,PoolSourceDate.TRANSACTION,adoptExisting=adopt,
+                    minimumPaymentOnly=rule.revolving?.percentagePayment!=null && rule.revolving.interest.issues().isNotEmpty()))
+            }else null)
         }},Modifier.testTag("finance-borrow-preview"),primary=true,enabled=!busy)
     }
 }
@@ -108,6 +145,39 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             YText(input.name,18)
             val unknown=word("未知","不明")
             RecordFacts(listOf(word("合同本金","契約元金") to input.principal.display()))
+            if(input.mode==FinanceMode.CREDIT_LINE && !input.opening){
+                val impact=r.planImpacts.firstOrNull{it.original.origin=="POOL"}
+                val pool=r.firstPool?:impact?.forecast
+                val memberPlans=r.before.finance.plans.filter{it.accountId==input.accountId && it.mode==input.mode.name && it.active}.map{it.id}.toSet()
+                val beforeBills=r.before.finance.bills.filter{it.active && it.planId in memberPlans}
+                val today=LocalDate.now(vm.repository.clock).toString()
+                val afterBills=(pool?.bills.orEmpty()+pool?.input?.pool?.facts?.retained.orEmpty().map{it.bill}).distinctBy{it.id}
+                val next=afterBills.filter{it.active && it.date>=today}.minByOrNull{it.date}
+                val old=beforeBills.filter{it.date==next?.date}.takeIf{it.isNotEmpty()}?.sumOf{it.totalMinor}
+                val nextAmount=next?.let{b->afterBills.filter{it.active && it.date==b.date}.sumOf{it.totalMinor}}
+                val currency=input.principal.currency
+                val rule=next?.ruleVersionId?.let{id->r.before.finance.rules.firstOrNull{it.id==id}}
+                val amount=nextAmount?.let{Money(currency,it).display()}?:unknown
+                val delta=r.balances.firstOrNull{it.account.id==input.accountId}?.let{it.after-it.before}?:0L
+                FinancialReviewSection(word("共同月还","共通月払い"),Modifier.testTag("borrow-pool-summary")){
+                    if(pool!=null){
+                        RecordFacts(listOf(word("实际到账","実入金額") to (input.received?.display()?:unknown),
+                            word("共同本金增量","共通元金の増減") to Money(currency,delta).display(),
+                            word("每月固定日","毎月の返済日") to (rule?.definition()?.billing?.paymentDay?.let{if(it==31)word("月末","月末")else word("${it}日","${it}日")}?:unknown),
+                            word("下次预计月还","次回の予測月額") to ((old?.let{Money(currency,it).display()}?:if(r.firstPool!=null && pool.input.pool?.openingMinor==0L && r.before.ledger.contracts.none{it.accountId==input.accountId})Money(currency,0).display() else unknown)+" → "+amount)))
+                        next?.basisJson?.let{vm.repository.json.decodeFromString<FinancialCalculationBasis>(it)}?.minimumBasisMinor?.let{n->
+                            val percent=rule?.definition()?.revolving?.percentagePayment
+                            val rate=percent?.tiers?.firstOrNull{it.upToMinor==null || n<=it.upToMinor}?.rate?.toBigDecimal()
+                            if(rate!=null)YText(Money(currency,n).display()+" × "+rate.movePointRight(2).stripTrailingZeros().toPlainString()+"% = "+
+                                java.text.DecimalFormat("#,##0.####",java.text.DecimalFormatSymbols(java.util.Locale.JAPAN)).format(Money(currency,n).decimal.multiply(rate))+" → "+amount,12)
+                        }
+                        if(old!=null && old==nextAmount)YText(word("月还额不变","月額は変わりません"),12)
+                        rule?.let{YText("v${it.version} · "+(it.definition().revolving?.percentagePayment?.source?.let{s->financeLabel(s.name)}?:word("账户规则","口座の条件")),12)}
+                        next?.let{YText(word("候选付款日","返済日候補")+" · "+it.date+" · "+(if(rule?.definition()?.billing?.shiftHolidays==true)word("节假日顺延，以平台日期为准","祝日は翌営業日。返済先の日付を確認")else word("以平台日期为准","返済先の日付を確認")),11)}
+                        (pool.calculation as? Calculation.Incomplete)?.let{FinancialReadiness(RuleReadiness.Incomplete(it.fields))}
+                    }else YText(word("只记到账，未建立新计划","入金を記録し、新しい予定は作成しません"),12)
+                }
+            }
             if(!input.opening)RecordFacts(listOf(word("实际到账日","実入金日") to r.change!!.postings.first{it.id.endsWith(":received")}.date,word("实际到账","実入金額") to (input.received?.display()?:unknown),
                 word("预扣费用","天引手数料") to (input.withheldFee?.display()?:unknown),word("另付费用","別払い手数料") to (input.separateFee?.display()?:unknown)))
         }
@@ -253,9 +323,9 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 else vm.repository.commitFinancialLedger(r)
             }!=null
             if(saved)vm.financialLedgerReview.value=null else {
-                vm.financialLedgerReview.value=if(r.borrowingInput!=null)vm.repository.previewBorrowing(r.before.ledger.book.id,r.borrowingInput)else null
+                vm.financialLedgerReview.value=if(r.borrowingInput!=null && r.firstPool==null)vm.repository.previewBorrowing(r.before.ledger.book.id,r.borrowingInput)else null
                 onStale()
                 vm.financialReviewRefreshed.value=true
             }
-        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=enabled&&!busy&&(seed?.batchId==null||trial!=null))
+        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=enabled&&(r.firstPool==null || r.firstPool.calculation is Calculation.Ready)&&!busy&&(seed?.batchId==null||trial!=null))
 }

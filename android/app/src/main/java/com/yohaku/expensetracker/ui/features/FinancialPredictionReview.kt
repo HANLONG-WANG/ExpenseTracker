@@ -66,7 +66,8 @@ import com.yohaku.expensetracker.ui.theme.*
     val basis=vm.repository.json.decodeFromString<FinancialCalculationBasis>(bill.basisJson!!)
     YButton((if(bill.confirmed||historical)word("原预测依据","元の予測根拠")else word("计算依据","計算根拠"))+if(open)" −"else " +",{open=!open},Modifier.testTag("prediction-basis-${bill.id}"))
     if(open) {
-        YText(word("预测期后本金：","予測の支払後元金：")+Money(currency,basis.remainingPrincipalMinor).display(),12,Modifier.testTag("prediction-basis-detail-${bill.id}"))
+        if(basis.minimumBasisMinor!=null)YText(word("最低月还计算余额","最低月額の基準残高")+" · "+basis.minimumBasisDate+" · "+Money(currency,basis.minimumBasisMinor).display(),12)
+        else YText(word("预测期后本金：","予測の支払後元金：")+Money(currency,basis.remainingPrincipalMinor).display(),12,Modifier.testTag("prediction-basis-detail-${bill.id}"))
         basis.paymentSetting?.let{setting->FinancialReviewSection(word("本期采用的月付款","当期に採用する月払い"),Modifier.testTag("pool-payment-basis-${bill.id}")) {
             PoolPaymentSettingFacts(setting,currency)
             YText(word("以下基础规则仍用于计息和舍入，其默认月付款由这份已办理条件替代。","以下の基本条件は金利・丸めに使い、既定の月支払額はこの手続き済み条件で置き換えます。"),11)
@@ -91,7 +92,7 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 @Composable internal fun FinancialProjectionFacts(basis:FinancialCalculationBasis,currency:Currency) {
-    if(basis.forecastFrom!=null) {
-        RecordFacts(listOf(word("本次重算期后本金","今回の再計算後の元金") to Money(currency,basis.remainingPrincipalMinor).display(),word("本期假设未来支付的未付本金","当期に支払うと仮定する未払元金") to Money(currency,basis.assumedPrincipalMinor!!).display()))
+    if(basis.forecastFrom!=null && basis.assumedPrincipalMinor!=null) {
+        RecordFacts(listOf(word("本次重算期后本金","今回の再計算後の元金") to Money(currency,basis.remainingPrincipalMinor).display(),word("本期假设未来支付的未付本金","当期に支払うと仮定する未払元金") to Money(currency,basis.assumedPrincipalMinor).display()))
     }
 }

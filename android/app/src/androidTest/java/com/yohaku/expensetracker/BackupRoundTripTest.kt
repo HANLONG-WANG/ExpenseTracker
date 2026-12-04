@@ -65,6 +65,21 @@ class BackupRoundTripTest {
                 billing=BillingRule(31,true,1,27,account,true),billingBaseOnly=true)
             val settingsId=checkNotNull(repo.commitFinancialRule(repo.previewFinancialRule(book,card,settings)))
             fun yen(n:Long)=Money(Currency.JPY,n)
+            val today=java.time.LocalDate.now(repo.clock)
+            val loan=repo.saveAccount(book,"共同月額",AccountType.LOAN,Currency.JPY,yen(0),today.toString())
+            val percent=PercentagePayment(listOf(RateTier(300000,"0.0361"),RateTier(1000000,"0.0253"),RateTier(null,"0.0199")),
+                1000,"UP",listOf(5,15,25,31),RuleEvidence.RULE_PAGE)
+            val loanRule=FinancialRuleVersion("",book,loan,FinanceMode.CREDIT_LINE,today.toString(),"Asia/Tokyo",
+                BillingRule(paymentDay=25,paymentAccountId=account,shiftWeekend=true,shiftHolidays=true),
+                revolving=RevolvingRule(method=PaymentMethod.BALANCE_TIERS,tierBalanceDate=TierBalanceDate.LAST_BORROWING,tierPaymentIncludesFees=true,percentagePayment=percent))
+            val loanRuleId=requireNotNull(repo.commitFinancialRule(repo.previewFinancialRule(book,loan,loanRule)))
+            val receipt=FinancialBorrowingInput(loan,"借入",FinanceMode.CREDIT_LINE,yen(250000),today.toString(),account,yen(250000))
+            val due=today.plusMonths(1).withDayOfMonth(25).toString()
+            val poolTerms=FinancialScheduleTerms(today.toString(),listOf(due),listOf(AccrualWindow(today.toString(),due)))
+            val draw=repo.previewBorrowing(book,receipt,FinancialPredictionInput(loan,"共同月額",FinanceMode.CREDIT_LINE,poolTerms,paymentAccountId=account,
+                pool=FinancialPoolInput(0,PoolSourceDate.TRANSACTION,minimumPaymentOnly=true)))
+            requireNotNull(repo.commitFinancialLedger(draw))
+            val poolId=requireNotNull(draw.firstPool).plan.id
             val creditPlan=checkNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"既知の請求",com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,
                 listOf(KnownBillInput("2026-10-21",50000,50000,0,account)),50000,true))))
             val creditBill=db.financialDao().bills(book,creditPlan).single()
@@ -169,6 +184,11 @@ class BackupRoundTripTest {
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
             val recovered=db.financialDao().graph(book).first()!!
+            assertEquals(loanRule.copy(id=loanRuleId),recovered.storedRules.single{it.id==loanRuleId}.definition())
+            val minimum=recovered.bills.single{it.planId==poolId}
+            assertEquals(10000L,minimum.totalMinor);assertNull(minimum.principalMinor)
+            assertEquals(250000L,repo.json.decodeFromString<FinancialCalculationBasis>(minimum.basisJson!!).minimumBasisMinor)
+            assertEquals(draw.change!!.event.id,poolInput(recovered.plans.single{it.id==poolId})!!.facts!!.sources.single().eventId)
             assertEquals(settings.copy(id=settingsId),recovered.storedRules.single{it.id==settingsId}.definition())
             assertEquals(versions,recovered.requests.sortedBy{it.version})
             assertEquals(requestFile.rows.map{it.row_id},recovered.currentRequests().single().facts().sourceRows)

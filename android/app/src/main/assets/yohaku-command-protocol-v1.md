@@ -452,3 +452,27 @@ coverage 可为 period（本账户原账期）、selected（列明 billIds）或
 ```
 
 独立的退款、减免和其他有方向的调整可在详情逐项核实，adjustmentIndices 引用本批次的组成索引。已关联流水或账单的组成不能再次独立入账；同一外部来源标记的调整只算一次。选择只改整期应付与备款。此操作保留全部分录及债务本金。
+
+### 循环贷款共同月还
+
+用户提供规则说明页或口述时，按该账户建立 `financialRule.addVersion` 的 CREDIT_LINE 版本。例中用户选择 25 日；其余可选日是合同允许的选项。此例的金额单位为 JPY，比例为小数。单期账单仅能确认该期，缺少规则时可仅用 `financialBorrowing.save` 记录实际到账。
+
+```json
+{
+  "mode": "CREDIT_LINE",
+  "effectiveFrom": "2026-10-01",
+  "zoneId": "Asia/Tokyo",
+  "billing": {"paymentDay":25,"paymentAccountId":"bank-id","shiftWeekend":true,"shiftHolidays":true},
+  "revolving": {
+    "method":"BALANCE_TIERS","tierBalanceDate":"LAST_BORROWING","tierPaymentIncludesFees":true,
+    "percentagePayment":{
+      "tiers":[{"upToMinor":300000,"rate":"0.0361"},{"upToMinor":1000000,"rate":"0.0253"},{"upToMinor":null,"rate":"0.0199"}],
+      "roundingUnitMinor":1000,"roundingMode":"UP","allowedPaymentDays":[5,15,25,31],"source":"RULE_PAGE"
+    }
+  }
+}
+```
+
+将上述对象作为命令的 `rule`，同时用外层 `account` 传入该户引用，替换银行引用、生效日和约定日。口述资料用 USER_DESCRIPTION。31 表示月末。周末可推算，缺少节假日日历时使用候选日期，平台实际日期优先。共同余额在最后一次借入后为 250,000 时，最低月还是 10,000；下一次借入后余额为 350,000 时变为 9,000。仅还款不重新选档。每笔借入保留自己的合同，池按账户汇总。
+
+该户可用 `financialPool.save` 传 `minimumPaymentOnly:true`、已确认归属的 `openingMinor`、`sourceDate:"TRANSACTION"` 和明确的付款区间或新池的 `candidateCount`。只预测下一笔最低月还，息费拆分保持未知；新池须由手机核对，已有同模式计划须显式确认并入。旧手机按本次能力清单判断是否支持这些字段。

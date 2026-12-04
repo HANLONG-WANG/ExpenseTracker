@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class ChargeRounding { EACH_DAY, PERIOD_TOTAL }
 @Serializable enum class BalanceBasis { EVENT_BALANCE, OPENING_BALANCE }
 @Serializable enum class PaymentMethod { FIXED_PRINCIPAL, TOTAL_PAYMENT, BALANCE_TIERS }
-@Serializable enum class TierBalanceDate { BILL_CLOSING, PAYMENT_DATE }
+@Serializable enum class TierBalanceDate { BILL_CLOSING, PAYMENT_DATE, LAST_BORROWING }
 @Serializable enum class LoanMethod { EQUAL_PRINCIPAL, ANNUITY, INTEREST_ONLY, MANUAL }
 @Serializable enum class AllocationOrder { FEES_FIRST, PRINCIPAL_FIRST }
 @Serializable enum class LimitRecovery { PAYMENT_DATE, PLATFORM_CONFIRMATION, MANUAL }
@@ -28,6 +28,7 @@ private val ratePattern = Regex(RATE_PATTERN)
 internal fun String.rateValue() = takeIf { ratePattern.matches(it) }?.toBigDecimalOrNull()
 
 internal fun FinancialRuleVersion.requireValidRates() {
+    revolving?.percentagePayment?.let { require(mode==FinanceMode.CREDIT_LINE && it.valid() && revolving.method==PaymentMethod.BALANCE_TIERS && revolving.tiers.isEmpty() && revolving.tierPaymentIncludesFees==true) { "请核对比例阶梯及其取整规则 / 割合区分と端数処理を確認してください" } }
     for (rate in listOfNotNull(loanInterest?.annualRate, revolving?.interest?.annualRate, installment?.totalRate) +
         installment?.feeTable.orEmpty().map { it.feePerHundred }) {
         require(rate.rateValue() != null) { "费率须为非负数 / 料率には0以上の数値を入力してください ($rate)" }
@@ -63,6 +64,29 @@ internal fun FinancialRuleVersion.requireValidRates() {
 }
 
 @Serializable data class PaymentTier(@SchemaRange(minimum=1,condition="BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed.") val upToMinor: Long?, @SchemaRange(minimum=1,condition="BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed.") val paymentMinor: Long)
+@Serializable data class RateTier(val upToMinor:Long?, @SchemaFormat("nonnegative-decimal") val rate:String)
+@Serializable enum class RuleEvidence { RULE_PAGE, USER_DESCRIPTION }
+@Serializable data class PercentagePayment(
+    val tiers:List<RateTier>, @SchemaRange(minimum=1) val roundingUnitMinor:Long,
+    val roundingMode:String, val allowedPaymentDays:List<Int>, val source:RuleEvidence
+) {
+    fun valid():Boolean {
+        val bounds=tiers.dropLast(1).mapNotNull{it.upToMinor}
+        return tiers.isNotEmpty() && tiers.last().upToMinor==null && bounds.size==tiers.size-1 &&
+            bounds.all{it>0} && bounds.zipWithNext().all{(a,b)->a<b} &&
+            tiers.all{(it.rate.rateValue()?.signum()?:0)>0} && roundingUnitMinor>0 &&
+            roundingMode in listOf("UP","DOWN","HALF_UP") && allowedPaymentDays.isNotEmpty() &&
+            allowedPaymentDays.all{it in 1..31} && allowedPaymentDays.distinct()==allowedPaymentDays
+    }
+    fun minimum(balance:Long):Long {
+        require(valid() && balance>=0)
+        val tier=tiers.first{it.upToMinor==null || balance<=it.upToMinor}
+        val unit=roundingUnitMinor.toBigDecimal()
+        return balance.toBigDecimal().multiply(tier.rate.toBigDecimal())
+            .divide(unit,0,RoundingMode.valueOf(roundingMode)).multiply(unit).longValueExact()
+    }
+}
+
 @Serializable data class RevolvingRule(
     val interest: InterestRule = InterestRule(),
     val method: PaymentMethod? = null,
@@ -71,13 +95,16 @@ internal fun FinancialRuleVersion.requireValidRates() {
     val tierPaymentIncludesFees: Boolean? = null,
     val allocation: AllocationOrder? = null,
     val automatic: Boolean? = null,
-    val tierBalanceDate: TierBalanceDate? = null
+    val tierBalanceDate: TierBalanceDate? = null,
+    val percentagePayment:PercentagePayment?=null
 ) {
     fun issues(): List<String> = interest.issues() + buildList {
         if (method == null) add("revolving.method")
         if (method != PaymentMethod.BALANCE_TIERS && (paymentMinor == null || paymentMinor <= 0)) add("revolving.payment")
         if (method == PaymentMethod.BALANCE_TIERS) {
-            if (tiers.isEmpty() || tiers.last().upToMinor != null || tiers.any { it.paymentMinor <= 0 } ||
+            if (percentagePayment!=null) {
+                if (!percentagePayment.valid() || tiers.isNotEmpty() || tierPaymentIncludesFees!=true) add("revolving.percentagePayment")
+            } else if (tiers.isEmpty() || tiers.last().upToMinor != null || tiers.any { it.paymentMinor <= 0 } ||
                 tiers.dropLast(1).any { it.upToMinor == null || it.upToMinor <= 0 } ||
                 tiers.dropLast(1).zipWithNext().any { (a,b) -> a.upToMinor!! >= b.upToMinor!! }) add("revolving.tiers")
             if (tierPaymentIncludesFees == null) add("revolving.tierPaymentIncludesFees")
@@ -117,7 +144,7 @@ internal fun FinancialRuleVersion.requireValidRates() {
 @Serializable data class BillingRule(
     @SchemaRange(minimum=1,maximum=31,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val closingDay: Int? = null, val closingDayInCurrentBill: Boolean? = null,
     @SchemaRange(minimum=0,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val paymentMonthOffset: Int? = null, @SchemaRange(minimum=1,maximum=31,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val paymentDay: Int? = null,
-    val paymentAccountId: String? = null, val shiftWeekend: Boolean? = null
+    val paymentAccountId: String? = null, val shiftWeekend: Boolean? = null, val shiftHolidays:Boolean?=null
 ) {
     fun issues(): List<String> = buildList {
         if (closingDay == null || closingDay !in 1..31) add("billing.closingDay")
@@ -133,13 +160,13 @@ internal fun FinancialRuleVersion.requireValidRates() {
 internal fun BillingRule.withExceptions(exception:BillingRule?) = if(exception==null)this else BillingRule(
     exception.closingDay ?: closingDay,exception.closingDayInCurrentBill ?: closingDayInCurrentBill,
     exception.paymentMonthOffset ?: paymentMonthOffset,exception.paymentDay ?: paymentDay,
-    exception.paymentAccountId ?: paymentAccountId,exception.shiftWeekend ?: shiftWeekend
+    exception.paymentAccountId ?: paymentAccountId,exception.shiftWeekend ?: shiftWeekend,exception.shiftHolidays ?: shiftHolidays
 )
 
 internal fun BillingRule.exceptionsFrom(base:BillingRule)=BillingRule(
     closingDay.takeIf{it!=base.closingDay},closingDayInCurrentBill.takeIf{it!=base.closingDayInCurrentBill},
     paymentMonthOffset.takeIf{it!=base.paymentMonthOffset},paymentDay.takeIf{it!=base.paymentDay},
-    paymentAccountId.takeIf{it!=base.paymentAccountId},shiftWeekend.takeIf{it!=base.shiftWeekend}
+    paymentAccountId.takeIf{it!=base.paymentAccountId},shiftWeekend.takeIf{it!=base.shiftWeekend},shiftHolidays.takeIf{it!=base.shiftHolidays}
 ).takeUnless{it==BillingRule()}
 
 @Serializable data class FinancialRuleVersion(

@@ -117,7 +117,7 @@ import java.time.format.DateTimeFormatter
     YText(setting.method?.let{poolPaymentMethod(it)}?:word("方式待补充","方式未入力"),14)
     if(setting.method==PaymentMethod.BALANCE_TIERS) {
         setting.tiers.forEach{YText((it.upToMinor?.let{n->"≤ "+Money(c,n).display()}?:word("其余余额","それ以上"))+" → "+Money(c,it.paymentMinor).display(),12)}
-        YText((if(setting.tierPaymentIncludesFees==true)word("含费用","手数料込み")else word("费用另加","手数料別"))+" · "+if(setting.tierBalanceDate==TierBalanceDate.BILL_CLOSING)word("计费截止余额","計算終了時点の残高")else word("付款日前余额","支払前残高"),11)
+        YText((if(setting.tierPaymentIncludesFees==true)word("含费用","手数料込み")else word("费用另加","手数料別"))+" · "+if(setting.tierBalanceDate==TierBalanceDate.LAST_BORROWING)financeLabel("LAST_BORROWING")else if(setting.tierBalanceDate==TierBalanceDate.BILL_CLOSING)word("计费截止余额","計算終了時点の残高")else word("付款日前余额","支払前残高"),11)
     }else setting.paymentMinor?.let{YText(Money(c,it).display(),16)}
 }
 

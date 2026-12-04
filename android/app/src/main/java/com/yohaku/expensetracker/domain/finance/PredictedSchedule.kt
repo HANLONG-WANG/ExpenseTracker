@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class AdditionalPeriodFee(@SchemaRange(minimum=1) val number:Int,@SchemaRange(minimum=0) val minor:Long)
 @Serializable data class RevolvingPaymentSetting(val fromPaymentDate:String,val method:PaymentMethod?,@SchemaRange(minimum=1,condition="FIXED_PRINCIPAL or TOTAL_PAYMENT calculation; other methods ignore this amount.") val paymentMinor:Long?=null,
     val tiers:List<PaymentTier> = emptyList(),val tierPaymentIncludesFees:Boolean?=null,val tierBalanceDate:TierBalanceDate?=null) {
-    fun apply(rule:RevolvingRule)=rule.copy(method=method,paymentMinor=paymentMinor,tiers=tiers,tierPaymentIncludesFees=tierPaymentIncludesFees,tierBalanceDate=tierBalanceDate)
+    fun apply(rule:RevolvingRule)=rule.copy(method=method,paymentMinor=paymentMinor,tiers=tiers,tierPaymentIncludesFees=tierPaymentIncludesFees,tierBalanceDate=tierBalanceDate,percentagePayment=null)
 }
 internal fun FinancialScheduleTerms.paymentSetting(date:String)=paymentSettings.sortedBy{it.fromPaymentDate}.lastOrNull{it.fromPaymentDate<=date}
 internal fun FinancialScheduleTerms.paymentRule(date:String,base:RevolvingRule)=paymentSetting(date)?.apply(base)?:base
@@ -31,7 +31,8 @@ data class ConfirmedSchedulePeriod(val number:Int,val principalMinor:Long?,val f
     val segments:List<InterestSegmentSnapshot> = emptyList(),val start:String?=null,val end:String?=null,
     val agreementDate:String?=null,val closingDate:String?=null,
     val forecastFrom:String?=null,val assumedPrincipalMinor:Long?=null,val principalFacts:List<SchedulePrincipalFact> = emptyList(),val principalAdditions:List<SchedulePrincipalAddition> = emptyList(),
-    val paymentSetting:RevolvingPaymentSetting?=null,val additionalFeeMinor:Long=0,val additionalFeeUnknown:Boolean=false,val previousFeeInclusiveTotalMinor:Long?=null
+    val paymentSetting:RevolvingPaymentSetting?=null,val additionalFeeMinor:Long=0,val additionalFeeUnknown:Boolean=false,val previousFeeInclusiveTotalMinor:Long?=null,
+    val minimumBasisMinor:Long?=null,val minimumBasisDate:String?=null
 )
 data class PredictedSchedulePeriod(val period:PaymentPeriod,val ruleId:String,val basis:FinancialCalculationBasis)
 
@@ -166,7 +167,7 @@ private fun predictedRevolvingSchedule(
         }
         val paymentRule=terms.paymentRule(date.toString(),payRule.revolving!!)
         if(paymentRule.issues().isNotEmpty())return Calculation.Incomplete(paymentRule.issues())
-        val period=when(val result=revolvingPayment(index+1,available,date,paymentRule,charge,if(paymentRule.tierBalanceDate==TierBalanceDate.BILL_CLOSING)position(end,true)else available)) {
+        val period=when(val result=revolvingPayment(index+1,available,date,paymentRule,charge,when(paymentRule.tierBalanceDate){TierBalanceDate.LAST_BORROWING->lastDrawBalance(principalMinor,changes,date) ?: return Calculation.Incomplete(listOf("pool.drawOrder"));TierBalanceDate.BILL_CLOSING->position(end,true);else->available})) {
             is Calculation.Ready->result.value
             is Calculation.Incomplete->return result
             is Calculation.Unsupported->return result

@@ -84,6 +84,9 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     }
     val stored = input.copy(id=id())
     val rule = stored.copy(billing=base?.definition()?.billing?.withExceptions(stored.billing) ?: stored.billing)
+    rule.revolving?.percentagePayment?.let{p->
+        require(rule.billing?.paymentDay?.let{it in p.allowedPaymentDays}!=false){"付款日超出规则范围 / 選択した返済日は条件の対象外です"}
+    }
     requirePaymentAccount(bookId,rule.billing?.paymentAccountId)
     val old=state.finance.storedRules.filter{it.accountId==accountId&&it.mode==scope}
     val version=Math.addExact(old.maxOfOrNull{it.version}?:0,1)

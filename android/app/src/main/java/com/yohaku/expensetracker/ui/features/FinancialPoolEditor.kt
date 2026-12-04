@@ -31,6 +31,7 @@ import java.time.LocalDate
     val c=Currency.valueOf(a.currency);val mode=if(a.type==AccountType.CREDIT.name)FinanceMode.REVOLVING else FinanceMode.CREDIT_LINE
     val saved=remember(old?.id){old?.termsJson?.let{vm.repository.json.decodeFromString<FinancialPredictionInput>(it)}}
     val candidate=f.poolBillingCandidate(a,mode,LocalDate.now(vm.repository.clock).toString())
+    var minimumOnly by financialField("minimumOnly"){saved?.pool?.minimumPaymentOnly ?: (candidate.rule?.revolving?.percentagePayment!=null && candidate.rule.revolving.interest.issues().isNotEmpty())}
     var name by financialField("name"){old?.name?:a.name}
     var opening by financialField("opening"){saved?.pool?.openingMinor?.let{Money(c,it).decimal.toPlainString()}.orEmpty()}
     var sourceDate by financialField("sourceDate"){saved?.pool?.sourceDate?.name}
@@ -73,7 +74,7 @@ import java.time.LocalDate
                 val number=firstNumber.toIntOrNull()?:error("请输入起始期数 / 開始回数を入力してください")
                 val terms=(saved?.terms?:FinancialScheduleTerms(a.openingDate,emptyList())).copy(agreementDate=a.openingDate,paymentDates=rows.map{it.date},accrualWindows=rows.map{AccrualWindow(it.start,it.end)},firstPeriodNumber=number)
                 val values=shares.filterValues{it.isNotBlank()}.mapValues{Money.parse(it.value,c).minor}
-                val pool=(saved?.pool?:FinancialPoolInput(initial,source)).copy(openingMinor=initial,sourceDate=source,unallocatedShares=values,adoptExisting=adopt,adoptedFees=f.adoptedArrangements(a.id,mode.name,adopt).filter{it.changeFeeMinor>0}.mapNotNull{change->feeDrafts.firstOrNull{it.arrangementId==change.id}?.let{PoolAdoptedFee(it.arrangementId,it.date,it.included,Money.parse(it.waived,c).minor)}},facts=saved?.pool?.facts?.let{facts->facts.copy(openingDate=a.openingDate,accountOpeningMinor=a.openingMinor,payments=facts.payments.filter{it.eventId !in values.keys})})
+                val pool=(saved?.pool?:FinancialPoolInput(initial,source)).copy(openingMinor=initial,sourceDate=source,unallocatedShares=values,adoptExisting=adopt,minimumPaymentOnly=minimumOnly,adoptedFees=f.adoptedArrangements(a.id,mode.name,adopt).filter{it.changeFeeMinor>0}.mapNotNull{change->feeDrafts.firstOrNull{it.arrangementId==change.id}?.let{PoolAdoptedFee(it.arrangementId,it.date,it.included,Money.parse(it.waived,c).minor)}},facts=saved?.pool?.facts?.let{facts->facts.copy(openingDate=a.openingDate,accountOpeningMinor=a.openingMinor,payments=facts.payments.filter{it.eventId !in values.keys})})
                 review=vm.repository.previewFinancialPool(s.book.id,FinancialPredictionInput(a.id,name,mode,terms,paymentAccountId=bank,planId=old?.id,currentArrangementConfirmed=true,pool=pool))
             }},Modifier.testTag("pool-preview"),primary=true,enabled=!busy&&rows.isNotEmpty())
             }
@@ -105,7 +106,8 @@ import java.time.LocalDate
             when(val result=r.calculation) {
                 is Calculation.Ready->{
                     val remaining=result.value.lastOrNull()?.period?.remainingPrincipalMinor?:0
-                    YText(word("预测范围后剩余：","予測範囲後の残額：")+Money(c,remaining).display(),14,Modifier.testTag("pool-remaining"))
+                    if(r.input.pool.minimumPaymentOnly)YText(word("仅预计下次最低月还。本金与利息拆分待平台确认。","次回の最低返済額のみ予測します。元金と利息の内訳は返済先で確認してください。"),12)
+                    else YText(word("预测范围后剩余：","予測範囲後の残額：")+Money(c,remaining).display(),14,Modifier.testTag("pool-remaining"))
                     FinancialFullDetails {
                     result.value.forEach{p->FinancialReviewSection(word("第${p.period.number}期","第${p.period.number}回"),Modifier.testTag("pool-period-${p.period.number}")) {
                         YText(p.period.date.toString(),14)
@@ -125,6 +127,8 @@ import java.time.LocalDate
         }else {
             FinancialDraftNotice()
             YText(word("账户内的循环本金共同计费、共同计算一次月付款，固定贷款与一次付/分期不混入。","口座内の循環元金をまとめて計算し、月の支払額を1回計算します。固定ローン・一括・分割分は含めません。"),11)
+            if(mode==FinanceMode.CREDIT_LINE && (candidate.rule?.revolving?.percentagePayment!=null || saved?.pool?.minimumPaymentOnly==true))
+                YToggle(word("仅预计下次最低月还","次回の最低返済額のみ予測"),minimumOnly,{minimumOnly=it})
             YField(word("计划名称","プラン名"),name,{name=it})
             YText(word("账户期初：","口座期首：")+a.openingDate,12)
             YField(word("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0"),opening,{opening=it},Modifier.testTag("pool-opening"),numeric=true)

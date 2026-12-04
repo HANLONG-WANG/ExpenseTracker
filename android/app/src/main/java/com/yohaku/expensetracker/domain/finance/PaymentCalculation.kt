@@ -62,7 +62,7 @@ fun installmentPlan(
 }
 
 /** Changes take effect at the start of their date, before that day's interest. */
-data class PrincipalChange(val date: LocalDate, val deltaMinor: Long)
+data class PrincipalChange(val date: LocalDate, val deltaMinor: Long, val borrowing:Boolean=deltaMinor>0)
 data class InterestSegment(val start: LocalDate, val endInclusive: LocalDate, val balanceMinor: Long, val days: Long, val annualRate:String?=null, val yearDays:Int?=null, val ruleId:String?=null)
 data class InterestCharge(val feeMinor: Long, val segments: List<InterestSegment>, val rule: InterestRule)
 
@@ -142,11 +142,18 @@ fun revolvingPeriod(
         is Calculation.CannotSettle -> return result
     }
     val balance = changes.fold(openingPrincipalMinor) { sum,c -> Math.addExact(sum,c.deltaMinor) }
-    return revolvingPayment(number,balance,paymentDate,rule,charge)
+    return revolvingPayment(number,balance,paymentDate,rule,charge,if(rule.tierBalanceDate==TierBalanceDate.LAST_BORROWING)lastDrawBalance(openingPrincipalMinor,changes,paymentDate) ?: return Calculation.Incomplete(listOf("pool.drawOrder"))else balance)
+}
+
+internal fun lastDrawBalance(opening:Long,changes:List<PrincipalChange>,date:LocalDate):Long? {
+    val last=changes.filter{it.borrowing && it.date<=date}.maxOfOrNull{it.date} ?: return opening
+    // Ledger dates do not establish whether another movement preceded or followed the last draw that day.
+    if(changes.any{it.date==last && !it.borrowing && it.deltaMinor!=0L})return null
+    return changes.filter{it.date<=last}.fold(opening){n,c->Math.addExact(n,c.deltaMinor)}
 }
 
 fun revolvingPayment(number:Int,balance:Long,paymentDate:LocalDate,rule:RevolvingRule,charge:InterestCharge,tierBalanceMinor:Long=balance):Calculation<PaymentPeriod> {
-    val payment = if (rule.method == PaymentMethod.BALANCE_TIERS) rule.tiers.first { it.upToMinor == null || tierBalanceMinor <= it.upToMinor }.paymentMinor else rule.paymentMinor!!
+    val payment = rule.percentagePayment?.minimum(tierBalanceMinor) ?: if (rule.method == PaymentMethod.BALANCE_TIERS) rule.tiers.first { it.upToMinor == null || tierBalanceMinor <= it.upToMinor }.paymentMinor else rule.paymentMinor!!
     val includesFees = rule.method == PaymentMethod.TOTAL_PAYMENT || rule.method == PaymentMethod.BALANCE_TIERS && rule.tierPaymentIncludesFees == true
     if (includesFees && (payment < charge.feeMinor || payment == charge.feeMinor && balance > 0)) return Calculation.CannotSettle(balance,charge.feeMinor,payment)
     val principal = minOf(balance, if (includesFees) payment - charge.feeMinor else payment)

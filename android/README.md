@@ -984,3 +984,9 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 阶段 6 使用 Room v50。还款目标可独立留存已知可抵额、币种与依据。设备回归见 FinancialRepaymentFlowTest.sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks、CommandFinanceExecutionTest.existingDebitPartialEvidenceThenClearingUsesSamePostingAndUndoRestoresBothStages、DatabaseUpgradeTest.version49UndoRestoresOriginalAllocationAndDetectsNewEvidence 及 BackupRoundTripTest。视觉测试截图写入外部 files/phase-c-repayment/。
 
 账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
+
+### 网贷借入与共同月还
+
+网贷借入默认按账户共同月还，固定分期合同可在更多借款方式中录入。还款规则页或口述可交云端办理，核对来源和版本后应用。按最后借入后余额计算的分档比例、取整单位、方向和可选付款日由账户规则保存。若只知道最低月还，下一笔先显示预计总额，本息分拆待平台补证。
+
+在贷款账户的管理 → 合同中记录实际借入，或从银行入账流水补记。首借可在同页选共同计划、核对期初归属及首期日期。未知规则可只记到账。遇节假日以平台日期为准。

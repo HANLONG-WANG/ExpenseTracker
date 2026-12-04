@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
     val eventId:String,val date:String,val principalMinor:Long,val periodNumber:Int?=null,val kind:String="REPAYMENT"
 )
 
-@Serializable data class SchedulePrincipalAddition(val eventId:String,val date:String,val principalMinor:Long)
+@Serializable data class SchedulePrincipalAddition(val eventId:String,val date:String,val principalMinor:Long,val borrowing:Boolean=true)
 
 /**
  * Actual clearing dates drive interest. Confirmed/paid/overdue bills retain their gross obligations;
@@ -29,7 +29,7 @@ fun reconciledSchedule(
     if(terms.hasPaymentBeforeSource(retained))return Calculation.Incomplete(listOf("plan.billBeforeSource"))
     if(retained.any{bill->bill.principalMinor?.let{principal->facts.filter{it.periodNumber==bill.number}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}>principal}==true})return Calculation.Incomplete(listOf("plan.clearedExceedsBill"))
     require(terms.additionalFees.all{it.number in 1..terms.paymentDates.size&&it.minor>=0})
-    val actual=facts.map{PrincipalChange(LocalDate.parse(it.date),-it.principalMinor)}+additions.map{PrincipalChange(LocalDate.parse(it.date),it.principalMinor)}
+    val actual=facts.map{PrincipalChange(LocalDate.parse(it.date),-it.principalMinor)}+additions.map{PrincipalChange(LocalDate.parse(it.date),it.principalMinor,it.borrowing)}
     var actualBalance=principalMinor
     actual.groupBy{it.date}.toSortedMap().values.forEach{day->
         actualBalance=day.fold(actualBalance){sum,p->Math.addExact(sum,p.deltaMinor)}
@@ -119,9 +119,11 @@ fun reconciledSchedule(
         val charge=rawCharge?.let{if(revolving)it.copy(feeMinor=Math.addExact(it.feeMinor,extraFee))else it}
         val paymentRule=if(revolving)terms.paymentRule(date.toString(),rule.revolving!!)else null
         if(paymentRule!=null&&paymentRule.issues().isNotEmpty())return Calculation.Incomplete(paymentRule.issues())
+        if(paymentRule?.tierBalanceDate==TierBalanceDate.LAST_BORROWING && principalMinor>0 && mode==FinanceMode.CREDIT_LINE && known==null &&
+            additions.none{it.borrowing && it.date<=date.toString()})return Calculation.Incomplete(listOf("pool.lastDraw"))
         val candidate=if(revolving&&known?.principalMinor!=null)PaymentPeriod(number,date,known.principalMinor,known.feeMinor?:charge!!.feeMinor,available,listOf("platform.retained"),charge)
         else if(revolving)when(val result=revolvingPayment(number,freePrincipal,date,paymentRule!!,charge!!,
-            if(paymentRule.tierBalanceDate==TierBalanceDate.BILL_CLOSING)position(end,true)else available)) {
+            when(paymentRule.tierBalanceDate){TierBalanceDate.LAST_BORROWING->lastDrawBalance(principalMinor,actual,date) ?: return Calculation.Incomplete(listOf("pool.drawOrder"));TierBalanceDate.BILL_CLOSING->position(end,true);else->available})) {
                 is Calculation.Ready->result.value
                 is Calculation.Incomplete->return result
                 is Calculation.Unsupported->return result

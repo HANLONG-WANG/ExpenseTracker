@@ -82,6 +82,52 @@ class FinancialPoolFlowTest {
             bitmap.recycle()
         }
     }
+    @Test fun lastDrawMinimumInFirstAndSubsequentBorrowingPreviews() {
+        for((theme,language) in testLooks(this)){
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,loan)=runBlocking {
+                val b=repo.createBook("月額 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val a=repo.saveAccount(b,"借入",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val p=PercentagePayment(listOf(RateTier(300000,"0.0361"),RateTier(1000000,"0.0253"),RateTier(null,"0.0199")),1000,"UP",listOf(5,15,25,31),RuleEvidence.RULE_PAGE)
+                repo.commitFinancialRule(repo.previewFinancialRule(b,a,FinancialRuleVersion("",b,a,FinanceMode.CREDIT_LINE,"2026-10-01","Asia/Tokyo",
+                    BillingRule(paymentDay=25,paymentAccountId=bank,shiftWeekend=true,shiftHolidays=true),revolving=RevolvingRule(method=PaymentMethod.BALANCE_TIERS,
+                        percentagePayment=p,tierBalanceDate=TierBalanceDate.LAST_BORROWING,tierPaymentIncludesFees=true))))
+                vm.preferences.select(b)
+                b to a
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$loan");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-contracts")
+            for((i,n) in listOf("250000","100000").withIndex()){
+                tapTag("finance-add-borrowing")
+                textField(text("合同名称","契約名")).performScrollTo().performTextReplacement("借入 ${i+1}")
+                textField(text("合同本金","契約元金")+" · JPY").performScrollTo().performTextReplacement(n)
+                tapTag("select-trigger-"+text("实际到账账户","実際の入金先口座"));ui.onNodeWithText("銀行 · JPY").performClick()
+                textField(text("实际到账","実入金額")+" · JPY").performScrollTo().performTextReplacement(n)
+                if(i==0)tapTag("borrow-create-pool")
+                tapTag("finance-borrow-preview")
+                val expected=if(i==0)"¥0 → ¥10,000" else "¥10,000 → ¥9,000"
+                ui.waitUntil(10000){ui.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()}
+                alignFinancialFlowSection(ui,"borrow-pool-summary")
+                shot("$theme-$language-"+if(i==0)"first-borrow-pool" else "repeat-borrow-minimum")
+                tapTag("finance-ledger-confirm")
+                ui.waitUntil(10000){vm.financialState.value?.contracts?.count{it.accountId==loan}==i+1}
+            }
+            val graph=vm.financialState.value!!
+            val plan=graph.plans.single{it.accountId==loan && it.active}
+            assertNull(plan.sourceEventId)
+            assertEquals(2,poolInput(plan)!!.facts!!.sources.size)
+            val bill=graph.bills.single{it.active && it.planId==plan.id}
+            assertNull(bill.principalMinor);assertNull(bill.feeMinor);assertEquals(9000L,bill.totalMinor)
+            tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-CREDIT_LINE")
+            alignFinancialFlowSection(ui,"finance-tier-table")
+            shot("$theme-$language-credit-line-tier-table")
+            ui.runOnIdle{vm.navigate("accounts")}
+        }
+    }
+
     @Test fun pooledAccountAdoptionPreviewAndNewSpendingKeepOneCourseInEveryThemeAndLanguage() {
         for((theme,language) in testLooks(this@FinancialPoolFlowTest)) {
             val loan=InstrumentationRegistry.getArguments().getString("loan")=="true"

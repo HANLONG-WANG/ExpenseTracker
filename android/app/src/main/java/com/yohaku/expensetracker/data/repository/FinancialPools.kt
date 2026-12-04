@@ -11,7 +11,7 @@ import java.lang.Math.addExact
 import java.lang.Math.subtractExact
 
 @Serializable enum class PoolSourceDate { TRANSACTION, ACCOUNT_POSTING }
-@Serializable data class FinancialPoolInput(val openingMinor:Long,val sourceDate:PoolSourceDate,val unallocatedShares:Map<String,Long> = emptyMap(),val adoptExisting:Boolean=false,val facts:FinancialPoolFacts?=null,val paymentChanges:List<PoolPaymentChange> = emptyList(),val adoptedFees:List<PoolAdoptedFee> = emptyList())
+@Serializable data class FinancialPoolInput(val openingMinor:Long,val sourceDate:PoolSourceDate,val unallocatedShares:Map<String,Long> = emptyMap(),val adoptExisting:Boolean=false,val facts:FinancialPoolFacts?=null,val paymentChanges:List<PoolPaymentChange> = emptyList(),val adoptedFees:List<PoolAdoptedFee> = emptyList(),val minimumPaymentOnly:Boolean=false)
 @Serializable data class PoolSourceFact(val id:String,val eventId:String?,val date:String,val principalMinor:Long,val revision:Int,val kind:String)
 @Serializable data class PoolBillFact(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long)
 @Serializable data class PoolPaymentFact(val eventId:String,val revision:Int,val date:String,val principalMinor:Long?,val allocations:List<FinancialRepaymentAllocationEntity>,val explicitMinor:Long?,val unallocatedMinor:Long)
@@ -153,7 +153,8 @@ internal fun currentPoolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPre
         val prior=pool.facts?.arrangementFees.orEmpty()
         if(known==null||known<required||fees.any{!it.includedInRetained&&it !in prior})issues+="pool.mergeFeeConfirmation"
     }
-    val rules=f.rules.filter{it.accountId==a.id&&it.mode==mode&&it.effectiveFrom<=input.terms.accrualWindows.lastOrNull()?.end.orEmpty()}.sortedBy{it.id}
+    val ruleThrough=if(pool.minimumPaymentOnly)input.terms.paymentDates.lastOrNull() else input.terms.accrualWindows.lastOrNull()?.end
+    val rules=f.rules.filter{it.accountId==a.id&&it.mode==mode&&it.effectiveFrom<=ruleThrough.orEmpty()}.sortedBy{it.id}
     return FinancialPoolFacts(a.openingDate,a.openingMinor,sources.sortedBy{it.id},payments.sortedBy{it.eventId},retained,rules,issues.distinct(),arrangementFees.sortedBy{it.arrangementId},overdueAt)
 }
 internal fun LedgerRepository.financialPoolStale(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):Boolean =
@@ -206,8 +207,9 @@ internal fun LedgerRepository.prepareFinancialPool(state:FinancialReviewState,in
     val missing=facts.retained.any{it.bill.date !in dates}
     val principalFacts=facts.payments.flatMap{p->p.allocations.map{r->SchedulePrincipalFact(p.eventId,p.date,r.principalMinor!!,r.billId?.let{id->facts.retained.firstOrNull{it.bill.id==id}?.bill?.date?.let{dates.indexOf(it)+1}})}+listOfNotNull(p.explicitMinor?.takeIf{it>0}?.let{SchedulePrincipalFact(p.eventId,p.date,it)})}+
         facts.sources.filter{it.principalMinor<0}.map{SchedulePrincipalFact(it.id,it.date,Math.negateExact(it.principalMinor),kind=it.kind)}
-    val additions=facts.sources.filter{it.principalMinor>0}.map{SchedulePrincipalAddition(it.id,it.date,it.principalMinor)}
+    val additions=facts.sources.filter{it.principalMinor>0}.map{SchedulePrincipalAddition(it.id,it.date,it.principalMinor,it.kind=="ADDITION")}
     val versions=f.rules.filter{it.accountId==a.id}.map{EffectiveFinancialRule(it.version,json.decodeFromString<FinancialRuleVersion>(it.json))}
+    if(pool.minimumPaymentOnly)return prepareMinimumPool(state,input,facts,old,protected)
     val result=if(facts.issues.isNotEmpty()||missing)Calculation.Incomplete(facts.issues+if(missing)listOf("pool.retainedDates")else emptyList())
         else reconciledSchedule(pool.openingMinor,input.mode,input.terms.copy(additionalFees=input.terms.additionalFees+facts.arrangementFees.filter{it.minor>0}.map{AdditionalPeriodFee(dates.indexOf(it.date)+1,it.minor)},paymentSettings=pool.paymentChanges.map{it.setting}),versions,retained,principalFacts,LocalDate.now(clock),additions,completedPeriods)
     val periods=(result as? Calculation.Ready)?.value?:completedPeriods.orEmpty()

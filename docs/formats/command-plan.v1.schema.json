@@ -8958,7 +8958,8 @@
                                                     {
                                                         "enum": [
                                                             "BILL_CLOSING",
-                                                            "PAYMENT_DATE"
+                                                            "PAYMENT_DATE",
+                                                            "LAST_BORROWING"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10121,7 +10122,8 @@
                                         {
                                             "enum": [
                                                 "BILL_CLOSING",
-                                                "PAYMENT_DATE"
+                                                "PAYMENT_DATE",
+                                                "LAST_BORROWING"
                                             ],
                                             "type": "string"
                                         },
@@ -10275,6 +10277,16 @@
                             "maximum": 1200,
                             "minimum": 1,
                             "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "minimumPaymentOnly": {
+                    "anyOf": [
+                        {
+                            "type": "boolean"
                         },
                         {
                             "type": "null"
@@ -10486,7 +10498,8 @@
                                                     {
                                                         "enum": [
                                                             "BILL_CLOSING",
-                                                            "PAYMENT_DATE"
+                                                            "PAYMENT_DATE",
+                                                            "LAST_BORROWING"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10968,7 +10981,8 @@
                                                     {
                                                         "enum": [
                                                             "BILL_CLOSING",
-                                                            "PAYMENT_DATE"
+                                                            "PAYMENT_DATE",
+                                                            "LAST_BORROWING"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12701,6 +12715,16 @@
                                                 "when": "Billing calculation requires these bounds; saving an incomplete rule remains allowed."
                                             }
                                         },
+                                        "shiftHolidays": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "boolean"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
                                         "shiftWeekend": {
                                             "anyOf": [
                                                 {
@@ -13414,12 +13438,80 @@
                                                 "when": "FIXED_PRINCIPAL or TOTAL_PAYMENT calculation; saving an incomplete rule remains allowed."
                                             }
                                         },
+                                        "percentagePayment": {
+                                            "anyOf": [
+                                                {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                        "allowedPaymentDays": {
+                                                            "items": {
+                                                                "type": "integer"
+                                                            },
+                                                            "type": "array"
+                                                        },
+                                                        "roundingMode": {
+                                                            "type": "string"
+                                                        },
+                                                        "roundingUnitMinor": {
+                                                            "minimum": 1,
+                                                            "type": "integer"
+                                                        },
+                                                        "source": {
+                                                            "enum": [
+                                                                "RULE_PAGE",
+                                                                "USER_DESCRIPTION"
+                                                            ],
+                                                            "type": "string"
+                                                        },
+                                                        "tiers": {
+                                                            "items": {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                    "rate": {
+                                                                        "pattern": "^[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$",
+                                                                        "type": "string"
+                                                                    },
+                                                                    "upToMinor": {
+                                                                        "anyOf": [
+                                                                            {
+                                                                                "type": "integer"
+                                                                            },
+                                                                            {
+                                                                                "type": "null"
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "upToMinor",
+                                                                    "rate"
+                                                                ],
+                                                                "type": "object"
+                                                            },
+                                                            "type": "array"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "tiers",
+                                                        "roundingUnitMinor",
+                                                        "roundingMode",
+                                                        "allowedPaymentDays",
+                                                        "source"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
                                         "tierBalanceDate": {
                                             "anyOf": [
                                                 {
                                                     "enum": [
                                                         "BILL_CLOSING",
-                                                        "PAYMENT_DATE"
+                                                        "PAYMENT_DATE",
+                                                        "LAST_BORROWING"
                                                     ],
                                                     "type": "string"
                                                 },

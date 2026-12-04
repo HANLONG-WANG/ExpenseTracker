@@ -251,6 +251,22 @@ class CommandFinanceExecutionTest {
         assertTrue(fresh.requirements.any{it.zh.contains(Money(Currency.JPY,12000).display())})
         undo(b,row.planId,changed)
     }
+    @Test fun documentedMinimumRuleBorrowingAndPoolUndoAsOneBatch()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val loan=r.saveAccount(book,"借入先",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+        val protocol=InstrumentationRegistry.getInstrumentation().targetContext.assets.open("yohaku-command-protocol-v1.md").bufferedReader().use{it.readText()}
+        val rule=protocol.substringAfter("### 循环贷款共同月还").substringAfter("```json").substringBefore("```").replace("bank-id",bank)
+        cycle(book,listOf(step("terms","financialRule.addVersion","""{"account":"$loan","rule":$rule}"""),
+            step("draw","financialBorrowing.save","""{"accountId":"$loan","name":"借入","mode":"CREDIT_LINE","principal":{"currency":"JPY","minor":250000},"date":"2026-11-02","fundingAccountId":"$bank","received":{"currency":"JPY","minor":250000}}"""),
+            step("pool","financialPool.save","""{"accountId":"$loan","name":"共同月还","mode":"CREDIT_LINE","openingMinor":0,"sourceDate":"TRANSACTION","candidateCount":2,"minimumPaymentOnly":true}""")
+        )){review,state->
+            assertTrue(review.requirements.any{it.kind==ConfirmationKind.USER_FACT})
+            val bill=state.finance.bills.single{it.active}
+            assertEquals(10000L,bill.totalMinor);assertNull(bill.principalMinor)
+            assertEquals(1,state.finance.contracts.size)
+            assertTrue(state.finance.contractPlans.isEmpty())
+        }
+    }
     @Test fun unknownLastBillPrincipalBlocksTheWholePredictionBatch()=runBlocking<Unit> {
         val (b,bank)=setup();val a=card(b,"未知拆分",10000)
         val rule=FinancialRuleVersion("",b,a,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",billing=BillingRule(31,true,1,27,bank))

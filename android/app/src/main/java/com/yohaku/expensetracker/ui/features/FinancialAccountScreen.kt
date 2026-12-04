@@ -158,6 +158,10 @@ import kotlinx.serialization.encodeToString
         if(limitRuleReturn!=null)YButton(word("返回规则草稿","条件の下書きへ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm)
     }else if(tab=="manage/rules") {
+        if(account.type==AccountType.LOAN.name)FinancialReviewSection(word("按借款规则设置共同月还","借入条件から共通月額を設定")){
+            YText(word("可提交还款规则页或口述余额取值、阶梯、取整和付款日。仅有本期账单时可先确认本期。","条件の説明ページを添付するか、基準残高・区分・丸め・返済日を記入できます。当期請求だけでも当期の確認ができます。"),12)
+            YButton(word("去云端办理","クラウドで依頼"),{vm.navigate("command-submit")})
+        }
         AccountBaseVersions(s,account,finance,vm)
         modes.forEach{mode->
             val latest=rules.filter{it.mode==mode.name}.maxByOrNull{it.version}
