@@ -80,17 +80,11 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val exactByRow=remember(active){active?.result?.exact.orEmpty().associateBy{it.rowId}}
     val decisionsByRow=remember(active){active?.decisions.orEmpty().associateBy{it.saved.rowId}}
     val differences=remember(active){active?.result?.differences.orEmpty().map{it.rowId}.toSet()}
-    val components=remember(active){active?.file?.componentEvidence().orEmpty()}
-    val periodIndices=remember(components){components.indices.filter{components[it].needsPeriodLink()}}
-    val verified=remember(active,graph,components){
-        val bills=graph?.bills.orEmpty().filter{it.active}.associateBy{it.id}
-        active?.batch?.componentLinks().orEmpty().filterValues{bills[it.billId]?.revision==it.revision}.keys.map{it.toInt()}.toSet()
-    }
-    val (settledRows,openRows)=remember(active,verified){active?.file?.rows.orEmpty().partition{row->
-        val parts=periodIndices.filter{components[it].row_id==row.row_id}
-        row.row_id in exactByRow||decisionsByRow[row.row_id]?.active==true||
-            active?.file?.periodComponent(row)==true&&parts.isNotEmpty()&&parts.all{it in verified}
-    }}
+    val reviewRows=remember(active,graph){StatementReviewRows(active,graph)}
+    val components=reviewRows.components
+    val periodIndices=reviewRows.periodIndices
+    val verified=reviewRows.verified
+    val (settledRows,openRows)=reviewRows.rows
     var actions by remember(batchId){mutableStateOf(emptyList<StatementAction>())}
     var trial by remember(batchId){mutableStateOf<StatementActionReview?>(null)}
     var choosingMore by remember(batchId){mutableStateOf(false)}
@@ -301,7 +295,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             UndoLocalReview(vm,s.book.id,"batch:${p.batch.id}")
             val overlaps=projections.filter{it.batch.id!=p.batch.id&&it.file.account_id==file.account_id&&it.file.from<=file.to&&it.file.to>=file.from}
             ThemeAuditPanel(account.name,Modifier.testTag("statement-summary")) {
-                ReviewCounts(settledRows.size,openRows.size+p.result.ledgerOnly.size+periodIndices.count{it !in verified&&components[it].row_id==null},p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
+                ReviewCounts(settledRows.size,reviewRows.pending,p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
                 RecordFacts(listOf(word("文件区间","明細期間") to "${file.from} — ${file.to}",
                     word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))

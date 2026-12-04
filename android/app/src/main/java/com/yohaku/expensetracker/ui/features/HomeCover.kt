@@ -107,13 +107,14 @@ import java.time.LocalDate
     val narrow=LocalConfiguration.current.screenWidthDp<=360
     val line=if(t.id=="magazine")size*52f/46 else size*71f/49
     val ink=if(t.id=="journal")t.accent else if(t.id=="objects")Color(0xffa86643) else t.ink
+    val money=Money(currency,value)
     if(currency==Currency.JPY)Row(Modifier.testTag("cover-main-money")) {
-        CoverLineText("¥",(size*.48f).toInt(),size*.48f*1.14f,Modifier.alignByBaseline().padding(end=4.dp).testTag("cover-prefix"),number=true,color=ink)
-        CoverLineText(Money(currency,value).digits(),size,line,Modifier.alignByBaseline().testTag("cover-value"),number=true,color=ink,letterSpacing=-1.5f)
+        CoverLineText(money.displayPrefix,(size*.48f).toInt(),size*.48f*1.14f,Modifier.alignByBaseline().padding(end=4.dp).testTag("cover-prefix"),number=true,color=ink)
+        CoverLineText(money.magnitudeDigits(),size,line,Modifier.alignByBaseline().testTag("cover-value"),number=true,color=ink,letterSpacing=-1.5f)
     }else Column{
         YText(currency.name,if(narrow)10 else 12,Modifier.padding(vertical=4.dp),color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.4f)
         val digitsSize=when(t.id){"magazine"->if(narrow)29 else 34;"journal"->if(narrow)38 else 43;else->if(narrow)40 else 44}
-        YText(Money(currency,value).digits(),digitsSize,number=true,color=ink,lineHeightMultiplier=line/digitsSize,letterSpacing=-1.5f)
+        YText(money.digits(),digitsSize,number=true,color=ink,lineHeightMultiplier=line/digitsSize,letterSpacing=-1.5f)
     }
 }
 /** CSS inline line-height can be below a font's natural box; glyphs may overflow it. */

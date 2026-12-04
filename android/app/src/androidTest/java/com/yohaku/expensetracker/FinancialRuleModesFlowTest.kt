@@ -43,7 +43,7 @@ class FinancialRuleModesFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -118,7 +118,7 @@ class FinancialRuleModesFlowTest {
             val originalBill=runBlocking{db.financialDao().bill(book,bill)!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$account");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-${mode.name}")
+            tapTag("account-$account");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-${mode.name}")
             fun field(key:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-field-$key")))
             fun fill(key:String,value:String){field(key).performScrollTo().performTextReplacement(value)}
             fun choice(key:String,index:Int) {
@@ -265,7 +265,7 @@ class FinancialRuleModesFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
+            tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
             val closing=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-field-closing")))
             closing.performScrollTo().performTextReplacement("30")
             tapTag("select-trigger-"+text("付款账户","引落口座"))
@@ -327,7 +327,7 @@ class FinancialRuleModesFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
+            tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
             fun fill(key:String,value:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-field-$key"))).performScrollTo().performTextReplacement(value)
             fill("periods","2,3");fill("totalFee","100")
             tapTag("finance-rule-preview")

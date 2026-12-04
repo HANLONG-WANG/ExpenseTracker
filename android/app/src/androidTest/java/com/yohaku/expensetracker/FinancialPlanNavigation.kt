@@ -21,7 +21,7 @@ internal fun openFinancialPlan(ui:ComposeContentTestRule,vm:AppViewModel,id:Stri
         ui.onNodeWithTag("finance-plan-detail-${destination.id}").assertExists()
         return
     }
-    ui.onNodeWithTag("finance-tab-plans").performClick()
+    ui.onNodeWithTag("finance-tab-plans").scrollIfScrollable().performClick()
     ui.waitForIdle()
     if(!destination.active){
         if(ui.onAllNodesWithTag("finance-archived-${destination.id}").fetchSemanticsNodes().isEmpty())ui.onNodeWithTag("finance-archived-open").performScrollTo().performClick()
@@ -36,6 +36,11 @@ internal fun openFinancialPeriod(ui:ComposeContentTestRule,vm:AppViewModel,id:St
     openFinancialPlan(ui,vm,bill.planId)
     ui.onNodeWithTag("finance-plan-period-$id").performScrollTo().performClick()
     ui.onNodeWithTag("finance-bill-$id").assertExists()
+}
+
+internal fun revealPlanAction(ui:ComposeContentTestRule,tag:String){
+    if(ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
+        ui.onNodeWithTag("plan-more").performScrollTo().performClick()
 }
 
 /** Fixed flow actions have no scrolling ancestor; form and short-sheet actions still scroll normally. */
@@ -78,7 +83,7 @@ internal fun alignFinancialFlowSection(ui:ComposeContentTestRule,tag:String) {
 }
 
 internal fun openStatementPeriod(ui:ComposeContentTestRule,id:String,month:String) {
-    ui.onNodeWithTag("finance-tab-statement").performClick()
+    ui.onNodeWithTag("finance-tab-statement").scrollIfScrollable().performClick()
     ui.onNode(hasTestTag("select-trigger-还款月份") or hasTestTag("select-trigger-支払月")).performScrollTo().performClick()
     ui.onNode(hasText(month) and isSelectable()).performScrollTo().performClick()
     ui.onNodeWithTag("statement-bill-$id").performScrollTo().performClick()

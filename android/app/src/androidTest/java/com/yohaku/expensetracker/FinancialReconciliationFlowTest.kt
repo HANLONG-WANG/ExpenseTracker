@@ -43,7 +43,7 @@ class FinancialReconciliationFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -125,7 +125,7 @@ class FinancialReconciliationFlowTest {
             val original=runBlocking{db.financialDao().bills(book,old)}
             val applied=runBlocking{db.financialDao().graph(book).first()!!.arrangements.single()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans")
             if(retained) {
                 tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-pool-open")
                 textField(text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0")).performScrollTo().performTextReplacement("0")
@@ -163,7 +163,7 @@ class FinancialReconciliationFlowTest {
                 }
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.visibleEvents==before.visibleEvents}
             }
-            openFinancialPlan(ui,vm,target);tapTag("finance-reconcile-$target")
+            openFinancialPlan(ui,vm,target);revealPlanAction(ui,"finance-reconcile-$target");tapTag("finance-reconcile-$target")
             fun replace(tag:String,value:String){ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)}
             val transferred=if(poolSource)if(unallocated)"600"else if(refundCase)"500"else"700" else if(refundCase)"800"else"1200"
             replace("reconciliation-principal",transferred)

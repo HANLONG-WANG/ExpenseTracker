@@ -265,6 +265,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val instructions=request+"\n按附件 yohaku-command-protocol-v1.md 的约定，只返回一份 yohaku.command-plan v1 JSON。涉及流水时标明批行来源、前序步骤及金额依赖，事实由手机重算后确认。"
         return prepare(bookId,"general",title,instructions,taskContext=buildJsonObject{
             put("book_id",bookId);put("yohaku_protocol","yohaku.command-task");put("protocol_version",1);put("purpose",purpose);monthly?.let{put("month",it.summary.month)}
+            bundle.context.items.firstOrNull{it.kind=="book"}?.values?.get("language")?.let{put("language",it)}
             put("context_digest",bundle.context.contextDigest)
         },purpose=purpose,monthly=monthly) {localId,directory->
             val texts=linkedMapOf("yohaku-command-protocol-v1.md" to context.assets.open("yohaku-command-protocol-v1.md").bufferedReader(Charsets.UTF_8).use{it.readText()},

@@ -43,7 +43,7 @@ class FinancialPoolPaymentFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -101,7 +101,7 @@ class FinancialPoolPaymentFlowTest {
             val book=ids[0];val bank=ids[1];val card=ids[2];val pool=ids[3]
             val original=runBlocking{db.financialDao().bill(book,ids[4])!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);tapTag("finance-pool-payment-$pool")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);tapTag("finance-pool-payment-$pool")
             tapTag("select-trigger-"+text("从哪次付款起采用","適用する最初の支払日"))
             ui.onNode(hasText("2026-12-05") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             tapTag("select-trigger-"+text("新的月付款方式","新しい月支払方式"))
@@ -162,7 +162,7 @@ class FinancialPoolPaymentFlowTest {
                 ui.onNodeWithTag("prediction-additional-fee-${bill.id}").assertExists()
                 ui.onNodeWithTag("prediction-additional-fee-${bill.id}").performScrollTo();shot("$theme-$language-payment-charge")
             }
-            openFinancialPlan(ui,vm,pool);tapTag("finance-plan-history-$pool");tapTag("finance-plan-version-open-${plan.revision}")
+            openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-plan-history-$pool");tapTag("finance-plan-history-$pool");tapTag("finance-plan-version-open-${plan.revision}")
             ui.onNodeWithTag("pool-payment-history-summary").performScrollTo();shot("$theme-$language-payment-history");tapTag("sheet-close")
             if(loan)runBlocking {
                 val bill=f.bills.first{it.active&&it.date=="2026-12-05"}
@@ -200,11 +200,11 @@ class FinancialPoolPaymentFlowTest {
             val (book,card,pool)=ids
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-next-batch-revolving")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-more");tapTag("statement-batch-revolving-2026-11-10")
             fun field(tag:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))
             field("batch-revolving-amount").performScrollTo().performTextReplacement("16400")
             field("batch-revolving-fee").performScrollTo().performTextReplacement("0")
-            tapTag("finance-flow-close");tapTag("finance-next-batch-revolving")
+            tapTag("finance-flow-close");tapTag("statement-more");tapTag("statement-batch-revolving-2026-11-10")
             field("batch-revolving-amount").assertTextEquals("16400");field("batch-revolving-fee").assertTextEquals("0")
             tapTag("batch-revolving-preview")
             ui.onNodeWithTag("finance-change-summary").performScrollTo();shot("$theme-$language-batch-comparison")

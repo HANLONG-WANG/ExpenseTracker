@@ -9,6 +9,7 @@ class MoneyTest {
         assertThrows(IllegalArgumentException::class.java){Money.parse("-12.34",Currency.CNY)}
         assertEquals(680L,Money.parse("680",Currency.JPY).minor)
         assertEquals("CN¥12.34",Money(Currency.CNY,1234).display())
+        assertEquals("−¥13,000",Money(Currency.JPY,-13000).display())
         assertEquals("US$12.34",Money(Currency.USD,1234).display())
     }
     @Test fun excessPrecisionIsNotSilentlyRounded() {

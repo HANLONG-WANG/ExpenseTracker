@@ -1,7 +1,6 @@
 package com.yohaku.expensetracker
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -64,7 +63,7 @@ class FinancialBatchRevolvingFlowTest {
         finishFinancialInputBeforeTap(ui,tag)
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNodeWithTag(tag)
-        if(!tag.startsWith("finance-tab-")&&tag!="finance-back")node.scrollIfScrollable()
+        node.scrollIfScrollable()
         ui.waitForIdle();node.performClick();ui.waitForIdle()
     }
     private fun align(tag:String) {
@@ -76,17 +75,26 @@ class FinancialBatchRevolvingFlowTest {
     }
     private fun shot(name:String) {
         if(!visualEnabled())return
-        ui.waitForIdle();InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
-        val file=File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"phase-c-batch-revolving/$name.png")
-        file.parentFile!!.mkdirs();file.outputStream().use{ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
+        ui.waitForIdle()
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(350,5000)
+        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix").orEmpty()
+        val file=File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),"phase-c-batch-revolving$suffix/$name.png")
+        file.parentFile!!.mkdirs()
+        val bitmap=automation.takeScreenshot()
+        file.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+        bitmap.recycle()
     }
     private fun enter(x:BatchHistoryFixture) {
         runBlocking{vm.preferences.select(x.book)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==x.book&&!vm.busy.value}
-        ui.runOnIdle{vm.navigate("accounts")};tap("account-${x.card}");tap("account-financial")
+        ui.runOnIdle{vm.navigate("accounts")};tap("account-${x.card}")
     }
     private fun convert(x:BatchHistoryFixture,prefix:String):String {
-        tap("finance-next-batch-revolving")
+        tap("finance-tab-statement")
+        tap("statement-more")
+        shot("$prefix-stage8-bill-more")
+        tap("statement-batch-revolving-2026-12-10")
         ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("batch-revolving-fee"))).performScrollTo().performTextReplacement("0")
         tap("batch-revolving-preview");tap("batch-revolving-record")
         val time=if(prefix.endsWith("-ja"))"2026年11月4日 10:59・Asia/Tokyo"else"2026年11月4日 10:59 · Asia/Tokyo"
@@ -110,7 +118,7 @@ class FinancialBatchRevolvingFlowTest {
             val group=convert(x,prefix)
             ui.onNodeWithTag("finance-batch-open-$group").assertDoesNotExist()
             tap("finance-tab-plans");shot("$prefix-finance-plans-terms")
-            openFinancialPlan(ui,vm,x.pool);tap("finance-plan-history-${x.pool}")
+            openFinancialPlan(ui,vm,x.pool);revealPlanAction(ui,"finance-plan-history-${x.pool}");tap("finance-plan-history-${x.pool}")
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-batch-history-$group").fetchSemanticsNodes().isNotEmpty()}
             tap("sheet-close")
             tap("finance-tab-manage");shot("$prefix-finance-manage-terms");tap("finance-manage-history")
@@ -154,7 +162,10 @@ class FinancialBatchRevolvingFlowTest {
                 repo.commitFinancialLedger(repo.previewRepayment(x.book,FinancialRepaymentInput(x.bank,x.card,Money(Currency.JPY,100),"2026-11-04",Money(Currency.JPY,100),Money(Currency.JPY,100),Money(Currency.JPY,0),Money(Currency.JPY,0),platformConfirmed=true,clearingDate="2026-11-04",allocations=listOf(RepaymentAllocationInput(bill.id,principalMinor=100,interestMinor=0,feeMinor=0)))))
                 id
             }
-            enter(x);tap("finance-tab-manage");tap("finance-manage-history");tap("finance-batch-open-$group")
+            enter(x)
+            tap("finance-tab-manage")
+            tap("finance-manage-history")
+            tap("finance-batch-open-$group")
             val before=runBlocking{db.financialDao().graph(x.book).first()!!}
             haptics.clear();tap("batch-revolving-undo-confirm")
             ui.waitUntil(10000){haptics.calls.isNotEmpty()};assertEquals(listOf(Haptic.Warning),haptics.calls.map{it.second})

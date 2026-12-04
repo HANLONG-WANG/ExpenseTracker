@@ -17,11 +17,8 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.domain.model.*
 
 /** A period change reads as a direction: "+¥2,205" or "−¥1,660", never "¥-1,660". */
-internal fun signedMoney(currency:Currency,minor:Long)=when {
-    minor>0->"+"+Money(currency,minor).display()
-    minor<0->"−"+Money(currency,Math.negateExact(minor)).display()
-    else->Money(currency,0).display()
-}
+internal fun signedMoney(currency:Currency,minor:Long) =
+    (if(minor>0) "+" else "") + Money(currency,minor).display()
 
 internal data class ComparisonCause(val id:String,val title:String,val before:String,val after:String,val change:String,val increase:Boolean)
 

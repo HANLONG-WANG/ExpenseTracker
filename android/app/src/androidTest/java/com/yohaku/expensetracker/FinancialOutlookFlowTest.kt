@@ -43,7 +43,7 @@ class FinancialOutlookFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back")node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back")node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -194,14 +194,14 @@ class FinancialOutlookFlowTest {
             textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("")
             textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
-            ui.onNodeWithText(text("待补本金拆分","元金内訳の補完待ち")).performScrollTo()
+            ui.onNodeWithText(text("本金拆分未确认，后续本金余额待核，请补本期本金。","元金内訳が未確定で返済後元金は要確認です。当期の元金を入力してください。")).performScrollTo()
             shot("$theme-$language-confirm-total-only")
             tapTag("finance-bill-confirm")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-bill:$deferred").fetchSemanticsNodes().isNotEmpty()}
             val feeRow=ui.onNodeWithTag("outlook-item-bill:$deferred").performScrollTo()
             feeRow.assert(hasText("≈ −¥1,100") or hasAnyDescendant(hasText("≈ −¥1,100")))
-            feeRow.assert(hasText(text("费用待核对","手数料を要確認"),substring=true) or hasAnyDescendant(hasText(text("费用待核对","手数料を要確認"),substring=true)))
+            feeRow.assert(hasText(text("费用未确认，备款为估值","手数料が未確定のため必要額は見込み"),substring=true) or hasAnyDescendant(hasText(text("费用未确认，备款为估值","手数料が未確定のため必要額は見込み"),substring=true)))
             shot("$theme-$language-future-fee-estimate")
             assertNull(vm.error.value)
         }

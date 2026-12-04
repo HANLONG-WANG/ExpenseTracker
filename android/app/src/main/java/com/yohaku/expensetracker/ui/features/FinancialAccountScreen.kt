@@ -20,13 +20,14 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.encodeToString
 
-@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,onFund:((String,String?)->Unit)?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={}) {
+@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={},onAll:()->Unit={},onRisk:(String)->Unit={}) {
     val graph by vm.financialState.collectAsStateWithLifecycle()
     val readFailure by vm.financialReadFailure.collectAsStateWithLifecycle()
     val finance=graph?.takeIf{it.book.id==s.book.id}
     var path by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).copy(planId=null,periodId=null).path)}
     val destination=FinancialDestination.from(path)
     val tab=destination.path
+    var fromOverview by rememberSaveable(account.id){mutableStateOf(false)}
     var pageReturn by rememberSaveable(s.book.id,account.id){mutableStateOf("manage")}
     var selectedPlan by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).planId)}
     var selectedPeriod by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).periodId)}
@@ -102,13 +103,14 @@ import kotlinx.serialization.encodeToString
             selectedPlan!=null -> {if(planReturn!=null)navigate(requireNotNull(planReturn))else selectedPlan=null}
             addArrangement -> addArrangement=false
             destination.page!=null -> navigate(pageReturn)
+            fromOverview&&tab!="overview" -> navigate("overview")
             else -> onBack()
         }
     }
     LaunchedEffect(requestId) {
         if(consumedRequest!=requestId) {
             debtReason=initialTab.substringAfter("attention/","").ifEmpty{null}
-            navigate(initialTab)
+            fromOverview=false; navigate(initialTab)
             initialMonth?.let{statementMonth=it}
             editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null
             movement=null;movementTarget=null;contractLink=null;manual=false;prediction=null;createContract=null;createdPlan=null;savedContract=null
@@ -118,12 +120,12 @@ import kotlinx.serialization.encodeToString
             consumedRequest=requestId
         }
     }
-    BackHandler(enabled=selectedPlan!=null || addArrangement || destination.page!=null || editMode!=null || resume?.kind=="RULE"){back()}
+    BackHandler(enabled=fromOverview&&tab!="overview" || selectedPlan!=null || addArrangement || destination.page!=null || editMode!=null || resume?.kind=="RULE"){back()}
     Column(modifier.fillMaxSize()) screen@{
         head()
         Column(Modifier.padding(pageContentPadding())) {
             FinancialAccountBar(account.name,(if(selectedPeriod!=null)word("期次明细","各回の明細")else if(selectedPlan!=null)word("计划详情","プラン詳細")else if(editMode!=null || resume?.kind=="RULE")financialTaskLabel("manage/rules")else if(destination.page!=null)financialTaskLabel(tab)else null),::back)
-            FinancialTaskTabs(if(periodReturn=="statement"||planReturn=="statement")"statement"else destination.tab){navigate(it);editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null;vm.financialRuleReview.value=null}
+            if(tab!="overview")FinancialTaskTabs(if(periodReturn=="statement"||planReturn=="statement")"statement"else destination.tab){navigate(it);editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null;vm.financialRuleReview.value=null}
         }
         Spacer(Modifier.height(when(LocalYohaku.current.id){"journal"->14.dp;"objects"->16.dp;else->12.dp}))
         // Do not measure a restored scroll position against the temporary loading placeholder.
@@ -139,7 +141,6 @@ import kotlinx.serialization.encodeToString
         val scroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
         Column(Modifier.weight(1f).verticalScroll(scroll).testTag("page-scroll")) {
         Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) content@{
-    if(tab=="overview")FinancialAccountLead(s,account,finance,vm)
     val rules=finance.rules.filter{it.accountId==account.id}
     val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
     fun openRuleLimits(mode:String) {
@@ -150,13 +151,17 @@ import kotlinx.serialization.encodeToString
     editMode?.let{raw->val mode=FinanceMode.valueOf(raw);val latest=ruleSourceDate?.let{rules.cardRule(account.id,it,raw)}?:rules.filter{it.mode==raw&&ruleSourceDate==null}.maxByOrNull{it.version}
         FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?:ruleSourceDate?.let{FinancialRuleVersion("",s.book.id,account.id,mode,it,if(account.currency=="CNY")"Asia/Shanghai" else "Asia/Tokyo")},vm,{editMode=null;ruleSourceDate=null},onLimits={openRuleLimits(mode.name)});return@content}
     if(tab=="overview") {
+        fun openTask(target:String){fromOverview=true;navigate(target)}
+        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{date->movementTarget=date;movement=if(date==null)"repay"else"repay-date"},
+            {movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{movementTarget=it;movement="repay-bill"},
+            {openTask("plans")},onRecord,{navigate("manage/contracts")},onAll,onRisk,{openTask("manage")},
+            {confirming=it},{debtReason=it},{movementTarget=it;movement="repay-request"},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)})
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
-        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;navigate("statement")},{date->movementTarget=date;movement=if(date==null)"repay"else"repay-date"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{movementTarget=it;movement="repay-bill"},{arrangementPlan=it},{navigate("rules")},{navigate("plans")},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/contracts")},onFund,{batchDate=it},onLimits={navigate("limits")},onBillAmount={confirming=it},onDebtReason={debtReason=it})
     }else if(tab=="statement") {
         FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"})
     }else if(tab=="manage/limits") {
         if(limitRuleReturn!=null)YButton(word("返回规则草稿","条件の下書きへ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
-        CreditLimitSection(s,account,finance,vm)
+        CreditLimitSection(s,account,finance,vm,onRecord)
     }else if(tab=="manage/rules") {
         if(account.type==AccountType.LOAN.name)FinancialReviewSection(word("按借款规则设置共同月还","借入条件から共通月額を設定")){
             YText(word("可提交还款规则页或口述余额取值、阶梯、取整和付款日。仅有本期账单时可先确认本期。","条件の説明ページを添付するか、基準残高・区分・丸め・返済日を記入できます。当期請求だけでも当期の確認ができます。"),12)
@@ -229,12 +234,42 @@ import kotlinx.serialization.encodeToString
         val unallocated=s.repaymentPrincipalNeedingAllocation(finance,account.id,finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet())
         if(unallocated!=0L)YText(word("尚未分配到具体义务的已清偿本金：","個別債務への未充当返済元金：")+Money(currency,unallocated).display(),12,color=LocalYohaku.current.warm)
     }else if(tab=="manage") {
+        val today by vm.today.collectAsStateWithLifecycle()
+        val candidates=remember(s,finance,today,account.id){
+            val stale=finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet()
+            val summary=s.financialAccountSummary(finance,account.id,today.toString(),stale)
+            val covered=summary.nextRequests.flatMap{it.covered}.toSet()
+            (summary.next+summary.rows.filter{it.bill.id in covered}).distinctBy{it.plan.id}.filter{r->
+                r.plan.origin=="POOL"||r.plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==r.plan.id}
+            }
+        }
+        var choosing by rememberSaveable{mutableStateOf(false)}
+        if(candidates.isNotEmpty())YButton(word("更改付款方式","支払方法を変更"),{choosing=true},Modifier.testTag("finance-overview-compare"))
+        if(choosing)YSheet(word("选择付款安排","支払予定を選択"),{choosing=false}){
+            candidates.forEach{row->
+                FinancialCompactRow(row.plan.name,listOf(row).cashLabel(currency),row.bill.date,"finance-compare-candidate-${row.plan.id}"){
+                    choosing=false;arrangementPlan=row.plan.id
+                }
+            }
+        }
         val pages=if(account.type==AccountType.LOAN.name)listOf("contracts","records","rules","limits","history","drafts") else listOf("records","rules","limits","history","drafts")
         pages.forEach{id->FinancialDirectoryRow(id,financialTaskLabel("manage/$id")){navigate("manage/$id")}}
     }else if(tab=="manage/drafts") {
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},alwaysExpanded=true)
     }else if(tab=="manage/history") {
-        FinancialBatchHistoryList(s.book.id,account.id,vm,{id->navigate("plans");selectedPlan=id})
+        finance.arrangements.filter{change->finance.plans.any{it.id==change.originalPlanId&&it.accountId==account.id}}.forEach{change->
+            val target=finance.plans.first{it.id==change.targetPlanId}
+            val original=finance.plans.first{it.id==change.originalPlanId}
+            ThemeAuditPanel(original.name+" → "+target.name){
+                vm.repository.arrangementBaselineIssue(s,finance,target)?.let{YText(confirmationReason(it),12)}
+                original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}
+                YLink(word("原安排版本","元の予定の履歴"),{planHistory=original.id})
+                YLink(word("办理后版本","手続き後の履歴"),{planHistory=target.id})
+                if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)
+                    YButton(word("重核来源与清偿","元データ・返済を再確認"),{reconciliationPlan=target.id},Modifier.testTag("finance-reconcile-${target.id}"))
+            }
+        }
+        FinancialBatchHistoryList(s.book.id,account.id,vm,{id->navigate("plans");selectedPlan=id;planReturn="manage/history"})
         FinancialDirectoryRow("history-rules",word("规则版本历史","条件のバージョン履歴")){history=true;navigate("rules",returnTo="manage/history")}
         FinancialDirectoryRow("history-limits",word("额度配置版本历史","利用枠設定の履歴")){navigate("limits",returnTo="manage/history")}
         finance.plans.filter{it.accountId==account.id&&it.mode!="SINGLE"}.forEach{plan->
@@ -255,7 +290,7 @@ import kotlinx.serialization.encodeToString
             val bill=finance.bills.firstOrNull{it.id==selectedPeriod&&it.planId==plan.id}
             if(bill!=null)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,account.id,
                 plan.name+" · "+word("核对第 ${bill.number} 期","第 ${bill.number} 回を照合"),month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
-            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id})
+            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
                 {if(plan.origin=="POOL")poolTarget=it else prediction=it},{reconciliationParents=emptyList();reconciliationPlan=it})
         }
@@ -271,10 +306,10 @@ import kotlinx.serialization.encodeToString
     poolPaymentPlan?.let{id->finance.plans.firstOrNull{it.id==id&&it.active&&it.origin=="POOL"}?.let{plan->FinancialPoolPaymentEditor(s,account,finance,plan,vm,{poolPaymentPlan=null},{poolPaymentReturn=id;poolPaymentPlan=null;poolTarget=id},{bill->poolPaymentReturn=id;poolPaymentPlan=null;confirming=bill})}}
     reconciliationPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{plan->FinancialReconciliationEditor(s,account,finance,plan,vm,{reconciliationPlan=reconciliationParents.lastOrNull();reconciliationParents=reconciliationParents.dropLast(1)},{bill->reconciliationReturn=id;reconciliationPlan=null;confirming=bill},{parent->reconciliationParents=reconciliationParents+id;reconciliationPlan=parent})}}
     arrangementPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialArrangementEditor(s,account,finance,it,vm,{arrangementPlan=null},{pool->arrangementReturn=id;arrangementPlan=null;poolTarget=pool},{bill->arrangementReturn=id;arrangementPlan=null;confirming=bill})}}
-    planHistory?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialPlanHistory(it,vm,{planHistory=null},{planId->planHistory=null;navigate("plans");selectedPlan=planId})}}
+    planHistory?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialPlanHistory(it,vm,{planHistory=null},{planId->planHistory=null;val source=tab;navigate("plans");selectedPlan=planId;if(source=="manage/history")planReturn=source})}}
     movement?.let{kind->
         if(kind in listOf("borrow","opening"))FinancialBorrowingEditor(s,account,vm,{movement=null},kind=="opening",finance.contracts.firstOrNull{it.id==movementTarget})
-        else FinancialRepaymentEditor(s,account,finance,vm,{movement=null},eventId=movementTarget.takeIf{kind=="repay-edit"},checkedDebit=movementTarget?.takeIf{kind=="repay-observed"}?.let{vm.repository.json.decodeFromString<CheckedDebit>(it)},billId=movementTarget.takeIf{kind=="repay-bill"},contractId=movementTarget.takeIf{kind=="repay-contract"},paymentDate=movementTarget.takeIf{kind=="repay-date"})
+        else FinancialRepaymentEditor(s,account,finance,vm,{movement=null},requestId=movementTarget.takeIf{kind=="repay-request"},eventId=movementTarget.takeIf{kind=="repay-edit"},checkedDebit=movementTarget?.takeIf{kind=="repay-observed"}?.let{vm.repository.json.decodeFromString<CheckedDebit>(it)},billId=movementTarget.takeIf{kind=="repay-bill"},contractId=movementTarget.takeIf{kind=="repay-contract"},paymentDate=movementTarget.takeIf{kind=="repay-date"})
     }
     debtReason?.let{reason->DebtReasonSheet(s,account,finance,vm,reason,{debtReason=null},
         onRecord={e->debtReason=null;if(e.kind in listOf("EXPENSE","TRANSFER")&&s.draft==null)vm.editEntry(s,e)else onRecord(e)},

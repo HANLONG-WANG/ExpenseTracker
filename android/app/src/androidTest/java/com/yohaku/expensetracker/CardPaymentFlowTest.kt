@@ -42,7 +42,7 @@ class CardPaymentFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -120,12 +120,12 @@ class CardPaymentFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.repayments?.any{it.eventId==pending}==true}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial")
+            tapTag("account-$card")
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-overview-next").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("finance-overview-amount").assertTextEquals("≈ ¥520")
+            ui.onNodeWithTag("finance-funding-amount-"+saved.accounts.single{it.name=="引落銀行"}.id).assertTextEquals("≈ ¥520")
             ui.onNodeWithTag("finance-overview-next").performScrollTo();if (visualEnabled()) ui.waitUntil(5000){vm.notice.value==null};shot("$theme-$language-card-overview")
             ui.onNodeWithTag("finance-pending-$pending").assertExists()
-            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("¥500")))
+            ui.onNodeWithTag("finance-overview-repay").assertExists()
             tapTag("finance-attention-CARD_PAYMENT_CHOICE_REQUIRED")
             val unchosen=saved.visibleEvents.single{it.merchant=="未補完の利用"}
             tapTag("finance-unplanned-${unchosen.id}")
@@ -134,7 +134,7 @@ class CardPaymentFlowTest {
             ui.entryAction("entry-cancel-edit").performClick()
             val bank=saved.accounts.single{it.name=="引落銀行"}
             ui.onNodeWithTag("finance-funding-${bank.id}").performScrollTo();shot("$theme-$language-card-funding")
-            tapTag("finance-next-statement")
+            tapTag("finance-tab-statement")
             ui.onNodeWithTag("finance-statement-amount").assertTextEquals("≈ ¥1,020")
             ui.onNodeWithTag("finance-statement-total").performScrollTo();shot("$theme-$language-card-statement")
             val later=saved.events.single{it.merchant=="翌々月の利用"}
@@ -173,7 +173,7 @@ class CardPaymentFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial")
+            tapTag("account-$card")
             val choices="finance-attention-CARD_PAYMENT_CHOICE_REQUIRED"
             ui.waitUntil(10000){ui.onAllNodesWithTag(choices).fetchSemanticsNodes().isNotEmpty()}
             val opening=ui.onNodeWithTag("finance-attention-UNASSIGNED_OPENING")

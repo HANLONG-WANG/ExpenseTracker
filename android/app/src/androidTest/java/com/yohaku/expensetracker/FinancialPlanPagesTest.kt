@@ -42,7 +42,7 @@ class FinancialPlanPagesTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -103,7 +103,7 @@ class FinancialPlanPagesTest {
             }
             val (book,card,plan,bill)=values
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans")
             ui.onNodeWithText("夜の喫茶",substring=true).performScrollTo().assertExists()
             shot("$theme-$language-merchant-source-list")
             tapTag("finance-plan-row-$plan")
@@ -138,7 +138,7 @@ class FinancialPlanPagesTest {
             val (book,card,plan)=values
             val before=runBlocking{db.financialDao().bills(book,plan).sortedBy{it.number}}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans")
             tapTag("finance-plan-row-$plan");tapTag("finance-recalculate-$plan")
             // Opening the editor and immediately saving used to discard the fee.
             tapTag("prediction-preview")
@@ -186,7 +186,7 @@ class FinancialPlanPagesTest {
             }
             val book=ids[0];val bank=ids[1];val card=ids[2];val loan=ids[3];val six=ids[4];val pool=ids[5];val contract=ids[6]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans")
             ui.onAllNodes(hasTestTag("finance-plan-row-$six") or hasTestTag("finance-plan-row-$pool")).assertCountEquals(2)
             vm.financialState.value!!.bills.filter{it.planId in listOf(six,pool)}.forEach{ui.onNodeWithTag("finance-bill-${it.id}").assertDoesNotExist();ui.onNodeWithTag("finance-plan-period-${it.id}").assertDoesNotExist()}
             assertEquals(6,vm.financialState.value!!.bills.count{it.planId==six&&it.active});assertEquals(14,vm.financialState.value!!.bills.count{it.planId==pool&&it.active})
@@ -210,7 +210,7 @@ class FinancialPlanPagesTest {
             // A statement period returns to its month, while the plan's own back path returns to the list.
             tapTag("finance-tab-statement");tapTag("finance-statement-next");tapTag("statement-bill-${first.id}");tapTag("finance-back")
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected();ui.onNodeWithTag("statement-bill-${first.id}").assertExists()
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("account-financial");tapTag("finance-tab-plans")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("finance-tab-plans")
             ui.onNodeWithTag("finance-add-plan").assertDoesNotExist();ui.onNodeWithTag("finance-pool-open").assertDoesNotExist();shot("$theme-$language-plans-empty")
             // Both a different mode and a different source must be absent from candidates.
             runBlocking {

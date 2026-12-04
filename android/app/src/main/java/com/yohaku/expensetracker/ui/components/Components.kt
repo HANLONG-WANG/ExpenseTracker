@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -131,7 +132,11 @@ import java.time.YearMonth
     }
 }
 
+/** Provided by forms whose inline calendar shares space with other editors. */
+internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
+
 @Composable fun YField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,numeric:Boolean=false,multiline:Boolean=false,emphasizeAmount:Boolean=false,amountSymbol:String="¥",displayLabel:String=label,compactNumber:Boolean=false,readOnly:Boolean=false,expressionCurrency:com.yohaku.expensetracker.domain.model.Currency?=null,inputTag:String="field-"+label) {
+    val dismissCalendar=LocalDismissFieldCalendar.current
     var editing by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value)) }
     val fieldValue=if(editing.text==value)editing else androidx.compose.ui.text.input.TextFieldValue(value,androidx.compose.ui.text.TextRange(value.length))
     val expression=expressionCurrency!=null&&com.yohaku.expensetracker.domain.model.AmountExpression.isExpression(value)
@@ -155,7 +160,7 @@ import java.time.YearMonth
     Column(modifier.fillMaxWidth().testTag("field-group-"+label),verticalArrangement=Arrangement.spacedBy(if(journal)6.dp else if(objects)9.dp else 10.dp)) {
         FieldLabel(displayLabel,inkMark=true,compactNumber=compactNumber)
         Box(Modifier.fillMaxWidth()){
-            BasicTextField(fieldValue,onValueChange={change(it)},Modifier.testTag(inputTag).semantics{contentDescription=displayLabel}.fillMaxWidth().then(frame).then(inset).height(textHeight).wrapContentHeight(Alignment.CenterVertically,unbounded=true),
+            BasicTextField(fieldValue,onValueChange={change(it)},Modifier.onFocusChanged{if(it.isFocused)dismissCalendar()}.testTag(inputTag).semantics{contentDescription=displayLabel}.fillMaxWidth().then(frame).then(inset).height(textHeight).wrapContentHeight(Alignment.CenterVertically,unbounded=true),
                 textStyle=TextStyle(color=if(journal&&emphasizeAmount)t.accent else t.ink,fontFamily=if(emphasizeAmount||compactNumber)t.number else t.body,fontSize=size.sp,lineHeight=textLine.sp,fontWeight=if(objects&&emphasizeAmount)FontWeight.Medium else FontWeight.Normal,letterSpacing=(if(compactNumber)-.6f else if(emphasizeAmount)if(objects||journal)-2f else -1.7f else 0f).sp),cursorBrush=SolidColor(t.accent),singleLine=!multiline,readOnly=readOnly,onTextLayout={lines=it.lineCount},
                 keyboardOptions=KeyboardOptions(keyboardType=if(numeric)KeyboardType.Decimal else KeyboardType.Text))
             if(objects&&!emphasizeAmount)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-13).dp,y=(-6).dp).size(13.dp,3.dp).background(Color(0xffe5d4ba),RoundedCornerShape(5.dp)))
@@ -207,12 +212,13 @@ import java.time.YearMonth
 @Composable fun YSelectTrigger(label:String,open:Boolean,onToggle:()->Unit,displayLabel:String=label,value:@Composable RowScope.()->Unit) {
     val t=LocalYohaku.current
     val objectTheme=t.id=="objects"
+    val dismissCalendar=LocalDismissFieldCalendar.current
     val stateLabel=if(open)word("已展开","展開中") else word("已收起","折りたたみ")
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
     FieldLabel(displayLabel,Modifier.padding(bottom=if(t.id=="journal")6.dp else if(objectTheme)9.dp else 10.dp))
     val trigger=if(objectTheme)Modifier.drawBehind{drawRoundRect(Color(0x18d6b991),topLeft=Offset(0f,2.dp.toPx()),size=this.size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(13.dp.toPx()))}.background(Color(0xfff4ead8),RoundedCornerShape(13.dp)).border(1.dp,Color(0xffe5d0b0),RoundedCornerShape(13.dp)).padding(13.dp) else if(t.id=="journal")Modifier.padding(start=2.dp,end=2.dp,top=12.dp,bottom=8.dp) else Modifier.padding(vertical=13.dp)
-    Column(Modifier.testTag("select-trigger-"+label).fillMaxWidth().semantics{stateDescription=stateLabel}.clickable(role=Role.Button){if(!open){focus.clearFocus();keyboard?.hide()};onToggle()}) {
+    Column(Modifier.testTag("select-trigger-"+label).fillMaxWidth().semantics{stateDescription=stateLabel}.clickable(role=Role.Button){if(!open){dismissCalendar();focus.clearFocus();keyboard?.hide()};onToggle()}) {
         Row(Modifier.fillMaxWidth().then(trigger),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             value()
             if(objectTheme)Box(Modifier.size(20.dp).background(Color(0xffdfc4a0),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(if(open)"−" else "＋",14,color=Color(0xffa1784d),lineHeightMultiplier=20f/14,cssLineBox=true)}

@@ -134,7 +134,7 @@ class UiShellFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-${if(fromFinance)card else bankB}")
             if(fromFinance) {
-                tapTag("account-financial")
+                tapTag("finance-bank-risk-$bankB")
                 tap(if(language=="ja")"実入金の記録を補完" else "补记已实际到账收入")
             } else {
                 tapTag("account-cash-risk")

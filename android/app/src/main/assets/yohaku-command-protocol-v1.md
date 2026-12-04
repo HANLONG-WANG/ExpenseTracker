@@ -285,7 +285,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 
 - `financialRule.addVersion` 覆盖全部信用卡/贷款模式与还款方法；`financialRule.validate` 根据同一期预测和实际确认账单生成核验结果，不接受云端指定“核验通过”。
 - `financialManualPlan.save` 记录完整或部分已知逐期安排；`financialPrediction.save` 新建/重算规则预测。二者输出 `prediction`。新建的手工安排和规则预测需手机事实声明。`financialBill.resolve` 输入 planId（可前步 prediction 引用）及 number，输出 `bill`；`financialBill.confirm` 保存实际账单并要求用户核对，仍输出 bill；核验命令输出 validation。
-- `financialBill.confirm` 只录一张平台账单。原金额、组成、日期及付款银行一致时保留其他期的数值并同步确认依据。有变化时，手机试运行列出可重算的后续未确认期、保留的已确认期、已关联付款、逾期或已办理项及逐项受阻原因。仅有总额也可确认，本金拆分留空。原先已经变化的来源、规则、池成员或既有清偿仍须核对。确认页的 `billConfirmation` 影响与账单、预测、历史同属本次手机 USER_FACT 核对范围。已办理事实、银行实际分录按各自记录保留。
+- `financialBill.confirm` 只录一张平台账单。原金额、组成、日期及付款银行一致时保留其他期的数值并同步确认依据。有变化时，手机试运行列出可重算的后续未确认期、保留的已确认期、已关联付款、逾期或已办理项及逐项受阻原因。仅有总额也可确认，本金拆分留空。结果旁按账本语言说明缺项、影响的数字和下一步，例如「本金拆分未确认，后续本金余额待核，请补本期本金。」原先已经变化的来源、规则、池成员或既有清偿仍须核对。确认页的 `billConfirmation` 影响与账单、预测、历史同属本次手机 USER_FACT 核对范围。已办理事实、银行实际分录按各自记录保留。
 - `financialPool.save` 建立、采纳已有安排、对账或重算余额池，输出 prediction。明确 openingMinor 与 sourceDate。已有池须提交明确 terms。新池可给出明确 terms，也可在能力支持时改给 candidateCount（1–1200）由手机从同模式首期依据与账期条件推算区间、扣款日及起始序号；付款日或区间无法推出时须补资料。两种输入互斥；不猜期初范围，未分配还款按 `unallocatedShares:[{eventId,minor}]` 指定（eventId 支持类型引用）；adoptedFees 明确采纳安排的费用归属。旧池付款变更历史自动保留，不能借重算抹除。
 - `financialArrangement.record` 的 `input` 使用完整安排业务字段，支持分期/循环、手工逐期、池转出、并池、原费用处理、清偿分配迁移和贷款额度影响；外层 `appliedAt` 是用户提供的实际办理时刻。输出 prediction、arrangement。`financialArrangement.reconcile` 重核来源、退款、清偿、原保留账期及池证据，输出 prediction；poolUnallocatedShares 是已有付款 ID 到整数的映射。资料缺失或冲突整批失败。
 - `financialPool.changePayment` 使用 `{input:{planId,effectiveDate,setting,feeMinor,...},appliedAt}`，记录已办理的共同月付款变更，输出 prediction。

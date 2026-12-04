@@ -20,8 +20,22 @@ data class FinancialReconciliationRemainder(val planId:String,val principalMinor
 data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val overdue:List<FinancialStatementRow>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList(),
     val requests:List<RequestFunding> = emptyList()) {
     val nextRequests get()=requests.filter{it.request.paymentDate==nextDate&&it.minor!=0L}
+    val nextBillIds get()=(next.map{it.bill.id}+nextRequests.flatMap{it.covered}).toSet()
     val nextNeed get()=(next.map{it.rollingMinor}+nextRequests.map{it.minor}).knownTotal()
 }
+internal fun FinancialAccountSummary.currentRemainders(finance:FinancialGraph,billId:String?=null):List<FinancialReconciliationRemainder> {
+    if(reconciliationRemainders.isEmpty())return emptyList()
+    val due=nextBillIds
+    if(billId!=null&&billId !in due)return emptyList()
+    val relevant=billId?.let{setOf(it)}?:due
+    return reconciliationRemainders.filter{remainder->
+        val target=finance.plans.first{it.id==remainder.planId}
+        // A pool obligation shared with other arrangements needs a link to this particular review.
+        finance.reconciliationTargetBills(target).any{bill->bill.id in relevant&&
+            (bill.planId==target.id||target.reconciliation()?.input?.bills?.any{it.billId==bill.id}==true)}
+    }
+}
+
 fun Iterable<Long?>.knownTotal():Long? {var value=0L;for(n in this)value=addExact(value,n?:return null);return value}
 fun List<FinancialStatementRow>.statementTotals()=FinancialStatementTotals(map{r->r.outstanding.principalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.feeMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.knownTotalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{it.pendingTotalMinor}.knownTotal(),map{it.cashRequiredMinor}.knownTotal(),count{it.bill.confirmed},count{!it.bill.confirmed})
 internal fun List<FinancialStatementRow>.nextCashPayment(asOf:String):List<FinancialStatementRow> {

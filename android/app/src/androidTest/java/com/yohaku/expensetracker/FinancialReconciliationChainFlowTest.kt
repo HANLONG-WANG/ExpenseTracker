@@ -43,7 +43,7 @@ class FinancialReconciliationChainFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -99,7 +99,7 @@ class FinancialReconciliationChainFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val graph=runBlocking{db.financialDao().graph(book).first()!!}
             val first=graph.bills.first{it.planId==child&&it.number==1};val rootBill=graph.bills.first{it.planId==root}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,child);tapTag("finance-reconcile-$child")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,child);revealPlanAction(ui,"finance-reconcile-$child");tapTag("finance-reconcile-$child")
             fun replace(tag:String,value:String){ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)}
             fun principal()=textField(text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal")
             replace("reconciliation-principal","1200")
@@ -159,7 +159,7 @@ class FinancialReconciliationChainFlowTest {
             if(cancelParentFee)assertEquals(10L,after.billOutstanding(f.bills.first{it.id==previousBill.id}).feeMinor)
             assertEquals(1200L,after.balance(after.accounts.first{it.id==card}));assertEquals(10000L,after.balance(after.accounts.first{it.id==bank}));assertEquals(1,after.visibleEvents.size)
             for(target in listOf(parent,child))assertNull(runBlocking{db.financialDao().draft(book,FinancialDraftContext("ARRANGEMENT_REVIEW",card,targetId=target).slot())})
-            tapTag("finance-tab-plans");openFinancialPlan(ui,vm,child);tapTag("finance-plan-history-$child");tapTag("finance-plan-version-open-${plan.revision}");ui.onNodeWithTag("reconciliation-history").performScrollTo();shot("$theme-$language-chain-history");tapTag("sheet-close")
+            tapTag("finance-tab-plans");openFinancialPlan(ui,vm,child);revealPlanAction(ui,"finance-plan-history-$child");tapTag("finance-plan-history-$child");tapTag("finance-plan-version-open-${plan.revision}");ui.onNodeWithTag("reconciliation-history").performScrollTo();shot("$theme-$language-chain-history");tapTag("sheet-close")
             assertNull(vm.error.value)
         }
     }

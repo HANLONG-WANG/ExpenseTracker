@@ -49,7 +49,7 @@ import java.time.*
     var fee by financialField("fee"){""}
     var loanLimitDelta by financialField("loanLimitDelta"){""}
     var encoded by financialField("encoded"){"[]"}
-    var manual by financialField("manual"){false}
+    var manual by financialField("manual"){true}
     var manualComplete by financialField("manualComplete"){false}
     var movesJson by financialField("clearingMoves"){"[]"}
     val clearingMoves=vm.repository.json.decodeFromString<List<ClearingMoveDraft>>(movesJson)
@@ -86,12 +86,12 @@ import java.time.*
         onClose={vm.financialArrangementReview.value=null;platform=false;exception=false;onClose()},
         onBack={if(applying){applying=false;platform=false;exception=false}else vm.financialArrangementReview.value=null},
         scrollState=if(applying)applyScroll else if(review!=null)reviewScroll else formScroll,actions={
-            if(review==null){YButton(word("比较当前与新方案","現在と新プランを比較"),{vm.execute {
+            if(review==null){YButton(if(manual)word("核对已办理的安排","手続き済みの内容を確認")else word("比较当前与新方案","現在と新プランを比較"),{vm.execute {
                 val moves=clearingMoves.map{move->require(move.destination!=null){"请选择每部分的清偿归属 / 各部分の返済先を選択してください"};ArrangementClearingMove(move.allocationId,if(move.destination=="ORIGINAL"||move.destination.startsWith("POOL:"))null else move.destination.toInt(),Money.parse(move.principal,currency).minor,Money.parse(move.interest,currency).minor,Money.parse(move.fee,currency).minor,move.destination.takeIf{it.startsWith("POOL:")}?.removePrefix("POOL:"))}
                 val paymentRows=if(merging)mergeRows else rows
-                val input=FinancialArrangementInput(old.id,name,selected,FinancialScheduleTerms(effective,paymentRows.map{it.date},if(revolving&&!manual)paymentRows.map{AccrualWindow(it.start,it.end)}else emptyList(),firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toIntOrNull()?:0),if(merging)destinationInput?.paymentAccountId else bank,treatment?.let{OriginalFeeTreatment.valueOf(it)},fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
+                val input=FinancialArrangementInput(old.id,name,selected,FinancialScheduleTerms(effective,paymentRows.map{it.date},if(revolving&&(merging||!manual))paymentRows.map{AccrualWindow(it.start,it.end)}else emptyList(),firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toIntOrNull()?:0),if(merging)destinationInput?.paymentAccountId else bank,treatment?.let{OriginalFeeTreatment.valueOf(it)},fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
                     mergePoolId=destinationPool?.id?.takeIf{merging},mergeFeeDate=mergeFeeDate.takeIf{merging},mergeFeeIncludedInRetained=merging&&mergeIncluded,loanLimitDeltaMinor=loanLimitDelta.takeIf{it.isNotBlank()}?.let{Money.parseSigned(it,currency).minor},
-                    manualPeriods=if(manual&&!merging)rows.map{r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,r.principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=manualComplete,
+                    manualPeriods=if(manual&&!merging)rows.map{r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,r.principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=manualComplete&&!merging,
                     poolSelection=if(old.origin=="POOL")PoolArrangementSelection(poolParts.map{part->PoolBillTransfer(part.billId,Money.parse(part.principal,currency).minor,if(treatment==OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name)part.cancelFee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}else null)},unbilled.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}?:0)else null)
                 vm.financialReviewRefreshed.value=false;vm.financialArrangementReview.value=vm.repository.previewFinancialArrangement(s.book.id,input.copy(referenceRates=cashReferenceRates(s,finance,vm.referenceRates)))
             }
@@ -104,7 +104,7 @@ import java.time.*
         }) {
         if(review==null) {
             FinancialDraftNotice()
-            FinancialReviewSection(old.name){YText(word("选择新安排并比较当前与未来付款。试算不改账、不增加借款；真实办理后再独立确认。","新しい予定で現在と将来の支払を比較します。試算で記録・借入は変えず、実際の手続き後に別途確定します。"),11)}
+            FinancialReviewSection(old.name){YText(word("先登记平台已办理的日期与金额。需要比较时可展开试算。","手続き済みの日付と金額を入力します。比較したいときは試算を開けます。"),11)}
             YText(financeLabel(old.mode)+" → "+financeLabel(mode),14)
             YField(word("新方案名称","新プラン名"),name,{name=it})
             val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
@@ -130,7 +130,7 @@ import java.time.*
             }
             val dates=mutableListOf(YDateField("effective",word("变更生效日","変更適用日"),effective))
             if(destinationPool==null) {
-                YToggle(word("手动录入平台新方案","返済先の新プランを手入力"),manual,{manual=it},Modifier.testTag("arrangement-manual"))
+                YToggle(word("试算不同方案","別のプランを試算"),!manual,{manual=!it;clearRows()},Modifier.testTag("arrangement-manual"))
                 if(manual) {
                     YText(word("按平台给出的日期和金额录入，无需配置计算规则。本金或费用未知请留空；这里的金额不含上方另列的变更费，变更费只加入新方案首期。","返済先の支払日・金額を入力し、計算条件は不要です。元金・手数料が不明なら空欄にしてください。各回は別途変更手数料を含めず、変更手数料は初回にのみ加えます。"),11)
                     YToggle(word("已列出完整新方案","新プランの全期間を入力済み"),manualComplete,{manualComplete=it},Modifier.testTag("arrangement-manual-complete"))
@@ -288,7 +288,7 @@ import java.time.*
             RecordFacts(listOf(word("本金","元金") to Money(currency,row.principalMinor!!).display(),word("利息","利息") to Money(currency,row.interestMinor!!).display(),word("费用","手数料") to Money(currency,row.feeMinor!!).display()))
         }
     }}
-    YText(word("这只是试算，不修改账单或办理业务。逾期待付和保留费用仍显示在新方案中。","試算のみで請求・手続きは変更しません。延滞の未払分・保持する手数料も新プランに表示します。"),11)
+    FinancialExplanation(word("试算说明","試算について"),word("这只是试算，不修改账单或办理业务。逾期待付和保留费用仍显示在新方案中。","試算のみで請求・手続きは変更しません。延滞の未払分・保持する手数料も新プランに表示します。"))
     if(r.deadlines.isEmpty())YText(word("具体变更期限尚未配置，请以平台确认为准。","対象の変更締切は未設定です。返済先で確認してください。"),12,color=LocalYohaku.current.warm)
     r.deadlines.forEach{d->YText(FinancialDisplayFacts.time(d.instant(),ZoneId.of(d.zoneId),LocalLanguage.current)+" · "+if(vm.repository.clock.instant()>d.instant())word("已过期限","期限経過")else word("期限内","期限内"),12,color=LocalYohaku.current.warm)}
     when(val result=r.calculation) {

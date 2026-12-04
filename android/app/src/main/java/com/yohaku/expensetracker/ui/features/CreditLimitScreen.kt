@@ -48,7 +48,7 @@ import kotlinx.serialization.json.*
     RecordFacts((if(showCapacity)listOf(word("设置上限","設定上限") to limitMoney(currency,value.capacityMinor))else emptyList())+listOf(word("预计占用","予測使用額") to limitMoney(currency,value.usedMinor),word("≈ 预计可用","≈ 利用可能額") to limitMoney(currency,value.availableMinor)))
     if(value.excessMinor?.let{it>0}==true)YText(word("预计超额：","予測超過額：")+limitMoney(currency,value.excessMinor),12,color=LocalYohaku.current.warm)
 }
-@Composable internal fun CreditLimitSection(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel) {
+@Composable internal fun CreditLimitSection(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onRecord:(EventEntity)->Unit) {
     val graph by vm.creditLimitState.collectAsStateWithLifecycle()
     val l=graph?.takeIf{it.book.id==s.book.id}
     if(l==null){YText(word("正在读取额度资料…","利用枠情報を読込中…"),12);YButton(word("重新读取","再読込"),vm::retryRead);return}
@@ -59,7 +59,7 @@ import kotlinx.serialization.json.*
     var history by rememberSaveable(s.book.id,a.id){mutableStateOf(false)}
     var voidId by rememberSaveable(s.book.id,a.id){mutableStateOf<String?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YText(word("额度不是现金，不计入资产、收入或预算。以下为本地预计，平台确认值另列。","利用枠は現金ではなく、資産・収入・予算には加えません。以下の予測と返済先の確認値は別に表示します。"),12)
+    FinancialExplanation(word("额度估算说明","利用枠の見積もりについて"),word("额度不是现金，不计入资产、收入或预算。以下为本地预计，平台确认值另列。","利用枠は現金ではなく、資産・収入・予算には加えません。以下の予測と返済先の確認値は別に表示します。"))
     Panel(Modifier.testTag("limit-estimate")) {
         LimitAmountFacts(limitLabel("TOTAL"),value.total,c,showCapacity=a.type!=AccountType.CREDIT.name||value.config?.sharing !in listOf("TOTAL_ONLY","SEPARATE_CAPS","SHARED_SUBPOOL"))
         if(a.type==AccountType.CREDIT.name) {
@@ -73,6 +73,14 @@ import kotlinx.serialization.json.*
         YButton(word("设置额度 / 更新占用基准","利用枠・使用額基準を設定"),{editor="config"},Modifier.testTag("limit-configure"),primary=true,enabled=!busy)
     }
     val group=value.groupId?.let{id->l.groups.first{it.id==id}}
+    ThemeSection(word("平台可用值","返済先の利用可能額"),"OBSERVED, WITH A DATE")
+    LimitObservations(s,f,l,vm,a.id,null,c)
+    YButton(word("记录平台可用值","返済先の確認値を記録"),{target=null;editor="observation"},Modifier.testTag("limit-observe"),enabled=!busy)
+    if(group!=null&&value.effectiveTotalMinor!=null&&value.total.availableMinor!=null&&value.effectiveTotalMinor<value.total.availableMinor)
+        YText(group.name+" · "+word("共享组限制后可用","共通枠適用後")+" "+limitMoney(c,value.effectiveTotalMinor),13)
+    var advanced by rememberSaveable(a.id){mutableStateOf(false)}
+    YButton(word("更多 · 额度高级设置","その他・利用枠の詳細"),{advanced=!advanced},Modifier.testTag("limit-advanced"))
+    if(advanced){
     ThemeSection(word("跨账户共享额度","口座間の共通枠"),"SHARED CAPACITY")
     if(group!=null) {
         val estimate=groupCreditLimit(s,f,l,group.id,date)
@@ -86,9 +94,6 @@ import kotlinx.serialization.json.*
             LimitObservations(s,f,l,vm,null,group.id,c)
         }
     }else YButton(word("建立共享额度组","共通枠を作成"),{target=null;editor="group"},Modifier.testTag("limit-group-add"),enabled=!busy)
-    ThemeSection(word("平台可用值","返済先の利用可能額"),"OBSERVED, WITH A DATE")
-    LimitObservations(s,f,l,vm,a.id,null,c)
-    YButton(word("记录平台可用值","返済先の確認値を記録"),{target=null;editor="observation"},Modifier.testTag("limit-observe"),enabled=!busy)
     ThemeSection(word("实际额度恢复确认","実際の枠回復確認"),"RECOVERY CONFIRMATIONS")
     YText(word("规则推算可被逐笔实际确认替代。部分确认后，其余本金继续占用；不按实付总额恢复额度。","個別の実確認は条件による予測に優先します。一部確認後の残り元金は使用中として保持し、出金総額で枠を回復しません。"),11)
     val payments=limitPayments(s,f,a.id)
@@ -100,8 +105,10 @@ import kotlinx.serialization.json.*
     l.recoveries.filter{it.accountId==a.id}.sortedByDescending{it.createdAt}.forEach{r->Panel {
         YText(r.date+" · "+Money(c,r.principalMinor).display(),14)
         YText(when{r.voidedAt!=null->word("已作废 · 保留原始记录","無効・元の記録を保持");payments.none{it.eventId==r.eventId&&it.proof==r.sourceProof}->word("付款根据信息已变，需核对并作废后重录","支払根拠が変更されています。確認して無効化後に再記録してください");else->word("已确认实际恢复","実回復を確認済み")},12,color=LocalYohaku.current.warm)
+        s.visibleById[r.eventId]?.let{e->YLink(word("查看原付款","元の支払を見る"),{onRecord(e)})}
         if(r.voidedAt==null)YButton(word("作废这次恢复确认","この回復確認を無効にする"),{voidId=r.id},enabled=!busy)
     }}
+    }
     YButton(word("配置版本历史","設定の履歴")+if(history)" −"else" +",{history=!history},Modifier.testTag("limit-history"))
     if(history) {
         l.configs.filter{it.accountId==a.id}.sortedByDescending{it.version}.forEach{Panel{FinancialLimitRelationship(it,c);LimitConfigFacts(it);LimitAmountFacts(word("当时配置与占用基准","当時の設定と使用額基準"),LimitAmount(it.totalMinor,it.usedTotalMinor,null,null),c,showCapacity=it.sharing !in listOf("TOTAL_ONLY","SEPARATE_CAPS","SHARED_SUBPOOL"))}}

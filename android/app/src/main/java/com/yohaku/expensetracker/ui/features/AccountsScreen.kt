@@ -3,7 +3,9 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
@@ -21,7 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.db.AccountEntity
-import com.yohaku.expensetracker.data.repository.cashBalanceAt
+import com.yohaku.expensetracker.data.repository.*
 import java.time.LocalDate
 import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.ReferenceRates
@@ -29,7 +31,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now()) {
+@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet()) {
     val t=LocalYohaku.current
     val funds=s.accounts.filter{!AccountType.valueOf(it.type).debt}
     val debts=s.accounts.filter{AccountType.valueOf(it.type).debt}
@@ -55,11 +57,11 @@ import com.yohaku.expensetracker.ui.theme.*
             if(list.isEmpty())empty()
             if(twoColumns)list.chunked(2).forEachIndexed{row,pair->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 12.dp)){
-                    pair.forEachIndexed{column,a->AccountCell(s,a,row*2+column,{onSelect(a)},today,column,row==(list.size-1)/2,Modifier.weight(1f).fillMaxHeight())}
+                    pair.forEachIndexed{column,a->AccountCell(s,a,row*2+column,{onSelect(a)},today,column,row==(list.size-1)/2,Modifier.weight(1f).fillMaxHeight(),accountScheduleNote(s,a,timeline,a.id in attentionAccounts))}
                     if(pair.size==1)Spacer(Modifier.weight(1f))
                 }
             }
-            else list.forEachIndexed{i,a->AccountCard(s,a,i,{onSelect(a)},today,i==list.lastIndex)}
+            else list.forEachIndexed{i,a->AccountCard(s,a,i,{onSelect(a)},today,i==list.lastIndex,accountScheduleNote(s,a,timeline,a.id in attentionAccounts))}
         }
     }
     Accounts(funds,Modifier.padding(top=8.dp,bottom=12.dp).testTag("funds-account-list")){YEmpty(word("添加第一个账户","最初の口座を追加"),onAdd,word("添加账户","口座を追加"))}
@@ -86,9 +88,8 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun AccountCard(s:BookSnapshot,a:AccountEntity,index:Int,onClick:()->Unit,today:LocalDate=LocalDate.now(),last:Boolean=false) {
+@Composable internal fun AccountCard(s:BookSnapshot,a:AccountEntity,index:Int,onClick:()->Unit,today:LocalDate=LocalDate.now(),last:Boolean=false,schedule:AccountScheduleNote?=null) {
     val t=LocalYohaku.current
-    val narrow=LocalConfiguration.current.screenWidthDp<=360
     val debt=AccountType.valueOf(a.type).debt
     val amount=Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display()
     val baseNote=if(!a.active)word("已停用 · 请核对资金安排","停止中・資金予定を確認")else if(debt)accountTypeName(AccountType.valueOf(a.type))+" · "+word("当前欠款","現在の借入残高") else accountTypeName(AccountType.valueOf(a.type))
@@ -96,17 +97,23 @@ import com.yohaku.expensetracker.ui.theme.*
     val click=Modifier.testTag("account-"+a.id).fillMaxWidth().clickable(role=Role.Button,onClick=onClick)
     when(t.id){
         "magazine"->Column(click){
-            Row(Modifier.fillMaxWidth().padding(vertical=19.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy((if(narrow)7 else 11).dp)){
-                YText(a.currency,8,Modifier.width(29.dp).drawBehind{drawLine(t.line,Offset(size.width,0f),Offset(size.width,size.height),1.dp.toPx())}.padding(end=5.dp),color=t.accent,lineHeightMultiplier=11f/8,cssLineBox=true)
-                Column(Modifier.weight(1f)){YText(a.name,if(narrow)11 else 13,bold=true,lineHeightMultiplier=1.8f,cssLineBox=true);YText(note,9,Modifier.padding(top=7.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)}
-                YText(amount,if(narrow)17 else 20,number=true,lineHeightMultiplier=22f/20,cssLineBox=true)
-                if(!narrow)YText("↗",13,color=t.muted,lineHeightMultiplier=19f/13,cssLineBox=true)
+            Column(Modifier.padding(vertical=15.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                    YText(a.currency,8,Modifier.drawBehind{drawLine(t.line,Offset(size.width,0f),Offset(size.width,size.height),1.dp.toPx())}.padding(end=6.dp),color=t.accent)
+                    YText(a.name,13,Modifier.weight(1f),bold=true,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    YText("↗",13,color=t.muted)
+                }
+                AccountAmount(amount,a.id,20,t.ink)
+                YText(note,9,color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
             }
+            AccountSubtitle(schedule,a.id)
             if(!last)Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
         }
         "journal"->Box(click.rotate(if(index%2==0)-.3f else .4f).background(Color(0xfffff8e7)).dashedAccountBorder(t.line)){
             Column(Modifier.padding(start=15.dp,end=15.dp,top=21.dp,bottom=18.dp)){
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.Top){YText(a.name,16,Modifier.weight(1f),lineHeightMultiplier=1.8f,cssLineBox=true);YText(amount,23,number=true,lineHeightMultiplier=34f/23,cssLineBox=true)}
+                YText(a.name,16,lineHeightMultiplier=1.8f,cssLineBox=true,maxLines=1,overflow=TextOverflow.Ellipsis)
+                AccountAmount(amount,a.id,23,t.ink)
+                AccountSubtitle(schedule,a.id)
                 YText(note,11,Modifier.padding(top=14.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
             }
             YText(a.currency,10,Modifier.offset(x=13.dp,y=(-7).dp).rotate(-4f).background(Color(0xfffff3d8)).border(1.dp,t.warm).padding(horizontal=8.dp,vertical=4.dp),color=t.warm,lineHeightMultiplier=17f/10,cssLineBox=true)
@@ -118,8 +125,9 @@ import com.yohaku.expensetracker.ui.theme.*
             val border=if(debt)Color(0xffdfc5a8) else if(even)Color(0xffd0d5bd) else Color(0xffdcc49b)
             Box(click.padding(top=6.dp).background(bg,shape).border(1.dp,border,shape)){
                 Column(Modifier.padding(start=20.dp,end=20.dp,top=29.dp,bottom=21.dp)){
-                    YText(a.name,13,bold=true,lineHeightMultiplier=1.8f,cssLineBox=true)
-                    YText(amount,29,Modifier.padding(top=16.dp,bottom=8.dp),number=true,color=Color(0xffad7951),lineHeightMultiplier=42f/29,cssLineBox=true)
+                    YText(a.name,13,bold=true,lineHeightMultiplier=1.8f,cssLineBox=true,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Box(Modifier.padding(top=16.dp,bottom=8.dp)){AccountAmount(amount,a.id,29,Color(0xffad7951))}
+                    AccountSubtitle(schedule,a.id)
                     YText(note,9,color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
                 }
                 YText(a.currency,8,Modifier.offset(x=18.dp,y=(-6).dp).background(if(even&&!debt)Color(0xffa1ae87) else Color(0xffb99065),RoundedCornerShape(6.dp)).padding(horizontal=10.dp,vertical=6.dp),color=Color(0xfffff8e8),lineHeightMultiplier=11f/8,cssLineBox=true)
@@ -129,17 +137,21 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-/** One of two accounts on a line: name up to two lines, the balance pinned to the bottom on one shrinking line. */
-@Composable private fun AccountCell(s:BookSnapshot,a:AccountEntity,index:Int,onClick:()->Unit,today:LocalDate,column:Int,lastRow:Boolean,modifier:Modifier) {
+@Composable private fun AccountAmount(amount:String,id:String,size:Int,color:Color) {
+    BasicText(amount,Modifier.fillMaxWidth().testTag("account-amount-$id"),
+        style=TextStyle(color=color,fontFamily=LocalYohaku.current.number),maxLines=1,
+        autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=size.sp,stepSize=.5.sp))
+}
+
+/** One of two accounts on a line: one-line name, the balance pinned to the bottom on one shrinking line. */
+@Composable private fun AccountCell(s:BookSnapshot,a:AccountEntity,index:Int,onClick:()->Unit,today:LocalDate,column:Int,lastRow:Boolean,modifier:Modifier,schedule:AccountScheduleNote?) {
     val t=LocalYohaku.current
     val debt=AccountType.valueOf(a.type).debt
     val amount=Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display()
     val baseNote=if(!a.active)word("已停用 · 请核对资金安排","停止中・資金予定を確認")else if(debt)accountTypeName(AccountType.valueOf(a.type))+" · "+word("当前欠款","現在の借入残高") else accountTypeName(AccountType.valueOf(a.type))
     val note=listOfNotNull(baseNote,balanceGapLabel(a),if(debt)pendingRepaymentLabel(s,a.id,today.toString())else null).joinToString("\n")
     val click=modifier.testTag("account-"+a.id).clickable(role=Role.Button,onClick=onClick)
-    @Composable fun Name(size:Int,lineHeight:Float,bold:Boolean)=Text(a.name,maxLines=2,overflow=TextOverflow.Ellipsis,color=t.ink,fontSize=size.sp,lineHeight=(size*lineHeight).sp,fontFamily=t.body,fontWeight=if(bold)FontWeight.SemiBold else FontWeight.Normal)
-    @Composable fun Amount(size:Int,color:Color)=BasicText(amount,Modifier.fillMaxWidth().testTag("account-amount-"+a.id),style=TextStyle(color=color,fontFamily=t.number),maxLines=1,
-        autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=size.sp,stepSize=.5.sp))
+    @Composable fun Name(size:Int,lineHeight:Float,bold:Boolean)=Text(a.name,maxLines=1,overflow=TextOverflow.Ellipsis,color=t.ink,fontSize=size.sp,lineHeight=(size*lineHeight).sp,fontFamily=t.body,fontWeight=if(bold)FontWeight.SemiBold else FontWeight.Normal)
     when(t.id){
         // An index table: a hairline between the columns and between rows, none after the last row.
         "magazine"->Column(click.drawBehind{
@@ -152,15 +164,17 @@ import com.yohaku.expensetracker.ui.theme.*
             }
             Box(Modifier.padding(top=5.dp)){Name(13,1.5f,true)}
             YText(note,9,Modifier.padding(top=2.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+            AccountSubtitle(schedule,a.id)
             Spacer(Modifier.weight(1f).heightIn(min=10.dp))
-            Amount(20,t.ink)
+            AccountAmount(amount,a.id,20,t.ink)
         }
         "journal"->Box(click.rotate(if(index%2==0)-.3f else .4f).background(Color(0xfffff8e7)).dashedAccountBorder(t.line)){
             Column(Modifier.fillMaxHeight().padding(start=12.dp,end=12.dp,top=20.dp,bottom=14.dp)){
                 Name(15,1.5f,false)
                 YText(note,11,Modifier.padding(top=2.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+                AccountSubtitle(schedule,a.id)
                 Spacer(Modifier.weight(1f).heightIn(min=8.dp))
-                Amount(21,t.ink)
+                AccountAmount(amount,a.id,21,t.ink)
             }
             YText(a.currency,10,Modifier.offset(x=13.dp,y=(-7).dp).rotate(-4f).background(Color(0xfffff3d8)).border(1.dp,t.warm).padding(horizontal=8.dp,vertical=4.dp),color=t.warm,lineHeightMultiplier=17f/10,cssLineBox=true)
         }
@@ -173,9 +187,10 @@ import com.yohaku.expensetracker.ui.theme.*
                 Column(Modifier.fillMaxHeight().padding(start=14.dp,end=14.dp,top=24.dp,bottom=15.dp)){
                     Name(13,1.5f,true)
                     YText(note,9,Modifier.padding(top=2.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+                    AccountSubtitle(schedule,a.id)
                     Spacer(Modifier.weight(1f).heightIn(min=10.dp))
                     // Leaves room for the arrow at the bottom corner.
-                    Box(Modifier.padding(end=16.dp)){Amount(21,Color(0xffad7951))}
+                    Box(Modifier.padding(end=16.dp)){AccountAmount(amount,a.id,21,Color(0xffad7951))}
                 }
                 YText(a.currency,8,Modifier.offset(x=14.dp,y=(-6).dp).background(if(even&&!debt)Color(0xffa1ae87) else Color(0xffb99065),RoundedCornerShape(6.dp)).padding(horizontal=10.dp,vertical=6.dp),color=Color(0xfffff8e8),lineHeightMultiplier=11f/8,cssLineBox=true)
                 YText("↗",12,Modifier.align(Alignment.BottomEnd).padding(end=13.dp,bottom=17.dp),color=Color(0xffb0936c),lineHeightMultiplier=17f/12,cssLineBox=true)
@@ -186,4 +201,43 @@ import com.yohaku.expensetracker.ui.theme.*
 
 private fun Modifier.dashedAccountBorder(color:Color)=drawBehind{
     drawRect(color,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))
+}
+
+internal data class AccountScheduleNote(val full:String,val compact:String=full)
+
+@Composable private fun AccountSubtitle(note:AccountScheduleNote?,id:String) {
+    if(note==null)return
+    var width by remember{mutableIntStateOf(0)}
+    val style=TextStyle(color=LocalYohaku.current.ink,fontFamily=LocalYohaku.current.body)
+    val measure=rememberTextMeasurer()
+    val label=if(width>0&&measure.measure(note.full,style.copy(fontSize=9.sp),softWrap=false).size.width>width)note.compact else note.full
+    BasicText(label,Modifier.fillMaxWidth().onSizeChanged{width=it.width}.testTag("account-subtitle-$id"),maxLines=1,
+        style=style,autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=12.sp,stepSize=.5.sp))
+}
+
+@Composable private fun accountScheduleNote(s:BookSnapshot,a:AccountEntity,timeline:CashTimeline?,attention:Boolean):AccountScheduleNote? {
+    if(timeline==null)return null
+    val debt=AccountType.valueOf(a.type).debt
+    if(!debt&&a.type!="BANK")return null
+    val steps=timeline.steps.filter{it.item.isPaymentRequest()&&(if(debt)it.item.sourceId==a.id else it.item.accountId==a.id)}
+    val future=steps.filter{it.item.scheduledDate>=timeline.asOf}
+    val day=future.firstOrNull()?.item?.date?:return AccountScheduleNote(if(attention||steps.isNotEmpty()||balanceGapLabel(a)!=null)word("待核","要確認")else word("暂无已知扣款","引落予定なし"))
+    val due=future.takeWhile{it.item.date==day}
+    val date=day.drop(5).replace('-','/')
+    if(due.all{it.item.paidTowardEstimateMinor!=null})return AccountScheduleNote(date+" · "+word("已付待核","支払済み・要確認"))
+    val estimate=due.any{it.item.estimated}
+    val check=if(due.any{it.item.pendingRequestDetails||it.item.amountMinor==null}||attention)word(" · 待核","・要確認")else ""
+    val banks=due.map{it.item.accountId}.distinct()
+    if(debt){
+        if(banks.size>1&&null !in banks)return AccountScheduleNote(date+" · "+word("${banks.size} 家银行","${banks.size} 口座")+(if(estimate)" ≈" else "")+check)
+        val amount=outlookAmount(a.currency,due.map{it.item.amountMinor}.knownTotal(),estimate)
+        val bank=s.accounts.find{it.id==banks.singleOrNull()}
+        return AccountScheduleNote("$date $amount · "+(bank?.name?:word("待核","要確認"))+check,"$date $amount"+check)
+    }
+    val after=timeline.steps.last{it.item.accountId==a.id&&it.item.date==day&&!it.item.incoming}
+    val balance=after.baselineAfterMinor
+    if(balance!=null&&balance<0)return AccountScheduleNote(date+" · "+word("差 ","不足 ")+outlookAmount(a.currency,-balance,after.baselineEstimated))
+    val amount=outlookAmount(a.currency,due.map{it.item.accountDeltaMinor?.let(Math::negateExact)}.knownTotal(),estimate)
+    val debit=date+" "+word("扣 ","引落 ")+amount
+    return AccountScheduleNote(debit+" · "+word("扣后 ","残 ")+outlookAmount(a.currency,after.baselineAfterMinor,after.baselineEstimated),debit)
 }

@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.files.*
 import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -32,7 +33,7 @@ class FinancialProductionOverviewTest {
     @After fun cleanFixture(){DeviceClock.fixedInstant=null;runBlocking {
         previous?.let{app.preferences.select(it)}
         (listOfNotNull(book)+additionalBooks).forEach{id->repo.db.withTransaction {
-            for(table in listOf("financial_plan_revisions","financial_bills","financial_plans","financial_rules","credit_limit_configs","expected_incomes","budgets","financial_drafts","occurrences","recurrences","categories","accounts"))repo.db.openHelper.writableDatabase.execSQL("DELETE FROM $table WHERE bookId=?",arrayOf(id))
+            for(table in listOf("statement_batches","balance_observations","financial_plan_revisions","financial_bills","financial_plans","financial_rules","credit_limit_configs","expected_incomes","budgets","financial_drafts","occurrences","recurrences","categories","accounts"))repo.db.openHelper.writableDatabase.execSQL("DELETE FROM $table WHERE bookId=?",arrayOf(id))
             repo.db.openHelper.writableDatabase.execSQL("DELETE FROM books WHERE id=?",arrayOf(id))
         }}
     }
@@ -40,7 +41,7 @@ class FinancialProductionOverviewTest {
     private fun tap(tag:String) {
         ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNodeWithTag(tag)
-        if(tag!="nav-accounts" && !tag.startsWith("finance-tab-") && tag!="finance-back")node.scrollIfScrollable()
+        if(tag!="nav-accounts" && tag!="finance-back")node.scrollIfScrollable()
         node.performClick();ui.waitForIdle()
     }
     private fun center(node:SemanticsNodeInteraction) {
@@ -56,10 +57,84 @@ class FinancialProductionOverviewTest {
         if (!visualEnabled()) return
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
-        val file=File(app.getExternalFilesDir(null),"phase-c-production-overview/$name.png");file.parentFile!!.mkdirs()
+        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix").orEmpty()
+        val file=File(app.getExternalFilesDir(null),"phase-c-production-overview$suffix/$name.png");file.parentFile!!.mkdirs()
         val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         file.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
+    @Test fun accountPaymentHomesAndMoreAcrossLooks() {
+        val ids=runBlocking {
+            val b=repo.createBook("引落予定",Currency.JPY,"magazine","zh",startDate="2026-10-01");book=b
+            repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+            fun yen(n:Long)=Money(Currency.JPY,n)
+            val bank=repo.saveAccount(b,"青空銀行",AccountType.BANK,Currency.JPY,yen(400),"2026-10-01")
+            val other=repo.saveAccount(b,"中央銀行",AccountType.BANK,Currency.JPY,yen(20000),"2026-10-01")
+            val card=repo.saveAccount(b,"ショッピング専用カード",AccountType.CREDIT,Currency.JPY,yen(123456789012),"2026-10-01")
+            suspend fun bill(title:String,date:String,amount:Long,payer:String)=requireNotNull(repo.commitManualFinancialPlan(
+                repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,title,FinanceMode.SINGLE,
+                    listOf(KnownBillInput(date,amount,amount,0,payer)),principalMinor=amount,opening=true))))
+            val overdue=bill("交通","2026-10-12",900,bank)
+            bill("家電","2026-10-26",12000,bank)
+            bill("書籍","2026-10-26",3200,other)
+            val loan=repo.saveAccount(b,"教育ローン",AccountType.LOAN,Currency.JPY,yen(500),"2026-10-01")
+            requireNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(loan,"教育ローン",FinanceMode.FIXED_LOAN,
+                listOf(KnownBillInput("2026-10-26",500,500,0,bank)),principalMinor=500,opening=true))))
+            val evidence=StatementFile("yohaku.statement",1,repo.id(),b,card,"JPY","2026-10-01","2026-10-14","posted_date",
+                false,"利用明細",emptyList(),listOf(StatementRow(repo.id(),"2026-10-10","out",FileMoney("JPY","800"),"書店")))
+            repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(evidence)))
+            repo.saveBalanceObservation(requireNotNull(repo.dao.account(b,bank)),"2026-10-14",ReadingPoint.CLOSE,null,
+                com.yohaku.expensetracker.data.repository.BalanceBasis.FUNDS,yen(400),"通帳")
+            listOf(b,bank,other,card,repo.db.financialDao().bills(b,overdue).single().id)
+        }
+        val (b,bank,other,card,late)=ids
+        for((theme,language) in testLooks(this)){
+            val prefix="$theme-$language-stage8"
+            runBlocking{repo.updateAppearance(b,theme,language);app.preferences.select(b)}
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap("nav-accounts")
+                val cardCell=ui.onNodeWithTag("account-$card")
+                cardCell.performScrollTo()
+                ui.waitUntil(10000){ui.onAllNodesWithTag("account-subtitle-$card",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("account-subtitle-$card",useUnmergedTree=true).assertTextContains("2",substring=true)
+                val left=ui.onNodeWithTag("account-$bank").getUnclippedBoundsInRoot()
+                val right=ui.onNodeWithTag("account-$other").getUnclippedBoundsInRoot()
+                val config=app.resources.configuration
+                assertEquals(config.screenWidthDp>360&&config.fontScale<=1.1f,kotlin.math.abs((right.top-left.top).value)<5f)
+                ui.onNode(hasText("ショッピング専用カード") and hasAnyAncestor(hasTestTag("account-$card")),useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
+                    val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>();action(result)
+                    assertEquals(1,result.single().lineCount)
+                }
+                ui.onNodeWithTag("account-amount-$card",useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
+                    val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>();action(result)
+                    assertFalse(result.single().hasVisualOverflow)
+                }
+                shot("$prefix-account-subtitle")
+                tap("account-$card")
+                ui.onNodeWithTag("lead-amount").assertTextEquals("¥123,456,789,012")
+                ui.onNodeWithTag("lead-amount").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
+                    val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>();action(result)
+                    assertFalse(result.single().hasVisualOverflow)
+                }
+                shot("$prefix-debt")
+                ui.onNodeWithTag("finance-funding-amount-$bank").assertTextEquals("¥12,000")
+                ui.onNodeWithTag("finance-funding-amount-$other").assertTextEquals("¥3,200")
+                ui.onNodeWithTag("account-review").assertExists()
+                val row=ui.onNodeWithTag("finance-overdue-$late")
+                row.performScrollTo();val before=row.getUnclippedBoundsInRoot().top
+                tap("finance-overdue-$late");shot("$prefix-overdue")
+                tap("sheet-close");assertEquals(before,row.getUnclippedBoundsInRoot().top);shot("$prefix-return")
+                tap("finance-tab-manage");ui.onNodeWithTag("finance-overview-compare").assertExists();shot("$prefix-more")
+                tap("finance-manage-limits");tap("limit-advanced");ui.onNodeWithTag("limit-group-add").performScrollTo();shot("$prefix-limit-advanced")
+                tap("nav-accounts");tap("account-$bank")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("bank-day-2026-10-26").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("−¥13,000",substring=true)))
+                ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("教育ローン")))
+                shot("$prefix-bank")
+                ui.onNodeWithTag("bank-day-2026-10-26").performScrollTo();shot("$prefix-bank-day")
+            }
+        }
+    }
+
     @Test fun actualActivityShowsThemedDebtCoversAndAnHonestLoanSchedule() {
         val args=InstrumentationRegistry.getArguments()
         val unknown=args.getString("unknown")=="true"
@@ -86,41 +161,18 @@ class FinancialProductionOverviewTest {
         for((theme,language) in testLooks(this@FinancialProductionOverviewTest)) {
             runBlocking{repo.updateAppearance(b,theme,language);app.preferences.select(b)}
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                tap("nav-accounts");tap("account-$card");tap("account-financial")
+                tap("nav-accounts");tap("account-$card")
                 ui.onNodeWithTag("lead-title").assertTextEquals("三井住友")
-                ui.onNodeWithTag("lead-amount").assert(hasText("¥32,000",substring=true))
-                ui.onNodeWithTag("finance-tab-plans").assert(hasText(if(language=="ja")"返済予定"else"计划",substring=true))
-                ui.waitUntil(10000){ui.onAllNodes(hasText("¥208,000") and hasAnyAncestor(hasTestTag("finance-card-funding"))).fetchSemanticsNodes().isNotEmpty()}
-                val navigationBounds=ui.onNodeWithTag("finance-navigation").getUnclippedBoundsInRoot()
-                val funding=ui.onNodeWithTag("finance-funding-${ids[7]}")
-                funding.performScrollTo()
-                for(value in listOf("¥18,400","¥13,600","¥-13,600","≈ ¥1,900"))funding.assert(hasAnyDescendant(hasText(value)))
-                val actual=ui.onNode(hasText("¥18,400") and hasAnyAncestor(hasTestTag("finance-funding-${ids[7]}")))
-                actual.performScrollTo();actual.assertIsDisplayed();shot("$theme-$language-credit-funding-start")
-                val estimated=ui.onNode(hasText("≈ ¥1,900") and hasAnyAncestor(hasTestTag("finance-funding-${ids[7]}")))
-                estimated.performScrollTo();estimated.assertIsDisplayed()
-                shot("$theme-$language-credit-funding")
-                assertEquals(navigationBounds,ui.onNodeWithTag("finance-navigation").getUnclippedBoundsInRoot())
-                ui.onNodeWithTag("finance-tab-overview").assertIsDisplayed().assertIsSelected()
-                ui.onNodeWithTag("finance-card-funding").assert(hasAnyDescendant(hasText("¥208,000")))
-                val relationship=ui.onNodeWithTag("finance-limit-relationship")
-                for(amount in listOf("¥300,000","¥100,000","¥150,000"))relationship.assert(hasAnyDescendant(hasText(amount)))
-                relationship.assert(hasAnyDescendant(hasText(if(language=="ja")"分割個別枠上限"else"分期子额度上限")))
-                relationship.assert(hasAnyDescendant(hasText(if(language=="ja")"リボ個別枠上限"else"循环还款子额度上限")))
-                relationship.assert(hasAnyDescendant(hasText(if(language=="ja")"各個別枠も総枠の制限を受け、合算して利用できません。"else"各子额度仍受总额度约束，不能相加使用。")))
-                val deadline=if(language=="ja")"2026年10月20日 18:00・Asia/Tokyo"else"2026年10月20日 18:00 · Asia/Tokyo"
-                ui.onAllNodes(hasText(deadline) and hasAnyAncestor(hasTestTag("finance-card-funding"))).assertCountEquals(2)
-                val overviewScroll=ui.onNodeWithTag("page-scroll").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
-                tap("finance-tab-statement")
-                tap("finance-tab-overview")
-                assertEquals(overviewScroll,ui.onNodeWithTag("page-scroll").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value(),0.5f)
-                ui.onNodeWithTag("page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
+                ui.onNodeWithTag("lead-amount").assertTextEquals("¥92,000")
+                ui.onNodeWithTag("finance-funding-amount-${ids[7]}").assertTextEquals("¥32,000")
+                ui.onNodeWithTag("finance-bank-risk-${ids[7]}").assert(hasText("¥13,600",substring=true))
+                ui.onNodeWithTag("finance-overview-compare").assertDoesNotExist()
+                ui.onAllNodesWithText("2026年10月20日 18:00",substring=true).assertCountEquals(2)
                 shot("$theme-$language-card-nav-overview")
                 tap("finance-tab-statement")
                 ui.onNodeWithTag("lead-title").assertDoesNotExist()
                 ui.onNodeWithTag("finance-account-name").assertTextEquals("三井住友")
                 ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
-                assertEquals(navigationBounds,ui.onNodeWithTag("finance-navigation").getUnclippedBoundsInRoot())
                 ui.onNodeWithTag("finance-statement-amount").assertTextEquals("¥32,000")
                 ui.onNodeWithTag("finance-statement-total").assert(hasAnyDescendant(hasText("¥30,000")))
                 ui.onNodeWithTag("finance-statement-total").assert(hasAnyDescendant(hasText("¥2,000")))
@@ -235,7 +287,7 @@ class FinancialProductionOverviewTest {
                 paid.assertTextEquals("100")
                 tap("finance-flow-close")
                 ui.onNodeWithTag("finance-flow").assertDoesNotExist()
-                tap("nav-accounts");tap("account-$loan");tap("account-financial")
+                tap("nav-accounts");tap("account-$loan")
                 ui.onNodeWithTag("lead-title").assertTextEquals("国内借款 · 我的分期")
                 ui.onNodeWithTag("lead-amount").assert(hasText(Money.parse("18000",Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-nav-overview")
@@ -331,7 +383,7 @@ class FinancialProductionOverviewTest {
                 shot("$theme-$language-forecast-accounts")
                 val timeline=ui.onNodeWithTag("cash-bill:"+bills.single().id)
                 timeline.performScrollTo()
-                timeline.assert(hasAnyDescendant(hasText("¥-1,400",substring=true)))
+                timeline.assert(hasAnyDescendant(hasText("−¥1,400",substring=true)))
                 timeline.assert(hasAnyDescendant(hasText("≈ ¥200",substring=true)))
                 shot("$theme-$language-forecast-timeline")
             }

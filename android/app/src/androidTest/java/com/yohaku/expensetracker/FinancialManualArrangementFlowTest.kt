@@ -43,7 +43,7 @@ class FinancialManualArrangementFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -90,8 +90,8 @@ class FinancialManualArrangementFlowTest {
             val book=ids[0];val bank=ids[1];val card=ids[2];val old=ids[3]
             val original=runBlocking{db.financialDao().bills(book,old).single()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);tapTag("finance-compare-plan-$old")
-            tapTag("arrangement-manual")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);revealPlanAction(ui,"finance-compare-plan-$old");tapTag("finance-compare-plan-$old")
+            ui.onNodeWithTag("arrangement-manual").assertIsOff()
             val count=text("预测期数","予測回数")
             textField(count).performScrollTo().performTextReplacement("2")
             tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"))
@@ -148,7 +148,7 @@ class FinancialManualArrangementFlowTest {
             val change=f.arrangements.single();val target=f.plans.first{it.id==change.targetPlanId}
             assertTrue(target.complete);assertNull(target.termsJson);assertTrue(f.rules.isEmpty());assertEquals(original,f.bills.first{it.id==original.id})
             assertEquals(10000L,s.balance(s.accounts.first{it.id==bank}));assertEquals(1000L,s.balance(s.accounts.first{it.id==card}));assertTrue(s.events.isEmpty());assertEquals(0L,s.monthExpense("2026-10"))
-            openFinancialPlan(ui,vm,target.id);tapTag("finance-plan-history-${target.id}");tapTag("finance-plan-version-open-1")
+            openFinancialPlan(ui,vm,target.id);revealPlanAction(ui,"finance-plan-history-${target.id}");tapTag("finance-plan-history-${target.id}");tapTag("finance-plan-version-open-1")
             ui.onAllNodes(hasText("¥620") and hasAnyAncestor(hasTestTag("finance-plan-version-1"))).onFirst().performScrollTo()
             shot("$theme-$language-manual-history");tapTag("sheet-close")
             assertNull(vm.error.value)

@@ -43,7 +43,7 @@ class FinancialFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -98,7 +98,7 @@ class FinancialFlowTest {
             val originalBill=runBlocking{db.financialDao().bill(book,billId)!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,original);tapTag("finance-compare-plan-$original")
+            tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,original);revealPlanAction(ui,"finance-compare-plan-$original");tapTag("finance-compare-plan-$original");tapTag("arrangement-manual")
             textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("3")
             tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"));ui.onNodeWithText(text("保留原费用","元の手数料を保持")).performClick()
             val feeLabel=text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY"
@@ -168,7 +168,7 @@ class FinancialFlowTest {
             tapTag("finance-tab-plans")
             ui.onNodeWithTag("finance-plan-row-$original").assertDoesNotExist()
             ui.onNodeWithTag("finance-archived-$original").assertDoesNotExist()
-            openFinancialPlan(ui,vm,target)
+            openFinancialPlan(ui,vm,target);tapTag("plan-more")
             ui.onNodeWithText(text("查看原安排版本","元の予定の履歴を見る")).performScrollTo().performClick()
             ui.onNodeWithTag("finance-plan-version-open-1").assertExists();tapTag("sheet-close")
             tapTag("finance-plan-history-$target")
@@ -199,7 +199,7 @@ class FinancialFlowTest {
             val versions=runBlocking{db.financialDao().planRevisions(book,plan).first()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPeriod(ui,vm,first);tapTag("finance-pay-bill-$first")
+            tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPeriod(ui,vm,first);tapTag("finance-pay-bill-$first")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
             val dueDate="2026-10-10"
             ui.onNodeWithTag("finance-repay-observed").assertIsOff()
@@ -251,7 +251,7 @@ class FinancialFlowTest {
             assertEquals(194900L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(95000L,snapshot.balance(snapshot.accounts.first{it.id==card}));assertEquals(100L,snapshot.monthExpense("2026-10"));assertEquals(1,snapshot.events.size)
             assertEquals(original.first(),runBlocking{db.financialDao().bill(book,first)})
             ui.onNodeWithTag("prediction-stale-$plan").assertDoesNotExist()
-            openFinancialPlan(ui,vm,plan);tapTag("finance-plan-history-$plan");tapTag("finance-plan-version-open-3")
+            openFinancialPlan(ui,vm,plan);revealPlanAction(ui,"finance-plan-history-$plan");tapTag("finance-plan-history-$plan");tapTag("finance-plan-version-open-3")
             ui.onNode(hasText("¥16,379") and hasAnyAncestor(hasTestTag("finance-plan-history-outstanding-3-$first"))).assertExists()
             ui.onNodeWithTag("finance-plan-version-3").performScrollTo();shot("$theme-$language-linked-plan-history")
             tapTag("finance-plan-version-open-2")
@@ -282,7 +282,7 @@ class FinancialFlowTest {
             val confirmed=runBlocking{db.financialDao().bill(book,first)!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans")
+            tapTag("account-$card");tapTag("finance-tab-plans")
             ui.onNodeWithTag("prediction-stale-$plan").assertDoesNotExist()
             openFinancialPlan(ui,vm,plan);tapTag("finance-recalculate-$plan")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
@@ -324,7 +324,7 @@ class FinancialFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$loan");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-add-borrowing")
+            tapTag("account-$loan");tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-add-borrowing")
             textField(text("合同名称","契約名")).performScrollTo().performTextReplacement("実契約")
             textField(text("合同本金","契約元金")+" · JPY").performScrollTo().performTextReplacement("10000")
             tapTag("select-trigger-"+text("实际到账账户","実際の入金先口座"));ui.onNodeWithText("実資金 · JPY").performClick()
@@ -391,7 +391,7 @@ class FinancialFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules")
+            tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules")
             tapTag("finance-edit-SINGLE")
             val closing=text("结账日（1—31）","締日（1〜31）")
             textField(closing).performScrollTo().performTextReplacement("30")
@@ -482,7 +482,7 @@ class FinancialFlowTest {
         }
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
         ui.runOnIdle{vm.navigate("accounts")}
-        tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
+        tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
         textField("回数:100通貨単位当たり手数料、カンマ区切り").performScrollTo().performTextReplacement("3:3.00")
         textField("検算する元金 · JPY").performScrollTo().performTextReplacement("10000")
         textField("回数").performScrollTo().performTextReplacement("3")
@@ -533,7 +533,7 @@ class FinancialFlowTest {
             val (book,bank,card,ruleId)=ids
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-add-prediction")
+            tapTag("account-$card");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-add-prediction")
             textField(text("计划名称","プラン名")).performScrollTo().performTextReplacement("実利用の分割")
             tapTag("select-trigger-"+text("计算模式","計算方式"))
             ui.onNodeWithText(text("分期","分割払い")).performScrollTo().performClick()

@@ -76,14 +76,13 @@ class RepaymentCardPresentationTest {
                         AccountCard(s.value,s.value.accounts.first{it.id==card},0,{},today)
                         AccountCard(s.value,s.value.accounts.first{it.id==loan},1,{},today)
                     }
-                    else->FinancialAccountLead(s.value,account,f.value,vm)
+                    else->FinancialAccountLead(s.value,account,s.value.financialAccountSummary(f.value,account.id,today.toString()),today.toString(),null)
                 }
             }}
         }}
         for((t,l) in testLooks(this)){
             ui.runOnIdle{theme.value=t;language.value=l}
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(l=="ja")"既知の支払日はありません"else"尚无已知待付日期")
-            ui.onNodeWithTag("lead-amount").assertBalancedHeading()
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,000")
             shot("$t-$l-empty-credit")
         }
         val bill=runBlocking{
@@ -108,7 +107,7 @@ class RepaymentCardPresentationTest {
                 ui.onNodeWithTag("account-$card").scrollIfScrollable()
             }else{
                 ui.onNodeWithTag("lead-supporting").assertTextContains(label+(if(view=="loan")"¥200"else"¥300"),substring=true)
-                ui.onNodeWithTag("lead-amount").assertTextContains(if(view=="credit")"¥700"else"¥1,000",substring=true)
+                ui.onNodeWithTag("lead-amount").assertTextContains("¥1,000",substring=true)
             }
             shot("$t-$l-$view-pending")
         }
@@ -117,7 +116,7 @@ class RepaymentCardPresentationTest {
         refresh();ui.runOnIdle{scene.value="credit"}
         for((t,l) in testLooks(this)){
             ui.runOnIdle{theme.value=t;language.value=l}
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(l=="ja")"支払済み・返済先の確認待ち"else"已付款，待平台确认")
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,000")
             ui.onNodeWithTag("lead-supporting").assertTextContains("¥1,000",substring=true)
             shot("$t-$l-credit-fully-paid-pending")
         }
@@ -127,7 +126,7 @@ class RepaymentCardPresentationTest {
         for((t,l) in testLooks(this)){
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("lead-supporting").assertDoesNotExist()
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(l=="ja")"既知の請求に資金準備は不要"else"已知账单无需备款")
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥0")
             shot("$t-$l-credit-cleared")
         }
     }

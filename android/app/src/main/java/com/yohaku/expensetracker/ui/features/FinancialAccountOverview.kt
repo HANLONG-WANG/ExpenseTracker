@@ -31,143 +31,96 @@ import java.time.*
     val mode=e.cardPaymentMode?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.mode
     return if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))cardPaymentLabel(e.cardPaymentChoice)+e.cardPaymentMonth?.let{" · "+it}.orEmpty()else if(mode==null)cardPaymentLabel(null)else financeLabel(mode)
 }
-@Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepayDate:(String?)->Unit,onObserved:(CheckedDebit)->Unit,onActual:(String)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit,onDebtReason:(String)->Unit) {
-    BalanceGapActions(a)
-    val language=LocalLanguage.current
-    val date by vm.today.collectAsStateWithLifecycle();val today=date.toString();val c=Currency.valueOf(a.currency)
-    val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
-    val rateRevision by vm.referenceRates.cacheRevision.collectAsStateWithLifecycle()
-    val rates by produceState<List<com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot>>(emptyList(),s,f,rateRevision){value=vm.referenceRates.store.referenceRateCache().rates;value=cashReferenceRates(s,f,vm.referenceRates)}
-    val summary=s.financialAccountSummary(f,a.id,today,stale,rates)
-    val totals=summary.next.statementTotals()
-    val density=androidx.compose.ui.platform.LocalDensity.current
-    val window=androidx.compose.ui.platform.LocalWindowInfo.current
-    val compact=with(density){window.containerSize.width.toDp()<=360.dp}||density.fontScale>1.1f
-    val graph by vm.creditLimitState.collectAsStateWithLifecycle()
-    val limits=graph?.takeIf{it.book.id==s.book.id}?.let{accountCreditLimit(s,f,it,a.id,today)}
-    val through=maxOf(date,summary.nextDate?.let(LocalDate::parse)?:date)
-    val timeline=s.cashTimeline(f,date,through,stale,rates)
-    val risks=timeline.accountRisks().associateBy{it.opening.account.id}
-    if(a.type==AccountType.LOAN.name) {
-        FinancialLoanNext(s,a,f,summary,limits?.effectiveTotalMinor,stale,onStatement)
-        YButton(word("额度与恢复","利用枠と回復"),onLimits,Modifier.testTag("finance-overview-limits"),inline=true)
+@Composable internal fun FinancialAccountOverview(
+    s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,
+    onRepayDate:(String?)->Unit,onObserved:(CheckedDebit)->Unit,onActual:(String)->Unit,
+    onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit,onAll:()->Unit,
+    onRisk:(String)->Unit,onMore:()->Unit,onBillAmount:(String)->Unit,onDebtReason:(String)->Unit,
+    onRequest:(String)->Unit,onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit
+) {
+    val date by vm.today.collectAsStateWithLifecycle()
+    val today=date.toString()
+    val c=Currency.valueOf(a.currency)
+    val stale=remember(s,f){f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()}
+    val revision by vm.referenceRates.cacheRevision.collectAsStateWithLifecycle()
+    val rates by produceState<List<com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot>>(emptyList(),s,f,revision){
+        value=vm.referenceRates.store.referenceRateCache().rates
+        value=cashReferenceRates(s,f,vm.referenceRates)
     }
-    if(a.type=="CREDIT")UndoLocalReview(vm,s.book.id,"single:${a.id}")
-    val dueDate=summary.nextDate
-    StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对下次扣款与账单","次回引落と請求の照合"),
-        month=(dueDate?:today).take(7),paymentDate=dueDate))
-    if(summary.overdue.isNotEmpty()) {
-        ThemeSection(word("扣了吗？","引き落とされた？"),"PAYMENT CHECK")
-        var selected by remember{mutableStateOf<String?>(null)}
-        Column(Modifier.testTag("finance-overdue")) {
-            summary.overdue.forEach{row->
-                FinancialCompactRow(row.plan.name,listOf(row).cashLabel(c),row.bill.date,"finance-overdue-${row.bill.id}"){selected=row.bill.id}
+    val summary=remember(s,f,today,rates){s.financialAccountSummary(f,a.id,today,stale,rates)}
+    val due=summary.nextDate
+    val timeline=remember(s,f,date,due,rates){s.cashTimeline(f,date,due?.let(LocalDate::parse)?:date,stale,rates)}
+    val requests=timeline.steps.map{it.item}.filter{it.isPaymentRequest()&&it.sourceId==a.id&&it.scheduledDate==due}
+    val issue=requests.firstNotNullOfOrNull{it.issue}
+    FinancialAccountLead(s,a,summary,today,issue)
+    ThemeSection(word("下次扣款","次回の引落"),"NEXT DEBIT")
+    if(due==null)YText(word("尚无已知待扣日期","引落予定日は未定です"),13)
+    if(requests.isNotEmpty())Column(Modifier.fillMaxWidth().testTag("finance-overview-next")){
+        requests.groupBy{it.accountId}.forEach{(id,items)->
+            val bank=s.accounts.find{it.id==id}
+            val waiting=items.filter{it.paidTowardEstimateMinor!=null}
+            val amount=if(waiting.size==items.size)word("已付 ","支払済み ")+financialAmount(c,waiting.sumOf{requireNotNull(it.paidTowardEstimateMinor)})
+                else outlookAmount(a.currency,items.map{it.amountMinor}.knownTotal(),items.any{it.estimated})
+            val after=timeline.steps.lastOrNull{it.item.accountId==id&&it.item.date==due&&!it.item.incoming}
+            AccountDayPanel(due.orEmpty()+" · "+(bank?.name?:word("付款账户待核","引落口座を確認")),"finance-funding-"+id){
+                YText(amount,19,Modifier.testTag("finance-funding-amount-"+id),number=true)
+                val balance=after?.baselineAfterMinor
+                if(waiting.size==items.size)YLink(word("等实际请求额","実請求額待ち"),{onStatement(requireNotNull(due).take(7))})
+                else if(bank!=null&&balance!=null&&balance<0)YLink(word("差 ","不足 ")+outlookAmount(bank.currency,-balance,after.baselineEstimated),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
+                else if(bank!=null&&balance!=null)YLink((if(after.baselineEstimated)"≈ "else "")+word("够","足りる"),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
+                else if(bank!=null)YLink(word("资金是否足够待核","残高の確認が必要"),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
+                else YLink(word("补齐付款账户","引落口座を補完"),{
+                    if(items.any{it.kind=="REQUEST"})onStatement(requireNotNull(due).take(7))else onDebtReason("BILL_PAYMENT_ACCOUNT")
+                })
+                if(items.any{it.requestAmountSource=="platform"})YText(word("平台确定额","返済先の確定額"),12)
+                if(items.any{it.pendingRequestDetails})YText(word("另有明细待核","未照合の明細あり"),12)
+                if(waiting.size<items.size)waiting.forEach{YText(word("已付，等实际请求额","支払済み・実請求額待ち")+" · "+financialAmount(c,it.paidTowardEstimateMinor),12)}
             }
         }
-        summary.overdue.firstOrNull{it.bill.id==selected}?.let{row->
-            DebitCheckSheet(s,row,{selected=null},onObserved,onBillAmount,onRecord,onActual)
-        }
     }
+    val graph by vm.creditLimitState.collectAsStateWithLifecycle()
+    val limits=graph?.takeIf{it.book.id==s.book.id}?.let{accountCreditLimit(s,f,it,a.id,today)}
+    if(limits?.groupId!=null&&limits.effectiveTotalMinor!=null&&limits.total.availableMinor!=null&&limits.effectiveTotalMinor<limits.total.availableMinor){
+        val group=graph?.groups?.find{it.id==limits.groupId}
+        YText(group?.name.orEmpty()+" · "+word("共享组限制后可用","共通枠適用後")+" "+financialAmount(c,limits.effectiveTotalMinor),13)
+    }
+    val affected=summary.nextBillIds
+    s.financialDeadlines(f,today,date.plusDays(7).toString()).filter{it.accountId==a.id&&it.deadline.billId in affected&&it.deadline.instant()>=vm.repository.clock.instant()}.forEach{
+        YText(financeLabel(it.deadline.changeType.name)+word("变更截止 · ","変更締切 · ")+FinancialDisplayFacts.time(it.deadline.instant(),ZoneId.of(it.deadline.zoneId),LocalLanguage.current),12)
+    }
+    summary.currentRemainders(f).forEach{r->
+        YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(c,r.principalMinor),{onReconcile(r.planId)})
+    }
+    val lateRequests=summary.requests.filter{it.request.paymentDate<today&&it.minor!=0L}
+    if(summary.overdue.isNotEmpty()||lateRequests.isNotEmpty()) {
+        ThemeSection(word("过期待确认","期日経過・要確認"),"OVERDUE")
+        var selected by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf<String?>(null)}
+        Column(Modifier.testTag("finance-overdue")) {
+            lateRequests.forEach{fund->
+                FinancialCompactRow(fund.request.paymentDate,outlookAmount(a.currency,fund.minor,fund.estimated),word("扣了吗？","引き落とされた？"),"finance-overdue-request-"+fund.request.requestId){onRequest(fund.request.requestId)}
+            }
+            summary.overdue.forEach{row->
+                FinancialCompactRow(row.bill.date+" · "+row.plan.name,listOf(row).cashLabel(c),word("扣了吗？","引き落とされた？"),"finance-overdue-${row.bill.id}"){selected=row.bill.id}
+            }
+        }
+        summary.overdue.firstOrNull{it.bill.id==selected}?.let{DebitCheckSheet(s,it,{selected=null},onObserved,onBillAmount,onPayment,onActual)}
+    }
+    AccountRecentEvidence(s,a,f,vm,today)
+    BalanceGapActions(a)
+    AccountRecentRows(s,a,onRecord,onAll)
+    YButton(word("记录还款","返済を記録"),{onRepayDate(due)},Modifier.fillMaxWidth().testTag("finance-overview-repay"),primary=true)
+    AccountTaskActions({onStatement((due?:today).take(7))},onPlan,onMore)
+    if(a.type=="CREDIT")UndoLocalReview(vm,s.book.id,"single:${a.id}")
     val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&s.visibleEvents.any{e->e.id==it.eventId}}
     if(waiting.isNotEmpty()) {
         ThemeSection(word("已付款待确认","支払済み・確認待ち"),"AWAITING CLEARING")
-        YText(word("实际资金已按付款记录扣除。分配到本期的已付金额不再重复备款；尚未分配的付款请核对对应义务。","実資金は支払記録で出金済み。当期に充当した支払額を再度準備せず、未充当分は対象債務を確認してください。"),11)
         waiting.forEach{p->val e=s.visibleEvents.first{it.id==p.eventId}
             RecordFacts(listOf(word("实际付款","実支払") to (e.date+" · "+s.accountMoney(e).display()),word("目标本金","返済先元金") to financialAmount(c,p.principalMinor)))
-            YButton(word("核对这笔实际付款","この実支払を確認"),{onRecord(e)},Modifier.testTag("finance-pending-${e.id}"))
+            YButton(word("核对这笔实际付款","この実支払を確認"),{onPayment(e)},Modifier.testTag("finance-pending-${e.id}"))
         }
-    }
-    YButton(word("记录还款","返済を記録"),{onRepayDate(summary.nextDate)},Modifier.testTag("finance-overview-repay"),primary=true)
-    val banks=summary.next.groupBy{it.cashAccountId}
-    val ids=summary.next.map{it.bill.id}.toSet()
-    val deadlines=f.rules.filter{it.accountId==a.id}.groupBy{it.mode}.values.mapNotNull{versions->versions.filter{it.effectiveFrom<=today}.maxWithOrNull(compareBy<FinancialRuleEntity>{it.effectiveFrom}.thenBy{it.version})}.flatMap{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json).deadlines}.filter{it.billId in ids}
-    @Composable fun FundingContent() {
-    val byBank=summary.nextRequests.groupBy{it.request.paymentAccountId}
-    (banks.keys+byBank.keys).forEach{id->
-        val rows=banks[id].orEmpty()
-        val requests=byBank[id].orEmpty()
-        requests.forEach{fund->
-            YLink(fund.request.originalPeriod+" · "+(if(fund.platform)word("平台确定额","返済先の確定額")else word("本地组成","帳簿の内訳"))+" · "+
-                outlookAmount(c.name,fund.minor,fund.estimated),{onStatement(fund.request.paymentDate.take(7))})
-            if(fund.pendingDetails)YText(word("另有明细待核","未照合の明細あり"),12)
-        }
-        val bank=s.accounts.firstOrNull{it.id==id&&!AccountType.valueOf(it.type).debt}
-        FinancialFundingGroup(a.type==AccountType.CREDIT.name,id) {
-            if(a.type==AccountType.CREDIT.name)RecordFacts(listOf(word("付款账户","引落口座") to (bank?.let{it.name+" · "+it.currency}?:word("尚未确定","未定"))))
-            else YText(bank?.name?:word("付款账户未确定","引落口座未定"),18)
-            if(bank==null&&rows.any{it.rollingMinor!=0L})YButton(word("补齐付款账户","引落口座を補完"),{onDebtReason("BILL_PAYMENT_ACCOUNT")})
-            else if(bank!=null) {
-                val bc=Currency.valueOf(bank.currency);val current=s.cashBalanceAt(bank,today)
-                val ownNeed=(rows.map{it.rollingMinor}+requests.map{it.minor}).knownTotal()
-                val estimated=c!=bc||rows.any{!it.bill.confirmed}||requests.any{it.estimated}
-                val rate=rates.filter{it.base==c&&it.quote==bc&&it.date<=today}.maxByOrNull{it.date}
-                val need=if(!bank.active)null else if(c==bc)ownNeed else ownNeed?.let{rate?.convert(Money(c,it))?.minor}
-                val currentGap=need?.let{Math.subtractExact(it,current).coerceAtLeast(0)}
-                val after=timeline.steps.lastOrNull{it.item.accountId==id}
-                val fundingFacts=listOf(word("当前实际资金","現在の実資金") to Money(bc,current).display(),word("本次需备款","今回必要な資金") to (if(requests.isEmpty()&&rows.any{it.paidTowardEstimateMinor!=null})rows.cashLabel(c) else outlookAmount(bc.name,need,estimated)),word("当前备款缺口","現在の資金不足") to ((if(estimated&&need!=null)"≈ "else"")+financialAmount(bc,currentGap)))
-                RecordFacts(if(a.type==AccountType.CREDIT.name)fundingFacts.take(1)else fundingFacts)
-                if(a.type!=AccountType.CREDIT.name)YText(word("扣款日资金预测","引落日の予測"),14)
-                RecordFacts(listOf(word("期末余额 · 不含预计收入","期末残高・見込み収入なし") to ((if(after?.baselineEstimated==true)"≈ "else"")+financialAmount(bc,after?.baselineAfterMinor)),word("含预计收入","収入見込みあり") to ((if(after?.includingEstimated==true)"≈ "else"")+financialAmount(bc,after?.includingIncomeAfterMinor))))
-                if(a.type==AccountType.CREDIT.name)RecordFacts(fundingFacts.drop(1))
-                if(currentGap?.let{it>0}==true)YText(word("现在：该付款账户资金不足。其他账户资金不等于已转入。","現在：この引落口座の資金が不足。他口座の残高は振替済み資金ではありません。"),12,color=LocalYohaku.current.warm)
-                if(currentGap!=null&&currentGap>0)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,bank.id,
-                    word("核对付款账户缺口","引落口座の不足額を照合")+" · "+Money(bc,currentGap).display(),
-                    month=(dueDate?:today).take(7),paymentDate=dueDate))
-                BalanceGapActions(bank)
-                risks[id]?.let{risk->
-                    RiskConclusion(risk)
-                    if(risk.firstRiskDate!=null||risk.incompleteDate!=null)RecordFacts(listOf(risk.baselineMaximumGapFact()))
-                }
-                YText(word("含其他账单、周期、在途及主动预留；金额或折算缺失时保持未知。","他の請求・定期予定・振替途中・資金確保を含み、不明な金額・換算は不明のまま表示します。"),11)
-                val other=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt&&it.id!=bank.id}.sortedByDescending{it.currency==bank.currency}.firstOrNull()
-                if(other!=null&&onFund!=null)YButton(word("安排账户转入","口座への振替を記録"),{onFund?.invoke(other.id,bank.id)},Modifier.testTag("finance-fund-transfer-${bank.id}"),haptic=Haptic.Compose)
-                if(onFund!=null)YLink(word("补记已实际到账收入","実入金の記録を補完"),{onFund(bank.id,null)},haptic=Haptic.Compose)
-            }
-        }
-    }
-    }
-    if(a.type==AccountType.CREDIT.name)ThemeAuditPanel(if(compact)word("先看付款账户","実際の引落口座")else word("先看实际付款账户","まず、実際の引落口座"),Modifier.testTag("finance-card-funding")) {
-        if(banks.isEmpty()&&summary.nextRequests.isEmpty())YText(word("目前没有已知待扣款。","現在、既知の引落予定はありません。"),12)
-        FundingContent()
-        RecordFacts(listOf(word("当前未偿本金","現在の未返済元金") to Money(c,s.cashBalanceAt(a,today)).display(),
-            word("≈ 可用额度 / 非现金","≈ 利用可能額・現金ではない") to financialAmount(c,limits?.effectiveTotalMinor)))
-        FinancialLimitRelationship(limits?.config,c)
-        YButton(word("额度与恢复","利用枠と回復"),onLimits,Modifier.testTag("finance-overview-limits"),inline=true)
-        val unset=word("未填写","未入力")
-        RecordFacts(listOf(FinanceMode.INSTALLMENT,FinanceMode.REVOLVING).map{mode->
-            financeLabel(mode.name)+word("变更截止","変更締切") to deadlines.filter{it.changeType==mode}.joinToString(" / "){FinancialDisplayFacts.time(it.instant(),ZoneId.of(it.zoneId),language)}.ifBlank{unset}
-        })
-        YText(word("本地预计与平台确认分开。额度恢复依核对的规则，信用额度不作为现金；账单不再次加到欠款。未安排部分另列，不代表完整债务预测。","ローカル予測と返済先の確定額を区別。枠回復は確認した条件に従い、枠を現金に含めず、請求を残債へ重複加算しません。未設定分は別に示し、残債全体の予測とは限りません。"),11,color=LocalYohaku.current.muted)
-        Column(Modifier.fillMaxWidth().testTag("finance-overview-next"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        YText(word("本期账单组成","当期請求の内訳"),14)
-
-        YText(summary.nextDate?:word("尚无已知待付日期","既知の支払日はありません"),12)
-        YText(summary.nextCashLabel(c),19,Modifier.testTag("finance-overview-amount"),number=true)
-        if(summary.next.isNotEmpty()) {
-            YText(when{totals.predicted==0->word("平台已确认账单","返済先の確定請求");totals.confirmed==0->word("本地预测账单","ローカル予測");else->word("含已确认与本地预测","確定・予測を含みます")},12,color=LocalYohaku.current.accent)
-            summary.next.filter{it.cashIssue!=null}.forEach{r->YText(r.plan.name+" · "+cashIssue(r.cashIssue!!),11)}
-            RecordFacts(listOf(word("待清偿本金","未返済元金") to financialAmount(c,totals.principalMinor),word("待清偿费用","未返済手数料") to financialAmount(c,totals.feeMinor),word("已付待确认","支払済み・確認待ち") to financialAmount(c,totals.pendingMinor),word("仍需备款","今後必要な資金") to summary.nextCashLabel(c)))
-            YActionRow {
-                if(vm.repository.batchRevolvingCandidates(s,f,a.id,summary.nextDate!!).isNotEmpty())YButton(word("批量转为循环还款（リボ）","まとめてリボ"),{onBatchRevolving(summary.nextDate!!)},Modifier.testTag("finance-next-batch-revolving"))
-                YButton(word("查看该月账单","該当月の明細を見る"),{onStatement(summary.nextDate!!.take(7))},Modifier.testTag("finance-next-statement"))
-            }
-        }
-        }
-    }else FundingContent()
-    ThemeSection(word("付款与变更","支払と変更"),"PAYMENT & DEADLINES")
-    if(deadlines.isEmpty())YText(word("本期付款方式变更截止未填写，不推定机构期限。","当期の変更締切は未入力。会社別の締切を推定しません。"),11)
-    deadlines.forEach{d->YText(financeLabel(d.changeType.name)+" · "+FinancialDisplayFacts.time(d.instant(),ZoneId.of(d.zoneId),LocalLanguage.current),12);if(d.instant()<vm.repository.clock.instant())YText(word("期限已过，需核查实际受理结果。","締切を過ぎています。実際の受付結果を確認してください。"),11,color=LocalYohaku.current.warm)}
-    val candidates=summary.next.distinctBy{it.plan.id}.filter{r->r.plan.origin=="POOL"||r.plan.origin!="POOL_RETAINED"&&f.arrangements.none{it.originalPlanId==r.plan.id}}
-    var choosing by androidx.compose.runtime.saveable.rememberSaveable(a.id){mutableStateOf(false)}
-    YActionRow {
-        if(candidates.isNotEmpty())YButton(word("比较 / 更改付款方式","支払方法を比較・変更"),{choosing=true},Modifier.testTag("finance-overview-compare"))
-        YButton(word("查看 / 补齐用户规则","条件を確認・補完"),onRules,Modifier.testTag("finance-overview-rules"))
-    }
-    if(choosing)YSheet(word("选择付款安排","支払予定を選択"),{choosing=false}) {
-        candidates.forEach{r->FinancialCompactRow(r.plan.name,listOf(r).cashLabel(c),r.bill.date,"finance-compare-candidate-${r.plan.id}"){choosing=false;onCompare(r.plan.id)}}
     }
     if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan)
-    val groups=s.debtAttentionItems(a,f,summary,today).groupBy{it.reason}
+    val groups=s.debtAttentionItems(a,f,summary,today).filterNot{it.reason=="RECONCILIATION_REMAINDER"}.groupBy{it.reason}
     val waits by vm.preferences.statementWaits.collectAsStateWithLifecycle(emptyList())
     if(groups.isNotEmpty()) {
         ThemeSection(word("尚未完整安排","予定の未補完分"),"NOT YET SCHEDULED")
@@ -215,6 +168,14 @@ import java.time.*
     }
     StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单组成","支払月の請求内訳を照合"),month=month,
         paymentDate=rows.map{it.bill.date}.distinct().singleOrNull()))
+    val dates=rows.map{it.bill.date}.distinct().sorted().filter{vm.repository.batchRevolvingCandidates(s,f,a.id,it).isNotEmpty()}
+    if(dates.isNotEmpty()) {
+        var more by androidx.compose.runtime.saveable.rememberSaveable(month){mutableStateOf(false)}
+        YButton(word("更多","その他"),{more=true},Modifier.testTag("statement-more"))
+        if(more)YSheet(word("本月账单","今月の請求"),{more=false}){
+            dates.forEach{date->YButton(date+" · "+word("批量转为循环还款","まとめてリボ"),{more=false;onBatchRevolving(date)},Modifier.testTag("statement-batch-revolving-$date"))}
+        }
+    }
     rows.groupBy{it.bill.date}.toSortedMap().forEach{(date,bills)->
         val totals=bills.statementTotals()
         ThemeAuditPanel(date,Modifier.testTag("statement-date-$date")) {
@@ -225,7 +186,7 @@ import java.time.*
                 word("逐笔未付（整期覆盖另计）","個別の未払額（期間対象分を含む）") to bills.cashLabel(c),
                 word("付款账户","引落口座") to bills.map{r->s.accounts.firstOrNull{it.id==r.bill.paymentAccountId}?.name?:word("未确定","未定")}.distinct().joinToString(" / ")))
             if(bills.any{it.outstanding.totalMinor>0&&it.cashRequiredMinor!=0L})YButton(word("记录还款","返済を記録"),{onRepayDate(date)},Modifier.testTag("statement-repay-date-$date"),primary=true)
-            if(vm.repository.batchRevolvingCandidates(s,f,a.id,date).isNotEmpty())YButton(word("批量转为循环还款（リボ）","まとめてリボ"),{onBatchRevolving(date)},Modifier.testTag("statement-batch-revolving-$date"))
+
         }
         Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
             bills.forEach{r->
@@ -242,10 +203,4 @@ import java.time.*
     }
     if(summary.unplanned.isNotEmpty())YText(word("另有${summary.unplanned.size}笔未安排记录，尚不能确定还款月份。","予定未補完の記録が別に${summary.unplanned.size}件あり、支払月は未確定です。"),12,color=LocalYohaku.current.warm)
     YButton(word("管理逐期计划","各回の予定を管理"),onPlan,Modifier.testTag("statement-plans"))
-}
-
-@Composable private fun FinancialFundingGroup(card:Boolean,id:String?,content:@Composable ColumnScope.()->Unit) {
-    val modifier=Modifier.testTag("finance-funding-${id?:"unknown"}")
-    if(card)Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
-    else Panel(modifier,content=content)
 }

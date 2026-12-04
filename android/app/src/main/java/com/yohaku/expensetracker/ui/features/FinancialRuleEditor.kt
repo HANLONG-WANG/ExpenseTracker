@@ -107,7 +107,9 @@ import java.time.LocalDate
             }
             YText(word("31日遇短月按月末。未配置营业日历时，本期实际扣款日期需手动确认。","31日がない月は月末です。営業日カレンダー未設定の場合、当期の引落日は手動確認してください。"),11,color=LocalYohaku.current.muted)
         }
-        if(mode==FinanceMode.SINGLE)FinanceFormSection(word("奖金月付款（可选，最多两段）","ボーナス払い（任意・最大2区分）")) {
+        ModeBusinessFields(mode,draft,currency){k,v->change(k,v);trial=null}
+        YButton(word("高级设置 · 计息、取整与分配","詳細設定・計息、端数処理と充当")+if(advanced)" −"else " +",{advanced=!advanced},Modifier.testTag("finance-advanced"))
+        if(advanced&&mode==FinanceMode.SINGLE)FinanceFormSection(word("奖金月付款（可选，最多两段）","ボーナス払い（任意・最大2区分）")) {
             (0..1).forEach{i->
                 YToggle(word("启用期间 ${i+1}","期間${i+1}を使用"),draft["bonus${i}Enabled"]=="true",{change("bonus${i}Enabled",it.toString())})
                 if(draft["bonus${i}Enabled"]=="true")listOf(
@@ -121,8 +123,6 @@ import java.time.LocalDate
             }
             YText(word("按消费日期所在的利用期间，在期间结束后的付款月日扣款；付款日遇短月按月末。","利用日が属する期間の終了後、指定の支払月日に引き落とします。短い月は月末です。"),11,color=LocalYohaku.current.muted)
         }
-        ModeBusinessFields(mode,draft,currency){k,v->change(k,v);trial=null}
-        YButton(word("高级设置 · 计息、取整与分配","詳細設定・計息、端数処理と充当")+if(advanced)" −"else " +",{advanced=!advanced},Modifier.testTag("finance-advanced"))
         if(advanced)FinanceFormSection(word("高级规则","詳細条件")) {
             if(mode!=FinanceMode.SINGLE) {
                 val keys=technicalDefaults.keys.filter{draft[it].isNotBlank()}

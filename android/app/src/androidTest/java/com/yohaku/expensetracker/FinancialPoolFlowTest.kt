@@ -49,7 +49,7 @@ class FinancialPoolFlowTest {
             throw failure
         }
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -99,7 +99,7 @@ class FinancialPoolFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$loan");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-contracts")
+            tapTag("account-$loan");tapTag("finance-tab-manage");tapTag("finance-manage-contracts")
             for((i,n) in listOf("250000","100000").withIndex()){
                 tapTag("finance-add-borrowing")
                 textField(text("合同名称","契約名")).performScrollTo().performTextReplacement("借入 ${i+1}")
@@ -145,7 +145,7 @@ class FinancialPoolFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-pool-open")
+            tapTag("account-$card");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-pool-open")
             val opening=textField(text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0"));opening.performScrollTo()
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0"))
             opening.performTextReplacement(if(loan)"0"else"100000")
@@ -189,8 +189,8 @@ class FinancialPoolFlowTest {
             assertEquals(if(loan)3000L else 150000L,initial.balance(initial.accounts.first{it.id==card}));assertEquals(if(loan)203000L else 200000L,initial.balance(initial.accounts.first{it.name=="銀行"}));assertEquals(1,initial.events.size)
             runBlocking{if(loan)repo.commitFinancialLedger(repo.previewBorrowing(book,FinancialBorrowingInput(card,"循环2",FinanceMode.CREDIT_LINE,Money(Currency.JPY,2000),"2026-10-20",initial.accounts.first{it.name=="銀行"}.id,Money(Currency.JPY,2000))))else repo.saveEntry(book,EntryDraft(accountId=card,categoryId=initial.categories.single{it.name=="買物"}.id,amount="20000",date="2026-10-28",merchant="買物2",cardPaymentChoice="REVOLVING"))}
             ui.waitUntil(10000){vm.financialState.value?.plans?.firstOrNull{it.id==pool.id}?.revision==2&&(vm.state.value as? AppState.Ready)?.snapshot?.visibleEvents?.size==2}
-            openFinancialPlan(ui,vm,pool.id);tapTag("finance-plan-history-${pool.id}");tapTag("finance-plan-version-open-2");shot("$theme-$language-pool-history")
-            tapTag("sheet-close");tapTag("finance-tab-overview");tapTag("finance-next-statement")
+            openFinancialPlan(ui,vm,pool.id);revealPlanAction(ui,"finance-plan-history-${pool.id}");tapTag("finance-plan-history-${pool.id}");tapTag("finance-plan-version-open-2");shot("$theme-$language-pool-history")
+            tapTag("sheet-close");tapTag("finance-tab-overview");tapTag("finance-tab-statement")
             ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"≈ ¥1,035"else"¥11,200")
             tapTag("finance-statement-next")
             ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"≈ ¥1,064"else"≈ ¥12,387")

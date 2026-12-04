@@ -18,6 +18,19 @@ data class ReviewedStatementDifference(val saved:StatementDecisionEntity,val ori
 data class StatementReviewProjection(val batch:StatementBatchEntity,val file:StatementFile,
     val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>)
 
+internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
+    val components=review?.file?.componentEvidence().orEmpty()
+    val periodIndices=components.indices.filter{components[it].needsPeriodLink()}
+    private val bills=graph?.bills.orEmpty().filter{it.active}.associateBy{it.id}
+    val verified=review?.batch?.componentLinks().orEmpty().filterValues{bills[it.billId]?.revision==it.revision}.keys.map{it.toInt()}.toSet()
+    private val resolved=(review?.result?.exact.orEmpty().map{it.rowId}+review?.decisions.orEmpty().filter{it.active}.map{it.saved.rowId}).toSet()
+    val rows=review?.file?.rows.orEmpty().partition{row->
+        val parts=periodIndices.filter{components[it].row_id==row.row_id}
+        row.row_id in resolved||review?.file?.periodComponent(row)==true&&parts.isNotEmpty()&&parts.all{it in verified}
+    }
+    val pending=rows.second.size+review?.result?.ledgerOnly.orEmpty().size+periodIndices.count{it !in verified&&components[it].row_id==null}
+}
+
 /** Manual differences reserve their own posting, but are never promoted to exact matches.
  * Changed facts leave the row awaiting review. Release the old decision before assigning its posting elsewhere.
  */

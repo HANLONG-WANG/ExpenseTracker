@@ -101,7 +101,7 @@ class CommandMoneyFactsTest {
         assertMoney(facts,"components.1.originalMinor","JPY","¥1,000")
         assertMoney(facts,"components.1.baseMinor","CNY","CN¥15.00")
         assertMoney(facts,"forecast.periods.1.item.amountMinor","JPY","¥1,000")
-        assertMoney(facts,"forecast.periods.1.item.accountDeltaMinor","USD","US$-2.00")
+        assertMoney(facts,"forecast.periods.1.item.accountDeltaMinor","USD","−US$2.00")
         assertMoney(facts,"forecast.periods.1.baselineAfterMinor","USD","US$200.00")
     }
 

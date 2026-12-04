@@ -51,7 +51,7 @@ class FinancialDraftFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -105,7 +105,7 @@ class FinancialDraftFlowTest {
             }
             fun enterAccount() {
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-                ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("account-financial")
+                ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan")
             }
             fun resume(kind:String) {
                 if(ui.onAllNodesWithTag("financial-draft-resume-$kind").fetchSemanticsNodes().isEmpty())tapTag("financial-drafts-open")
@@ -173,7 +173,7 @@ class FinancialDraftFlowTest {
             }
         }
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-        ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("account-financial")
+        ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan")
         if(phase=="write") {
             tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-add-borrowing")
             textField("合同名称").performScrollTo().performTextReplacement("进程恢复的未完成借款")
@@ -202,7 +202,7 @@ class FinancialDraftFlowTest {
         }
         fun waitBook(id:String){ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==id}}
         fun openRuleDraft() {
-            waitBook(book);ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial")
+            waitBook(book);ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card")
         }
         fun closeFlow() {
             ui.onAllNodes(hasTestTag("header-book") and hasAnyAncestor(hasTestTag("finance-flow"))).assertCountEquals(0)

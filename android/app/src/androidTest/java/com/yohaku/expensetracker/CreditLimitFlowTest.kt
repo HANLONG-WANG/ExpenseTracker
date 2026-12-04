@@ -43,7 +43,7 @@ class CreditLimitFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -90,7 +90,7 @@ class CreditLimitFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
-            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
+            tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
             ui.waitUntil(10000){vm.creditLimitState.value?.book?.id==book}
             shot("$theme-$language-limits")
             tapTag("limit-configure")
@@ -117,7 +117,7 @@ class CreditLimitFlowTest {
             val observation=vm.creditLimitState.value!!.observations.single()
             assertEquals(repo.clock.instant(),Instant.parse(observation.observedAt))
             assertEquals(ZoneOffset.ofHours(9),OffsetDateTime.parse(observation.observedAt).offset)
-            tapTag("limit-group-add")
+            tapTag("limit-advanced");tapTag("limit-group-add")
             textField(text("共享额度组名称","共通枠の名前")).performScrollTo().performTextReplacement("共同枠")
             textField(text("共享额度上限 / 未知留空","共通枠の上限・不明は空欄")).performScrollTo().performTextReplacement("15000")
             textField(text("共享额度组占用基准 / 未知留空","共通枠の使用額基準・不明は空欄")).performScrollTo().performTextReplacement("4000")
@@ -155,7 +155,7 @@ class CreditLimitFlowTest {
                 vm.preferences.select(b);b to a
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-limit-relationship").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("finance-limit-relationship").assert(hasAnyDescendant(hasText(if(language=="ja")"枠の関係は未設定です。"else"额度关系尚未配置。")))
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {

@@ -43,7 +43,7 @@ internal fun BookSnapshot.debtAttentionItems(a:AccountEntity,f:FinancialGraph,su
         add(DebtAttentionItem(code,e,mode,principal=financialSourcePrincipal(e.id,a.id)?.minor))
     }
     if((summary.unassignedOpeningMinor?:0)>0)add(DebtAttentionItem("UNASSIGNED_OPENING",principal=summary.unassignedOpeningMinor))
-    summary.reconciliationRemainders.forEach{add(DebtAttentionItem("RECONCILIATION_REMAINDER",planId=it.planId,principal=it.principalMinor))}
+    summary.currentRemainders(f).forEach{add(DebtAttentionItem("RECONCILIATION_REMAINDER",planId=it.planId,principal=it.principalMinor))}
 }
 
 internal fun nextStatementClose(f:FinancialGraph,accountId:String,modes:Set<String>,date:LocalDate):LocalDate? {

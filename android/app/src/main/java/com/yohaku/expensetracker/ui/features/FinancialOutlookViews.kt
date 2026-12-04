@@ -210,7 +210,7 @@ import java.time.*
                 BalanceGapActions(a)
                 RecordFacts(listOf(word("今日实际资金","本日の実資金") to outlookAmount(a.currency,risk.opening.actualMinor),word("最近备款日所需（含逾期）","直近の必要資金（期日経過分を含む）") to outlookAmount(a.currency,risk.nextNeedMinor,risk.nextNeedEstimated),word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated)))
                 YText(value.timeline.asOf+" → "+value.timeline.through,12)
-                YText(word("其他账户资金需实际转入；预计收入仅作情景。同日没有顺序时先扣后入，预留不等于已花。","他口座からは実際の振替が必要。収入予定は別シナリオ。同日の順序が不明なら出金を先に計算し、資金確保は支出済みではありません。"),11)
+                FinancialExplanation(word("扣后余额怎么算","引落後残高の計算"),word("其他账户资金需实际转入；预计收入仅作情景。同日没有顺序时先扣后入，预留不等于已花。","他口座からは実際の振替が必要。収入予定は別シナリオ。同日の順序が不明なら出金を先に計算し、資金確保は支出済みではありません。"))
                 val other=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt&&it.id!=a.id}.sortedByDescending{it.currency==a.currency}.firstOrNull()
                 if(other!=null)YButton(word("记录转入 / 换汇","振替・両替を記録"),{onTransfer(other.id,a.id)},Modifier.testTag("risk-transfer-${a.id}"),primary=true,haptic=Haptic.Compose)
                 YButton(word("补记已实际到账收入","実入金の記録を補完"),{onActualIncome(a.id)},Modifier.testTag("risk-actual-income-${a.id}"),haptic=Haptic.Compose)
@@ -238,10 +238,8 @@ import java.time.*
     }
 }
 
-@Composable internal fun AccountsFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onTransfer:()->Unit,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
+@Composable internal fun AccountsFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onTransfer:()->Unit,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit,read:FinancialOutlookRead,onRetry:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
-    var attempt by remember{mutableIntStateOf(0)}
-    val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
     // Each action uses the active theme's own button treatment and can wrap at large font sizes.
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         YButton(word("转账 / 换汇","振替・両替"),onTransfer,Modifier.testTag("accounts-transfer"),haptic=Haptic.Compose)
@@ -252,7 +250,7 @@ import java.time.*
     OutlookRange(today.toString(),today.plusDays(90).toString())
     when(val value=read) {
         FinancialOutlookRead.Loading->YText(word("正在核对账户安排…","口座の予定を確認中…"),11)
-        is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
+        is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),onRetry)}
         is FinancialOutlookRead.Ready->{CashRiskCards(s,value,onRisk,2);FinancialAttentionList(s,value,onAttention,3)}
     }
 }

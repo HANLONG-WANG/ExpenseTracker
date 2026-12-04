@@ -22,7 +22,7 @@ class CommandRiskTest {
         val risks=commandRisks(listOf(account,balance))
         assertEquals(-50L,risks.single().minor);assertTrue(risks.single().requiresConfirmation)
         val check=commandRiskRequirements("edit",listOf(account,balance),risks).single()
-        assertTrue(check.zh.contains("日常账户"));assertTrue(check.zh.contains("-50"))
+        assertTrue(check.zh.contains("日常账户"));assertTrue(check.zh.contains("−¥50"))
         val unchanged=balance.copy(before=balance.after)
         assertFalse(commandRisks(listOf(unchanged)).single().requiresConfirmation)
     }

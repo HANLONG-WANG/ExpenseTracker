@@ -11,8 +11,10 @@ enum class Currency(val scale: Int, val symbol: String) { JPY(0,"¥"), CNY(2,"CN
 @Serializable
 data class Money(val currency: Currency, val minor: Long) {
     val decimal: BigDecimal get() = BigDecimal.valueOf(minor, currency.scale)
-    fun digits(): String = java.text.DecimalFormat("#,##0" + if(currency.scale==2)".00" else "", java.text.DecimalFormatSymbols(java.util.Locale.JAPAN)).format(decimal)
-    fun display(): String = currency.symbol + digits()
+    val displayPrefix: String get() = if (minor < 0) "−" + currency.symbol else currency.symbol
+    fun magnitudeDigits(): String = java.text.DecimalFormat("#,##0" + if(currency.scale==2)".00" else "", java.text.DecimalFormatSymbols(java.util.Locale.JAPAN)).format(decimal.abs())
+    fun digits(): String = (if (minor < 0) "−" else "") + magnitudeDigits()
+    fun display(): String = displayPrefix + magnitudeDigits()
     companion object {
         fun parse(text: String, currency: Currency): Money {
             return parseSigned(text,currency).also {

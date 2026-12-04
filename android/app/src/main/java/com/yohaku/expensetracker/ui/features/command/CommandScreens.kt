@@ -272,7 +272,8 @@ import java.time.format.DateTimeFormatter
             YText(word("需要补充或核对","補完・確認が必要"),16)
             otherUnknown.forEach{YText(commandIssue(it),12)}
         }
-        CloudHandoffStrip(word("执行边界","実行の範囲"),word("数据库步骤一起提交或回滚。标注的后续步骤在提交后分别执行，可重试；本机操作需要你继续完成。未完成后续步骤前不能整批撤销；不代表在银行或金融平台办理。","データベースの処理は全体をまとめて保存・取消します。後続の処理は保存後に個別実行し、再試行できます。端末での操作はご自身で続けてください。後続処理の完了前は一括取消できません。銀行・返済先での手続きは行いません。"),"command-boundary") {
+        CloudHandoffStrip(word("执行边界","実行の範囲"),word("确认后更新本机账本。","確定後に端末の帳簿を更新します。"),"command-boundary") {
+            FinancialExplanation(word("执行与撤销说明","実行と取消について"),word("数据库步骤一起提交或回滚。标注的后续步骤在提交后分别执行，可重试；本机操作需要你继续完成。未完成后续步骤前不能整批撤销；不代表在银行或金融平台办理。","データベースの処理は全体をまとめて保存・取消します。後続の処理は保存後に個別実行し、再試行できます。端末での操作はご自身で続けてください。後続処理の完了前は一括取消できません。銀行・返済先での手続きは行いません。"))
             if(row.status=="UNDONE")YText(word("此方案已撤销，不能再次撤销或执行。","このプランは取消済みのため、再度の取消・実行はできません。"),12)
             else if(row.undoOf!=null)YText(word("仅在所有对象仍与原执行后的状态一致时整批撤销；撤销操作不能再次撤销。","すべての対象が元の実行直後と一致する場合のみ一括取消します。取消操作を再び取り消すことはできません。"),12)
             else {
@@ -426,7 +427,7 @@ import java.time.format.DateTimeFormatter
 }
 @Composable private fun commandStatus(status:String)=when(status){"ANSWER"->word("回答已保存","回答保存済み");"PENDING"->word("待预览 / 确认","確認待ち");"EXECUTED"->word("已执行","実行済み");"UNDONE"->word("已撤销","取消済み");"REJECTED"->word("已拒绝","拒否済み");else->word("失败","失敗")}
 @Composable internal fun localizedCommand(text:String)=if(LocalLanguage.current=="ja")text.substringAfter(" / ",text)else text.substringBefore(" / ")
-@Composable internal fun commandIssue(text:String)=when(text){"prediction.firstPeriodNumber"->word("缺少原合同起始期数","元の契約の開始回数が不足しています");"prediction.cannotSettle"->word("当前还款金额无法覆盖费用，不能生成可清偿预测","現在の支払額では手数料を賄えず、返済可能な予測を作成できません");"prediction.dates"->word("缺少付款日期或计息区间","支払日または計算期間が不足しています");"prediction.openingPrincipal"->word("缺少期初本金或来源记录","期首元金または対象記録が不足しています");"previousStep.incomplete"->word("前一步资料不足，此步骤尚未试运行","前のステップの情報不足により、まだ試算できません");else->when {
+@Composable internal fun commandIssue(text:String)=when(text){"previousStep.incomplete"->word("前一步资料不足，此步骤尚未试运行","前のステップの情報不足により、まだ試算できません");else->when {
     text.startsWith("limit.")->limitLabel(text)
     text in setOf("REVOLVING_OCCURRENCE_UNCOVERED","PAYMENT_ACCOUNT_INACTIVE","INCOME_RECEIPT_CHANGED","REFERENCE_CONVERSION","FEE_PENDING","PRINCIPAL_SPLIT_PENDING","AWAITING_ACTUAL_REQUEST","PREVIOUS_ESTIMATE","STALE_PLAN","PENDING_POSTING","DEBT_PAYMENT_UNSCHEDULED","PAYMENT_ACCOUNT_REQUIRED","RESERVE_ACCOUNT_REQUIRED","UNKNOWN_CONVERSION","PENDING_CLEARING_AMOUNT","PENDING_CLEARING")->cashIssue(text)
     else->financialIssueName(text)

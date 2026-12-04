@@ -43,7 +43,7 @@ class FinancialProgressFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -99,17 +99,17 @@ class FinancialProgressFlowTest {
             }
             val book=ids[0];val bank=ids[1];val loan=ids[2];val plan=ids[3];val fixed=ids[4];val line=ids[5];val linePlan=ids[6]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("account-financial")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan")
             if(theme=="magazine"&&language=="zh") {
                 val other=runBlocking{repo.snapshot(repo.dao.book(book)!!).first().accounts.single{it.name=="他口座"}.id}
                 runBlocking{repo.saveDraft(book,EntryDraft(kind=EntryKind.INCOME,accountId=other,amount="42",date="2026-10-25",note="keep"))}
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft?.note=="keep"}
-                tapTag("finance-fund-transfer-$bank")
+                tapTag("finance-bank-risk-$bank");tapTag("risk-transfer-$bank")
                 ui.onNodeWithText("继续这笔草稿").performClick()
                 ui.waitUntil(10000){vm.entry.value?.note=="keep"};assertEquals("42",vm.entry.value!!.amount)
                 ui.runOnIdle{vm.leaveEntry(book,true,"rules")}
                 ui.waitUntil(10000){vm.route.value=="rules"&&!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.draft?.note=="keep"}
-                tapTag("finance-fund-transfer-$bank")
+                tapTag("finance-bank-risk-$bank");tapTag("risk-transfer-$bank")
                 ui.onNodeWithText("放弃草稿，记新的一笔").performClick()
                 ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.TRANSFER}
                 assertEquals(other,vm.entry.value!!.accountId);assertEquals(bank,vm.entry.value!!.toAccountId);assertEquals("",vm.entry.value!!.amount)

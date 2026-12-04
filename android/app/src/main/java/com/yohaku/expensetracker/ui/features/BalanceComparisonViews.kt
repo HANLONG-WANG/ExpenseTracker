@@ -273,3 +273,15 @@ private fun BigInteger.amount(a:AccountEntity):String {
     }
     if(changes!=null)edit()
 }
+
+@Composable internal fun bankBalanceStatus(a:AccountEntity):String {
+    val balances=LocalEvidence.current.accounts[a.id]
+    val last=(balances?.batches.orEmpty().values.flatMap{it.readings}+balances?.observations.orEmpty().map{it.second})
+        .filter{it.basis==BalanceBasis.FUNDS&&it.difference!=null}
+        .maxWithOrNull(compareBy<BalanceReading>{it.date}.thenBy{it.point==ReadingPoint.CLOSE}.thenBy{it.point!=ReadingPoint.OPEN}.thenBy{it.time.orEmpty()})
+        ?:return word("余额待核","残高未照合")
+    val delta=requireNotNull(last.difference)
+    if(delta.signum()==0)return word("已与 ${last.date} 余额对上","${last.date} の残高と一致")
+    val interval=balances?.batches.orEmpty().values.firstOrNull{last in it.readings}?.interval
+    return (interval?.let{it.first+" — "+it.second}?:last.date)+" · "+comparisonDirection(delta,a)
+}

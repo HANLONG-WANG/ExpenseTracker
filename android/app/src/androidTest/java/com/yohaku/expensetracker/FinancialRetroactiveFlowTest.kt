@@ -43,7 +43,7 @@ class FinancialRetroactiveFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -95,7 +95,7 @@ class FinancialRetroactiveFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val originalRow=before.repaymentAllocations.single()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);tapTag("finance-compare-plan-$old")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);revealPlanAction(ui,"finance-compare-plan-$old");tapTag("finance-compare-plan-$old");tapTag("arrangement-manual")
             tapTag("date-field-0");ui.onNodeWithContentDescription("2026-10-15").performScrollTo().performClick()
             textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("2")
             val feeLabel=text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY"
@@ -132,7 +132,7 @@ class FinancialRetroactiveFlowTest {
             assertEquals(if(split)3050L else 3000L,after.billOutstanding(f.bills.first{it.planId==target&&it.number==1}).totalMinor)
             assertEquals(2,after.events.single{it.id==payment}.revision)
             assertNull(runBlocking{db.financialDao().draft(book,FinancialDraftContext("ARRANGEMENT",card,targetId=old).slot())})
-            openFinancialPlan(ui,vm,target);tapTag("finance-plan-history-$target");tapTag("finance-plan-version-open-1");shot("$theme-$language-retro-history");tapTag("sheet-close")
+            openFinancialPlan(ui,vm,target);revealPlanAction(ui,"finance-plan-history-$target");tapTag("finance-plan-history-$target");tapTag("finance-plan-version-open-1");shot("$theme-$language-retro-history");tapTag("sheet-close")
             assertNull(vm.error.value)
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
@@ -25,7 +26,7 @@ import com.yohaku.expensetracker.ui.theme.*
     "overview" -> word("总览", "概要")
     "statement" -> word("账单", "請求")
     "plans" -> word("计划", "返済予定")
-    "manage" -> word("管理", "管理")
+    "manage" -> word("更多", "その他")
     "manage/rules" -> word("计算规则", "計算条件")
     "manage/records" -> word("还款记录", "返済の記録")
     "manage/contracts" -> word("借入与合同", "借入・契約")
@@ -44,7 +45,7 @@ import com.yohaku.expensetracker.ui.theme.*
             "journal" -> Column(Modifier.weight(1f).background(t.surface).drawBehind {
                 drawLine(t.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             }.padding(start = 10.dp, bottom = 4.dp)) {
-                YText(account, 17, Modifier.testTag("finance-account-name"))
+                YText(account, 17, Modifier.testTag("finance-account-name"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if(task!=null)Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     YText("↳", 12, Modifier.clearAndSetSemantics {}, color = t.accent)
                     YText(task, 12, Modifier.testTag("finance-task-title"), color = t.accent)
@@ -55,12 +56,12 @@ import com.yohaku.expensetracker.ui.theme.*
                     YText(account.take(1), 12, color = t.accent)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    YText(account, 14, Modifier.testTag("finance-account-name"))
+                    YText(account, 14, Modifier.testTag("finance-account-name"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if(task!=null)YText(task, 12, Modifier.testTag("finance-task-title").background(t.surface, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp), color = t.accent)
                 }
             }
             else -> {
-                YText(account, 17, Modifier.weight(1f).testTag("finance-account-name"), weight = FontWeight.Medium)
+                YText(account, 17, Modifier.weight(1f).testTag("finance-account-name"), weight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if(task!=null)Box(Modifier.weight(0.7f).heightIn(min = 42.dp * LocalDensity.current.fontScale), contentAlignment = Alignment.CenterEnd) {
                     YText(task, 12, Modifier.testTag("finance-task-title"), color = t.muted)
                 }

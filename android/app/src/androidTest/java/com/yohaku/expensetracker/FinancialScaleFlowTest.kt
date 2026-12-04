@@ -42,7 +42,7 @@ class FinancialScaleFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -99,8 +99,9 @@ class FinancialScaleFlowTest {
             val singles=graph.plans.filter{it.mode=="SINGLE"}
             val bill=graph.bills.first{b->singles.any{it.id==b.planId&&it.name.contains("Shop 01")}}
             val plan=graph.plans.first{it.id==bill.planId}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card")
             ui.onNodeWithTag("finance-task-title").assertDoesNotExist()
+            ui.onNodeWithTag("finance-overview-compare").assertDoesNotExist();tapTag("finance-tab-manage")
             ui.onAllNodesWithTag("finance-overview-compare").assertCountEquals(1)
             ui.onNodeWithTag("finance-overview-compare").performScrollTo();shot("$theme-$language-overview-payment")
             tapTag("finance-overview-compare")
@@ -112,7 +113,7 @@ class FinancialScaleFlowTest {
             ui.onNodeWithTag("finance-plan-row-$six").assertExists();ui.onNodeWithTag("finance-plan-row-$pool").assertExists()
             singles.forEach{ui.onNodeWithTag("finance-plan-row-${it.id}").assertDoesNotExist()}
             shot("$theme-$language-plans")
-            tapTag("finance-tab-overview");tapTag("finance-next-statement")
+            tapTag("finance-tab-overview");tapTag("finance-tab-statement")
             ui.onNodeWithTag("finance-task-title").assertDoesNotExist()
             ui.onAllNodes(SemanticsMatcher("statement row"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("statement-bill-")}).assertCountEquals(42)
             ui.onNodeWithText(text("相关消费","対象の利用明細")).assertDoesNotExist()
@@ -140,7 +141,7 @@ class FinancialScaleFlowTest {
             tapTag("finance-confirm-bill-${bill.id}");ui.onNodeWithTag("finance-bill-preview").assertExists();tapTag("financial-draft-discard")
             tapTag("finance-pay-bill-${bill.id}");ui.onNodeWithTag("finance-repay-preview").assertExists();tapTag("financial-draft-discard")
             tapTag("finance-period-source-${plan.sourceEventId}");tapTag("sheet-close")
-            tapTag("finance-compare-plan-${plan.id}");ui.onNodeWithTag("finance-flow").assertExists();tapTag("finance-flow-close")
+            tapTag("plan-more");tapTag("finance-compare-plan-${plan.id}");ui.onNodeWithTag("finance-flow").assertExists();tapTag("finance-flow-close")
             tapTag("finance-plan-history-${plan.id}");ui.onNodeWithTag("finance-plan-version-open-1").assertExists();tapTag("sheet-close")
             ui.onNodeWithTag("finance-confirm-bill-${bill.id}").performScrollTo();shot("$theme-$language-period-actions")
             tapTag("finance-period-plan-${plan.id}")

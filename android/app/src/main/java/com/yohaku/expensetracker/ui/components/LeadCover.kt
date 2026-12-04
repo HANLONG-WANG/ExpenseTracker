@@ -23,7 +23,7 @@ private val tapeShape=GenericShape{size,_->
 
 // Page columns supply 15dp. Only the remainder of collapsed HTML margins belongs here.
 // SetupProgress supplies 7dp below itself, so its following cover contributes another 3dp.
-@Composable fun YLead(title:String,description:String,kicker:String,amount:String="",aside:String="",amountIsText:Boolean=false,pageFlow:Boolean=false,afterSetupProgress:Boolean=false,amountIsStatus:Boolean=false,supportingText:String="") {
+@Composable fun YLead(title:String,description:String,kicker:String,amount:String="",aside:String="",amountIsText:Boolean=false,pageFlow:Boolean=false,afterSetupProgress:Boolean=false,amountIsStatus:Boolean=false,supportingText:String="",fitAmount:Boolean=false) {
     val t=LocalYohaku.current
     val narrow=LocalConfiguration.current.screenWidthDp<=360
     val editionHeight=with(LocalDensity.current){11.sp.toDp()}
@@ -40,7 +40,7 @@ private val tapeShape=GenericShape{size,_->
                     Column(Modifier.weight(1f).padding(top=10.dp)){
                         YText(title,if(narrow)25 else 28,Modifier.testTag("lead-title"),letterSpacing=-.6f,lineHeightMultiplier=1.6f,balanced=true)
                         YText(description,11,Modifier.padding(top=10.dp,bottom=if(amount.isEmpty())10.dp else 0.dp).testTag("lead-description"),color=t.muted,lineHeightMultiplier=2f)
-                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 35,if(amountIsText)if(narrow)44f else 50f else if(narrow)35f else 40f,amountIsText,Modifier.padding(top=17.dp),statusRole=amountIsStatus)
+                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 35,if(amountIsText)if(narrow)44f else 50f else if(narrow)35f else 40f,amountIsText,Modifier.padding(top=17.dp),statusRole=amountIsStatus,fit=fitAmount)
                         LeadSupportingText(supportingText)
                     }
                     Column(Modifier.width(if(narrow)55.dp else 75.dp),horizontalAlignment=Alignment.End){
@@ -64,7 +64,7 @@ private val tapeShape=GenericShape{size,_->
                         YText("✳ $kicker",11,color=t.warm,lineHeightMultiplier=16f/11)
                         YText(title,if(narrow)25 else 28,Modifier.padding(top=10.dp).testTag("lead-title"),letterSpacing=-.6f,lineHeightMultiplier=1.5f,balanced=true)
                         YText(description,12,Modifier.padding(top=10.dp,bottom=if(amount.isEmpty())10.dp else 0.dp).testTag("lead-description"),color=t.muted,lineHeightMultiplier=1.9f)
-                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 39,if(narrow)44f else 56f,amountIsText,Modifier.fillMaxWidth().padding(top=24.dp),t.accent,arrow=true,statusRole=amountIsStatus)
+                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 39,if(narrow)44f else 56f,amountIsText,Modifier.fillMaxWidth().padding(top=24.dp),t.accent,arrow=true,statusRole=amountIsStatus,fit=fitAmount)
                         LeadSupportingText(supportingText)
                         if(aside.isNotEmpty())YText(aside,11,Modifier.padding(top=13.dp).drawBehind{drawLine(Color(0x49be8778),Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())},color=t.warm,lineHeightMultiplier=1.9f)
                     }
@@ -81,7 +81,7 @@ private val tapeShape=GenericShape{size,_->
                         YText(kicker,8,Modifier.drawBehind{drawRoundRect(Color(0xffb78a62),Offset((-10).dp.toPx(),0f),androidx.compose.ui.geometry.Size(5.dp.toPx(),12.dp.toPx()),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))},color=Color(0xffac8860),letterSpacing=1.4f,lineHeightMultiplier=19f/8)
                         YText(title,if(narrow)25 else 26,Modifier.fillMaxWidth(.95f).padding(top=10.dp).testTag("lead-title"),weight=FontWeight.Medium,lineHeightMultiplier=1.5f,letterSpacing=-.6f,balanced=true)
                         YText(description,11,Modifier.padding(top=10.dp,bottom=if(amount.isEmpty())10.dp else 0.dp).testTag("lead-description"),color=t.muted,lineHeightMultiplier=1.9f)
-                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 37,if(narrow)44f else 54f,amountIsText,Modifier.padding(top=17.dp),t.accent,statusRole=amountIsStatus)
+                        if(amount.isNotEmpty())LeadAmount(amount,if(narrow)30 else 37,if(narrow)44f else 54f,amountIsText,Modifier.padding(top=17.dp),t.accent,statusRole=amountIsStatus,fit=fitAmount)
                         LeadSupportingText(supportingText)
                         if(aside.isNotEmpty())YText(aside,9,Modifier.padding(top=17.dp).background(Color(0xfffffae9),RoundedCornerShape(6.dp)).padding(horizontal=11.dp,vertical=7.dp),color=Color(0xffa0815a),lineHeightMultiplier=1.9f)
                     }
@@ -91,11 +91,17 @@ private val tapeShape=GenericShape{size,_->
     }
 }
 
-@Composable private fun LeadAmount(text:String,fontSize:Int,line:Float,textRole:Boolean,modifier:Modifier=Modifier,color:Color=LocalYohaku.current.ink,arrow:Boolean=false,statusRole:Boolean=false) {
+@Composable private fun LeadAmount(text:String,fontSize:Int,line:Float,textRole:Boolean,modifier:Modifier=Modifier,color:Color=LocalYohaku.current.ink,arrow:Boolean=false,statusRole:Boolean=false,fit:Boolean=false) {
     if(statusRole){
         val t=LocalYohaku.current
         val size=if(t.id=="journal")18 else 16
         YText(text,size,modifier.testTag("lead-amount"),color=if(t.id=="magazine")t.muted else t.accent,lineHeightMultiplier=1.7f,balanced=true)
+        return
+    }
+    if(fit&&!textRole){
+        androidx.compose.foundation.text.BasicText(text,modifier.fillMaxWidth().testTag("lead-amount"),maxLines=1,
+            style=TextStyle(color=color,fontFamily=LocalYohaku.current.number,fontSize=fontSize.sp,letterSpacing=(-1).sp),
+            autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=12.sp,maxFontSize=fontSize.sp,stepSize=.5.sp))
         return
     }
     var lines by remember(text,fontSize){mutableIntStateOf(1)}

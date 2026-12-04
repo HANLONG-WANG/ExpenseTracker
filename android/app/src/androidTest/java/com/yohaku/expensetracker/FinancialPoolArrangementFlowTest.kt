@@ -43,7 +43,7 @@ class FinancialPoolArrangementFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -99,7 +99,7 @@ class FinancialPoolArrangementFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val original=runBlocking{db.financialDao().bill(book,billId)!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);tapTag("finance-compare-plan-$pool")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-compare-plan-$pool");tapTag("finance-compare-plan-$pool");tapTag("arrangement-manual")
             textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("2")
             tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"));ui.onNodeWithText(text("平台取消原费用","返済先が元の手数料を取消")).performClick()
             tapTag("pool-transfer-select-$billId")
@@ -128,7 +128,7 @@ class FinancialPoolArrangementFlowTest {
             assertEquals(original,f.bills.first{it.id==billId});assertEquals(500L,snapshot.billOutstanding(original).principalMinor)
             assertEquals(1,f.plans.count{it.active&&it.origin=="POOL"})
             assertNull(runBlocking{db.financialDao().draft(book,FinancialDraftContext("ARRANGEMENT",card,targetId=pool).slot())})
-            openFinancialPlan(ui,vm,pool);tapTag("finance-compare-plan-$pool");tapTag("finance-flow-close")
+            openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-compare-plan-$pool");tapTag("finance-compare-plan-$pool");tapTag("finance-flow-close")
             if(loan) {
                 val target=f.arrangements.single().targetPlanId
                 tapTag("finance-tab-overview");tapTag("analysis-tab-FIXED_LOAN")

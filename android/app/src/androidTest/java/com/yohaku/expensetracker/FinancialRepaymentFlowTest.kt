@@ -44,7 +44,7 @@ class FinancialRepaymentFlowTest {
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)
-        if(!tag.startsWith("finance-tab-") && tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
+        if(tag!="finance-back" && !(tag in listOf("header-book","header-settings") && ui.onAllNodesWithTag("finance-navigation").fetchSemanticsNodes().isNotEmpty()))node.scrollIfScrollable();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom.value
@@ -95,7 +95,7 @@ class FinancialRepaymentFlowTest {
             val(book,bank,card,first,second)=ids
             fun snapshot()=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-statement");tapTag("statement-bill-$first")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-bill-$first")
             ui.onNodeWithTag("period-amount-status-$first").assertTextEquals(text("金额已确认","金額確定"))
             ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付款","未払い"))
             ui.onNodeWithTag("finance-pay-bill-$first").performScrollTo();shot("$theme-$language-statement-repayment-actions")
@@ -224,7 +224,7 @@ class FinancialRepaymentFlowTest {
             assertEquals(120L,vm.financialLedgerReview.value!!.change!!.repayment!!.unexplainedMinor)
             top();shot("$theme-$language-6-difference")
             tapTag("finance-flow-back");tapTag("financial-draft-discard")
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card);tapTag("account-financial")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card)
             tapTag("finance-overdue-"+bill)
             ui.onNodeWithText(if(language=="ja")"表示どおりに引落済み・出金側手数料なし" else "按所示日期及金额扣款，无付款端费用").performScrollTo().performClick()
             preview("overdue")
@@ -271,7 +271,7 @@ class FinancialRepaymentFlowTest {
                 vm.preferences.select(b);Triple(b,a,c)
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-overview-repay")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-overview-repay")
             ui.onNodeWithTag("finance-repay-group-$bank").assertIsDisplayed()
             shot("$theme-$language-repayment-bank-groups");tapTag("finance-repay-group-$bank")
             val paid=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
@@ -307,7 +307,7 @@ class FinancialRepaymentFlowTest {
             assertEquals(2,cleared.repayments.size);assertEquals(50000L,cleared.balance(cleared.accounts.first{it.id==card}))
             ui.waitUntil(10000){ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()}
             tapTag("finance-back")
-            ui.onNodeWithTag("account-financial").assertExists()
+            ui.onNodeWithTag("account-$card").assertExists()
         }
     }
 
@@ -329,7 +329,7 @@ class FinancialRepaymentFlowTest {
             val(book,bank,loan,transfer,existing)=ids;val plan=ids[5]
             fun snapshot()=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-add-repayment")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan");tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-add-repayment")
             tapTag("finance-repay-link-existing");tapTag("select-trigger-"+text("付款来源","支払の記録"))
             ui.onNode(hasText("既存返済",substring=true) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("20100")
