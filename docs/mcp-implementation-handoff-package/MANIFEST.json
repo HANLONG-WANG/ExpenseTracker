@@ -6,8 +6,9 @@
   "hostedProbe": "Deployment succeeded with MCP enabled; Work event subscription not yet established.",
   "hashAlgorithm": "SHA-256",
   "files": {
-    "README.txt": "174a3455049900fa720fad9fe59c17cf60e26739ea844bd47bbe7ee8a0fcd290",
+    "README.txt": "acb48093a2e7208c1d1729ebfb5a9a804e6bcf3e5d9ce5b28f220533b72891a3",
     "contract-test.mjs": "8d9e5ca33a999a848ddd2490ddc0a89aac3e1e64fa91e916872994d0056972c8",
+    "fixtures/command-plan.ledger.valid.json": "7bf7563bd1513f9be3dc86668e433617b090b0bcae94b93b2948cc5d45a1c8bb",
     "fixtures/import-identifiers.valid.json": "7b9e69458988ada3f85dbb2a91ebb5d17e782f9a1ffb0fa8282eae81b7589558",
     "fixtures/receipt-bundle.valid.json": "491a82410a97c5ef87bab5d6823fac2ee43edf3dfdbc214ff58609e14546837d",
     "fixtures/receipt-items.invalid.json": "dcd79e19dcd603d58b44584f0207d70dad732300c5e0d1ff7b42f52001648695",
@@ -19,20 +20,21 @@
     "fixtures/statement.valid.json": "d81fe1c6d55b494471d5129da4ca4b5c0fad7cefb0c7d221cd0166deb1f7e9fa",
     "mcp-implementation-handoff.docx": "ea2081541bad3b65e5e5c1f9d4ce7fea18acd14e2172b3171414ecbfa2b3f8f6",
     "reference/.openai/hosting.json": "e46e03ef676799898a5ba20331f787e1a73fd3acaef27e95d43772fea397afd4",
-    "reference/README.md": "73ef0251eb5d63d004f3d74719facf4689df2afb1e9d3d40ef7ce4630fc60da0",
+    "reference/README.md": "a39421f914cf0b70c1e53f75bdf7bc5e8de3dee1c1cabb1ff7616d48de08f78c",
+    "reference/app/command-plan-preview.tsx": "63826b9f046663a6aa9a6dc6e15e96ea3d031a7785c96d84af4367ef874404ec",
     "reference/app/mcp/route.ts": "293aef88ee5dfa76f5839f6aa630264f6705cbc743cb40175bdb50cbc1375dba",
     "reference/app/statement-preview.tsx": "b1ccc8c0e68407cff9d0099f984dea4c49bfd6e3b63e9d6a3cfce92ceeaee650",
-    "reference/app/workbench.tsx": "0ad0e182199d99b964ebe8f5ae530c026f8026d6882fe82e10503d8f6b0f86cb",
+    "reference/app/workbench.tsx": "de65f6072140a98127dd596bfda24bf57832a2eabe47ddbd0cb35c6477d778e8",
     "reference/build/sites-worker.ts": "6d5cb7df78f1656c9fd9eddfb821289021785b9eea4e81a154fb5c2b1a3b46df",
     "reference/db/schema.ts": "916578ba578ca9844b61150e94ba13bfc06f58df3f075a8b565dbc1bdf592e5b",
     "reference/drizzle/0001_ambiguous_vector.sql": "3182d8baa00364955beccc1bdfd03e0c8a0f31f25caf4c78f5a87f6fa8e1eeac",
-    "reference/lib/formats/README.md": "d0b79be3e9239bbce7130c455ae342d4b8d74575555d2bc680d0ccb0cb317450",
+    "reference/lib/formats/README.md": "41207a257f7d9ceda505541dacbe7f3c3dce9684a0a5a0096bfac8b80b1c8b16",
     "reference/lib/formats/import-identifiers.v1.schema.json": "d0420212e9b09288ccda1d9655dc4b70e0d1ea6652bf537f0a02aa4549ca7d78",
     "reference/lib/formats/receipt-bundle.v1.schema.json": "64114d6b8b64a76a1c829cdef8f29e4812fa12adbfd1680a017fdcca5a16fc9b",
     "reference/lib/formats/receipt-items.v1.schema.json": "83bbbbe778fc829147376156db0ee8c009feb18521a670c06d260553278a3bb7",
     "reference/lib/formats/statement.v1.schema.json": "4712701cab1413a56982322b3ee8064ddcc27e3acf76022328d919601a104321",
     "reference/lib/mcp-events.ts": "649088ce81394f2dbe5680bfec56ef87fa7384c05f432bdf13a4f49d3fd4c048",
-    "reference/lib/protocol.ts": "ec50cef0e7a1c7ad1fde30e12c1c07de13078d3a1e03dc8d691f47ff2d2709ca",
+    "reference/lib/protocol.ts": "bc8f492003b2778778eaf28d86e492e2e162cb779a2643a89285376f15834d57",
     "reference/lib/service.ts": "88e9a351924393ea7e71036898f4ac24c8c3a6926abc0015c72cd56c01b27dc0",
     "reference/lib/zip.ts": "ae775c45355d3f66e243841351c9bba6faebc16501aa83d836cde211249e8157",
     "render-statement-preview.cjs": "7d12609baec5eae5c044e22c74cf0166652053a2ca68a2e58c22c74c91576535",
@@ -53,5 +55,10 @@
     "profile": "batch-selection-v1",
     "referenceUpdated": "2026-12-04",
     "deployment": "Reference package only. Verify command drafts, scoped facts and publication against the target deployment."
+  },
+  "commandPlanPreview": {
+    "referenceUpdated": "2026-12-05",
+    "fixture": "fixtures/command-plan.ledger.valid.json",
+    "scope": "Read-only step cards with ordered commands, targets, inputs, dependencies and original file. Publication and phone confirmation are unchanged."
   }
 }

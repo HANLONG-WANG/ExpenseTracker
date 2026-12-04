@@ -1,6 +1,6 @@
 # 银行与负债账户易用性开发计划
 
-**计划状态：用户已于 2026-12-04 批准，开始实施。**
+**计划状态：用户已于 2026-12-04 批准；阶段 1–9 已于 2026-12-05 全部实施并通过开发验收（P2-11 按计划暂缓），待用户实机统一验收。实施与审查记录见 [implementation-log.md](../discussions/account-usability/implementation-log.md)。**
 
 参与者为 A（Claude Opus 5.5）、B（Gemini 4 Carbon）、C（GPT-6.2 Astra，轮值起草人）。因 Gemini 4 Carbon 额度用尽，用户指定 **GPT-6 Astra 代 B 席位完成本轮审阅**。下文 B 的现行意见均含代审的明确更正，历史意见另行标明。主持人只组织讨论。
 

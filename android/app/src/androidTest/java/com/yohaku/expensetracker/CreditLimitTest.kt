@@ -73,7 +73,18 @@ class CreditLimitTest {
             repo.commitCreditLimit(repo.previewCreditLimit(b,config(card,1600)))
             repo.saveEntry(b,EntryDraft(accountId=card,categoryId=category,amount="200",date="2026-10-14"))
             assertTrue("limit.backdated" in value(repo,b,card).issues)
-            assertEquals(2,db.creditLimitDao().graph(b).first()!!.configs.size)
+            val first=value(repo,b,card).config!!
+            val state=repo.financialReviewState(b)
+            val backfill=pendingLimitMovements(state.ledger,state.finance,state.limits,first).single()
+            val included=LimitBasisCheck(LimitBasisDecision.ALREADY_INCLUDED,first.id,"照合済み",movement=backfill)
+            val skipped=repo.previewCreditLimit(b,first.revisedInput(included,"2026-10-15"))
+            val corrected=repo.previewCreditLimit(b,first.revisedInput(included.copy(decision=LimitBasisDecision.NOT_INCLUDED),"2026-10-15"))
+            assertEquals(8400L,skipped.estimate!!.total.availableMinor)
+            assertEquals(8200L,corrected.estimate!!.total.availableMinor)
+            assertTrue(repo.commitCreditLimit(corrected));assertFalse(repo.commitCreditLimit(skipped))
+            val saved=db.creditLimitDao().graph(b).first()!!.configs
+            assertEquals(3,saved.size)
+            assertEquals(backfill,repo.json.decodeFromString<LimitAnchor>(saved.maxBy{it.version}.basisJson).check?.movement)
             assertTrue(repo.snapshot(repo.dao.book(b)!!).first().visibleEvents.any{it.id==additional})
         }finally{db.close()}
     }

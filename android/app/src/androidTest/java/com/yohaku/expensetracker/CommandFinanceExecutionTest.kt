@@ -400,6 +400,19 @@ class CommandFinanceExecutionTest {
             assertTrue(model.steps.single{it.stepId=="reconcile"}.requirements.any{it.kind==ConfirmationKind.USER_FACT})
         }
     }
+    @Test fun observationAndExplicitAdoptionAreSeparateUndoableSteps()=runBlocking<Unit> {
+        val (b,_)=setup();val card=card(b,"カード",0)
+        cycle(b,listOf(
+            step("read","creditLimitObservation.record","""{"accountId":"$card","scope":"TOTAL","availableMinor":7800,"observedAt":"2026-11-01T09:00:00+09:00"}"""),
+            step("use","creditLimit.save","""{"accountId":"$card","totalMinor":10000,"installmentMinor":null,"revolvingMinor":null,"sharing":"TOTAL_ONLY","combinedMinor":null,"effectiveFrom":"2026-11-02","basisDate":"2026-11-01","usedTotalMinor":2200,"usedInstallmentMinor":null,"usedRevolvingMinor":null,"recovery":"MANUAL","usageBasis":"PRINCIPAL_ONLY","usageStart":"TRANSACTION_DATE","zoneId":"Asia/Tokyo","basisCheck":{"decision":"ADOPT_OBSERVATION","observationId":${ref("read","observation")},"previousConfigId":null,"evidence":"11/01 明細"}}""")
+        )){model,state->
+            val obs=state.limits.observations.single();val config=state.limits.configs.single()
+            assertEquals(obs.id,r.json.decodeFromString<LimitAnchor>(config.basisJson).check?.observationId)
+            assertTrue(model.steps.last().requirements.any{it.kind==ConfirmationKind.USER_FACT})
+            assertEquals(7800L,accountCreditLimit(state.ledger,state.finance,state.limits,card,"2026-11-02").effectiveTotalMinor)
+        }
+    }
+
     @Test fun sharedLimitsRecoveryVoidAndActualObservation()=runBlocking<Unit> {
         val (b,bank)=setup();val a=card(b,"卡一",10000);val c=card(b,"卡二",20000)
         cycle(b,listOf(

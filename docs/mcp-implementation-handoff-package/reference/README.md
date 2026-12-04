@@ -93,3 +93,5 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
 
 手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。
+
+办理结果按 yohaku.command-plan 的 steps 顺序显示动作、对象、输入摘要和前步引用，未知命令保留标识；可展开下载文件的完整原文。脱敏对照样例 fixtures/command-plan.ledger.valid.json 依次建账户、分类、记账并编辑备注。手机试运行、USER_FACT 与发布授权沿用现有流程。

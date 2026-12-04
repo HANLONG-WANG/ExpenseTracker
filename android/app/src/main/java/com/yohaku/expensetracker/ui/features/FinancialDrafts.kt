@@ -189,6 +189,9 @@ private sealed interface DraftRowsRead {
     val limits by vm.creditLimitState.collectAsStateWithLifecycle()
     val l=limits?.takeIf{it.book.id==s.book.id}
     if(context.kind.startsWith("LIMIT_")&&l==null){YSheet(word("金融草稿","金融の下書き"),onClose){YText(word("正在读取额度资料…","利用枠情報を読込中…"),12);YButton(word("重新读取","再読込"),vm::retryRead)};return}
+    val obs=l?.observations?.find{it.id==context.targetId}
+    val config=l?.currentConfig(a.id,java.time.LocalDate.now(vm.repository.clock).toString())
+    val late=if(context.mode=="late" && l!=null && config!=null)pendingLimitMovements(s,f,l,config).find{it.id==context.targetId}else null
     val available=when(context.kind) {
         "ARRANGEMENT"->plan!=null&&(plan.origin=="POOL"||f.arrangements.none{it.originalPlanId==plan.id})
         "ARRANGEMENT_REVIEW"->plan!=null&&f.arrangements.any{it.targetPlanId==plan.id}
@@ -197,8 +200,8 @@ private sealed interface DraftRowsRead {
         "BORROW","REPAY"->(context.targetId==null||event!=null)&&(context.contractId==null||contract!=null)&&(context.billId==null||f.bills.any{it.id==context.billId&&it.active})
         "RULE","MANUAL","BATCH_REVOLVING"->true
         "BILL"->f.bills.any{it.id==context.billId&&it.active}
-        "LIMIT_CONFIG"->true
-        "LIMIT_GROUP"->context.targetId==null||l?.groups?.any{it.id==context.targetId}==true
+        "LIMIT_CONFIG"->when(context.mode){"adopt"->obs?.accountId==a.id;"late"->late!=null;else->true}
+        "LIMIT_GROUP"->if(context.mode=="adopt")obs?.groupId!=null else context.targetId==null||l?.groups?.any{it.id==context.targetId}==true
         "LIMIT_FACT"->when(context.mode){"recovery"->event!=null;"group-observation"->l?.groups?.any{it.id==context.targetId}==true;else->true}
         else->false
     }
@@ -219,8 +222,14 @@ private sealed interface DraftRowsRead {
         "BORROW"->FinancialBorrowingEditor(s,a,vm,onClose,context.opening,contract,context.targetId,context.statement)
         "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate,context.statement,resume=true,requestId=context.requestId)
         "BILL"->FinancialBillConfirmationEditor(s,a.id,f.bills.first{it.id==context.billId},Currency.valueOf(a.currency),vm,onClose)
-        "LIMIT_CONFIG"->if(l!=null)CreditLimitConfigEditor(s,a,l.configs.filter{it.accountId==a.id}.maxByOrNull{it.version},vm,onClose)
-        "LIMIT_GROUP"->if(l!=null)CreditLimitGroupEditor(s,a,l.groups.firstOrNull{it.id==context.targetId},l,vm,onClose)
+        "LIMIT_CONFIG"->when(context.mode){
+            "late"->FinancialDraftHost(s,context,vm,onClose){LateLimitEditor(s,requireNotNull(config),requireNotNull(late),vm,onClose)}
+            "adopt"->FinancialDraftHost(s,context,vm,onClose){CreditLimitConfigEditorContent(s,a,config,vm,onClose,requireNotNull(obs))}
+            else->CreditLimitConfigEditor(s,a,config,vm,onClose)
+        }
+        "LIMIT_GROUP"->if(l!=null && context.mode=="adopt")FinancialDraftHost(s,context,vm,onClose){
+            CreditLimitGroupEditorContent(s,a,l.groups.single{it.id==obs?.groupId},l,vm,onClose,requireNotNull(obs))
+        }else if(l!=null)CreditLimitGroupEditor(s,a,l.groups.firstOrNull{it.id==context.targetId},l,vm,onClose)
         "LIMIT_FACT"->if(l!=null)CreditLimitFactEditor(s,a,l,requireNotNull(context.mode),context.targetId,vm,onClose)
     }
 }

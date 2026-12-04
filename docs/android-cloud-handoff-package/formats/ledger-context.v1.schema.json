@@ -120,6 +120,28 @@
                 "type": "string",
                 "format": "date",
                 "description": "Actual funding-account posting date for a borrowing contract."
+              },
+              "basisDecision": {
+                "enum": [
+                  "ADOPT_OBSERVATION",
+                  "ALREADY_INCLUDED",
+                  "NOT_INCLUDED"
+                ]
+              },
+              "previousConfigId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "observationId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "previousRevision": {
+                "type": "integer"
               }
             }
           }

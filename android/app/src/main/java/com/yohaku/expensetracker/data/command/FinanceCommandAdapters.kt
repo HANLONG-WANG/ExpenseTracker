@@ -16,7 +16,7 @@ private val financeReferenceTypes=mapOf(
     "eventId" to "entry","sourceEventId" to "entry","linkedTransferEventId" to "entry",
     "planId" to "prediction","planIds" to "prediction","poolId" to "prediction","mergePoolId" to "prediction",
     "billId" to "bill","poolBillId" to "bill","contractId" to "contract","allocationId" to "repaymentAllocation",
-    "arrangementId" to "arrangement","groupId" to "creditLimitGroup","recoveryId" to "creditLimitRecovery","categoryId" to "category","sourceCategoryId" to "category")
+    "arrangementId" to "arrangement","groupId" to "creditLimitGroup","recoveryId" to "creditLimitRecovery","previousConfigId" to "creditLimitConfig","observationId" to "creditLimitObservation","categoryId" to "category","sourceCategoryId" to "category")
 internal fun financeReferences(schema:JsonObject):JsonObject {
     schema["anyOf"]?.jsonArray?.let{return JsonObject(schema+("anyOf" to JsonArray(it.map{child->financeReferences(child.jsonObject)})))}
     val props=schema["properties"] as? JsonObject
@@ -60,7 +60,7 @@ internal fun financeInput(schema:JsonObject,input:JsonElement,resolve:(JsonEleme
     val adoptExisting:Boolean=false,val unallocatedShares:List<FinancePoolShare> = emptyList(),val adoptedFees:List<PoolAdoptedFee> = emptyList(),@SchemaRange(minimum=1,maximum=1200) val candidateCount:Int?=null,val minimumPaymentOnly:Boolean?=null)
 
 /** Outbound guidance shared by standalone limit configuration and account.save.creditLimit. */
-internal const val creditLimitInputGuide="Credit-limit object is a full version: required nullable fields must be present, not omitted. totalMinor is the known total capacity; installmentMinor/revolvingMinor are separate sublimits, combinedMinor is the shared subpool cap, sharing is TOTAL_ONLY/SEPARATE_CAPS/SHARED_SUBPOOL; use null for unspecified caps/sharing, never infer them from the total. usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor are usage at basisDate, not balances computed by the assistant; unknown=null, explicit no debt/no occupancy permits 0 for all three, subject to phone USER_FACT. For current/now statements, effectiveFrom and basisDate may both use task asOfDate, with assumptions in message; basisDate<=effectiveFrom<=phone today. recovery is PAYMENT_DATE/PLATFORM_CONFIRMATION/MANUAL or null unknown; usageBasis is PRINCIPAL_ONLY/PLATFORM_ONLY or null unknown; usageStart is TRANSACTION_DATE/ACCOUNT_POSTING_DATE or null (default); zoneId is explicit; recoveryDelayDays defaults to 0 and only applies to PAYMENT_DATE. Unknown policies are valid saved configuration: automatic available-limit estimates remain unknown unless usageBasis=PRINCIPAL_ONLY and recovery/usageStart are known. They do not block creating the account, saving the stated total limit or saving a billing rule. Do not invent bank-specific recovery/usage policies just to produce a numeric estimate."
+internal const val creditLimitInputGuide="Credit-limit object is a full version: required nullable fields must be present, not omitted. totalMinor is the known total capacity; installmentMinor/revolvingMinor are separate sublimits, combinedMinor is the shared subpool cap, sharing is TOTAL_ONLY/SEPARATE_CAPS/SHARED_SUBPOOL; use null for unspecified caps/sharing, never infer them from the total. usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor are usage at basisDate, not balances computed by the assistant; unknown=null, explicitly verified zero occupancy permits 0 for the verified scopes, subject to phone USER_FACT. For current/now statements, effectiveFrom and basisDate may both use task asOfDate, with assumptions in message; basisDate<=effectiveFrom<=phone today. recovery is PAYMENT_DATE/PLATFORM_CONFIRMATION/MANUAL or null unknown; usageBasis is PRINCIPAL_ONLY/PLATFORM_ONLY or null unknown; usageStart is TRANSACTION_DATE/ACCOUNT_POSTING_DATE or null (default); zoneId is explicit; recoveryDelayDays defaults to 0 and only applies to PAYMENT_DATE. Unknown policies are valid saved configuration: automatic available-limit estimates remain unknown unless usageBasis=PRINCIPAL_ONLY and recovery/usageStart are known. They do not block creating the account, saving the stated total limit or saving a billing rule. For cards sharing must also be known. basisCheck is optional: only explicit adoption/review appends an observation-linked or backfill-checked version. Supply the current previousConfigId, evidence and ADOPT_OBSERVATION with observationId and its original date, or ALREADY_INCLUDED/NOT_INCLUDED with the exact selected credit_limit_backfill movement. Never apply a net difference. Do not invent bank-specific recovery/usage policies just to produce a numeric estimate."
 
 private val financeUndoText="Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch."
 private val financeCompare=listOf("all before/after domain rows and fixed referenced identities","per-period dates, principal, fees, payment account, rule basis, confirmed/predicted status","source, repayment/refund revisions, contract remaining principal, pool sources and allocations","credit-limit configuration, group revision/members, recovery and observation evidence, absolute available amounts","cash and budget forecast, saved-entry ordering","generated IDs in nested evidence mapped by step/role/business key; audit instants ignored","USER_FACT digest binds the resolved input and complete effect, never display text")
@@ -122,15 +122,25 @@ internal fun financeFact(step:CommandStep,run:CommandRun,effect:StepEffect,input
         "我已核对：${name} · ${money} · ${date}。${zh}","確認しました：${name} · ${money} · ${date}。${ja}"))
 }
 
-internal fun financeUsageFact(step:CommandStep,run:CommandRun,effect:StepEffect,v:CreditLimitInput):StepEffect {
-    if(listOf(v.usedTotalMinor,v.usedInstallmentMinor,v.usedRevolvingMinor).all{it==null})return effect
+internal suspend fun financeUsageFact(step:CommandStep,run:CommandRun,effect:StepEffect,v:CreditLimitInput):StepEffect {
+    if(v.basisCheck==null && listOf(v.usedTotalMinor,v.usedInstallmentMinor,v.usedRevolvingMinor).all{it==null})return effect
     val key=run.semantic(JsonPrimitive(v.accountId)).jsonPrimitive.content
     val account=effect.objects.first{it.type=="account"&&it.key==key}.after.jsonObject
     val currency=Currency.valueOf(account.getValue("currency").jsonPrimitive.content)
     fun amount(n:Long?,unknown:String)=n?.let{Money(currency,it).display()}?:unknown
+    val check=v.basisCheck
+    val observation=check?.observationId?.let{id->run.state().limits.observations.single{it.id==id}}
+    val source=check?.let{listOfNotNull(observation?.observedAt,observation?.scope,observation?.let{o->Money(currency,o.availableMinor).display()},
+        it.movement?.date,it.movement?.total?.let{n->Money(currency,n).display()},it.evidence).joinToString(" · ",prefix=" · ")}.orEmpty()
+    val decision=when(check?.decision){
+        LimitBasisDecision.ADOPT_OBSERVATION->"采纳平台观察" to "返済先の確認値を採用"
+        LimitBasisDecision.ALREADY_INCLUDED->"补记已含" to "遡及記録は反映済み"
+        LimitBasisDecision.NOT_INCLUDED->"补记未含" to "遡及記録は未反映"
+        null->"" to ""
+    }
     return financeFact(step,run,effect,encoded(v),v.accountId,v.usedTotalMinor,v.basisDate,
-        "我已核对占用基准：总占用 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。",
-        "使用額基準を確認しました：総使用額 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。")
+        "我已核对占用基准：总占用 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。${decision.first}$source",
+        "使用額基準を確認しました：総使用額 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。${decision.second}$source")
 }
 
 internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
@@ -369,7 +379,7 @@ private fun limitConfigAdapter()=financeAdapter("creditLimit.save",CreditLimitIn
         financeUsageFact(step,run,effect,v)
     }
 private fun limitGroupAdapter()=financeAdapter("creditLimitGroup.save",CreditLimitGroupInput.serializer(),mapOf("group" to "creditLimitGroup"),
-    "Full group save; id omitted/null creates; all member accountIds explicit and distinct. totalMinor/usedMinor null means unknown, never zero; known usedMinor requires a phone USER_FACT.",
+    "Full group save; id omitted/null creates; all member accountIds explicit and distinct. totalMinor/usedMinor null means unknown, never zero; known usedMinor requires a phone USER_FACT. Optional adoption identifies the dated group observation, previousRevision and evidence; membership and policies must be verified.",
     "Nonblank name, valid nonfuture basisDate, nonnegative amounts; active debt accounts in same currency, no competing group membership; existing group revision retained as evidence.",
     "Create/edit a shared limit group and its complete membership, preserving group revision history. Removed memberships are replaced relationships, not deleted financial objects.",
     """{"name":"共享额度","currency":"JPY","totalMinor":200000,"usedMinor":30000,"basisDate":"2026-11-02","accountIds":["card-a","card-b"]}""",fact=true,schemaPatch=mapOf("id" to nullableSchema(referenceSchema("creditLimitGroup")))) {step,run,v->
@@ -378,8 +388,8 @@ private fun limitGroupAdapter()=financeAdapter("creditLimitGroup.save",CreditLim
         val effect=financeEffect(step,run,before,rows)
         if(v.usedMinor==null)effect else effect.copy(requirements=effect.requirements+requirement(step.id,ConfirmationKind.USER_FACT,
             buildJsonObject{put("input",run.semantic(encoded(v)));put("objects",encoded(effect.objects))},
-            "我已核对共享组「${v.name}」在 ${v.basisDate} 的占用为 ${Money(v.currency,v.usedMinor).display()}，成员账户与平台一致。",
-            "共通枠「${v.name}」の ${v.basisDate} の使用額 ${Money(v.currency,v.usedMinor).display()} と所属口座を返済先で確認しました。"))
+            "我已核对共享组「${v.name}」在 ${v.basisDate} 的占用为 ${Money(v.currency,v.usedMinor).display()}，成员账户与平台一致。${v.adoption?.let{"采纳观察 "+it.observationId+" · "+it.evidence}.orEmpty()}",
+            "共通枠「${v.name}」の ${v.basisDate} の使用額 ${Money(v.currency,v.usedMinor).display()} と所属口座を返済先で確認しました。${v.adoption?.let{"確認値を採用 "+it.observationId+" · "+it.evidence}.orEmpty()}"))
     }
 private fun limitRecoveryAdapter()=financeAdapter("creditLimitRecovery.confirm",CreditLimitRecoveryInput.serializer(),mapOf("recovery" to "creditLimitRecovery"),
     "All fields required; installmentMinor/revolvingMinor null remain unknown. Explicit account/event/date/principal. No cloud-confirmed flag.",

@@ -998,3 +998,9 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 设备默认运行 FinancialProductionOverviewTest、RepaymentCardPresentationTest、FinancialPlanPagesTest 以及批量转换、办理历史和额度恢复流程。以 looks=all visual=true 运行 FinancialProductionOverviewTest#accountPaymentHomesAndMoreAcrossLooks，在应用外部文件目录 phase-c-production-overview/{theme}-{language}-stage8-{debt,bank,bank-day,account-subtitle,more,limit-advanced,overdue,return}.png 对照三主题。月账单更多的截图来自 FinancialBatchRevolvingFlowTest#conversionHistoryCancellationAndRestorationKeepOriginalFactsAcrossLooks，位于 phase-c-batch-revolving/{theme}-{language}-stage8-bill-more.png。
 
 S24 Ultra 使用 1080×2340、density 450、font_scale 1.0。窄屏使用 960×2078、density 480、font_scale 1.3，添加 captureSuffix=-narrow 以区分截图。完成后恢复 1170×2532、480、1.0。
+
+### 额度观察与主动采纳
+
+平台可用额按观测时点、对象和范围保存。只录总额时，占用未知；明确核实的零占用才可作为零。核对同一范围的上限、实际占用、共享限制和恢复条件后，预览并追加占用基准版本。基准日前的补记逐笔询问是否已含，已含只补入锚点，有依据未含才修订占用，待核时保留原观察。额度不计入现金、资产或预算。
+
+Room v50 的 basisJson 随基准记录核实依据。默认设备验证 CreditLimitTest；在 S24 使用 looks=all、visual=true 运行 CreditLimitFlowTest#datedObservationAdoptionAndLateEntryAcrossLooks，检查 phase-c-limits/{theme}-{language}-stage9-{total-only,backdated,adoption-preview}.png。

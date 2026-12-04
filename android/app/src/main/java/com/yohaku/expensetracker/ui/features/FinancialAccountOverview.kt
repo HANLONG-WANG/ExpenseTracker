@@ -36,7 +36,7 @@ import java.time.*
     onRepayDate:(String?)->Unit,onObserved:(CheckedDebit)->Unit,onActual:(String)->Unit,
     onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit,onAll:()->Unit,
     onRisk:(String)->Unit,onMore:()->Unit,onBillAmount:(String)->Unit,onDebtReason:(String)->Unit,
-    onRequest:(String)->Unit,onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit
+    onRequest:(String)->Unit,onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit,onLimits:()->Unit
 ) {
     val date by vm.today.collectAsStateWithLifecycle()
     val today=date.toString()
@@ -80,6 +80,14 @@ import java.time.*
     }
     val graph by vm.creditLimitState.collectAsStateWithLifecycle()
     val limits=graph?.takeIf{it.book.id==s.book.id}?.let{accountCreditLimit(s,f,it,a.id,today)}
+    val observation=graph?.takeIf{it.book.id==s.book.id}?.observations?.filter{it.accountId==a.id && it.scope=="TOTAL"}?.maxByOrNull{Instant.parse(it.observedAt)}
+    observation?.let{obs->
+        val day=OffsetDateTime.parse(obs.observedAt).toLocalDate()
+        AccountDayPanel(word("平台于 ${day} 显示可用","返済先で ${day} に確認した利用可能額"),"finance-limit-observed"){
+            YText(financialAmount(c,obs.availableMinor),19,number=true)
+            YLink(if(limits?.issues?.contains("limit.backdated")==true)word("核实基准日之前的补记","基準日より前の記録を確認")else word("查看额度与基准","利用枠と基準を見る"),onLimits)
+        }
+    }
     if(limits?.groupId!=null&&limits.effectiveTotalMinor!=null&&limits.total.availableMinor!=null&&limits.effectiveTotalMinor<limits.total.availableMinor){
         val group=graph?.groups?.find{it.id==limits.groupId}
         YText(group?.name.orEmpty()+" · "+word("共享组限制后可用","共通枠適用後")+" "+financialAmount(c,limits.effectiveTotalMinor),13)

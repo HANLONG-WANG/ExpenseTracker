@@ -155,7 +155,7 @@ import kotlinx.serialization.encodeToString
         FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{date->movementTarget=date;movement=if(date==null)"repay"else"repay-date"},
             {movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{movementTarget=it;movement="repay-bill"},
             {openTask("plans")},onRecord,{navigate("manage/contracts")},onAll,onRisk,{openTask("manage")},
-            {confirming=it},{debtReason=it},{movementTarget=it;movement="repay-request"},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)})
+            {confirming=it},{debtReason=it},{movementTarget=it;movement="repay-request"},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")})
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
     }else if(tab=="statement") {
         FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"})

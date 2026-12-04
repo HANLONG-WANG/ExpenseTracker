@@ -181,4 +181,38 @@ class CreditLimitFlowTest {
         }
     }
 
+    @Test fun datedObservationAdoptionAndLateEntryAcrossLooks() {
+        for((theme,language) in testLooks(this)) {
+            val (book,card,category)=runBlocking{
+                val b=repo.createBook("カード $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val a=repo.saveAccount(b,"カード A",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                repo.commitCreditLimit(repo.previewCreditLimit(b,CreditLimitInput(a,10000,null,null,CreditLimitSharing.TOTAL_ONLY,null,
+                    "2026-10-15","2026-10-15",null,null,null,LimitRecovery.MANUAL,CreditLimitUsageBasis.PRINCIPAL_ONLY,"Asia/Tokyo",CreditLimitUsageStart.TRANSACTION_DATE)))
+                repo.commitCreditLimit(repo.previewCreditLimitObservation(b,a,null,"TOTAL",7800,"2026-10-15T09:00:00+09:00"))
+                val cat=repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)
+                vm.preferences.select(b);Triple(b,a,cat)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
+            ui.onNodeWithTag("limit-cap-only").performScrollTo().assertTextContains("¥10,000")
+            shot("$theme-$language-stage9-total-only")
+            val obs=vm.creditLimitState.value!!.observations.single()
+            tapTag("limit-adopt-${obs.id}")
+            val label=if(language=="ja")"確認根拠（同じ対象の上限・実使用額・共通枠制限・回復条件）" else "核实依据（同一范围的上限、实际占用、共享限制及恢复条件）"
+            textField(label).performScrollTo().performTextReplacement("10/15 · JPY 2,200")
+            textField(if(language=="ja")"総使用額の基準・不明は空欄" else "总占用基准 / 未知留空").performScrollTo().performTextReplacement("2200")
+            tapTag("limit-preview");ui.onNodeWithTag("limit-confirm").assertExists()
+            shot("$theme-$language-stage9-adoption-preview");tapTag("limit-confirm")
+            ui.waitUntil(10000){!vm.busy.value && vm.creditLimitState.value?.configs?.size==2}
+            runBlocking{repo.saveEntry(book,EntryDraft(accountId=card,categoryId=category,amount="200",date="2026-10-14"))}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("limit-check-late").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("limit-check-late").performScrollTo()
+            shot("$theme-$language-stage9-backdated")
+            val config=vm.creditLimitState.value!!.configs.maxBy{it.version}
+            assertEquals(2200L,config.usedTotalMinor)
+            assertEquals(obs.id,repo.json.decodeFromString<LimitAnchor>(config.basisJson).check?.observationId)
+        }
+    }
+
 }

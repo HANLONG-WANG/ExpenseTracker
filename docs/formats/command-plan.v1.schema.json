@@ -27,6 +27,126 @@
                         {
                             "additionalProperties": false,
                             "properties": {
+                                "basisCheck": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "decision": {
+                                                    "enum": [
+                                                        "ADOPT_OBSERVATION",
+                                                        "ALREADY_INCLUDED",
+                                                        "NOT_INCLUDED"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "evidence": {
+                                                    "type": "string"
+                                                },
+                                                "movement": {
+                                                    "anyOf": [
+                                                        {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                                "date": {
+                                                                    "type": "string"
+                                                                },
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "installment": {
+                                                                    "anyOf": [
+                                                                        {
+                                                                            "type": "integer"
+                                                                        },
+                                                                        {
+                                                                            "type": "null"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                "kind": {
+                                                                    "type": "string"
+                                                                },
+                                                                "revolving": {
+                                                                    "anyOf": [
+                                                                        {
+                                                                            "type": "integer"
+                                                                        },
+                                                                        {
+                                                                            "type": "null"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                "sourceId": {
+                                                                    "anyOf": [
+                                                                        {
+                                                                            "type": "string"
+                                                                        },
+                                                                        {
+                                                                            "type": "null"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                "total": {
+                                                                    "anyOf": [
+                                                                        {
+                                                                            "type": "integer"
+                                                                        },
+                                                                        {
+                                                                            "type": "null"
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "date",
+                                                                "total",
+                                                                "installment",
+                                                                "revolving",
+                                                                "sourceId",
+                                                                "kind"
+                                                            ],
+                                                            "type": "object"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "observationId": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "previousConfigId": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "decision",
+                                                "previousConfigId",
+                                                "evidence"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
                                 "basisDate": {
                                     "format": "date",
                                     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
@@ -1531,6 +1651,144 @@
                     ],
                     "x-reference-type": "account"
                 },
+                "basisCheck": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "decision": {
+                                    "enum": [
+                                        "ADOPT_OBSERVATION",
+                                        "ALREADY_INCLUDED",
+                                        "NOT_INCLUDED"
+                                    ],
+                                    "type": "string"
+                                },
+                                "evidence": {
+                                    "type": "string"
+                                },
+                                "movement": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "installment": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "kind": {
+                                                    "type": "string"
+                                                },
+                                                "revolving": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "sourceId": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "total": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "date",
+                                                "total",
+                                                "installment",
+                                                "revolving",
+                                                "sourceId",
+                                                "kind"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "observationId": {
+                                    "anyOf": [
+                                        {
+                                            "anyOf": [
+                                                {
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "$ref": "#/$defs/stepReference"
+                                                }
+                                            ],
+                                            "x-reference-type": "creditLimitObservation"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "previousConfigId": {
+                                    "anyOf": [
+                                        {
+                                            "anyOf": [
+                                                {
+                                                    "minLength": 1,
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "$ref": "#/$defs/stepReference"
+                                                }
+                                            ],
+                                            "x-reference-type": "creditLimitConfig"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "decision",
+                                "previousConfigId",
+                                "evidence"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "basisDate": {
                     "format": "date",
                     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
@@ -1721,6 +1979,42 @@
                         "x-reference-type": "account"
                     },
                     "type": "array"
+                },
+                "adoption": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "evidence": {
+                                    "type": "string"
+                                },
+                                "observationId": {
+                                    "anyOf": [
+                                        {
+                                            "minLength": 1,
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/$defs/stepReference"
+                                        }
+                                    ],
+                                    "x-reference-type": "creditLimitObservation"
+                                },
+                                "previousRevision": {
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "observationId",
+                                "previousRevision",
+                                "evidence"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "basisDate": {
                     "format": "date",

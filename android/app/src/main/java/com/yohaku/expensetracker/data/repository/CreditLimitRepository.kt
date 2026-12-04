@@ -10,8 +10,9 @@ import kotlinx.serialization.encodeToString
 import java.time.*
 
 @Serializable data class CreditLimitInput(val accountId:String,@SchemaRange(minimum=0) val totalMinor:Long?,@SchemaRange(minimum=0) val installmentMinor:Long?,@SchemaRange(minimum=0) val revolvingMinor:Long?,val sharing:CreditLimitSharing?,@SchemaRange(minimum=0) val combinedMinor:Long?,
-    @SchemaFormat("date") val effectiveFrom:String,@SchemaFormat("date") val basisDate:String,@SchemaRange(minimum=0) val usedTotalMinor:Long?,@SchemaRange(minimum=0) val usedInstallmentMinor:Long?,@SchemaRange(minimum=0) val usedRevolvingMinor:Long?,val recovery:LimitRecovery?,val usageBasis:CreditLimitUsageBasis?,@SchemaFormat("zone-id") val zoneId:String,val usageStart:CreditLimitUsageStart?=null,@SchemaRange(minimum=0) val recoveryDelayDays:Int=0)
-@Serializable data class CreditLimitGroupInput(val name:String,val currency:Currency,@SchemaRange(minimum=0) val totalMinor:Long?,@SchemaRange(minimum=0) val usedMinor:Long?,@SchemaFormat("date") val basisDate:String,val accountIds:List<String>,val id:String?=null)
+    @SchemaFormat("date") val effectiveFrom:String,@SchemaFormat("date") val basisDate:String,@SchemaRange(minimum=0) val usedTotalMinor:Long?,@SchemaRange(minimum=0) val usedInstallmentMinor:Long?,@SchemaRange(minimum=0) val usedRevolvingMinor:Long?,val recovery:LimitRecovery?,val usageBasis:CreditLimitUsageBasis?,@SchemaFormat("zone-id") val zoneId:String,val usageStart:CreditLimitUsageStart?=null,@SchemaRange(minimum=0) val recoveryDelayDays:Int=0,val basisCheck:LimitBasisCheck?=null)
+@Serializable data class GroupObservationAdoption(val observationId:String,val previousRevision:Int,val evidence:String)
+@Serializable data class CreditLimitGroupInput(val name:String,val currency:Currency,@SchemaRange(minimum=0) val totalMinor:Long?,@SchemaRange(minimum=0) val usedMinor:Long?,@SchemaFormat("date") val basisDate:String,val accountIds:List<String>,val id:String?=null,val adoption:GroupObservationAdoption?=null)
 @Serializable data class CreditLimitRecoveryInput(val accountId:String,val eventId:String,@SchemaFormat("date") val date:String,@SchemaRange(minimum=1) val principalMinor:Long,@SchemaRange(minimum=0) val installmentMinor:Long?,@SchemaRange(minimum=0) val revolvingMinor:Long?)
 @Serializable data class CreditLimitGroupArchive(val group:CreditLimitGroupEntity,val accountIds:List<String>)
 class CreditLimitReview internal constructor(internal val before:FinancialReviewState,val config:CreditLimitConfigEntity?,val group:CreditLimitGroupEntity?,val members:List<String>,val recovery:CreditLimitRecoveryEntity?,val observation:CreditLimitObservationEntity?,val estimate:AccountCreditLimit?,val groupEstimate:GroupCreditLimit?)
@@ -19,6 +20,66 @@ class CreditLimitReview internal constructor(internal val before:FinancialReview
 private fun checkAmounts(vararg amounts:Long?){require(amounts.filterNotNull().all{it>=0}){"额度和占用金额不能为负 / 利用枠・使用額は0以上にしてください"}}
 private fun FinancialReviewState.account(id:String)=requireNotNull(ledger.accounts.firstOrNull{it.id==id&&it.active&&AccountType.valueOf(it.type).debt}){"请选择本账本启用的债务账户 / この帳簿の有効な借入口座を選択してください"}
 private fun LedgerRepository.today(zone:String)=LocalDate.now(clock.withZone(ZoneId.of(zone))).toString()
+
+/** A decision covers one previously unanchored movement. Other late entries stay pending. */
+fun CreditLimitConfigEntity.revisedInput(check:LimitBasisCheck,effective:String):CreditLimitInput {
+    val movement=requireNotNull(check.movement)
+    fun revised(old:Long?,delta:Long?)=if(check.decision==LimitBasisDecision.ALREADY_INCLUDED)old
+        else if(old==null||delta==null)null else Math.addExact(old,delta)
+    return CreditLimitInput(accountId,totalMinor,installmentMinor,revolvingMinor,sharing?.let(CreditLimitSharing::valueOf),
+        combinedMinor,effective,basisDate,revised(usedTotalMinor,movement.total),revised(usedInstallmentMinor,movement.installment),
+        revised(usedRevolvingMinor,movement.revolving),recovery?.let(LimitRecovery::valueOf),usageBasis?.let(CreditLimitUsageBasis::valueOf),
+        zoneId,usageStart?.let(CreditLimitUsageStart::valueOf),recoveryDelayDays,check)
+}
+
+private fun LedgerRepository.checkedAnchor(state:FinancialReviewState,input:CreditLimitInput,basis:List<LimitMovement>,today:String):LimitAnchor {
+    val check=input.basisCheck?:return LimitAnchor(basis)
+    val old=state.limits.currentConfig(input.accountId,today)
+    require(input.effectiveFrom==today && old?.id==check.previousConfigId && check.evidence.isNotBlank()){
+        "请核对当前基准版本并注明依据 / 現在の基準版と確認根拠を指定してください"
+    }
+    if(check.decision==LimitBasisDecision.ADOPT_OBSERVATION){
+        val obs=state.limits.observations.single{it.id==check.observationId && it.accountId==input.accountId}
+        require(check.movement==null && input.basisDate==OffsetDateTime.parse(obs.observedAt).toLocalDate().toString())
+        fun available(cap:Long?,used:Long?)=if(cap!=null && used!=null)(cap-used).coerceAtLeast(0) else null
+        val total=available(input.totalMinor,input.usedTotalMinor)
+        val sub=when{
+            obs.scope=="TOTAL" || input.sharing==CreditLimitSharing.TOTAL_ONLY->total
+            input.sharing==CreditLimitSharing.SHARED_SUBPOOL->available(input.combinedMinor,
+                input.usedInstallmentMinor?.let{x->input.usedRevolvingMinor?.let{Math.addExact(x,it)}})
+            obs.scope=="INSTALLMENT"->available(input.installmentMinor,input.usedInstallmentMinor)
+            else->available(input.revolvingMinor,input.usedRevolvingMinor)
+        }
+        val group=state.limits.members.find{it.accountId==input.accountId}?.let{m->state.limits.groups.single{it.id==m.groupId}}
+        val groupAvailable=group?.takeIf{it.basisDate<=input.basisDate}?.let{
+            groupCreditLimit(state.ledger,state.finance,state.limits,it.id,input.basisDate).total.availableMinor
+        }
+        require(total!=null && sub!=null && (group==null || groupAvailable!=null) &&
+            minOf(total,sub,groupAvailable?:Long.MAX_VALUE)==obs.availableMinor &&
+            (input.sharing!=null || state.account(input.accountId).type==AccountType.LOAN.name) &&
+            input.recovery!=null && input.usageStart!=null && input.usageBasis==CreditLimitUsageBasis.PRINCIPAL_ONLY){
+            "请核实同一范围的上限、实际占用、共享限制及恢复规则 / 同じ対象の枠・実使用額・共通枠の制限・回復条件を確認してください"
+        }
+        // Start from what was recorded at observation time. Later backfills still need individual review.
+        val envelope=json.decodeFromString<List<String?>>(obs.basisJson)
+        val captured=json.decodeFromString<Map<String,List<String?>>>(requireNotNull(envelope.first())).getValue(input.accountId)
+        val observedMoves=json.decodeFromString<List<LimitMovement>>(requireNotNull(captured[1]))
+        val observedIds=observedMoves.map{it.id}.toSet()
+        val atObservation=basis.filter{it.id in observedIds}
+        require(observedMoves.all{it in atObservation}){
+            "观测时的记录已变，请重新记录平台值 / 確認時の記録が変更されています。返済先の値を再確認してください"
+        }
+        return LimitAnchor(atObservation,check,group?.id,group?.revision)
+    }
+    requireNotNull(old)
+    val anchor=json.decodeFromString<LimitAnchor>(old.basisJson)
+    val m=requireNotNull(check.movement)
+    require(anchor.movements.all{it in basis} && check.observationId==null && m.date<old.basisDate && m in basis && anchor.movements.none{it.id==m.id} &&
+        input==old.revisedInput(check,today) && (check.decision!=LimitBasisDecision.NOT_INCLUDED || m.total!=null && input.usedTotalMinor!=null)){
+        "补记或基准已变化，请重新核对 / 遡及記録または基準が変更されています。再確認してください"
+    }
+    return anchor.copy(movements=(anchor.movements+m).sortedBy{it.id},check=check)
+}
 
 suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitInput):CreditLimitReview=db.withTransaction {
     val state=financialReviewState(bookId);val a=state.account(input.accountId)
@@ -32,7 +93,7 @@ suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitI
     val version=(state.limits.configs.filter{it.accountId==a.id}.maxOfOrNull{it.version}?:0)+1
     val basis=creditLimitMovements(state.ledger,state.finance,state.limits,a.id,input.basisDate,input.recovery?.name,input.usageStart?.name,input.recoveryDelayDays)
     val c=CreditLimitConfigEntity(bookId,id(),a.id,version,input.effectiveFrom,a.currency,input.totalMinor,input.installmentMinor,input.revolvingMinor,input.sharing?.name,input.combinedMinor,
-        input.basisDate,input.usedTotalMinor,input.usedInstallmentMinor,input.usedRevolvingMinor,json.encodeToString(LimitAnchor(basis)),input.recovery?.name,input.usageBasis?.name,input.usageStart?.name,input.zoneId,clock.millis(),input.recoveryDelayDays)
+        input.basisDate,input.usedTotalMinor,input.usedInstallmentMinor,input.usedRevolvingMinor,json.encodeToString(checkedAnchor(state,input,basis,now)),input.recovery?.name,input.usageBasis?.name,input.usageStart?.name,input.zoneId,clock.millis(),input.recoveryDelayDays)
     val next=state.limits.copy(configs=state.limits.configs+c)
     CreditLimitReview(state,c,null,emptyList(),null,null,accountCreditLimit(state.ledger,state.finance,next,a.id,now),null)
 }
@@ -47,7 +108,17 @@ suspend fun LedgerRepository.previewCreditLimitGroup(bookId:String,input:CreditL
     require(state.limits.members.none{it.accountId in input.accountIds&&it.groupId!=old?.id}){"账户已属于另一共享额度池 / 別の共通枠に所属している口座があります"}
     val configs=selected.associate{it.id to state.limits.currentConfig(it.id,input.basisDate)?.id}
     val movements=selected.associate{a->val config=state.limits.currentConfig(a.id,input.basisDate);a.id to creditLimitMovements(state.ledger,state.finance,state.limits,a.id,input.basisDate,config?.recovery,config?.usageStart,config?.recoveryDelayDays?:0)}
-    val g=CreditLimitGroupEntity(bookId,old?.id?:id(),input.name.trim(),input.currency.name,input.totalMinor,input.usedMinor,input.basisDate,json.encodeToString(GroupLimitAnchor(configs,movements)),(old?.revision?:0)+1,clock.millis())
+    input.adoption?.let{check->
+        val obs=state.limits.observations.single{it.id==check.observationId && it.groupId==requireNotNull(old).id}
+        require(old?.revision==check.previousRevision && check.evidence.isNotBlank() && input.basisDate==OffsetDateTime.parse(obs.observedAt).toLocalDate().toString())
+        require(input.usedMinor!=null && input.totalMinor!=null && (input.totalMinor-input.usedMinor).coerceAtLeast(0)==obs.availableMinor)
+        require(state.limits.members.filter{it.groupId==old.id}.map{it.accountId}.toSet()==input.accountIds.toSet() &&
+            creditLimitObservationBasis(state,null,old.id,input.basisDate)==obs.basisJson &&
+            configs.values.all{id->state.limits.configs.any{it.id==id && it.recovery!=null && it.usageStart!=null && it.usageBasis=="PRINCIPAL_ONLY"}}){
+            "请重新核对共享组成员、配置和观测日记录 / 共通枠の所属口座・条件・確認日の記録を再確認してください"
+        }
+    }
+    val g=CreditLimitGroupEntity(bookId,old?.id?:id(),input.name.trim(),input.currency.name,input.totalMinor,input.usedMinor,input.basisDate,json.encodeToString(GroupLimitAnchor(configs,movements,input.adoption)),(old?.revision?:0)+1,clock.millis())
     val next=state.limits.copy(groups=state.limits.groups.filter{it.id!=g.id}+g,members=state.limits.members.filter{it.groupId!=g.id}+input.accountIds.map{CreditLimitGroupMemberEntity(bookId,it,g.id)})
     CreditLimitReview(state,null,g,input.accountIds,null,null,null,groupCreditLimit(state.ledger,state.finance,next,g.id,LocalDate.now(clock).toString()))
 }
@@ -80,7 +151,7 @@ suspend fun LedgerRepository.previewCreditLimitObservation(bookId:String,account
     require(scope in listOf("TOTAL","INSTALLMENT","REVOLVING"));require(groupId==null||scope=="TOTAL")
     accountId?.let{state.account(it)};groupId?.let{id->require(state.limits.groups.any{it.id==id})}
     require(Instant.parse(observedAt)<=clock.instant()){"观测时间不能在未来 / 確認時刻を未来に設定できません"}
-    val date=Instant.parse(observedAt).atZone(clock.zone).toLocalDate().toString()
+    val date=OffsetDateTime.parse(observedAt).toLocalDate().toString()
     val obs=CreditLimitObservationEntity(bookId,id(),accountId,groupId,scope,availableMinor,observedAt,creditLimitObservationBasis(state,accountId,groupId,date),clock.millis())
     CreditLimitReview(state,null,null,emptyList(),null,obs,null,null)
 }

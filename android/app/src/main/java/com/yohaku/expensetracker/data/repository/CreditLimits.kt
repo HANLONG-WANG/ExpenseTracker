@@ -14,8 +14,16 @@ import java.lang.Math.subtractExact
 @Serializable enum class CreditLimitUsageStart { TRANSACTION_DATE, ACCOUNT_POSTING_DATE }
 @Serializable enum class CreditLimitUsageBasis { PRINCIPAL_ONLY, PLATFORM_ONLY }
 @Serializable data class LimitMovement(val id:String,val date:String,val total:Long?,val installment:Long?,val revolving:Long?,val sourceId:String?,val kind:String)
-@Serializable data class LimitAnchor(val movements:List<LimitMovement>)
-@Serializable data class GroupLimitAnchor(val configs:Map<String,String?>,val movements:Map<String,List<LimitMovement>>)
+@Serializable enum class LimitBasisDecision { ADOPT_OBSERVATION, ALREADY_INCLUDED, NOT_INCLUDED }
+@Serializable data class LimitBasisCheck(
+    val decision:LimitBasisDecision,
+    val previousConfigId:String?,
+    val evidence:String,
+    val observationId:String?=null,
+    val movement:LimitMovement?=null
+)
+@Serializable data class LimitAnchor(val movements:List<LimitMovement>,val check:LimitBasisCheck?=null,val groupId:String?=null,val groupRevision:Int?=null)
+@Serializable data class GroupLimitAnchor(val configs:Map<String,String?>,val movements:Map<String,List<LimitMovement>>,val adoption:GroupObservationAdoption?=null)
 data class LimitPayment(val eventId:String,val accountId:String,val date:String,val clearingDate:String?,val principalMinor:Long?,val confirmed:Boolean,val installmentMinor:Long?,val revolvingMinor:Long?,val proof:String)
 @kotlinx.serialization.Serializable data class LimitAmount(val capacityMinor:Long?,val usedMinor:Long?,val availableMinor:Long?,val excessMinor:Long?)
 @kotlinx.serialization.Serializable data class AccountCreditLimit(val config:CreditLimitConfigEntity?,val total:LimitAmount,val installment:LimitAmount,val revolving:LimitAmount,
@@ -128,6 +136,12 @@ fun creditLimitMovements(s:BookSnapshot,f:FinancialGraph,l:CreditLimitGraph,acco
     return result.sortedBy{it.id}
 }
 
+fun pendingLimitMovements(s:BookSnapshot,f:FinancialGraph,l:CreditLimitGraph,c:CreditLimitConfigEntity):List<LimitMovement> {
+    val anchored=Json.decodeFromString<LimitAnchor>(c.basisJson).movements.map{it.id}.toSet()
+    return creditLimitMovements(s,f,l,c.accountId,c.basisDate,c.recovery,c.usageStart,c.recoveryDelayDays)
+        .filter{it.date<c.basisDate && it.id !in anchored}
+}
+
 private data class LimitDelta(val total:Long?,val split:Long?,val revo:Long?,val issues:List<String>)
 private fun delta(anchor:List<LimitMovement>,current:List<LimitMovement>,basisDate:String):LimitDelta {
     val now=current.associateBy{it.id}
@@ -152,7 +166,9 @@ fun accountCreditLimit(s:BookSnapshot,f:FinancialGraph,l:CreditLimitGraph,accoun
     if(!supported)issues+="limit.platformOnly"
     if(config.recovery==null)issues+="limit.recovery"
     if(config.usageStart==null)issues+="limit.usageStart"
-    val known=supported&&config.recovery!=null&&config.usageStart!=null
+    val sharingKnown=config.sharing!=null||s.accounts.first{it.id==accountId}.type==AccountType.LOAN.name
+    if(!sharingKnown)issues+="limit.sharing"
+    val known=supported&&config.recovery!=null&&config.usageStart!=null&&sharingKnown
     val totalUsed=if(known)plus(config.usedTotalMinor,change.total)else null
     val splitUsed=if(known)plus(config.usedInstallmentMinor,change.split)else null
     val revoUsed=if(known)plus(config.usedRevolvingMinor,change.revo)else null

@@ -44,7 +44,7 @@
 | 用户陈述或字段 | 提案约定与语义 |
 |---|---|
 | “目前/现在”的账户状态 | openingDate默认任务基准日，是软件记录期初余额/欠款的基准，不声称是实际开卡日。没有当前状态含义的历史事实，不能随意改成今天 |
-| “没有欠款” | openingMinor=0；本次建立额度基准时 usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor可均取0，在message说明由无欠款推得无占用；若资料另提未入账占用/冻结则按资料处理。已知占用会生成手机USER_FACT，不由助手代勾 |
+| “没有欠款” | openingMinor=0；未核实额度占用时 usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor 均留 null。平台确认对应范围没有占用时才填 0。已知占用会生成手机USER_FACT，不由助手代勾 |
 | 当前额度与当前规则 | creditLimit.effectiveFrom（配置从哪天用于计算）、creditLimit.basisDate（占用观测锚点）及rule.effectiveFrom（规则版本起点）默认任务基准日，并分别说明。明确历史日期优先；basisDate≤effectiveFrom，额度这两个日期都不能晚于手机核对时的当地今天 |
 | 日本信用卡未说明还款方式 | 提议mode=SINGLE（一次付清），在message写明；已有卡编辑时优先保留已知模式，不把已知分期/循环改成SINGLE。此约定不推广到贷款 |
 | “月底结账、次月27日付款”这类描述 | billing.closingDay=31，closingDayInCurrentBill=true（默认当天消费计入本期），paymentMonthOffset=1，paymentDay=27；日号来自用户。31按实际月份末日处理，不写0/字符串“月底”；付款日期日号超过当月天数同样落月末 |
@@ -60,12 +60,12 @@
 | totalMinor | 总额度；已给“30万日元”写300000。未提供则null，不能从名称推测 |
 | installmentMinor / revolvingMinor / combinedMinor | 分期上限、循环上限、两者共享子池上限；未说明均null，不复制总额度 |
 | sharing | TOTAL_ONLY仅总额度约束；SEPARATE_CAPS独立子上限；SHARED_SUBPOOL共用子池。未说明政策可null，不把未知当作无限额 |
-| usedTotalMinor / usedInstallmentMinor / usedRevolvingMinor | basisDate当天的平台占用基准；未知null。明确无欠款且无相反占用证据时按上表提议0，须手机事实确认；不是助手自动计算的最终可用额度 |
+| usedTotalMinor / usedInstallmentMinor / usedRevolvingMinor | basisDate当天的平台占用基准；未知null。明确核实对应范围无占用时提议0，须手机事实确认；不是助手自动计算的最终可用额度 |
 | recovery | PAYMENT_DATE按付款日（可延迟）、PLATFORM_CONFIRMATION按平台清偿确认日、MANUAL仅手工恢复确认；未知null。MANUAL是一项明确政策，不是null的同义词 |
 | usageBasis | PRINCIPAL_ONLY按本金推算；PLATFORM_ONLY依平台观测；未知null |
 | effectiveFrom / basisDate / zoneId | 日期/时区必填且不可null，分别按上表当前状态约定或明确资料填写 |
 
-可选 `usageStart` 为 TRANSACTION_DATE（发生日）/ACCOUNT_POSTING_DATE（账户入账日），未知省略/null；`recoveryDelayDays` 默认0，仅PAYMENT_DATE方式使用。现有计算只有usageBasis=PRINCIPAL_ONLY且recovery、usageStart已知时才推算可用额度；政策为null时**允许保存，但自动可用额度/后续恢复预测保持未知**，不影响保存账户、已知总额度及账期规则。无需为了得到数值而臆测银行政策。
+可选 `usageStart` 为 TRANSACTION_DATE（发生日）/ACCOUNT_POSTING_DATE（账户入账日），未知省略/null；`recoveryDelayDays` 默认0，仅PAYMENT_DATE方式使用。现有计算只有usageBasis=PRINCIPAL_ONLY且已核实占用、recovery、usageStart（信用卡另须核实 sharing）时才推算可用额度；政策为null时**允许保存，但自动可用额度/后续恢复预测保持未知**，不影响保存账户、已知总额度及账期规则。无需为了得到数值而臆测银行政策。
 
 “金额完全不明”“多张同名卡无法确定对象”等缺少关键事实才返回空steps+具体questions。能合理推断的日期/模式、允许为空的政策不是停止办理理由。若仅能完成用户意图的一部分，message明确完成范围和剩余未知，不能把半份结果说成全部完成。没有欠款且无来源交易时，保存卡片/额度/规则即可，**不要为0本金创建消费或还款预测**；有已知欠款/来源后再按相应命令预测。
 
@@ -307,7 +307,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 
 ## 完整示例：新信用卡、额度与当前还款规则
 
-用户描述一张日本新信用卡：总额度30万日元，目前无欠款，月底结账，次月27日从已有日元银行账户扣款，未另说明方式和额度政策。假设任务asOfDate=2026-11-02、zoneId=Asia/Tokyo，银行ID为bank-1。可以直接给下列三步提案，不追问约定已能解决的字段；book_id、UUID、digest、名称和账户ID须替换成本次实际值。此例无欠款，所以不创建零本金预测。
+用户描述一张日本新信用卡：总额度30万日元，目前无欠款，平台已确认各范围均无占用，月底结账，次月27日从已有日元银行账户扣款，未另说明方式和额度政策。假设任务asOfDate=2026-11-02、zoneId=Asia/Tokyo，银行ID为bank-1。可以直接给下列三步提案，不追问约定已能解决的字段；book_id、UUID、digest、名称和账户ID须替换成本次实际值。此例无欠款，所以不创建零本金预测。
 
 ```json
 {
@@ -315,7 +315,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
   "plan_id":"44444444-4444-4444-8444-444444444444","book_id":"book-1",
   "catalog_digest":"0000000000000000000000000000000000000000000000000000000000000000",
   "context_digest":"0000000000000000000000000000000000000000000000000000000000000000",
-  "message":"建立信用卡、额度和账期规则。假设：1. 期初、额度和规则都从今天（2026-11-02）开始。2. 当前无欠款，额度占用记为0。3. 未说明还款方式，按一次付清。4. 未说明的分项额度保持未知。5. 新卡沿用默认开启的流水核对提醒。",
+  "message":"建立信用卡、额度和账期规则。假设：1. 期初、额度和规则都从今天（2026-11-02）开始。2. 已核实平台各范围占用为0。3. 未说明还款方式，按一次付清。4. 未说明的分项额度保持未知。5. 新卡沿用默认开启的流水核对提醒。",
   "questions":[],
   "steps":[
     {"id":"card","command":"account.save","command_version":1,"input":{
@@ -476,3 +476,11 @@ coverage 可为 period（本账户原账期）、selected（列明 billIds）或
 将上述对象作为命令的 `rule`，同时用外层 `account` 传入该户引用，替换银行引用、生效日和约定日。口述资料用 USER_DESCRIPTION。31 表示月末。周末可推算，缺少节假日日历时使用候选日期，平台实际日期优先。共同余额在最后一次借入后为 250,000 时，最低月还是 10,000；下一次借入后余额为 350,000 时变为 9,000。仅还款不重新选档。每笔借入保留自己的合同，池按账户汇总。
 
 该户可用 `financialPool.save` 传 `minimumPaymentOnly:true`、已确认归属的 `openingMinor`、`sourceDate:"TRANSACTION"` 和明确的付款区间或新池的 `candidateCount`。只预测下一笔最低月还，息费拆分保持未知；新池须由手机核对，已有同模式计划须显式确认并入。旧手机按本次能力清单判断是否支持这些字段。
+
+### 额度观察、采纳和补记核实
+
+`creditLimitObservation.record` 保存 observedAt、scope 与 availableMinor。普通 `creditLimit.save` 新增配置版本，usedTotalMinor=null 表示未知。观察时点、basisDate 和 effectiveFrom 分别表示读数、占用基准和版本开始生效的时间。卡的 sharing、usageStart、recovery 和本金口径须明确才能推算。现金与预算不受影响。
+
+当任务能力声明 basisCheck 时，主动采纳使用 ADOPT_OBSERVATION、observationId、previousConfigId（首次为 null）和 evidence；basisDate 取观察原偏移的日期，effectiveFrom 取账户配置时区的今天。提交已核实的实际占用和同范围上限，手机验证共享限制后的金额并要求 USER_FACT。已有基准日前补记时，从授权 records 的 credit_limit_backfill 取完整 movement，逐笔使用 ALREADY_INCLUDED 或 NOT_INCLUDED，填写依据。前者只将该笔纳入旧锚点；后者只按该笔各占用分量修订。未知时保留原观察和原版本。已变的基准或凭据需重新预览。结构导出以 basisDecision、observationId、previousConfigId 区分采纳与普通版本；不含整本逐笔凭据。
+
+共享组在 creditLimitGroup.save 的 adoption 中指定 observationId、previousRevision、evidence；核实成员、独立组上限、实际占用和恢复条件后生成组修订。creditLimitRecovery.confirm/void 仍只针对付款及实际恢复本金。命令撤销检查版本和外部引用。旧任务未声明相应输入时只记录原观察，不能将其改写成普通保存冒充采纳。

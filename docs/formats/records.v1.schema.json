@@ -610,7 +610,7 @@
       }
     },
     "workflows": {
-      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds.",
+      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds. credit_limit_backfill carries previousConfigId, basisDate, accountId and one exact movement for a source in the selected records.",
       "type": "array",
       "items": {
         "type": "object",

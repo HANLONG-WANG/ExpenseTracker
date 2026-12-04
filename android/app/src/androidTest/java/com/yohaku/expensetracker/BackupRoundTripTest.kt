@@ -30,6 +30,32 @@ import java.util.UUID
  * without terminating the instrumentation process or touching the installed user's database. */
 @RunWith(AndroidJUnit4::class)
 class BackupRoundTripTest {
+    private suspend fun savePreferences(prefs:AppPreferences,book:String) {
+        prefs.setScanAutoCapture(true)
+        prefs.setScanAutoProcess(false)
+        prefs.select(book)
+        prefs.setPhotoSaveOriginal(true)
+        prefs.setHapticsEnabled(false)
+        prefs.setAutomaticReferenceRates(false)
+        prefs.setForegroundLocation(book,true)
+        prefs.saveReminderSettings(book,ReminderPreferences(enabled=true,time="10:15"))
+    }
+    private suspend fun saveLimitEvidence(repo:LedgerRepository,book:String,card:String,date:String):Pair<CreditLimitObservationEntity,CreditLimitConfigEntity> {
+        val observedAt=repo.clock.instant().atZone(repo.clock.zone).toOffsetDateTime().toString()
+        val observed=repo.previewCreditLimitObservation(book,card,null,"TOTAL",50000,observedAt)
+        assertTrue(repo.commitCreditLimit(observed))
+        val adoption=LimitBasisCheck(LimitBasisDecision.ADOPT_OBSERVATION,null,"当日明細",observed.observation!!.id)
+        val limit=repo.previewCreditLimit(book,CreditLimitInput(card,100000,null,null,CreditLimitSharing.TOTAL_ONLY,null,
+            date,date,50000,null,null,LimitRecovery.MANUAL,CreditLimitUsageBasis.PRINCIPAL_ONLY,
+            repo.clock.zone.id,CreditLimitUsageStart.TRANSACTION_DATE,basisCheck=adoption))
+        assertTrue(repo.commitCreditLimit(limit))
+        return requireNotNull(observed.observation) to requireNotNull(limit.config)
+    }
+    private suspend fun assertRestoredLimitEvidence(db:YohakuDatabase,book:String,expected:Pair<CreditLimitObservationEntity,CreditLimitConfigEntity>) {
+        val restored=db.creditLimitDao().graph(book).first()!!
+        assertEquals(expected,restored.observations.single() to restored.configs.single())
+    }
+
     @Test fun oldBackupUsesSameCleanupOnStagingCopy()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val root=File(context.cacheDir,"backup-v39-${UUID.randomUUID()}").apply{mkdirs()}
@@ -66,6 +92,7 @@ class BackupRoundTripTest {
             val settingsId=checkNotNull(repo.commitFinancialRule(repo.previewFinancialRule(book,card,settings)))
             fun yen(n:Long)=Money(Currency.JPY,n)
             val today=java.time.LocalDate.now(repo.clock)
+            val limitEvidence=saveLimitEvidence(repo,book,card,today.toString())
             val loan=repo.saveAccount(book,"共同月額",AccountType.LOAN,Currency.JPY,yen(0),today.toString())
             val percent=PercentagePayment(listOf(RateTier(300000,"0.0361"),RateTier(1000000,"0.0253"),RateTier(null,"0.0199")),
                 1000,"UP",listOf(5,15,25,31),RuleEvidence.RULE_PAGE)
@@ -102,8 +129,7 @@ class BackupRoundTripTest {
             repo.dao.putAttachments(listOf(AttachmentLinkEntity(book,"link",event.id,blob.id)))
             repo.dao.putReceipt(ReceiptEntity(book,"receipt",event.id,1))
             repo.dao.putReceiptImages(listOf(ReceiptImageEntity(book,"receipt",1,0,blob.id)))
-            prefs.setScanAutoCapture(true);prefs.setScanAutoProcess(false);prefs.select(book);prefs.setPhotoSaveOriginal(true);prefs.setHapticsEnabled(false);prefs.setAutomaticReferenceRates(false);prefs.setForegroundLocation(book,true)
-            prefs.saveReminderSettings(book,ReminderPreferences(enabled=true,time="10:15"))
+            savePreferences(prefs,book)
             val monthlyPlan=MonthlyPlanEntity(book,"月の計画を原文のまま保存")
             val monthlyReview=MonthlyReviewEntity(book,"2026-10","monthly-task","{\"plan\":\"snapshot\"}",1)
             db.monthlyDao().savePlan(monthlyPlan);db.monthlyDao().insert(monthlyReview)
@@ -183,6 +209,7 @@ class BackupRoundTripTest {
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
+            assertRestoredLimitEvidence(db,book,limitEvidence)
             val recovered=db.financialDao().graph(book).first()!!
             assertEquals(loanRule.copy(id=loanRuleId),recovered.storedRules.single{it.id==loanRuleId}.definition())
             val minimum=recovered.bills.single{it.planId==poolId}

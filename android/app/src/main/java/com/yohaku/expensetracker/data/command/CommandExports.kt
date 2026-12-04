@@ -90,8 +90,14 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     f.contracts.forEach{c->add(c.id,"debt_contract",c.name){put("accountId",c.accountId);put("mode",c.mode);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingPrincipalMinor",s.contractRemaining(c));put("date",c.date);put("fundingEventId",c.fundingEventId);put("fundingAccountId",c.fundingAccountId);put("receivedMinor",c.receivedMinor);c.fundingEventId?.let{id->s.storedPostingsByEvent[id]?.firstOrNull{it.id==id+":received"}?.let{put("receivedDate",it.date)}};put("withheldFeeMinor",c.withheldFeeMinor);put("separateFeeMinor",c.separateFeeMinor);put("separateFeeAccountId",c.separateFeeAccountId)}}
     f.arrangements.forEach{a->add(a.id,"financial_arrangement","已办理安排 / 手続き済みの予定"){put("originalPlanId",a.originalPlanId);put("targetPlanId",a.targetPlanId);put("effectiveDate",a.effectiveDate);put("appliedAt",a.appliedAt);put("principalMinor",a.principalMinor);put("changeFeeMinor",a.changeFeeMinor);put("feeTreatment",a.feeTreatment);put("undoGroupId",json.decodeFromString<FinancialArrangementInput>(a.inputJson).undoGroupId)}}
     f.contractPlans.forEach{link->add(link.planId,"contract_plan","合同计划关联 / 契約とプランの関連"){put("planId",link.planId);put("contractId",link.contractId)}}
-    l.configs.forEach{c->add(c.id,"credit_limit","${c.version}"){put("accountId",c.accountId);put("version",c.version);put("currency",c.currency);put("effectiveFrom",c.effectiveFrom);put("totalMinor",c.totalMinor);put("installmentMinor",c.installmentMinor);put("revolvingMinor",c.revolvingMinor);put("sharing",c.sharing);put("combinedMinor",c.combinedMinor);put("basisDate",c.basisDate);put("usedTotalMinor",c.usedTotalMinor);put("usedInstallmentMinor",c.usedInstallmentMinor);put("usedRevolvingMinor",c.usedRevolvingMinor);put("recovery",c.recovery);put("recoveryDelayDays",c.recoveryDelayDays);put("usageBasis",c.usageBasis);put("usageStart",c.usageStart);put("zoneId",c.zoneId)}}
-    l.groups.forEach{g->add(g.id,"credit_limit_group",g.name){put("currency",g.currency);put("totalMinor",g.totalMinor);put("usedMinor",g.usedMinor);put("basisDate",g.basisDate);put("accounts",encoded(l.members.filter{it.groupId==g.id}.map{it.accountId}))}}
+    l.configs.forEach{c->add(c.id,"credit_limit","${c.version}"){put("accountId",c.accountId);put("version",c.version);put("currency",c.currency);put("effectiveFrom",c.effectiveFrom);put("totalMinor",c.totalMinor);put("installmentMinor",c.installmentMinor);put("revolvingMinor",c.revolvingMinor);put("sharing",c.sharing);put("combinedMinor",c.combinedMinor);put("basisDate",c.basisDate);put("usedTotalMinor",c.usedTotalMinor);put("usedInstallmentMinor",c.usedInstallmentMinor);put("usedRevolvingMinor",c.usedRevolvingMinor);put("recovery",c.recovery);put("recoveryDelayDays",c.recoveryDelayDays);put("usageBasis",c.usageBasis);put("usageStart",c.usageStart);put("zoneId",c.zoneId)
+        json.decodeFromString<LimitAnchor>(c.basisJson).check?.let{check->
+            put("basisDecision",check.decision.name);put("previousConfigId",check.previousConfigId);put("observationId",check.observationId)
+        }
+    }}
+    l.groups.forEach{g->add(g.id,"credit_limit_group",g.name){put("currency",g.currency);put("totalMinor",g.totalMinor);put("usedMinor",g.usedMinor);put("basisDate",g.basisDate);put("revision",g.revision)
+        json.decodeFromString<GroupLimitAnchor>(g.basisJson).adoption?.let{put("observationId",it.observationId);put("previousRevision",it.previousRevision)}
+        put("accounts",encoded(l.members.filter{it.groupId==g.id}.map{it.accountId}))}}
     l.recoveries.forEach{v->add(v.id,"credit_limit_recovery","额度恢复确认 / 利用枠回復の確認"){put("accountId",v.accountId);put("eventId",v.eventId);put("date",v.date);put("principalMinor",v.principalMinor);put("installmentMinor",v.installmentMinor);put("revolvingMinor",v.revolvingMinor);put("voided",v.voidedAt!=null)}}
     l.observations.forEach{v->add(v.id,"credit_limit_observation","可用额度观测 / 利用可能枠の確認"){put("accountId",v.accountId);put("groupId",v.groupId);put("scope",v.scope);put("availableMinor",v.availableMinor);put("observedAt",v.observedAt)}}
     s.activityBudgets.forEach{b->add("${b.activityId}:${b.categoryId}","activity_budget","活动分类预算 / シーンのカテゴリ予算"){put("activityId",b.activityId);put("categoryId",b.categoryId);put("currency",s.book.currency);put("amountMinor",b.amountMinor)}}
@@ -122,6 +128,13 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         }else emptyList()
         val workflows=mutableListOf<ContextItem>()
         val selectedIds=selected.map{it.id}.toSet()
+        l.configs.filter{it==l.currentConfig(it.accountId,asOf) && (scope.mode!="account" || scope.account==it.accountId)}.forEach{c->
+            pendingLimitMovements(s,f,l,c).filter{it.sourceId in selectedIds}.forEach{m->
+                workflows+=ContextItem(m.id,"credit_limit_backfill",m.date,buildJsonObject{
+                    put("previousConfigId",c.id);put("accountId",c.accountId);put("basisDate",c.basisDate);put("movement",encoded(m))
+                })
+            }
+        }
         f.requests.filter{(scope.mode!="account"||it.accountId==scope.account)&&(scope.from==null||it.paymentDate>=scope.from)&&(scope.through==null||it.paymentDate<=scope.through)}.forEach{r->
             val facts=r.facts()
             workflows+=ContextItem(r.id,"financial_request_revision",r.originalPeriod,buildJsonObject{
