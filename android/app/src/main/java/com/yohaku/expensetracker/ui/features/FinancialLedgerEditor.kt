@@ -101,13 +101,19 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
     r.repaymentInput?.let{input->
         FinancialRepaymentSummary(word("付款与清偿","支払・返済確定"),"finance-repay-review-summary") {
+            YText(if(input.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认；本次不减少债务本金。","支払済み・返済確定待ち。今回は債務元金を減らしません。"),12,color=LocalYohaku.current.accent)
             RecordFacts(listOf(word("实际付款账户","実際の支払口座") to r.after.accounts.first{it.id==input.sourceAccountId}.name,
                 word("实际扣款","実出金額") to input.paid.display(),word("实际付款日期","実際の支払日") to input.date))
             val unknown=word("未知","不明")
             RecordFacts(listOf(word("实付利息 / 平台费用","実支払利息・返済先手数料") to ((input.interest?.display()?:unknown)+" / "+(input.fee?.display()?:unknown)),
                 word("付款端费用","出金側手数料") to (input.sourceFee?.display()?:unknown)))
+            val payment=requireNotNull(r.change?.repayment)
+            RecordFacts(listOf(word("平台实收","返済先受取額") to (input.received?.display()?:unknown),
+                word("清偿本金","返済元金") to (input.principal?.display()?:unknown),
+                word("清偿日期","返済確定日") to (input.clearingDate?:unknown)))
+            PaymentDifferenceFacts(payment,input.paid.currency)
             if(input.eventId!=null)YText(word("修订已有付款，请按下方前后值核对资金变化。","既存の支払を修正します。下の変更前後で資金の変化をご確認ください。"),11)
-            YText(if(input.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认；本次不减少债务本金。","支払済み・返済確定待ち。今回は債務元金を減らしません。"),12,color=LocalYohaku.current.accent)
+
         }
     }
     ThemeSection(word("余额与支出变化","残高・支出の変化"),"BEFORE / AFTER")
@@ -164,7 +170,17 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     fun value(n:Long?)=n?.let{Money(Currency.valueOf(debt.currency),it).display()}?:unknown
     YText(if(p.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认","支払済み・返済確定待ち"),12,color=LocalYohaku.current.accent)
     RecordFacts(listOf(word("实际扣款","実出金額") to Money(Currency.valueOf(event.currency),event.amountMinor).display(),word("还款目标","返済先") to debt.name,word("平台实收","返済先受取額") to value(p.receivedMinor),word("清偿本金","返済元金") to value(p.principalMinor),word("实付利息","実支払利息") to value(p.interestMinor),word("平台费用","返済先手数料") to value(p.feeMinor),word("清偿日期","返済確定日") to (p.clearingDate?:word("待确认","未確定")),word("总扣款内含付款端费用","実出金総額に含む出金側手数料") to (p.sourceFeeMinor?.let{Money(Currency.valueOf(event.currency),it).display()}?:word("未知","不明"))))
+    PaymentDifferenceFacts(p,Currency.valueOf(event.currency))
     if(p.linkedTransferEventId!=null)YText(word("关联先前换汇 / 转账：","先行する両替・振替：")+p.linkedTransferEventId.take(8),11)
+}
+
+@Composable private fun PaymentDifferenceFacts(payment:FinancialRepaymentEntity,source:Currency) {
+    val difference=payment.unexplainedMinor?.let{Money(Currency.valueOf(requireNotNull(payment.unexplainedCurrency)),it).display()}
+    RecordFacts(buildList {
+        payment.explainedInSourceMinor?.let{add(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額") to Money(source,it).display())}
+        add(word("付款待查差额","支払の未解明差額") to (difference?:word("依据待补","根拠待ち")))
+        payment.paymentEvidence?.let{add(word("付款核对凭据","支払照合の根拠") to it)}
+    })
 }
 
 @Composable internal fun FinancialBorrowingFacts(s:BookSnapshot,c:DebtContractEntity) {
@@ -178,7 +194,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
 }
 
-@Composable internal fun FinancialLedgerReviewActions(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,onStale:()->Unit={}) {
+@Composable internal fun FinancialLedgerReviewActions(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,enabled:Boolean=true,onStale:()->Unit={}) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
     YButton(word("确认保存实际记录","実際の記録を保存"),{var saved=false;vm.execute(onSuccess={
@@ -199,5 +215,5 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 onStale()
                 vm.financialReviewRefreshed.value=true
             }
-        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=!busy)
+        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=enabled&&!busy)
 }

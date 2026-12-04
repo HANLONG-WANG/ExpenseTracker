@@ -21,5 +21,22 @@ import kotlinx.serialization.Serializable
     val platformConfirmed:Boolean=false,@SchemaFormat("date") val clearingDate:String?=null,val type:RepaymentType=RepaymentType.NORMAL,
     @SchemaRange(minimum=0,property="minor") val sourceFee:Money?=null,@SchemaRange(minimum=0,property="minor",condition="Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation.") val sourceFeeBase:Money?=null,
     val allocations:List<RepaymentAllocationInput> = emptyList(),val linkedTransferEventId:String?=null,
-    val eventId:String?=null,val note:String=""
+    val eventId:String?=null,val note:String="",
+    @SchemaRange(minimum=0,property="minor") val explainedInSource:Money?=null,
+    val paymentEvidence:String?=null
 )
+
+/** Compare documented amounts in the debit currency. A positive remainder is still unexplained.
+ * A known receipt takes precedence over its components. An actual conversion must refer to the receipt or the evidenced components. */
+internal fun FinancialRepaymentInput.unexplainedPayment(debtCurrency:String):Money? {
+    val debtExplained=received?.minor?:listOfNotNull(principal,interest,fee)
+        .takeIf{it.isNotEmpty()}?.fold(0L){n,v->Math.addExact(n,v.minor)}
+    val converted=explainedInSource
+    if(converted!=null)require(debtExplained!=null && paid.currency.name!=debtCurrency &&
+        converted.currency==paid.currency && converted.minor>=0 && !paymentEvidence.isNullOrBlank()) {
+        "请提供实收或已知组成，以及付款币种折合凭据 / 受取額または判明した内訳と支払通貨での換算根拠を入力してください"
+    }
+    val payerFee=sourceFee?:return null
+    val explained=if(paid.currency.name==debtCurrency)debtExplained else converted?.minor
+    return explained?.let{Money(paid.currency,Math.subtractExact(paid.minor-payerFee.minor,it))}
+}

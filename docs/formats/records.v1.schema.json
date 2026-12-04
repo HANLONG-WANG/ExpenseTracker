@@ -407,6 +407,37 @@
                         }
                       }
                     }
+                  },
+                  "unexplainedMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "Signed unexplained portion of the bank debit, null when not comparable. Does not count as interest or fees."
+                  },
+                  "unexplainedCurrency": {
+                    "enum": [
+                      "JPY",
+                      "CNY",
+                      "USD",
+                      null
+                    ],
+                    "description": "Currency of unexplainedMinor, the bank debit currency."
+                  },
+                  "explainedInSourceMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Evidenced equivalent of the receipt, or of known components when receipt is unknown, in the debit currency."
+                  },
+                  "paymentEvidence": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Evidence for reconciling this payment, including an actual conversion when supplied."
                   }
                 }
               }

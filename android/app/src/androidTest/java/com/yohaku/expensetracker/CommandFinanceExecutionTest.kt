@@ -181,6 +181,27 @@ class CommandFinanceExecutionTest {
         }
     }
 
+    @Test fun paymentRemainderIsExplainedOnTheOriginalDebitAndUndoesTogether()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val debt=card(book,"カード",50000)
+        val amounts=""""sourceAccountId":"$bank","debtAccountId":"$debt","date":"2026-11-02","paid":{"currency":"JPY","minor":50120},"principal":{"currency":"JPY","minor":50000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0}"""
+        cycle(book,listOf(
+            step("payment","financialRepayment.save","""{$amounts,"sourceFee":{"currency":"JPY","minor":0},"paymentEvidence":"銀行明細"}"""),
+            step("receipt","financialRepayment.confirm","""{$amounts,"eventId":${ref("payment","entry")},"received":{"currency":"JPY","minor":50000},"clearingDate":"2026-11-03","sourceFee":{"currency":"JPY","minor":120},"paymentEvidence":"振込手数料明細"}""")
+        )){model,state->
+            val pending=model.steps.single{it.stepId=="payment"}.objects.single{it.type=="repayment"}.after.jsonObject
+            assertEquals(JsonPrimitive(120),pending["unexplainedMinor"]);assertEquals(JsonNull,pending["receivedMinor"])
+            assertEquals(JsonPrimitive("JPY"),pending["unexplainedCurrency"])
+            val confirm=model.steps.single{it.stepId=="receipt"}
+            assertTrue(confirm.requirements.any{it.kind==ConfirmationKind.USER_FACT})
+            val after=confirm.objects.single{it.type=="repayment"}.after.jsonObject
+            assertEquals(JsonPrimitive(0),after["unexplainedMinor"]);assertEquals(JsonPrimitive("振込手数料明細"),after["paymentEvidence"])
+            assertEquals(1,state.ledger.events.size);assertEquals(249880L,state.ledger.balance(state.ledger.accounts.first{it.id==bank}))
+            assertEquals(120L,state.ledger.monthExpense("2026-11"))
+            assertEquals(0L,state.finance.repayments.single().interestMinor)
+        }
+    }
+
     @Test fun manualBorrowingContractAllocationAndRepayment()=runBlocking<Unit> {
         val (b,bank)=setup();val loan=r.saveAccount(b,"贷款",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
         cycle(b,listOf(

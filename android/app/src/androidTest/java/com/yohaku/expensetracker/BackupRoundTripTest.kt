@@ -11,6 +11,8 @@ import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput
+import kotlinx.serialization.json.*
 import com.yohaku.expensetracker.domain.merchant.*
 import com.yohaku.expensetracker.domain.reminders.ReminderPreferences
 import kotlinx.coroutines.*
@@ -54,8 +56,12 @@ class BackupRoundTripTest {
             var repo=LedgerRepository(db,mediaRoot=layout.attachments)
             val book=repo.createBook("日常 / 日々",Currency.JPY,"journal","ja",budgetMinor=50000)
             val other=repo.createBook("旅行",Currency.CNY,"objects","zh")
-            val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
-            val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,1000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE")
+            val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,80000),"2026-10-01")
+            val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE")
+            fun yen(n:Long)=Money(Currency.JPY,n)
+            val payment=FinancialRepaymentInput(account,card,yen(50120),"2026-10-21",principal=yen(50000),
+                interest=yen(0),fee=yen(0),sourceFee=yen(0),paymentEvidence="10/21 引落明細")
+            val paymentId=checkNotNull(repo.commitFinancialLedger(repo.previewRepayment(book,payment)))
             val wait=StatementWait(book,card,"UNASSIGNED_OPENING","2026-11-30")
             prefs.waitForStatement(wait)
             val category=repo.saveCategory(book,"食事",EntryKind.EXPENSE,null)
@@ -91,6 +97,9 @@ class BackupRoundTripTest {
             // Change each storage domain after export, including a new book that restore must remove.
             repo.updateBook(repo.dao.book(book)!!.copy(name="Changed"))
             repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE"))
+            val supplemented=payment.copy(eventId=paymentId,sourceFee=yen(120),received=yen(50000),paymentEvidence="銀行手数料明細")
+            assertEquals(paymentId,repo.commitFinancialLedger(repo.previewRepayment(book,supplemented)))
+            assertEquals(0L,db.financialDao().repayment(book,paymentId)!!.unexplainedMinor)
             prefs.waitForStatement(wait.copy(until="2026-12-31"))
             repo.createBook("Only after backup",Currency.USD)
             repo.dao.putEvent(event.copy(note="Changed"))
@@ -110,6 +119,15 @@ class BackupRoundTripTest {
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
             assertEquals("ACCOUNT_RULE",repo.dao.account(book,card)!!.defaultCardPayment)
+            val repayment=db.financialDao().repayment(book,paymentId)!!
+            assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)
+            assertNull(repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
+            assertEquals(0L,repayment.sourceFeeMinor);assertEquals(payment.paymentEvidence,repayment.paymentEvidence)
+            assertTrue(expected.expenseComponents.none{it.eventId==paymentId})
+            val exported=repo.commandExports(book,RecordScope("account",account=account)).records!!.records.single{it.id==paymentId}.financial!!
+            assertEquals(JsonPrimitive(120L),exported["unexplainedMinor"])
+            assertEquals(JsonPrimitive("JPY"),exported["unexplainedCurrency"])
+            assertEquals(JsonPrimitive(payment.paymentEvidence),exported["paymentEvidence"])
             val restored=prefs.statementWaits.first().single()
             assertTrue(restored.hides(book,card,wait.reason,"2026-11-29"))
             assertFalse(restored.hides(book,card,wait.reason,"2026-11-30"))

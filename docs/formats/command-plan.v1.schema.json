@@ -11178,6 +11178,35 @@
                         }
                     ]
                 },
+                "explainedInSource": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "currency": {
+                                    "enum": [
+                                        "JPY",
+                                        "CNY",
+                                        "USD"
+                                    ],
+                                    "type": "string"
+                                },
+                                "minor": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "currency",
+                                "minor"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "fee": {
                     "anyOf": [
                         {
@@ -11339,6 +11368,16 @@
                         "minor"
                     ],
                     "type": "object"
+                },
+                "paymentEvidence": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "principal": {
                     "anyOf": [
@@ -11649,6 +11688,35 @@
                         }
                     ]
                 },
+                "explainedInSource": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "currency": {
+                                    "enum": [
+                                        "JPY",
+                                        "CNY",
+                                        "USD"
+                                    ],
+                                    "type": "string"
+                                },
+                                "minor": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "currency",
+                                "minor"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "fee": {
                     "anyOf": [
                         {
@@ -11810,6 +11878,16 @@
                         "minor"
                     ],
                     "type": "object"
+                },
+                "paymentEvidence": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "principal": {
                     "anyOf": [

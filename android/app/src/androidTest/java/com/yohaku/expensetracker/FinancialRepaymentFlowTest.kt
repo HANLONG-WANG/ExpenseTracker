@@ -1,7 +1,6 @@
 package com.yohaku.expensetracker
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -65,7 +64,6 @@ class FinancialRepaymentFlowTest {
     }
     private fun shot(name:String) {
         if (!visualEnabled()) return
-        if(!name.endsWith("-ime"))androidx.test.espresso.Espresso.closeSoftKeyboard()
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
         val context=InstrumentationRegistry.getInstrumentation().targetContext
@@ -74,13 +72,8 @@ class FinancialRepaymentFlowTest {
         file.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
     private fun showSection(tag:String) {
-        androidx.test.espresso.Espresso.closeSoftKeyboard()
-        val node=ui.onNodeWithTag(tag)
-        node.scrollIfScrollable();ui.waitForIdle()
-        val header=ui.onNodeWithTag("finance-flow-scroll").getUnclippedBoundsInRoot().top.value
-        val y=node.getUnclippedBoundsInRoot().top.value
-        val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
-        ui.onNodeWithTag("finance-flow-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,(y-header-12)*density)}
+        hideFinancialKeyboard(ui)
+        alignFinancialFlowSection(ui,tag)
         ui.waitForIdle()
     }
     private fun top() {ui.onNodeWithTag("finance-flow-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)};ui.waitForIdle()}
@@ -112,7 +105,7 @@ class FinancialRepaymentFlowTest {
             paid.performTextReplacement("10000.0")
             textField(text("平台实际收到","返済先の実受取額")+" · JPY").assertDoesNotExist()
             paid.performTextReplacement("5000")
-            textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("")
+            textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("10000")
             if(visualEnabled())showSection("finance-repay-details");shot("$theme-$language-repayment-partial-expanded")
             paid.performScrollTo().performTextReplacement("10000")
             textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("10000")
@@ -129,6 +122,11 @@ class FinancialRepaymentFlowTest {
                 InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                 ui.waitForIdle()
             }
+            tapTag("finance-repay-preview")
+            ui.onNodeWithTag("finance-repay-scheduled-preview").assertExists()
+            ui.onNodeWithTag("finance-ledger-confirm").assertIsNotEnabled()
+            tapTag("finance-flow-back")
+            tapTag("finance-repay-observed")
             tapTag("finance-repay-preview")
             ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
             val pending=vm.financialLedgerReview.value!!.repaymentInput!!
@@ -160,18 +158,14 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.single().platformConfirmed}
             ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("已结清","精算済み"))
             assertEquals(1,snapshot().events.size);assertEquals(2000L,snapshot().balance(snapshot().accounts.first{it.id==card}))
-            // An unlisted bill charge prefills as interest; a partial amount clears principal, and interest follows received − principal − fee.
+            // The paid amount changes, while the evidenced installments keep their original composition.
             tapTag("finance-back");tapTag("statement-bill-$second");tapTag("finance-pay-bill-$second");paid.assertTextEquals("2100")
-            ui.onNodeWithTag("finance-repay-allocation-summary").assert(hasAnyDescendant(hasText("¥2,000 / ¥100 / ¥0",substring=true)))
             paid.performScrollTo().performTextReplacement("1100")
-            textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("")
-            textField(text("清偿本金","返済元金")+" · JPY").performScrollTo().performTextReplacement("1050")
-            textField(text("实付利息","実支払利息")+" · JPY").assertTextEquals("")
-            textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").performScrollTo().performTextReplacement("0")
-            textField(text("实付利息","実支払利息")+" · JPY").assertTextEquals("50")
-            if(visualEnabled())showSection("finance-repay-details");shot("$theme-$language-repayment-derived-interest")
-            textField(text("清偿本金","返済元金")+" · JPY").performScrollTo().performTextReplacement("1000")
+            textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("2000")
             textField(text("实付利息","実支払利息")+" · JPY").assertTextEquals("100")
+            textField(text("清偿本金","返済元金")+" · JPY").performScrollTo().performTextReplacement("1000")
+            textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").performScrollTo().performTextReplacement("0")
+            tapTag("finance-repay-observed")
             tapTag("finance-repay-preview");tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.size==2}
             tapTag("finance-pay-bill-$second");paid.assertTextEquals("1000")
@@ -187,6 +181,62 @@ class FinancialRepaymentFlowTest {
         }
     }
 
+    @Test fun groupedDebitEvidenceAndCancellationAcrossLooks() {
+        for((theme,language) in testLooks(this)) {
+            val (book,bank,card)=runBlocking {
+                val b=repo.createBook("分组扣款 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                fun yen(n:Long)=Money(Currency.JPY,n)
+                val a=repo.saveAccount(b,"青空銀行",AccountType.BANK,Currency.JPY,yen(60000),"2026-10-01")
+                val other=repo.saveAccount(b,"中央銀行",AccountType.BANK,Currency.JPY,yen(8000),"2026-10-01")
+                val c=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,yen(57000),"2026-10-01")
+                for((name,payer,n) in listOf(Triple("交通",a,20000L),Triple("家電",a,30000L),Triple("書籍",other,7000L))) {
+                    checkNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(c,name,FinanceMode.SINGLE,
+                        listOf(KnownBillInput("2026-10-15",n,n,0,payer)),principalMinor=n,opening=true))))
+                }
+                vm.preferences.select(b);Triple(b,a,c)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("account-financial");tapTag("finance-overview-repay")
+            ui.onNodeWithTag("finance-repay-group-$bank").assertIsDisplayed()
+            shot("$theme-$language-repayment-bank-groups");tapTag("finance-repay-group-$bank")
+            val paid=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
+            paid.assertTextEquals("50000")
+            tapTag("finance-repay-observed");tapTag("finance-repay-no-source-fee")
+            ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
+            tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
+            val oneStep=vm.financialLedgerReview.value!!.repaymentInput!!
+            assertEquals(bank,oneStep.sourceAccountId);assertEquals(2,oneStep.allocations.size)
+            assertTrue(oneStep.platformConfirmed);assertEquals(oneStep.paid,oneStep.received)
+            assertEquals(oneStep.date,oneStep.clearingDate);top();shot("$theme-$language-repayment-one-step")
+            tapTag("finance-flow-back");tapTag("finance-repay-cleared")
+            ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+            if(visualEnabled())showSection("finance-repay-cleared");shot("$theme-$language-repayment-clearing-cancelled")
+            paid.performScrollTo().performTextReplacement("50120")
+            ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+            tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
+            val pending=vm.financialLedgerReview.value!!.change!!.repayment!!
+            assertFalse(pending.platformConfirmed);assertNull(pending.receivedMinor)
+            assertEquals(120L,pending.unexplainedMinor);assertEquals(50000L,pending.principalMinor)
+            top();shot("$theme-$language-repayment-difference-cancelled")
+            tapTag("finance-ledger-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null}
+            val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
+            assertEquals(1,snapshot.repayments.size);assertEquals(0L,snapshot.monthExpense("2026-10"))
+            // The remaining bank now opens as a single group. Saving its default confirmation posts both sides once.
+            tapTag("finance-overview-repay");paid.assertTextEquals("7000")
+            tapTag("finance-repay-observed");tapTag("finance-repay-no-source-fee")
+            ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
+            tapTag("finance-repay-preview");tapTag("finance-ledger-confirm")
+            ui.waitUntil(10000){vm.financialState.value?.repayments?.count{it.platformConfirmed}==1 && !vm.busy.value}
+            val cleared=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
+            assertEquals(2,cleared.repayments.size);assertEquals(50000L,cleared.balance(cleared.accounts.first{it.id==card}))
+            ui.waitUntil(10000){ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()}
+            tapTag("finance-back")
+            ui.onNodeWithTag("account-financial").assertExists()
+        }
+    }
+
     @Test fun existingCrossCurrencyPaymentRetainsFeesTransferAndMultipleAllocationsWhenEdited() {
         for((theme,language) in testLooks(this)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
@@ -198,7 +248,7 @@ class FinancialRepaymentFlowTest {
                 val loan=repo.saveAccount(b,"人民元借入",AccountType.LOAN,Currency.CNY,Money(Currency.CNY,100000),"2026-10-01")
                 val transfer=repo.commitEntryReview(b,repo.previewEntry(b,EntryDraft(kind=EntryKind.TRANSFER,accountId=reserve,toAccountId=bank,amount="30000",toAmount="30000",date="2026-10-10",toDate="2026-10-10",fromConfirmed=true,toConfirmed=true)))!!
                 val category=repo.saveCategory(b,"仮払",EntryKind.EXPENSE,null)
-                val existing=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="20100",date="2026-10-15",merchant="既存返済"))
+                val existing=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="20100",date="2026-10-14",settlementDate="2026-10-15",merchant="既存返済"))
                 val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(loan,"二期契約",FinanceMode.FIXED_LOAN,listOf(KnownBillInput("2026-10-20",50500,50000,500,bank),KnownBillInput("2026-11-20",50500,50000,500,bank)),principalMinor=100000,opening=true)))!!
                 vm.preferences.select(b);listOf(b,bank,loan,transfer,existing,plan)
             }
@@ -226,7 +276,7 @@ class FinancialRepaymentFlowTest {
             }
             tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
             val review=vm.financialLedgerReview.value!!
-            assertTrue(review.balances.none{it.account.id==bank});assertEquals(transfer,review.repaymentInput!!.linkedTransferEventId);assertEquals(2,review.repaymentInput!!.allocations.size)
+            assertEquals("2026-10-15",review.repaymentInput!!.date);assertTrue(review.balances.none{it.account.id==bank});assertEquals(transfer,review.repaymentInput!!.linkedTransferEventId);assertEquals(2,review.repaymentInput!!.allocations.size)
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.isNotEmpty()}
             assertEquals(9900L,snapshot().balance(snapshot().accounts.first{it.id==bank}));assertEquals(0L,snapshot().balance(snapshot().accounts.first{it.id==loan}));assertEquals(2,snapshot().events.size)

@@ -13,7 +13,7 @@ class CommandMoneyFactsTest {
         listOf(account("debt","JPY"),account("funds","USD"),account("fee","CNY")),emptyList(),
         listOf(EventEntity("book","payment","REPAYMENT","funds",null,20000,"USD",0,"2026-11-02","","")),emptyList(),null)
     private fun account(id:String,currency:String)=AccountEntity("book",id,id,if(id=="debt")"LOAN" else "BANK",currency,0,"2026-11-01")
-    private val repayment=j("""{"eventId":"payment","debtAccountId":"debt","receivedMinor":25000,"principalMinor":20000,"interestMinor":4000,"feeMinor":1000,"feeBaseMinor":10000,"sourceFeeMinor":200,"sourceFeeBaseMinor":1500,"originalInputJson":{"sourceAccountId":"fee","debtAccountId":"debt","paid":{"currency":"CNY","minor":10000},"allocations":[{"principalMinor":20000,"interestMinor":4000,"feeMinor":1000}]}}""")
+    private val repayment=j("""{"eventId":"payment","debtAccountId":"debt","receivedMinor":25000,"principalMinor":20000,"interestMinor":4000,"feeMinor":1000,"feeBaseMinor":10000,"sourceFeeMinor":200,"sourceFeeBaseMinor":1500,"explainedInSourceMinor":19800,"originalInputJson":{"sourceAccountId":"fee","debtAccountId":"debt","paid":{"currency":"CNY","minor":10000},"allocations":[{"principalMinor":20000,"interestMinor":4000,"feeMinor":1000}]}}""")
     private fun flatten(value:JsonElement,s:BookSnapshot=snapshot,effects:List<ObjectEffect> = emptyList(),after:Boolean=true):Map<String,Pair<JsonElement,String?>> {
         val units=CommandMoneyFacts(s,effects,after)
         return flattenCommandFacts(value,units,s.book.currency)
@@ -52,6 +52,10 @@ class CommandMoneyFactsTest {
         val after=flatten(nested,effects=listOf(entry,payment))
         assertMoney(before,"repayment.sourceFeeMinor","CNY","CN¥2.00")
         assertMoney(after,"repayment.sourceFeeMinor","USD","US$2.00")
+        assertMoney(before,"repayment.explainedInSourceMinor","CNY","CN¥198.00")
+        assertMoney(after,"repayment.explainedInSourceMinor","USD","US$198.00")
+        val storedDelta=j("""{"eventId":"payment","debtAccountId":"debt","unexplainedMinor":120,"unexplainedCurrency":"USD"}""")
+        assertMoney(flattenCommandFacts(storedDelta,CommandMoneyFacts(snapshot,emptyList(),true),"JPY"),"unexplainedMinor","USD","US$1.20")
         for(facts in listOf(before,after)) {
             assertMoney(facts,"repayment.feeBaseMinor","CNY","CN¥100.00")
             assertMoney(facts,"repayment.sourceFeeBaseMinor","CNY","CN¥15.00")

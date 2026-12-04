@@ -130,8 +130,8 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
         require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认清偿需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
         require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"清偿组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
     }
-    input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)
-        if(input.received!=null&&source.currency==debt.currency)require(addExact(input.received.minor,it.minor)==input.paid.minor){"实扣应等于实收加已含的付款端费用 / 実出金額は受取額と出金側手数料の合計にしてください"}}
+    input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)}
+    val unexplained=input.unexplainedPayment(debt.currency)
     val event=EventEntity(bookId,old?.id?:id(),EntryKind.REPAYMENT.name,source.id,null,input.paid.minor,source.currency,0,input.date,old?.merchant.orEmpty(),input.note,revision=(old?.revision?:0)+1,createdAt=old?.createdAt?:clock.millis())
     val posts=mutableListOf(PostingEntity(bookId,event.id+":paid",event.id,source.id,-input.paid.minor,source.currency,input.date))
     val components=mutableListOf<ExpenseComponentEntity>()
@@ -145,7 +145,8 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     val sourceFeeBase=input.sourceFee?.let{feeBase(s.book,it,input.sourceFeeBase)}
     if(input.sourceFee!=null&&input.sourceFee.minor>0)components+=ExpenseComponentEntity(bookId,event.id+":source-fee",event.id,source.id,input.sourceFee.minor,source.currency,sourceFeeBase!!.minor,input.date,true,"INCLUDED_FROM",input.sourceFee.minor,source.currency)
     val original=s.repayments.firstOrNull{it.eventId==event.id}
-    val repayment=FinancialRepaymentEntity(bookId,event.id,debt.id,input.received?.minor,input.principal?.minor,input.interest?.minor,input.fee?.minor,platformFeeBase?.minor,input.clearingDate,input.platformConfirmed,input.type.name,input.linkedTransferEventId,original?.originalInputJson?:json.encodeToString(input),input.sourceFee?.minor,sourceFeeBase?.minor)
+    val repayment=FinancialRepaymentEntity(bookId,event.id,debt.id,input.received?.minor,input.principal?.minor,input.interest?.minor,input.fee?.minor,platformFeeBase?.minor,input.clearingDate,input.platformConfirmed,input.type.name,input.linkedTransferEventId,original?.originalInputJson?:json.encodeToString(input),input.sourceFee?.minor,sourceFeeBase?.minor,
+        unexplained?.minor,unexplained?.currency?.name,input.explainedInSource?.minor,input.paymentEvidence?.trim()?.takeIf{it.isNotEmpty()})
     val allocations=prepareRepaymentAllocations(state,event.id,debt,input)
     val prior=s.settlements.firstOrNull{it.eventId==event.id}
     val settlement=SettlementEntity(bookId,event.id,input.paid.minor,source.currency,true,input.date,"manual",input.date,prior?.expectedAccountMinor?:input.paid.minor,0,expectedAccountCurrency=source.currency)

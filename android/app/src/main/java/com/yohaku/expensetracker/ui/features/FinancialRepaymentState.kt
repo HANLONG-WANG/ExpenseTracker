@@ -1,6 +1,6 @@
 package com.yohaku.expensetracker.ui.features
 
-import com.yohaku.expensetracker.data.repository.hasUnknownPredictedFee
+import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.FinancialStatementRow
 import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
 import kotlinx.serialization.Serializable
@@ -15,9 +15,10 @@ internal data class RepaymentSuggestion(val paid:Long?,val principal:Long?,val i
         value.trim().toBigDecimalOrNull()?.let{it.compareTo(Money(currency,paid).decimal)!=0}==true
 }
 internal fun repaymentSuggestion(row:FinancialStatementRow,stale:Boolean):RepaymentSuggestion {
-    if(stale&&!row.bill.confirmed||row.bill.hasUnknownPredictedFee())return RepaymentSuggestion(null,null,null,null)
+    if(stale&&!row.bill.confirmed)return RepaymentSuggestion(null,null,null,null)
     val paid=row.cashRequiredMinor?.takeIf{it>0}
     val principal=row.outstanding.principalMinor?.let{p->row.pendingPrincipalMinor?.let{p-it}}?.takeIf{it>=0}
+    if(row.outstanding.feeUnknown)return RepaymentSuggestion(null,principal,null,null)
     val charges=row.outstanding.feeMinor?.let{f->row.pendingFeeMinor?.let{f-it}}?.takeIf{it>=0}
     // The charge is interest unless a calculation lists an additional fee; interest and fee are summed everywhere downstream.
     val basis=row.bill.basisJson?.let{Json.decodeFromString<FinancialCalculationBasis>(it)}
@@ -36,29 +37,63 @@ internal fun repaymentSuggestion(row:FinancialStatementRow,stale:Boolean):Repaym
 }
 private fun Long.plain(currency:Currency)=Money(currency,this).decimal.toPlainString()
 
+@Serializable internal data class CheckedDebit(val billId:String,val date:String,val payer:String,val paid:Money)
+internal data class RepaymentGroup(val date:String,val payer:String?,val currency:String?,val unresolvedBill:String?)
+internal fun BookSnapshot.repaymentGroups(rows:List<FinancialStatementRow>)=rows
+    .filter{it.outstanding.hasUnpaidObligation && it.cashRequiredMinor!=0L && it.paidTowardEstimateMinor==null}
+    .groupBy{row->
+        val payer=accounts.firstOrNull{it.id==row.cashAccountId && it.active}
+        RepaymentGroup(row.bill.date,payer?.id,payer?.currency,row.bill.id.takeIf{payer==null})
+    }
+
 @Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="")
 @Serializable internal data class RepaymentDraft(
     val source:String?=null,val paid:String="",val date:String,val received:String="",val principal:String="",val interest:String="",val fee:String="",val feeBase:String="",
     val confirmed:Boolean=false,val clearingDate:String,val type:String="NORMAL",val sourceFee:String="",val sourceFeeBase:String="",
     val rows:List<AllocationDraft> = emptyList(),val linkedTransfer:String?=null,val existing:String?=null,val note:String="",
-    // Typed interest is kept; otherwise it follows received − principal − fee.
     val interestManual:Boolean=false,
-    // null denotes a legacy draft: retain independently entered allocations.
-    val singleTarget:Boolean?=null,val interestDerived:Boolean=false
+    // Legacy drafts can have independent allocations and a previously derived interest amount.
+    val singleTarget:Boolean?=null,val interestDerived:Boolean=false,
+    val debitObserved:Boolean=false,val confirmationChoice:Boolean?=null,val suggestedReceipt:Boolean=false,
+    val explainedInSource:String="",val paymentEvidence:String="",val receiptEntered:Boolean=false,
+    val enteredComponents:Set<String> = emptySet()
 ) {
-    fun withPaid(value:String,suggestion:RepaymentSuggestion?,currency:Currency):RepaymentDraft {
-        if(value==paid||singleTarget!=true||suggestion?.paid==null||value.trim().toBigDecimalOrNull()==null)return copy(paid=value)
-        return if(suggestion.differsFromPaid(value,currency))copy(paid=value,principal="",interest=if(interestManual)interest else "",interestDerived=false).withSingleAllocation()
-        else copy(paid=value,principal=suggestion.principal?.plain(currency).orEmpty(),
-            interest=if(interestManual)interest else suggestion.interest?.plain(currency).orEmpty(),interestDerived=false,fee=suggestion.fee?.plain(currency)?:fee).withSingleAllocation()
+    /** Reconcile the bank observation with each confirmed bill before suggesting one-step clearing. */
+    fun assessClearing(debt:Currency,sourceCurrency:Currency?,today:String,targets:List<FinancialStatementRow>):RepaymentDraft {
+        fun minor(value:String,unit:Currency=debt)=runCatching{Money.parse(value,unit).minor}.getOrNull()
+        val byBill=targets.associateBy{it.bill.id}
+        val composition=listOf(principal,interest,fee).map{minor(it)}
+        val total=composition.takeIf{it.all{v->v!=null}}?.sumOf{it!!}
+        val assigned=rows.map{listOf(minor(it.principal),minor(it.interest),minor(it.fee))}
+        val fullyAssigned=rows.isNotEmpty() && rows.all{it.billId!=null || it.contractId!=null} &&
+            assigned.all{amounts->amounts.all{it!=null}} &&
+            composition==composition.indices.map{i->assigned.sumOf{it[i]!!}}
+        val billEvidence=rows.indices.all{i->
+            val target=byBill[rows[i].billId]?:return@all false
+            val split=repaymentSuggestion(target,false)
+            target.bill.confirmed && target.cashAccountId==source && split.paid!=null &&
+                assigned[i]==listOf(split.principal,split.interest,split.fee)
+        }
+        val complete=fullyAssigned && (billEvidence || receiptEntered && enteredComponents.containsAll(listOf("principal","interest","fee")))
+        val same=debt==sourceCurrency
+        val comparable=if(same)total else sourceCurrency?.let{minor(explainedInSource,it)}?.takeIf{paymentEvidence.isNotBlank()}
+        val paidMinor=sourceCurrency?.let{minor(paid,it)}
+        val fees=sourceCurrency?.let{minor(sourceFee,it)}
+        val matches=complete && total!=null && debitObserved && date<=today && clearingDate<=today &&
+            comparable!=null && paidMinor!=null && fees!=null && comparable==paidMinor-fees
+        val suggest=matches && same && fees==0L && !receiptEntered && (received.isBlank() || suggestedReceipt)
+        val receipt=if(suggest)paid else if(suggestedReceipt)"" else received
+        return copy(received=receipt,suggestedReceipt=suggest,confirmed=confirmationChoice?:(matches && minor(receipt)==total))
     }
-    /** Clear a derived value when its evidence disappears. Preserve separately entered or suggested interest. */
-    fun withDerivedInterest(currency:Currency,sameCurrency:Boolean):RepaymentDraft {
-        if(interestManual)return this
-        fun minor(v:String)=runCatching{Money.parse(v,currency).minor}.getOrNull()
-        val got=if(received.isNotBlank())minor(received)else if(sameCurrency)minor(paid)?.let{p->minor(sourceFee)?.let{p-it}}else null
-        val value=got?.let{r->minor(principal)?.let{p->minor(fee)?.let{f->r-p-f}}}?:return if(interestDerived)copy(interest="",interestDerived=false)else this
-        return copy(interest=if(value>=0)value.plain(currency)else"",interestDerived=true)
+    fun withReceiptInterest(currency:Currency):RepaymentDraft {
+        if(interestManual || (!interestDerived && interest.isNotBlank()) || suggestedReceipt)return this
+        fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
+        val receivedMinor=minor(received)
+        val principalMinor=minor(principal)
+        val feeMinor=minor(fee)
+        val remainder=if(receivedMinor!=null && principalMinor!=null && feeMinor!=null)
+            (receivedMinor-principalMinor-feeMinor).takeIf{it>=0} else null
+        return copy(interest=remainder?.plain(currency).orEmpty(),interestDerived=remainder!=null)
     }
     fun canShareComposition():Boolean=rows.isEmpty()||rows.singleOrNull()?.let{it.principal==principal&&it.interest==interest&&it.fee==fee}==true
     fun withSingleAllocation():RepaymentDraft=if(singleTarget==true)copy(rows=rows.map{it.copy(principal=principal,interest=interest,fee=fee)})else this

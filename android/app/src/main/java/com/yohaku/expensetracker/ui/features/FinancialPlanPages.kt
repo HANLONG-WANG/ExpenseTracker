@@ -57,7 +57,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit) {
+@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onObserved:(CheckedDebit)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit) {
     val currency=Currency.valueOf(plan.currency)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val stale=vm.repository.financialPredictionStale(s,finance,plan)
@@ -77,7 +77,11 @@ import com.yohaku.expensetracker.ui.theme.*
                     if(row.outstanding.hasUnpaidObligation&&bill.date<java.time.LocalDate.now(vm.repository.clock).toString()) {
                         var check by rememberSaveable(bill.id){mutableStateOf(false)}
                         YButton(word("扣了吗？","引き落とされた？"),{check=true},Modifier.testTag("period-debit-check"))
-                        if(check)DebitCheckSheet(s,row,{check=false},onPay,onConfirm,onPayment)
+                        if(check) {
+                            val stalePlans=finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet()
+                            val rows=s.financialAccountSummary(finance,plan.accountId,java.time.LocalDate.now(vm.repository.clock).toString(),stalePlans).rows
+                            DebitCheckSheet(s,row,rows,{check=false},onObserved,onConfirm,onPayment,onPay)
+                        }
                     }
                     FinancialBillPayment(s,row,onPay,onPayment,"period")
                 }

@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "d5d0917ee8c3945a4bb83f27ee546f0535d4d204a36079a540d0699b8f6825e4",
+    "catalogDigest": "16d3c4ec239557d920073a33108ad546732742f22570169f388f502e1c311ac2",
     "commands": [
         {
             "comparisonFields": [
@@ -15489,16 +15489,33 @@
                 "INFORMATION",
                 "RISK"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "date": "2026-11-02",
                 "debtAccountId": "loan-id",
+                "fee": {
+                    "currency": "JPY",
+                    "minor": 0
+                },
+                "interest": {
+                    "currency": "JPY",
+                    "minor": 0
+                },
                 "paid": {
                     "currency": "JPY",
-                    "minor": 1000
+                    "minor": 50120
                 },
-                "sourceAccountId": "bank-id"
+                "paymentEvidence": "Bank debit statement",
+                "principal": {
+                    "currency": "JPY",
+                    "minor": 50000
+                },
+                "sourceAccountId": "bank-id",
+                "sourceFee": {
+                    "currency": "JPY",
+                    "minor": 0
+                }
             },
             "inputSchema": {
                 "additionalProperties": false,
@@ -15626,6 +15643,35 @@
                                     }
                                 ],
                                 "x-reference-type": "entry"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "explainedInSource": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "currency": {
+                                        "enum": [
+                                            "JPY",
+                                            "CNY",
+                                            "USD"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "minor": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "currency",
+                                    "minor"
+                                ],
+                                "type": "object"
                             },
                             {
                                 "type": "null"
@@ -15793,6 +15839,16 @@
                             "minor"
                         ],
                         "type": "object"
+                    },
+                    "paymentEvidence": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "principal": {
                         "anyOf": [
@@ -15976,7 +16032,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction, fees remain expenses.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1
@@ -15996,7 +16052,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "clearingDate": "2026-11-02",
@@ -16012,17 +16068,22 @@
                 },
                 "paid": {
                     "currency": "JPY",
-                    "minor": 1000
+                    "minor": 50120
                 },
+                "paymentEvidence": "Bank fee receipt",
                 "principal": {
                     "currency": "JPY",
-                    "minor": 1000
+                    "minor": 50000
                 },
                 "received": {
                     "currency": "JPY",
-                    "minor": 1000
+                    "minor": 50000
                 },
-                "sourceAccountId": "bank-id"
+                "sourceAccountId": "bank-id",
+                "sourceFee": {
+                    "currency": "JPY",
+                    "minor": 120
+                }
             },
             "inputSchema": {
                 "additionalProperties": false,
@@ -16150,6 +16211,35 @@
                                     }
                                 ],
                                 "x-reference-type": "entry"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "explainedInSource": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "currency": {
+                                        "enum": [
+                                            "JPY",
+                                            "CNY",
+                                            "USD"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "minor": {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "currency",
+                                    "minor"
+                                ],
+                                "type": "object"
                             },
                             {
                                 "type": "null"
@@ -16317,6 +16407,16 @@
                             "minor"
                         ],
                         "type": "object"
+                    },
+                    "paymentEvidence": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "principal": {
                         "anyOf": [
@@ -16500,7 +16600,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction, fees remain expenses.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1

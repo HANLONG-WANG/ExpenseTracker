@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
 import com.yohaku.expensetracker.domain.model.Currency
 import kotlinx.serialization.encodeToString
+import com.yohaku.expensetracker.domain.finance.unexplainedPayment
 import kotlinx.serialization.json.Json
 import org.junit.Test
 
@@ -25,43 +26,50 @@ class FinancialRepaymentStateTest {
         val pending=calculated.copy(pendingFeeMinor=30,pendingPlatformFeeMinor=30,pendingTotalMinor=30,cashRequiredMinor=1100)
         for (partial in listOf(confirmed,pending)) assertEquals(RepaymentSuggestion(1100,1000,100,0),repaymentSuggestion(partial,false))
     }
-    @Test fun interestFollowsReceivedMinusPrincipalAndFeeUntilTyped() {
-        val draft=RepaymentDraft(date="2026-11-01",clearingDate="2026-11-01",paid="1130",principal="1000",fee="30")
-        assertEquals("",draft.withDerivedInterest(Currency.JPY,true).interest)
-        val derived=draft.copy(sourceFee="0").withDerivedInterest(Currency.JPY,true)
-        assertEquals("100",derived.interest)
-        assertEquals("",derived.copy(sourceFee="").withDerivedInterest(Currency.JPY,true).interest)
-        assertEquals("90",draft.copy(sourceFee="10").withDerivedInterest(Currency.JPY,true).interest)
-        assertEquals("80",draft.copy(received="1110").withDerivedInterest(Currency.JPY,false).interest)
-        assertEquals("",draft.copy(interest="").withDerivedInterest(Currency.JPY,false).interest)
-        assertEquals("7",draft.copy(principal="",interest="7").withDerivedInterest(Currency.JPY,true).interest)
-        assertEquals("5",draft.copy(interest="5",interestManual=true).withDerivedInterest(Currency.JPY,true).interest)
+    @Test fun onlyDocumentedReceiptCanSupplyMissingInterest() {
+        val d=RepaymentDraft(date=bill.date,clearingDate=bill.date,paid="1130",principal="1000",fee="30",sourceFee="0")
+        assertEquals("",d.withReceiptInterest(Currency.JPY).interest)
+        val derived=d.copy(received="1110").withReceiptInterest(Currency.JPY)
+        assertEquals("80",derived.interest)
+        assertEquals("",derived.copy(received="").withReceiptInterest(Currency.JPY).interest)
+        assertEquals("0",d.copy(received="1110",interest="0").withReceiptInterest(Currency.JPY).interest)
     }
     @Test fun knownPendingAllocationsAreSubtractedWithoutTreatingUnknownPaymentAsZero() {
         assertEquals(RepaymentSuggestion(600,600,0,0),repaymentSuggestion(row(pendingPrincipal=400,pending=400,cash=600),false))
         assertEquals(RepaymentSuggestion(null,null,null,null),repaymentSuggestion(row(pendingPrincipal=null,pendingFee=null,pending=null,cash=null),false))
         assertNull(repaymentSuggestion(row(pendingPrincipal=1000,pending=1000,cash=0),false).paid)
     }
-    @Test fun singleTargetSharesComponentsWhileExistingIndependentRowsRemainIntact() {
-        val draft=RepaymentDraft(date="2026-11-01",clearingDate="2026-11-01",principal="100",interest="",fee="0",singleTarget=true,rows=listOf(AllocationDraft(billId="bill")))
-        assertEquals(AllocationDraft("bill",principal="100",interest="",fee="0"),draft.withSingleAllocation().rows.single())
-        val suggestion=RepaymentSuggestion(100,100,0,0)
-        val partial=draft.copy(paid="100").withPaid("40",suggestion,Currency.JPY)
-        assertEquals("",partial.rows.single().principal)
-        assertEquals("",partial.interest)
-        assertTrue(suggestion.differsFromPaid("40",Currency.JPY))
-        assertTrue(suggestion.differsFromPaid("110",Currency.JPY))
-        assertFalse(suggestion.differsFromPaid("100.0",Currency.JPY))
-        assertFalse(suggestion.differsFromPaid("",Currency.JPY))
-        assertEquals("7",partial.copy(interest="7",interestManual=true).withPaid("100",suggestion,Currency.JPY).rows.single().interest)
-        val restored=partial.withPaid("100",suggestion,Currency.JPY)
-        assertEquals(AllocationDraft("bill",principal="100",interest="0",fee="0"),restored.rows.single())
-        val unknown=RepaymentSuggestion(null,null,null,null)
-        assertFalse(unknown.differsFromPaid("40",Currency.JPY))
-        assertEquals("",draft.copy(principal="").withPaid("40",unknown,Currency.JPY).principal)
-        val edited=draft.copy(singleTarget=false,rows=listOf(AllocationDraft("bill",principal="40",interest="3",fee="2"),AllocationDraft(contractId="contract",principal="50")))
-        assertEquals(edited,edited.withSingleAllocation())
-        assertEquals(edited.copy(singleTarget=null),edited.copy(singleTarget=null).withSingleAllocation())
+    @Test fun observedDebitConfirmsOnlyWithMatchingEvidenceAndRemembersCancellation() {
+        val target=row().copy(cashAccountId="bank")
+        val base=RepaymentDraft(source="bank",date=bill.date,clearingDate=bill.date,sourceFee="0")
+        val draft=repaymentDateDraft(base,listOf(target),emptySet(),Currency.JPY,true)
+        fun assess(d:RepaymentDraft)=d.assessClearing(Currency.JPY,Currency.JPY,bill.date,listOf(target))
+        assertFalse(assess(draft).confirmed)
+        val observed=assess(draft.copy(debitObserved=true))
+        assertTrue(observed.confirmed);assertEquals("1000",observed.received)
+        val changed=assess(observed.copy(paid="1120"))
+        assertFalse(changed.confirmed);assertEquals("",changed.received)
+        assertEquals("1000",changed.principal);assertEquals("0",changed.interest)
+        assertEquals(observed.rows,changed.rows)
+        assertFalse(assess(observed.copy(sourceFee="")).confirmed)
+        assertFalse(assess(observed.copy(source="another")).confirmed)
+        assertFalse(assess(observed.copy(date="2026-11-20")).confirmed)
+        val cancelled=assess(observed.copy(confirmationChoice=false))
+        assertFalse(assess(Json.decodeFromString<RepaymentDraft>(Json.encodeToString(cancelled))).confirmed)
+    }
+
+    @Test fun paymentDifferenceUsesKnownCurrencyAndReceiptFirst() {
+        fun jpy(n:Long)=com.yohaku.expensetracker.domain.model.Money(Currency.JPY,n)
+        val input=com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput("bank","loan",jpy(50120),bill.date,
+            principal=jpy(50000),interest=jpy(0),fee=jpy(0),sourceFee=jpy(0))
+        assertEquals(jpy(120),input.unexplainedPayment("JPY"))
+        assertNull(input.copy(sourceFee=null).unexplainedPayment("JPY"))
+        assertEquals(jpy(0),input.copy(received=jpy(50120)).unexplainedPayment("JPY"))
+        val foreign=input.copy(principal=null,interest=null,fee=null,received=com.yohaku.expensetracker.domain.model.Money(Currency.CNY,240000))
+        assertNull(foreign.unexplainedPayment("CNY"))
+        val foreignParts=foreign.copy(principal=foreign.received,received=null,explainedInSource=jpy(50000),paymentEvidence="换算明细")
+        assertEquals(jpy(120),foreignParts.unexplainedPayment("CNY"))
+        assertEquals(jpy(120),foreign.copy(explainedInSource=jpy(50000),paymentEvidence="银行换算单").unexplainedPayment("CNY"))
     }
     @Test fun dateGroupPrefillsEveryTargetWithoutGuessingUnknownAmounts() {
         val context=FinancialDraftContext("REPAY","card")

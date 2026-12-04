@@ -22,6 +22,60 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version43PaymentKeepsUnknownsAndRestoresItsPreUpgradeEdit()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="payment-v43.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val repo=LedgerRepository(current)
+        val book=repo.createBook("旧付款",Currency.JPY)
+        val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,80000),"2026-01-01")
+        val card=repo.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-01-01")
+        val id=checkNotNull(repo.commitFinancialLedger(repo.previewRepayment(book,com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(
+            bank,card,Money(Currency.JPY,50120),"2026-11-01",principal=Money(Currency.JPY,50000)))))
+        current.close()
+        val change=SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
+            restoreFixtureDatabase(old,43,"com.yohaku.expensetracker.data.db.YohakuDatabase/43.json")
+            fun payment()=old.rawQuery("SELECT * FROM financial_repayments WHERE eventId=?",arrayOf(id)).use{cursor->
+                check(cursor.moveToFirst())
+                buildJsonObject {
+                    cursor.columnNames.forEachIndexed{i,key->put(key,when(cursor.getType(i)){
+                        android.database.Cursor.FIELD_TYPE_INTEGER->JsonPrimitive(cursor.getLong(i))
+                        android.database.Cursor.FIELD_TYPE_NULL->JsonNull
+                        else->JsonPrimitive(cursor.getString(i))
+                    })}
+                }
+            }
+            val before=payment()
+            old.execSQL("UPDATE financial_repayments SET paymentType='PARTIAL' WHERE eventId=?",arrayOf(id))
+            UndoRowChange("financial_repayments",buildJsonObject{put("bookId",book);put("eventId",id)},before,payment())
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            val ledger=LedgerRepository(db)
+            val journal=CommandUndoJournal(ledger,book)
+            val run=CommandRun(ledger,book,ExecutionContext("2026-11-10","Asia/Tokyo","2027-11-10"))
+            val details=run.undoValue("entryDetails",id).jsonObject
+            val newColumns=setOf("unexplainedMinor","unexplainedCurrency","explainedInSourceMinor","paymentEvidence")
+            val previousDetails=JsonObject(details+("repayment" to JsonObject(details.getValue("repayment").jsonObject-newColumns)))
+            val relationType="finance:financial_repayments"
+            val relations=run.undoValue(relationType,id).jsonObject
+            val oldRelations=JsonObject(relations+("financial_repayments" to JsonArray(listOf(change.after))))
+            val guards=listOf(UndoGuard("entryDetails",id,previousDetails),UndoGuard(relationType,id,oldRelations))
+            val old=UndoRecord(emptyList(),guards,emptyList(),listOf(change),version=3,databaseVersion=43)
+            val migrated=journal.migratedRecord(old)
+            assertEquals(details,migrated.guards.first().after)
+            assertEquals(relations,migrated.guards.last().after)
+            assertNull(db.financialDao().repayment(book,id)!!.unexplainedMinor)
+            assertTrue(journal.conflicts(migrated).isEmpty())
+            db.openHelper.writableDatabase.execSQL("UPDATE financial_repayments SET paymentEvidence='new receipt' WHERE eventId=?",arrayOf(id))
+            assertTrue(journal.conflicts(migrated).any{it.field=="paymentEvidence"})
+            db.openHelper.writableDatabase.execSQL("UPDATE financial_repayments SET paymentEvidence=NULL WHERE eventId=?",arrayOf(id))
+            db.withTransaction{journal.restore(CommandRun(ledger,book,ExecutionContext("2026-11-10","Asia/Tokyo","2027-11-10"),old))}
+            assertEquals("NORMAL",db.financialDao().repayment(book,id)!!.paymentType)
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version42CardDefaultsAndPreUpgradeAccountUndo()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="account-default-v42.db";context.deleteDatabase(name)

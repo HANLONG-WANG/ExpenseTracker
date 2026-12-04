@@ -86,6 +86,43 @@
           "confirmed": true
         }
       ]
+    },
+    {
+      "id": "repayment-1",
+      "kind": "REPAYMENT",
+      "date": "2026-10-20",
+      "account": "bank-1",
+      "category": null,
+      "currency": "JPY",
+      "amountMinor": 50120,
+      "baseMinor": 0,
+      "merchant": "",
+      "note": "",
+      "revision": 1,
+      "accountMinor": 50120,
+      "accountCurrency": "JPY",
+      "confirmed": true,
+      "historicalIncluded": false,
+      "budgetExcluded": false,
+      "cardPaymentChoice": null,
+      "cardPaymentPeriods": null,
+      "cardPaymentMonth": null,
+      "cardPaymentFeeMinor": null,
+      "financial": {
+        "debtAccountId": "card-1",
+        "currency": "JPY",
+        "principalMinor": 50000,
+        "interestMinor": 0,
+        "feeMinor": 0,
+        "receivedMinor": null,
+        "sourceFeeMinor": 0,
+        "platformConfirmed": false,
+        "unexplainedMinor": 120,
+        "unexplainedCurrency": "JPY",
+        "explainedInSourceMinor": null,
+        "paymentEvidence": "银行实扣明细",
+        "allocations": []
+      }
     }
   ]
 }

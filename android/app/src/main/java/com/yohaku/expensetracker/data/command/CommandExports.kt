@@ -138,6 +138,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("receivedMinor",repayment.receivedMinor);put("principalMinor",repayment.principalMinor);put("interestMinor",repayment.interestMinor);put("feeMinor",repayment.feeMinor);put("feeBaseMinor",repayment.feeBaseMinor)
                     put("clearingDate",repayment.clearingDate);put("platformConfirmed",repayment.platformConfirmed);put("paymentType",repayment.paymentType);put("linkedTransferEventId",repayment.linkedTransferEventId)
                     put("sourceFeeMinor",repayment.sourceFeeMinor);put("sourceFeeBaseMinor",repayment.sourceFeeBaseMinor)
+                    put("unexplainedMinor",repayment.unexplainedMinor);put("unexplainedCurrency",repayment.unexplainedCurrency)
+                    put("explainedInSourceMinor",repayment.explainedInSourceMinor);put("paymentEvidence",repayment.paymentEvidence)
                     put("allocations",JsonArray(s.repaymentAllocations.filter{it.eventId==e.id}.map{a->buildJsonObject{put("id",a.id);put("billId",a.billId);put("contractId",a.contractId);put("principalMinor",a.principalMinor);put("interestMinor",a.interestMinor);put("feeMinor",a.feeMinor)}}))
                 }}?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.let{c->buildJsonObject{put("contractId",c.id)}},
                 fromDate=transfer?.fromDate?:legacyFrom?.date,fromConfirmed=fromConfirmed,

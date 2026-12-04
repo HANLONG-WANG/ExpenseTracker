@@ -31,7 +31,7 @@ import java.time.*
     val mode=e.cardPaymentMode?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.mode
     return if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))cardPaymentLabel(e.cardPaymentChoice)+e.cardPaymentMonth?.let{" · "+it}.orEmpty()else if(mode==null)cardPaymentLabel(null)else financeLabel(mode)
 }
-@Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepay:(String?)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit,onDebtReason:(String)->Unit) {
+@Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepayDate:(String?)->Unit,onObserved:(CheckedDebit)->Unit,onActual:(String)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit,onDebtReason:(String)->Unit) {
     val language=LocalLanguage.current
     val date by vm.today.collectAsStateWithLifecycle();val today=date.toString();val c=Currency.valueOf(a.currency)
     val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
@@ -60,7 +60,7 @@ import java.time.*
             }
         }
         summary.overdue.firstOrNull{it.bill.id==selected}?.let{row->
-            DebitCheckSheet(s,row,{selected=null},{onRepay(it)},onBillAmount,onRecord)
+            DebitCheckSheet(s,row,summary.rows,{selected=null},onObserved,onBillAmount,onRecord,onActual)
         }
     }
     val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&s.visibleEvents.any{e->e.id==it.eventId}}
@@ -72,7 +72,7 @@ import java.time.*
             YButton(word("核对这笔实际付款","この実支払を確認"),{onRecord(e)},Modifier.testTag("finance-pending-${e.id}"))
         }
     }
-    YButton(word("记录还款","返済を記録"),{onRepay(summary.next.singleOrNull()?.bill?.id)},Modifier.testTag("finance-overview-repay"),primary=true)
+    YButton(word("记录还款","返済を記録"),{onRepayDate(summary.nextDate)},Modifier.testTag("finance-overview-repay"),primary=true)
     val banks=summary.next.groupBy{it.cashAccountId}
     val ids=summary.next.map{it.bill.id}.toSet()
     val deadlines=f.rules.filter{it.accountId==a.id}.groupBy{it.mode}.values.mapNotNull{versions->versions.filter{it.effectiveFrom<=today}.maxWithOrNull(compareBy<FinancialRuleEntity>{it.effectiveFrom}.thenBy{it.version})}.flatMap{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json).deadlines}.filter{it.billId in ids}

@@ -28,7 +28,9 @@ data class FinancialRepaymentEntity(
     val bookId:String,val eventId:String,val debtAccountId:String,val receivedMinor:Long?,val principalMinor:Long?,
     val interestMinor:Long?,val feeMinor:Long?,val feeBaseMinor:Long?,val clearingDate:String?,val platformConfirmed:Boolean,
     val paymentType:String,val linkedTransferEventId:String?,val originalInputJson:String,
-    val sourceFeeMinor:Long?,val sourceFeeBaseMinor:Long?
+    val sourceFeeMinor:Long?,val sourceFeeBaseMinor:Long?,
+    val unexplainedMinor:Long?=null,val unexplainedCurrency:String?=null,
+    val explainedInSourceMinor:Long?=null,val paymentEvidence:String?=null
 )
 
 @Serializable

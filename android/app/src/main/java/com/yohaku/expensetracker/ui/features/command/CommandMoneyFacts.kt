@@ -40,7 +40,8 @@ internal class CommandMoneyFacts(s:BookSnapshot,effects:List<ObjectEffect>,after
     /** Mixed-currency fields must never inherit the debt or transaction currency. */
     fun fieldCurrency(row:JsonObject,key:String,unit:String):String?=when {
         key=="baseMinor"||key.endsWith("BaseMinor")->baseCurrency
-        key=="sourceFeeMinor"->row.text("sourceCurrency")?:row.text("eventId")?.let(entries::get)
+        key=="unexplainedMinor"->row.text("unexplainedCurrency")
+        key=="sourceFeeMinor"||key=="explainedInSourceMinor"->row.text("sourceCurrency")?:row.text("eventId")?.let(entries::get)
         key=="receivedMinor"&&"fundingAccountId" in row->row.text("fundingCurrency")?:row.text("fundingAccountId")?.let(accounts::get)
         key=="separateFeeMinor"->row.text("separateFeeCurrency")?:(row.text("separateFeeAccountId")?:row.text("fundingAccountId"))?.let(accounts::get)
         key=="accountMinor"||key=="accountDeltaMinor"->row.text("accountCurrency")?:row.text("accountId")?.let(accounts::get)?:unit

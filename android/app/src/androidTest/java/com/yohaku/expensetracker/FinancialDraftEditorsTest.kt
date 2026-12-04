@@ -81,7 +81,7 @@ class FinancialDraftEditorsTest {
                 field.assertTextEquals("1234.")
                 if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").assertIsOff()
                 if(kind=="REPAY") {
-                    ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+                    ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")
                 }
                 ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()

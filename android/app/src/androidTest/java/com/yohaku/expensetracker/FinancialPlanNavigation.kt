@@ -1,7 +1,10 @@
 package com.yohaku.expensetracker
 
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.yohaku.expensetracker.data.repository.reconciliationPool
 import com.yohaku.expensetracker.ui.features.AppViewModel
 
@@ -50,8 +53,17 @@ internal fun SemanticsNodeInteraction.scrollIfScrollable():SemanticsNodeInteract
 internal fun finishFinancialInputBeforeTap(ui:ComposeContentTestRule,tag:String) {
     if(tag.startsWith("field-")||ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty())return
     if(ui.onAllNodes(hasTestTag(tag) and hasAnyAncestor(hasTestTag("finance-flow-actions"))).fetchSemanticsNodes().isNotEmpty())return
-    androidx.test.espresso.Espresso.closeSoftKeyboard()
-    ui.waitForIdle()
+    hideFinancialKeyboard(ui)
+}
+
+internal fun hideFinancialKeyboard(ui:ComposeContentTestRule) {
+    val ime=WindowInsetsCompat.Type.ime()
+    val window=ui.runOnIdle {
+        WindowInspector.getGlobalWindowViews().firstOrNull {
+            it.hasWindowFocus() && ViewCompat.getRootWindowInsets(it)?.isVisible(ime)==true
+        }?.also { ViewCompat.getWindowInsetsController(it)?.hide(ime) }
+    } ?: return
+    ui.waitUntil(10000){ViewCompat.getRootWindowInsets(window)?.isVisible(ime)!=true}
 }
 
 /** Put the reviewed section at the actual flow viewport top instead of merely at its bottom edge. */
