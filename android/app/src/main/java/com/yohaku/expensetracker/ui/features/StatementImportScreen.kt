@@ -34,7 +34,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 }
 
 /** Shared by verified cloud results; saving stays with the caller. */
-@Composable internal fun StatementPreviewContent(s:BookSnapshot,vm:AppViewModel,p:StatementImportPreview,overlap:Boolean,onOverlap:(Boolean)->Unit,busy:Boolean,onConfirm:()->Unit,onCancel:()->Unit) {
+@Composable internal fun StatementPreviewContent(s:BookSnapshot,vm:AppViewModel,p:StatementImportPreview,overlap:Boolean,onOverlap:(Boolean)->Unit,busy:Boolean,onConfirm:()->Unit,onCancel:()->Unit,onArchive:(()->Unit)?=null) {
     LaunchedEffect(p){if(p.duplicateBatchId!=null||p.overlappingBatchIds.isNotEmpty())vm.haptic(Haptic.Warning)}
     val account=s.accounts.first{it.id==p.file.account_id}
     Panel(Modifier.testTag("statement-preview")) {
@@ -59,7 +59,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             YToggle(word("仍然单独导入这一份","この明細も別に取り込む"),overlap,onOverlap,Modifier.testTag("statement-accept-overlap"))
         }
         YActionRow {
-            YButton(word("确认导入，开始核对","確認して照合開始"),onConfirm,Modifier.testTag("statement-confirm-import"),primary=true,enabled=!busy&&p.duplicateBatchId==null&&(p.overlappingBatchIds.isEmpty()||overlap))
+            YButton(word("确认导入，开始核对","確認して照合開始"),onConfirm,Modifier.testTag("statement-confirm-import"),primary=true,enabled=!busy&&(p.duplicateBatchId!=null||p.overlappingBatchIds.isEmpty()||overlap))
+            onArchive?.let{YButton(word("仅归档","資料を保存"),it,Modifier.testTag("statement-archive-only"),enabled=!busy&&(p.duplicateBatchId!=null||p.overlappingBatchIds.isEmpty()||overlap))}
             YButton(word("放弃预览","プレビューを破棄"),onCancel,Modifier.testTag("statement-cancel-preview"),enabled=!busy)
         }
     }
@@ -96,5 +97,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     YText(word("独立账单补充资料","独立した請求補足資料"),14)
     fun money(value:FileMoney?)=value?.let{receiptCurrencyText(it.amount,it.currency)}
     val unknown=word("未知","不明")
+    val scope=when(info.scope){"whole_period"->word("整期账单","請求期間全体");"single_installment"->word("单个期次","個別の支払回");else->word("范围未说明","範囲の記載なし")}
+    val status=when(info.status){"confirmed"->word("确定","確定");"provisional"->word("暂定","暫定");"unspecified"->word("原件未说明","原本に記載なし");else->word("未提供状态","状態の情報なし")}
+    YText(listOfNotNull(scope,info.original_period,status).joinToString(" · "),14)
+    RecordFacts(listOfNotNull(info.period_from?.let{word("原账期","元の請求期間") to "$it — ${info.period_to?:"…"}"},
+        info.closing_date?.let{word("结账日","締日") to it},
+        word("应付组成","請求内訳") to when(info.components_complete){true->word("完整","全件あり");false->word("待补","要補完");null->unknown}))
     RecordFacts(listOf(word("本金","元金") to (money(info.principal)?:unknown),word("费用","手数料") to (money(info.fees)?:unknown),word("账单合计","請求合計") to (money(info.total)?:unknown),word("还款日","返済日") to (info.payment_date?:unknown)))
+}
+
+@Composable internal fun componentLabel(kind:String)=when(kind) {
+    "purchase"->word("消费","利用");"installment"->word("分期","分割");"revolving"->word("循环","リボ")
+    "interest"->word("利息","利息");"fee"->word("费用","手数料");"carryover"->word("往期结转","前期繰越")
+    "credit"->word("抵减","差引");else->word("其他","その他")
 }

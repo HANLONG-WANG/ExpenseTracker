@@ -63,7 +63,7 @@ adb -s <serial> install -r artifacts/yohaku-release-0.5.0.apk
 - Frankfurter v2参考汇率、来源日期/持久缓存、自动开关/手动刷新/离线手填；请求仅含币种/日期，不上传账目，参考金额不改写实际账。
 - 真实附件/小票多选、内部副本、图片预览、音频播放、外部只读打开；每个文件严格小于100 MB。
 - 云端返回的流水JSON整体校验/预览、一对一核对、独立人工差异、按类型正式补记；小票多图ZIP/已保存字节校验、云端商品结果回填/替换/修订与商品编辑；银行流水核对与小票商品回填不自动写账，无OCR/银行连接；这两种云端转换不提供本地导出或手动选文件导入。
-- 首页核对提示：银行卡按自然月、信用卡按结账日，期间结束两天后仍未被已导入流水完整覆盖的期间（从账户期初日起，含首个半期与多期）在今天页合并显示一行；可带账户与期间直接交给云端转换，或标记本期不核对。
+- 首页核对提示。银行和信用卡在期末两天后只检查最近一个达到提醒时点的账期。完整且没有疑点的交易区间可拼接覆盖；该期已覆盖或已跳过即停止，旧缺期仍可主动查看。提醒卡显示待补区间，可在卡上关闭此账户提醒，也可在账户编辑中重新启用。
 - 五类重要事项的真实通知、非精确AlarmManager调度、持久去重、修改撤销、重启/升级/时区变化重建；金额优先展示，点击进入所属账本和目标月份。用户保存开启时才申请通知权限，拒绝仍能记账。后台时机受Android及厂商省电策略影响。
 - 仅今天的新建支出主动前台单次定位、保存地点匹配、默认100米、精度/唯一候选控制自动填入；多个候选手选，手改/清空/旧记录优先。离开前台取消，不申请后台位置权限、不记录轨迹；只有今天新记、有定位且非空名称在解析后仍无正式关联的支出会留下当时的位置，保留或明确放弃位置后才删除；未处理的已关联位置仍可在商户资料中整理。
 - 云端分析交接：导入网页生成的连接配置（Keystore加密），把所选小票图片ZIP或银行资料交给私人分析台；中断后按同一份内部文件整份重传（无断点续传）、领取结果核验大小/SHA后走原有预览确认，回执独立重试。
@@ -376,6 +376,8 @@ Kotlin 每组存为独立字符串常量并懒解析，提供 `categoryIconGroup
 2. 小票工作台选未整理小票→上传所选小票；或流水核对→交给云端转换流水（选账户与资料）；或交接台→通用分析任务。资料先复制到内部目录，再由WorkManager串行上传、提交。
 3. 交接台前台每30秒刷新进行中任务，也可手动刷新。待补资料可补充文件；结果可领取时下载核验后进入预览：流水检查账户/日期语义/覆盖/币种/汇总/疑点后确认导入，再逐笔匹配或明确差异；商品明细整体预览后回填，旧修订/已有明细须确认替换，新增小票图片仍待整理。本机商品编辑可核对当前图片并更新来源，逐行勾选来源图；保存会校验商品文档、小票和记账修订。保存后才发送imported回执。
 4. 解除连接只删除本机凭证，任务与导入记录保留。没有推送、扫码绑定或后台同步。
+
+流水 v1 任务以 `context.statement_output=period-evidence-v1` 声明支持账期证据。原 JSON 保存到批次，包括整期／单期范围、暂定／确定／原件未说明、往期组成、带符号余额及原件页行。无声明的旧任务只接收交易；需要保留整期或组成覆盖时须升级后重建任务。旧批次内容指纹兼容。字段和三个样例见[格式说明](../docs/formats/README.md#银行信用卡转换)。
 
 本地联调（仅可调试包允许`http://10.0.2.2`）：
 
@@ -942,3 +944,11 @@ adb shell settings put system font_scale 1.0
 ### 账户易用性阶段 2b
 
 Room 43→44 为 financial_repayments 增加可空的付款差额、差额币种、已解释金额折合付款币种和凭据。备份、命令撤销及旧付款升级保留原有事实。JVM 用 FinancialRepaymentStateTest；仪器用 DatabaseUpgradeTest#version43PaymentKeepsUnknownsAndRestoresItsPreUpgradeEdit、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandFinanceExecutionTest#paymentRemainderIsExplainedOnTheOriginalDebitAndUndoesTogether。FinancialRepaymentFlowTest#groupedDebitEvidenceAndCancellationAcrossLooks 在 S24 基准用 looks=all、visual=true，核看 external-files/phase-c-repayment 的 *-repayment-bank-groups、*-repayment-one-step、*-repayment-clearing-cancelled、*-repayment-difference-cancelled 四组 PNG。
+
+### 账户易用性阶段 3
+
+在账户详情、账单、付款差额、流水差异或提醒卡就地选图，截图转换任务会带入目标账户、所选月份或区间、已知扣款日和待查问题。补图保留原批次引用。领取后预览，可仅归档或打开本次流水。原件明确标为确定单期、且合计、日期及已知拆分符合确认条件时，可手动选择正式账单。已存的整期、暂定和范围不明资料保留在批次内。
+
+Room 44→45 新增按账户核对提醒开关和每次流水领取的原件清单。完整备份保留识别 JSON 和来源身份，云端任务目录中的原图片/PDF 不随附件备份。在新设备上打开原件，可从原站点取回相同文件并检查摘要，或从本期补图。业务撤销保留已归档的外部资料。
+
+回归入口为 JVM 的 StatementDueTest、FileProtocolsTest、CommandCapabilitiesTest。设备默认运行 DatabaseUpgradeTest#version42CardDefaultsAndPreUpgradeAccountUndo、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandFlowTest#statementClaimsKeepVersionedOriginalsAndGuardMonthlyHeaders、CommandExecutionTest 的完整建卡示例与账户编辑/撤销，以及 CommandWorkflowExecutionTest 的流水补记撤销。S24 基准串行运行前述 CommandFlowTest 的领取方法（external-files/cloud-command-stage-1/*-received-period.png）、StatementDueFlowTest 和 StatementFileWorkflowTest#savedStatementManualDifferenceSupplementAndDuplicateAcrossThemesAndLanguages，参数 looks=all、visual=true，查看 verification/statement-due 以及 external-files/phase-d-statements-standard 下的 *-difference-picker.png、*-original-period.png。Web 离线契约使用交接包的 contract-test.mjs。

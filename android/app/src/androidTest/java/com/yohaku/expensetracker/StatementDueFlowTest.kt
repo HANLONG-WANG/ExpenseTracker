@@ -54,26 +54,39 @@ class StatementDueFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
-            // Bank: partial September and October; card: its partial first month. Cash never asks.
+            // Each account shows its most recent eligible period, including a partial first month.
             ui.waitUntil(10000){dueLine().isNotEmpty()}
             val ja=language=="ja"
-            ui.onNodeWithTag("home-statement-due").assertTextContains(if(ja)"銀行 2期間" else "銀行 2 期",substring=true)
+            ui.onNodeWithTag("home-statement-due").assertTextContains(if(ja)"銀行 10月明細" else "銀行 10月流水",substring=true)
                 .assertTextContains(if(ja)"カード 10月請求分" else "カード 10月账单",substring=true)
             ui.onNodeWithTag("home-statement-due").performScrollTo();shot("$theme-$language-line")
-            // Two imports that together cover the bank's whole range retire both of its periods.
-            runBlocking{listOf("2026-09-01" to "2026-09-30","2026-10-01" to "2026-10-31").forEach{(from,to)->
-                val file=StatementFile("yohaku.statement",1,java.util.UUID.randomUUID().toString(),book,bank,"JPY",from,to,"posted_date",true,"test",emptyList(),emptyList())
+            // A legible first half and a full-range but incomplete screenshot leave the second half due.
+            fun importBank(to:String,complete:Boolean,issues:List<String> =emptyList())=runBlocking {
+                val file=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY","2026-10-01",to,"posted_date",complete,"test",issues,emptyList())
                 db.fileWorkflowDao().insertStatement(StatementBatchEntity(book,file.file_id,bank,file.file_id,FileProtocols.json.encodeToString(file),0))
-            }}
+            }
+            importBank("2026-10-15",true)
+            importBank("2026-10-31",false)
+            importBank("2026-10-31",true,listOf("缺页"))
+            ui.onNodeWithTag("home-statement-due").performClick()
+            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("statement-due-missing-$bank") and hasText("2026-10-16 — 2026-10-31",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("sheet-close").performClick()
+            importBank("2026-10-31",true) // September still has no evidence.
             ui.waitUntil(10000){ui.onAllNodes(hasTestTag("home-statement-due") and hasText("銀行",substring=true)).fetchSemanticsNodes().isEmpty()}
             ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
             ui.onNodeWithTag("statement-due-$card").assertExists();ui.onAllNodesWithTag("statement-due-$bank").assertCountEquals(0)
             shot("$theme-$language-sheet")
             ui.onNodeWithTag("statement-due-import-$card").performScrollTo().performClick()
-            ui.waitUntil(10000){vm.route.value=="statement-import"}
-            // Without a cloud desk the seed waits for the handoff sheet; it names the card and its period.
-            vm.statementImportSeed.value?.let{assertEquals(StatementImportSeed(book,card,(if(ja)"照合期間：" else "核对期间：")+"2026-10-20 — 2026-10-31"),it)}
-            ui.runOnIdle{vm.statementImportSeed.value=null;vm.navigate("home")}
+            ui.onNodeWithTag("statement-target").assertExists()
+            val target=requireNotNull(vm.statementImportSeed.value)
+            assertEquals(card,target.accountId);assertEquals("2026-10-20",target.from);assertEquals("2026-10-31",target.to)
+            ui.onNodeWithTag("sheet-close").performClick()
+            ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
+            ui.onNodeWithTag("statement-due-disable-$card").performScrollTo().performClick()
+            ui.waitUntil(10000){dueLine().isEmpty()&&!vm.busy.value}
+            assertFalse(runBlocking{repo.dao.account(book,card)!!}.statementReminderEnabled)
+            runBlocking{repo.dao.setStatementReminder(book,card,true)}
+            ui.waitUntil(10000){dueLine().isNotEmpty()}
             ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
             ui.onNodeWithTag("statement-due-skip-$card").performScrollTo().performClick()
             ui.waitUntil(10000){dueLine().isEmpty()&&!vm.busy.value}

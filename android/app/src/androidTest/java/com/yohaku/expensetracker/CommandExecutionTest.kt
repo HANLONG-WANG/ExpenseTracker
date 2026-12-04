@@ -327,16 +327,25 @@ class CommandExecutionTest {
     }
 
     @Test fun unusedAccountCreationAndAccountEditUseExistingOperationsToUndo()=runBlocking<Unit> {
-        val (book,bank)=setup();val before=snapshot(book)
+        val (book,bank)=setup()
+        r.dao.setStatementReminder(book,bank,false)
+        val before=snapshot(book)
         val original=fixture(book,bank)
-        val edit=CommandStep("edit","account.save",1,encoded(AccountCommandInput("新的名称","JPY",80000,"2026-11-01",JsonPrimitive(bank),"BANK")).jsonObject)
+        val legacyInput=encoded(AccountCommandInput("新的名称","JPY",80000,"2026-11-01",JsonPrimitive(bank),"BANK")).jsonObject
+        val edit=CommandStep("edit","account.save",1,JsonObject(legacyInput-"statementReminderEnabled"))
         val input=original.copy(steps=listOf(edit,original.steps.first()))
         val row=receive(input);val preview=commands.preview(row.planId);commands.confirm(row.planId,commandChecks(preview))
+        assertFalse(r.dao.account(book,bank)!!.statementReminderEnabled)
+        assertTrue(snapshot(book).accounts.single{it.id!=bank}.statementReminderEnabled)
         val inverse=commands.prepareUndo(row.planId);val undo=commands.preview(inverse.planId)
         assertTrue(undo.executable);assertTrue(undo.net.any{it.type=="account"&&it.after==JsonNull})
         commands.confirm(inverse.planId,commandChecks(undo))
         assertEquals(before.accounts,snapshot(book).accounts);assertEquals(before.events,snapshot(book).events)
         assertEquals("UNDONE",commands.plan(row.planId).status)
+        val enable=edit.copy(input=JsonObject(edit.input+("statementReminderEnabled" to JsonPrimitive(true))))
+        val explicit=receive(input.copy(plan_id=r.id(),steps=listOf(enable)))
+        commands.confirm(explicit.planId,commandChecks(commands.preview(explicit.planId)))
+        assertTrue(r.dao.account(book,bank)!!.statementReminderEnabled)
     }
 
     @Test fun relatedChangeRequiresNewPreviewButUnrelatedAccountNameDoesNot()=runBlocking<Unit> {

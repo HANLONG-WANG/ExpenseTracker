@@ -36,11 +36,16 @@ import java.util.zip.ZipFile
  * only adds what the user cannot see on the page; restated rules and disclaimers would surface as warnings.
  */
 internal const val STATEMENT_TASK_RULES="""- 日期：银行账户用流水上的入账日（date_basis=posted_date）；信用卡用明细上列出的日期，通常是利用日（occurred_date）。收支方向按金额栏（支出/入金、正负号）判断。按资料格式判断即可，只有资料本身确实看不出时才要求补充。
-- complete 表示资料是否覆盖 from–to 的全部交易。
+- 本任务声明 $STATEMENT_EVIDENCE_PROFILE（context.statement_output）。complete 只表示 from–to 的交易覆盖，rows 仅放按 date_basis 落在区间内的真实收支。
+- 按原件提取 statement_info 的 original_period（账期月）及原件所列 period_from/period_to、closing_date、payment_date、本金、费用、合计；scope 区分 whole_period / single_installment / unspecified；status 为 provisional / confirmed / unspecified。未说明不能推为暂定或确定。
+- components_complete 单独表示本期应付组成是否齐全。components 列当期份额、息费或往期结转，引用本批 row_id 或原利用日、原期及来源。payment 可写 method、installment_number、installment_count；行的当期份额填 current_share。
+- 从任务输入复制 locations[].file_id，page / line 从 1 起，保留已有 source_ref。opening_balance / closing_balance 须带原件日期，balance_after 按行的 date；银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负（out 增加欠款）。仅有本期应付总额时不可当作账户余额，收支金额仍非负。
+- statement_target 是手机正在核查的目标（month 是当前页面月份，paymentDate 是扣款日，batchId/rowId 是补图原批行）。按截图实际范围填结果，不把请求范围当作已覆盖事实。仅转换为可归档资料，不生成账务操作。
 - issues 只写看了页面也看不出、需要用户处理的具体问题（例如某行看不清、缺页），每条一句并指明哪一行；没有就留空数组。不要写规则说明或免责声明，不要写“无法核对/无法验证”类的话；匹配和差额由手机计算。
 - 分析说明一两句话：结果和需要用户看的点。"""
 internal const val RECEIPT_TASK_RULES="""- 看不清的名称、数量、单价、金额留空（null），不要猜。uncertain_fields 只列填了值但不确定的字段，留空的字段不要列。
 - complete 只表示票面上的商品是否都已列出，与日期、店名无关。
+- statement_target 是手机正在核查的目标（month 是当前页面月份，paymentDate 是扣款日，batchId/rowId 是补图原批行）。按截图实际范围填结果，不把请求范围当作已覆盖事实。仅转换为可归档资料，不生成账务操作。
 - issues 只写看了页面也看不出、需要用户处理的问题：某行可能读错、票面数字互相对不上、图片缺了一部分可能漏掉商品。每条一句并指明哪一行；没有就留空数组。
 - 不要核对日期和店名；不要写与原记录的金额差（手机会计算并显示）；不要解释某个字段为什么未知；不要写“未修改原交易”之类的说明。
 - 分析说明一两句话：整理结果和需要用户看的点。"""
@@ -223,11 +228,20 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             return outputs
         } catch(e:Exception) { outputs.forEach { File(it.path).delete() }; throw e }
     }
-    suspend fun prepareStatementTask(bookId:String,accountId:String,sources:List<Uri>,title:String,note:String):String {
+    suspend fun prepareStatementTask(bookId:String,accountId:String,sources:List<Uri>,title:String,note:String,target:StatementRequestTarget?=null):String {
+        require(target==null || target.bookId==bookId && target.accountId==accountId)
         val account=ledger.dao.account(bookId,accountId) ?: error("账户不存在 / 口座がありません")
+        val previous=target?.batchId?.let{batchId->
+            require(db.fileWorkflowDao().statement(bookId,batchId)?.accountId==accountId){"原批次不属于该账户 / 元の資料がこの口座に属していません"}
+            dao.statementOrigins(bookId,batchId).first().flatMap{it.imports}.filter{it.localRef==batchId}
+                .maxWithOrNull(compareBy<CloudImportEntity>{it.importedAt}.thenBy{it.resultVersion})
+                ?.let{StatementResultRef(it.taskId,it.resultId,it.resultVersion)}
+        }
         val instructions="目标账户：${account.id}，名称：${account.name}，币种：${account.currency}。仅返回该账户的一份 yohaku.statement v1。\n$STATEMENT_TASK_RULES\n$note"
         return prepare(bookId,"statement",title,instructions,accountId=accountId,taskContext=buildJsonObject {
             put("book_id",bookId); put("account_id",accountId); put("account_currency",account.currency)
+            target?.let{put("statement_target",cloudJson.encodeToJsonElement(it.copy(previousResult=previous)))}
+            put("statement_output", STATEMENT_EVIDENCE_PROFILE); put("account_type",account.type)
         }) { localId,directory ->
             require(sources.size<200) { "须为账户标识保留一个文件位置 / 口座識別ファイルの枠を1つ残してください" }
             val copied=copySources(localId,directory,sources)
@@ -386,12 +400,30 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             CloudClaim(localId,task.bookId,task.type,remote.id,result.id,result.version,metadata.sha256,dest,text,result.summary,result.validation.warnings,task.purpose)
         } catch(e:Exception) { dest.delete(); throw e }
     }
+    private suspend fun statementSources(task:CloudTaskEntity):List<CloudFile> {
+        val remote = cloudJson.decodeFromString<CloudTask>(requireNotNull(task.remoteJson))
+        val identifiers=dao.transfers(task.localId).filter{File(it.path).name=="identifiers.json"}
+        return remote.files.filter{file->
+            file.role=="input"&&identifiers.none{it.fileId==file.id || it.name==file.name&&it.sha256==file.sha256}
+        }
+    }
+    private suspend fun statementOutput(task: CloudTaskEntity): FileProtocols.StatementTask {
+        val context=cloudJson.parseToJsonElement(task.requestJson).jsonObject["context"]?.jsonObject
+        return FileProtocols.StatementTask.fromContext(context,statementSources(task).map{it.id}.toSet())
+    }
+    suspend fun previewClaimedStatement(claim: CloudClaim): StatementImportPreview {
+        val task=validateClaim(claim,"statement")
+        return ledger.previewStatement(task.bookId,claim.text,statementOutput(task)).also{
+            require(it.file.account_id==task.accountId){"流水账户与任务不同 / 明細の口座が依頼と異なります"}
+        }
+    }
     private suspend fun validateClaim(claim:CloudClaim,type:String,allowImported:Boolean=false):CloudTaskEntity {
         val task=row(claim.localId)
         require(task.bookId==claim.bookId && task.type==type && claim.type==type && task.taskId==claim.taskId) { "领取目标不一致 / 受取先が一致しません" }
         val remote=task.remoteJson?.let { cloudJson.decodeFromString<CloudTask>(it) }
         val result=remote?.results?.find { it.id==claim.resultId && it.version==claim.resultVersion }
         require(result!=null && remote.files.any { it.id==result.fileId && it.role=="result" && it.sha256==claim.sha256 }) { "领取结果关联不一致 / 受け取った結果の関連が一致しません" }
+        if(type=="statement")require(remote.claimableResult()?.id==claim.resultId){"输入或结果版本已变化，请重新领取 / 入力・結果の版が変わりました。再度受け取ってください"}
         val sha=MessageDigest.getInstance("SHA-256").digest(claim.text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         require(sha==claim.sha256) { "领取内容已变化 / 受け取った内容が変わりました" }
         check(allowImported||dao.imported(importKey(task.origin,claim.taskId,claim.resultId,claim.sha256))==null) { "结果已导入 / 結果は取込済みです" }
@@ -399,17 +431,28 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
     }
     private suspend fun recordImport(task:CloudTaskEntity,claim:CloudClaim,localRef:String) {
         dao.insertImport(CloudImportEntity(importKey(task.origin,claim.taskId,claim.resultId,claim.sha256),task.localId,
-            claim.taskId,claim.resultId,claim.resultVersion,claim.sha256,localRef,now()))
+            claim.taskId,claim.resultId,claim.resultVersion,claim.sha256,localRef,now(),
+            if(task.type=="statement")cloudJson.encodeToString(statementSources(task)) else null))
         dao.insertAck(CloudAckEntity(task.localId,claim.resultId,"imported",claim.taskId,now()))
     }
     suspend fun saveClaimedStatement(claim:CloudClaim,preview:StatementImportPreview,acceptOverlap:Boolean):String = locked(claim.localId) {
         val saved=db.withTransaction {
             val task=validateClaim(claim,"statement")
             require(preview.originalJson==claim.text && preview.file.account_id==task.accountId) { "流水账户或预览内容不一致 / 明細の口座またはプレビュー内容が一致しません" }
-            val batchId=ledger.saveStatement(task.bookId,preview,acceptOverlap)
+            val batchId=ledger.saveStatement(task.bookId,preview,acceptOverlap,statementOutput(task),reuseIdentical=true)
             recordImport(task,claim,batchId); batchId
         }
         scheduleAcknowledgements(); saved
+    }
+    /** Download only the original identified in the saved import, using the task's bound origin and checksum. */
+    suspend fun fetchStatementSource(source:StatementSource):File=locked(source.localId) {
+        withContext(Dispatchers.IO) {
+            val task=row(source.localId)
+            val dest=source.localFile(context.filesDir)
+            check(dest.parentFile!!.isDirectory||dest.parentFile!!.mkdirs())
+            authenticated(api(task)){it.downloadFile(source.file.id,source.file.size,source.file.sha256,dest)}
+            dest
+        }
     }
     suspend fun saveClaimedReceiptItems(claim:CloudClaim,preview:ReceiptBackfillPreview,acceptStale:Boolean,acceptReplacement:Boolean) = locked(claim.localId) {
         db.withTransaction {

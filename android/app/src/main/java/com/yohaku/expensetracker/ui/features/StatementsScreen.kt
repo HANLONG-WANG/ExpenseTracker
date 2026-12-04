@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.cloud.statementTarget
+import com.yohaku.expensetracker.data.cloud.statementOrigins
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
@@ -35,6 +37,15 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
     val projections=remember(s,batches,decisions){s.reviewStatements(batches,decisions)}
     val active=projections.find{it.batch.id==selected}?:projections.lastOrNull()
+    val batchId=active?.batch?.id
+    val sourceTasks by remember(s.book.id,active?.batch?.accountId){vm.repository.db.cloudDao().savedStatementTasks(s.book.id,active?.batch?.accountId.orEmpty())}.collectAsStateWithLifecycle(emptyList())
+    val origins=remember(sourceTasks,batchId){sourceTasks.flatMap{it.statementOrigins(batchId.orEmpty())}.sortedBy{it.receipt.importedAt}}
+    val related=remember(sourceTasks,batchId,origins){
+        (origins.flatMap{it.relatedBatches}+sourceTasks.filter{it.task.statementTarget()?.batchId==batchId}.flatMap{t->t.imports.map{it.localRef}})
+            .distinct().filter{it!=batchId}
+    }
+    var originalPage by remember(batchId){mutableStateOf<OriginalPage?>(null)}
+    var showSources by rememberSaveable(batchId){mutableStateOf(false)}
     var rowId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var supplement by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var deleting by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
@@ -86,6 +97,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     if(activeAccount?.active==true&&manual?.active!=true)YLink(word("选择类型补记","種類を選んで記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
                 }
             }
+            row.balance_after?.let{YText(word("行后余额","取引後残高")+" · "+receiptCurrencyText(it.amount,it.currency),11)}
+            StatementLocationLinks(row.locations,origins){originalPage=it}
             row.source_ref?.let{YText(word("来源行：","元の行：")+it,10,color=LocalYohaku.current.muted)}
         }
     }
@@ -104,6 +117,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 RecordFacts(listOf(word("文件区间","明細期間") to "${file.from} — ${file.to}",
                     word("完全匹配 / 待确认 / 仅流水","完全一致・要確認・明細のみ") to "${p.result.exact.size} / ${p.result.differences.size+p.decisions.count{!it.active}} / ${p.result.statementOnly.size}",
                     word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))
+                listOfNotNull(file.opening_balance?.let{word("期初账面余额","期首帳簿残高") to it},
+                    file.closing_balance?.let{word("期末账面余额","期末帳簿残高") to it}).forEach{(label,endpoint)->
+                    YText(label+" · "+endpoint.date+" · "+receiptCurrencyText(endpoint.balance.amount,endpoint.balance.currency),12)
+                    StatementLocationLinks(endpoint.locations,origins){originalPage=it}
+                }
+                val target=origins.firstNotNullOfOrNull{it.target}
+                target?.let{t->RecordFacts(listOfNotNull(t.month?.let{word("请求月份","依頼月") to it},
+                    t.from?.let{word("待核期间","照合期間") to "$it — ${t.to}"},t.paymentDate?.let{word("扣款日","引落日") to it},
+                    word("待查问题","確認したい点") to t.note))}
+                StatementEvidenceLink(vm,p.evidenceTarget(word("补充本期截图","この期間の画像を追加")))
+                if(origins.isNotEmpty()||related.isNotEmpty())YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
                 if(!account.active)YText(word("此账户已停用。补记前请先启用账户。","この口座は停止中です。追加記録するには口座を有効にしてください。"),12,color=LocalYohaku.current.warm)
                 if(!file.complete)YText(word("这份流水不完整。","この明細は一部のみです。"),12,color=LocalYohaku.current.warm)
                 file.issues.forEach{YText(it,11,color=LocalYohaku.current.warm)}
@@ -129,9 +153,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 val file=p.file
                 file.statement_info?.let{info->ThemeAuditPanel(word("账单补充资料","請求補足資料")) {
                     StatementInfoFacts(info)
-                    YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
+                    StatementLocationLinks(info.locations,origins){originalPage=it}
+                    info.components.orEmpty().forEach{c->
+                        val row=file.rows.firstOrNull{it.row_id==c.row_id}
+                        YText(listOfNotNull(componentLabel(c.kind),c.amount?.let{receiptCurrencyText(it.amount,it.currency)},c.original_period,
+                            c.original_date,c.source_ref?:row?.summary,c.payment?.installment_number?.let{"$it / ${c.payment.installment_count?:"?"}"}).joinToString(" · "),12)
+                        StatementLocationLinks(c.locations?.takeIf{it.isNotEmpty()}?:row?.locations,origins){originalPage=it}
+                    }
+                    if(file.singleBillEvidence()&&activeAccount?.type in listOf("CREDIT","LOAN"))YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
+                    else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
-                YButton(word("保存完整原文件副本","元ファイル全体のコピーを保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
+                YButton(word("导出识别结果 JSON","認識結果を JSON で保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
                 YLink(word("删除此核对资料","この照合資料を削除"),{deleting=true},Modifier.testTag("statement-delete"))
             }}
         }
@@ -167,8 +199,25 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             YText(word("只移除本批原文件和核对关联，不删除或修改手动账目。","このバッチの元ファイルと照合関連だけを削除し、手動記録は削除・変更しません。"),13)
             YButton(word("确认删除资料","資料の削除を確認"),{vm.execute(onSuccess={deleting=false}){vm.repository.deleteStatement(s.book.id,p.batch.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("statement-delete-confirm"),primary=true,enabled=!busy)
         }
-        if(billChooser)StatementBillChooser(s,p,graph,{billChooser=false},{billId=it;billChooser=false},{billChooser=false;onFinancial(account.id)})
-        billId?.let { id->graph?.bills?.firstOrNull{it.id==id}?.let { bill->
+        if(showSources&&originalPage==null)YSheet(word("来源与原件","出典と原本"),{showSources=false}){
+            origins.forEach{origin->
+                val r=origin.receipt
+                ThemeAuditPanel(word("结果版本","結果バージョン")+" ${r.resultVersion}"){
+                    RecordFacts(listOf(word("任务","依頼") to r.taskId,word("结果","結果") to r.resultId))
+                    origin.target?.previousResult?.let{previous->
+                        RecordFacts(listOf(word("补图所依据的结果","追加資料の元の結果") to "v${previous.version} · ${previous.resultId}"))
+                    }
+                    origin.sources.forEach{src->YLink(src.file.name,{originalPage=OriginalPage(src,null)},Modifier.testTag("statement-source-${src.file.id}"))}
+                }
+            }
+            related.mapNotNull{id->batches.find{it.id==id}}.forEach{other->
+                val f=FileProtocols.statement(other.originalJson)
+                YLink(word("查看关联批次","関連資料を見る")+" · "+f.source+" · "+f.from,{showSources=false;vm.selectedStatementBatch.value=other.id})
+            }
+        }
+        originalPage?.let{StatementSourceSheet(it,vm){originalPage=null}}
+        if(billChooser&&file.singleBillEvidence())StatementBillChooser(s,p,graph,{billChooser=false},{billId=it;billChooser=false},{billChooser=false;onFinancial(account.id)})
+        if(file.singleBillEvidence())billId?.let { id->graph?.bills?.firstOrNull{it.id==id}?.let { bill->
             val info=file.statement_info
             fun value(money:FileMoney?)=money?.takeIf{it.currency==account.currency}?.amount.orEmpty()
             FinancialBillConfirmationEditor(s,account.id,bill,Currency.valueOf(account.currency),vm,{billId=null},

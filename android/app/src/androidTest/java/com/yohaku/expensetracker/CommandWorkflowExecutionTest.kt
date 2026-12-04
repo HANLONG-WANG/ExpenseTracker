@@ -165,6 +165,7 @@ class CommandWorkflowExecutionTest {
         assertEquals("original-source",r.mediaFile(r.dao.file(book,r.dao.attachments(book,entry).single().fileId)!!).readText())
         undo(row)
         assertEquals(before,CommandUndoJournal(r,book).snapshot());assertTrue(r.dao.attachments(book,entry).isEmpty());assertTrue(file.exists())
+        assertEquals(source,FileProtocols.statement(requireNotNull(db.fileWorkflowDao().statement(book,source.file_id)).originalJson))
         assertTrue(runCatching{commands.prepareUndo(row.planId)}.isFailure)
     }
     @Test fun allPreferencesSwitchAfterCommitAndRestoreWithConflict()=runBlocking<Unit> {

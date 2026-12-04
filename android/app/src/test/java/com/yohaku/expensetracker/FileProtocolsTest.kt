@@ -2,6 +2,9 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.domain.reconcile.*
+import com.yohaku.expensetracker.data.repository.singleBillEvidence
+import com.yohaku.expensetracker.data.repository.statementFingerprint
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.math.BigDecimal
 import org.junit.Assert.*
@@ -12,6 +15,7 @@ class FileProtocolsTest {
     @Test fun formalExamplesDecodeAndKeepUnknownOptionalFieldsCompatible() {
         val statement = FileProtocols.statement(sample("statement.valid").replace("\"version\": 1", "\"version\": 1, \"future_optional\": {\"value\": true}"))
         assertEquals(2, statement.rows.size)
+        assertEquals("06481d058cfc017a038cd433b9ab3a646b229a0d28b83485ff4d307cd5314ab5", statementFingerprint(statement))
         val bundle = FileProtocols.receiptBundle(sample("receipt-bundle.valid"))
         val items = FileProtocols.receiptItems(sample("receipt-items.valid"))
         assertEquals(bundle.bundle_id, items.bundle_id)
@@ -37,6 +41,47 @@ class FileProtocolsTest {
             source.replace("\"1200\"", "1200"), source.replace("\"2026-10-05\"", "\"2026-02-30\""),
             source.replace("\"posted_date\": \"2026-10-05\"", "\"posted_date\": \"2026-10-06\"")
         ).forEach { invalid -> assertThrows(FileValidationException::class.java) { FileProtocols.statement(invalid) } }
+    }
+    @Test fun periodEvidenceAndLegacyTasksReadOnlyTheirDeclaredOutput() {
+        val sources = setOf("00000000-0000-4000-8000-000000000081", "00000000-0000-4000-8000-000000000082")
+        val tasks = FileProtocols.json.parseToJsonElement(sample("statement-tasks")).jsonObject
+        fun task(key: String) = FileProtocols.StatementTask.fromContext(tasks.getValue(key).jsonObject.getValue("context").jsonObject, sources)
+        val current = task("current")
+        val old = task("legacy")
+        assertEquals(STATEMENT_EVIDENCE_PROFILE, current.outputProfile)
+        assertNull(old.outputProfile)
+        assertEquals(2, FileProtocols.statement(sample("statement.valid"), old).rows.size)
+        val text = sample("statement.period")
+        val file = FileProtocols.statement(text, current)
+        assertEquals("-300", file.rows.single().balance_after!!.amount)
+        assertEquals("2026-08", file.statement_info!!.components!![1].original_period)
+        assertEquals("unspecified", file.statement_info.status)
+        assertFalse(file.singleBillEvidence())
+        val single=file.statement_info.copy(scope="single_installment",status="confirmed")
+        assertTrue(file.copy(statement_info=single).singleBillEvidence())
+        assertFalse(file.copy(statement_info=single.copy(status="provisional")).singleBillEvidence())
+        assertFalse(file.copy(statement_info=single.copy(scope=null)).singleBillEvidence())
+        assertFalse(file.copy(statement_info=single.copy(principal=FileMoney("JPY","9999"))).singleBillEvidence())
+        val partial = FileProtocols.statement(sample("statement.partial"), current)
+        assertFalse(partial.complete)
+        assertEquals(false, partial.statement_info!!.components_complete)
+        assertEquals("provisional", partial.statement_info.status)
+        val error = assertThrows(FileValidationException::class.java) { FileProtocols.statement(text, old) }
+        assertTrue(error.message!!.contains("重建"))
+        val bareHeader = sample("statement.valid").replace("\"rows\":", "\"statement_info\": {\"total\":{\"currency\":\"JPY\",\"amount\":\"1200\"}}, \"rows\":")
+        assertThrows(FileValidationException::class.java) { FileProtocols.statement(bareHeader, old) }
+        assertThrows(FileValidationException::class.java) { FileProtocols.statement(text, current.copy(sourceFileIds = emptySet())) }
+    }
+    @Test fun balancesUseSignedMinorUnitsAndComponentsReferToRealRows() {
+        val text = sample("statement.period")
+        fun balance(value: String) = text.replace("\"-300\"", "\"$value\"")
+        FileProtocols.statement(balance("-9223372036854775808"))
+        listOf(balance("-0"), balance("1.00"), balance("-9223372036854775809"),
+            text.replace("\"1200\"", "\"-1200\""),
+            text.replace("\"page\": 1", "\"page\": \"1\""),
+            text.replace("\"components_complete\": true", "\"components_complete\": \"true\""),
+            text.replaceFirst("00000000-0000-4000-8000-000000000004", "00000000-0000-4000-8000-000000000099")
+        ).forEach { bad -> assertThrows(FileValidationException::class.java) { FileProtocols.statement(bad) } }
     }
     private fun posting(file: StatementFile, id: String, amount: String = "1200", date: String = "2026-10-05") =
         ReconcilePosting(file.book_id, file.account_id, id, "event-$id", "JPY", BigDecimal(amount), "out", date, "2026-10-04")

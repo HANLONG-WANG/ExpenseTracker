@@ -19,7 +19,7 @@ data class CloudTransferEntity(val localId:String, val position:Int, val name:St
 // Import identities deliberately have no cascading foreign key: they are permanent deduplication records.
 @Entity(tableName="cloud_imports", indices=[Index("localId")])
 data class CloudImportEntity(@PrimaryKey val importKey:String, val localId:String, val taskId:String,
-    val resultId:String, val resultVersion:Int, val sha256:String, val localRef:String, val importedAt:Long)
+    val resultId:String, val resultVersion:Int, val sha256:String, val localRef:String, val importedAt:Long, val statementSourcesJson:String?=null)
 
 @Entity(tableName="cloud_acks", primaryKeys=["localId","resultId","status"])
 data class CloudAckEntity(val localId:String, val resultId:String, val status:String, val taskId:String,
@@ -46,6 +46,10 @@ interface CloudDao {
     @Query("SELECT * FROM cloud_transfers WHERE localId=:localId ORDER BY position") suspend fun transfers(localId:String):List<CloudTransferEntity>
     @Insert suspend fun insertTransfers(transfers:List<CloudTransferEntity>)
     @Update suspend fun updateTransfer(transfer:CloudTransferEntity)
+    @Transaction @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId AND accountId=:accountId AND type='statement' AND localId IN (SELECT localId FROM cloud_imports)")
+    fun savedStatementTasks(bookId:String,accountId:String):Flow<List<CloudTaskRelations>>
+    @Transaction @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId AND type='statement' AND localId IN (SELECT localId FROM cloud_imports WHERE localRef=:batchId)")
+    fun statementOrigins(bookId:String,batchId:String):Flow<List<CloudTaskRelations>>
     @Query("SELECT * FROM cloud_imports WHERE importKey=:key") suspend fun imported(key:String):CloudImportEntity?
     @Insert suspend fun insertImport(value:CloudImportEntity)
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun insertAck(value:CloudAckEntity)

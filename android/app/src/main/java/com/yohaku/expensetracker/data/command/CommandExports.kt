@@ -43,7 +43,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     val asOf=instant.atZone(clock.zone).toLocalDate().toString()
     val stale=f.plans.filter{it.active&&financialPredictionStale(s,f,it)}.map{it.id}.toSet()
     val billRows=s.statementRows(f,f.plans.filter{it.active},stale,asOf,preferences?.referenceRateCache()?.rates.orEmpty())
-    s.accounts.forEach{a->add(a.id,"account",a.name){put("type",a.type);put("currency",a.currency);put("openingMinor",a.openingMinor);put("openingDate",a.openingDate);a.defaultCardPayment?.let{put("defaultCardPayment",it)};put("balanceMinor",s.balance(a));put("active",a.active)
+    s.accounts.forEach{a->add(a.id,"account",a.name){put("type",a.type);put("currency",a.currency);put("openingMinor",a.openingMinor);put("openingDate",a.openingDate);put("statementReminderEnabled",a.statementReminderEnabled);a.defaultCardPayment?.let{put("defaultCardPayment",it)};put("balanceMinor",s.balance(a));put("active",a.active)
         if(com.yohaku.expensetracker.domain.model.AccountType.valueOf(a.type).debt) {
             val summary=s.financialAccountSummary(f,a.id,asOf,stale)
             put("attention",encoded(s.debtAttentionItems(a,f,summary,asOf).groupingBy{it.reason}.eachCount()))

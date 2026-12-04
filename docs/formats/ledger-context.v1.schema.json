@@ -96,6 +96,10 @@
                 ],
                 "description": "Attributable debit account for the projection. Null when the payer is unresolved."
               },
+              "statementReminderEnabled": {
+                "type": "boolean",
+                "description": "Account preference for the latest eligible bank/card statement reminder."
+              },
               "defaultCardPayment": {
                 "enum": [
                   "SINGLE",

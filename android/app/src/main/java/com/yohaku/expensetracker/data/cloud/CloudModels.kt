@@ -53,6 +53,14 @@ data class CloudEvent(val id:String?=null, val message:String?=null, val created
 fun CloudTask.claimableResult():CloudResult? = if (status != "ready") null else results
     .filter { it.state == "ready" && !it.stale && it.inputRevision == inputRevision }.maxByOrNull { it.version }
 
+@Serializable
+data class StatementResultRef(val taskId:String,val resultId:String,val version:Int)
+
+@Serializable
+data class StatementRequestTarget(val bookId:String,val accountId:String,val note:String,
+    val month:String?=null,val from:String?=null,val to:String?=null,val paymentDate:String?=null,
+    val batchId:String?=null,val rowId:String?=null,val billId:String?=null,val previousResult:StatementResultRef?=null)
+
 data class CloudClaim(val localId:String, val bookId:String, val type:String, val taskId:String,
     val resultId:String, val resultVersion:Int, val sha256:String, val file:File, val text:String,
     val summary:String?, val warnings:List<String>,val purpose:String="analysis")

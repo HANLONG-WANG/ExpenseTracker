@@ -233,6 +233,16 @@
                 "openingMinor": {
                     "type": "integer"
                 },
+                "statementReminderEnabled": {
+                    "anyOf": [
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "type": {
                     "enum": [
                         "CASH",

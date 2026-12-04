@@ -27,6 +27,7 @@
       "values": {
         "type": "CREDIT",
         "defaultCardPayment": "SINGLE",
+        "statementReminderEnabled": true,
         "attention": {"CARD_PAYMENT_CHOICE_REQUIRED": 2},
         "currency": "JPY",
         "nextDebitDate": "2026-11-10",

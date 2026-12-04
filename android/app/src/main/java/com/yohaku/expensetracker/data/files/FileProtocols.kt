@@ -1,6 +1,16 @@
 package com.yohaku.expensetracker.data.files
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
@@ -11,6 +21,50 @@ import com.yohaku.expensetracker.domain.model.Currency
 
 @Serializable
 data class FileMoney(val currency: String, val amount: String)
+// The task context carries this exact output profile. Local archives can contain either v1 shape.
+const val STATEMENT_EVIDENCE_PROFILE = "period-evidence-v1"
+
+// JSON Schema accepts integral JSON numbers (including 1.0), but never quoted numbers/booleans.
+private object StatementInt : KSerializer<Int> {
+    override val descriptor = PrimitiveSerialDescriptor("StatementInt", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+    override fun deserialize(decoder: Decoder): Int {
+        val token = (decoder as JsonDecoder).decodeJsonElement() as? JsonPrimitive
+        return token?.takeUnless { it.isString }?.content?.toBigDecimalOrNull()?.let {
+            try { it.intValueExact() } catch (_: ArithmeticException) { null }
+        } ?: throw SerializationException("需要 JSON 整数 / JSON 整数が必要です")
+    }
+}
+private object StatementBoolean : KSerializer<Boolean> {
+    override val descriptor = PrimitiveSerialDescriptor("StatementBoolean", PrimitiveKind.BOOLEAN)
+    override fun serialize(encoder: Encoder, value: Boolean) = encoder.encodeBoolean(value)
+    override fun deserialize(decoder: Decoder): Boolean {
+        val token = (decoder as JsonDecoder).decodeJsonElement() as? JsonPrimitive
+        return token?.takeUnless { it.isString }?.booleanOrNull
+            ?: throw SerializationException("需要 JSON 布尔值 / JSON 真偽値が必要です")
+    }
+}
+
+@Serializable
+data class StatementLocation(
+    val file_id: String,
+    @Serializable(with = StatementInt::class) val page: Int? = null,
+    @Serializable(with = StatementInt::class) val line: Int? = null,
+)
+@Serializable
+data class StatementBalance(val date: String, val balance: FileMoney, val locations: List<StatementLocation>? = null)
+@Serializable
+data class StatementPayment(
+    val method: String? = null,
+    @Serializable(with = StatementInt::class) val installment_number: Int? = null,
+    @Serializable(with = StatementInt::class) val installment_count: Int? = null,
+)
+@Serializable
+data class StatementComponent(
+    val kind: String, val amount: FileMoney? = null, val row_id: String? = null,
+    val original_date: String? = null, val original_period: String? = null, val payment: StatementPayment? = null,
+    val source_ref: String? = null, val locations: List<StatementLocation>? = null,
+)
 @Serializable
 data class StatementRow(
     val row_id: String, val date: String, val direction: String, val settlement: FileMoney,
@@ -19,16 +73,25 @@ data class StatementRow(
     val occurred_at: String? = null, val time_zone: String? = null,
     val fees: FileMoney? = null, val exchange_rate: String? = null,
     val event_hint: String? = null, val note: String? = null,
+    val payment: StatementPayment? = null, val current_share: FileMoney? = null,
+    val balance_after: FileMoney? = null, val locations: List<StatementLocation>? = null,
 )
 @Serializable
 data class StatementInfo(val principal: FileMoney? = null, val fees: FileMoney? = null,
-    val total: FileMoney? = null, val payment_date: String? = null)
+    val total: FileMoney? = null, val payment_date: String? = null,
+    val original_period: String? = null, val period_from: String? = null, val period_to: String? = null,
+    val closing_date: String? = null,
+    val scope: String? = null, val status: String? = null,
+    @Serializable(with = StatementBoolean::class) val components_complete: Boolean? = null,
+    val components: List<StatementComponent>? = null, val locations: List<StatementLocation>? = null,
+)
 @Serializable
 data class StatementFile(
-    val kind: String, val version: Int, val file_id: String, val book_id: String,
+    val kind: String, @Serializable(with = StatementInt::class) val version: Int, val file_id: String, val book_id: String,
     val account_id: String, val account_currency: String, val from: String, val to: String,
-    val date_basis: String, val complete: Boolean, val source: String, val issues: List<String>,
+    val date_basis: String, @Serializable(with = StatementBoolean::class) val complete: Boolean, val source: String, val issues: List<String>,
     val rows: List<StatementRow>, val statement_info: StatementInfo? = null,
+    val opening_balance: StatementBalance? = null, val closing_balance: StatementBalance? = null,
 )
 @Serializable
 data class ReceiptBundleImage(val image_id: String, val position: Int, val path: String,
@@ -77,14 +140,51 @@ object FileProtocols {
     private val datePattern = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
     private inline fun <reified T> decode(text: String): T = try { json.decodeFromString<T>(text.removePrefix("\uFEFF")) }
         catch (e: SerializationException) { throw FileValidationException(listOf(FileProblem("$", "JSON 字段/类型错误 / JSONフィールド・型エラー: ${e.message}"))) }
-    fun statement(text: String): StatementFile = decode<StatementFile>(text).also { file -> validate {
+    data class StatementTask(val outputProfile: String?, val sourceFileIds: Set<String>,
+        val accountId: String?, val bookId: String?, val currency: String?) {
+        companion object {
+            fun fromContext(context: JsonObject?, sourceFileIds: Set<String>): StatementTask {
+                fun field(key: String) = (context?.get(key) as? JsonPrimitive)?.contentOrNull
+                return StatementTask(field("statement_output"), sourceFileIds, field("account_id"), field("book_id"), field("account_currency"))
+            }
+        }
+    }
+
+    fun statement(text: String, task: StatementTask? = null): StatementFile = decode<StatementFile>(text).also { file -> validate {
         header(file.kind, file.version, "statement")
         id("$.file_id", file.file_id); id("$.book_id", file.book_id); id("$.account_id", file.account_id)
+        check("$.account_id", task?.accountId == null || task.accountId == file.account_id, "流水目标账户不一致 / 明細の対象口座が一致しません")
+        check("$.book_id", task?.bookId == null || task.bookId == file.book_id, "任务账本不一致 / タスクの帳簿が一致しません")
+        check("$.account_currency", task?.currency == null || task.currency == file.account_currency, "任务币种不一致 / タスクの通貨が一致しません")
         currency("$.account_currency", file.account_currency)
         date("$.from", file.from); date("$.to", file.to)
         check("$.to", file.from <= file.to, "区间结束早于开始 / 期間の終了が開始より前です")
         check("$.date_basis", file.date_basis in listOf("posted_date", "occurred_date"), "日期语义无效 / 日付の基準が無効です")
         unique("$.rows.row_id", file.rows.map { it.row_id })
+        fun locations(path: String, values: List<StatementLocation>?) {
+            values.orEmpty().forEachIndexed { i, loc ->
+                val p = "$path[$i]"
+                id("$p.file_id", loc.file_id)
+                check("$p.file_id", task == null || loc.file_id in task.sourceFileIds, "原件不属于此任务 / このタスクの原本ではありません")
+                loc.page?.let { positive("$p.page", it) }
+                loc.line?.let { positive("$p.line", it) }
+            }
+        }
+        fun accountMoney(path: String, value: FileMoney, signed: Boolean = false) {
+            if (signed) balance(path, value) else money(path, value)
+            check("$path.currency", value.currency == file.account_currency, "账户币种不符 / 口座通貨と一致しません")
+        }
+        for ((key, endpoint) in listOf("opening_balance" to file.opening_balance, "closing_balance" to file.closing_balance)) {
+            endpoint ?: continue
+            date("$.$key.date", endpoint.date)
+            accountMoney("$.$key.balance", endpoint.balance, signed = true)
+            locations("$.$key.locations", endpoint.locations)
+        }
+        if (task != null && task.outputProfile != STATEMENT_EVIDENCE_PROFILE) {
+            val legacy = file.statement_info == null && file.opening_balance == null && file.closing_balance == null &&
+                file.rows.none { it.payment != null || it.current_share != null || it.balance_after != null || it.locations != null }
+            check("$", legacy, "请升级手机后重建流水任务以保留账期与覆盖资料 / 請求期間・網羅範囲を保持するにはアプリを更新しタスクを作り直してください")
+        }
         file.rows.forEachIndexed { i, row ->
             val p = "$.rows[$i]"
             id("$p.row_id", row.row_id); date("$p.date", row.date)
@@ -98,10 +198,35 @@ object FileProtocols {
             check("$p.date", basis == null || basis == row.date, "基准日期冲突 / 基準日が矛盾しています")
             row.occurred_at?.let { value -> check("$p.occurred_at", runCatching { OffsetDateTime.parse(value) }.isSuccess, "需要带偏移的ISO时间 / オフセット付きISO時刻が必要です") }
             row.time_zone?.let { value -> check("$p.time_zone", runCatching { ZoneId.of(value) }.isSuccess, "时区无效 / タイムゾーンが無効です") }
+            row.payment?.let { payment("$p.payment", it) }
+            row.current_share?.let { accountMoney("$p.current_share", it) }
+            row.balance_after?.let { accountMoney("$p.balance_after", it, signed = true) }
+            locations("$p.locations", row.locations)
             row.exchange_rate?.let { number("$p.exchange_rate", it, positive = true) }
             check("$p.event_hint", row.event_hint == null || row.event_hint in listOf("expense", "income", "transfer", "repayment", "refund", "borrowing"), "辅助类型无效 / 補助種別が無効です")
         }
         file.statement_info?.let { info ->
+            val p = "$.statement_info"
+            info.original_period?.let { period("$p.original_period", it) }
+            info.period_from?.let { date("$p.period_from", it) }
+            info.period_to?.let { date("$p.period_to", it) }
+            if (info.period_from != null && info.period_to != null)
+                check("$p.period_to", info.period_from <= info.period_to, "账期结束早于开始 / 請求期間の終了日が開始日より前です")
+            info.closing_date?.let { date("$p.closing_date", it) }
+            choice("$p.status", info.status, listOf("provisional", "confirmed", "unspecified"))
+            choice("$p.scope", info.scope, listOf("whole_period", "single_installment", "unspecified"))
+            locations("$p.locations", info.locations)
+            val rowIds = file.rows.map { it.row_id }.toSet()
+            info.components.orEmpty().forEachIndexed { i, c ->
+                val q = "$p.components[$i]"
+                choice("$q.kind", c.kind, listOf("purchase", "installment", "revolving", "interest", "fee", "carryover", "credit", "other"))
+                c.amount?.let { accountMoney("$q.amount", it) }
+                c.row_id?.let { check("$q.row_id", it in rowIds, "需要本批流水行 / このバッチの明細行が必要です") }
+                c.original_date?.let { date("$q.original_date", it) }
+                c.original_period?.let { period("$q.original_period", it) }
+                c.payment?.let { payment("$q.payment", it) }
+                locations("$q.locations", c.locations)
+            }
             info.principal?.let { money("$.statement_info.principal", it) }
             info.fees?.let { money("$.statement_info.fees", it) }
             info.total?.let { money("$.statement_info.total", it) }
@@ -173,11 +298,26 @@ object FileProtocols {
         fun date(path: String, value: String) { check(path, datePattern.matches(value) && runCatching { LocalDate.parse(value) }.isSuccess, "需要有效YYYY-MM-DD日期 / 有効なYYYY-MM-DD日付が必要です") }
         fun number(path: String, value: String, positive: Boolean = false) { check(path, decimal.matches(value) && (!positive || value.toBigDecimalOrNull()?.signum() == 1), "需要十进制字符串 / 10進数文字列が必要です") }
         fun revisions(path: String, record: Int, receipt: Int) { check("$path.record_revision", record > 0, "修订号须大于0 / リビジョンは正数です"); check("$path.receipt_revision", receipt > 0, "修订号须大于0 / リビジョンは正数です") }
-        fun money(path: String, value: FileMoney) {
+        fun period(path: String, value: String) = date(path, "$value-01")
+        fun positive(path: String, value: Int) = check(path, value > 0, "需要正整数 / 正の整数が必要です")
+        fun choice(path: String, value: String?, allowed: List<String>) =
+            check(path, value == null || value in allowed, "不支持的取值 / 未対応の値です")
+        fun payment(path: String, value: StatementPayment) {
+            choice("$path.method", value.method, listOf("single", "installment", "revolving", "bonus", "deferred", "other"))
+            value.installment_number?.let { positive("$path.installment_number", it) }
+            value.installment_count?.let { positive("$path.installment_count", it) }
+            if (value.installment_number != null && value.installment_count != null)
+                check(path, value.installment_number <= value.installment_count, "期序超过总期数 / 回次が総回数を超えています")
+        }
+        fun balance(path: String, value: FileMoney) = decimalMoney(path, value, signed = true)
+        fun money(path: String, value: FileMoney) = decimalMoney(path, value, signed = false)
+        private fun decimalMoney(path: String, value: FileMoney, signed: Boolean) {
             currency("$path.currency", value.currency)
             val scale = Currency.entries.find { it.name == value.currency }?.scale ?: return
             val pattern = if (scale == 0) Regex("(0|[1-9][0-9]*)") else Regex("(0|[1-9][0-9]*)\\.[0-9]{2}")
-            check("$path.amount", pattern.matches(value.amount) && runCatching { value.amount.toBigDecimal().movePointRight(scale).longValueExact() }.isSuccess,
+            val magnitude = if (signed) value.amount.removePrefix("-") else value.amount
+            val minor = if (pattern.matches(magnitude)) runCatching { value.amount.toBigDecimal().movePointRight(scale).longValueExact() }.getOrNull() else null
+            check("$path.amount", minor != null && !(minor == 0L && value.amount.startsWith("-")),
                 "金额精度或范围无效 / 金額の精度または範囲が無効です")
         }
     }

@@ -164,13 +164,16 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
 }
 
-@Composable internal fun FinancialRepaymentFacts(s:BookSnapshot,event:EventEntity,p:FinancialRepaymentEntity) {
+@Composable internal fun FinancialRepaymentFacts(s:BookSnapshot,event:EventEntity,p:FinancialRepaymentEntity,vm:AppViewModel?=null) {
     val debt=s.accounts.first{it.id==p.debtAccountId}
     val unknown=word("未知","不明")
     fun value(n:Long?)=n?.let{Money(Currency.valueOf(debt.currency),it).display()}?:unknown
     YText(if(p.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认","支払済み・返済確定待ち"),12,color=LocalYohaku.current.accent)
     RecordFacts(listOf(word("实际扣款","実出金額") to Money(Currency.valueOf(event.currency),event.amountMinor).display(),word("还款目标","返済先") to debt.name,word("平台实收","返済先受取額") to value(p.receivedMinor),word("清偿本金","返済元金") to value(p.principalMinor),word("实付利息","実支払利息") to value(p.interestMinor),word("平台费用","返済先手数料") to value(p.feeMinor),word("清偿日期","返済確定日") to (p.clearingDate?:word("待确认","未確定")),word("总扣款内含付款端费用","実出金総額に含む出金側手数料") to (p.sourceFeeMinor?.let{Money(Currency.valueOf(event.currency),it).display()}?:word("未知","不明"))))
     PaymentDifferenceFacts(p,Currency.valueOf(event.currency))
+    if(vm!=null&&p.unexplainedMinor!=null&&p.unexplainedMinor!=0L)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,event.accountId,
+        word("核对付款差额","支払差額を照合")+" · "+Money(Currency.valueOf(event.currency),p.unexplainedMinor).display(),
+        month=event.date.take(7),paymentDate=event.date))
     if(p.linkedTransferEventId!=null)YText(word("关联先前换汇 / 转账：","先行する両替・振替：")+p.linkedTransferEventId.take(8),11)
 }
 

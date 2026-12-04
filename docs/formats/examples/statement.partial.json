@@ -1,0 +1,95 @@
+{
+  "kind": "yohaku.statement",
+  "version": 1,
+  "file_id": "00000000-0000-4000-8000-000000000011",
+  "book_id": "00000000-0000-4000-8000-000000000002",
+  "account_id": "00000000-0000-4000-8000-000000000013",
+  "account_currency": "JPY",
+  "from": "2026-10-01",
+  "to": "2026-10-15",
+  "date_basis": "posted_date",
+  "complete": false,
+  "source": "カード会社・前月末お預り金 1,500円、利用後お預り金 300円。10月の請求明細（1頁のみ）",
+  "issues": [
+    "第2页缺失，10月后续交易及往期分期组成待补。"
+  ],
+  "rows": [
+    {
+      "row_id": "00000000-0000-4000-8000-000000000004",
+      "date": "2026-10-05",
+      "direction": "out",
+      "settlement": {
+        "currency": "JPY",
+        "amount": "1200"
+      },
+      "summary": "スーパー",
+      "posted_date": "2026-10-05",
+      "occurred_date": "2026-10-04",
+      "source_ref": "利用明細 1",
+      "event_hint": "expense",
+      "payment": {
+        "method": "single"
+      },
+      "current_share": {
+        "currency": "JPY",
+        "amount": "1200"
+      },
+      "locations": [
+        {
+          "file_id": "00000000-0000-4000-8000-000000000081",
+          "page": 1,
+          "line": 4
+        }
+      ],
+      "balance_after": {
+        "currency": "JPY",
+        "amount": "-300"
+      }
+    }
+  ],
+  "opening_balance": {
+    "date": "2026-09-30",
+    "balance": {
+      "currency": "JPY",
+      "amount": "-1500"
+    },
+    "locations": [
+      {
+        "file_id": "00000000-0000-4000-8000-000000000081",
+        "page": 1,
+        "line": 1
+      }
+    ]
+  },
+  "statement_info": {
+    "original_period": "2026-10",
+    "closing_date": "2026-10-31",
+    "payment_date": "2026-11-27",
+    "scope": "whole_period",
+    "status": "provisional",
+    "total": {
+      "currency": "JPY",
+      "amount": "1520"
+    },
+    "components_complete": false,
+    "locations": [
+      {
+        "file_id": "00000000-0000-4000-8000-000000000081",
+        "page": 1,
+        "line": 1
+      }
+    ],
+    "components": [
+      {
+        "kind": "purchase",
+        "row_id": "00000000-0000-4000-8000-000000000004",
+        "amount": {
+          "currency": "JPY",
+          "amount": "1200"
+        }
+      }
+    ],
+    "period_from": "2026-10-01",
+    "period_to": "2026-10-31"
+  }
+}

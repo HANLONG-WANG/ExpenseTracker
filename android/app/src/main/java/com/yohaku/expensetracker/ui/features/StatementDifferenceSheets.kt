@@ -44,6 +44,8 @@ import java.time.LocalDate
                 YText(word("转换辅助类型：","変換の補助種別：")+label,11,color=LocalYohaku.current.muted)
             }
         }
+        val question=word("核对这行差额","この明細行の差額を照合")+" · "+row.date+" · "+row.summary+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
+        StatementEvidenceLink(vm,p.evidenceTarget(question,row.row_id),onOpen=onClose)
         if(manual!=null) {
             YText(if(manual.active)word("已确认差异。","差異確認済み。")else word("记账已改动或删除，需重新核对。","記録が変更・削除されたため再照合が必要です。"),12,color=LocalYohaku.current.warm)
             RecordFacts(listOf(word("原决定依据","旧判断の根拠") to "${manual.original.postedDate} · ${manual.original.currency} ${manual.original.amount}",
@@ -154,14 +156,12 @@ import java.time.LocalDate
 @Composable internal fun StatementBillChooser(s:BookSnapshot,p:StatementReviewProjection,graph:FinancialGraph?,onClose:()->Unit,onSelect:(String)->Unit,onManage:()->Unit) {
     val account=s.accounts.first{it.id==p.file.account_id}
     val info=p.file.statement_info!!
-    val wrongCurrency=listOfNotNull(info.principal,info.fees,info.total).any{it.currency!=account.currency}
     val plans=graph?.plans?.filter{it.accountId==account.id}?.map{it.id}.orEmpty().toSet()
     val bills=graph?.bills?.filter{it.active&&it.planId in plans}.orEmpty()
     YSheet(word("选择账单补充资料的目标","請求補足資料の対象を選択"),onClose) {
         StatementInfoFacts(info)
-        if(wrongCurrency)YText(word("补充资料的币种与账户不同，不能套用。","補足資料の通貨が口座と異なるため適用できません。"),12,color=LocalYohaku.current.warm)
         if(bills.isEmpty())YEmpty(word("还没有可对应的账单，请先在金融账户中建立。","対応できる請求がありません。先に金融口座で作成してください。"))
-        bills.forEach { bill->YButton(bill.date+" · "+Money(Currency.valueOf(account.currency),bill.totalMinor).display(),{onSelect(bill.id)},Modifier.testTag("statement-bill-${bill.id}"),enabled=!wrongCurrency,haptic=Haptic.Select) }
+        bills.forEach { bill->YButton(bill.date+" · "+Money(Currency.valueOf(account.currency),bill.totalMinor).display(),{onSelect(bill.id)},Modifier.testTag("statement-bill-${bill.id}"),haptic=Haptic.Select) }
         if(AccountType.valueOf(account.type).debt)YLink(word("打开金融账户管理","金融口座の管理を開く"),onManage)
     }
 }

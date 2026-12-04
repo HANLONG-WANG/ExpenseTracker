@@ -9,6 +9,7 @@ mcp-implementation-handoff.docx 保留为 2026-10-20 的 v1.0 历史说明；当
   tools.json                 从现有 route.ts 提取的六个 inputSchema
   rpc-examples.json          合成 JSON-RPC 请求及典型响应
   contract-test.mjs          实际路由与业务服务的离线契约检查
+  render-statement-preview.cjs    本地静态渲染实际流水结果组件
   reference/                 当前 MCP 路由、服务、协议、数据库及部署配置快照
   reference/lib/formats/     四份业务 JSON Schema
   fixtures/                  合成业务格式样例
@@ -25,7 +26,7 @@ reference 是实现参考快照，不是完整可部署网站。迁入框架时�
 不要用手机 deviceToken 访问 MCP。包中没有真实身份、银行数据或凭证。
 本次扩展加入 MCP Events：订阅、签名回调、事务通知队列与 Worker 后台投递。网站发布状态见 MANIFEST.json；文档中的 v1.0 增强建议仍需逐项核对，不能视为全部实现。
 新增 reference/build/sites-worker.ts 为集成片段，依赖完整网站的 Vinext / connector-context；reference/drizzle/0001_ambiguous_vector.sql 仅为新增迁移，不包含历史迁移。
-离线检查现在为17项，真实 Work 事件订阅未由离线检查验证。
+离线检查现在为19项，真实 Work 事件订阅未由离线检查验证。
 
 还款完整性补充（2026-11-15，以本段及当前命令协议为准）：
 financialRepayment.save 待确认状态也校验所有分配合计的已知本金、利息、费用、实收及同币实扣（扣除已知付款端费用）上限。分配组成不完整，或既无平台实收也无同币种实扣可作上限时，手机现金预测和账单汇总保留待核对状态，不按确定金额抵扣备款。
@@ -65,3 +66,11 @@ Android 命令补充（2026-11-15）：流水确认/差异接受通过 postingId
 账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
 
 还款补证（阶段 2b）。financialRepayment.save / confirm 使用原 eventId 补录 paymentEvidence，跨币种的实收或已解释组成可按实际换算凭据提供 explainedInSource。试运行和范围导出包含原付款币种的待查差额。实扣 50,120、本金 50,000、息费已知为零、实收待核时，可保留 120 待查。确认清偿仍需手机 USER_FACT。参考 Web/MCP 通过 general 任务转交本机随附的能力、schema 与所选 records，不自行换算或记账。
+
+本版流水任务在 context.statement_output 声明 period-evidence-v1，状态及允许字段见流水格式表。分析助手从 get_analysis_task 的 outputRules、outputSchema 或分析包 INSTRUCTIONS.md、result.schema.json 读取本任务规则。旧任务只处理交易，必须表达整期或覆盖含义时提示升级并重建任务。参考服务将 schema 错误保存为 draft，发布时返回 422；MCP 工具调用把该错误放进 isError。上线前用新旧任务分别核实实际部署版本、提交及授权发布。
+
+离线核看 Web 结果组件（完整网站的 react、react-dom、esbuild 依赖已安装时）
+  NODE_PATH=/实际网站/node_modules node render-statement-preview.cjs > /tmp/statement-preview.html
+用浏览器打开该 HTML 即可。默认依次渲染含贷方余额及往期分期的账单、缺页暂定账单；参数可指定 fixtures 中的文件名（省略 .json）。独立 HTML 使用阅读用样式；部署页面沿用工作台的 modal、preview-section 与 preview-table 样式。
+
+从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期或暂定头部留待对正。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。

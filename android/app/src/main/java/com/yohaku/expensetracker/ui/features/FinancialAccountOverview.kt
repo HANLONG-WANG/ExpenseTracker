@@ -51,6 +51,9 @@ import java.time.*
         FinancialLoanNext(s,a,f,summary,limits?.effectiveTotalMinor,stale,onStatement)
         YButton(word("额度与恢复","利用枠と回復"),onLimits,Modifier.testTag("finance-overview-limits"),inline=true)
     }
+    val dueDate=summary.nextDate
+    StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对下次扣款与账单","次回引落と請求の照合"),
+        month=(dueDate?:today).take(7),paymentDate=dueDate))
     if(summary.overdue.isNotEmpty()) {
         ThemeSection(word("扣了吗？","引き落とされた？"),"PAYMENT CHECK")
         var selected by remember{mutableStateOf<String?>(null)}
@@ -96,6 +99,9 @@ import java.time.*
                 RecordFacts(listOf(word("期末余额 · 不含预计收入","期末残高・見込み収入なし") to ((if(after?.baselineEstimated==true)"≈ "else"")+financialAmount(bc,after?.baselineAfterMinor)),word("含预计收入","収入見込みあり") to ((if(after?.includingEstimated==true)"≈ "else"")+financialAmount(bc,after?.includingIncomeAfterMinor))))
                 if(a.type==AccountType.CREDIT.name)RecordFacts(fundingFacts.drop(1))
                 if(currentGap?.let{it>0}==true)YText(word("现在：该付款账户资金不足。其他账户资金不等于已转入。","現在：この引落口座の資金が不足。他口座の残高は振替済み資金ではありません。"),12,color=LocalYohaku.current.warm)
+                if(currentGap!=null&&currentGap>0)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,bank.id,
+                    word("核对付款账户缺口","引落口座の不足額を照合")+" · "+Money(bc,currentGap).display(),
+                    month=(dueDate?:today).take(7),paymentDate=dueDate))
                 risks[id]?.let{risk->
                     RiskConclusion(risk)
                     if(risk.firstRiskDate!=null||risk.incompleteDate!=null)RecordFacts(listOf(risk.baselineMaximumGapFact()))
@@ -186,6 +192,8 @@ import java.time.*
         if(rows.isNotEmpty())RecordFacts(listOf(word("待清偿本金","未返済元金") to financialAmount(c,total.principalMinor),word("待清偿费用","未返済手数料") to financialAmount(c,total.feeMinor),word("已确认 / 预测期数","確定・予測の回数") to "${total.confirmed} / ${total.predicted}",word("仍需备款","今後必要な資金") to rows.cashLabel(c)))
         else YText(word("该月没有已保存账单；不代表没有尚未安排的债务。","この月に保存済みの請求はありません。予定未補完の債務がないことは意味しません。"),12)
     }
+    StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单组成","支払月の請求内訳を照合"),month=month,
+        paymentDate=rows.map{it.bill.date}.distinct().singleOrNull()))
     rows.groupBy{it.bill.date}.toSortedMap().forEach{(date,bills)->
         val totals=bills.statementTotals()
         ThemeAuditPanel(date,Modifier.testTag("statement-date-$date")) {

@@ -17,11 +17,61 @@ private fun canonical(element: JsonElement): String = when (element) {
     is JsonArray -> element.joinToString(",", "[", "]") { canonical(it) }
     else -> element.toString()
 }
-/** Excludes generated file/row IDs; preserves true duplicate rows and all supplied source facts. */
+// Omitted extension facts must hash exactly like the old encodeDefaults=true projection.
+private fun JsonObject.withEvidence(keys: Set<String>): JsonObject = JsonObject(mapNotNull { (key, value) ->
+    if (key !in keys) return@mapNotNull key to value
+    val fact = when (value) {
+        is JsonObject -> value.withEvidence(value.keys).takeIf { it.isNotEmpty() }
+        is JsonArray -> value.map { if (it is JsonObject) it.withEvidence(it.keys) else it }
+            .takeIf { it.isNotEmpty() }?.let { JsonArray(if (key == "locations") it.sortedBy(::canonical) else it) }
+        JsonNull -> null
+        is JsonPrimitive -> value.takeUnless { it.isString && it.content.isBlank() }
+    }
+    fact?.let { key to it }
+}.toMap())
+
+/** Canonical row numbers represent both the purchase and which components cite it. */
 internal fun statementFingerprint(file: StatementFile): String {
-    val element = FileProtocols.json.encodeToJsonElement(file).jsonObject
-    val rows = element.getValue("rows").jsonArray.map { JsonObject(it.jsonObject - "row_id") }.sortedBy { canonical(it) }
-    return sha256(canonical(JsonObject((element - "file_id") + ("rows" to JsonArray(rows)))))
+    val element = FileProtocols.json.encodeToJsonElement(file).jsonObject.withEvidence(setOf("opening_balance", "closing_balance"))
+    val info = (element["statement_info"] as? JsonObject)?.withEvidence(setOf(
+        "original_period", "period_from", "period_to", "closing_date", "scope", "status", "components_complete", "components", "locations"))
+    val components = (info?.get("components") as? JsonArray).orEmpty().map { it.jsonObject }
+    val linked = components.filter { "row_id" in it }.groupBy { it.getValue("row_id").jsonPrimitive.content }
+    val rows = element.getValue("rows").jsonArray.associate { row ->
+        val fields = row.jsonObject
+        fields.getValue("row_id").jsonPrimitive.content to
+            JsonObject(fields - "row_id").withEvidence(setOf("payment", "current_share", "balance_after", "locations"))
+    }
+    // Resolve ties between indistinguishable purchases by their associated component facts.
+    val rowKeys = rows.mapValues { canonical(it.value) }
+    val componentKeys = linked.mapValues { (_, items) ->
+        val facts = items.map { JsonObject(it - "row_id") }.sortedBy(::canonical)
+        canonical(JsonArray(facts))
+    }
+    val ordered = rows.entries.sortedWith(compareBy({ rowKeys.getValue(it.key) }, { componentKeys[it.key].orEmpty() }))
+    val positions = ordered.mapIndexed { index, row -> row.key to JsonPrimitive(index) }.toMap()
+    val projection = (element - "file_id").toMutableMap()
+    projection["rows"] = JsonArray(ordered.map { it.value })
+    if (info != null) projection["statement_info"] = if (components.isEmpty()) info else {
+        val normalized = components.map { component ->
+            val id = component["row_id"]?.jsonPrimitive?.content
+            if (id == null) component else JsonObject(component + ("row_id" to positions.getValue(id)))
+        }
+        JsonObject(info + ("components" to JsonArray(normalized.sortedBy(::canonical))))
+    }
+    return sha256(canonical(JsonObject(projection)))
+}
+
+/** Use the normal bill validator before offering a confirmed, explicitly individual header. */
+fun StatementFile.singleBillEvidence():Boolean {
+    val head=statement_info?:return false
+    if(head.scope!="single_installment"||head.status!="confirmed"||head.payment_date==null||head.total==null)return false
+    if(listOfNotNull(head.total,head.principal,head.fees).any{it.currency!=account_currency})return false
+    fun minor(m:FileMoney)=Money.parse(m.amount,Currency.valueOf(account_currency)).minor
+    return try {
+        validateKnownBill(KnownBillInput(head.payment_date,minor(head.total),head.principal?.let(::minor),head.fees?.let(::minor)))
+        true
+    }catch(_:IllegalArgumentException){false}catch(_:ArithmeticException){false}
 }
 
 data class StatementImportPreview(val file: StatementFile, val originalJson: String,
@@ -33,14 +83,15 @@ suspend fun LedgerRepository.importIdentifiers(bookId: String): ImportIdentifier
     return ImportIdentifiers(book_id = bookId, book_name = book.name,
         accounts = dao.accounts(bookId).first().map { ImportAccountIdentifier(it.id, it.name, it.currency) })
 }
-suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: String): StatementImportPreview {
-    val file = FileProtocols.statement(originalJson)
+suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: String,
+    task: FileProtocols.StatementTask? = null): StatementImportPreview {
+    val file = FileProtocols.statement(originalJson, task)
     require(file.book_id == bookId) { "账本不一致 / 帳簿が一致しません" }
     val account = dao.account(bookId, file.account_id) ?: error("账户不存在 / 口座がありません")
     require(account.currency == file.account_currency) { "账户币种不一致 / 口座通貨が一致しません" }
     val fingerprint = statementFingerprint(file)
     val existing = db.fileWorkflowDao().statements(bookId).first()
-    val duplicate = existing.find { it.id == file.file_id || it.fingerprint == fingerprint }
+    val duplicate = existing.find { it.id == file.file_id } ?: existing.find { it.fingerprint == fingerprint }
     val overlaps = existing.filter { it.accountId == file.account_id }.filter { batch ->
         val other = FileProtocols.statement(batch.originalJson)
         other.from <= file.to && other.to >= file.from
@@ -50,9 +101,14 @@ suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: Stri
 }
 /** No event/posting DAO is called. Rechecks identity, currency and duplicates in one transaction. */
 suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImportPreview,
-    acceptOverlap: Boolean = false): String = db.withTransaction {
-    val fresh = previewStatement(bookId, preview.originalJson)
-    require(fresh.duplicateBatchId == null) { "文件已导入 / ファイルは取込済みです" }
+    acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false): String = db.withTransaction {
+    val fresh = previewStatement(bookId, preview.originalJson, task)
+    fresh.duplicateBatchId?.let{id->
+        require(reuseIdentical){"文件已导入 / ファイルは取込済みです"}
+        val existing=requireNotNull(db.fileWorkflowDao().statement(bookId,id))
+        require(existing.fingerprint==fresh.fingerprint){"相同文件 ID 的内容已变化，请用新 ID 保存补图 / 同じファイル ID の内容が異なります。追加資料には新しい ID が必要です"}
+        return@withTransaction id
+    }
     require(fresh.overlappingBatchIds.isEmpty() || acceptOverlap) { "核对区间重叠，请确认保留独立批次 / 照合期間が重複しています。別バッチで保存することを確認してください" }
     db.fileWorkflowDao().insertStatement(StatementBatchEntity(bookId, fresh.file.file_id,
         fresh.file.account_id, fresh.fingerprint, fresh.originalJson, clock.millis()))

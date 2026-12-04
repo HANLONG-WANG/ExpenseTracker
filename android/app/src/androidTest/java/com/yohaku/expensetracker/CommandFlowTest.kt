@@ -9,6 +9,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.cloud.*
+import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -50,6 +51,7 @@ class CommandFlowTest {
         override suspend fun markNeedsReconnect() {}
         override suspend fun clear(){connection.value=null}
     }
+    private val statementResponses=java.util.concurrent.ConcurrentHashMap<String,Pair<ByteArray,String?>>()
     private fun api(config:CloudConnectionConfig)=CloudApi(config.baseUrl,config){url->
         object:java.net.HttpURLConnection(url) {
             private val body=java.io.ByteArrayOutputStream()
@@ -57,9 +59,11 @@ class CommandFlowTest {
             override fun disconnect() {}
             override fun usingProxy()=false
             override fun getResponseCode()=200
-            override fun getContentType()="application/json"
+            override fun getContentType()=if(statementResponses[url.path]?.second!=null)"application/octet-stream" else "application/json"
+            override fun getHeaderField(name:String?)=if(name=="X-Content-SHA256")statementResponses[url.path]?.second else null
             override fun getOutputStream():java.io.OutputStream=body
             override fun getInputStream():java.io.InputStream {
+                statementResponses[url.path]?.let{return it.first.inputStream()}
                 check(url.path.endsWith("/ack")){"Unexpected test request: ${url.path}"}
                 sentAcks+=body.toString("UTF-8")
                 return java.io.ByteArrayInputStream("{}".toByteArray())
@@ -93,6 +97,128 @@ class CommandFlowTest {
         viewport.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy){it(0f,offset*context.resources.displayMetrics.density)}
         ui.waitForIdle()
     }
+    @Test fun statementClaimsKeepVersionedOriginalsAndGuardMonthlyHeaders() {
+        for((theme,language) in testLooks(this)) checkStatementClaims(theme,language)
+    }
+    private fun checkStatementClaims(theme:String,language:String) {
+        val book=runBlocking{r.createBook("照合",Currency.JPY,theme,language).also{r.updateBook(r.dao.book(it)!!.copy(initialized=true));vm.preferences.select(it)}}
+        val account=runBlocking{r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")}
+        val root=File(context.cacheDir,"exports/"+r.id()).apply{mkdirs()};taskDirectories+=root
+        fun uri(file:File)=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".files",file)
+        val first=File(root,"original.png")
+        first.outputStream().use{Bitmap.createBitmap(10,10,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,it)}
+        val target=StatementRequestTarget(book,account,"照合",month="2026-10",paymentDate="2026-11-27")
+        val local=runBlocking{cloud.prepareStatementTask(book,account,listOf(uri(first)),"10月","照合",target)}
+        taskDirectories+=File(context.filesDir,"cloud/$local")
+        val taskId=r.id()
+        val dao=db.cloudDao()
+        val original=runBlocking{dao.task(local)!!}
+        assertEquals(account,cloudJson.parseToJsonElement(original.requestJson).jsonObject["context"]!!.jsonObject["statement_target"]!!.jsonObject["accountId"]!!.jsonPrimitive.content)
+        val sourceIds=mutableListOf<String>()
+        val previousResults=mutableListOf<CloudResult>()
+        val resultFiles=mutableListOf<CloudFile>()
+        fun publish(version:Int,build:(List<String>)->StatementFile):StatementFile=runBlocking {
+            val inputs=dao.transfers(local).map{transfer->
+                val id=transfer.fileId?:r.id()
+                dao.updateTransfer(transfer.copy(fileId=id,uploadedAt=r.clock.millis()))
+                if(File(transfer.path).name=="source-${transfer.position}"&&id !in sourceIds)sourceIds+=id
+                statementResponses["/api/v1/files/$id"]=File(transfer.path).readBytes() to transfer.sha256
+                CloudFile(id,"input",transfer.name,transfer.size,transfer.sha256,transfer.mime)
+            }
+            val file=build(sourceIds)
+            val body=File(root,"result-$version.json").apply{writeText(FileProtocols.json.encodeToString(file))}
+            val metadata=CloudFile(r.id(),"result",body.name,body.length(),sha256(body),"application/json")
+            val result=CloudResult(r.id(),version,inputs.size,metadata.id,"ready",false,CloudValidation(emptyList(),emptyList()))
+            resultFiles+=metadata;previousResults+=result
+            val remote=CloudTask(taskId,"statement","ready",inputs.size,inputs+resultFiles,previousResults.toList(),emptyList())
+            val raw=cloudJson.encodeToString(remote)
+            statementResponses["/api/v1/tasks/$taskId"]=raw.toByteArray() to null
+            statementResponses["/api/v1/files/${metadata.id}"]=body.readBytes() to metadata.sha256
+            dao.updateTask(original.copy(taskId=taskId,stage="SUBMITTED",remoteStatus="ready",remoteJson=raw))
+            file
+        }
+        val monthly=publish(1){ids->
+            val location=StatementLocation(ids.first(),1,3)
+            StatementFile("yohaku.statement",1,r.id(),book,account,"JPY","2026-10-01","2026-10-31","posted_date",false,"カード明細",emptyList(),
+                listOf(StatementRow(r.id(),"2026-10-03","out",FileMoney("JPY","1000"),"利用",locations=listOf(location))),
+                StatementInfo(total=FileMoney("JPY","1000"),payment_date="2026-11-27",scope="whole_period",status="confirmed"))
+        }
+        ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+        // A ready header from a pre-upgrade service must still pass this particular task's output rules.
+        runBlocking {
+            val task=dao.task(local)!!
+            val body=cloudJson.parseToJsonElement(task.requestJson).jsonObject
+            val legacy=JsonObject(body+("context" to JsonObject(body.getValue("context").jsonObject-"statement_output")))
+            dao.updateTask(task.copy(requestJson=legacy.toString()))
+            val received=cloud.claim(local)
+            val failure=runCatching{cloud.previewClaimedStatement(received)}.exceptionOrNull()
+            assertTrue(failure is FileValidationException)
+            dao.updateTask(task)
+        }
+        fun claim(){ui.runOnIdle{vm.navigate("cloud")};tap("cloud-claim-$local");ui.waitUntil(10000){ui.onAllNodesWithTag("statement-preview").fetchSemanticsNodes().isNotEmpty()}}
+        claim();tap("statement-archive-only");tap("cloud-open-batch-${monthly.file_id}")
+        ui.revealOnPage("statement-summary")
+        shot("$theme-$language-received-period")
+        ui.revealOnPage("statement-head-evidence-only")
+        ui.onAllNodesWithTag("statement-confirm-bill-info").assertCountEquals(0)
+        fun openPage(location:StatementLocation,name:String) {
+            val tag="statement-location-${location.file_id}-${location.page}-${location.line}"
+            ui.revealOnPage(tag);tap(tag)
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-original-image").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("statement-source-original").assert(hasAnyDescendant(hasText(name)))
+            if(name.endsWith(".pdf")){
+                val bitmap=ui.onNodeWithTag("statement-original-image").captureToImage().asAndroidBitmap()
+                assertEquals(android.graphics.Color.YELLOW,bitmap.getPixel(bitmap.width/2,bitmap.height/2))
+            }
+            tap("sheet-close")
+        }
+        openPage(monthly.rows.single().locations!!.single(),first.name)
+        val second=File(root,"supplement.pdf")
+        val pdf=android.graphics.pdf.PdfDocument()
+        try {
+            for(i in 1..2){val page=pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(80,120,i).create())
+                page.canvas.drawColor(if(i==1)android.graphics.Color.WHITE else android.graphics.Color.YELLOW);pdf.finishPage(page)}
+            second.outputStream().use(pdf::writeTo)
+        }finally{pdf.close()}
+        runBlocking {
+            val more=cloudJson.decodeFromString<CloudTask>(requireNotNull(dao.task(local)!!.remoteJson)).copy(status="needs_info")
+            statementResponses["/api/v1/tasks/$taskId"]=cloudJson.encodeToString(more).toByteArray() to null
+            cloud.addSupplement(local,listOf(uri(second)))
+        }
+        val single=publish(2){ids->monthly.copy(file_id=r.id(),statement_info=monthly.statement_info!!.copy(scope="single_installment",
+            components=listOf(StatementComponent("installment",FileMoney("JPY","1000"),locations=listOf(StatementLocation(ids.last(),2,4))))))}
+        claim();tap("statement-accept-overlap");tap("statement-confirm-import")
+        ui.revealOnPage("statement-confirm-bill-info")
+        openPage(single.rows.single().locations!!.single(),first.name)
+        openPage(single.statement_info!!.components!!.single().locations!!.single(),second.name)
+        val secondPage=single.statement_info.components!!.single().locations!!.single()
+        val storedSecond=runBlocking{dao.transfers(local).first{it.fileId==secondPage.file_id}}
+        File(storedSecond.path).writeBytes(ByteArray(storedSecond.size.toInt())) // Identical size, wrong digest.
+        val secondTag="statement-location-${secondPage.file_id}-2-4"
+        ui.revealOnPage(secondTag);tap(secondTag)
+        ui.waitUntil(10000){ui.onAllNodesWithTag("statement-original-missing").fetchSemanticsNodes().isNotEmpty()}
+        tap("statement-original-retrieve")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("statement-original-image").fetchSemanticsNodes().isNotEmpty()}
+        assertEquals(storedSecond.sha256,sha256(File(storedSecond.path)))
+        tap("sheet-close")
+        val repeat=publish(3){single.copy(file_id=r.id())}
+        claim();tap("statement-confirm-import")
+        ui.waitUntil(10000){vm.route.value=="statements"&&!vm.busy.value}
+        assertEquals(single.file_id,vm.selectedStatementBatch.value)
+        runBlocking {
+            assertNull(db.fileWorkflowDao().statement(book,repeat.file_id))
+            val originalSources=dao.statementOrigins(book,monthly.file_id).first().single().statementOrigins(monthly.file_id).single().sources
+            assertEquals(listOf(first.name),originalSources.map{it.file.name})
+            val versions=dao.statementOrigins(book,single.file_id).first().single().statementOrigins(single.file_id)
+            assertEquals(listOf(2,3),versions.map{it.receipt.resultVersion})
+            assertEquals(listOf(first.name,second.name),versions.last().sources.map{it.file.name})
+            val followup=cloud.prepareStatementTask(book,account,listOf(uri(second)),"再照合","補足",target.copy(batchId=single.file_id))
+            taskDirectories+=File(context.filesDir,"cloud/$followup")
+            val parent=dao.task(followup)!!.statementTarget()!!.previousResult
+            assertEquals(StatementResultRef(taskId,versions.last().receipt.resultId,3),parent)
+        }
+    }
+
     @Test fun monthlyPlanSubmissionReviewHistoryAndAnswerAcrossLooks() {
         for((theme,language) in testLooks(this)) {
             val ja=language=="ja"

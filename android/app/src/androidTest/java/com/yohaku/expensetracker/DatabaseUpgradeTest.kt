@@ -93,6 +93,7 @@ class DatabaseUpgradeTest {
             val repo=LedgerRepository(db)
             assertEquals("SINGLE",repo.dao.account("b","card")!!.defaultCardPayment)
             assertNull(repo.dao.account("b","bank")!!.defaultCardPayment)
+            assertTrue(repo.dao.account("b","bank")!!.statementReminderEnabled)
             val journal=CommandUndoJournal(repo,"b")
             val after=commandJson.parseToJsonElement("""{"bookId":"b","id":"card","name":"After","type":"CREDIT","currency":"JPY","openingMinor":0,"openingDate":"2026-01-01","active":1}""").jsonObject
             val before=JsonObject(after+("name" to JsonPrimitive("Before")))
@@ -103,6 +104,8 @@ class DatabaseUpgradeTest {
             assertTrue(journal.conflicts(migrated).isEmpty())
             val card=repo.dao.account("b","card")!!
             assertEquals(encoded(card),migrated.guards.single().after)
+            repo.dao.setStatementReminder("b","card",false)
+            assertTrue(journal.conflicts(migrated).any{it.field=="statementReminderEnabled"})
             repo.dao.putAccount(card.copy(defaultCardPayment="ACCOUNT_RULE"))
             assertTrue(journal.conflicts(migrated).any{it.field=="defaultCardPayment"})
             repo.dao.putAccount(card)

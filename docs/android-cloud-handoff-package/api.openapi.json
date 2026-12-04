@@ -1320,6 +1320,7 @@
             ]
           },
           "context": {
+            "description": "流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
             "type": "object",
             "additionalProperties": true
           },
@@ -1408,6 +1409,7 @@
             "maxLength": 20000
           },
           "context": {
+            "description": "流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
             "type": "object",
             "additionalProperties": true
           }

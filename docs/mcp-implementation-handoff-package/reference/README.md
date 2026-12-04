@@ -48,7 +48,7 @@ Authorization: Bearer <deviceToken>
 
 ## 开发与发布
 
-本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。17 项检查包含上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
+本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。19 项检查包含上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
 
 保留 Sites Vinext 集成。依照 Sites 技能使用 `install-dependencies.mjs`、`build-site.mjs` 和 `site-workflow.mjs`。`npm run db:generate` 生成 D1 迁移，托管发布应用迁移。`.openai/hosting.json` 的 `DB` / `BUCKET` 由 Sites 配置。环境密钥 `SITES_SERVICE_ACCESS_TOKEN` 在 Sites 服务端配置，不进入源码和前端静态包。
 
@@ -75,3 +75,7 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
 
 还款补证（阶段 2b）。financialRepayment.save / confirm 使用原 eventId 补录 paymentEvidence，跨币种的实收或已解释组成可按实际换算凭据提供 explainedInSource。试运行和范围导出包含原付款币种的待查差额。实扣 50,120、本金 50,000、息费已知为零、实收待核时，可保留 120 待查。确认清偿仍需手机 USER_FACT。参考 Web/MCP 通过 general 任务转交本机随附的能力、schema 与所选 records，不自行换算或记账。
+
+本版流水任务在 context.statement_output 声明 period-evidence-v1，状态及允许字段见流水格式表。分析助手从 get_analysis_task 的 outputRules、outputSchema 或分析包 INSTRUCTIONS.md、result.schema.json 读取本任务规则。旧任务只处理交易，必须表达整期或覆盖含义时提示升级并重建任务。参考服务将 schema 错误保存为 draft，发布时返回 422；MCP 工具调用把该错误放进 isError。上线前用新旧任务分别核实实际部署版本、提交及授权发布。
+
+从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期或暂定头部留待对正。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。

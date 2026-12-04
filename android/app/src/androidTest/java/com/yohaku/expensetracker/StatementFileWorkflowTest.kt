@@ -126,6 +126,30 @@ class StatementFileWorkflowTest {
             val result=state().reviewStatements(runBlocking{db.fileWorkflowDao().statements(book).first()},emptyList()).single()
             assertEquals(2,result.result.exact.size);assertEquals(2,result.result.exact.map{it.postingId}.distinct().size)
             val diff=source.rows[2]
+            pageClick("statement-candidates-${diff.row_id}")
+            click("statement-evidence-${diff.row_id}")
+            ui.onNodeWithTag("statement-target").assert(hasAnyDescendant(hasText("2026-10-01 — 2026-10-31")))
+            val screenshot=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val resolver=instrumentation.targetContext.contentResolver
+            val name="page-$theme-$language.png"
+            val uri=requireNotNull(resolver.insert(screenshot,android.content.ContentValues().apply{
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"image/png")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/$folder")}))
+            try {
+                requireNotNull(resolver.openOutputStream(uri)).use{out->android.graphics.Bitmap.createBitmap(8,8,android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG,100,out)}
+                click("statement-target-files")
+                ui.waitUntil(15000){systemNodes().any{it.packageName?.toString()?.contains("documentsui")==true}}
+                instrumentation.uiAutomation.waitForIdle(500,5000)
+                // DocumentsUI may open on Recent, where the new file is already listed.
+                if(systemNodes().none{it.text?.toString()==name})openFolder(folder)
+                systemClick(name)
+                ui.waitUntil(10000){ui.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()}
+                shot("$theme-$language-difference-picker")
+            }finally{resolver.delete(uri,null,null)}
+            click("statement-target-batch-$batch")
+            assertEquals(batch,vm.selectedStatementBatch.value)
+            shot("$theme-$language-original-period")
             pageClick("statement-candidates-${diff.row_id}");click("statement-posting-candidate")
             click("select-option-"+text("实际资金端候选","実際の資金側の候補")+"-1")
             click("statement-preview-difference")
@@ -278,7 +302,7 @@ class StatementFileWorkflowTest {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==card}==true}
         val plan=runBlocking{repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"既知の請求",FinanceMode.SINGLE,listOf(KnownBillInput("2026-11-27",1000,1000,0,bank)),opening=true)))!!}
         val bill=runBlocking{db.financialDao().bills(book,plan).single()}
-        val billFile=source(card,null,StatementInfo(FileMoney("JPY","1000"),FileMoney("JPY","50"),FileMoney("JPY","1050"),"2026-11-28"));save(billFile)
+        val billFile=source(card,null,StatementInfo(FileMoney("JPY","1000"),FileMoney("JPY","50"),FileMoney("JPY","1050"),"2026-11-28",scope="single_installment",status="confirmed"));save(billFile)
         assertEquals(1000L,runBlocking{db.financialDao().bills(book,plan).single().totalMinor})
         ui.runOnIdle{vm.selectedStatementBatch.value=billFile.file_id}
         pageClick("statement-confirm-bill-info");click("statement-bill-${bill.id}");click("finance-bill-preview")

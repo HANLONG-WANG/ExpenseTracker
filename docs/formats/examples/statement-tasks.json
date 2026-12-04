@@ -1,0 +1,31 @@
+{
+  "legacy": {
+    "type": "statement",
+    "title": "10月对账",
+    "context": {
+      "book_id": "00000000-0000-4000-8000-000000000002",
+      "account_id": "00000000-0000-4000-8000-000000000003",
+      "account_currency": "JPY"
+    },
+    "instructions": "请按已声明的范围转换。用户备注示例：period-evidence-v1。"
+  },
+  "current": {
+    "type": "statement",
+    "title": "10月对账",
+    "context": {
+      "book_id": "00000000-0000-4000-8000-000000000002",
+      "account_id": "00000000-0000-4000-8000-000000000013",
+      "account_currency": "JPY",
+      "statement_output": "period-evidence-v1",
+      "account_type": "CREDIT",
+      "statement_target": {
+        "bookId": "00000000-0000-4000-8000-000000000002",
+        "accountId": "00000000-0000-4000-8000-000000000013",
+        "month": "2026-10",
+        "paymentDate": "2026-11-27",
+        "note": "核对原账期与当期分期份额"
+      }
+    },
+    "instructions": "请按已声明的范围转换。保留原账期、暂定状态和分期组成。"
+  }
+}

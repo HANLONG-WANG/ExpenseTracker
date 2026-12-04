@@ -7,6 +7,9 @@ import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.backup.*
+import com.yohaku.expensetracker.data.cloud.*
+import com.yohaku.expensetracker.data.files.*
+import kotlinx.serialization.encodeToString
 import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -57,7 +60,7 @@ class BackupRoundTripTest {
             val book=repo.createBook("日常 / 日々",Currency.JPY,"journal","ja",budgetMinor=50000)
             val other=repo.createBook("旅行",Currency.CNY,"objects","zh")
             val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,80000),"2026-10-01")
-            val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE")
+            val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE",statementReminderEnabled=false)
             fun yen(n:Long)=Money(Currency.JPY,n)
             val payment=FinancialRepaymentInput(account,card,yen(50120),"2026-10-21",principal=yen(50000),
                 interest=yen(0),fee=yen(0),sourceFee=yen(0),paymentEvidence="10/21 引落明細")
@@ -88,6 +91,18 @@ class BackupRoundTripTest {
             db.csvImportDao().putBatch(CsvBatchEntity(book,"csv","input.csv","hash",1,1,1,0,account))
             val csvSource=CsvBatchEventEntity(book,event.id,"csv","original-source-key")
             db.csvImportDao().putEvents(listOf(csvSource))
+            val localId=repo.id()
+            val sourceId=repo.id()
+            val originalSource=File(root,"cloud/$localId/source-0").apply{parentFile!!.mkdirs();writeText("saved original bytes")}
+            val source=CloudFile(sourceId,"input","page.png",originalSource.length(),BackupArchive.sha256(originalSource),"image/png")
+            val location=StatementLocation(sourceId,1,2)
+            val evidence=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY","2026-10-01","2026-10-31","posted_date",true,"原件",emptyList(),
+                listOf(StatementRow(repo.id(),"2026-10-02","out",FileMoney("JPY","500"),"利用",locations=listOf(location))))
+            val raw=FileProtocols.json.encodeToString(evidence)
+            repo.saveStatement(book,repo.previewStatement(book,raw))
+            db.cloudDao().insertTask(CloudTaskEntity(localId,book,"statement","10月",card,null,"https://example.test",localId,"{}",taskId="source-task",createdAt=1,updatedAt=2))
+            db.cloudDao().insertTransfers(listOf(CloudTransferEntity(localId,0,source.name,originalSource.path,source.size,source.sha256,"image/png",fileId=source.id)))
+            db.cloudDao().insertImport(CloudImportEntity("source-key",localId,"source-task","result",2,"result-sha",evidence.file_id,3,cloudJson.encodeToString(listOf(source))))
             val expectedPrefs=prefs.backup()
             assertEquals(listOf(wait),expectedPrefs.statementWaits)
             val expected=repo.snapshot(repo.dao.book(book)!!).first()
@@ -96,7 +111,7 @@ class BackupRoundTripTest {
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             // Change each storage domain after export, including a new book that restore must remove.
             repo.updateBook(repo.dao.book(book)!!.copy(name="Changed"))
-            repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE"))
+            repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE",statementReminderEnabled=true))
             val supplemented=payment.copy(eventId=paymentId,sourceFee=yen(120),received=yen(50000),paymentEvidence="銀行手数料明細")
             assertEquals(paymentId,repo.commitFinancialLedger(repo.previewRepayment(book,supplemented)))
             assertEquals(0L,db.financialDao().repayment(book,paymentId)!!.unexplainedMinor)
@@ -118,6 +133,15 @@ class BackupRoundTripTest {
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
+            val restoredOrigin=db.cloudDao().statementOrigins(book,evidence.file_id).first().single().statementOrigins(evidence.file_id).single()
+            assertEquals(2,restoredOrigin.receipt.resultVersion)
+            assertEquals(raw,db.fileWorkflowDao().statement(book,evidence.file_id)!!.originalJson)
+            val pointer=restoredOrigin.sources.single()
+            assertEquals(source,pointer.file)
+            assertEquals(originalSource,pointer.verifiedFile(root))
+            assertNull(pointer.verifiedFile(File(root,"new-device")))
+            assertTrue(manifest.entries.none{it.sha256==source.sha256})
+            assertFalse(repo.dao.account(book,card)!!.statementReminderEnabled)
             assertEquals("ACCOUNT_RULE",repo.dao.account(book,card)!!.defaultCardPayment)
             val repayment=db.financialDao().repayment(book,paymentId)!!
             assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)

@@ -207,7 +207,7 @@ import kotlinx.serialization.encodeToString
     }else if(tab=="manage/records") {
         YButton(word("＋ 记录实际还款","＋ 実際の返済を記録"),{movementTarget=null;movement="repay"},Modifier.testTag("finance-add-repayment"),primary=true,enabled=!busy)
         s.repayments.filter{it.debtAccountId==account.id}.mapNotNull{p->s.visibleEvents.firstOrNull{it.id==p.eventId}?.let{it to p}}.sortedByDescending{it.first.date}.forEach{(e,p)->Panel {
-            YText(e.date,14);FinancialRepaymentFacts(s,e,p)
+            YText(e.date,14);FinancialRepaymentFacts(s,e,p,vm)
             YButton(word("核对 / 编辑还款","返済を確認・編集"),{movementTarget=e.id;movement="repay-edit"},Modifier.testTag("finance-edit-repayment-${e.id}"),enabled=!busy)
         }}
         val unallocated=s.repaymentPrincipalNeedingAllocation(finance,account.id,finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet())
@@ -237,6 +237,8 @@ import kotlinx.serialization.encodeToString
         }
         } else finance.plans.firstOrNull{it.id==selectedPlan}?.let{plan->
             val bill=finance.bills.firstOrNull{it.id==selectedPeriod&&it.planId==plan.id}
+            if(bill!=null)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,account.id,
+                plan.name+" · "+word("核对第 ${bill.number} 期","第 ${bill.number} 回を照合"),month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
             if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
                 {if(plan.origin=="POOL")poolTarget=it else prediction=it},{reconciliationParents=emptyList();reconciliationPlan=it})

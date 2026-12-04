@@ -13,7 +13,8 @@ data class BookOverview(@Embedded val book:BookEntity,val accountCount:Int,val r
 @Entity(tableName="accounts", primaryKeys=["bookId","id"], foreignKeys=[ForeignKey(entity=BookEntity::class,parentColumns=["id"],childColumns=["bookId"])], indices=[Index("bookId")])
 @kotlinx.serialization.Serializable
 data class AccountEntity(val bookId: String, val id: String, val name: String, val type: String, val currency: String,
-    val openingMinor: Long, val openingDate: String, val active: Boolean=true, val defaultCardPayment:String?=if(type=="CREDIT") "SINGLE" else null)
+    val openingMinor: Long, val openingDate: String, val active: Boolean=true, val defaultCardPayment:String?=if(type=="CREDIT") "SINGLE" else null,
+    @ColumnInfo(defaultValue="1") val statementReminderEnabled:Boolean=true)
 
 @Entity(tableName="categories", primaryKeys=["bookId","id"], foreignKeys=[
     ForeignKey(entity=BookEntity::class,parentColumns=["id"],childColumns=["bookId"]),

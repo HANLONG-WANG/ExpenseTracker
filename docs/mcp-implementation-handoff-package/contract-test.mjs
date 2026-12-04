@@ -100,6 +100,70 @@ await test('invalid receipt saved as review but cannot publish',async()=>{
  const d=value(await tool('submit_analysis_result',{taskId:rtask.id,inputRevision:0,content:'{}',summary:'synthetic malformed receipt'}));assert(d.results[0].validation.errors.length);assert.equal(d.status,'review');
  const r=await tool('publish_analysis_result',{taskId:rtask.id,resultId:d.results[0].id});assert.equal(r.body.result.isError,true);
 });
+const fixture=name=>JSON.parse(readFileSync('../fixtures/'+name+'.json','utf8'));
+const identifiers=fixture('import-identifiers.valid');
+const statementFixture=fixture('statement.period');
+const fixtureSources=['00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000082'];
+const {validateResult,STATEMENT_EVIDENCE_PROFILE}=await import(protocol);
+await test('statement fixtures keep transaction dates, source links, independent coverage and signed minor units',async()=>{
+ const context={identifiers,statement_output:STATEMENT_EVIDENCE_PROFILE,source_file_ids:fixtureSources};
+ const errors=data=>validateResult('statement',data,context).errors;
+ for(const name of ['statement.valid','statement.period','statement.partial'])assert.deepEqual(errors(fixture(name)),[]);
+ const after=BigInt(statementFixture.opening_balance.balance.amount)+BigInt(statementFixture.rows[0].settlement.amount);
+ assert.equal(statementFixture.rows[0].balance_after.amount,String(after));
+ assert.equal(statementFixture.closing_balance.balance.amount,String(after));
+ const sample=()=>structuredClone(statementFixture);
+ let s=sample();s.statement_info.components_complete=false;assert.deepEqual(errors(s),[]);
+ for(const [value,valid] of [['-9223372036854775808',true],['-9223372036854775809',false],['-0',false],['1.00',false]]){
+  s=sample();s.rows[0].balance_after.amount=value;assert.equal(errors(s).length===0,valid,value);
+ }
+ const usd={...fixture('statement.valid'),account_currency:'USD',rows:[],opening_balance:{date:'2026-10-01',balance:{currency:'USD',amount:'-0.01'}}};
+ const usdCheck=()=>validateResult('statement',usd,{...context,identifiers:{...identifiers,accounts:[{...identifiers.accounts[0],currency:'USD'}]}}).errors;
+ assert.deepEqual(usdCheck(),[]);usd.opening_balance.balance.amount='-0.00';assert(usdCheck().length);
+ s=sample();s.rows[0].settlement.amount='-1200';assert(errors(s).length);
+ s=sample();s.statement_info.components[0].row_id=s.file_id;assert(errors(s).some(e=>e.includes('row_id')));
+ s=sample();s.rows[0].locations[0].file_id=s.account_id;assert(errors(s).some(e=>e.includes('file_id')));
+});
+await test('new and legacy statement tasks separate draft, authorized publication and download',async()=>{
+ for(const extended of [false,true]){
+  const task=fixture('statement-tasks')[extended?'current':'legacy'];
+  const created=await svc.createTask('alice',task,'statement-capability-'+extended);
+  async function upload(name,content){
+   const bytes=Buffer.from(content);
+   return svc.upload('alice',await svc.task('alice',created.id),new Request('https://desk.example/files?name='+name,
+    {method:'POST',body:bytes,headers:{'content-length':String(bytes.length),'x-content-sha256':await sha(bytes)}}));
+  }
+  const idFile=await upload('identifiers.json',JSON.stringify(identifiers));
+  let content=JSON.stringify(statementFixture);
+  for(const [i,id] of fixtureSources.entries()){
+   const file=await upload('page'+i+'.txt','page '+i);
+   content=content.replaceAll(id,file.fileId);
+  }
+  await svc.changeStatus('alice',await svc.task('alice',created.id),'queued','');
+  await svc.changeStatus('alice',await svc.task('alice',created.id),'analyzing','');
+  const detail=value(await tool('get_analysis_task',{taskId:created.id}));
+  assert(detail.outputRules.includes(extended?'components':'重建'));
+  assert.deepEqual(detail.context.source_file_ids.sort(),detail.files.filter(f=>f.id!==idFile.fileId).map(f=>f.id).sort());
+  const submit=async content=>value(await tool('submit_analysis_result',{taskId:created.id,inputRevision:detail.inputRevision,content,summary:'Synthetic scan'}));
+  let d=await submit(content);assert.equal(d.results[0].state,'draft');
+  if(!extended){
+   assert(d.results[0].validation.errors.some(s=>s.includes('重建')));
+   await assert.rejects(svc.publishResult('alice',await svc.task('alice',d.id),d.results[0].id),e=>e.status===422);
+   // A pre-upgrade draft may have stored a clean validation under the old schema.
+   database.prepare("UPDATE results SET validation=? WHERE id=?").run(JSON.stringify({errors:[],warnings:[]}),d.results[0].id);
+   await assert.rejects(svc.publishResult('alice',await svc.task('alice',d.id),d.results[0].id),e=>e.status===422);
+   d=await submit(JSON.stringify({...fixture('statement.valid'),statement_info:{total:{currency:'JPY',amount:'1520'}}}));
+   assert(d.results[0].validation.errors.length);
+   content=JSON.stringify(fixture('statement.valid'));d=await submit(content);
+  }
+  assert.deepEqual(d.results[0].validation.errors,[]);
+  let invalid=await submit('{}');assert.equal(invalid.results[0].state,'draft');assert(invalid.results[0].validation.errors.length);
+  await assert.rejects(svc.publishResult('alice',await svc.task('alice',d.id),invalid.results[0].id),e=>e.status===422);
+  const ready=value(await tool('publish_analysis_result',{taskId:d.id,resultId:d.results[0].id}));
+  assert.equal(ready.status,'ready');
+  const result=ready.results.find(r=>r.state==='ready');assert.equal(await (await svc.download('alice',result.fileId)).text(),content);
+ }
+});
 await test('invalid JSON and total request size fail outside tool envelope',async()=>{
  let r=await rpc('tools/list',{}, {raw:'{'});assert.equal(r.status,400);assert.equal(r.body.error.code,-32000);
  r=await rpc('tools/list',{}, {raw:' '.repeat(2500001)});assert.equal(r.status,413);

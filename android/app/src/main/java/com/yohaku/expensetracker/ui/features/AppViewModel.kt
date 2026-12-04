@@ -24,7 +24,7 @@ sealed interface AppState {
 data class OccurrenceConfirmation(val bookId:String,val occurrenceId:String,val draft:EntryDraft,val foreignCurrency:Boolean,val review:LedgerChangeReview?=null,val issue:String?=null,val refreshed:Boolean=false,val confirmingNegative:Boolean=false)
 data class PendingEntrySave(val review:LedgerChangeReview,val needsReview:Boolean)
 data class MediaImportProgress(val session:String,val current:Int,val total:Int)
-data class StatementImportSeed(val bookId:String,val accountId:String,val note:String)
+typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRequestTarget
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
 data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,7 +43,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val statementReturn=MutableStateFlow<StatementSupplementSeed?>(null)
     val commands by lazy{cloud?.commands?:com.yohaku.expensetracker.data.command.CommandRepository(repository,preferences=preferences)}
     val selectedStatementBatch=MutableStateFlow<String?>(null)
-    /** Account and period handed from the home reconciliation reminder to the statement handoff sheet, consumed once. */
+    /** Target stays attached to the local picker until submitted or dismissed. */
     val statementImportSeed=MutableStateFlow<StatementImportSeed?>(null)
     internal val activeFinancialDraft=MutableStateFlow<FinancialDraftSession?>(null)
     internal val financialDraftSessions=java.util.concurrent.ConcurrentHashMap<String,FinancialDraftSession>()

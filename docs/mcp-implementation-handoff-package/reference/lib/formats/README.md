@@ -13,9 +13,9 @@
 
 ## 共通字段与约束
 
-`kind` 必须准确，`version` 必须是整数1；未知版本拒绝。兼容的额外字段可忽略，不能依赖额外字段产生业务效果。未知值使用 `null` 或省略可选字段，不能填0、空日期或猜测金额。所有ID均为规范36字符UUID（大小写可接受，但生成和交换时保持原ID文本）；账本、账户、交易、小票、图片ID只从应用提供的标识/清单复制。file_id、row_id、bundle_id、item_id由生成方分配稳定UUID，修正同一资料时保留ID；不要每次转换同一文件都换ID。
+`kind` 必须准确，`version` 必须是整数1；未知版本拒绝。兼容的额外字段可忽略，不能依赖额外字段产生业务效果。未知值使用 `null` 或省略可选字段，不能填0、空日期或猜测金额。所有ID均为规范36字符UUID（大小写可接受，但生成和交换时保持原ID文本）；账本、账户、交易、小票、图片ID只从应用提供的标识/清单复制。file_id、row_id、bundle_id、item_id由生成方分配稳定UUID，重发同一结果时保留ID；不要每次转换同一文件都换ID。
 
-货币对象为 `{"currency":"JPY","amount":"1200"}`，支持JPY/CNY/USD。JPY整数；CNY/USD恰好两位小数，如 `"12.50"`；不允许指数、正负号、千位分隔、前导0或JSON数值。金额非负，不能超过应用Long最小货币单位范围（9223372036854775807）。方向独立表达。数量和单价允许更多小数位；汇率必须大于0。未知金额与已知0不同。
+货币对象为 `{"currency":"JPY","amount":"1200"}`，支持JPY/CNY/USD。JPY整数；CNY/USD恰好两位小数，如 `"12.50"`；不允许指数、正负号、千位分隔、前导0或JSON数值。普通金额非负（流水余额见下表），不能超过应用Long最小货币单位范围（9223372036854775807）。方向独立表达。数量和单价允许更多小数位；汇率必须大于0。未知金额与已知0不同。
 
 日期为有效公历 `YYYY-MM-DD`。明确时刻可用 `occurred_at`（带偏移ISO时间）和 `time_zone`（IANA时区），不从摘要猜测日期。修订号为正整数。
 
@@ -28,7 +28,25 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 3. 明确 `date_basis`：`posted_date` 表示实际入账日，`occurred_date` 表示交易发生日。每行 `date` 必须采用该语义；若对应可选日期也提供，两者必须相同。银行账户通常用入账日，信用卡通常用明细列出的利用日；按资料格式判断，只有资料本身确实看不出时才向用户核对。收支方向按金额栏或正负号判断。
 4. 每行填写唯一 `row_id`、`date`、`direction`、`settlement`、`summary`；银行原流水号/页行号放 `source_ref`。同日同额真实多笔必须保留各行。摘要原文保留，转换辅助解释另放 `note`。
 5. `settlement` 是此账户的实际入账金额（币种必须与账户一致），流入in、流出out。信用卡消费out、还款退款in。银行付款out、收款in。可选 `original`、`occurred_date`、`posted_date`、`fees`、`exchange_rate` 只填已知事实；`event_hint` 可为expense/income/transfer/repayment/refund/borrowing，仅辅助查找。
-6. `statement_info` 可补principal/fees/total货币对象及payment_date，只作独立资料，不能因导入覆盖已确认账单或计划。
+6. 根据创建任务时的 `context.statement_output` 选择输出。只有精确值 `period-evidence-v1` 允许下表的账期证据。旧任务只接收原 v1 区间交易行、`complete`、`issues`，省略整个 `statement_info` 及新增字段。旧手机会用任意账单头预填单笔，单看旧格式金额无法证明它属于哪一期。原件需要表达整期、组成覆盖或其他必要证据时，设为 `needs_info`，告知“请升级手机并重建流水任务”。用户备注、应用版本及办理任务的能力文件均不参与判定。
+
+| 位置 | 可选字段及含义 |
+| --- | --- |
+| `statement_info` | `original_period` 是原件标注的账期月份 YYYY-MM；实际账期起止用 `period_from / period_to`，与顶层交易区间分别填写；`closing_date` 是结账日，`payment_date` 是扣款日。独立保存原件的 `principal / fees / total` 货币对象。 |
+| 账单范围与状态 | `scope` 为 `whole_period / single_installment / unspecified`。`status` 为 `confirmed / provisional / unspecified`。原件未说明用 unspecified，缺省表示此文件未提供该事实。只有原件明确指向某个期次才标单期。 |
+| 覆盖 | 顶层 `complete` 只管 from–to 的所有真实交易。`statement_info.components_complete` 单独指本期应付组成齐全（true）、有缺（false）或未知（null/省略）。交易齐全仍可能缺往期分期、息费。 |
+| `rows[]` | `payment.method` 为 single、installment、revolving、bonus、deferred、other；`payment.installment_number / installment_count` 分别是从 1 起的期序及总期数，期序不能大于总期数。`current_share` 是本期份额；`settlement` 仍是本行真实收支。 |
+| `statement_info.components[]` | `kind` 为 purchase、installment、revolving、interest、fee、carryover、credit（抵减）或 other；`amount` 是非负的当期组成金额。可用 `row_id` 指向本批行，或用 `original_date / original_period / payment / source_ref / locations` 指向往期来源。组成不是新交易；区间外原利用日只放组成或本行明确的辅助日期。 |
+| 来源 | 行、账单头、组成及期初期末余额各可有 `locations[]`。每项的 `file_id` 复制本任务输入原件 ID（标识 JSON 除外），可加从 1 起的 `page / line`。同一事实来自多份原件时逐份列出。行与组成可另保留原文 `source_ref`。 |
+| 余额 | `opening_balance / closing_balance` 各含原件的 `date` 与货币对象 `balance`。行内 `balance_after` 为该行日期的行后余额。余额以目标账户的 App 账面口径表示：银行存款为正、透支为负（in 加，out 减）；信用卡和贷款欠款为正、溢缴或贷方余额为负（消费或借入 out 加，退款或清偿 in 减）。原件正数「ご請求残高」若明确为欠款余额则保留正号，「お預り金」表示溢缴时取负号。贷款若仅列含未入账息费的还款总额，不能将它当成未还本金。仅列本期应付总额时填 statement_info.total，不能当成账户余额。只有余额允许负号，禁止负零；JPY 为整数，CNY/USD 固定两位小数。按账户币种验证，最小货币单位范围为 −9223372036854775808 至 9223372036854775807。本期份额和组成金额也使用账户币种。 |
+
+换生成的文件／行 ID 或行顺序后，内容指纹仍能找到原批次；引用本批行的组成跟随行一起比较。补页形成新证据版本时分配新 file_id，原批次及原 JSON 保留。JSON 中可恢复来源身份；云端上传暂存图片不随整库附件离线备份。
+
+从账户或差额处发起时，创建上下文可有 `account_type` 和 `statement_target`。目标含 bookId/accountId、所选 month 或 from/to、已知 paymentDate、问题 note；补图可有 batchId/rowId；已有领取记录时 previousResult 固定创建补图任务时的 taskId、resultId 和 version。具体期次可有 billId。它们用于手机回到同一问题。覆盖、余额与期次仍须取自原件；账单扣款月份可以不同于交易区间。明细未声明完整顺序和余额是否含所有分录，校验器只核对单个余额的格式、币种、日期和范围。
+
+领取经预览保存为本地资料。整期、暂定、状态或期别未证实的头只作待对正资料。只有 confirmed + single_installment、原币种一致、扣款日与合计及已知拆分符合账单规则，才开放单期确认预览。原件按输入 ID 与 SHA-256 打开；同一任务各结果版本保留当时的来源。完整备份可在新设备恢复识别 JSON 和来源身份；离线缺图可从同一站点取回原件或补图。
+
+示例目录的 `statement.valid.json` 是旧版交易，`statement.period.json` 含贷方余额和往期分期，`statement.partial.json` 展示缺少第二页的暂定账单。`statement-tasks.json` 列出新旧任务上下文。实际转换须替换为任务提供的身份。
 
 同账户、同方向、指定日期语义和实际金额精确一致才能完全匹配；逐条占用资金端。同日同额有多条流水或多个候选分录时留供人工选择。日期/金额差异留作人工处理；接受差异仍为差异。转账和还款两端各自核对，不将未导入的另一账户判漏记。相同file_id或内容指纹提示重复，区间重叠单列提示，不能按同日同额删真实行。
 

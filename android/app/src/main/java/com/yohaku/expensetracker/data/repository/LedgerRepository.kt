@@ -119,7 +119,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         val old=dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
         dao.putBook(old.copy(setupStep=step))
     } }
-    suspend fun saveAccount(bookId:String,name:String,type:AccountType,currency:Currency,opening:Money,date:String,accountId:String?=null,defaultCardPayment:String?=null):String = db.withTransaction {
+    suspend fun saveAccount(bookId:String,name:String,type:AccountType,currency:Currency,opening:Money,date:String,accountId:String?=null,defaultCardPayment:String?=null,statementReminderEnabled:Boolean?=null):String = db.withTransaction {
         require(dao.book(bookId)!=null){"账本不可用 / 帳簿が利用できません"}
         require(name.isNotBlank()){ "请输入名称 / 名前を入力してください" };require(opening.currency==currency);LocalDate.parse(date)
         val old=accountId?.let{dao.account(bookId,it) ?: error("账户不存在 / 口座がありません")}
@@ -127,7 +127,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         require(old==null || old.currency==currency.name || !accountUsage(bookId,old.id).inUse){"已有交易、规划或金融资料的账户币种不可更改 / 記録・予定・金融情報がある口座の通貨は変更できません"}
         require(defaultCardPayment==null||type==AccountType.CREDIT&&defaultCardPayment in cardPaymentDefaults){"请选择支持的信用卡默认付款方式 / 対応するカードの既定支払方法を選択してください"}
         val defaultChoice=if(type==AccountType.CREDIT)defaultCardPayment?:old?.defaultCardPayment?:"SINGLE" else null
-        val account=AccountEntity(bookId,old?.id?:id(),name.trim(),type.name,currency.name,opening.minor,date,old?.active?:true,defaultChoice)
+        val account=AccountEntity(bookId,old?.id?:id(),name.trim(),type.name,currency.name,opening.minor,date,old?.active?:true,defaultChoice,statementReminderEnabled?:old?.statementReminderEnabled?:true)
         dao.putAccount(account);account.id
     }
     suspend fun saveCategory(bookId:String,name:String,kind:EntryKind,parentId:String?,categoryId:String?=null,favorite:Boolean=false,icon:CategoryIconChoice=CategoryIconChoice.Auto):String = db.withTransaction {

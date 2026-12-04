@@ -34,43 +34,57 @@ import java.time.YearMonth
     val finance by vm.financialState.collectAsStateWithLifecycle()
     // Card periods depend on billing rules; wait for every source rather than flash calendar-month guesses.
     val rules=finance?.takeIf{it.book.id==s.book.id}?.rules
-    val due=remember(s.accounts,batches,skips,rules,today) {
+    val files=remember(batches){batches.orEmpty().map{it to FileProtocols.statement(it.originalJson)}}
+    val due=remember(s.accounts,files,skips,rules,today) {
         if(batches==null||skips==null||rules==null)emptyList()
         else statementDuePeriods(s.accounts,rules,
-            batches!!.map{FileProtocols.statement(it.originalJson)}.groupBy({it.account_id},{LocalDate.parse(it.from) to LocalDate.parse(it.to)}),
+            files.map{it.second}.filter{it.complete&&it.issues.isEmpty()}
+                .groupBy({it.account_id},{LocalDate.parse(it.from) to LocalDate.parse(it.to)}),
             skips!!.map{it.accountId to it.periodEnd}.toSet(),today)
     }
     var open by rememberSaveable(s.book.id){mutableStateOf(false)}
     LaunchedEffect(due.isEmpty()){if(due.isEmpty())open=false}
     if(due.isEmpty())return
-    val byAccount=due.groupBy{it.accountId}
     fun name(id:String)=s.accounts.first{it.id==id}.name
     @Composable fun label(p:StatementDuePeriod):String {
         val m=YearMonth.from(p.end)
-        val month=if(m.year==today.year)word("${m.monthValue}月","${m.monthValue}月")else word("${m.year}年${m.monthValue}月","${m.year}年${m.monthValue}月")
-        return month+if(p.card)word("账单","請求分")else word("流水","明細")
+        return (if(m.year==today.year)"${m.monthValue}月" else "${m.year}年${m.monthValue}月")+
+            if(p.card)word("账单","請求分")else word("流水","明細")
     }
-    val parts=byAccount.entries.take(2).map{(id,periods)->name(id)+" "+(periods.singleOrNull()?.let{label(it)}?:word("${periods.size} 期","${periods.size}期間"))}
-    val summary=parts.joinToString(word("、","、"))+(if(byAccount.size>2)word(" 等 ${byAccount.size} 个账户"," ほか計${byAccount.size}口座")else "")+word(" 已确定，可以核对","が確定。照合できます")
+    val parts=due.take(2).map{name(it.accountId)+" "+label(it)}
+    val summary=parts.joinToString("、")+(if(due.size>2)word(" 等 ${due.size} 户"," ほか計${due.size}口座")else "")+
+        " · "+word("这期可以开始核对","この期間の明細を照合できます")
     HomeStatementDueLine(summary){open=true}
     if(open)YSheet(word("可以核对的流水","照合できる明細"),{open=false}) {
-        YText(word("期间结束两天后出现；导入覆盖整个期间的流水后自动消失。","期間終了の2日後に表示。期間全体の明細を取り込むと消えます。"),12,color=LocalYohaku.current.muted)
-        val notePrefix=word("核对期间：","照合期間：")
-        byAccount.forEach{(id,periods)->
+        due.forEach{p->
+            val id=p.accountId
+            val relevant=files.filter{(_,f)->f.account_id==id&&f.from<=p.end.toString()&&f.to>=p.start.toString()}
+            val prior=relevant.maxByOrNull{it.first.createdAt}
+            val gaps=p.missing.joinToString("、"){"${it.first} — ${it.second}"}
+            val withoutFiles=uncoveredDays(p.start,p.end,relevant.map{(_,f)->LocalDate.parse(f.from) to LocalDate.parse(f.to)})
+            val absent=withoutFiles.joinToString("、"){"${it.first} — ${it.second}"}
+            val question=if(prior==null)word("核对本期流水","この期間の明細を照合")else listOfNotNull(
+                if(absent.isNotEmpty()&&absent!=gaps)word("尚无资料：","資料未提出：")+absent else null,
+                word("待补区间：","補完が必要な期間：")+gaps).joinToString("\n")
             ThemeAuditPanel(name(id),Modifier.testTag("statement-due-$id")) {
-                RecordFacts(periods.map{label(it) to "${it.start} — ${it.end}"},audit=true)
-                Spacer(Modifier.height(16.dp))
+                RecordFacts(listOf(label(p) to "${p.start} — ${p.end}"),audit=true)
+                prior?.second?.let{file->YText(word("已提供资料","届いている資料")+" · ${file.from} — ${file.to}",12)}
+                if(prior!=null)YText(question,12,Modifier.testTag("statement-due-missing-$id"))
+                // The primary action keeps its own line; Japanese labels are too long to share it with two links.
+                YButton(word("选截图核对","画像を選んで照合"),{
+                    open=false
+                    vm.statementImportSeed.value=StatementImportSeed(s.book.id,id,question,from=p.start.toString(),to=p.end.toString(),
+                        paymentDate=p.paymentDate?.toString(),batchId=prior?.first?.id)
+                },Modifier.fillMaxWidth().testTag("statement-due-import-$id"),primary=true)
                 YActionRow {
-                    YButton(word("去核对","照合する"),{
-                        vm.statementImportSeed.value=StatementImportSeed(s.book.id,id,notePrefix+"${periods.first().start} — ${periods.last().end}")
-                        open=false;vm.navigate("statement-import")
-                    },Modifier.testTag("statement-due-import-$id"),primary=true,compact=true)
-                    YLink(if(periods.size==1)word("本期不核对","今回は照合しない")else word("这些期间不核对","これらは照合しない"),{
+                    YLink(word("本期不核对","今回は照合しない"),{
                         vm.execute(onSuccess={vm.haptic(Haptic.Done)}){
-                            val now=System.currentTimeMillis()
-                            vm.repository.db.fileWorkflowDao().putReviewSkips(periods.map{StatementReviewSkipEntity(s.book.id,id,it.end.toString(),now)})
+                            vm.repository.db.fileWorkflowDao().putReviewSkips(listOf(StatementReviewSkipEntity(s.book.id,id,p.end.toString(),System.currentTimeMillis())))
                         }
                     },Modifier.testTag("statement-due-skip-$id"))
+                    YLink(word("关闭此户提醒","この口座の通知をオフ"),{
+                        vm.execute{vm.repository.dao.setStatementReminder(s.book.id,id,false)}
+                    },Modifier.testTag("statement-due-disable-$id"))
                 }
             }
         }

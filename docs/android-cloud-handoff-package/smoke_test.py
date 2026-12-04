@@ -47,6 +47,9 @@ def main():
  if not s:
   if not a.type or not a.title:raise ValueError('首次创建需 --type 和 --title')
   s={'idempotencyKey':str(uuid.uuid4()),'payload':{'type':a.type,'title':a.title,'instructions':'开发联调测试，请按v1协议返回结果。','context':{}},'sources':[]}
+  if a.type=='statement':
+   s['payload']['context']['statement_output']='period-evidence-v1'
+   s['payload']['instructions']='流水转换保留原账期、状态、组成覆盖及原件余额。按任务 outputRules 与 outputSchema 输出。'
   for f in files:
    size=f.stat().st_size
    if not 0<size<100_000_000:raise ValueError('每份源文件需大于0且严格小于100MB')

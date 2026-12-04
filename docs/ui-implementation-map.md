@@ -618,7 +618,7 @@ CommandAssistantRoundTripTest使用磁盘测试库、真实任务准备/advance�
 - UI30：云端确认及明细显示来源→目标、操作、非零分类与位置待整理说明，常规双列、窄屏大字单列，完整 effect 字段保留。测试 `CommandFlowTest#merchantOriginalNamePreviewAcrossLooks`、`#ledgerCombinationPreviewAcrossLooks`。
 - 端到端入口 `MerchantFlowTest#merchantUpgradeEndToEndAcrossLooks`；历史／来源链／分页／记录入口由 `#historyPagesProfilesMergeSourcesAndRecordEntrancesAcrossLooks` 覆盖，空状态与重名由 `#emptyMerchantHistoryAcrossLooks`、`#ambiguousOriginalNamesRemainVisibleWithoutInferredOwnership` 覆盖。S24 Ultra 与 320dp/fontScale 1.3 三主题×中日文截图、实际回归结果和行为表覆盖统一见 [Android 商户最终验收](../android/README.md#商户改造最终验收2026-11-10)。
 
-UI01／UI21首页核对提示（2026-11-13）：`HomeStatementDue.kt` 在日均面板下方按 `statementDuePeriods` 显示一行合并提示，无到期期间时不占位；点开为期间弹层（`ThemeAuditPanel`+`RecordFacts`），「去核对」带账户与期间进入导入页并直接打开云端流水转换弹层，「本期不核对」写入跳过记录。杂志为上下发丝线与 RECONCILE 刊头小字，手账为红笔「核对」斜章与虚线，小物为浅底圆角收纳条与彩色圆点。测试 `StatementDueTest`（期间切分、半期、多期、拼接覆盖、跳过）与 `StatementDueFlowTest#closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped`（三主题中日文，含截图）。
+UI01／UI21首页核对提示（2026-11-13）：`HomeStatementDue.kt` 在日均面板下方按 `statementDuePeriods` 显示一行合并提示，无到期期间时不占位；点开为期间弹层（`ThemeAuditPanel`+`RecordFacts`），阶段 3 更新后，「选截图核对」携账户、期间及已知扣款日在原处打开资料弹层，「本期不核对」写入跳过记录。杂志为上下发丝线与 RECONCILE 刊头小字，手账为红笔「核对」斜章与虚线，小物为浅底圆角收纳条与彩色圆点。测试 `StatementDueTest`（最近到期、首个半期、拼接覆盖、按户关闭、跳过）与 `StatementDueFlowTest#closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped`（三主题中日文，含截图）。
 
 ### 2026-11-13 周期账单 / 月分类预算 / 金额算式
 
@@ -643,3 +643,9 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 手机保存的付款规则可在该版本的历史中预览撤销。规则、重算期次、回填预测及修订共用一次本机撤销，后续编辑或新增外部引用有冲突时，保留现状并列出冲突。
 
 还款总览与账单共用扣款组选择。分组使用杂志金额栏线、手账带日期的账目行、小物独立对象卡。付款核对预览沿用各主题的付款摘要，列出实扣、实收、清偿日期、付款端费用、待查差额与凭据。流程和六外观截图入口见 Android README 的「阶段 2b」。
+
+## 账户易用性阶段 3 · 资料归档与原件
+
+银行、信用卡和贷款详情、付款差额、月账单、具体期次、流水差异及最近一期提醒接入同一就地选图弹层。杂志沿用栏线、字号与数字层级，手账以日期和折页资料行呈现，小物使用圆角资料卡和操作面板。目标户、待核期间、已知扣款日、待查问题及本地资料状态随入口带入。相同期间可直接打开已存批次。
+
+领取预览可仅归档，也可确认后查看该批次。整期头、暂定头和旧格式未声明范围的头显示待对正；单期确定额经现有金额校验后进入正式账单选择器。批次摘要和各行、组成提供原件入口。完整性、缺页、源文件名、页行及缺图状态支持中日文。视觉入口与截图名见 Android README 的阶段 3。

@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "16d3c4ec239557d920073a33108ad546732742f22570169f388f502e1c311ac2",
+    "catalogDigest": "ee0bdf5d6df0d4f739b10271a295d16556bf370df62c0974799498d8ecb5d0f7",
     "commands": [
         {
             "comparisonFields": [
@@ -31,14 +31,15 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full account save: account omitted/null creates; type=CREDIT even on edit, so explicitly supply the existing type for non-CREDIT accounts. name/currency/openingMinor/openingDate required. defaultCardPayment omitted/null preserves the existing choice on edit. New CREDIT defaults to SINGLE, other types have no default. CREDIT accepts SINGLE, ACCOUNT_RULE or REVOLVING. creditLimit omitted/null preserves existing settings; it cannot delete a configuration. Assistant proposal convention: for a current/now state, use task asOfDate for openingDate; no debt means openingMinor=0 and zero usage anchors when adding creditLimit. List every assumption in message, never supply USER_FACT flags. Credit-limit object is a full version: required nullable fields must be present, not omitted. totalMinor is the known total capacity; installmentMinor/revolvingMinor are separate sublimits, combinedMinor is the shared subpool cap, sharing is TOTAL_ONLY/SEPARATE_CAPS/SHARED_SUBPOOL; use null for unspecified caps/sharing, never infer them from the total. usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor are usage at basisDate, not balances computed by the assistant; unknown=null, explicit no debt/no occupancy permits 0 for all three, subject to phone USER_FACT. For current/now statements, effectiveFrom and basisDate may both use task asOfDate, with assumptions in message; basisDate<=effectiveFrom<=phone today. recovery is PAYMENT_DATE/PLATFORM_CONFIRMATION/MANUAL or null unknown; usageBasis is PRINCIPAL_ONLY/PLATFORM_ONLY or null unknown; usageStart is TRANSACTION_DATE/ACCOUNT_POSTING_DATE or null (default); zoneId is explicit; recoveryDelayDays defaults to 0 and only applies to PAYMENT_DATE. Unknown policies are valid saved configuration: automatic available-limit estimates remain unknown unless usageBasis=PRINCIPAL_ONLY and recovery/usageStart are known. They do not block creating the account, saving the stated total limit or saving a billing rule. Do not invent bank-specific recovery/usage policies just to produce a numeric estimate.",
+            "defaults": "Full account save: account omitted/null creates; type=CREDIT even on edit, so explicitly supply the existing type for non-CREDIT accounts. name/currency/openingMinor/openingDate required. statementReminderEnabled (bank/card reconciliation reminder) defaults to true on creation; omitted/null preserves the setting on edit. defaultCardPayment omitted/null preserves the existing choice on edit. New CREDIT defaults to SINGLE, other types have no default. CREDIT accepts SINGLE, ACCOUNT_RULE or REVOLVING. creditLimit omitted/null preserves existing settings; it cannot delete a configuration. Assistant proposal convention: for a current/now state, use task asOfDate for openingDate; no debt means openingMinor=0 and zero usage anchors when adding creditLimit. List every assumption in message, never supply USER_FACT flags. Credit-limit object is a full version: required nullable fields must be present, not omitted. totalMinor is the known total capacity; installmentMinor/revolvingMinor are separate sublimits, combinedMinor is the shared subpool cap, sharing is TOTAL_ONLY/SEPARATE_CAPS/SHARED_SUBPOOL; use null for unspecified caps/sharing, never infer them from the total. usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor are usage at basisDate, not balances computed by the assistant; unknown=null, explicit no debt/no occupancy permits 0 for all three, subject to phone USER_FACT. For current/now statements, effectiveFrom and basisDate may both use task asOfDate, with assumptions in message; basisDate<=effectiveFrom<=phone today. recovery is PAYMENT_DATE/PLATFORM_CONFIRMATION/MANUAL or null unknown; usageBasis is PRINCIPAL_ONLY/PLATFORM_ONLY or null unknown; usageStart is TRANSACTION_DATE/ACCOUNT_POSTING_DATE or null (default); zoneId is explicit; recoveryDelayDays defaults to 0 and only applies to PAYMENT_DATE. Unknown policies are valid saved configuration: automatic available-limit estimates remain unknown unless usageBasis=PRINCIPAL_ONLY and recovery/usageStart are known. They do not block creating the account, saving the stated total limit or saving a billing rule. Do not invent bank-specific recovery/usage policies just to produce a numeric estimate.",
             "description": "Create/edit CASH, BANK, CREDIT, LOAN or IC accounts, opening balance/debt and opening date. Optional creditLimit covers total/installment/revolving/shared sublimits, usage anchor, recovery policy/delay, usage start and timezone. Payment modes/bonus windows are financialRule.addVersion.",
             "example": {
                 "currency": "JPY",
                 "defaultCardPayment": "SINGLE",
                 "name": "カード",
                 "openingDate": "2026-11-01",
-                "openingMinor": 30000
+                "openingMinor": 30000,
+                "statementReminderEnabled": true
             },
             "inputSchema": {
                 "additionalProperties": false,
@@ -272,6 +273,16 @@
                     },
                     "openingMinor": {
                         "type": "integer"
+                    },
+                    "statementReminderEnabled": {
+                        "anyOf": [
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     },
                     "type": {
                         "enum": [

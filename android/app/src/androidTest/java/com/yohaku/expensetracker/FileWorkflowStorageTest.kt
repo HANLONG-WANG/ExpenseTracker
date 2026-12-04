@@ -69,6 +69,42 @@ class FileWorkflowStorageTest {
         assertEquals(1, snapshot().events.size)
         assertEquals(8900L, snapshot().balance(snapshot().accounts.single()))
     }
+    @Test fun historicalFingerprintAndLinkedSupplementSurviveRegeneratedIds() = runBlocking {
+        val oldBook = "00000000-0000-4000-8000-000000000002"
+        val oldAccount = "00000000-0000-4000-8000-000000000003"
+        repo.dao.putBook(repo.dao.book(book)!!.copy(id = oldBook))
+        repo.dao.putAccount(repo.dao.account(book, account)!!.copy(bookId = oldBook, id = oldAccount))
+        val original = statement().copy(book_id = oldBook, account_id = oldAccount)
+        val row = original.rows.single()
+        // Captured v1 projection includes the legacy null row fields and statement_info:null.
+        val oldHash = "05ed62676116a4f478ca1a4b06d4713b5aeaf25ba1772eaf2e4af5f448b0f714"
+        val oldRaw = """{"kind":"yohaku.statement","version":1,"file_id":"${original.file_id}","book_id":"$oldBook",
+            "account_id":"$oldAccount","account_currency":"JPY","from":"2026-10-01","to":"2026-10-31",
+            "date_basis":"posted_date","complete":true,"source":"銀行","issues":[],"rows":[{"row_id":"${row.row_id}",
+            "date":"2026-10-14","direction":"out","settlement":{"currency":"JPY","amount":"1000"},"summary":"原文"}]}"""
+        db.fileWorkflowDao().insertStatement(StatementBatchEntity(oldBook, original.file_id, oldAccount, oldHash, oldRaw, 1L))
+        suspend fun preview(file: StatementFile) = repo.previewStatement(oldBook, FileProtocols.json.encodeToString(file))
+        val reissued = original.copy(file_id = repo.id(), rows = listOf(row.copy(row_id = repo.id(), locations = emptyList())))
+        assertEquals(original.file_id, preview(reissued).duplicateBatchId)
+        val source = StatementLocation(repo.id(), page = 2, line = 1)
+        val component = StatementComponent("installment", FileMoney("JPY", "200"), row_id = row.row_id, locations = listOf(source))
+        val prior = StatementComponent("installment", FileMoney("JPY", "300"), original_date = "2026-08-18",
+            payment = StatementPayment("installment", 3, 6), locations = listOf(source))
+        val supplement = original.copy(file_id = repo.id(), opening_balance = StatementBalance("2026-09-30", FileMoney("JPY", "-200")),
+            statement_info = StatementInfo(original_period = "2026-10", scope = "whole_period", status = "provisional",
+                components = listOf(component, prior), components_complete = false))
+        val extra = preview(supplement)
+        assertNull(extra.duplicateBatchId)
+        val saved = repo.saveStatement(oldBook, extra, acceptOverlap = true)
+        assertEquals(extra.originalJson, db.fileWorkflowDao().statement(oldBook, saved)!!.originalJson)
+        val info = supplement.statement_info!!
+        val relinked = component.copy(row_id = reissued.rows.single().row_id)
+        val changed = supplement.copy(file_id = reissued.file_id, rows = reissued.rows,
+            statement_info = info.copy(components = listOf(prior, relinked)))
+        assertEquals(saved, preview(changed).duplicateBatchId)
+        val newPage = prior.copy(locations = listOf(source.copy(page = 3)))
+        assertNull(preview(changed.copy(statement_info = info.copy(components = listOf(newPage, relinked)))).duplicateBatchId)
+    }
     @Test fun invalidTargetIsRejectedAndCreditDirectionFollowsAccountCashFlow() = runBlocking {
         val other = repo.createBook("別帳簿", Currency.JPY)
         try { repo.previewStatement(other, FileProtocols.json.encodeToString(statement())); fail("wrong book") } catch (_: IllegalArgumentException) { }
