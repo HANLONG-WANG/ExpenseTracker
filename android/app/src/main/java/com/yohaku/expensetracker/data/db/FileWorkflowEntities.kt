@@ -36,8 +36,21 @@ data class ReceiptItemDocumentEntity(val bookId: String, val receiptId: String,
 ])
 data class StatementLocalUndoEntity(val bookId:String,val scope:String,val token:String,val payload:String)
 
+/** A reading of an external account, independent of ledger postings and command undo. */
+@Entity(tableName="balance_observations", primaryKeys=["bookId","id"], foreignKeys=[
+    ForeignKey(entity=AccountEntity::class,parentColumns=["bookId","id"],childColumns=["bookId","accountId"])
+], indices=[Index(value=["bookId","accountId"])])
+data class BalanceObservationEntity(val bookId:String,val id:String,val accountId:String,val date:String,
+    val point:String,val time:String?,val basis:String,val currency:String,val amountMinor:Long,
+    val source:String,val savedAt:Long,val paymentDate:String?=null)
+
 @Dao
 interface FileWorkflowDao {
+    @Insert suspend fun insertObservation(reading:BalanceObservationEntity)
+    @Query("SELECT * FROM balance_observations WHERE bookId=:bookId ORDER BY date,savedAt,id")
+    fun observations(bookId:String):Flow<List<BalanceObservationEntity>>
+    @Query("DELETE FROM balance_observations WHERE bookId=:bookId AND id=:id")
+    suspend fun deleteObservation(bookId:String,id:String)
     @Upsert suspend fun putLocalUndo(row:StatementLocalUndoEntity)
     @Query("SELECT token FROM statement_local_undo WHERE bookId=:bookId AND scope=:scope")
     fun localUndoToken(bookId:String,scope:String):Flow<String?>

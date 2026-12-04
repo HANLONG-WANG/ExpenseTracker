@@ -304,6 +304,7 @@ import java.time.format.DateTimeFormatter
     return word("撤销「${title}」","「${title}」を取り消す")
 }
 @Composable private fun undoObjectType(table:String)=when(table) {
+    "balance_observations"->word("账户余额观察","口座残高の観察記録")
     "receipt_item_documents"->word("本方案新增的商品文档","このプランで追加した商品文書");"analysis_preferences"->word("本方案设置的分析偏好","このプランで設定した分析項目");"attachment_links"->word("本方案建立的记录附件关系","このプランで作成した記録の添付関係");"receipts"->word("本方案建立的小票归属","このプランで作成したレシートの帰属");"receipt_images"->word("本方案建立的小票图片关系","このプランで作成したレシート画像の関連");
     "activities"->word("本方案新建的活动","このプランで作成したシーン");"activity_reserves"->word("本方案新建的预留","このプランで作成した確保");"recurrences"->word("本方案新建的周期规则","このプランで作成した定期ルール");"occurrences"->word("本方案生成的周期实例","このプランで作成した定期予定");"expected_incomes"->word("本方案新建的预计收入","このプランで作成した収入予定");"treats"->word("本方案新建的请客记录","このプランで作成したごちそう記録");"activity_budgets"->word("本方案设置的活动分类预算","このプランで設定したシーンのカテゴリ予算");"activity_participants"->word("本方案新增的活动参与关系","このプランで追加したシーンの参加関係");"book_features"->word("本方案新增的活动模式设置","このプランで追加したシーンモード設定");"treat_allocations"->word("本方案产生的请客份额","このプランによるごちそうの取り分");"reserve_uses"->word("本方案产生的预留使用关系","このプランによる確保の使用関係");"draft_media"->word("草稿暂存附件关系","下書きの添付関係");
     "books"->word("账本","帳簿");"categories"->word("分类","カテゴリ");"merchants"->word("商户","お店");"merchant_locations"->word("保存地点","保存した場所");"friends"->word("朋友","友達");"entry_templates"->word("记账模板","記録テンプレート");"budgets"->word("预算设置","予算設定");"settlements"->word("结算","決済");"transfers"->word("转账","振替");"expense_components"->word("手续费","手数料");"event_places"->word("记录地点","記録の場所");

@@ -30,11 +30,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,modifier:Modifier,chrome:PageChrome) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(emptyList())
-    val decisions by remember(s.book.id){vm.repository.db.fileWorkflowDao().decisions(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
-    val projections=remember(s,batches,decisions){s.reviewStatements(batches,decisions)}
+    val projections=balanceReviewProjections()
+    val batches=remember(projections){projections.map{it.batch}}
     val active=projections.find{it.batch.id==selected}?:projections.lastOrNull()
     val batchId=active?.batch?.id
     val sourceTasks by remember(s.book.id,active?.batch?.accountId){vm.repository.db.cloudDao().savedStatementTasks(s.book.id,active?.batch?.accountId.orEmpty())}.collectAsStateWithLifecycle(emptyList())
@@ -279,8 +278,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
                 RecordFacts(listOf(word("文件区间","明細期間") to "${file.from} — ${file.to}",
                     word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))
-                listOfNotNull(file.opening_balance?.let{word("期初账面余额","期首帳簿残高") to it},
-                    file.closing_balance?.let{word("期末账面余额","期末帳簿残高") to it}).forEach{(label,endpoint)->
+                listOfNotNull(file.opening_balance?.let{word("原件期初余额","原本の期首残高") to it},
+                    file.closing_balance?.let{word("原件期末余额","原本の期末残高") to it}).forEach{(label,endpoint)->
                     YText(label+" · "+endpoint.date+" · "+receiptCurrencyText(endpoint.balance.amount,endpoint.balance.currency),12)
                     StatementLocationLinks(endpoint.locations,origins){originalPage=it}
                 }
@@ -298,6 +297,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }) {
         active?.let{p->
             val file=p.file
+            activeAccount?.takeIf{file.opening_balance!=null || file.closing_balance!=null || file.rows.any{it.balance_after!=null} || file.statement_info?.total!=null}?.let{account->item("balance-comparison"){StatementItem{StatementBalances(s,account,p,vm){rowId=it}}}}
             val groups=openRows.groupBy{rowGroup(file,it)}
             val standalone=periodIndices.filter{i->
                 (i !in verified||matchedOpen)&&file.rows.none{it.row_id==components[i].row_id&&file.periodComponent(it)}

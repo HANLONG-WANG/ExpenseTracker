@@ -103,6 +103,7 @@
 - `book.create`：name、currency、startDate 必填，theme 默认 magazine，language 默认 zh，budgetMinor 默认 null。只新建空白账本。**v1 中同一方案后续步骤只能写 plan.book_id，不能写这个新账本**；book 输出只可用于 book.select 切换偏好，不能作为后续账本写入目标。要配置它，用户需切换到新账本后另提方案。
 - `book.update`：仅本账本。可补丁更新 name/currency/startDate/budgetMinor/theme/language；只有 budgetMinor 可用 null 清空。币种是否可变与本机界面相同：已有记录、周期、活动、金融、预计收入或已初始化预算等会阻止直接变更。`book.completeSetup`：step=0..4（默认4），complete=true 默认完成。
 - `book.lifecycle`：operation=ARCHIVE/UNARCHIVE/TRASH/RESTORE。省略 book 为本账本；可用**已有其他账本的字面 ID**，不能传新账本引用。当前任务默认只上传本账本结构；如要操作其他账本，必须由用户提供其明确 ID，不能猜测。回收站恢复期限由本机重查。切换当前账本用 book.select，在整批提交后写偏好。
+- 余额对照在手机按原件及分录重算。已有账户的截图余额或手输观察只用于定位差额；账面与原件的差值不得当作已发生的交易、实际请款额或自动改期初的依据。有连续证据且用户查无其他凭据时，手机提供期初平移和备款预览，由用户在账户编辑页保存。
 - `account.save`：CASH/BANK/CREDIT/LOAN/IC 全部类型，名称、币种、期初金额与日期；已有类型不可改。`account.setActive` 使用 target 和 active 明确启停。账户没有回收站。
 - `category.save`：name、kind 必填，kind 取 EXPENSE 或 INCOME；category 省略新建，parent 有类型引用/null根分类，favorite，icon。已有项省略 parent/favorite/icon 保留，新增默认为根分类/未收藏/自动图标；icon:null 清除手选图标。`category.setFavorite`、`category.lifecycle`（ARCHIVE/UNARCHIVE）、`category.reparent`（parent:null移为一级）复用本机校验与层级影响预览。
 - 商户与地点命令见「商户归属、原名整理与追溯」。`friend.save` 保存朋友名称并保留已有启停状态，`friend.setActive` 只改启停。

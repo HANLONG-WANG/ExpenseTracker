@@ -78,6 +78,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         fun text(key:String)=row[key]?.jsonPrimitive?.contentOrNull?.takeIf{it.isNotBlank()}
         if("text" in row)return "月度计划 / 月の計画"
         if(text("modulesJson")!=null)return "分析设置 / 分析設定 · "+names[text("bookId")].orEmpty()
+        if("point" in row && "basis" in row && "amountMinor" in row)return listOfNotNull(text("date"),text("source"),names[text("accountId")]).joinToString(" · ")
         text("receiptId")?.let{id->names[id]?.let{return it}}
         text("fileName")?.let{return it}
         if(text("origin")=="POOL")return "余额池 / 残高プール · "+text("name").orEmpty()
@@ -219,6 +220,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     /** Missing databaseVersion identifies journals written before v40. Only frozen migration
      * values are supplied; current values (including later source keys) are still compared. */
     fun migratedRecord(record:UndoRecord):UndoRecord {
+        // v47 only adds external observations. No owned row or serialized guard gained a column.
         if(record.databaseVersion>=46)return record
         fun row(table:String,value:JsonObject):JsonObject {
             val defaults=buildMap<String,JsonElement> {

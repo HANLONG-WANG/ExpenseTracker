@@ -35,6 +35,19 @@ class StatementReviewStorageTest {
     private fun file(amount:String)=StatementFile("yohaku.statement",1,repo.id(),book,account,"JPY","2026-10-01","2026-10-31","posted_date",true,"銀行",emptyList(),listOf(StatementRow(repo.id(),"2026-10-14","out",FileMoney("JPY",amount),"原文")))
     private suspend fun save(file:StatementFile,overlap:Boolean=false)=repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(file)),overlap)
     private suspend fun state()=repo.snapshot(repo.dao.book(book)!!).first()
+    @Test fun manualObservationSurvivesAndRecalculatesAfterRealSupplement()=runBlocking {
+        val bank=requireNotNull(repo.dao.account(book,account))
+        repo.saveBalanceObservation(bank,"2026-10-14",ReadingPoint.CLOSE,null,BalanceBasis.FUNDS,Money(Currency.JPY,9000),"通帳")
+        val readings=db.fileWorkflowDao().observations(book).first()
+        suspend fun accountEvidence()=state().compareBalances(emptyList(),readings).getValue(account)
+        assertEquals((-1000).toBigInteger(),accountEvidence().gap!!.reading.difference)
+        assertTrue(state().postings.isEmpty())
+        assertEquals(10000L,state().cashBalanceAt(bank,"2026-10-14"))
+        repo.saveEntry(book,draft())
+        assertNull(accountEvidence().gap)
+        assertEquals(readings,db.fileWorkflowDao().observations(book).first())
+        assertEquals(1,state().postings.size)
+    }
     @Test fun manualAcceptanceRetainsDifferenceReservesPostingAndRechecksChangedFacts()=runBlocking {
         val event=repo.saveEntry(book,draft())
         val source=file("950");save(source)

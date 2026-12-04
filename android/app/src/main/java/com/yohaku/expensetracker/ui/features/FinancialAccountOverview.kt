@@ -32,6 +32,7 @@ import java.time.*
     return if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))cardPaymentLabel(e.cardPaymentChoice)+e.cardPaymentMonth?.let{" · "+it}.orEmpty()else if(mode==null)cardPaymentLabel(null)else financeLabel(mode)
 }
 @Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepayDate:(String?)->Unit,onObserved:(CheckedDebit)->Unit,onActual:(String)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit,onDebtReason:(String)->Unit) {
+    BalanceGapActions(a)
     val language=LocalLanguage.current
     val date by vm.today.collectAsStateWithLifecycle();val today=date.toString();val c=Currency.valueOf(a.currency)
     val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
@@ -103,6 +104,7 @@ import java.time.*
                 if(currentGap!=null&&currentGap>0)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,bank.id,
                     word("核对付款账户缺口","引落口座の不足額を照合")+" · "+Money(bc,currentGap).display(),
                     month=(dueDate?:today).take(7),paymentDate=dueDate))
+                BalanceGapActions(bank)
                 risks[id]?.let{risk->
                     RiskConclusion(risk)
                     if(risk.firstRiskDate!=null||risk.incompleteDate!=null)RecordFacts(listOf(risk.baselineMaximumGapFact()))

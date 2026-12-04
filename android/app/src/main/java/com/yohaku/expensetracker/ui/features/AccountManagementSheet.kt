@@ -40,7 +40,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     word("未来一年待处理付款","今後1年の未完了支払") to value.pendingCount.toString(),
                     word("记账模板引用","記録テンプレートの参照") to (value.usage.references["entry_templates"]?:0).toString(),
                     word("历史记录（含回收）","履歴（ごみ箱を含む）") to value.recordCount.toString(),
-                    word("核对资料 / 草稿引用","照合資料・下書き参照") to "${value.usage.references["statement_batches"]?:0} / ${value.usage.draftKeys.size}"
+                    word("核对资料 / 草稿引用","照合資料・下書き参照") to "${(value.usage.references["statement_batches"]?:0)+(value.usage.references["balance_observations"]?:0)} / ${value.usage.draftKeys.size}"
                 ),audit=true)
                 YText(if(deleting)word("删除账户及其期初资料，无法恢复；不生成余额调整，也不影响其他账户。","口座と期首情報を削除し、復元できません。残高調整は作成せず、他の口座に影響しません。")else if(a.active)word("从日常选择隐藏，历史、欠款与未完成事项保留。仍可处理已有债务的还款；不会自动结清或取消安排。","通常の選択から非表示。履歴・債務・未完了予定を保持。既存債務の返済は可能で、完済や予定取消にはしません。")else word("重新加入日常选择，原记录与余额保留。","通常の選択へ戻し、元の記録と残高を保持します。"),12)
                 if(deleting&&value.usage.inUse)YText(word("仍有历史、计划、核对、预留或草稿引用，请优先停用。","履歴・予定・照合・確保・下書きの参照があるため、停止を利用してください。"),12,color=LocalYohaku.current.warm)

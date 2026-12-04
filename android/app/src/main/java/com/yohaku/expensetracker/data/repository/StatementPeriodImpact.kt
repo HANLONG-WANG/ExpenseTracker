@@ -21,7 +21,7 @@ data class PeriodComponentEvidence(val batchId:String,val index:Int,val rowId:St
 data class PeriodComposition(val accountId:String,val month:YearMonth,val currency:String,
     val bills:List<FinancialStatementRow>,val knownMinor:Long,val unknown:List<String>,val evidence:List<PeriodComponentEvidence>)
 
-private fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity):YearMonth? {
+internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity):YearMonth? {
     // The rule and predicted date on the bill identify its original cycle even after a debit-date confirmation.
     val event=visibleById[plan.sourceEventId]
     if(plan.origin=="CARD_ENTRY" && event?.cardBillingMonth!=null && event.cardPaymentChoice !in setOf("BONUS","DEFERRED"))

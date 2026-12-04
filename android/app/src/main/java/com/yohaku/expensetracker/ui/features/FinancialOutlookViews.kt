@@ -75,6 +75,7 @@ import java.time.*
     Column(modifier.fillMaxWidth().riskFrame(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(a.name+" · "+a.currency,if(LocalYohaku.current.id=="journal")16 else 14)
         RiskConclusion(risk)
+        BalanceGapActions(a)
         RecordFacts(listOf(
             word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated),
             risk.baselineMaximumGapFact(),
@@ -84,13 +85,17 @@ import java.time.*
     }
 }
 
-@Composable internal fun CashRiskCards(ready:FinancialOutlookRead.Ready,onRisk:(String)->Unit,limit:Int=Int.MAX_VALUE) {
-    val risks=ready.risks.filter{it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
+@Composable internal fun CashRiskCards(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onRisk:(String)->Unit,limit:Int=Int.MAX_VALUE) {
+    val unbalanced=balanceGapAccounts()
+    val risks=ready.risks.filter{it.opening.account.id in unbalanced||it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
     risks.take(limit).forEach{risk->
         val a=risk.opening.account
         CashRiskCard(risk,Modifier.testTag("cash-risk-${a.id}")) {
             YButton(word("核对并处理","確認・対応する"),{onRisk(a.id)},Modifier.testTag("cash-risk-open-${a.id}"),inline=true)
         }
+    }
+    s.accounts.filter{it.id in unbalanced&&AccountType.valueOf(it.type).debt}.take(limit).forEach{debt->
+        ThemeAuditPanel(debt.name){BalanceGapActions(debt)}
     }
     if(risks.isEmpty())YText(word("在上述范围的已知安排中，未见付款账户缺口。未安排及资料不足的部分另列。","上記範囲の既知予定では引落口座の不足は見られません。未設定・未補完分は別に表示。"),11,color=LocalYohaku.current.muted)
 }
@@ -156,7 +161,7 @@ import java.time.*
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
         is FinancialOutlookRead.Ready->{
             OutlookRange(value.timeline.asOf,value.timeline.through)
-            CashRiskCards(value,onRisk,1)
+            CashRiskCards(s,value,onRisk,1)
             val pace=value.pace
             if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
             FinancialAttentionList(s,value,onAttention,3)
@@ -202,6 +207,7 @@ import java.time.*
                 if(risk==null){YText(word("账户资料已变化，请返回重新核对。","口座情報が変わりました。戻って確認してください。"),12);return@YSheet}
                 val a=risk.opening.account
                 YText(a.name+" · "+a.currency,18)
+                BalanceGapActions(a)
                 RecordFacts(listOf(word("今日实际资金","本日の実資金") to outlookAmount(a.currency,risk.opening.actualMinor),word("最近备款日所需（含逾期）","直近の必要資金（期日経過分を含む）") to outlookAmount(a.currency,risk.nextNeedMinor,risk.nextNeedEstimated),word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated)))
                 YText(value.timeline.asOf+" → "+value.timeline.through,12)
                 YText(word("其他账户资金需实际转入；预计收入仅作情景。同日没有顺序时先扣后入，预留不等于已花。","他口座からは実際の振替が必要。収入予定は別シナリオ。同日の順序が不明なら出金を先に計算し、資金確保は支出済みではありません。"),11)
@@ -227,7 +233,7 @@ import java.time.*
         if(read is FinancialOutlookRead.Ready) {
             val value=read as FinancialOutlookRead.Ready
             ThemeSection(word("当前与未来账户风险","現在・将来の口座リスク"),"CASH RISKS")
-            CashRiskCards(value,onRisk);FinancialAttentionList(s,value,onAttention)
+            CashRiskCards(s,value,onRisk);FinancialAttentionList(s,value,onAttention)
         }
     }
 }
@@ -247,7 +253,7 @@ import java.time.*
     when(val value=read) {
         FinancialOutlookRead.Loading->YText(word("正在核对账户安排…","口座の予定を確認中…"),11)
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
-        is FinancialOutlookRead.Ready->{CashRiskCards(value,onRisk,2);FinancialAttentionList(s,value,onAttention,3)}
+        is FinancialOutlookRead.Ready->{CashRiskCards(s,value,onRisk,2);FinancialAttentionList(s,value,onAttention,3)}
     }
 }
 

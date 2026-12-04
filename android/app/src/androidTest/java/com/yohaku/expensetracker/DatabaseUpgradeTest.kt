@@ -22,6 +22,53 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version46OpeningUndoPreservesNewExternalReading()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="balance-v46.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val r=LedgerRepository(current)
+        val b=r.createBook("残高",Currency.JPY)
+        val second=r.saveAccount(b,"Other",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-01-01")
+        val a=r.saveAccount(b,"Bank",AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),"2026-01-01")
+        current.close()
+        val after=SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
+            restoreFixtureDatabase(old,46,"com.yohaku.expensetracker.data.db.YohakuDatabase/46.json")
+            old.execSQL("UPDATE accounts SET openingMinor=900 WHERE bookId=? AND id=?",arrayOf(b,a))
+            old.rawQuery("SELECT * FROM accounts WHERE bookId=? AND id=?",arrayOf(b,a)).use{c->
+                check(c.moveToFirst())
+                buildJsonObject{c.columnNames.forEachIndexed{i,key->put(key,when(c.getType(i)){
+                    android.database.Cursor.FIELD_TYPE_INTEGER->JsonPrimitive(c.getLong(i))
+                    android.database.Cursor.FIELD_TYPE_NULL->JsonNull
+                    else->JsonPrimitive(c.getString(i))
+                })}}
+            }
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try{
+            val ledger=LedgerRepository(db)
+            assertTrue(db.fileWorkflowDao().observations(b).first().isEmpty())
+            val account=requireNotNull(ledger.dao.account(b,a))
+            ledger.saveBalanceObservation(account,"2026-01-02",ReadingPoint.CLOSE,null,BalanceBasis.FUNDS,Money(Currency.JPY,950),"銀行通帳")
+            val related=db.fileWorkflowDao().observations(b).first().single()
+            val reading=related.copy(id="other-note",accountId=second)
+            db.fileWorkflowDao().insertObservation(reading)
+            val key=buildJsonObject{put("bookId",b);put("id",a)}
+            val change=UndoRowChange("accounts",key,JsonObject(after+("openingMinor" to JsonPrimitive(1000))),after)
+            val usage=buildJsonObject{put("references",buildJsonObject{});put("draftKeys",buildJsonArray{})}
+            val record=UndoRecord(emptyList(),listOf(UndoGuard("account",a,encoded(account)),UndoGuard("accountUsage",a,usage)),emptyList(),listOf(change),version=3,databaseVersion=46)
+            val journal=CommandUndoJournal(ledger,b)
+            val run=CommandRun(ledger,b,ExecutionContext("2026-11-10","Asia/Tokyo","2027-11-10"),record)
+            assertTrue(run.undoConflicts(record).any{it.type=="accountUsage" && it.field.contains("balance_observations")})
+            db.fileWorkflowDao().deleteObservation(b,related.id)
+            assertTrue(run.undoConflicts(record).isEmpty())
+            db.withTransaction{journal.restore(run)}
+            assertEquals(1000L,ledger.dao.account(b,a)!!.openingMinor)
+            assertEquals(reading,db.fileWorkflowDao().observations(b).first().single())
+            assertTrue(ledger.accountUsage(b,second).inUse)
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version45OldEntryUndoProtectsActualBillingMonth()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="period-v45.db"

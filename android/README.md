@@ -960,3 +960,9 @@ Room 44→45 新增按账户核对提醒开关和每次流水领取的原件清�
 原件和消费归期不同，或仅账本有的消费日期已过本期结账边界时，行内可预览移期。方式冲突直接显示双方的方式和分期次数。预览数字旁标明未知部分，原因在表下列一次，前后相同显示“不变”。
 
 相关验证为 FileProtocolsTest、StatementReviewStorageTest、CardPaymentTest、DatabaseUpgradeTest、BackupRoundTripTest；三主题双语验收在 S24 基准上以 `looks=all`、`visual=true` 运行 `StatementFileWorkflowTest#stage4GroupsCandidatesAndTwoPeriodPreviewsAcrossLooks`。截图在应用外部文件目录的 `phase-d-statements-standard/`，后缀为 `4a-batch`、`4a-group-1` 至 `4a-group-5`、`4a-candidates`、`4a-method`、`4a-impact` 和 `4a-next-period`。
+
+### 余额定位与期初建议（阶段 4b）
+
+账户详情可按日初、日终或具体时刻记录余额观察。卡片分别核对剩余本金和指定扣款日的请款总额。批次余额表按实际对应分录核对有序流水。证据不足时指出区间；有完整前置差额依据时可预览建议期初及未来 90 天备款影响，在账户编辑页保存。Room 46→47 仅新增观察表，整库备份保留来源和日期。
+
+JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#version46OpeningUndoPreservesNewExternalReading、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData 和 StatementReviewStorageTest#manualObservationSurvivesAndRecalculatesAfterRealSupplement。在 S24 基准上以 looks=all、visual=true 运行 StatementFileWorkflowTest#balanceTraceOpeningPreviewAndAccountRiskAcrossLooks。截图位于 external-files/phase-d-statements-standard/，名称为 {theme}-{language}-4b-{first-row,interval,opening-preview,account-gap,risk-gap}.png。

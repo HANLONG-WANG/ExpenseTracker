@@ -101,6 +101,60 @@ class StatementFileWorkflowTest {
         file.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
     }
 
+    @Test fun balanceTraceOpeningPreviewAndAccountRiskAcrossLooks() {
+        val day="2026-10-10"
+        for((theme,language) in testLooks(this)){
+            val book=runBlocking{repo.createBook("残高照合",Currency.JPY,theme,language,"2026-10-01")}
+            val category=runBlocking{repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)}
+            fun sample(name:String,ordered:Boolean,early:Boolean):Pair<String,String> = runBlocking {
+                val bank=repo.saveAccount(book,name,AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),"2026-10-01")
+                fun row(amount:Int,hour:String,title:String,after:Int?)=StatementRow(repo.id(),day,"out",FileMoney("JPY",amount.toString()),title,
+                    occurred_at=if(ordered)"${day}T${hour}:00:00+09:00"else null,balance_after=after?.let{FileMoney("JPY",it.toString())})
+                val start=if(early)950 else 1000
+                val rows=listOf(row(100,"09","朝食",null),row(200,"12","昼食",start-300))
+                val f=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY",day,day,"occurred_date",true,name,emptyList(),rows.reversed(),
+                    opening_balance=StatementBalance(day,FileMoney("JPY",start.toString())),closing_balance=StatementBalance(day,FileMoney("JPY",(start-300).toString())))
+                val actual=rows.mapIndexed{i,row->repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount=if(i==1&&!early)"180"else row.settlement.amount,
+                    date=day,merchant=row.summary))}
+                repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(f)))
+                if(!early)repo.acceptStatementDifference(repo.previewStatementDifference(book,f.file_id,rows.last().row_id,actual.last()+":settlement","通帳照合"))
+                if(early)repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="900",date="2026-10-20",merchant="家賃"))
+                bank to f.file_id
+            }
+            val (_,rowBatch)=sample("中央銀行",true,false)
+            val (_,intervalBatch)=sample("郵便口座",false,false)
+            val (bank,openingBatch)=sample("生活口座",true,true)
+            runBlocking{repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)}
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            fun show(batch:String){ui.runOnIdle{vm.selectedStatementBatch.value=batch;vm.navigate("statements")}}
+            fun capture(tag:String,name:String){
+                ui.revealOnPage(tag).performScrollTo()
+                shot("$theme-$language-4b-$name")
+            }
+            show(rowBatch);capture("balance-first-row","first-row")
+            show(intervalBatch);capture("balance-interval","interval")
+            ui.onNodeWithTag("balance-first-row").assertDoesNotExist()
+            ui.onNodeWithTag("balance-opening-preview").assertDoesNotExist()
+            ui.runOnIdle{vm.navigate("accounts")}
+            click("account-$bank")
+            capture("balance-gap-$bank","account-gap")
+            ui.runOnIdle{vm.navigate("forecast")}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("balance-gap-$bank").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("balance-gap-$bank").performScrollTo()
+            shot("$theme-$language-4b-risk-gap")
+            show(openingBatch);pageClick("balance-evidence-exhausted");pageClick("balance-opening-preview")
+            ui.waitUntil(10000){ui.onAllNodesWithText("¥200 → ¥250").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText("¥200 → ¥250").performScrollTo()
+            shot("$theme-$language-4b-opening-preview")
+            assertEquals(1000L,runBlocking{repo.dao.account(book,bank)!!.openingMinor})
+            click("balance-edit-opening");click("account-save-button")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==bank}?.openingMinor==950L}
+            ui.revealOnPage("balance-comparison")
+            ui.onNodeWithTag("balance-opening-preview").assertDoesNotExist()
+            assertEquals(3,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().postings.count{it.accountId==bank}})
+        }
+    }
+
     @Test fun stage4GroupsCandidatesAndTwoPeriodPreviewsAcrossLooks() {
         for((theme,language) in testLooks(this)){
             val b=runBlocking{repo.createBook("原件照合",Currency.JPY,theme=theme,language=language)}

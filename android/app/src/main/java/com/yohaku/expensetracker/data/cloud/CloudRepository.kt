@@ -39,6 +39,7 @@ internal const val STATEMENT_TASK_RULES="""- 日期：银行账户用流水上�
 - 本任务声明 $STATEMENT_EVIDENCE_PROFILE（context.statement_output）。complete 只表示 from–to 的交易覆盖，rows 仅放按 date_basis 落在区间内的真实收支。
 - 按原件提取 statement_info 的 original_period（账期月）及原件所列 period_from/period_to、closing_date、payment_date、本金、费用、合计；scope 区分 whole_period / single_installment / unspecified；status 为 provisional / confirmed / unspecified。未说明不能推为暂定或确定。
 - components_complete 单独表示本期应付组成是否齐全。components 列当期份额、息费或往期结转，引用本批 row_id 或原利用日、原期及来源。payment 可写 method、installment_number、installment_count；行的当期份额填 current_share。
+- 余额核对需保留原件可见的行后余额、页行和明确发生时刻（occurred_at 含偏移）。发生时刻不代表银行入账先后；不要用截图上传顺序、数组位置或自拟时间补足同日顺序。
 - 从任务输入复制 locations[].file_id，page / line 从 1 起，保留已有 source_ref。opening_balance / closing_balance 须带原件日期，balance_after 按行的 date；银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负（out 增加欠款）。仅有本期应付总额时不可当作账户余额，收支金额仍非负。
 - statement_target 是手机正在核查的目标（month 是当前页面月份，paymentDate 是扣款日，batchId/rowId 是补图原批行）。按截图实际范围填结果，不把请求范围当作已覆盖事实。仅转换为可归档资料，不生成账务操作。
 - issues 只写看了页面也看不出、需要用户处理的具体问题（例如某行看不清、缺页），每条一句并指明哪一行；没有就留空数组。不要写规则说明或免责声明，不要写“无法核对/无法验证”类的话；匹配和差额由手机计算。
