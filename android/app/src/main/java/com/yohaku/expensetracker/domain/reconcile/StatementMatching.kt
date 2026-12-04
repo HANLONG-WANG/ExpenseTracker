@@ -1,13 +1,19 @@
 package com.yohaku.expensetracker.domain.reconcile
 
 import com.yohaku.expensetracker.data.files.StatementFile
+import com.yohaku.expensetracker.data.files.StatementRow
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** A real confirmed account posting, not an original foreign amount or a forecast. */
 data class ReconcilePosting(
     val bookId: String, val accountId: String, val postingId: String, val eventId: String,
     val currency: String, val amount: BigDecimal, val direction: String,
     val postedDate: String, val occurredDate: String,
+    val merchant:String="", val kind:String?=null,val paymentMethod:String?=null,val periods:Int?=null,
+    val billingMonth:String?=null,val credit:Boolean=false,val revision:Int?=null,
 )
 data class StatementMatch(val rowId: String, val postingId: String)
 data class StatementDifference(val rowId: String, val candidatePostingIds: List<String>)
@@ -17,11 +23,51 @@ data class StatementMatchingResult(
     val uncovered: List<String>,
 )
 
+fun StatementFile.postingDate(p:ReconcilePosting)=if(date_basis=="posted_date")p.postedDate else p.occurredDate
+fun StatementFile.dayDifference(row:StatementRow,p:ReconcilePosting)=ChronoUnit.DAYS.between(LocalDate.parse(row.date),LocalDate.parse(postingDate(p)))
+fun StatementFile.rowComponents(row:StatementRow)=statement_info?.components.orEmpty().filter{it.row_id==row.row_id}
+fun StatementFile.periodComponent(row:StatementRow):Boolean {
+    if((row.payment?.installment_number?:1)>1)return true
+    val parts=rowComponents(row)
+    return parts.isNotEmpty()&&parts.all{it.kind in setOf("carryover","interest","fee","revolving") ||
+        it.kind=="installment" && it.payment?.installment_number!=1}
+}
+fun StatementFile.paymentConflict(row:StatementRow,p:ReconcilePosting):Boolean {
+    val payments=listOfNotNull(row.payment)+rowComponents(row).mapNotNull{it.payment}
+    return payments.any{it.method!=null&&it.method!=p.paymentMethod || it.installment_count!=null&&it.installment_count!=p.periods}
+}
+fun StatementFile.sourcePeriod(row:StatementRow)=rowComponents(row).firstNotNullOfOrNull{it.original_period}?:statement_info?.original_period
+fun StatementFile.consistent(row:StatementRow,p:ReconcilePosting):Boolean {
+    val period=sourcePeriod(row)
+    return (row.event_hint==null || p.kind==null || row.event_hint==p.kind) && !periodComponent(row) && !paymentConflict(row,p) && (!p.credit || period==null || p.billingMonth==period) &&
+        (row.occurred_date==null || row.occurred_date==p.occurredDate) && (row.posted_date==null || row.posted_date==p.postedDate)
+}
+
+/** Compatibility determines the searchable list. Four days is a ranking preference. */
+fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosting>):List<ReconcilePosting> {
+    val amount=row.settlement.amount.toBigDecimal()
+    val candidates=postings.filter{it.bookId==book_id&&it.accountId==account_id&&it.currency==row.settlement.currency&&it.direction==row.direction}
+    val days=candidates.associate{it.postingId to abs(dayDifference(row,it))}
+    fun priority(p:ReconcilePosting):Int {
+        val daysApart=days.getValue(p.postingId)
+        val sameAmount=p.amount.compareTo(amount)==0
+        return when {
+            sameAmount&&daysApart<=4->0
+            daysApart==0L->1
+            sameAmount->2
+            daysApart<=4->3
+            else->4
+        }
+    }
+    return candidates.sortedWith(compareBy<ReconcilePosting>(::priority).thenBy{days.getValue(it.postingId)}
+        .thenBy{(it.amount-amount).abs()}.thenBy{it.postingId})
+}
+
 /** One row occupies one posting globally. Caller supplies postings occupied by other batches.
  * Only this file's account and explicit date semantics define coverage. No cross-account inference.
  */
 fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
-    occupiedPostingIds: Set<String> = emptySet()): StatementMatchingResult {
+    occupiedPostingIds: Set<String> = emptySet(), contestedExact:Set<String> = emptySet()): StatementMatchingResult {
     val scoped = postings.filter { it.bookId == file.book_id && it.accountId == file.account_id && it.currency == file.account_currency }
     fun date(p: ReconcilePosting) = if (file.date_basis == "posted_date") p.postedDate else p.occurredDate
     val available = scoped.filter { it.postingId !in occupiedPostingIds }.sortedBy { it.postingId }
@@ -31,23 +77,26 @@ fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
     // Allocate exact matches first: a loose candidate must never consume another row's exact match.
     fun key(date:String,direction:String,amount:BigDecimal)=Triple(date,direction,amount.stripTrailingZeros())
     val exactPostings=available.groupBy{key(date(it),it.direction,it.amount)}
-    val rowCounts=file.rows.groupingBy{key(it.date,it.direction,it.settlement.amount.toBigDecimal())}.eachCount()
+    val rowCounts=file.rows.filterNot(file::periodComponent).groupingBy{key(it.date,it.direction,it.settlement.amount.toBigDecimal())}.eachCount()
     file.rows.forEach { row ->
+        if(file.periodComponent(row))return@forEach
         val identity=key(row.date,row.direction,row.settlement.amount.toBigDecimal())
         val p=exactPostings[identity]?.singleOrNull()
         val competingRows=rowCounts.getValue(identity)
-        if (p == null || competingRows>1) remaining += row else { used += p.postingId; exact += StatementMatch(row.row_id, p.postingId) }
+        if (p == null || competingRows>1 || p.postingId in contestedExact || !file.consistent(row,p)) remaining += row else { used += p.postingId; exact += StatementMatch(row.row_id, p.postingId) }
     }
     val differences = mutableListOf<StatementDifference>()
     val statementOnly = mutableListOf<String>()
     remaining.forEach { row ->
-        val candidates = available.filter { it.postingId !in used && it.direction == row.direction &&
-            (date(it) == row.date || it.amount.compareTo(row.settlement.amount.toBigDecimal()) == 0) }
+        val candidates = file.rankedCandidates(row,available.filter{it.postingId !in used &&
+            (date(it)==row.date || it.amount.compareTo(row.settlement.amount.toBigDecimal())==0 ||
+                it.merchant.isNotBlank() && it.merchant.equals(row.summary.trim(),ignoreCase=true))})
         if (candidates.isEmpty()) statementOnly += row.row_id
         else differences += StatementDifference(row.row_id, candidates.map { it.postingId })
     }
     val unmatched = scoped.filter { it.postingId !in used }
-    val covered = unmatched.filter { date(it) >= file.from && date(it) <= file.to && file.complete && file.issues.isEmpty() }
+    val ambiguous=differences.flatMap{it.candidatePostingIds}.toSet()
+    val covered = unmatched.filter { date(it) >= file.from && date(it) <= file.to && file.complete && file.issues.isEmpty() && it.postingId !in ambiguous }
     return StatementMatchingResult(exact, statementOnly, differences, covered.map { it.postingId },
-        unmatched.filter { it !in covered }.map { it.postingId })
+        unmatched.filter { it !in covered && (!file.complete || file.issues.isNotEmpty() || it.postingId !in ambiguous) }.map { it.postingId })
 }

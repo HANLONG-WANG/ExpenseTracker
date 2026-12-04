@@ -20,7 +20,7 @@ fun BookSnapshot.newTransferDraft(date:String,fromId:String?=null,toAccountId:St
     return withRememberedCardPayment(EntryDraft(kind=EntryKind.TRANSFER,date=date,accountId=from?.id,toAccountId=to?.id))
 }
 val cardPaymentDefaults=listOf("SINGLE","ACCOUNT_RULE","REVOLVING")
-fun EntryDraft.clearCardPayment()=copy(cardPaymentChoice=null,cardPaymentPeriods="",cardPaymentMonth="",cardPaymentFee="",cardPaymentRecheck=false)
+fun EntryDraft.clearCardPayment()=copy(cardBillingMonth=null,cardPaymentChoice=null,cardPaymentPeriods="",cardPaymentMonth="",cardPaymentFee="",cardPaymentRecheck=false)
 fun BookSnapshot.withRememberedCardPayment(d:EntryDraft):EntryDraft {
     if(accounts.none{it.id==d.accountId&&it.type==AccountType.CREDIT.name}||d.kind !in listOf(EntryKind.EXPENSE,EntryKind.TRANSFER))return d.clearCardPayment()
     if(d.id!=null)return d

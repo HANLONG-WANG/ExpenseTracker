@@ -65,8 +65,15 @@ data class EntryDraft(
     val merchantPlace:EntryMerchantPlace?=null,
     /** Started from an entry template; the save does not become a remembered default. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val fromTemplate:Boolean=false
+    val fromTemplate:Boolean=false,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val statementOrigin:StatementEntryOrigin?=null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val cardBillingMonth:String?=null
 )
+
+@Serializable data class StatementEntryOrigin(val batchId:String,val rowId:String,val accountId:String,
+    val kind:EntryKind,val occurredDate:String,val postedDate:String,val originalEventId:String?=null,val postingId:String?=null)
 
 /** 勾选时绑定商户和位置，恢复草稿后可用新定位核对。 */
 @Serializable

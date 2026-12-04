@@ -172,8 +172,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 requestedStatement=vm.repository.json.encodeToString(seed);requestedStatementActual=null
                 if(snapshot.draft!=null)sheet="statement-existing-draft"else startStatementRequest()
             }
-            fun requestStatementActual(eventId:String,accountId:String,row:com.yohaku.expensetracker.data.files.StatementRow,date:String,postingId:String) {
-                requestedStatementActual=vm.repository.json.encodeToString(StatementActualSeed(eventId,accountId,row,date,postingId));requestedStatement=null
+            fun requestStatementActual(eventId:String,accountId:String,row:com.yohaku.expensetracker.data.files.StatementRow,date:String,postingId:String,batchId:String) {
+                requestedStatementActual=vm.repository.json.encodeToString(StatementActualSeed(eventId,accountId,row,date,postingId,batchId));requestedStatement=null
                 if(snapshot.draft!=null)sheet="statement-existing-draft"else startStatementRequest()
             }
             fun openFinancial(id:String,month:String?=null,target:String=if(month==null)"overview"else"statement") {
@@ -276,7 +276,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     val receiptItems by remember(snapshot.book.id){vm.repository.db.fileWorkflowDao().items(snapshot.book.id)}.collectAsStateWithLifecycle(emptyList())
                     LedgerScreen(snapshot,{openRecord(it)},{requestEntry(it)},{requestEntry(date=it)},today,Modifier.weight(1f),chrome,receiptItems)
                 }
-                else if(baseRoute=="statements")key(book.id){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},{event,account,row,date,postingId->requestStatementActual(event,account,row,date,postingId)},{openFinancial(it)},Modifier.weight(1f),chrome)}
+                else if(baseRoute=="statements")key(book.id){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},Modifier.weight(1f),chrome)}
                 else if(baseRoute=="account-detail"&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},{openFinancial(a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,financialInitialTab,{openRecord(it)},financialInitialMonth,

@@ -45,13 +45,21 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun CommandSubmitScreen(s:BookSnapshot,vm:AppViewModel) {
-    val cloud=vm.cloud?:return
-    var title by rememberSaveable(s.book.id){mutableStateOf("")}
-    var request by rememberSaveable(s.book.id){mutableStateOf("")}
-    var mode by rememberSaveable(s.book.id){mutableStateOf("none")}
-    var from by rememberSaveable(s.book.id){mutableStateOf(LocalDate.now(vm.repository.clock).withDayOfMonth(1).toString())}
-    var through by rememberSaveable(s.book.id){mutableStateOf(LocalDate.now(vm.repository.clock).toString())}
-    var account by rememberSaveable(s.book.id){mutableStateOf(s.accounts.firstOrNull()?.id)}
+    val cloud=vm.cloud
+    if(cloud==null){YEmpty(word("云端工作台暂不可用","クラウドが利用できません"));return}
+    val connected=cloudReady(vm)
+    var connecting by rememberSaveable{mutableStateOf(false)}
+    if(connecting)CloudConnectSheet(vm,cloud,{connecting=false},{connecting=false})
+    val seed=remember(s.book.id){vm.statementCommandSeed.value?.takeIf{it.bookId==s.book.id}}
+    LaunchedEffect(seed){vm.statementCommandSeed.value=null}
+    val seedTitle=word("核对流水差异","明細差異の照合")
+    val source=seed?.let{listOfNotNull(s.accounts.find{a->a.id==it.accountId}?.name,it.from,it.to,it.batchId,it.rowId,it.note).joinToString(" · ")}.orEmpty()
+    var title by rememberSaveable(s.book.id){mutableStateOf(if(seed!=null)seedTitle else "")}
+    var request by rememberSaveable(s.book.id){mutableStateOf(source)}
+    var mode by rememberSaveable(s.book.id){mutableStateOf(if(seed==null)"none" else "accountDates")}
+    var from by rememberSaveable(s.book.id){mutableStateOf(seed?.from?:LocalDate.now(vm.repository.clock).withDayOfMonth(1).toString())}
+    var through by rememberSaveable(s.book.id){mutableStateOf(seed?.to?:LocalDate.now(vm.repository.clock).toString())}
+    var account by rememberSaveable(s.book.id){mutableStateOf(seed?.accountId?:s.accounts.firstOrNull()?.id)}
     // OpenDocument grants survive activity recreation. Reopen each URI before enabling submission.
     var files by rememberSaveable(s.book.id){mutableStateOf(arrayListOf<Uri>())}
     val resolver=androidx.compose.ui.platform.LocalContext.current.contentResolver
@@ -69,7 +77,9 @@ import java.time.format.DateTimeFormatter
     var bundle by remember{mutableStateOf<CommandExportBundle?>(null)}
     var exportedScope by remember{mutableStateOf<RecordScope?>(null)}
     var exportError by remember{mutableStateOf<String?>(null)}
-    val scope=RecordScope(mode,if(mode=="dates")from else null,if(mode=="dates")through else null,if(mode=="account")account else null)
+    val dated=mode in setOf("dates","accountDates")
+    val scopedAccount=mode in setOf("account","accountDates")
+    val scope=RecordScope(if(mode=="accountDates")"account" else mode,from.takeIf{dated},through.takeIf{dated},account.takeIf{scopedAccount})
     val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(s,scope) {
         bundle=null;exportedScope=null;exportError=null
@@ -87,24 +97,25 @@ import java.time.format.DateTimeFormatter
     }
     Panel {
         YText(word("具体记录的上传范围","送信する記録の範囲"),16)
-        YSelect(word("记录范围","記録の範囲"),mode,listOf("none" to word("不上传记录","記録を送らない"),"dates" to word("按日期范围","日付で指定"),"account" to word("按账户","口座で指定")),{mode=it},Modifier.testTag("command-record-scope"))
-        if(mode=="dates")YDateFields(listOf(YDateField("from",word("从","開始"),from),YDateField("through",word("至","終了"),through)),dateOwner,{dateOwner=it},{i,v->if(i=="from")from=v else through=v})
-        if(mode=="account")YSelect(word("账户","口座"),account,s.accounts.map{it.id as String? to it.name},{account=it},Modifier.testTag("command-record-account"),columns=2)
+        YSelect(word("记录范围","記録の範囲"),mode,listOf("none" to word("不上传记录","記録を送らない"),"dates" to word("按日期范围","日付で指定"),"account" to word("按账户","口座で指定"),"accountDates" to word("账户与期间","口座と期間で指定")),{mode=it},Modifier.testTag("command-record-scope"))
+        if(dated)YDateFields(listOf(YDateField("from",word("从","開始"),from),YDateField("through",word("至","終了"),through)),dateOwner,{dateOwner=it},{i,v->if(i=="from")from=v else through=v})
+        if(scopedAccount)YSelect(word("账户","口座"),account,s.accounts.map{it.id as String? to it.name},{account=it},Modifier.testTag("command-record-account"),columns=2)
     }
     CloudHandoffStrip(word("将上传的内容","送信する内容"),word("协议说明、能力清单和本账本结构总会附带。结构含账户余额、分类、商户与地点、朋友、模板、预算、周期、金融规则和计划、额度及活动资料、可办理偏好、CSV 批次摘要和月计划。","プロトコル、対応機能一覧、帳簿の構成を必ず添付します。構成には口座残高・カテゴリ・お店と場所・友人・テンプレート・予算・定期予定・金融条件とプラン・利用枠・シーン・対応する設定・CSVバッチの概要・月の計画が含まれます。"),"command-upload-summary") {
         val entryCount=bundle?.records?.records?.size?:0
         val treatCount=bundle?.records?.activityTreats?.size?:0
         YText(word("结构项目 ${bundle?.context?.items?.size?:0} 项 · 具体记录 $entryCount 笔 · 他人请客 $treatCount 笔 · 所选文件 ${files.size} 份","構成 ${bundle?.context?.items?.size?:0} 件・記録 $entryCount 件・友達のごちそう $treatCount 件・選択ファイル ${files.size} 個"),13)
         YText(word("范围内流水、小票商品与 CSV 关联 ${bundle?.records?.workflows?.size?:0} 项（不含图片字节）","範囲内の明細・レシート商品・CSV関連 ${bundle?.records?.workflows?.size?:0} 件（画像データを除く）"),12)
-        if(mode=="dates")YText("$from → $through",12,number=true)
-        if(mode=="account")YText(s.accounts.firstOrNull{it.id==account}?.name.orEmpty(),12)
+        if(dated)YText("$from → $through",12,number=true)
+        if(scopedAccount)YText(s.accounts.firstOrNull{it.id==account}?.name.orEmpty(),12)
         YText(word("所选文件按原样上传。未选择的具体记录、草稿和附件不会自动上传。","選んだファイルはそのまま送信します。未選択の記録・下書き・添付資料は自動送信しません。"),11,color=LocalYohaku.current.muted)
     }
     exportError?.let{YText(localizedCommand(it),12,color=LocalYohaku.current.warm)}
+    if(!connected)YButton(word("连接云端工作台","クラウドに接続"),{connecting=true})
     YButton(word("上传并提交办理需求","アップロードして依頼"),{
         val ready=bundle?.takeIf{exportedScope==scope}?:return@YButton;val selected=files;val note=request;val name=title
         vm.execute(onSuccess={vm.navigate("cloud")}){cloud.prepareCommandTask(s.book.id,selected,name,note,ready);vm.haptic(Haptic.Done)}
-    },Modifier.fillMaxWidth().testTag("command-submit"),primary=true,enabled=!busy&&unreadable?.isEmpty()==true&&bundle!=null&&exportedScope==scope&&title.isNotBlank()&&request.isNotBlank())
+    },Modifier.fillMaxWidth().testTag("command-submit"),primary=true,enabled=connected&&!busy&&unreadable?.isEmpty()==true&&bundle!=null&&exportedScope==scope&&title.isNotBlank()&&request.isNotBlank())
 }
 
 @Composable internal fun CommandHistoryScreen(s:BookSnapshot,vm:AppViewModel) {

@@ -63,11 +63,16 @@ internal fun nextStatementClose(f:FinancialGraph,accountId:String,modes:Set<Stri
 }
 
 internal data class SinglePaymentChange(val original:EventEntity,val event:EventEntity,val forecast:FinancialPredictionReview?,val issue:String?)
-internal class SinglePaymentReview(val before:FinancialReviewState,val date:String,val changes:List<SinglePaymentChange>)
+internal class SinglePaymentReview(val basis:StatementActionBasis,val token:String,val changes:List<SinglePaymentChange>,val impacts:List<StatementPeriodImpact>){
+    val before get()=basis.state
+    val date get()=basis.today.toString()
+}
 
 // Only an unchosen method may be asserted in bulk. Existing payment facts stay editable individually.
 internal suspend fun LedgerRepository.previewSinglePayments(bookId:String,accountId:String,ids:List<String>):SinglePaymentReview=db.withTransaction {
-    val before=financialReviewState(bookId)
+    val token=beginLocalReview(bookId,"single:$accountId")
+    val basis=statementBasis(bookId)
+    val before=basis.state
     val s=before.ledger
     val account=s.accounts.single{it.id==accountId&&it.active&&it.type==AccountType.CREDIT.name}
     val today=LocalDate.now(clock).toString()
@@ -87,18 +92,26 @@ internal suspend fun LedgerRepository.previewSinglePayments(bookId:String,accoun
         val forecast=input?.let{prepareFinancialPrediction(after,it)}
         SinglePaymentChange(old,event,forecast?.takeIf{it.calculation is Calculation.Ready},schedule.issue?:forecast?.calculationIssues()?.firstOrNull())
     }
-    SinglePaymentReview(before,today,changes)
+    val forecasts=changes.mapNotNull{it.forecast}
+    val projected=after.copy(finance=after.finance.copy(plans=after.finance.plans+forecasts.map{it.plan.copy(origin="CARD_ENTRY")},
+        bills=after.finance.bills+forecasts.flatMap{it.bills}))
+    val months=changes.map{before.finance.rules.billingMonth(it.event)?:YearMonth.parse(it.event.date.take(7))}.distinct().sorted()
+    SinglePaymentReview(basis,token,changes,months.map{periodImpact(before,projected,accountId,it,basis.today,basis.batches)})
 }
 
 internal suspend fun LedgerRepository.commitSinglePayments(review:SinglePaymentReview):Boolean=db.withTransaction {
     val s=review.before.ledger
-    if(LocalDate.now(clock).toString()!=review.date||financialReviewState(s.book.id)!=review.before)return@withTransaction false
-    for(change in review.changes) {
-        val e=change.event
-        dao.putEvent(e)
-        val details=json.encodeToString(s.entryDetails(e.id))
-        dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,clock.millis(),json.encodeToString(change.original),json.encodeToString(e),details,details))
-        change.forecast?.let{writeFinancialPrediction(it,"SOURCE_UPDATED",e.id,"CARD_ENTRY")}
+    val scope="single:${review.changes.first().event.accountId}"
+    if(!isCurrentLocalReview(s.book.id,scope,review.token)||statementBasis(s.book.id)!=review.basis)return@withTransaction false
+    withLocalReviewUndo(s.book.id,scope) {
+        for(change in review.changes) {
+            val e=change.event
+            dao.putEvent(e)
+            val details=json.encodeToString(s.entryDetails(e.id))
+            dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,clock.millis(),json.encodeToString(change.original),json.encodeToString(e),details,details))
+            change.forecast?.let{writeFinancialPrediction(it,"SOURCE_UPDATED",e.id,"CARD_ENTRY")}
+        }
     }
+    dropLocalReview(s.book.id,scope)
     true
 }

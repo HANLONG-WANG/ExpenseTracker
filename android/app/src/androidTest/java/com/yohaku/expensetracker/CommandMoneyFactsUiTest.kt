@@ -31,6 +31,7 @@ class CommandMoneyFactsUiTest {
         val userText=ObjectEffect("entry","entry",j("""{"name":"NORMAL","note":"@小王 代付午餐","zoneId":"Asia/Tokyo"}"""),
             j("""{"name":"ME","note":"INCOME","zoneId":"Asia/Shanghai"}"""))
         val cases=listOf(
+            Triple("billing-month",ObjectEffect("entry","purchase",j("""{"cardBillingMonth":"2026-10"}"""),j("""{"cardBillingMonth":"2026-11"}""")),listOf("2026-10 → 2026-11")),
             Triple("user-text",userText,listOf("NORMAL → ME","@小王 代付午餐 → INCOME","Asia/Tokyo → Asia/Shanghai")),
             Triple("repayment",repayment,listOf("CN¥100.00 → CN¥120.00","US$1.00 → US$2.00","CN¥7.00 → CN¥15.00")),
             Triple("borrowing",contract,listOf("US$190.00 → US$200.00","CN¥50.00 → CN¥60.00","US$2.00 → US$3.00","CN¥14.00 → CN¥21.00")),

@@ -1,0 +1,235 @@
+package com.yohaku.expensetracker.data.repository
+
+import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
+import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
+import kotlinx.serialization.json.Json
+import com.yohaku.expensetracker.domain.reconcile.*
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.encodeToString
+import java.time.LocalDate
+import java.time.YearMonth
+
+internal sealed interface StatementAction {
+    val rowId:String?
+    data class Form(override val rowId:String,val prepared:PreparedLedgerChange,val seed:StatementSupplementSeed,
+        val existingPosting:String?=null,val financial:FinancialLedgerReview?=null):StatementAction
+    data class Associate(override val rowId:String,val posting:String,val note:String=""):StatementAction
+    data class Amount(override val rowId:String,val posting:String):StatementAction
+    data class Method(override val rowId:String,val posting:String,val choice:String,val periods:Int?,val paymentMonth:String="",val fee:String=""):StatementAction
+    data class Add(val seed:StatementSupplementSeed,val category:String,val baseAmount:String="",val method:String?=seed.row.payment?.method?.uppercase(),val periods:Int?=seed.row.payment?.installment_count):StatementAction {
+        override val rowId get()=seed.row.row_id
+    }
+    data class Move(val posting:String,val month:String,override val rowId:String?=null):StatementAction
+    data class Component(val index:Int,val billId:String?,override val rowId:String?,val suppliedAmount:String?=null):StatementAction
+}
+
+internal fun BookSnapshot.statementCategorySuggestion(row:StatementRow,kind:EntryKind):String? =
+    visibleEvents.filter{it.kind==kind.name && it.merchant.isNotBlank() && normalizedMerchantName(it.merchant)==normalizedMerchantName(row.summary)}
+        .sortedWith(compareByDescending<EventEntity>{it.date}.thenByDescending{it.createdAt})
+        .firstNotNullOfOrNull{it.categoryId?.takeIf(::categoryEnabled)}
+
+internal data class StatementActionBasis(val state:FinancialReviewState,val batches:List<StatementBatchEntity>,
+    val decisions:List<StatementDecisionEntity>,val today:LocalDate)
+internal data class StatementActionReview(val basis:StatementActionBasis,val batchId:String,val actions:List<StatementAction>,
+    val token:String,val impact:StatementPeriodImpact,val periods:List<Pair<FinancialBillEntity?,FinancialBillEntity?>>)
+
+internal suspend fun LedgerRepository.statementBasis(bookId:String)=StatementActionBasis(financialReviewState(bookId),
+    db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first(),LocalDate.now(clock))
+
+internal fun StatementComponent.needsPeriodLink()=kind in setOf("installment","carryover","interest","fee","revolving")
+
+internal fun StatementFile.componentEvidence():List<StatementComponent> {
+    val listed=statement_info?.components.orEmpty()
+    val linked=listed.mapNotNull{it.row_id}.toSet()
+    return listed+rows.filter{it.row_id !in linked&&(it.payment?.installment_number?:1)>1}.map{
+        StatementComponent("installment",it.current_share,it.row_id,payment=it.payment,source_ref=it.source_ref,locations=it.locations)
+    }
+}
+
+/** Offer a correction only when the source period or the closing boundary supplies a destination. */
+internal fun BookSnapshot.statementMoveTarget(file:StatementFile,post:ReconcilePosting,row:StatementRow?=null):String? {
+    val event=visibleById[post.eventId]?:return null
+    if(!post.credit||post.direction!="out"||event.accountId!=post.accountId||event.historicalIncluded||
+        event.cardPaymentMode !in setOf("SINGLE","INSTALLMENT")||event.cardPaymentChoice in setOf("BONUS","DEFERRED"))return null
+    val current=post.billingMonth?:return null
+    if(row!=null)return file.sourcePeriod(row)?.takeIf{it!=current}
+    val info=file.statement_info
+    val month=YearMonth.parse(info?.original_period?:info?.closing_date?.take(7)?:file.to.take(7))
+    if(current!=month.toString())return null
+    val date=LocalDate.parse(file.postingDate(post))
+    val pastClose=info?.closing_date?.let{date>LocalDate.parse(it)}?:run {
+        val rule=cardRules.cardRule(post.accountId,event.date,requireNotNull(event.cardPaymentMode))?:return null
+        val billing=Json.decodeFromString<FinancialRuleVersion>(rule.json).billing?:return null
+        val day=billing.closingDay?:return null
+        val close=month.atDay(minOf(day,month.lengthOfMonth()))
+        date>close||date==close&&billing.closingDayInCurrentBill==false
+    }
+    return month.plusMonths(1).toString().takeIf{pastClose}
+}
+
+private suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId:String,action:StatementAction) {
+    val state=financialReviewState(bookId)
+    val s=state.ledger
+    val files=db.fileWorkflowDao()
+    val batch=requireNotNull(files.statement(bookId,batchId))
+    val file=FileProtocols.statement(batch.originalJson)
+    val row=action.rowId?.let{id->file.rows.single{it.row_id==id}}
+    val review=s.reviewStatements(files.statements(bookId).first(),files.decisions(bookId).first()).single{it.batch.id==batchId}
+    suspend fun target(id:String):ReconcilePosting {
+        previewStatementDifference(bookId,batchId,requireNotNull(row).row_id,id,"")
+        return s.reconciliationPostings().single{it.postingId==id}
+    }
+    suspend fun save(d:EntryDraft):PreparedLedgerChange {
+        val change=prepareEntryDraft(s,d)
+        require(change.merchantConflict==null)
+        writeChange(change)
+        return change
+    }
+    suspend fun bind(postingId:String) {
+        val source=requireNotNull(row)
+        bindStatementPosting(financialReviewState(bookId).ledger,batchId,source,postingId,
+            review.decisions.find{it.saved.rowId==source.row_id}?.saved?.note.orEmpty())
+    }
+    when(action) {
+        is StatementAction.Form->{
+            val seed=action.seed
+            val change=action.prepared
+            require(seed.bookId==bookId&&seed.batchId==batchId&&seed.row==row&&seed.accountId==file.account_id)
+            require(change.event.kind==seed.kind.name)
+            val live=change.before?.let{s.visibleById[it.id]}
+            require(live==change.before){"记录已变化，请重新预览 / 記録が変わりました。再確認してください"}
+            requireOpenFinancialStatementRow(seed,s)
+            val posted=change.postings.filter{it.accountId==seed.accountId&&it.confirmed&&it.date==seed.postedDate&&
+                it.currency==file.account_currency&&(action.existingPosting==null||it.id==action.existingPosting)}
+            val amount=Money.parse(seed.row.settlement.amount,Currency.valueOf(file.account_currency)).minor
+            val debt=AccountType.valueOf(s.accounts.single{it.id==seed.accountId}.type).debt
+            val delta=if((seed.row.direction=="out")==debt)amount else -amount
+            val match=posted.singleOrNull{it.deltaMinor==delta}
+            require(match!=null){"请保留原流水的账户、方向、入账日与金额 / 元明細の口座・方向・計上日・金額を確認してください"}
+            val existing=action.existingPosting
+            if(existing!=null){
+                require(s.storedPostings.any{it.id==existing&&it.eventId==change.event.id})
+                val projections=s.reviewStatements(files.statements(bookId).first(),files.decisions(bookId).first())
+                projections.requireAvailablePosting(batchId,action.rowId,existing)
+            }
+            if(action.financial!=null)check(commitFinancialLedger(action.financial)!=null)else {
+                val savedAt=nextEntrySaveTime(s)
+                writeChange(change.withSaveTime(savedAt),savedAt=savedAt)
+            }
+            bind(match.id)
+        }
+        is StatementAction.Associate->acceptStatementDifference(previewStatementDifference(bookId,batchId,action.rowId,action.posting,action.note))
+        is StatementAction.Move->{
+            val post=if(row!=null)target(action.posting) else {
+                require(action.posting in review.result.ledgerOnly){"流水覆盖或关联已变化 / 明細の対象範囲・関連が変わりました"}
+                s.reconciliationPostings().single{it.postingId==action.posting}
+            }
+            require(s.statementMoveTarget(file,post,row)==action.month){"请核对原件账期与结账日 / 原本の請求月と締日を確認してください"}
+            moveCardBillingMonth(bookId,post.eventId,action.month)
+        }
+        is StatementAction.Add->{
+            val seed=action.seed
+            require(seed.bookId==bookId&&seed.batchId==batchId&&seed.kind in setOf(EntryKind.EXPENSE,EntryKind.INCOME))
+            requireOpenFinancialStatementRow(seed,s)
+            requireNotNull(row)
+            val draft=s.statementSupplementDraft(seed)
+            val d=draft.copy(categoryId=action.category,merchant=row.summary,baseAmount=draft.baseAmount.ifBlank{action.baseAmount},
+                cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty())
+            s.requireStatementSupplementFacts(seed,d)
+            bind(save(d).postings.single().id)
+        }
+        is StatementAction.Amount->{
+            val post=target(action.posting)
+            val e=s.visibleById.getValue(post.eventId)
+            val d=s.editingEntryDraft(e)
+            val amount=requireNotNull(row).settlement.amount
+            val changed=if(e.kind=="TRANSFER")when(post.postingId) {
+                e.id+":from"->d.copy(amount=amount)
+                e.id+":to"->d.copy(toAmount=amount)
+                e.id+":fee"->d.copy(feeAccountAmount=amount,feeAmount=if(d.feeCurrency?.name==post.currency)amount else d.feeAmount,
+                    feeBaseAmount=if(s.book.currency==post.currency)amount else d.feeBaseAmount)
+                else->error("无法确定转账端 / 振替の対象側が不明です")
+            }else {
+                require(e.kind in setOf("INCOME","EXPENSE","REFUND")){"请使用正式金融表单 / 金融専用フォームを使用してください"}
+                d.copy(amount=if(e.currency==post.currency)amount else d.amount,accountAmount=amount,
+                    baseAmount=if(s.book.currency==post.currency)amount else d.baseAmount)
+            }
+            val change=save(changed)
+            val written=change.postings.single{it.id==post.postingId}
+            require(Money.parse(amount,Currency.valueOf(written.currency)).minor==kotlin.math.abs(written.deltaMinor)){
+                "原金额含转账费用，请核对各组成 / 振替手数料の内訳を確認してください"
+            }
+            // Association is a separate fact. Refresh only the previously accepted link.
+            if(review.decisions.any{it.active&&it.saved.rowId==row.row_id&&it.saved.postingId==post.postingId})bind(post.postingId)
+        }
+        is StatementAction.Method->{
+            val post=target(action.posting)
+            val event=s.visibleById.getValue(post.eventId)
+            require(event.accountId==file.account_id&&post.credit&&post.direction=="out"&&action.choice in setOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED"))
+            val d=s.editingEntryDraft(event).copy(cardPaymentChoice=action.choice,cardPaymentPeriods=action.periods?.toString().orEmpty(),
+                cardPaymentMonth=action.paymentMonth,cardPaymentFee=action.fee)
+            save(d)
+        }
+        is StatementAction.Component->{
+            val c=file.componentEvidence()[action.index]
+            require(c.row_id==action.rowId)
+            val links=batch.componentLinks().toMutableMap()
+            val key=action.index.toString()
+            if(action.billId==null)links.remove(key) else {
+                val bill=s.componentTargets(state.finance,file,c).single{it.id==action.billId}
+                val plan=state.finance.plans.single{it.id==bill.planId&&it.active&&it.accountId==file.account_id}
+                require(c.amount==null||c.amount.currency==plan.currency)
+                val supplied=action.suppliedAmount?.takeIf{it.isNotBlank()}?.let{
+                    require(c.amount==null&&Money.parse(it,Currency.valueOf(plan.currency)).minor>=0)
+                    FileMoney(plan.currency,it)
+                }
+                links[key]=StatementComponentLink(bill.id,bill.revision,supplied)
+            }
+            files.updateComponentLinks(bookId,batchId,json.encodeToString(links))
+        }
+    }
+}
+
+// Trial writes use the authoritative action path. Only database-backed changes are allowed here.
+// Rolling back the enclosing Room transaction also rolls back nested plan revisions and reservations.
+private class StatementTrial(val review:StatementActionReview):RuntimeException()
+internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batchId:String,actions:List<StatementAction>):StatementActionReview {
+    require(actions.isNotEmpty())
+    try {
+        db.withTransaction {
+            val token=beginLocalReview(bookId,"batch:$batchId")
+            val basis=statementBasis(bookId)
+            val batch=basis.batches.single{it.id==batchId}
+            val file=FileProtocols.statement(batch.originalJson)
+            val month=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:file.to.take(7))
+            actions.forEach{applyStatementAction(bookId,batchId,it)}
+            val after=financialReviewState(bookId)
+            val financial=actions.filterIsInstance<StatementAction.Form>().singleOrNull()?.financial
+            val debtId=financial?.repaymentInput?.debtAccountId?:financial?.contract?.accountId
+            val bank=file.account_id.takeIf{id->after.ledger.accounts.any{it.id==id&&!AccountType.valueOf(it.type).debt}}
+            val impact=periodImpact(basis.state,after,debtId?:file.account_id,month,basis.today,basis.batches,
+                db.fileWorkflowDao().statements(bookId).first(),bank)
+            val beforeBills=basis.state.finance.bills.filter{it.active}.associateBy{it.id}
+            val afterBills=after.finance.bills.filter{it.active}.associateBy{it.id}
+            val related=actions.filterIsInstance<StatementAction.Method>().mapNotNull{a->
+                basis.state.ledger.reconciliationPostings().find{it.postingId==a.posting}?.eventId
+            }
+            val plans=after.finance.plans.filter{it.sourceEventId in related}.map{it.id}.toSet()
+            val periods=(beforeBills.keys+afterBills.keys).map{beforeBills[it] to afterBills[it]}.filter{(a,b)->a!=b||b?.planId in plans}
+            throw StatementTrial(StatementActionReview(basis,batchId,actions.toList(),token,impact,periods))
+        }
+    }catch(done:StatementTrial){return done.review}
+}
+internal suspend fun LedgerRepository.commitStatementActions(review:StatementActionReview):Boolean=db.withTransaction {
+    val bookId=review.basis.state.ledger.book.id
+    val scope="batch:${review.batchId}"
+    if(!isCurrentLocalReview(bookId,scope,review.token)||statementBasis(bookId)!=review.basis)return@withTransaction false
+    withLocalReviewUndo(bookId,scope,review.batchId) {
+        review.actions.forEach{applyStatementAction(bookId,review.batchId,it)}
+    }
+    dropLocalReview(bookId,scope)
+    true
+}

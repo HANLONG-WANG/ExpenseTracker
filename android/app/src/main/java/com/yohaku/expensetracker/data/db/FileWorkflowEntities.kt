@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
     ForeignKey(entity = AccountEntity::class, parentColumns = ["bookId", "id"], childColumns = ["bookId", "accountId"])
 ], indices = [Index(value = ["bookId", "accountId"]), Index(value = ["bookId", "fingerprint"], unique = true)])
 data class StatementBatchEntity(val bookId: String, val id: String, val accountId: String,
-    val fingerprint: String, val originalJson: String, val createdAt: Long)
+    val fingerprint: String, val originalJson: String, val createdAt: Long, val componentLinksJson:String?=null)
 
 /**
  * The user chose not to reconcile this closed period; the home reminder stops asking for it. Keyed to the book only:
@@ -31,13 +31,27 @@ data class ReceiptExportEntity(val bookId: String, val bundleId: String, val par
 data class ReceiptItemDocumentEntity(val bookId: String, val receiptId: String,
     val bundleId: String, val recordJson: String, val revision: Int, val updatedAt: Long)
 
+@Entity(tableName="statement_local_undo",primaryKeys=["bookId","scope"],foreignKeys=[
+    ForeignKey(entity=BookEntity::class,parentColumns=["id"],childColumns=["bookId"],onDelete=ForeignKey.CASCADE)
+])
+data class StatementLocalUndoEntity(val bookId:String,val scope:String,val token:String,val payload:String)
+
 @Dao
 interface FileWorkflowDao {
+    @Upsert suspend fun putLocalUndo(row:StatementLocalUndoEntity)
+    @Query("SELECT token FROM statement_local_undo WHERE bookId=:bookId AND scope=:scope")
+    fun localUndoToken(bookId:String,scope:String):Flow<String?>
+    @Query("SELECT * FROM statement_local_undo WHERE bookId=:bookId AND scope=:scope")
+    suspend fun localUndo(bookId:String,scope:String):StatementLocalUndoEntity?
+    @Query("DELETE FROM statement_local_undo WHERE bookId=:bookId AND scope=:scope")
+    suspend fun clearLocalUndo(bookId:String,scope:String)
     @Upsert suspend fun putDecision(decision:StatementDecisionEntity)
     @Query("SELECT * FROM statement_decisions WHERE bookId=:bookId ORDER BY updatedAt,batchId,rowId")
     fun decisions(bookId:String):Flow<List<StatementDecisionEntity>>
     @Query("DELETE FROM statement_decisions WHERE bookId=:bookId AND batchId=:batchId AND rowId=:rowId")
     suspend fun clearDecision(bookId:String,batchId:String,rowId:String)
+    @Query("UPDATE statement_batches SET componentLinksJson=:links WHERE bookId=:bookId AND id=:id")
+    suspend fun updateComponentLinks(bookId:String,id:String,links:String?)
     @Insert suspend fun insertStatement(batch: StatementBatchEntity)
     @Query("SELECT * FROM statement_batches WHERE bookId=:bookId ORDER BY rowid")
     fun statements(bookId: String): Flow<List<StatementBatchEntity>>

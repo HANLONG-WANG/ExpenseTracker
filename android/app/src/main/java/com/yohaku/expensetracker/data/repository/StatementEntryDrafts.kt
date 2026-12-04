@@ -59,11 +59,16 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
         }
         else->error("请选择对应金融表单 / 対応する金融フォームを選択してください")
     }
-    return s.withRememberedCardPayment(d)
+    val prepared=s.withRememberedCardPayment(d)
+    if(account.type=="CREDIT"&&seed.kind in setOf(EntryKind.EXPENSE,EntryKind.TRANSFER)) {
+        val method=row.payment?.method?.uppercase()?.takeIf{it in setOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED")}
+        return prepared.copy(cardPaymentChoice=method,cardPaymentPeriods=row.payment?.installment_count?.toString().orEmpty())
+    }
+    return prepared
 }
 
 @Serializable
-data class StatementActualSeed(val eventId:String,val accountId:String,val row:StatementRow,val postedDate:String,val postingId:String?=null)
+data class StatementActualSeed(val eventId:String,val accountId:String,val row:StatementRow,val postedDate:String,val postingId:String?=null,val batchId:String?=null)
 
 fun BookSnapshot.statementActualDraft(seed:StatementActualSeed):EntryDraft {
     java.time.LocalDate.parse(seed.postedDate)

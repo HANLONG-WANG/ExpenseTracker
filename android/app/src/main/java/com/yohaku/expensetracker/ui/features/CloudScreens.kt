@@ -279,7 +279,7 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-@Composable private fun CloudConnectSheet(vm:AppViewModel,cloud:CloudRepository,onClose:()->Unit,onBound:()->Unit) {
+@Composable internal fun CloudConnectSheet(vm:AppViewModel,cloud:CloudRepository,onClose:()->Unit,onBound:()->Unit) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     var raw by rememberSaveable{mutableStateOf("")}
@@ -422,7 +422,7 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-@Composable private fun cloudReady(vm:AppViewModel):Boolean {
+@Composable internal fun cloudReady(vm:AppViewModel):Boolean {
     val info by (vm.cloud?.connection?:return false).collectAsStateWithLifecycle()
     return info?.bound==true&&!info!!.needsReconnect
 }

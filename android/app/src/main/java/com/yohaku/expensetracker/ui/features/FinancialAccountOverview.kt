@@ -51,6 +51,7 @@ import java.time.*
         FinancialLoanNext(s,a,f,summary,limits?.effectiveTotalMinor,stale,onStatement)
         YButton(word("额度与恢复","利用枠と回復"),onLimits,Modifier.testTag("finance-overview-limits"),inline=true)
     }
+    if(a.type=="CREDIT")UndoLocalReview(vm,s.book.id,"single:${a.id}")
     val dueDate=summary.nextDate
     StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对下次扣款与账单","次回引落と請求の照合"),
         month=(dueDate?:today).take(7),paymentDate=dueDate))

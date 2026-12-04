@@ -127,7 +127,10 @@ internal fun BookSnapshot.buildReconciliationPostings(): List<ReconcilePosting> 
         val out = if (debt) p.deltaMinor > 0 else p.deltaMinor < 0
         ReconcilePosting(book.id, account.id, p.id, event.id, p.currency,
             BigDecimal.valueOf(p.deltaMinor, Currency.valueOf(p.currency).scale).abs(),
-            if (out) "out" else "in", p.date, event.date)
+            if (out) "out" else "in", p.date, event.date, event.merchant, event.kind.lowercase(),
+            if(event.cardPaymentChoice in setOf("BONUS","DEFERRED"))event.cardPaymentChoice?.lowercase() else event.cardPaymentMode?.lowercase(),
+            event.cardPaymentPeriods, if(account.type=="CREDIT"&&event.accountId==account.id)cardRules.billingMonth(event)?.toString() else null,
+            account.type=="CREDIT",event.revision)
     }
 }
 fun BookSnapshot.matchStatements(batches: List<StatementBatchEntity>): Map<String, StatementMatchingResult> {

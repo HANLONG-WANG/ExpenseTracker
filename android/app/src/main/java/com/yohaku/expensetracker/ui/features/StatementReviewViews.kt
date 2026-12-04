@@ -1,0 +1,180 @@
+package com.yohaku.expensetracker.ui.features
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.domain.model.Money
+import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.theme.*
+
+@Composable internal fun ReviewCounts(exact:Int,open:Int,missing:Int,local:Int?) {
+    val labels=listOf(word("已对上","一致済"),word("待处理","要確認"),word("仅流水","明細のみ"),word("仅账本","帳簿のみ"))
+    val counts=listOf(exact,open,missing,local)
+    val t=LocalYohaku.current
+    if(t.id=="journal")YText(labels.mapIndexed{i,v->v+" "+(counts[i]?.toString()?:"—")}.joinToString(" ｜ "),12)
+    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        labels.forEachIndexed{i,v->
+            Column(Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(9.dp)).padding(6.dp)else Modifier)){
+                YText(counts[i]?.toString()?:"—",if(t.id=="magazine")26 else 18,number=true)
+                YText(v,10)
+            }
+        }
+    }
+}
+
+@Composable internal fun ReviewGroup(index:Int,label:String,count:Int?) {
+    val t=LocalYohaku.current
+    Row(Modifier.fillMaxWidth().testTag("review-group-$index"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        YText(when(t.id){"magazine"->index.toString().padStart(2,'0');"journal"->"✳";else->"▌"},14,color=t.accent)
+        YText(label,16,Modifier.weight(1f),bold=true)
+        if(count!=null)YText(count.toString(),18,number=true)
+    }
+}
+
+@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false) {
+    val t=LocalYohaku.current
+    val line=t.line
+    val space=Arrangement.spacedBy(6.dp)
+    val base=Modifier.fillMaxWidth().testTag(tag)
+    when(t.id){
+        "magazine"->Column(base.drawBehind{drawLine(line,Offset.Zero,Offset(size.width,0f))}.padding(vertical=10.dp),verticalArrangement=space){
+            Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                Column(Modifier.weight(.47f),verticalArrangement=space){
+                    if(ledgerOnly){YText(word("原件","原本"),11,color=t.muted);ledger()}else{YText(date,11);source();evidence()}
+                }
+                Spacer(Modifier.fillMaxHeight().width(1.dp).background(line))
+                Column(Modifier.weight(.53f),verticalArrangement=space){
+                    if(ledgerOnly){YText(date,11);source()}else ledger()
+                }
+            }
+            actions()
+        }
+        "journal"->Row(base.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            YText(date.takeLast(5).replace('-','/'),12,Modifier.width(40.dp),number=true)
+            Column(Modifier.weight(1f).drawBehind{drawLine(line,Offset.Zero,Offset(0f,size.height))}.padding(start=12.dp),verticalArrangement=space){
+                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("原件","原本")else word("账本","帳簿"),11,color=t.muted);ledger();actions()
+            }
+        }
+        else->Column(base.background(t.soft,RoundedCornerShape(18.dp)).padding(14.dp),verticalArrangement=space){
+            YText((if(ledgerOnly)word("账本记录","帳簿の記録")else word("流水","明細"))+"   "+date,11,color=t.muted);source();evidence()
+            YText("⇣  "+if(ledgerOnly)word("原件","原本")else word("账本记录","帳簿の記録"),11,color=t.muted)
+            Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=space){ledger()}
+            Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
+        }
+    }
+}
+
+@Composable internal fun ReviewCandidate(detail:String,selected:Boolean,enabled:Boolean,tag:String,onSelect:()->Unit) {
+    val t=LocalYohaku.current
+    val style=when(t.id){
+        "objects"->Modifier.background(if(selected)t.soft else t.surface,RoundedCornerShape(9.dp))
+            .border(1.dp,if(selected)t.accent else t.line,RoundedCornerShape(9.dp)).padding(7.dp)
+        "journal"->Modifier.padding(start=4.dp,top=3.dp,bottom=3.dp)
+        else->Modifier.padding(vertical=3.dp)
+    }
+    val mark=when{!enabled->"⊘";selected->"●";else->"○"}
+    YText("$mark  $detail",12,Modifier.fillMaxWidth().testTag(tag).selectable(selected,enabled,Role.RadioButton,onClick=onSelect).then(style),
+        color=if(enabled)t.ink else t.muted,lineHeightMultiplier=1.4f)
+}
+
+@Composable internal fun reviewMethodLabel(choice:String?,count:Int?):String {
+    val name=if(choice=="OTHER")word("其他方式","その他の支払方法")else cardPaymentLabel(choice)
+    return if(count==null)name else name+" "+word("${count} 期","${count} 回")
+}
+
+@Composable internal fun ReviewMethodDifference(post:ReconcilePosting,statedMethod:String?,statedCount:Int?) {
+    YText(word("账本","帳簿")+" "+reviewMethodLabel(post.paymentMethod?.uppercase(),post.periods)+" → "+
+        word("原件","原本")+" "+reviewMethodLabel(statedMethod,statedCount),12,bold=true)
+}
+
+@Composable internal fun reviewAssociationLabel(sourceAmount:String,postingAmount:String)=
+    if(sourceAmount.toBigDecimal().compareTo(postingAmount.toBigDecimal())==0)word("关联此记录","この記録に関連付け")
+    else word("关联此记录，保留金额差异","記録に関連付け、金額差を保持")
+
+@Composable private fun reviewIssue(code:String)=when(code){
+    "NO_DEBT_PERIOD"->word("没有对应的债务期次","対象の債務回なし")
+    "STATEMENT_PARTIAL"->word("交易区间有缺页或待核项","取引明細に不足・要確認項目あり")
+    "STATEMENT_PROVISIONAL"->word("平台账单暂定","請求額は暫定")
+    "STATEMENT_COMPONENT_PENDING"->word("组成或期次待核","内訳・請求回を要確認")
+    "COMPONENT_FEE_DIFFERENCE"->word("原件息费与账单待对正","原本の利息・手数料と請求額を要照合")
+    "BILLING_MONTH_REQUIRED"->word("归属账期待核","締め月を要確認")
+    else->attentionLabel(code)
+}
+
+@Composable internal fun ReviewImpactPanel(impact:StatementPeriodImpact,confirm:@Composable ()->Unit={}) {
+    val t=LocalYohaku.current
+    @Composable fun amount(a:ReviewAmount):String {
+        val unknown=word("未知","不明")
+        val value=a.minor?.let{(if(a.estimated)"≈ " else "")+Money(Currency.valueOf(a.currency),it).display()}?:return unknown
+        return if(a.issues.isEmpty())value else "$value + $unknown"
+    }
+    val rows=listOf(word("本期应付","今期の支払額")+" · "+impact.month to impact.current,
+        word("下期应付","次期の支払額")+" · "+impact.month.plusMonths(1) to impact.following)+
+        impact.banks.map{it.name+" · "+word("扣后余额","引落後残高")+" · "+it.date to it.change}
+    val fold=t.warm
+    val frame=when(t.id){
+        "journal"->Modifier.background(t.soft).drawBehind{
+            val n=16.dp.toPx();drawPath(Path().apply{moveTo(size.width-n,0f);lineTo(size.width,n);lineTo(size.width-n,n);close()},fold)
+        }.padding(12.dp)
+        "objects"->Modifier.background(t.soft,RoundedCornerShape(16.dp)).padding(12.dp)
+        else->Modifier.border(1.dp,t.line).padding(10.dp)
+    }
+    Column(Modifier.fillMaxWidth().testTag("statement-impact").then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        YText(when(t.id){"magazine"->"IMPACT";"journal"->word("这样改之后","変更後の見込み");else->word("影响预览","変更の影響")},14,bold=true)
+        @Composable fun cell(label:String,change:ReviewChange,mod:Modifier=Modifier){
+            val before=amount(change.before)
+            val same=change.before==change.after
+            val after=if(same)word("不变","変更なし")else amount(change.after)
+            val changed=change.before.minor!=change.after.minor
+            val ink=if(changed)t.accent else t.muted
+            if(t.id=="magazine")Row(mod.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                YText(label,11,Modifier.weight(1.05f),color=t.muted)
+                YText(before,13,Modifier.weight(1.15f),number=true,lineHeightMultiplier=1.25f)
+                YText("→",12)
+                YText(after,13,Modifier.weight(1.15f),color=ink,number=true,bold=changed,lineHeightMultiplier=1.25f)
+            }else Column(mod.then(if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(9.dp)).padding(7.dp)else Modifier)){
+                YText(label,11,color=t.muted)
+                if(t.id=="objects"){
+                    YText(before,14,number=true,lineHeightMultiplier=1.3f)
+                    YText("→ "+after,13,color=ink,number=true,bold=changed,lineHeightMultiplier=1.3f)
+                }else Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    YText(before,14,number=true);YText("→",12,color=t.muted);YText(after,14,color=ink,number=true,bold=changed)
+                }
+            }
+        }
+        if(t.id=="magazine")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Spacer(Modifier.weight(1.05f));YText(word("变更前","変更前"),10,Modifier.weight(1.15f));Spacer(Modifier.width(12.dp));YText(word("变更后","変更後"),10,Modifier.weight(1.15f))
+        }
+        if(t.id=="objects")Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            rows.take(2).forEach{(label,v)->cell(label,v,Modifier.weight(1f))}
+        }else rows.take(2).forEach{(label,v)->cell(label,v)}
+        rows.drop(2).forEach{(label,v)->cell(label,v,Modifier.fillMaxWidth())}
+        if(impact.banks.isEmpty())YText(word("付款银行扣后余额 · 未知，尚未确定付款银行","引落後残高 · 不明、引落口座が未確定"),12)
+        val issues=rows.flatMap{(_,change)->change.before.issues+change.after.issues}.distinct()
+        if(issues.isNotEmpty())YText(word("未知部分","不明分")+" · "+issues.map{reviewIssue(it)}.joinToString(" / "),11,
+            Modifier.testTag("review-impact-issues"),color=t.muted)
+        confirm()
+    }
+}
+
+@Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String){
+    val token by remember(bookId,scope){vm.repository.db.fileWorkflowDao().localUndoToken(bookId,scope)}.collectAsState(initial=null)
+    var selected by remember(bookId,scope){mutableStateOf<String?>(null)}
+    token?.let{current->YLink(word("撤销上次本地核对","直前の端末照合を取り消す"),{selected=current})}
+    selected?.let{current->YSheet(word("撤销上次核对","直前の照合を取り消す"),{selected=null}){
+        YText(word("恢复该次变更前的账目和关联。原始流水可继续查看。","直前の変更前の記録と関連に戻します。元明細は引き続き参照できます。"),13)
+        YButton(word("确认撤销","取消を確定"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},primary=true)
+    }}
+}

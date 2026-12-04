@@ -21,7 +21,7 @@ import com.yohaku.expensetracker.data.files.FileProtocols
     val settlementDate:String?=null,val originalEvent:String?=null,val toAccount:String?=null,val toMinor:Long?=null,val toCurrency:String?=null,
     val activity:String?=null,val merchantId:String?=null,val cardPaymentMode:String?=null,val cardPaymentRule:String?=null,val financial:JsonObject?=null,
     val fromDate:String?=null,val fromConfirmed:Boolean?=null,val toDate:String?=null,val toConfirmed:Boolean?=null,
-    val postings:List<RecordPosting> = emptyList())
+    val postings:List<RecordPosting> = emptyList(),val cardBillingMonth:String?=null)
 @Serializable data class RecordsExport(val format:String="yohaku.records",val version:Int=1,val book_id:String,val generatedAt:String,
     val scope:RecordScope,val records:List<RecordExport>,val activityTreats:List<ContextItem> = emptyList(),val workflows:List<ContextItem> = emptyList())
 data class CommandExportBundle(val context:LedgerContextExport,val records:RecordsExport?)
@@ -29,7 +29,7 @@ data class CommandExportBundle(val context:LedgerContextExport,val records:Recor
 fun recordScopeSelector(scope:RecordScope):EntrySelector?=when(scope.mode) {
     "none"->null
     "dates"->{require(scope.from!=null&&scope.through!=null);EntrySelector(from=scope.from,through=scope.through).also(::validateSelector)}
-    "account"->{require(!scope.account.isNullOrBlank());EntrySelector(account=scope.account)}
+    "account"->{require(!scope.account.isNullOrBlank());EntrySelector(account=scope.account,from=scope.from,through=scope.through).also(::validateSelector)}
     else->error("记录范围无效 / 記録の範囲が無効です")
 }
 
@@ -94,7 +94,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     if(scope.mode=="account")require(s.accounts.any{it.id==scope.account})
     val records=selector?.let{q->
         val related=(s.storedPostings.filter{it.accountId==scope.account}.map{it.eventId}+s.transfers.filter{it.toAccountId==scope.account}.map{it.eventId}+s.expenseComponents.filter{it.accountId==scope.account}.map{it.eventId}).toSet()
-        val selected=if(scope.mode=="account")s.visibleEvents.filter{it.accountId==scope.account||it.id in related}else selectEntries(s,q)
+        val selected=if(scope.mode=="account")s.visibleEvents.filter{(it.accountId==scope.account||it.id in related)&&(scope.from==null||it.date>=scope.from)&&(scope.through==null||it.date<=scope.through)}else selectEntries(s,q)
         // Other-paid treats are actual facts, not automatically uploaded book structure. They
         // have no user payment account and are included only in an explicitly selected date range.
         val treats=if(scope.mode=="dates")s.treats.filter{it.eventId==null&&it.deletedAt==null&&it.date>=requireNotNull(scope.from)&&it.date<=requireNotNull(scope.through)}.map{t->
@@ -106,11 +106,37 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         }else emptyList()
         val workflows=mutableListOf<ContextItem>()
         val selectedIds=selected.map{it.id}.toSet()
-        db.fileWorkflowDao().statements(bookId).first().forEach{batch->
-            val file=FileProtocols.statement(batch.originalJson)
-            file.rows.filter{row->if(scope.mode=="account")file.account_id==scope.account else row.date>=requireNotNull(scope.from)&&row.date<=requireNotNull(scope.through)}.forEach{row->
+        val projections=s.reviewStatements(db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first())
+        val allowedPostings=s.storedPostings.filter{it.eventId in selectedIds}.map{it.id}.toSet()
+        projections.forEach{p->
+            val batch=p.batch
+            val file=p.file
+            val scopedRows=file.rows.filter{row->(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||row.date>=scope.from)&&(scope.through==null||row.date<=scope.through)}
+            val scopedRowIds=scopedRows.map{it.row_id}.toSet()
+            val wholeRange=(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||scope.from<=file.from)&&(scope.through==null||scope.through>=file.to)
+            if(wholeRange||scopedRows.isNotEmpty()){
+                val links=batch.componentLinks()
+                val components=file.componentEvidence().mapIndexedNotNull{i,c->
+                    if(c.row_id !in scopedRowIds && !(c.row_id==null&&wholeRange))return@mapIndexedNotNull null
+                    buildJsonObject {
+                        put("index",i);put("source",encoded(c));val link=links[i.toString()]
+                        put("link",encoded(link));put("active",link!=null&&f.bills.any{it.active&&it.id==link.billId&&it.revision==link.revision})
+                    }
+                }
+                workflows+=ContextItem(batch.id,"statement_batch",file.source,buildJsonObject{
+                    put("accountId",file.account_id);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
+                    put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
+                })
+            }
+            scopedRows.forEach{row->
                 workflows+=ContextItem(row.row_id,"statement_row",row.summary,buildJsonObject {
-                    put("batchId",batch.id);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("date",row.date);put("direction",row.direction);put("settlement",encoded(row.settlement));put("original",row.original?.let{encoded(it)}?:JsonNull)
+                    put("batchId",batch.id);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
+                    put("payment",encoded(row.payment));put("originalPeriod",file.statement_info?.original_period)
+                    put("locations",encoded(row.locations));put("sourceRef",row.source_ref)
+                    val linked=p.result.exact.find{it.rowId==row.row_id}?.postingId?:p.decisions.find{it.active&&it.saved.rowId==row.row_id}?.saved?.postingId
+                    put("associated",linked!=null);put("postingId",linked?.takeIf{it in allowedPostings})
+                    put("candidatePostingIds",encoded(p.result.differences.find{it.rowId==row.row_id}?.candidatePostingIds.orEmpty().filter{it in allowedPostings}))
+                    put("date",row.date);put("direction",row.direction);put("settlement",encoded(row.settlement));put("original",row.original?.let{encoded(it)}?:JsonNull)
                 })
             }
         }
@@ -144,7 +170,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 }}?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.let{c->buildJsonObject{put("contractId",c.id)}},
                 fromDate=transfer?.fromDate?:legacyFrom?.date,fromConfirmed=fromConfirmed,
                 toDate=transfer?.toDate?:legacyTo?.date,toConfirmed=transfer?.toConfirmed?:legacyTo?.confirmed,
-                postings=postings.sortedBy{it.id}.map{p->RecordPosting(p.id,p.accountId,p.deltaMinor,p.currency,p.date,p.confirmed)})
+                cardBillingMonth=e.cardBillingMonth,postings=postings.sortedBy{it.id}.map{p->RecordPosting(p.id,p.accountId,p.deltaMinor,p.currency,p.date,p.confirmed)})
         })
     }
     CommandExportBundle(context,records)

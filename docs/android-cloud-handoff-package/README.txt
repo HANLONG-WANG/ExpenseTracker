@@ -77,3 +77,5 @@ UI 外壳账户身份补充（2026-11-15）：
 本版流水任务在 context.statement_output 声明 period-evidence-v1，状态及允许字段见流水格式表。分析助手从 get_analysis_task 的 outputRules、outputSchema 或分析包 INSTRUCTIONS.md、result.schema.json 读取本任务规则。旧任务只处理交易，必须表达整期或覆盖含义时提示升级并重建任务。参考服务将 schema 错误保存为 draft，发布时返回 422；MCP 工具调用把该错误放进 isError。上线前用新旧任务分别核实实际部署版本、提交及授权发布。
 
 从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期或暂定头部留待对正。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
+
+从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。

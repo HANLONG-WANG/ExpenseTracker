@@ -10,15 +10,16 @@ import kotlinx.serialization.encodeToString
 
 @Serializable
 data class ReviewedPostingFact(val bookId:String,val accountId:String,val postingId:String,val eventId:String,
-    val currency:String,val amount:String,val direction:String,val postedDate:String,val occurredDate:String)
-fun ReconcilePosting.reviewFact()=ReviewedPostingFact(bookId,accountId,postingId,eventId,currency,amount.toPlainString(),direction,postedDate,occurredDate)
+    val currency:String,val amount:String,val direction:String,val postedDate:String,val occurredDate:String,
+    val cardFacts:Boolean=false,val method:String?=null,val periods:Int?=null,val month:String?=null)
+fun ReconcilePosting.reviewFact()=ReviewedPostingFact(bookId,accountId,postingId,eventId,currency,amount.toPlainString(),direction,postedDate,occurredDate,credit,paymentMethod.takeIf{credit},periods.takeIf{credit},billingMonth.takeIf{credit})
 data class ReviewedStatementDifference(val saved:StatementDecisionEntity,val original:ReviewedPostingFact,
     val current:ReviewedPostingFact?,val active:Boolean)
 data class StatementReviewProjection(val batch:StatementBatchEntity,val file:StatementFile,
     val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>)
 
 /** Manual differences reserve their own posting, but are never promoted to exact matches.
- * A changed/deleted posting releases its reservation and leaves the row explicitly awaiting review.
+ * Changed facts leave the row awaiting review. Release the old decision before assigning its posting elsewhere.
  */
 fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:List<StatementDecisionEntity>):List<StatementReviewProjection> {
     require(batches.all{it.bookId==book.id}&&decisions.all{it.bookId==book.id})
@@ -27,15 +28,28 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     val batchIds=batches.map{it.id}.toSet()
     val reviewed=decisions.filter{it.batchId in batchIds}.map { saved ->
         val original=FileProtocols.json.decodeFromString<ReviewedPostingFact>(saved.postingJson)
-        val current=facts[saved.postingId]
+        val fact=facts[saved.postingId]
+        val current=if(!original.cardFacts)fact?.copy(cardFacts=false,method=null,periods=null,month=null)else fact
         ReviewedStatementDifference(saved,original,current,current==original&&saved.invalidatedAt==null)
     }
-    val occupied=reviewed.filter{it.active}.map{it.saved.postingId}.toMutableSet()
+    // Retain the old decision until it is explicitly released, including its unique database key.
+    val occupied=reviewed.map{it.saved.postingId}.toMutableSet()
+    val files=batches.associate{it.id to FileProtocols.statement(it.originalJson)}
+    val decided=reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
+    data class Identity(val account:String,val currency:String,val basis:String,val date:String,val direction:String,val amount:java.math.BigDecimal)
+    val counts=files.values.flatMap{file->file.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
+        Identity(file.account_id,row.settlement.currency,file.date_basis,row.date,row.direction,row.settlement.amount.toBigDecimal().stripTrailingZeros())
+    }}.groupingBy{it}.eachCount()
+    val contested=postings.filter{p->
+        val amount=p.amount.stripTrailingZeros()
+        val posted=Identity(p.accountId,p.currency,"posted_date",p.postedDate,p.direction,amount)
+        (counts[posted]?:0)+(counts[posted.copy(basis="occurred_date",date=p.occurredDate)]?:0)>1
+    }.map{it.postingId}.toSet()
     val projected=batches.map { batch ->
-        val file=FileProtocols.statement(batch.originalJson)
+        val file=files.getValue(batch.id)
         val manual=reviewed.filter{it.saved.batchId==batch.id}
         val excluded=manual.map{it.saved.rowId}.toSet()
-        val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied)
+        val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied,contested)
         occupied+=result.exact.map{it.postingId}
         StatementReviewProjection(batch,file,result,manual)
     }
@@ -45,7 +59,7 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
         val result=projection.result
         val differences=result.differences.map { it.copy(candidatePostingIds=it.candidatePostingIds.filterNot{candidate->candidate in occupied}) }
         projection.copy(result=result.copy(
-            ledgerOnly=result.ledgerOnly.filterNot{it in occupied},uncovered=result.uncovered.filterNot{it in occupied},
+            ledgerOnly=result.ledgerOnly.filterNot{it in occupied||differences.any{d->it in d.candidatePostingIds}},uncovered=result.uncovered.filterNot{it in occupied},
             statementOnly=result.statementOnly+differences.filter{it.candidatePostingIds.isEmpty()}.map{it.rowId},
             differences=differences.filter{it.candidatePostingIds.isNotEmpty()}))
     }
@@ -57,6 +71,11 @@ internal suspend fun LedgerRepository.requireOpenFinancialStatementRow(seed:Stat
     val projection=s.reviewStatements(files.statements(seed.bookId).first(),files.decisions(seed.bookId).first())
         .firstOrNull{it.batch.id==seed.batchId}
     require(projection!=null&&projection.file.account_id==seed.accountId&&seed.row in projection.file.rows){"原流水已变化，请返回核对 / 元明細が変わりました。照合画面で確認してください"}
+    require(!projection.file.periodComponent(seed.row)){"请将账单组成关联到具体期次 / 請求内訳を対象回に関連付けてください"}
+    require(seed.postedDate==(seed.row.posted_date?:seed.row.date.takeIf{projection.file.date_basis=="posted_date"}?:seed.postedDate) &&
+        seed.occurredDate==(seed.row.occurred_date?:seed.row.date.takeIf{projection.file.date_basis=="occurred_date"}?:seed.occurredDate)){
+        "请保留原流水日期 / 元明細の日付を維持してください"
+    }
     require(projection.result.exact.none{it.rowId==seed.row.row_id}&&projection.decisions.none{it.active&&it.saved.rowId==seed.row.row_id}){
         "这行已关联记账，请返回查看 / この明細には対応する記録があります。照合画面で確認してください"
     }
@@ -74,11 +93,23 @@ suspend fun LedgerRepository.previewStatementDifference(bookId:String,batchId:St
     val row=projection.file.rows.firstOrNull{it.row_id==rowId}?:error("流水行不存在 / 明細行がありません")
     val posting=s.reconciliationPostings().firstOrNull{it.postingId==postingId}?:error("资金端已变化 / 資金側の記録が変わりました")
     require(posting.accountId==projection.file.account_id&&posting.direction==row.direction&&posting.currency==row.settlement.currency){"账户、方向或币种不一致 / 口座・方向・通貨が一致しません"}
+    projections.requireAvailablePosting(batchId,rowId,postingId)
+    return StatementDifferenceReview(bookId,batchId,row,posting.reviewFact(),decisions.find{it.batchId==batchId&&it.rowId==rowId},note.trim())
+}
+internal fun List<StatementReviewProjection>.requireAvailablePosting(batchId:String,rowId:String,postingId:String) {
+    val projections=this
     val occupied=projections.flatMap{p->p.result.exact.filterNot{p.batch.id==batchId&&it.rowId==rowId}.map{it.postingId}+
         p.decisions.filter{it.active&&!(p.batch.id==batchId&&it.saved.rowId==rowId)}.map{it.saved.postingId}}
     require(postingId !in occupied){"资金端已被其他流水占用 / 資金側の記録は別の明細で使用中です"}
-    require(decisions.none{it.postingId==postingId&&(it.batchId!=batchId||it.rowId!=rowId)}){"请先解除其他流水保留的旧关联 / 別明細に残る旧関連を先に解除してください"}
-    return StatementDifferenceReview(bookId,batchId,row,posting.reviewFact(),decisions.find{it.batchId==batchId&&it.rowId==rowId},note.trim())
+    require(projections.none{p->p.decisions.any{it.saved.postingId==postingId&&(p.batch.id!=batchId||it.saved.rowId!=rowId)}}){"请先解除其他流水保留的旧关联 / 別明細に残る旧関連を先に解除してください"}
+}
+
+internal suspend fun LedgerRepository.bindStatementPosting(s:BookSnapshot,batchId:String,row:StatementRow,postingId:String,note:String="") {
+    val post=s.reconciliationPostings().single{it.postingId==postingId}
+    val batch=requireNotNull(db.fileWorkflowDao().statement(s.book.id,batchId))
+    require(post.accountId==batch.accountId&&post.direction==row.direction&&post.currency==row.settlement.currency)
+    db.fileWorkflowDao().putDecision(StatementDecisionEntity(s.book.id,batchId,row.row_id,postingId,
+        FileProtocols.json.encodeToString(post.reviewFact()),note,clock.millis()))
 }
 suspend fun LedgerRepository.acceptStatementDifference(review:StatementDifferenceReview)=db.withTransaction {
     val fresh=previewStatementDifference(review.bookId,review.batchId,review.row.row_id,review.posting.postingId,review.note)
@@ -94,5 +125,6 @@ suspend fun LedgerRepository.clearStatementDecision(bookId:String,batchId:String
 /** Local-only permanent removal; deliberately not exposed by the command registry. */
 suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.withTransaction {
     requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
+    db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")
     db.fileWorkflowDao().deleteStatement(bookId,batchId)
 }

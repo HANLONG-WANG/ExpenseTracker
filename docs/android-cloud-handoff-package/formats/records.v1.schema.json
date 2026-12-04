@@ -163,6 +163,11 @@
               }
             ]
           },
+          "cardBillingMonth": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "description": "Confirmed closing month for a credit purchase. Null or absent uses the purchase date and billing rule."
+          },
           "cardPaymentMonth": {
             "anyOf": [
               {

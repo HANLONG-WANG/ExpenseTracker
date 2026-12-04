@@ -28,6 +28,7 @@ import kotlin.reflect.KProperty
 internal val LocalFinancialDraft=staticCompositionLocalOf<FinancialDraftSession?>{null}
 
 internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val context:FinancialDraftContext,basis:String,stored:FinancialDraftEntity?,var close:()->Unit) {
+    var statementTrial by mutableStateOf<StatementActionReview?>(null)
     internal val fields=mutableStateMapOf<String,JsonElement>().apply{if(stored!=null)putAll(vm.repository.json.decodeFromString<Map<String,JsonElement>>(stored.valuesJson))}
     internal val defaults=mutableMapOf<String,JsonElement>()
     var resumed by mutableStateOf(stored!=null);private set

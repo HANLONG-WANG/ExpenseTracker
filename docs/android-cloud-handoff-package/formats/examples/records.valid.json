@@ -30,6 +30,7 @@
       "cardPaymentChoice": null,
       "cardPaymentPeriods": null,
       "cardPaymentMonth": null,
+      "cardBillingMonth": null,
       "cardPaymentFeeMinor": null
     },
     {
@@ -52,6 +53,7 @@
       "cardPaymentChoice": null,
       "cardPaymentPeriods": null,
       "cardPaymentMonth": null,
+      "cardBillingMonth": null,
       "cardPaymentFeeMinor": null,
       "toAccount": "cash-1",
       "toMinor": 1000,
@@ -107,6 +109,7 @@
       "cardPaymentChoice": null,
       "cardPaymentPeriods": null,
       "cardPaymentMonth": null,
+      "cardBillingMonth": null,
       "cardPaymentFeeMinor": null,
       "financial": {
         "debtAccountId": "card-1",

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
@@ -62,6 +63,66 @@ class CardPaymentTest {
             assertEquals(s.storedPostings,v.snapshot().storedPostings)
         }finally{db.close()}
     }
+    @Test fun statementMethodCorrectionRebuildsOriginalAndComponentKeepsItsPageAndLine()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try{
+            val v=setup(db);val r=v.repo
+            val event=r.saveEntry(v.book,v.draft("3000"))
+            val row=StatementRow(r.id(),"2026-10-15","out",FileMoney("JPY","3000"),"買物",payment=StatementPayment("installment",installment_count=3))
+            val location=StatementLocation(r.id(),2,4)
+            val source=StatementFile("yohaku.statement",1,r.id(),v.book,v.card,"JPY","2026-10-01","2026-10-31","posted_date",true,"原本",emptyList(),
+                listOf(row),StatementInfo(original_period="2026-10",components=listOf(StatementComponent("fee",locations=listOf(location)))))
+            val raw=r.json.encodeToString(StatementFile.serializer(),source)
+            r.saveStatement(v.book,r.previewStatement(v.book,raw))
+            val association=r.previewStatementActions(v.book,source.file_id,listOf(StatementAction.Associate(row.row_id,"$event:settlement")))
+            assertEquals(listOf("STATEMENT_COMPONENT_PENDING"),association.impact.current.before.issues)
+            assertEquals(association.impact.current.before,association.impact.current.after)
+            val review=r.previewStatementActions(v.book,source.file_id,listOf(StatementAction.Method(row.row_id,"$event:settlement","INSTALLMENT",3)))
+            assertEquals(3000L,review.impact.current.before.minor);assertEquals(1020L,review.impact.current.after.minor)
+            assertEquals(1020L,review.impact.following.after.minor)
+            assertEquals(3,review.periods.count{it.second!=null});assertTrue(r.commitStatementActions(review))
+            val state=r.financialReviewState(v.book)
+            val bill=state.finance.bills.single{it.active&&it.number==1}
+            val link=r.previewStatementActions(v.book,source.file_id,listOf(StatementAction.Component(0,bill.id,null,"20")))
+            assertTrue(r.commitStatementActions(link));assertFalse(r.commitStatementActions(link))
+            val batch=db.fileWorkflowDao().statement(v.book,source.file_id)!!
+            val composition=state.periodComposition(v.card,YearMonth.parse("2026-10"),LocalDate.now(clock),listOf(batch))
+            assertEquals(1020L,composition.knownMinor)
+            assertFalse("STATEMENT_COMPONENT_PENDING" in composition.unknown)
+            val evidence=composition.evidence.single()
+            assertTrue(evidence.active);assertEquals(listOf(location),evidence.locations);assertEquals("20",evidence.amount!!.amount)
+            assertEquals(raw,batch.originalJson);assertEquals(1,v.snapshot().events.size)
+        }finally{db.close()}
+    }
+
+    @Test fun explicitMonthMovesOverduePredictionWithoutFeeAndPreservesPurchaseDate()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val v=setup(db)
+            val event=v.repo.saveEntry(v.book,v.draft())
+            val r=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-07T00:00:00Z"),ZoneOffset.UTC))
+            val source=com.yohaku.expensetracker.data.files.StatementFile("yohaku.statement",1,r.id(),v.book,v.card,"JPY","2026-10-01","2026-10-31","posted_date",true,"照合",emptyList(),emptyList(),
+                StatementInfo(original_period="2026-10",closing_date="2026-10-14"))
+            val raw=r.json.encodeToString(com.yohaku.expensetracker.data.files.StatementFile.serializer(),source)
+            r.saveStatement(v.book,r.previewStatement(v.book,raw))
+            val posting=v.snapshot().reconciliationPostings().single()
+            assertNull(v.snapshot().statementMoveTarget(source.copy(statement_info=null),posting))
+            val review=r.previewStatementActions(v.book,source.file_id,listOf(StatementAction.Move(posting.postingId,"2026-11")))
+            assertEquals(1000L,review.impact.current.before.minor);assertEquals(0L,review.impact.current.after.minor)
+            assertEquals(0L,review.impact.following.before.minor);assertEquals(1000L,review.impact.following.after.minor)
+            assertEquals(19000L,review.impact.banks.single().change.before.minor);assertEquals(20000L,review.impact.banks.single().change.after.minor)
+            assertTrue(r.commitStatementActions(review));assertFalse(r.commitStatementActions(review))
+            val moved=r.dao.event(v.book,event)!!
+            assertEquals("2026-10-15",moved.date);assertEquals("2026-11",moved.cardBillingMonth);assertNull(moved.cardPaymentFeeMinor)
+            r.saveEntry(v.book,v.snapshot().editingEntryDraft(moved).copy(note="追記"))
+            val bill=db.financialDao().graph(v.book).first()!!.bills.single{it.active}
+            assertEquals("2026-12-05",bill.date);assertEquals(0L,bill.feeMinor);assertFalse(bill.confirmed)
+            r.commitFinancialBillConfirmation(r.previewFinancialBillConfirmation(v.book,bill.id,KnownBillInput(bill.date,1000,1000,0,v.bank)))
+            assertTrue(runCatching{r.moveCardBillingMonth(v.book,event,"2026-12")}.isFailure)
+            assertEquals("2026-11",r.dao.event(v.book,event)!!.cardBillingMonth)
+        }finally{db.close()}
+    }
+
     @Test fun automaticChoiceRetainsPurchaseRuleAndRechecksRelevantRuleWhenPreviewIsSaved()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         try {

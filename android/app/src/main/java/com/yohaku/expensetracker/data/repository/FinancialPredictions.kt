@@ -122,7 +122,7 @@ suspend fun LedgerRepository.previewFinancialPrediction(bookId:String,input:Fina
     prepareFinancialPrediction(financialReviewState(bookId),input)
 }
 
-internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewState,requested:FinancialPredictionInput,keepBefore:String?=null,completedPeriods:MutableList<PredictedSchedulePeriod>?=null):FinancialPredictionReview {
+internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewState,requested:FinancialPredictionInput,keepBefore:String?=null,completedPeriods:MutableList<PredictedSchedulePeriod>?=null,confirmedBillingMove:Boolean=false):FinancialPredictionReview {
     if(requested.pool!=null)return prepareFinancialPool(state,requested,keepBefore=keepBefore,completedPeriods=completedPeriods)
     val cardSource=state.ledger.visibleEvents.firstOrNull{it.id==requested.sourceEventId&&it.cardPaymentChoice in listOf("BONUS","DEFERRED")}?.takeIf{requested.mode==FinanceMode.SINGLE&&state.finance.arrangements.none{a->a.targetPlanId==requested.planId}}
     val cardRule=cardSource?.let{state.finance.rules.cardRule(it.accountId,it.date,"SINGLE")}?.let{json.decodeFromString<FinancialRuleVersion>(it.json)}
@@ -160,7 +160,16 @@ internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewSt
     val confirmed=existing.filter{it.confirmed}
     require(confirmed.all{it.number<=input.terms.paymentDates.size}){"新范围必须保留已确认账期 / 新しい範囲に確定済みの回を含めてください"}
     val versions=state.finance.rules.filter{it.accountId==account.id}.map{EffectiveFinancialRule(it.version,json.decodeFromString<FinancialRuleVersion>(it.json))}
-    val facts=predictionFacts(state.ledger,state.finance,old?.id,input.sourceEventId,LocalDate.now(clock).toString())
+    val protectedFacts=predictionFacts(state.ledger,state.finance,old?.id,input.sourceEventId,LocalDate.now(clock).toString())
+    val facts=if(confirmedBillingMove) {
+        require(old?.origin=="CARD_ENTRY" && old.reconciliationJson==null && protectedFacts.repayments.isEmpty() &&
+            protectedFacts.billAdjustments.isEmpty() && existing.none{it.confirmed} &&
+            state.finance.repaymentAllocations.none{a->existing.any{it.id==a.billId}} &&
+            state.finance.arrangements.none{it.originalPlanId==old.id||it.targetPlanId==old.id}){
+            "已确认、有关联付款或已有办理的账期须保留 / 確定・支払充当・手続き済みの請求回は維持してください"
+        }
+        protectedFacts.copy(retainedBills=emptyList())
+    }else protectedFacts
     val earlier=existing.filter{it.active&&keepBefore!=null&&it.date<keepBefore&&facts.retainedBills.none{fact->fact.id==it.id}}
     val retainedPeriods=facts.retainedPeriods()+earlier.map{ConfirmedSchedulePeriod(it.number,it.principalMinor,it.feeMinor,it.totalMinor,LocalDate.parse(it.date))}
     val retainedIds=facts.retainedBills.map{it.id}.toSet()+earlier.map{it.id}

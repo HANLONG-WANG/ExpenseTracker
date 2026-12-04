@@ -69,6 +69,25 @@ class CommandWorkflowExecutionTest {
         commands.confirm(original.planId,commandChecks(model));assertEquals("UNDONE",commands.plan(row.planId).status)
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
     }
+    @Test fun actualCardMonthPatchPreviewsExecutesExportsAndUndoes()=runBlocking<Unit> {
+        val (book,bank,category)=setup()
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+        val rule=com.yohaku.expensetracker.domain.finance.FinancialRuleVersion("",book,card,
+            com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",
+            billing=com.yohaku.expensetracker.domain.finance.BillingRule(25,true,1,5,bank))
+        r.commitFinancialRule(r.previewFinancialRule(book,card,rule))
+        val id=r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,date="2026-11-02",amount="1200",cardPaymentChoice="SINGLE"))
+        val before=CommandUndoJournal(r,book).snapshot()
+        val row=receive(book,listOf(step("cycle","entry.update","""{"targets":{"ids":["$id"]},"set":{"cardBillingMonth":"2026-12"}}""")))
+        assertTrue(execute(row).requirements.any{it.kind==ConfirmationKind.USER_FACT})
+        val record=r.commandExports(book,RecordScope("account",account=card)).records!!.records.single()
+        assertEquals("2026-12",record.cardBillingMonth)
+        assertEquals("2026-11-02",record.date);assertNull(record.cardPaymentFeeMinor)
+        assertEquals("2027-01-05",db.financialDao().graph(book).first()!!.bills.single{it.active}.date)
+        undo(row)
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
+    }
+
     @Test fun statementSupplementPreservesSourceMoneyAndForeignConfirmation()=runBlocking<Unit> {
         val (book,account,category)=setup()
         val rows=listOf(StatementRow(r.id(),"2026-11-02","out",FileMoney("JPY","1000"),"同币种"),

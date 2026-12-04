@@ -952,3 +952,11 @@ Room 43→44 为 financial_repayments 增加可空的付款差额、差额币种
 Room 44→45 新增按账户核对提醒开关和每次流水领取的原件清单。完整备份保留识别 JSON 和来源身份，云端任务目录中的原图片/PDF 不随附件备份。在新设备上打开原件，可从原站点取回相同文件并检查摘要，或从本期补图。业务撤销保留已归档的外部资料。
 
 回归入口为 JVM 的 StatementDueTest、FileProtocolsTest、CommandCapabilitiesTest。设备默认运行 DatabaseUpgradeTest#version42CardDefaultsAndPreUpgradeAccountUndo、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandFlowTest#statementClaimsKeepVersionedOriginalsAndGuardMonthlyHeaders、CommandExecutionTest 的完整建卡示例与账户编辑/撤销，以及 CommandWorkflowExecutionTest 的流水补记撤销。S24 基准串行运行前述 CommandFlowTest 的领取方法（external-files/cloud-command-stage-1/*-received-period.png）、StatementDueFlowTest 和 StatementFileWorkflowTest#savedStatementManualDifferenceSupplementAndDuplicateAcrossThemesAndLanguages，参数 looks=all、visual=true，查看 verification/statement-due 以及 external-files/phase-d-statements-standard 下的 *-difference-picker.png、*-original-period.png。Web 离线契约使用交接包的 contract-test.mjs。
+
+### 流水逐行对正（阶段 4a）
+
+核对批次支持同日同额选候选、独立确认关联与改额、按原消费纠正付款方式及实际结账月。仅完整且无问题的交易区间列账本独有，缺页可补图。选择分类后可逐行或合并补记，提交前核对两期与付款银行，再次打开可撤销本批最近一次本地变更。原件组成可关联到具体账单版本。
+
+原件和消费归期不同，或仅账本有的消费日期已过本期结账边界时，行内可预览移期。方式冲突直接显示双方的方式和分期次数。预览数字旁标明未知部分，原因在表下列一次，前后相同显示“不变”。
+
+相关验证为 FileProtocolsTest、StatementReviewStorageTest、CardPaymentTest、DatabaseUpgradeTest、BackupRoundTripTest；三主题双语验收在 S24 基准上以 `looks=all`、`visual=true` 运行 `StatementFileWorkflowTest#stage4GroupsCandidatesAndTwoPeriodPreviewsAcrossLooks`。截图在应用外部文件目录的 `phase-d-statements-standard/`，后缀为 `4a-batch`、`4a-group-1` 至 `4a-group-5`、`4a-candidates`、`4a-method`、`4a-impact` 和 `4a-next-period`。

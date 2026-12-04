@@ -67,6 +67,7 @@ private sealed interface HistoryRead{
                 val oldAttachments=change.beforeDetails?.attachmentIds.orEmpty();val newAttachments=change.afterDetails?.attachmentIds.orEmpty()
                 if(oldAttachments!=newAttachments)field(word("附件列表 / 顺序","添付一覧・順序"),oldAttachments.size.toString(),newAttachments.size.toString())
                 if(change.beforeDetails?.receiptRevision!=change.afterDetails?.receiptRevision)field(word("小票图片修订","レシート画像の版"),change.beforeDetails?.receiptRevision?.toString().orEmpty(),change.afterDetails?.receiptRevision?.toString().orEmpty())
+                if(b.cardBillingMonth!=a.cardBillingMonth)field(word("实际归属账期","実際の請求締め月"),b.cardBillingMonth.orEmpty(),a.cardBillingMonth.orEmpty())
                 if(b.cardPaymentChoice!=a.cardPaymentChoice||b.cardPaymentMode!=a.cardPaymentMode||b.cardPaymentPeriods!=a.cardPaymentPeriods||b.cardPaymentMonth!=a.cardPaymentMonth||b.cardPaymentFeeMinor!=a.cardPaymentFeeMinor) {
                     field(word("记录的付款方式","記録した支払方法"),cardPaymentLabel(b.cardPaymentChoice),cardPaymentLabel(a.cardPaymentChoice))
                     field(word("付款月","支払月"),b.cardPaymentMonth.orEmpty(),a.cardPaymentMonth.orEmpty())

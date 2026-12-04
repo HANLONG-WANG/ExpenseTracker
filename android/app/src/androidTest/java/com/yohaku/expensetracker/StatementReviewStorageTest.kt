@@ -25,7 +25,7 @@ class StatementReviewStorageTest {
     private lateinit var account:String
     private lateinit var category:String
     @Before fun open()=runBlocking {
-        db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build();repo=LedgerRepository(db)
+        db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build();repo=LedgerRepository(db,java.time.Clock.fixed(java.time.Instant.parse("2026-10-20T00:00:00Z"),java.time.ZoneOffset.UTC))
         book=repo.createBook("照合",Currency.JPY)
         account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
         category=repo.saveCategory(book,"生活",EntryKind.EXPENSE,null)
@@ -58,6 +58,19 @@ class StatementReviewStorageTest {
         assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
         assertEquals(1,state().events.size)
     }
+    @Test fun overlappingExactRowsCompeteAcrossBatchesUntilOneIsChosen()=runBlocking {
+        repo.saveEntry(book,draft())
+        val a=file("1000")
+        val b=file("1000").let{it.copy(rows=listOf(it.rows.single().copy(summary="別の原件")))}
+        save(a);save(b,true)
+        val all=state().reviewStatements(db.fileWorkflowDao().statements(book).first(),emptyList())
+        assertTrue(all.all{it.result.exact.isEmpty()})
+        val id=all.first().result.differences.single().candidatePostingIds.single()
+        assertEquals(listOf(id),all.last().result.differences.single().candidatePostingIds)
+        repo.acceptStatementDifference(repo.previewStatementDifference(book,b.file_id,b.rows.single().row_id,id,"指定"))
+        val now=state().reviewStatements(db.fileWorkflowDao().statements(book).first(),db.fileWorkflowDao().decisions(book).first())
+        assertTrue(now.last().decisions.single().active);assertTrue(now.first().result.exact.isEmpty())
+    }
     @Test fun exactReservationsAndBookAccountDirectionAndPreviewRaceAreEnforced()=runBlocking {
         val event=repo.saveEntry(book,draft())
         val exact=file("1000");save(exact)
@@ -74,6 +87,28 @@ class StatementReviewStorageTest {
         try{repo.previewStatementDifference(book,other.file_id,other.rows.single().row_id,foreign.postingId,"");fail("cross account")}catch(_:IllegalArgumentException){}
         assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
     }
+    @Test fun excludedSupplementRecomputesBankAndOneConfirmationCanBeUndoneWithSourceIntact()=runBlocking {
+        val one=file("950")
+        val source=one.copy(rows=one.rows+one.rows.single().copy(row_id=repo.id(),summary="別店",settlement=FileMoney("JPY","500")))
+        save(source)
+        val actions=source.rows.map{StatementAction.Add(StatementSupplementSeed(book,account,it,EntryKind.EXPENSE,it.date,it.date,batchId=source.file_id),category)}
+        val both=repo.previewStatementActions(book,source.file_id,actions)
+        assertEquals(8550L,both.impact.banks.single().change.after.minor)
+        val kept=repo.previewStatementActions(book,source.file_id,actions.take(1))
+        assertEquals(9050L,kept.impact.banks.single().change.after.minor)
+        assertFalse(repo.commitStatementActions(both))
+        assertTrue(state().events.isEmpty())
+        assertTrue(repo.commitStatementActions(kept))
+        assertFalse(repo.commitStatementActions(kept))
+        assertFalse(repo.commitStatementActions(both))
+        assertEquals(1,state().events.size)
+        val scope="batch:${source.file_id}"
+        repo.undoLocalReview(book,scope,db.fileWorkflowDao().localUndo(book,scope)!!.token)
+        assertTrue(state().events.isEmpty())
+        assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
+        assertEquals(source,FileProtocols.statement(db.fileWorkflowDao().statement(book,source.file_id)!!.originalJson))
+    }
+
     @Test fun version24MigrationRetainsSourceAndManualReviewPersistsWithoutLedgerMutation()=runBlocking {
         val name="review-upgrade-${repo.id()}.db"
         var disk=Room.databaseBuilder(context,YohakuDatabase::class.java,name).build()

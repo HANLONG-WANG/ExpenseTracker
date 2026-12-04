@@ -5742,6 +5742,19 @@
                             "description": "Only EXPENSE may set true. Omitted on edits preserves the previous value; new entries default false. Excludes monthly/category budgets, including refunds and fees, but not analysis, balances or activity budgets.",
                             "type": "boolean"
                         },
+                        "cardBillingMonth": {
+                            "anyOf": [
+                                {
+                                    "description": "YYYY-MM",
+                                    "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                                    "type": "string",
+                                    "x-format": "year-month"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
                         "cardPaymentChoice": {
                             "anyOf": [
                                 {

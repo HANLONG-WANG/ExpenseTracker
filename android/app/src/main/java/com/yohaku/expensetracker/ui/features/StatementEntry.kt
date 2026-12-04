@@ -4,7 +4,8 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 
 internal fun AppViewModel.startStatementSupplement(s:BookSnapshot,seed:StatementSupplementSeed) {
-    val draft=s.statementSupplementDraft(seed)
+    val origin=seed.batchId?.let{StatementEntryOrigin(it,seed.row.row_id,seed.accountId,seed.kind,seed.occurredDate,seed.postedDate,seed.originalEventId)}
+    val draft=s.statementSupplementDraft(seed).copy(statementOrigin=origin)
     selectedStatementBatch.value=seed.batchId
     statementReturn.value=seed
     entryReturnRoute.value=route.value
@@ -15,5 +16,7 @@ internal fun AppViewModel.startStatementSupplement(s:BookSnapshot,seed:Statement
 internal fun AppViewModel.startStatementActual(s:BookSnapshot,seed:StatementActualSeed) {
     val event=s.visibleEvents.first{it.id==seed.eventId}
     if(event.kind==EntryKind.TRANSFER.name)editEntry(s,event)else confirmActual(s,event)
-    changeEntry(s.book.id,s.statementActualDraft(seed))
+    val d=s.statementActualDraft(seed)
+    changeEntry(s.book.id,d.copy(statementOrigin=seed.batchId?.let{StatementEntryOrigin(it,seed.row.row_id,seed.accountId,d.kind,d.date,seed.postedDate,
+        d.originalEventId,requireNotNull(seed.postingId))}))
 }

@@ -70,6 +70,8 @@ class BackupRoundTripTest {
             val category=repo.saveCategory(book,"食事",EntryKind.EXPENSE,null)
             val event=EventEntity(book,"event",EntryKind.EXPENSE.name,account,category,1000,"JPY",1000,"2026-10-20","お店","備考",budgetExcluded=true)
             repo.dao.putEvent(event)
+            val cardEvent=event.copy(id="card-event",accountId=card,cardPaymentChoice="SINGLE",cardPaymentMode="SINGLE",cardBillingMonth="2026-11")
+            repo.dao.putEvent(cardEvent)
             repo.dao.putTemplate(EntryTemplateEntity(book,"template","旅行","EXPENSE",category,account,"JPY",createdAt=1,budgetExcluded=true))
             repo.dao.putPostings(listOf(PostingEntity(book,"posting",event.id,account,-1000,"JPY",event.date)))
             val original=File(layout.attachments,"$book/image.png").apply{parentFile!!.mkdirs()}
@@ -133,6 +135,7 @@ class BackupRoundTripTest {
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
+            assertEquals(cardEvent,repo.dao.event(book,cardEvent.id))
             val restoredOrigin=db.cloudDao().statementOrigins(book,evidence.file_id).first().single().statementOrigins(evidence.file_id).single()
             assertEquals(2,restoredOrigin.receipt.resultVersion)
             assertEquals(raw,db.fileWorkflowDao().statement(book,evidence.file_id)!!.originalJson)

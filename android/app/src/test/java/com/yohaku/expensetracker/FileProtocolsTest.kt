@@ -95,6 +95,23 @@ class FileProtocolsTest {
         assertTrue(one.exact.isEmpty())
         assertEquals(listOf(listOf("a"),listOf("a")),one.differences.map{it.candidatePostingIds})
     }
+    @Test fun fourDaysRanksWithoutDroppingDistantCandidatesAndCardFactsPreventAutomaticLinks() {
+        val file=FileProtocols.statement(sample("statement.valid"))
+        val row=file.rows.first()
+        val near=posting(file,"b",date="2026-10-09")
+        val far=posting(file,"a",date="2026-09-20")
+        val other=posting(file,"z","1100")
+        assertEquals(listOf("b","z","a"),file.rankedCandidates(row,listOf(other,far,near)).map{it.postingId})
+        val card=posting(file,"card").copy(credit=true,paymentMethod="single",billingMonth="2026-10")
+        val byMode=row.copy(payment=StatementPayment("installment",installment_count=3))
+        val byMonth=file.copy(rows=listOf(row),statement_info=StatementInfo(original_period="2026-11"))
+        for(source in listOf(file.copy(rows=listOf(byMode)),byMonth)) {
+            val result=matchStatement(source,listOf(card))
+            assertTrue(result.exact.isEmpty())
+            assertEquals(listOf("card"),result.differences.single().candidatePostingIds)
+        }
+    }
+
     @Test fun exactMatchesTakePriorityAndDifferencesNeverBecomeExact() {
         val file = FileProtocols.statement(sample("statement.valid"))
         val rows = file.rows.mapIndexed { i, row -> if (i == 0) row.copy(date = "2026-10-06", posted_date = "2026-10-06") else row }
@@ -104,7 +121,7 @@ class FileProtocolsTest {
     }
     @Test fun coverageRequiresCompleteCleanFileAndNeverLeaksToTransferOtherSide() {
         val file = FileProtocols.statement(sample("statement.valid"))
-        val local = posting(file, "local", "500")
+        val local = posting(file, "local", "500",date="2026-10-08")
         val other = local.copy(accountId = "other-account", postingId = "other")
         val outside = local.copy(postingId = "outside", postedDate = "2026-11-01")
         val result = matchStatement(file, listOf(local, other, outside))

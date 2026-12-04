@@ -62,9 +62,8 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
             }
             else->{
                 val draft=if(action=="supplement") {
-                    val review=s.reviewStatements(r.db.fileWorkflowDao().statements(run.bookId).first(),r.db.fileWorkflowDao().decisions(run.bookId).first()).single{it.batch.id==v.batch}
-                    require(review.result.exact.none{it.rowId==v.row}&&review.decisions.none{it.saved.rowId==v.row}){"流水已有对应记录 / 明細には既に対応記録があります"}
                     val seed=StatementSupplementSeed(run.bookId,file.account_id,row,v.kind,requireNotNull(v.occurredDate),requireNotNull(v.postedDate),v.originalEvent?.let(run::resolve))
+                    r.requireOpenFinancialStatementRow(seed.copy(batchId=v.batch),s)
                     val d=s.statementSupplementDraft(seed)
                     // Source account/date/money remain explicit; set supplies missing editor fields.
                     val sourceFields=if(d.kind==EntryKind.TRANSFER) {
@@ -73,12 +72,28 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                     require(v.set.keys.none{it in sourceFields}){"不能改写流水来源端，请只补充缺少资料 / 明細の元の側は変更せず、不足情報のみ補足してください"}
                     entryDraft(v.set,run,s,d,preserveSettlementFact=true).also{s.requireStatementSupplementFacts(seed,it)}
                 }else {
+                    val source=s.statementPosting(run.resolve(requireNotNull(v.entry)),file.account_id,row,v.postingId)
+                    val projections=s.reviewStatements(r.db.fileWorkflowDao().statements(run.bookId).first(),r.db.fileWorkflowDao().decisions(run.bookId).first())
+                    projections.requireAvailablePosting(v.batch,v.row,source.id)
+                    val owner=projections.single{it.batch.id==v.batch}
+                    val linked=owner.result.exact.find{it.rowId==v.row}?.postingId?:owner.decisions.find{it.active&&it.saved.rowId==v.row}?.saved?.postingId
+                    require(linked==null||linked==source.id)
+                    require(v.postedDate==(row.posted_date?:row.date.takeIf{file.date_basis=="posted_date"}?:v.postedDate))
                     val d=s.statementActualDraft(StatementActualSeed(run.resolve(requireNotNull(v.entry)),file.account_id,row,requireNotNull(v.postedDate),v.postingId))
                     require("feeBaseAmount" !in v.set||d.kind==EntryKind.TRANSFER&&s.statementPosting(d.id!!,file.account_id,row,v.postingId).id==d.id+":fee")
                     entryDraft(v.set,run,s,d)
                 }
                 val change=r.writeEntryBatchInTransaction(s,listOf(draft)).single();ids=setOf(change.event.id)
-                if(action=="supplement")run.output(step.id,"entry",change.event.id,true)
+                if(action=="supplement") {
+                    run.output(step.id,"entry",change.event.id,true)
+                    val current=run.state(refresh=true).ledger
+                    val post=current.statementPosting(change.event.id,file.account_id,row,when {
+                        change.event.kind!="TRANSFER"->null
+                        row.direction=="out"->change.event.id+":from"
+                        else->change.event.id+":to"
+                    })
+                    r.bindStatementPosting(current,v.batch,row,post.id)
+                }
             }
         }
         val after=run.state(refresh=true)

@@ -14,18 +14,31 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
+import com.yohaku.expensetracker.domain.reconcile.rankedCandidates
 import java.time.LocalDate
 
+internal data class PendingSettlements(val postings:List<PostingEntity>,val repayments:List<EventEntity>)
+internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,direction:String):PendingSettlements {
+    val debt=AccountType.valueOf(accounts.first{it.id==file.account_id}.type).debt
+    val posts=storedPostings.filter{post->
+        !post.confirmed&&post.accountId==file.account_id&&post.deltaMinor!=0L&&
+            (if(debt)post.deltaMinor>0 else post.deltaMinor<0)==(direction=="out")&&visibleById[post.eventId]?.kind in setOf("EXPENSE","INCOME","REFUND","TRANSFER")
+    }
+    val transfers=if(direction=="in")repayments.filter{it.debtAccountId==file.account_id&&!it.platformConfirmed}.mapNotNull{visibleById[it.eventId]}else emptyList()
+    return PendingSettlements(posts,transfers)
+}
+
 @Composable internal fun StatementDifferenceSheet(s:BookSnapshot,p:StatementReviewProjection,all:List<StatementReviewProjection>,row:StatementRow,
-    vm:AppViewModel,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit) {
+    vm:AppViewModel,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,onAdd:(()->Unit)?=null,onCloud:(()->Unit)?=null) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val manual=p.decisions.find{it.saved.rowId==row.row_id}
     val occupied=all.flatMap{other->other.result.exact.filterNot{other.batch.id==p.batch.id&&it.rowId==row.row_id}.map{it.postingId}+
-        other.decisions.filter{it.active&&!(other.batch.id==p.batch.id&&it.saved.rowId==row.row_id)}.map{it.saved.postingId}}.toSet()
-    val candidates=s.reconciliationPostings().filter{it.accountId==p.file.account_id&&it.currency==row.settlement.currency&&it.direction==row.direction&&it.postingId !in occupied}
+        other.decisions.filterNot{other.batch.id==p.batch.id&&it.saved.rowId==row.row_id}.map{it.saved.postingId}}.toSet()
+    val candidates=p.file.rankedCandidates(row,s.reconciliationPostings()).filter{it.postingId !in occupied}
     var selected by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}})}
     var note by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.note.orEmpty())}
     var review by remember(p.batch.id,row.row_id){mutableStateOf<StatementDifferenceReview?>(null)}
+    var trial by remember(p.batch.id,row.row_id){mutableStateOf<StatementActionReview?>(null)}
     val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
     var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:LocalDate.now(vm.repository.clock).toString())}
     var confirmedDate by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted!=null)}
@@ -55,29 +68,33 @@ import java.time.LocalDate
         }
         val currentReview=review
         if(currentReview!=null) {
-            ThemeAuditPanel(word("确认差异，不改账","差異を確認・記録額は保持")) {
+            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount)) {
                 val posting=currentReview.posting
                 RecordFacts(listOf(word("记账实际金额","記録の実金額") to receiptCurrencyText(posting.amount,posting.currency),
                     word("记账入账日","記録の計上日") to posting.postedDate,word("记账发生日","記録の利用日") to posting.occurredDate))
+                trial?.let{ReviewImpactPanel(it.impact)}
                 Spacer(Modifier.height(16.dp))
-                YActionRow {
-                    YButton(word("确认保留差异","差異を保持して確定"),{vm.execute(onSuccess=onClose){vm.repository.acceptStatementDifference(currentReview);vm.haptic(Haptic.Done)}},Modifier.testTag("statement-confirm-difference"),primary=true,enabled=!busy)
+                Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    YButton(word("确认关联","関連付けを確定"),{vm.execute(onSuccess=onClose){if(!vm.repository.commitStatementActions(requireNotNull(trial))){
+                        val action=StatementAction.Associate(row.row_id,currentReview.posting.postingId,note)
+                        trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,listOf(action))
+                        error("资料已变化，请重新核对预览 / 資料が変わりました。プレビューを再確認してください")
+                    };vm.haptic(Haptic.Done)}},Modifier.testTag("statement-confirm-difference"),primary=true,enabled=!busy)
                     YButton(word("返回选择","候補に戻る"),{review=null},enabled=!busy)
                 }
             }
-        }else {
+        }else if(candidates.isNotEmpty()) {
             YSelect(word("实际资金端候选","実際の資金側の候補"),selected,listOf(null to word("请选择","選択してください"))+candidates.map{post->post.postingId as String? to
                 (post.postedDate+" · "+receiptCurrencyText(post.amount.toPlainString(),post.currency)+" · "+s.visibleEvents.first{it.id==post.eventId}.merchant)},{selected=it},Modifier.testTag("statement-posting-candidate"))
             YField(word("差异说明","差異のメモ"),note,{note=it},multiline=true)
-            YButton(word("预览人工差异决定","手動の差異判断を確認"),{var r:StatementDifferenceReview?=null;vm.execute(onSuccess={review=r}){r=vm.repository.previewStatementDifference(s.book.id,p.batch.id,row.row_id,selected!!,note)}},Modifier.fillMaxWidth().testTag("statement-preview-difference"),primary=true,enabled=!busy&&selected!=null)
+            YButton(word("预览人工差异决定","手動の差異判断を確認"),{var r:StatementDifferenceReview?=null;vm.execute(onSuccess={review=r}){r=vm.repository.previewStatementDifference(s.book.id,p.batch.id,row.row_id,selected!!,note)
+                trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,listOf(StatementAction.Associate(row.row_id,selected!!,note)))}},Modifier.fillMaxWidth().testTag("statement-preview-difference"),primary=true,enabled=!busy&&selected!=null)
         }
-        val expected=s.storedPostings.filter{!it.confirmed&&it.accountId==p.file.account_id&&it.deltaMinor!=0L}.filter { post->
-            val account=s.accounts.first{it.id==post.accountId}
-            val out=if(AccountType.valueOf(account.type).debt)post.deltaMinor>0 else post.deltaMinor<0
-            (if(out)"out"else "in")==row.direction
+        if(review==null)YActionRow {
+            onAdd?.let{YLink(word("另行补记","別の記録として追加"),it)}
+            onCloud?.let{YLink(word("另发云端办理","別のクラウド手続きを依頼"),it)}
         }
-        val pending=expected.filter{post->s.visibleEvents.any{it.id==post.eventId&&it.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name,EntryKind.REFUND.name,EntryKind.TRANSFER.name)}}
-        val pendingRepayments=s.repayments.filter{it.debtAccountId==p.file.account_id&&!it.platformConfirmed}.mapNotNull{r->s.visibleEvents.find{it.id==r.eventId}}
+        val (pending,pendingRepayments)=s.statementPendingSettlements(p.file,row.direction)
         if(pending.isNotEmpty()||pendingRepayments.isNotEmpty()) {
             ThemeSection(word("预计资金端，实际入账待确认","見込みの資金側・実計上未確認"),"ACTUAL SETTLEMENT")
             if(knownPosted==null) {
@@ -97,10 +114,13 @@ import java.time.LocalDate
 }
 
 @Composable internal fun StatementSupplementSheet(s:BookSnapshot,file:StatementFile,row:StatementRow,vm:AppViewModel,
-    onClose:()->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit) {
+    onClose:()->Unit,onFindExisting:(()->Unit)?,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit) {
     val account=s.accounts.first{it.id==file.account_id}
     val debt=AccountType.valueOf(account.type).debt
-    var kind by rememberSaveable(row.row_id){mutableStateOf<String?>(null)}
+    val ordinary=if(row.direction=="out")EntryKind.EXPENSE else EntryKind.INCOME.takeUnless{debt}
+    var kind by rememberSaveable(row.row_id){mutableStateOf(ordinary?.takeIf{
+        row.event_hint==it.name.lowercase()||row.event_hint==null&&s.statementCategorySuggestion(row,it)!=null
+    }?.name)}
     var original by rememberSaveable(row.row_id){mutableStateOf<String?>(null)}
     var debtAccount by rememberSaveable(row.row_id){mutableStateOf(account.id.takeIf{debt})}
     val knownOccurred=row.occurred_date?:row.date.takeIf{file.date_basis=="occurred_date"}
@@ -122,7 +142,7 @@ import java.time.LocalDate
             add(EntryKind.REFUND.name to word("原消费的退款","元購入の返金"))
         }
     }
-    YSheet(word("先选补记类型","記録の種類を選択"),onClose) {
+    YSheet(word("补记","追加記録"),onClose) {
         YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
         YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
         if(kind!=null){
@@ -132,13 +152,40 @@ import java.time.LocalDate
                 YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
             }
         }
-        if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
+        if(kind in setOf("EXPENSE","INCOME")) {
+            val entryKind=EntryKind.valueOf(requireNotNull(kind))
+            val suggestion=s.statementCategorySuggestion(row,entryKind)
+            var category by rememberSaveable(row.row_id,kind){mutableStateOf(suggestion)}
+            val seed=StatementSupplementSeed(s.book.id,account.id,row,entryKind,occurred,posted,batchId=file.file_id)
+            val baseRequired=s.book.currency!=account.currency && row.original?.currency!=s.book.currency
+            var baseAmount by rememberSaveable(row.row_id){mutableStateOf("")}
+            val card=account.type=="CREDIT"&&entryKind==EntryKind.EXPENSE
+            val stated=row.payment?.method?.uppercase()?.takeIf{it in setOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED")}
+            var method by rememberSaveable(row.row_id,kind){mutableStateOf(stated)}
+            var periods by rememberSaveable(row.row_id,kind){mutableStateOf(row.payment?.installment_count?.toString().orEmpty())}
+            if(card){
+                YSelect(word("本次付款方式","今回の支払方法"),method,listOf(null to cardPaymentLabel(null))+
+                    listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
+                if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
+            }
+            if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+row.event_hint,11)
+            suggestion?.let{id->YText(word("历史同名商户建议","同名店舗の履歴による提案")+" · "+s.categories.first{it.id==id}.name,11)}
+            YSelect(word("记账分类","記録のカテゴリ"),category,listOf(null to word("暂留待选","保留・未選択"))+
+                s.categories.filter{it.kind==kind&&s.categoryEnabled(it.id)}.map{it.id as String? to it.name},{category=it},Modifier.testTag("review-category"))
+            if(baseRequired)YField(word("本位币金额","基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},numeric=true)
+            YButton(word("预览补记","追加記録を確認"),{onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull()))},
+                Modifier.fillMaxWidth().testTag("review-add"),primary=true,enabled=dateConfirmed&&category!=null&&(!baseRequired||baseAmount.isNotBlank())&&
+                    method!="DEFERRED"&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0))
+            if(method=="DEFERRED")YLink(word("打开原表单填写指定月和费用","通常フォームで指定月と手数料を入力"),{onStart(seed)})
+            YLink(word("暂留这行","この行を保留"),onClose)
+        }else if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
             YSelect(word("债务账户","債務口座"),debtAccount,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(kind!=EntryKind.BORROWING.name||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},columns=2)
             YButton(word("打开正式金融表单","正式な金融フォームを開く"),{onFinancial(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted),debtAccount!!)},Modifier.testTag("statement-start-supplement"),primary=true,enabled=debtAccount!=null&&dateConfirmed)
         }else if(kind!=null) {
             if(kind==EntryKind.REFUND.name)YSelect(word("关联原消费","元の支出と関連付け"),original,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it})
             YButton(word("打开普通记账表单","通常の記録フォームを開く"),{onStart(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted,original))},Modifier.testTag("statement-start-supplement"),primary=true,enabled=dateConfirmed&&(kind!=EntryKind.REFUND.name||original!=null))
         }
+        onFindExisting?.let{YLink(word("查找已有记账","既存の記録を探す"),it)}
     }
 }
 

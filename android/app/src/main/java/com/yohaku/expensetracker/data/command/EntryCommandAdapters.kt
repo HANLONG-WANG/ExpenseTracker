@@ -165,13 +165,18 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
 }
 
 internal class EntryWriteAdapter(private val action:String):LedgerAdapter() {
-    override val capability=ledgerCapability("entry.$action",if(action=="create")entryValueSchema else patchSchema(descriptorSchema(EntryEditInput.serializer().descriptor),mapOf("set" to entryValueSchema,"targets" to entryWriteTargetsSchema)),if(action=="create")mapOf("entry" to "entry")else emptyMap(),
+    override val capability=ledgerCapability("entry.$action",if(action=="create")entryValueSchema else patchSchema(descriptorSchema(EntryEditInput.serializer().descriptor),mapOf("set" to (if(action=="update")patchSchema(entryValueSchema,mapOf("cardBillingMonth" to nullableSchema(monthSchema())))else entryValueSchema),"targets" to entryWriteTargetsSchema)),if(action=="create")mapOf("entry" to "entry")else emptyMap(),
         "Missing patch fields preserve the editor's full reconstructed values. Expense names uniquely matching a saved merchant (including disabled) auto-link and use its formal name; ambiguous/unmatched names stay unlinked. Income/transfer text does not auto-link; income accepts an explicit merchant ID. An explicit ID and conflicting name are rejected. budgetExcluded defaults false for new entries; true is valid only for EXPENSE and excludes it (including refunds/fees) from monthly/category budgets, preserving analysis, account balances and activity budgets. New records use editor account/card/activity/date defaults; the phone does not auto-fill amount/category; the assistant supplies grounded values and explains any classification assumptions. Money={currency,minor}; same-currency settlement/base copied exactly. treatTail may be patched independently: omission preserves it when replacing treatShares, null restores the default last participant, and a friend reference selects the tail recipient. Explicit null also clears supported optional associations/card/fee fields. useReferenceRates=false by default; true uses frozen local reference quotes and shared conversion functions, never overwriting actual amounts. Foreign actual confirmation is false unless explicit; transfers default pending at both ends. Refund date is the occurrence date; settlementDate is the posting date. Edits may retain an inactive account only in its original role. Selectors freeze at first preview.",
         (if(action=="create")"Create one new record; no targets field. "else"1–5000 fixed targets. ")+"For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
-        (when(action){"create"->"Create one ordinary expense/income/transfer/refund; no existing record is edited.";"confirmActual"->"Confirm actual amounts on fixed existing records; set must explicitly set at least one of settlementConfirmed/fromConfirmed/toConfirmed/feeConfirmed to true, with the actual amount/date for that side.";else->"Batch-edit fixed existing ordinary records using a field patch; omitted fields and attachments are preserved."})+" Uses shared entry preparation and financial refresh. Explicit negative-balance risk identifies the account and resulting balance.",
+        (when(action){"create"->"Create one ordinary expense/income/transfer/refund; no existing record is edited.";"confirmActual"->"Confirm actual amounts on fixed existing records; set must explicitly set at least one of settlementConfirmed/fromConfirmed/toConfirmed/feeConfirmed to true, with the actual amount/date for that side.";else->"Batch-edit fixed existing ordinary records. A sole cardBillingMonth patch (YYYY-MM closing month, null restores rule calculation) explicitly corrects a credit purchase without a deferred-payment fee. Confirmed, allocated or arranged periods block the move. Omitted fields and attachments are preserved."})+" Uses shared entry preparation and financial refresh. Explicit negative-balance risk identifies the account and resulting balance.",
         when(action){"create"->"""{"kind":"EXPENSE","account":"account-id","category":"category-id","amount":{"currency":"JPY","minor":900}}""";"confirmActual"->"""{"targets":{"ids":["entry-id"]},"set":{"accountAmount":{"currency":"JPY","minor":900},"settlementDate":"2026-11-02","settlementConfirmed":true}}""";else->"""{"targets":{"ids":["entry-id"]},"set":{"note":"已核对"}}"""})
+        .let{if(action=="update")it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT)else it}
     override fun validate(input:JsonObject) {
-        if(action=="create")validateEntryValues(input)else {val v=commandJson.decodeFromJsonElement<EntryEditInput>(input);validateTargets(v.targets);validateEntryValues(v.set)
+        if(action=="create")validateEntryValues(input)else {val v=commandJson.decodeFromJsonElement<EntryEditInput>(input);validateTargets(v.targets)
+            if(action=="update"&&"cardBillingMonth" in v.set) {
+                require(v.set.size==1)
+                v.set.getValue("cardBillingMonth").jsonPrimitive.contentOrNull?.let{java.time.YearMonth.parse(it)}
+            }else validateEntryValues(v.set)
             if(action=="confirmActual")require(v.set["settlementConfirmed"]==JsonPrimitive(true)||v.set["fromConfirmed"]==JsonPrimitive(true)||v.set["toConfirmed"]==JsonPrimitive(true)||v.set["feeConfirmed"]==JsonPrimitive(true)){"请明确要确认的实际金额端 / 確定する実額の側を指定してください"}}
     }
     override suspend fun normalize(input:JsonObject,run:CommandRun):JsonObject {
@@ -185,6 +190,16 @@ internal class EntryWriteAdapter(private val action:String):LedgerAdapter() {
         val before=run.state();val s=before.ledger
         if(action!="create") {
             val v=commandJson.decodeFromJsonElement<EntryEditInput>(step.input)
+            if(action=="update" && v.set.keys==setOf("cardBillingMonth")) {
+                val ids=requireNotNull(v.targets.ids).map(run::resolve)
+                val month=v.set.getValue("cardBillingMonth").jsonPrimitive.contentOrNull
+                ids.forEach{run.ledger.moveCardBillingMonth(run.bookId,it,month)}
+                val after=run.state(refresh=true)
+                val accounts=ids.map{s.visibleById.getValue(it).accountId}.toSet()
+                val effect=run.effect(step,before,after,accounts,ids.toSet(),emptySet(),setOfNotNull(month))
+                return effect.copy(requirements=effect.requirements+requirement(step.id,ConfirmationKind.USER_FACT,run.semantic(encoded(v)),
+                    "已核对所选消费的实际归属账期。","選択した利用分の実際の請求締め月を確認しました。"))
+            }
             if(v.set.keys.all{it in setOf("category","note")}) {
                 val category=v.set["category"]?.let(run::resolve)
                 val changes=requireNotNull(v.targets.ids).map{run.resolve(it)}.map{id->

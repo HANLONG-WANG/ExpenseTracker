@@ -29,6 +29,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val sheetScroll=rememberScrollState()
     LaunchedEffect(preview){sheetScroll.scrollTo(0)}
     YSheet(attentionLabel(reason),onClose,sheetScroll) {
+        if(reason=="CARD_PAYMENT_CHOICE_REQUIRED")UndoLocalReview(vm,s.book.id,"single:${a.id}")
         val review=preview
         if(review!=null) {
             ThemeAuditPanel(word("确认以下消费均为一次付","以下の利用分を一括払いとして確認"),Modifier.testTag("debt-single-list")) {
@@ -38,11 +39,20 @@ import com.yohaku.expensetracker.ui.theme.*
                     FinancialCompactRow(e.merchant.ifBlank{e.note.ifBlank{e.date}},s.accountMoney(e).display(),e.date,"debt-single-item-${e.id}"){onRecord(e)}
                     for(b in change.forecast?.bills.orEmpty())YText(b.date+" · "+financialAmount(Currency.valueOf(a.currency),b.totalMinor),12)
                     change.issue?.let{YText(attentionLabel(it),11)}
+                    YLink(word("剔除此项","この項目を除外"),{
+                        val keep=review.changes.map{it.original.id}.filterNot{it==e.id}
+                        excluded=excluded+e.id;preview=null
+                        if(keep.isNotEmpty())vm.execute{preview=vm.repository.previewSinglePayments(s.book.id,a.id,keep)}
+                    })
                 }
             }
+            review.impacts.forEach{ReviewImpactPanel(it)}
             YLink(word("调整所选消费","対象の利用分を選び直す"),{preview=null},Modifier.testTag("debt-single-edit"))
             YButton(word("确认设为一次付","一括払いに設定"),{vm.execute(onSuccess=onClose){
-                if(!vm.repository.commitSinglePayments(review)){preview=null;error("资料已变化，请重新预览 / 情報が変わりました。再確認してください")}
+                if(!vm.repository.commitSinglePayments(review)){
+                    preview=null
+                    preview=vm.repository.previewSinglePayments(s.book.id,a.id,review.changes.map{it.original.id})
+                    error("资料已变化，请重新预览 / 情報が変わりました。再確認してください")}
             }},Modifier.testTag("debt-single-confirm"),enabled=!busy,primary=true)
         }else {
             if(items.isEmpty())YEmpty(word("当前没有此项待办","現在、この確認項目はありません"))

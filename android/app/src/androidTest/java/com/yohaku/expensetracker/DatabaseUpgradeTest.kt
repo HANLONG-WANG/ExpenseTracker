@@ -22,6 +22,48 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version45OldEntryUndoProtectsActualBillingMonth()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="period-v45.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val ledger=LedgerRepository(current)
+        val b=ledger.createBook("締め月",Currency.JPY)
+        val card=ledger.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-01-01")
+        val cat=ledger.saveCategory(b,"本",EntryKind.EXPENSE,null)
+        val id=ledger.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,amount="500",date="2026-10-31",note="before"))
+        current.close()
+        val change=SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
+            restoreFixtureDatabase(old,45,"com.yohaku.expensetracker.data.db.YohakuDatabase/45.json")
+            old.execSQL("UPDATE events SET note='after' WHERE id=?",arrayOf(id))
+            val after=old.rawQuery("SELECT * FROM events WHERE id=?",arrayOf(id)).use{c->
+                check(c.moveToFirst())
+                buildJsonObject{c.columnNames.forEachIndexed{i,key->put(key,when(c.getType(i)){
+                    android.database.Cursor.FIELD_TYPE_INTEGER->JsonPrimitive(c.getLong(i))
+                    android.database.Cursor.FIELD_TYPE_NULL->JsonNull
+                    else->JsonPrimitive(c.getString(i))
+                })}}
+            }
+            UndoRowChange("events",buildJsonObject{put("bookId",b);put("id",id)},JsonObject(after+("note" to JsonPrimitive("before"))),after)
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try{
+            val r=LedgerRepository(db)
+            val event=r.dao.event(b,id)!!
+            assertNull(event.cardBillingMonth)
+            val prior=UndoGuard("entry",id,JsonObject(encoded(event).jsonObject-"cardBillingMonth"))
+            val record=UndoRecord(emptyList(),listOf(prior),emptyList(),listOf(change),version=3,databaseVersion=45)
+            val run=CommandRun(r,b,ExecutionContext("2026-11-10","Asia/Tokyo","2027-11-10"),record)
+            assertTrue(run.undoConflicts(record).isEmpty())
+            val journal=CommandUndoJournal(r,b)
+            r.dao.putEvent(event.copy(cardBillingMonth="2026-11"))
+            assertTrue(journal.conflicts(journal.migratedRecord(record)).any{it.field=="cardBillingMonth"})
+            r.dao.putEvent(event)
+            db.withTransaction{journal.restore(run)}
+            assertEquals("before",r.dao.event(b,id)!!.note)
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version43PaymentKeepsUnknownsAndRestoresItsPreUpgradeEdit()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="payment-v43.db"

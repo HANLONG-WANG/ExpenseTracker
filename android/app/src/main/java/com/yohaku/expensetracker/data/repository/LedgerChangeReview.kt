@@ -10,7 +10,7 @@ import kotlinx.serialization.encodeToString
 data class PreparedLedgerChange internal constructor(val before:EventEntity?,val event:EventEntity,
     val settlement:SettlementEntity,val postings:List<PostingEntity>,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:PreparedTreat?=null,val merchantId:String?=null,val media:PreparedMedia?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val cardRuleChecked:Boolean=false,val eventPlace:EventPlaceEntity?=null,val merchantConflict:EntryMerchantConflict?=null,
     val merchantLocation:MerchantLocationEntity?=null,val fromTemplate:Boolean=false)
-data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?)
+data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?,internal val statementTrial:StatementActionReview?=null)
 
 @kotlinx.serialization.Serializable
 data class LedgerDetails(val settlement:SettlementEntity?=null,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:TreatEntity?=null,val allocations:List<TreatAllocationEntity> = emptyList(),val merchantId:String?=null,val attachmentIds:List<String> = emptyList(),val receiptRevision:Int?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val postings:List<PostingEntity> = emptyList())
@@ -67,7 +67,19 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
 
 internal fun BookSnapshot.reviewState()=copy(book=book.copy(theme="",language=""),draft=null)
 
-suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):LedgerChangeReview=db.withTransaction {
+suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):LedgerChangeReview {
+    val review=prepareEntryReview(bookId,draft)
+    val origin=draft.statementOrigin?:return review
+    val file=com.yohaku.expensetracker.data.files.FileProtocols.statement(requireNotNull(db.fileWorkflowDao().statement(bookId,origin.batchId)).originalJson)
+    val row=file.rows.single{it.row_id==origin.rowId}
+    val seed=StatementSupplementSeed(bookId,origin.accountId,row,origin.kind,origin.occurredDate,origin.postedDate,origin.originalEventId,origin.batchId)
+    if(origin.postingId==null)review.snapshot.requireStatementSupplementFacts(seed,draft)
+    val action=StatementAction.Form(origin.rowId,review.change,seed,origin.postingId)
+    val trial=previewStatementActions(bookId,origin.batchId,listOf(action))
+    return review.copy(statementTrial=trial)
+}
+
+private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:EntryDraft):LedgerChangeReview=db.withTransaction {
     val book=dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
     val snapshot=snapshot(book).first()
     val prepared=prepareEntryDraft(snapshot,draft)
@@ -105,6 +117,11 @@ suspend fun LedgerRepository.commitEntryReview(bookId:String,review:LedgerChange
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction null
     val e=review.change.event
     if(review.change.cardRuleChecked&&db.financialDao().rules(bookId,e.accountId).cardRule(e.accountId,e.date,if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))"SINGLE"else"REVOLVING")?.id!=e.cardPaymentRuleId)return@withTransaction null
+    review.statementTrial?.let{trial->
+        if(!commitStatementActions(trial))return@withTransaction null
+        if(clearDraft)clearDraft(bookId)
+        return@withTransaction e.id
+    }
     val savedAt=nextEntrySaveTime(review.snapshot)
     writeChange(review.change.withSaveTime(savedAt),clearDraft=clearDraft,savedAt=savedAt)
 }

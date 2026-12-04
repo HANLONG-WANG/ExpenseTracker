@@ -89,6 +89,19 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 
 @Composable internal fun FinancialLedgerReviewContent(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
+    val draftSession=LocalFinancialDraft.current
+    val seed=draftSession?.context?.statement
+    var issue by remember(r,seed){mutableStateOf<String?>(null)}
+    LaunchedEffect(r,seed){
+        draftSession?.statementTrial=null
+        if(draftSession!=null && seed!=null && seed.batchId!=null)try{
+            val action=StatementAction.Form(seed.row.row_id,requireNotNull(r.change),seed,financial=r)
+            draftSession.statementTrial=vm.repository.previewStatementActions(seed.bookId,seed.batchId,listOf(action))
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){issue=e.message}
+    }
+    issue?.let{YText(localizedRepositoryMessage(it),12,color=LocalYohaku.current.warm)}
+    draftSession?.statementTrial?.takeIf{(it.actions.singleOrNull() as? StatementAction.Form)?.financial===r}?.let{ReviewImpactPanel(it.impact)}
     if(refreshed)FinanceRefreshed()
     r.borrowingInput?.let{input->
         FinancialChangeSummary {
@@ -200,6 +213,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 @Composable internal fun FinancialLedgerReviewActions(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,enabled:Boolean=true,onStale:()->Unit={}) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val seed=draftSession.context.statement
+    val trial=draftSession.statementTrial?.takeIf{(it.actions.singleOrNull() as? StatementAction.Form)?.financial===r}
     YButton(word("确认保存实际记录","実際の記録を保存"),{var saved=false;vm.execute(onSuccess={
             if(saved){
                 onClose()
@@ -210,13 +225,13 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             }
         }) {
             saved=commitFinancialDraft(draftSession){
-                draftSession.context.statement?.let{vm.repository.requireOpenFinancialStatementRow(it,r.before.ledger)}
-                vm.repository.commitFinancialLedger(r)
+                if(seed?.batchId!=null)r.change?.event?.id?.takeIf{vm.repository.commitStatementActions(requireNotNull(trial))}
+                else vm.repository.commitFinancialLedger(r)
             }!=null
             if(saved)vm.financialLedgerReview.value=null else {
                 vm.financialLedgerReview.value=if(r.borrowingInput!=null)vm.repository.previewBorrowing(r.before.ledger.book.id,r.borrowingInput)else null
                 onStale()
                 vm.financialReviewRefreshed.value=true
             }
-        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=enabled&&!busy)
+        }},Modifier.testTag("finance-ledger-confirm"),primary=true,enabled=enabled&&!busy&&(seed?.batchId==null||trial!=null))
 }

@@ -4,21 +4,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.cloud.statementTarget
 import com.yohaku.expensetracker.data.cloud.statementOrigins
+import com.yohaku.expensetracker.domain.reconcile.*
+import java.time.YearMonth
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
@@ -28,7 +27,7 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 
 @Composable internal fun StatementsScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,
-    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String)->Unit,onFinancial:(String)->Unit,modifier:Modifier,chrome:PageChrome) {
+    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,modifier:Modifier,chrome:PageChrome) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(emptyList())
@@ -71,36 +70,196 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val exactByRow=remember(active){active?.result?.exact.orEmpty().associateBy{it.rowId}}
     val decisionsByRow=remember(active){active?.decisions.orEmpty().associateBy{it.saved.rowId}}
     val differences=remember(active){active?.result?.differences.orEmpty().map{it.rowId}.toSet()}
-    val (settledRows,openRows)=remember(active){active?.file?.rows.orEmpty().partition{it.row_id in exactByRow||decisionsByRow[it.row_id]?.active==true}}
+    val components=remember(active){active?.file?.componentEvidence().orEmpty()}
+    val periodIndices=remember(components){components.indices.filter{components[it].needsPeriodLink()}}
+    val verified=remember(active,graph,components){
+        val bills=graph?.bills.orEmpty().filter{it.active}.associateBy{it.id}
+        active?.batch?.componentLinks().orEmpty().filterValues{bills[it.billId]?.revision==it.revision}.keys.map{it.toInt()}.toSet()
+    }
+    val (settledRows,openRows)=remember(active,verified){active?.file?.rows.orEmpty().partition{row->
+        val parts=periodIndices.filter{components[it].row_id==row.row_id}
+        row.row_id in exactByRow||decisionsByRow[row.row_id]?.active==true||
+            active?.file?.periodComponent(row)==true&&parts.isNotEmpty()&&parts.all{it in verified}
+    }}
+    var actions by remember(batchId){mutableStateOf(emptyList<StatementAction>())}
+    var trial by remember(batchId){mutableStateOf<StatementActionReview?>(null)}
+    var choosingMore by remember(batchId){mutableStateOf(false)}
+    var stale by remember(batchId){mutableStateOf(false)}
+    fun preview(next:List<StatementAction>) {
+        if(batchId!=null)vm.repository.dropLocalReview(s.book.id,"batch:$batchId")
+        trial=null;actions=next;stale=false;choosingMore=false
+        if(next.isNotEmpty()&&batchId!=null)vm.execute{trial=vm.repository.previewStatementActions(s.book.id,batchId,next)}
+    }
+    fun stage(action:StatementAction) {
+        val rest=if(action is StatementAction.Add)actions.filterIsInstance<StatementAction.Add>().filter{it.rowId!=action.rowId}else emptyList()
+        preview(rest+action)
+    }
+    val owners=remember(projections){buildMap {
+        projections.forEach{p->
+            val owned=p.result.exact.map{it.postingId to it.rowId}+p.decisions.map{it.saved.postingId to it.saved.rowId}
+            for((post,row) in owned)put(post,p.batch.id to row)
+        }
+    }}
+    fun cloudRequest(p:StatementReviewProjection,row:StatementRow) {
+        vm.statementCommandSeed.value=p.evidenceTarget(row.summary,row.row_id)
+        vm.navigate("command-submit")
+    }
+    @Composable fun ComponentFields(index:Int) {
+        val p=active?:return
+        val c=components[index]
+        val source=p.file.rows.find{it.row_id==c.row_id}
+        val link=p.batch.componentLinks()[index.toString()]
+        val bills=graph?.let{s.componentTargets(it,p.file,c)}.orEmpty()
+        var bill by rememberSaveable(batchId,index,link){mutableStateOf(link?.billId)}
+        var supplied by rememberSaveable(batchId,index,link){mutableStateOf(link?.suppliedAmount?.amount.orEmpty())}
+        YText(listOfNotNull(componentLabel(c.kind),c.original_period,c.original_date,
+            c.amount?.let{receiptCurrencyText(it.amount,it.currency)},c.source_ref?:source?.source_ref).joinToString(" · "),13)
+        StatementLocationLinks(c.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
+        if(link!=null)YText(if(index in verified)word("已关联期次","請求回に関連済み")else word("期次已变化，需重核","請求回が変更されました。要再確認"),12)
+        YSelect(word("选择期次","請求回を選択"),bill,listOf(null to word("请选择","選んでください"))+bills.map{b->
+            b.id as String? to (graph!!.plans.first{it.id==b.planId}.name+" · "+b.date+" · #"+b.number)
+        },{bill=it})
+        if(c.amount==null)YField(word("原件上的组成金额（可暂留）","原本の内訳金額（保留可）")+" · "+p.file.account_currency,
+            supplied,{supplied=it},numeric=true)
+        YButton(word("关联到期次","請求回に関連付け"),{stage(StatementAction.Component(index,bill,c.row_id,supplied))},
+            Modifier.testTag("review-component-$index"),primary=true,compact=true,enabled=bills.any{it.id==bill}&&!busy)
+        if(link!=null)YLink(word("解除期次关联","請求回との関連を解除"),{stage(StatementAction.Component(index,null,c.row_id))})
+    }
+    val suggestions=remember(active){active?.result?.differences.orEmpty().associate{it.rowId to it.candidatePostingIds}}
+    fun methodConflict(file:StatementFile,row:StatementRow,post:ReconcilePosting)=post.credit&&post.direction=="out"&&
+        post.kind in setOf("expense","transfer")&&s.visibleById[post.eventId]?.accountId==post.accountId&&file.paymentConflict(row,post)
+    fun rowGroup(file:StatementFile,row:StatementRow):Int {
+        if(file.periodComponent(row))return 5
+        val ids=suggestions[row.row_id].orEmpty()+listOfNotNull(decisionsByRow[row.row_id]?.saved?.postingId)
+        return when {
+            ids.mapNotNull(postings::get).any{methodConflict(file,row,it)}->4
+            ids.isNotEmpty()->3
+            else->1
+        }
+    }
     @Composable fun StatementRowView(row:StatementRow) {
+        val p=active?:return
+        val file=p.file
         val exact=exactByRow[row.row_id]
         val manual=decisionsByRow[row.row_id]
-        val line=LocalYohaku.current.line
-        Column(Modifier.fillMaxWidth().testTag("statement-row-${row.row_id}").drawBehind{drawLine(line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-            YText(row.date+" · "+(if(row.direction=="in")"+"else "−")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),13,bold=true)
-            YText(row.summary,12)
-            val status=when {
-                exact!=null->word("已匹配","一致")
-                manual?.active==true->word("已确认差异","差異確認済み")
-                manual!=null->word("记账已改动，需重新核对","記録が変わったため再照合")
-                row.row_id in differences->word("待确认差异","差異の確認待ち")
-                else->word("没有对应的记账","対応する記録なし")
+        val group=rowGroup(file,row)
+        val sourceAmount=row.settlement.amount.toBigDecimal()
+        val candidates=remember(p,row,postings,owners){
+            val suggested=suggestions[row.row_id].orEmpty()
+            if(exact!=null||group==5)emptyList() else file.rankedCandidates(row,postings.values.toList()).filter{post->
+                post.postingId in suggested||post.postingId==manual?.saved?.postingId||
+                    post.postingId in owners&&(file.postingDate(post)==row.date&&post.amount.compareTo(sourceAmount)==0||
+                        post.merchant.isNotBlank()&&post.merchant.equals(row.summary.trim(),ignoreCase=true))
             }
-            YText(status,if(LocalYohaku.current.id=="journal")12 else 10,color=if(exact!=null)LocalYohaku.current.accent else LocalYohaku.current.warm,modifier=Modifier.fillMaxWidth().background(LocalYohaku.current.soft,RoundedCornerShape(4.dp)).padding(horizontal=7.dp,vertical=4.dp).testTag("statement-status-${row.row_id}"))
-            val postingId=exact?.postingId?:manual?.saved?.postingId
-            val posting=postings[postingId]
-            val event=posting?.let{post->s.visibleById[post.eventId]}
-            if(event!=null)YLink(word("对应记账：","対応記録：")+event.merchant.ifBlank{event.date},{onRecord(event)},Modifier.testTag("statement-open-record-${row.row_id}"))
-            if(exact==null) {
+        }
+        fun occupied(post:ReconcilePosting)=owners[post.postingId]?.takeUnless{it==(batchId to row.row_id)}
+        val available=candidates.filter{occupied(it)==null}
+        val tied=group==3&&manual==null&&available.any{file.postingDate(it)==row.date&&it.amount.compareTo(sourceAmount)==0&&file.consistent(row,it)}
+        val needsSelection=available.size>1||tied
+        var selectedId by rememberSaveable(batchId,row.row_id){mutableStateOf(manual?.saved?.postingId)}
+        val selectedPost=available.find{it.postingId==selectedId}?:available.singleOrNull()?.takeUnless{needsSelection}
+        val paymentFacts=listOfNotNull(row.payment)+file.rowComponents(row).mapNotNull{it.payment}
+        val statedCount=paymentFacts.firstNotNullOfOrNull{it.installment_count}
+        val statedMethod=paymentFacts.firstNotNullOfOrNull{it.method}?.uppercase()?:statedCount?.let{"INSTALLMENT"}
+        val correction=group==4&&(selectedPost==null||methodConflict(file,row,selectedPost))
+        val pending=remember(s,file,row.direction){s.statementPendingSettlements(file,row.direction)}
+        var method by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf(statedMethod?.takeUnless{it=="OTHER"})}
+        var periods by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf(statedCount?.toString().orEmpty())}
+        var paymentMonth by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
+        var fee by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
+        val status=when{
+            file.periodComponent(row)->if(row in settledRows)word("已关联期次","請求回に関連済み")else word("待关联期次","請求回の確認待ち")
+            exact!=null->word("已匹配","一致")
+            manual?.active==true&&postings[manual.saved.postingId]?.let{file.consistent(row,it)&&file.postingDate(it)==row.date&&it.amount.compareTo(row.settlement.amount.toBigDecimal())==0}==true->word("已人工对上","手動で照合済み")
+            manual?.active==true->word("已确认差异","差異確認済み")
+            manual!=null->word("记账已改动，需重新核对","記録が変わったため再照合")
+            candidates.isNotEmpty()&&available.isEmpty()->word("对应记账已被占用","対応記録は使用中")
+            row.row_id in differences->word("待确认差异","差異の確認待ち")
+            else->word("没有对应的记账","対応する記録なし")
+        }
+        ReviewRowFrame(row.date,"statement-row-${row.row_id}",source={
+            YText((if(row.direction=="in")"+" else "−")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),18,number=true)
+            if(group in 3..4&&available.size<=1&&manual==null)
+                YLink(row.summary,{rowId=row.row_id},Modifier.testTag("statement-details-${row.row_id}"))
+            else YText(row.summary,13)
+            row.balance_after?.let{YText(word("行后余额","取引後残高")+" · "+receiptCurrencyText(it.amount,it.currency),11)}
+        },evidence={
+            if(group!=5) {
+                StatementLocationLinks(row.locations,origins){originalPage=it}
+                row.source_ref?.let{YText((if(LocalYohaku.current.id=="journal")"📎 "else word("来源行","元の行")+" · ")+it,10)}
+            }
+        },ledger={
+            YText(status,12,Modifier.testTag("statement-status-${row.row_id}"),color=LocalYohaku.current.warm)
+            val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
+            if(linked!=null)YLink(word("对应记账","対応記録")+" · "+linked.merchant.ifBlank{linked.date},{onRecord(linked)},Modifier.testTag("statement-open-record-${row.row_id}"))
+            if(manual?.active!=true&&tied)YText(word("同日同额，需选择","同日・同額のため選択"),12,bold=true)
+            var limit by rememberSaveable(batchId,row.row_id){mutableIntStateOf(5)}
+            if(manual?.active!=true)for(post in candidates.take(limit)){
+                val owner=occupied(post)
+                val days=kotlin.math.abs(file.dayDifference(row,post))
+                val delta=sourceAmount-post.amount
+                val detail=listOfNotNull(post.merchant.takeIf{it.isNotBlank()},file.postingDate(post),
+                    receiptCurrencyText(post.amount.toPlainString(),post.currency),
+                    if(delta.signum()!=0)word("差","差額")+" "+receiptCurrencyText(delta.toPlainString(),post.currency)else null,
+                    if(days!=0L)word("相差 ${days} 天","${days} 日差")else null).joinToString(" · ")
+                if(owner!=null){
+                    val line=projections.first{it.batch.id==owner.first}.file.rows.indexOfFirst{it.row_id==owner.second}+1
+                    ReviewCandidate(detail+" · "+word("已被第 ${line} 行占用","第 ${line} 行で使用中"),false,false,"review-candidate-${row.row_id}-${post.postingId}"){}
+                }else if(needsSelection) {
+                    ReviewCandidate(detail,post==selectedPost,true,
+                        "review-candidate-${row.row_id}-${post.postingId}"){selectedId=post.postingId}
+                }else YText(detail,12)
+                if(owner==null&&group==4&&methodConflict(file,row,post))ReviewMethodDifference(post,statedMethod,statedCount)
+            }
+            if(manual?.active!=true&&candidates.size>limit)
+                YLink(word("继续查看","続きを見る")+" · "+(candidates.size-limit),{limit+=20})
+            if(manual==null&&available.size>1)
+                YLink(word("查看候选与差异","候補と差異を見る"),{rowId=row.row_id},Modifier.testTag("statement-candidates-${row.row_id}"))
+            if(manual?.active==true&&correction&&selectedPost!=null){
+                ReviewMethodDifference(selectedPost,statedMethod,statedCount)
+            }
+        },actions={
+            if(group==5){
+                periodIndices.filter{components[it].row_id==row.row_id}.forEach{index->ComponentFields(index)}
+                if(row !in settledRows)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
+            }else if(exact==null){
+                if(correction&&selectedPost!=null) {
+                    if(statedMethod==null||statedMethod=="OTHER")YSelect(word("核实的付款方式","確認した支払方法"),method,
+                        listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
+                    if(method=="INSTALLMENT"&&statedCount==null)YField(word("核对分期次数","分割回数を確認"),periods,{periods=it},numeric=true)
+                    if(method=="DEFERRED"){
+                        YField(word("付款月（YYYY-MM）","支払月（YYYY-MM）"),paymentMonth,{paymentMonth=it})
+                        YField(word("手续费（未知留空）","手数料（不明なら空欄）"),fee,{fee=it},numeric=true)
+                    }
+                }
+                when {
+                    group==1&&activeAccount?.active==true->YButton(word("补记","追加記録"),{supplement=row.row_id},
+                        Modifier.testTag("statement-supplement-${row.row_id}"),primary=true,compact=true,enabled=!busy)
+                    correction->YButton(word("更正付款方式","支払方法を訂正"),{
+                        stage(StatementAction.Method(row.row_id,requireNotNull(selectedPost).postingId,requireNotNull(method),periods.toIntOrNull(),paymentMonth,fee))
+                    },Modifier.testTag("review-method-${row.row_id}"),primary=true,compact=true,
+                        enabled=!busy&&selectedPost!=null&&method!=null&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0)&&
+                            (method!="DEFERRED"||runCatching{YearMonth.parse(paymentMonth)}.isSuccess))
+                    group==3||group==4->if(manual?.active!=true)YButton(word("关联此记录","この記録に関連付け"),{
+                        stage(StatementAction.Associate(row.row_id,requireNotNull(selectedPost).postingId))
+                    },Modifier.testTag("review-link-${row.row_id}"),primary=true,compact=true,enabled=!busy&&selectedPost!=null)
+                }
                 YActionRow {
-                    YButton(word("查看候选与差异","候補と差異を見る"),{rowId=row.row_id},Modifier.testTag("statement-candidates-${row.row_id}"),enabled=!busy)
-                    if(activeAccount?.active==true&&manual?.active!=true)YLink(word("选择类型补记","種類を選んで記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
+                    if(group==1)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
+                    if(!correction&&selectedPost!=null&&selectedPost.amount.compareTo(sourceAmount)!=0&&
+                        selectedPost.kind in setOf("expense","income","transfer","refund"))
+                        YLink(word("改为流水金额","明細金額に変更")+" "+receiptCurrencyText(row.settlement.amount,row.settlement.currency),
+                            {stage(StatementAction.Amount(row.row_id,selectedPost.postingId))})
+                    selectedPost?.let{post->s.statementMoveTarget(file,post,row)?.let{month->
+                        YLink(word("修正归期","締め月を訂正")+" → "+month,{stage(StatementAction.Move(post.postingId,month,row.row_id))})
+                    }}
+                    when {
+                        manual!=null->YLink(word("查看人工关联","手動の関連を確認"),{rowId=row.row_id},Modifier.testTag("statement-decision-${row.row_id}"))
+                        pending.postings.isNotEmpty()||pending.repayments.isNotEmpty()->YLink(word("核实待入账记录","未計上の記録を確認"),{rowId=row.row_id},Modifier.testTag("statement-actual-${row.row_id}"))
+                    }
                 }
             }
-            row.balance_after?.let{YText(word("行后余额","取引後残高")+" · "+receiptCurrencyText(it.amount,it.currency),11)}
-            StatementLocationLinks(row.locations,origins){originalPage=it}
-            row.source_ref?.let{YText(word("来源行：","元の行：")+it,10,color=LocalYohaku.current.muted)}
-        }
+        })
     }
     LazyPage(chrome,s.book.id,modifier,top={
         YTitle(word("核对，心里更有数。","照合して、確かめる。"),"CHECK, DON’T DUPLICATE",word("流水独立保存，手动账目始终为准。","明細は別に保存。手動記録が基準です。"),pageFlow=true)
@@ -109,13 +268,16 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
         if(projections.isEmpty())YEmpty(word("还没有核对资料。把原始流水交给云端转换，结果确认后会出现在这里。","照合資料はまだありません。元明細をクラウドで変換し、確認した結果がここに並びます。"))
         if(projections.size>1)YSelect(word("核对批次","照合バッチ"),active?.batch?.id,projections.map{it.batch.id as String? to ((s.accounts.find{a->a.id==it.batch.accountId}?.name?:"")+" · "+it.file.from+" / "+it.file.rows.size)},{vm.selectedStatementBatch.value=it},Modifier.testTag("statement-batch"))
+        if(choosingMore&&actions.isNotEmpty())YButton(word("预览所选补记","選択した追加記録を確認")+" · "+actions.size,{preview(actions)})
         active?.let { p->
             val file=p.file
             val account=s.accounts.first{it.id==file.account_id}
+            UndoLocalReview(vm,s.book.id,"batch:${p.batch.id}")
             val overlaps=projections.filter{it.batch.id!=p.batch.id&&it.file.account_id==file.account_id&&it.file.from<=file.to&&it.file.to>=file.from}
             ThemeAuditPanel(account.name,Modifier.testTag("statement-summary")) {
+                ReviewCounts(settledRows.size,openRows.size+p.result.ledgerOnly.size+periodIndices.count{it !in verified&&components[it].row_id==null},p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
+                YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
                 RecordFacts(listOf(word("文件区间","明細期間") to "${file.from} — ${file.to}",
-                    word("完全匹配 / 待确认 / 仅流水","完全一致・要確認・明細のみ") to "${p.result.exact.size} / ${p.result.differences.size+p.decisions.count{!it.active}} / ${p.result.statementOnly.size}",
                     word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))
                 listOfNotNull(file.opening_balance?.let{word("期初账面余额","期首帳簿残高") to it},
                     file.closing_balance?.let{word("期末账面余额","期末帳簿残高") to it}).forEach{(label,endpoint)->
@@ -127,39 +289,63 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     t.from?.let{word("待核期间","照合期間") to "$it — ${t.to}"},t.paymentDate?.let{word("扣款日","引落日") to it},
                     word("待查问题","確認したい点") to t.note))}
                 StatementEvidenceLink(vm,p.evidenceTarget(word("补充本期截图","この期間の画像を追加")))
-                if(origins.isNotEmpty()||related.isNotEmpty())YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
+                YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
                 if(!account.active)YText(word("此账户已停用。补记前请先启用账户。","この口座は停止中です。追加記録するには口座を有効にしてください。"),12,color=LocalYohaku.current.warm)
-                if(!file.complete)YText(word("这份流水不完整。","この明細は一部のみです。"),12,color=LocalYohaku.current.warm)
                 file.issues.forEach{YText(it,11,color=LocalYohaku.current.warm)}
                 if(overlaps.isNotEmpty())YText(word("与 ${overlaps.size} 份已导入流水的区间重叠。","取込済みの明細 ${overlaps.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)
             }
         }
     }) {
         active?.let{p->
-            items(openRows,key={"row-"+it.row_id}){StatementItem{StatementRowView(it)}}
+            val file=p.file
+            val groups=openRows.groupBy{rowGroup(file,it)}
+            val standalone=periodIndices.filter{i->
+                (i !in verified||matchedOpen)&&file.rows.none{it.row_id==components[i].row_id&&file.periodComponent(it)}
+            }
+            for(index in 1..5){
+                val group=groups[index].orEmpty()
+                val count=when(index){2->p.result.ledgerOnly.size;5->group.size+standalone.size;else->group.size}
+                if(count==0 && !(index==2&&(!file.complete||file.issues.isNotEmpty())))continue
+                item{StatementItem{ReviewGroup(index,when(index){
+                    1->word("明细有、账本无","明細のみ")
+                    2->if(file.complete&&file.issues.isEmpty())word("仅账本有","帳簿のみ")else word("资料不全，补图后再判断","資料不足・画像追加後に判定")
+                    3->word("金额或日期接近","金額・日付が近い記録")
+                    4->word("卡付款方式不同","カードの支払方法が異なる")
+                    else->word("往期分期、结转或息费","過去の分割・繰越・利息と手数料")
+                },count.takeUnless{index==2&&(!file.complete||file.issues.isNotEmpty())})}}
+                items(group,key={"row-"+it.row_id}){StatementItem{StatementRowView(it)}}
+                if(index==2)items(p.result.ledgerOnly,key={"ledgerOnly-"+it}){id->StatementItem{
+                    val post=postings.getValue(id)
+                    val event=s.visibleById.getValue(post.eventId)
+                    ReviewRowFrame(file.postingDate(post),"review-ledger-$id",source={
+                        YText((if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),22,number=true)
+                        YText(event.merchant.ifBlank{event.note},13)
+                    },evidence={},ledger={
+                        YText(word("本份明细中未找到","この明細に該当なし"),12,color=LocalYohaku.current.muted)
+                    },actions={
+                        YButton(word("查看原记录","元の記録を見る"),{onRecord(event)},primary=true,compact=true)
+                        s.statementMoveTarget(file,post)?.let{next->YLink(word("移至下期","次期に移す")+" · "+next,
+                            {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))}
+                    },ledgerOnly=true)
+                }}
+                if(index==2&&(!file.complete||file.issues.isNotEmpty()))item{StatementItem{
+                    val target=p.evidenceTarget(word("补充交易区间","取引期間の画像を追加"))
+                    YLink(word("补图","画像を追加"),{vm.statementImportSeed.value=target},Modifier.testTag("review-add-coverage"))
+                }}
+                if(index==5)items(standalone,key={"component-$it"}){i->StatementItem{
+                    ThemeAuditPanel(word("原件组成","原本の内訳")){ComponentFields(i)}
+                }}
+            }
             if(settledRows.isNotEmpty()) {
                 item{StatementItem{RecurringProcessedHeader(word("已匹配","一致済み"),word("${settledRows.size} 笔","${settledRows.size} 件"),matchedOpen,"statement-matched-toggle"){matchedOpen=!matchedOpen}}}
                 if(matchedOpen)items(settledRows,key={"row-"+it.row_id}){StatementItem{StatementRowView(it)}}
-            }
-            if(p.result.ledgerOnly.isNotEmpty()) {
-                item{StatementItem{ThemeSection(word("流水里没有的记账","明細にない記録"),"REVIEW")}}
-                items(p.result.ledgerOnly,key={"ledgerOnly-"+it}){id->StatementItem{StatementPostingLink(s,postings[id],onRecord)}}
-            }
-            if(p.result.uncovered.isNotEmpty()) {
-                item{StatementItem{ThemeSection(word("未覆盖 / 待核对","未確認・照合待ち"),"NOT COVERED")}}
-                items(p.result.uncovered,key={"uncovered-"+it}){id->StatementItem{StatementPostingLink(s,postings[id],onRecord)}}
             }
             item{StatementItem{
                 val file=p.file
                 file.statement_info?.let{info->ThemeAuditPanel(word("账单补充资料","請求補足資料")) {
                     StatementInfoFacts(info)
                     StatementLocationLinks(info.locations,origins){originalPage=it}
-                    info.components.orEmpty().forEach{c->
-                        val row=file.rows.firstOrNull{it.row_id==c.row_id}
-                        YText(listOfNotNull(componentLabel(c.kind),c.amount?.let{receiptCurrencyText(it.amount,it.currency)},c.original_period,
-                            c.original_date,c.source_ref?:row?.summary,c.payment?.installment_number?.let{"$it / ${c.payment.installment_count?:"?"}"}).joinToString(" · "),12)
-                        StatementLocationLinks(c.locations?.takeIf{it.isNotEmpty()}?:row?.locations,origins){originalPage=it}
-                    }
+                    if(verified.isNotEmpty()&&!matchedOpen)YLink(word("查看已核组成","照合済み内訳を見る")+" · "+verified.size,{matchedOpen=true})
                     if(file.singleBillEvidence()&&activeAccount?.type in listOf("CREDIT","LOAN"))YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
                     else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
@@ -176,8 +362,58 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     active?.let{p->
         val file=p.file
         val account=requireNotNull(activeAccount)
-        rowId?.let{id->file.rows.find{it.row_id==id}?.let { row-> StatementDifferenceSheet(s,p,projections,row,vm,{rowId=null},{eventId,postedDate,postingId->rowId=null;onActual(eventId,file.account_id,row,postedDate,postingId)},{event->rowId=null;onRecord(event)}) } }
-        if(account.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,{supplement=null},{draft->supplement=null;onSupplement(draft.copy(batchId=p.batch.id))},{draft:StatementSupplementSeed,debt:String->
+        rowId?.let{id->file.rows.find{it.row_id==id}?.let { row-> StatementDifferenceSheet(s,p,projections,row,vm,{rowId=null},{eventId,postedDate,postingId->rowId=null;onActual(eventId,file.account_id,row,postedDate,postingId,p.batch.id)},{event->rowId=null;onRecord(event)},
+            onAdd=if(account.active&&decisionsByRow[id]?.active!=true)({rowId=null;supplement=id})else null,
+            onCloud={rowId=null;cloudRequest(p,row)}) } }
+        if(actions.isNotEmpty()&&trial==null&&!busy&&!choosingMore)YSheet(word("所选操作","選択した操作"),{actions=emptyList()}){
+            YButton(word("重新预览","再プレビュー"),{preview(actions)})
+        }
+        trial?.let{current->YSheet(word("核对变更","変更内容を確認"),{trial=null;actions=emptyList()}){
+            if(stale)YText(word("资料已变化，请重新核对下列金额","資料が変わりました。次の金額を再確認してください"),12)
+            current.actions.forEach{a->
+                val r=file.rows.find{it.row_id==a.rowId}
+                YText((r?.summary?:account.name)+" · "+when(a){
+                    is StatementAction.Form->word("从原流水保存","元明細から保存")
+                    is StatementAction.Add->word("补记","追加記録")+" · "+current.basis.state.ledger.categories.first{it.id==a.category}.name+if(account.type=="CREDIT")" · "+cardPaymentLabel(a.method)else ""
+                    is StatementAction.Associate->{
+                        val post=current.basis.state.ledger.reconciliationPostings().first{it.postingId==a.posting}
+                        reviewAssociationLabel(requireNotNull(r).settlement.amount,post.amount.toPlainString())
+                    }
+                    is StatementAction.Amount->word("改为流水金额","明細金額に変更")+" "+r?.settlement?.amount.orEmpty()
+                    is StatementAction.Method->word("更正付款方式","支払方法を訂正")+" · "+reviewMethodLabel(a.choice,a.periods)
+                    is StatementAction.Move->word("移至账期","請求締め月を変更")+" "+a.month
+                    is StatementAction.Component->word("核对组成与期次","内訳と請求回を照合")
+                },13)
+                YLink(word("剔除此项","この項目を除外"),{preview(actions-a)})
+            }
+            current.periods.sortedWith(compareBy<Pair<FinancialBillEntity?,FinancialBillEntity?>>({(before,after)->(before?:after)?.number},{(before,_)->if(before==null)1 else 0})).forEach{(before,after)->
+                val finance=current.basis.state.finance
+                fun label(b:FinancialBillEntity?)=b?.let{it.date+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display()}?:"—"
+                val period="#"+(before?:after)?.number+" · "
+                if(before!=null&&before==after){
+                    val plan=finance.plans.first{it.id==before.planId}
+                    val reasons=listOfNotNull(
+                        if(finance.repaymentAllocations.any{it.billId==before.id})word("已有付款分配","支払充当済み")else null,
+                        if(before.confirmed)word("平台已确认","請求確定済み")else null,
+                        if(finance.billAdjustments.any{it.billId==before.id}||finance.arrangements.any{it.originalPlanId==plan.id||it.targetPlanId==plan.id})
+                            word("已有办理记录","手続き済み")else null,
+                        if(plan.reconciliationJson!=null)word("已有账单核对","請求照合済み")else null,
+                        if(before.date<current.basis.today.toString())word("已过预计日","予定日経過")else null)
+                    YText(word("保留","保持")+" "+period+label(before),12)
+                    if(reasons.isNotEmpty())YText(reasons.joinToString(" · "),11,color=LocalYohaku.current.warm)
+                }else YText(word("重建","再計算")+" "+period+label(before)+" → "+label(after),12)
+            }
+            ReviewImpactPanel(current.impact){
+                YButton(word("确认这 ${current.actions.size} 项","この ${current.actions.size} 件を確定"),{vm.execute{
+                    if(vm.repository.commitStatementActions(current)){trial=null;actions=emptyList();vm.haptic(Haptic.Done)}
+                    else {trial=null;stale=true;trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,actions)}
+                }},Modifier.fillMaxWidth().testTag("review-confirm"),primary=true,enabled=!busy)
+            }
+            if(current.actions.all{it is StatementAction.Add})YLink(word("继续选择其他流水","ほかの明細も選ぶ"),{trial=null;choosingMore=true})
+        }}
+        if(account.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,{supplement=null},
+            if(postings.values.any{it.accountId==account.id&&it.direction==row.direction&&it.currency==row.settlement.currency&&it.postingId !in owners})
+                ({supplement=null;rowId=id})else null,{add->supplement=null;stage(add)},{draft->supplement=null;onSupplement(draft.copy(batchId=p.batch.id))},{draft:StatementSupplementSeed,debt:String->
             supplement=null;financialAccount=debt;financialKind=draft.kind.name
             val origin=draft.copy(batchId=p.batch.id)
             financialSeedJson=vm.repository.json.encodeToString(StatementSupplementSeed.serializer(),origin)
@@ -186,12 +422,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         returned?.takeIf{route=="statements"&&it.bookId==s.book.id&&it.batchId==p.batch.id}?.let{origin->
             val row=file.rows.firstOrNull{it.row_id==origin.row.row_id}
             if(row!=null) {
-                val match=exactByRow[row.row_id]
-                if(match!=null)YSheet(word("返回原流水","元の明細に戻る"),{vm.statementReturn.value=null}) {
+                val linked=exactByRow[row.row_id]?.postingId?:decisionsByRow[row.row_id]?.takeIf{it.active}?.saved?.postingId
+                if(linked!=null)YSheet(word("返回原流水","元の明細に戻る"),{vm.statementReturn.value=null}) {
                     YText(row.summary+" · "+row.date,14)
-                    StatementPostingLink(s,postings[match.postingId]){vm.statementReturn.value=null;onRecord(it)}
+                    StatementPostingLink(s,postings[linked]){vm.statementReturn.value=null;onRecord(it)}
                 }else StatementDifferenceSheet(s,p,projections,row,vm,{vm.statementReturn.value=null},{event,date,posting->
-                    vm.statementReturn.value=null;onActual(event,file.account_id,row,date,posting)
+                    vm.statementReturn.value=null;onActual(event,file.account_id,row,date,posting,p.batch.id)
                 },{vm.statementReturn.value=null;onRecord(it)})
             }
         }
@@ -200,6 +436,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             YButton(word("确认删除资料","資料の削除を確認"),{vm.execute(onSuccess={deleting=false}){vm.repository.deleteStatement(s.book.id,p.batch.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("statement-delete-confirm"),primary=true,enabled=!busy)
         }
         if(showSources&&originalPage==null)YSheet(word("来源与原件","出典と原本"),{showSources=false}){
+            if(origins.isEmpty())YText(word("此批次尚未关联原件。可从批次头补图。","この資料の原本は未登録です。照合画面から画像を追加できます。"),12)
             origins.forEach{origin->
                 val r=origin.receipt
                 ThemeAuditPanel(word("结果版本","結果バージョン")+" ${r.resultVersion}"){
