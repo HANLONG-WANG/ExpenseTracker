@@ -40,6 +40,17 @@ class CommandProtocolTest {
         assertTrue(parse(plan(emptyList()).copy(message="请补充基准日",questions=listOf("日期？"))).steps.isEmpty())
         assertEquals(registry.catalogDigest,registry.export().getValue("catalogDigest").jsonPrimitive.content)
     }
+    @Test fun statementEvidenceAndDependenciesStayWithTheirRetainedSteps(){
+        val update=CommandStep("cycle","entry.update",1,input("""{"targets":{"ids":["purchase"]},"set":{"cardBillingMonth":"2026-12"}}"""),
+            StatementEvidenceRef("batch","row","a".repeat(64)),listOf("rule"))
+        val independent=card.copy(id="other")
+        val proposal=parse(plan(listOf(card,rule,update,independent)))
+        assertEquals(listOf(independent),proposal.withoutSteps(setOf("card")).steps)
+        reject(plan(listOf(update,rule)))
+        reject(plan(listOf(card.copy(evidence=update.evidence))))
+        reject(plan(listOf(update.copy(depends_on=emptyList(),evidence=update.evidence!!.copy(sourceVersion="old")))))
+    }
+
     @Test fun unknownCommandRejectsWholePlan(){
         reject(plan(listOf(card,rule.copy(command="sql.execute"))))
         reject(plan(listOf(card.copy(command="local.restoreExecution",input=buildJsonObject{}))))

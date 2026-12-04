@@ -20,7 +20,9 @@ internal fun canonical(value:JsonElement):JsonElement=when(value) {
 
 @Serializable data class CommandPlan(val format:String,val version:Int,val plan_id:String,val book_id:String,
     val catalog_digest:String,val context_digest:String,val message:String="",val questions:List<String> = emptyList(),val steps:List<CommandStep> = emptyList())
-@Serializable data class CommandStep(val id:String,val command:String,val command_version:Int,val input:JsonObject)
+@Serializable data class CommandStep(val id:String,val command:String,val command_version:Int,val input:JsonObject,
+    val evidence:StatementEvidenceRef?=null,val depends_on:List<String> = emptyList())
+@Serializable data class StatementEvidenceRef(val batch:String,val row:String,val sourceVersion:String)
 @Serializable data class CommandRef(val ref:String,val output:String)
 @Serializable data class ExecutionContext(val asOfDate:String,val zoneId:String,val throughDate:String,val referenceRates:List<ReferenceRateSnapshot> = emptyList())
 @Serializable enum class ConfirmationKind { INFORMATION, RISK, USER_FACT }
@@ -33,9 +35,14 @@ internal fun canonical(value:JsonElement):JsonElement=when(value) {
 @Serializable data class StepEffect(val stepId:String,val command:String,val targets:List<String>,val objects:List<ObjectEffect>,
     val requirements:List<ConfirmationRequirement> = emptyList(),val missing:List<String> = emptyList(),val mode:String="transactional",val risks:List<CommandRisk> = emptyList(),val undo:UndoAvailability = UndoAvailability(false,"旧执行记录没有撤销资料","以前の実行履歴には取消情報がありません"))
 @Serializable data class ConfirmationModel(val context:ExecutionContext,val steps:List<StepEffect>,val net:List<ObjectEffect>,
-    val basis:String="confirmed-ledger; account-currency debt; category-budget; forecast-estimates",val unknown:List<String> = emptyList(),val conflicts:List<UndoConflict> = emptyList(),val removals:List<UndoRemoval> = emptyList()) {
-    val requirements:List<ConfirmationRequirement> get()=steps.flatMap{it.requirements}
-    val executable:Boolean get()=conflicts.isEmpty()&&steps.none{it.missing.isNotEmpty()}
+    val basis:String="confirmed-ledger; account-currency debt; category-budget; forecast-estimates",val unknown:List<String> = emptyList(),val conflicts:List<UndoConflict> = emptyList(),val removals:List<UndoRemoval> = emptyList(),
+    val batches:List<CommandFactBatch> = emptyList(),val excludedSteps:List<String> = emptyList()) {
+    val requirements:List<ConfirmationRequirement> get() {
+        val groupedSteps=batches.flatMap{it.actions.keys}.toSet()
+        return steps.flatMap{step->step.requirements.filterNot{it.kind==ConfirmationKind.USER_FACT&&step.stepId in groupedSteps}}+
+            batches.map{it.requirement}
+    }
+    val executable:Boolean get()=(steps.isNotEmpty()||excludedSteps.isEmpty())&&conflicts.isEmpty()&&steps.none{it.missing.isNotEmpty()}
 }
 @Serializable data class NormalizedPlan(val steps:List<CommandStep>)
 @Serializable data class CommandExecutionRecord(val outputs:Map<String,Map<String,String>>,val generatedIds:Map<String,String>,val undo:UndoRecord?=null,val followups:List<CommandFollowup> = emptyList())

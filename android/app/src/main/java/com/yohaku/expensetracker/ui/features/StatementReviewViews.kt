@@ -104,6 +104,7 @@ import com.yohaku.expensetracker.ui.theme.*
     else word("关联此记录，保留金额差异","記録に関連付け、金額差を保持")
 
 @Composable private fun reviewIssue(code:String)=when(code){
+    "PAYMENT_ACCOUNT_ABSENT"->word("该时点尚无此付款银行","この時点で引落口座が未登録")
     "NO_DEBT_PERIOD"->word("没有对应的债务期次","対象の債務回なし")
     "STATEMENT_PARTIAL"->word("交易区间有缺页或待核项","取引明細に不足・要確認項目あり")
     "STATEMENT_PROVISIONAL"->word("平台账单暂定","請求額は暫定")

@@ -45,6 +45,14 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var originalPage by remember(batchId){mutableStateOf<OriginalPage?>(null)}
     var showSources by rememberSaveable(batchId){mutableStateOf(false)}
     var rowId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var sourceComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
+    val commandRow by vm.commandStatementSource.collectAsStateWithLifecycle()
+    LaunchedEffect(batchId,commandRow){
+        commandRow?.takeIf{it.batch==batchId}?.let{source->
+            if(source.component!=null)sourceComponent=source.component else rowId=source.row
+            vm.commandStatementSource.value=null
+        }
+    }
     var supplement by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var deleting by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var showSides by rememberSaveable(s.book.id){mutableStateOf(false)}
@@ -362,6 +370,14 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     active?.let{p->
         val file=p.file
         val account=requireNotNull(activeAccount)
+        sourceComponent?.let{index->components.getOrNull(index)?.let{component->
+            if(originalPage==null)YSheet(word("原件组成","原本の内訳"),{sourceComponent=null}){
+                val source=file.rows.find{it.row_id==component.row_id}
+                YText(listOfNotNull(componentLabel(component.kind),component.original_period?:file.statement_info?.original_period,
+                    component.amount?.let{receiptCurrencyText(it.amount,it.currency)},source?.summary,component.source_ref?:source?.source_ref).joinToString(" · "),15)
+                StatementLocationLinks(component.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
+            }
+        }}
         rowId?.let{id->file.rows.find{it.row_id==id}?.let { row-> StatementDifferenceSheet(s,p,projections,row,vm,{rowId=null},{eventId,postedDate,postingId->rowId=null;onActual(eventId,file.account_id,row,postedDate,postingId,p.batch.id)},{event->rowId=null;onRecord(event)},
             onAdd=if(account.active&&decisionsByRow[id]?.active!=true)({rowId=null;supplement=id})else null,
             onCloud={rowId=null;cloudRequest(p,row)}) } }

@@ -92,6 +92,16 @@
 - RISK：有具体内容的风险提示，例如账户负余额、额度超限、预测缺项；手机在步骤和汇总中显示对象、金额和缺项，最终执行按钮承担整体确认。只有现有界面要求单独确认的风险（如实际资金账户负余额加重）才需勾选具体说明，不为普通数值变化逐步添加“已看过”开关。
 - USER_FACT：用户事实声明，例如“这是金融平台当前采用的安排，日期和期初本金已核对”。只能由用户勾选，严禁在 input 放 `currentArrangementConfirmed`、`user_fact` 或类似替用户勾选的字段。记录的 settlementConfirmed / fromConfirmed / toConfirmed / feeConfirmed 是已知实际金额状态，属于记录业务字段；只有用户明确提供实际金额事实时才能设置，不能混同金融平台办理事实。你可以解释需要用户确认什么，不能替用户确认。
 
+### 流水批次事实确认
+
+能力附件声明 `statementFactReview="batch-selection-v1"` 时，手机按本次请求、账户、原批次和来源版本汇总 USER_FACT。一条来源事实若被多个步骤使用，只列一次；不同事实逐条列出。每批仅一个开关，初始关闭。风险及其他无流水来源的事实仍按原步骤确认。结果 JSON 中只提交提案，所有勾选由用户在手机完成。
+
+- 在范围记录的 `workflows` 中找 `statement_batch` 和 `statement_row`。同一行须同时匹配批次、账户及行 ID。用 `complete/issues` 判断交易区间覆盖，用 `componentsComplete` 判断组成覆盖。核对 `originalPeriod`、原件页行、`associationKind`、已占用分录与可用候选；`stale` 仅为保留的旧关联。目标、金额或覆盖不足时，在 questions 中说明。
+- 一步 `statement.supplement/confirmActual/accept/unlink` 只写一行，其 input 自带 batch 和 row。消费付款方式与分期次数通过 `entry.update.set` 修改，结账月通过单独的 `set.cardBillingMonth` 修正。按流水修正时固定单个目标，在步骤顶层附 `"evidence":{"batch":"批次ID","row":"行ID","sourceVersion":"范围导出的64位sourceVersion"}`。一笔金融实付或清偿仍用其专用命令，保留独立的事实确认。
+- 后续步骤引用前序输出照常用 `{"ref":"步骤ID","output":"已声明的输出名"}`。后续金额、分类、关联等依据前序事实但未引用输出时，在步骤顶层写 `"depends_on":["前序步骤ID"]`。跨行聚合依赖列全；若发生剔除，依赖合计的步骤也移出，禁止继续使用旧总额。
+- 手机显示保留的事实、每步及整份保留方案对原账期、下一期、实际付款银行的影响和未知部分。用户可从每条事实打开原行、组成及原件页行。剔除事实时一并去掉依赖步骤，保存本机选择，清空勾选并重算。用户可恢复原方案重选。正式提交在同一事务核对来源、占用、目标修订、规则、依赖金额及新差异；过期重新试算。重复执行沿用原执行身份。撤销账务或解除关联后仍可查原件。
+- 旧能力附件沿用原有步骤格式。缺少该标志时不发送 evidence、depends_on 或未列入能力的命令。需要批次剔除或组成关联时，请用户升级并另建任务；不能拆成多条旧命令模拟授权、整期确认或清偿。参考服务分开保存草稿与授权发布，手机始终以本机复核为准。
+
 预览显示中间步骤及最终净影响、余额/额度/预算的前后绝对值、逐期预测、资金走势、估算与未知项。引用中的新 ID 只代表关系，不要求你预测 UUID。确认会用固定日期、时区、预测区间和参考汇率重新试运行；相关事实变化会要求重新预览，旧勾选作废。
 
 执行方式以能力清单为准：transactional 数据库步骤一起提交或回滚；post-commit 在整批数据库提交后执行；interactive 需要用户在手机继续操作。后两类会持久排队、展示状态并支持重试/中断恢复，不属于数据库原子回滚范围。试运行不写偏好、不复制文件、不启动系统选择器。手机按来源结果身份和 plan_id 去重；改一份已执行方案的 result 版本或内容不会让相同 plan_id 再执行。需要新的办理意图时生成新 UUID，不以换 UUID 绕过去重重做已经完成的事情。支持本机整批撤销，详见文末。
@@ -368,6 +378,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 以下均 command_version=1；完整字段与例子必须读取本机能力附件，不推测隐藏字段。CSV **导入**本身用 entry.create 序列表达，不调用 CSV 文件解析器。
 
 - `statement.accept`：batch/row/entry，note 默认空；调用已有差异核对，只保留手动差异关联，不伪装完全匹配。账户、方向、币种必须一致且资金端不能重复占用。`statement.unlink`：batch/row，解除已有差异关联，保留原文件和正式记录。
+- `statement.componentLink`：用范围导出的 batch、组件 index（从 0 起）、候选 bill 和 revision 关联到具体账单版本。仅在原件缺金额时可用 suppliedAmount 补充非负的账单币种十进制金额。解除用显式 bill=null，省略 revision 与 suppliedAmount。原件和账务金额均保留；不确认整期。
 - `statement.supplement`：batch/row、occurredDate/postedDate 明确给出；kind 默认 EXPENSE，set 默认空，补分类、外币换算或转账另一端，不能改写已确定的流水来源端；适配完成后再次检查金额、币种、日期、方向及已确认状态，同币种 set.amount 也不能间接改写入账金额，流水已有 original 时须保留该原币事实。退款用 originalEvent。补记前须启用流水所属账户。已有完全匹配/手动关联时禁止重复补记。`statement.confirmActual`：batch/row/entry/postedDate，可附 postingId 精确指定转出、转入或独立手续费分录；同一账户和方向有多个分录时必须指定，不能用手续费金额覆盖转账本金。set 仅可补 baseAmount，独立手续费则补 feeBaseAmount；实际账户金额来自流水。`statement.accept` 同样可用 postingId 消除多分录歧义。补记和确认实际金额要求手机用户勾选具体流水日期和金额事实；借入、还款、金融账单仍走已有金融专用命令，不伪装为消费/转账。
 - `receipt.items.save`：receipt/items，完整替换商品文档，既可首次回填也可编辑。adjustments=[]、total=null、complete=false、issues=[]；未知名/数量/价格/行金额保持未知。金额字段是 `{currency,minor}`；数量是十进制字符串。单价可用 unitPrice 金额对象，或互斥的 unitPriceDecimal（原回填协议支持小于最小货币单位的精确单价，例如0.5日元）；行金额、调整额、合计仍是最小单位整数。首次回填须明确 imageIds，编辑省略时保留原文档覆盖图片，不把新增图片擅自认定已整理；单行 imageIds 省略沿用文档覆盖。手机核对图片属于当前小票，并填当前修订，不能用任意路径或伪造导出包；与现有回填共用校验，不改变整单金额或分类。
 - `csvBatch.undo`：batch，首次预览固定剩余有效记录，移入回收站并按原规则处理关联退款；**不物理删除**，后来编辑的内容和导入历史保留，可整批撤销恢复。

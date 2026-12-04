@@ -24,7 +24,7 @@ internal fun commandLedgerRow(table:String,value:JsonObject):JsonObject {
 }
 internal fun commandTableType(table:String)=when(table) {
     // Persisted draft rows retain the stage-4 effect identity; entryDraft is a deferred creation.
-    "drafts"->"drafts";"receipt_item_documents"->"receiptProducts";"receipts"->"receipt";"receipt_images"->"receiptImage";"attachment_links"->"attachment";"statement_decisions"->"statementAssociation";"csv_batches"->"csvBatch";"csv_batch_events"->"csvEntry";"analysis_preferences"->"analysisPreference";
+    "drafts"->"drafts";"receipt_item_documents"->"receiptProducts";"receipts"->"receipt";"receipt_images"->"receiptImage";"attachment_links"->"attachment";"statement_decisions"->"statementAssociation";"statement_batches"->"statementComponents";"csv_batches"->"csvBatch";"csv_batch_events"->"csvEntry";"analysis_preferences"->"analysisPreference";
     "monthly_plans"->"monthlyPlan";"books"->"book";"accounts"->"account";"categories"->"category";"events"->"entry";"merchants"->"merchant";"merchant_locations"->"merchantLocation";"friends"->"friend";"entry_templates"->"template"
     "activities"->"activity";"activity_reserves"->"reserve";"activity_budgets"->"activityBudget";"activity_participants"->"activityParticipant";"book_features"->"activityMode";"recurrences"->"recurrence";"occurrences"->"occurrence";"treats"->"treat";"expected_incomes"->"expectedIncome"
     "financial_rule_validations"->"ruleValidation";"financial_arrangements"->"arrangement";"financial_bill_adjustments"->"billAdjustment";"debt_contracts"->"contract";"financial_repayments"->"repayment";"financial_repayment_allocations"->"repaymentAllocation";"financial_contract_plans"->"contractPlan";"financial_drafts"->"financialDraft";"credit_limit_configs"->"creditLimitConfig";"credit_limit_groups"->"creditLimitGroupSetting";"credit_limit_group_members"->"creditLimitMember";"credit_limit_recoveries"->"creditLimitRecovery";"credit_limit_observations"->"creditLimitObservation";
@@ -46,6 +46,7 @@ internal suspend fun CommandRun.ledgerRowEffects(rows:List<UndoRowChange>):List<
     val statements=if(rows.any{it.table=="statement_decisions"})ledger.db.fileWorkflowDao().statements(bookId).first().associate{it.id to FileProtocols.statement(it.originalJson)}else emptyMap()
     fun facts(table:String,row:JsonObject):JsonElement {
         val value=commandLedgerRow(table,row).toMutableMap()
+        if(table=="statement_batches")value.remove("originalJson")
         if(table=="statement_decisions")statements[row["batchId"]?.jsonPrimitive?.contentOrNull]?.rows?.firstOrNull{it.row_id==row["rowId"]?.jsonPrimitive?.contentOrNull}?.let{source->value["sourceDate"]=JsonPrimitive(source.date);value["sourceSummary"]=JsonPrimitive(source.summary)}
         if(table in setOf("budgets","activities","activity_budgets","activity_reserves","reserve_uses"))value["currency"]=JsonPrimitive(s.book.currency)
         if(table=="expected_incomes")row["accountId"]?.jsonPrimitive?.contentOrNull?.let{id->s.accounts.firstOrNull{it.id==id}?.let{value["accountCurrency"]=JsonPrimitive(it.currency)}}

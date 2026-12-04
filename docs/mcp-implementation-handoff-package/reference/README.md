@@ -81,3 +81,5 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期或暂定头部留待对正。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
 
 从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。
+
+阶段 4c。能力附件标记 statementFactReview=batch-selection-v1；statement.componentLink 处理原件组成和具体账单修订。来源行修正用 entry.update 的步骤顶层 evidence，前序金额等业务依赖放步骤顶层 depends_on。Web/MCP 校验范围、版本及依赖，可查看待手机确认的来源事实；手机重算实际保留集合并确认。旧手机按当次能力附件处理，需要新版批次办理时升级并重建任务。

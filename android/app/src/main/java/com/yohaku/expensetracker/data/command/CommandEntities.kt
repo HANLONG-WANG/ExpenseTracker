@@ -10,7 +10,9 @@ data class CommandPlanEntity(@PrimaryKey val planId:String,val bookId:String,val
     val planJson:String,val contextDigest:String,val status:String="PENDING",val normalizedJson:String?=null,
     val confirmationJson:String?=null,val executionContextJson:String?=null,val checksJson:String="[]",
     val error:String?=null,val createdAt:Long,val executedAt:Long?=null,val executionJson:String?=null,
-    @ColumnInfo(defaultValue="NULL") val undoOf:String?=null,@ColumnInfo(defaultValue="NULL") val undoneAt:Long?=null)
+    @ColumnInfo(defaultValue="NULL") val undoOf:String?=null,@ColumnInfo(defaultValue="NULL") val undoneAt:Long?=null,
+    @ColumnInfo(defaultValue="'[]'") val excludedStepsJson:String="[]",
+    @ColumnInfo(defaultValue="0") val selectionRevision:Int=0)
 
 @Entity(tableName="command_effects",indices=[Index("planId")])
 data class CommandEffectEntity(@PrimaryKey val id:String,val planId:String,val stepId:String,val mode:String,

@@ -164,6 +164,38 @@ await test('new and legacy statement tasks separate draft, authorized publicatio
   const result=ready.results.find(r=>r.state==='ready');assert.equal(await (await svc.download('alice',result.fileId)).text(),content);
  }
 });
+await test('command batch proposals bind scoped originals and earlier dependencies before authorized publication',async()=>{
+ const context={book_id:'book',context_digest:'a'.repeat(64),yohaku_protocol:'yohaku.command-task'};
+ const catalog=JSON.parse(readFileSync('../../formats/examples/capabilities.valid.json','utf8'));
+ // Exercise both sides of a mixed-version rollout, independent of when samples are regenerated.
+ const modern={...catalog,statementFactReview:'batch-selection-v1'};
+ const batch='batch-1',version='b'.repeat(64);
+ const records={book_id:'book',workflows:[
+  {id:batch,kind:'statement_batch',name:'通帳',values:{accountId:'bank',sourceVersion:version}},
+  ...['A','B'].map(id=>({id,kind:'statement_row',name:id,values:{batchId:batch,date:'2026-11-01',settlement:{amount:'300',currency:'JPY'}}}))]};
+ const task=await svc.createTask('alice',{type:'general',title:'Batch selection',context},'command-batch');
+ for(const [name,doc] of [['yohaku-capabilities-v1.json',modern],['yohaku-records-v1.json',records]]){
+  const bytes=Buffer.from(JSON.stringify(doc));
+  await svc.upload('alice',task,new Request('https://desk.example/files?name='+name,{method:'POST',body:bytes,
+    headers:{'content-length':String(bytes.length),'x-content-sha256':await sha(bytes)}}));
+ }
+ await svc.changeStatus('alice',await svc.task('alice',task.id),'queued','');
+ await svc.changeStatus('alice',await svc.task('alice',task.id),'analyzing','');
+ const steps=['A','B'].map(row=>({id:row,command:'statement.supplement',command_version:1,input:{row,batch,occurredDate:'2026-11-01',postedDate:'2026-11-01'}}));
+ const patch={id:'patch',command:'entry.update',command_version:1,input:{targets:{ids:[{ref:'A',output:'entry'}]},set:{note:'source checked'}},evidence:{batch,row:'A',sourceVersion:version},depends_on:['A']};
+ const plan={format:'yohaku.command-plan',version:1,book_id:'book',plan_id:crypto.randomUUID(),context_digest:context.context_digest,catalog_digest:catalog.catalogDigest,steps:[...steps,patch]};
+ async function submit(plan){return value(await tool('submit_analysis_result',{taskId:task.id,inputRevision:2,content:JSON.stringify(plan),summary:'Scoped facts',name:'plan.json'})).results[0];}
+ const bad=await submit({...plan,steps:[steps[0],{...patch,depends_on:['later'],evidence:{...patch.evidence,sourceVersion:'bad'}}]});
+ assert.ok(bad.validation.errors.length);assert.equal((await tool('publish_analysis_result',{taskId:task.id,resultId:bad.id})).body.result.isError,true);
+ const ok=await submit(plan);assert.deepEqual(ok.validation.errors,[]);assert.equal(ok.validation.batches.length,1);assert.equal(ok.validation.batches[0].facts.length,3);
+ assert.equal(ok.state,'draft');value(await tool('publish_analysis_result',{taskId:task.id,resultId:ok.id}));
+ const {commandResultReview}=await import(protocol);const legacy={...catalog};delete legacy.statementFactReview;
+ assert.ok(commandResultReview(plan,context,legacy,records).errors.length);
+ assert.ok(commandResultReview({...plan,steps:[{...steps[0],input:{...steps[0].input,row:'out-of-scope'}}]},context,modern,records).errors.length);
+ assert.ok(commandResultReview({...plan,steps:[{...steps[0],checked:true}]},context,modern,records).errors.length);
+ const wrongType={...patch,input:{...patch.input,set:{category:{ref:'A',output:'entry'}}}};
+ assert.ok(commandResultReview({...plan,steps:[steps[0],wrongType]},context,modern,records).errors.length);
+});
 await test('invalid JSON and total request size fail outside tool envelope',async()=>{
  let r=await rpc('tools/list',{}, {raw:'{'});assert.equal(r.status,400);assert.equal(r.body.error.code,-32000);
  r=await rpc('tools/list',{}, {raw:' '.repeat(2500001)});assert.equal(r.status,413);

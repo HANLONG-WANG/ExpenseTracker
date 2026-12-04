@@ -577,6 +577,7 @@
       }
     },
     "workflows": {
+      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds.",
       "type": "array",
       "items": {
         "type": "object",

@@ -120,8 +120,9 @@ import kotlinx.serialization.json.*
     }
 }
 
-internal val workflowTypes=setOf("preference","analysisPreference","statementAssociation","statementRow","receiptProducts","receiptSource","receipt","receiptImage","attachment","csvBatch","csvEntry","drafts","entryDraft","followup")
+internal val workflowTypes=setOf("preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","receiptSource","receipt","receiptImage","attachment","csvBatch","csvEntry","drafts","entryDraft","followup")
 internal val workflowFieldLabels=mapOf(
+    "componentLinksJson" to ("组成与期次关联" to "内訳と請求回の関連"),"suppliedAmount" to ("补录的组成金额" to "補記した内訳額"),
     "scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"scanAutoProcess" to ("小票自动处理" to "レシートの自動処理"),
     "activeBook" to ("当前账本" to "現在の帳簿"),"automaticRates" to ("自动汇率" to "自動レート取得"),"photoOriginal" to ("照片保存方式" to "写真の保存方法"),"haptics" to ("触感反馈" to "触覚フィードバック"),"location" to ("记账时定位" to "記録時の位置情報"),"reminders" to ("提醒" to "通知"),
     "monthlyReview" to ("月度评语提醒" to "月の振り返り通知"),"enabled" to ("开启重要提醒" to "通知を有効にする"),"deadline" to ("变更截止提醒" to "変更期限の通知"),"recurring" to ("周期账单提醒" to "定期請求の通知"),"budget" to ("预算提醒" to "予算の通知"),"funds" to ("资金缺口提醒" to "資金不足の通知"),"repaymentDays" to ("还款提前天数" to "返済の何日前"),"deadlineDays" to ("截止提前天数" to "期限の何日前"),"recurringDays" to ("周期提前天数" to "定期支払の何日前"),"time" to ("提醒时间" to "通知時刻"),
@@ -149,7 +150,7 @@ internal val workflowFieldLabels=mapOf(
             YText((v["name"]?.jsonPrimitive?.contentOrNull?:word("名称未知","名称不明"))+" · "+(v["quantity"]?.jsonPrimitive?.contentOrNull?:"—")+" · "+(v["line_amount"]?.jsonPrimitive?.contentOrNull?.let{receiptCurrencyText(it,currency)}?:word("金额未知","金額不明")),12)
         }
     }else {
-        YText(when(e.type){"analysisPreference"->word("分析模块与置顶已调整","分析項目と固定表示を変更");"statementAssociation"->if(e.after==JsonNull)word("解除差异关联，保留流水与原记账","差異関連を解除し、明細と記録を保持")else word("差异已关联，仍不视为完全匹配","差異を関連付け、完全一致とは判定しません");"attachment"->word("附件：","添付：")+(b?.get("name")?.jsonPrimitive?.contentOrNull?:resolveName(e.key,s,model));"entryDraft"->word("待补完草稿：","補完待ち下書き：")+(b?.get("merchant")?.jsonPrimitive?.contentOrNull.orEmpty());"csvBatch"->word("保留批次历史与后续编辑","バッチの履歴と後の編集を保持");"receipt"->word("小票整理状态：","レシートの整理状態：")+fieldValue((a?.get("status")?:JsonNull) to null,"status",s.book.currency,s,model)+" → "+fieldValue((b?.get("status")?:JsonNull) to null,"status",s.book.currency,s,model);"receiptSource","receiptImage"->word("小票来源图片","レシートの元画像");"csvEntry"->word("导入记录归属","取込記録の所属");else->word("需要在本机继续","端末で続けてください")},13)
+        YText(when(e.type){"statementComponents"->word("原件组成与账单版本的关联已调整","原本の内訳と請求バージョンの関連を変更");"analysisPreference"->word("分析模块与置顶已调整","分析項目と固定表示を変更");"statementAssociation"->if(e.after==JsonNull)word("解除差异关联，保留流水与原记账","差異関連を解除し、明細と記録を保持")else word("差异已关联，仍不视为完全匹配","差異を関連付け、完全一致とは判定しません");"attachment"->word("附件：","添付：")+(b?.get("name")?.jsonPrimitive?.contentOrNull?:resolveName(e.key,s,model));"entryDraft"->word("待补完草稿：","補完待ち下書き：")+(b?.get("merchant")?.jsonPrimitive?.contentOrNull.orEmpty());"csvBatch"->word("保留批次历史与后续编辑","バッチの履歴と後の編集を保持");"receipt"->word("小票整理状态：","レシートの整理状態：")+fieldValue((a?.get("status")?:JsonNull) to null,"status",s.book.currency,s,model)+" → "+fieldValue((b?.get("status")?:JsonNull) to null,"status",s.book.currency,s,model);"receiptSource","receiptImage"->word("小票来源图片","レシートの元画像");"csvEntry"->word("导入记录归属","取込記録の所属");else->word("需要在本机继续","端末で続けてください")},13)
         if(e.type=="analysisPreference")for(key in listOf("modulesJson","pinnedJson"))RecordFacts(listOf(fieldName(key) to (fieldValue((a?.get(key)?:JsonArray(emptyList())) to null,key,s.book.currency,s,model)+" → "+fieldValue((b?.get(key)?:JsonArray(emptyList())) to null,key,s.book.currency,s,model))))
     }
 }
@@ -159,6 +160,7 @@ internal fun workflowDisplayFacts(type:String,value:JsonElement):JsonElement {
     if(value !is JsonObject)return value
     return when(type) {
         "drafts","entryDraft"->JsonObject(((value["json"] as? JsonObject)?:value).filterKeys{it !in setOf("id","bookId","mediaSession","merchantSyncVersion","mediaInitialized")})
+        "statementComponents"->JsonObject(value.filterKeys{it in setOf("accountId","componentLinksJson")})
         "statementAssociation"->JsonObject(value.filterKeys{it in setOf("sourceDate","sourceSummary","postingJson","note","invalidatedAt")})
         "attachment"->JsonObject(value.filterKeys{it in setOf("entryId","eventId","name","fileId","size","mime")})
         "csvBatch"->JsonObject(value.filterKeys{it in setOf("fileName","accountId","rowCount","importedCount","skippedCount")})

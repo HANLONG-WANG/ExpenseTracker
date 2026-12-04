@@ -70,7 +70,7 @@ internal fun BookSnapshot.statementMoveTarget(file:StatementFile,post:ReconcileP
     return month.plusMonths(1).toString().takeIf{pastClose}
 }
 
-private suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId:String,action:StatementAction) {
+internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId:String,action:StatementAction) {
     val state=financialReviewState(bookId)
     val s=state.ledger
     val files=db.fileWorkflowDao()

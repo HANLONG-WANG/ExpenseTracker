@@ -7,12 +7,14 @@ import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import java.time.LocalDate
 import java.util.UUID
 
+private class StatementStepBlocked(val step:CommandStep,cause:Exception):IllegalArgumentException(cause.message,cause)
 private class TrialRollback(val normalized:NormalizedPlan,val confirmation:ConfirmationModel):RuntimeException(null,null,false,false)
 class CommandRepreviewRequired(val differencePath:String?=null):IllegalStateException("相关资料或日期已变化，请重新预览并勾选 / 関連情報または日付が変わりました。再確認してチェックしてください")
 
@@ -52,6 +54,17 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             if(existing!=null) {
                 if(claim.purpose=="monthly-review")require(existing.localId==claim.localId){"此方案已属于另一个任务 / このプランは別のタスクに属しています"}
                 require(existing.bookId==claim.bookId){"方案ID已被另一账本使用 / プランIDは別の帳簿で使用済みです"}
+                if(existing.status in listOf("PENDING","FAILED")&&claim.purpose!="monthly-review"&&existing.sourceKey!=key){
+                    require(existing.origin==origin&&existing.localId==claim.localId&&existing.taskId==claim.taskId){"方案 ID 属于其他请求 / プラン ID は別の依頼に属しています"}
+                    if(claim.resultVersion<existing.resultVersion)return@withTransaction existing
+                    require(claim.resultVersion>existing.resultVersion){"同一结果版本内容不一致 / 同一結果バージョンの内容が一致しません"}
+                    val revised=existing.copy(resultId=claim.resultId,resultVersion=claim.resultVersion,sha256=claim.sha256,sourceKey=key,
+                        planJson=storeCommandJson(claim.text),contextDigest=expectedContextDigest,status=if(parsed.steps.isEmpty())"ANSWER"else"PENDING",
+                        excludedStepsJson="[]",selectionRevision=existing.selectionRevision+1,checksJson="[]",confirmationJson=null,normalizedJson=null,executionContextJson=null,error=null)
+                    dao.update(revised)
+                    if(revised.status=="ANSWER")recordReceipt(revised)
+                    return@withTransaction revised
+                }
                 if(existing.status in listOf("ANSWER","EXECUTED","UNDONE")||claim.purpose=="monthly-review")recordReceipt(existing.copy(localId=claim.localId,origin=origin,taskId=claim.taskId,resultId=claim.resultId,resultVersion=claim.resultVersion,sha256=claim.sha256,sourceKey=key))
                 existing
             }else CommandPlanEntity(parsed.plan_id,claim.bookId,claim.localId,origin,claim.taskId,claim.resultId,claim.resultVersion,claim.sha256,key,
@@ -131,10 +144,54 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         }
         return parsed
     }
+    /** Keep the downloaded result immutable. The retained local plan is derived before every
+     * trial/commit so a restart or a failed trial cannot resurrect excluded writes. */
+    private fun retainedPlan(row:CommandPlanEntity)=parseStored(row).withoutSteps(commandJson.decodeFromString<Set<String>>(row.excludedStepsJson))
+
+    suspend fun excludeFact(id:String,reviewKey:String,factId:String):ConfirmationModel {
+        db.withTransaction {
+            val row=plan(id)
+            check(row.status=="PENDING")
+            val batch=confirmation(row)?.batches?.singleOrNull{it.requirement.key==reviewKey}?:throw CommandRepreviewRequired()
+            val fact=batch.facts.single{it.id==factId}
+            val original=parseStored(row)
+            val removed=commandJson.decodeFromString<Set<String>>(row.excludedStepsJson)+fact.stepIds
+            val retained=original.withoutSteps(removed).steps.map{it.id}.toSet()
+            saveSelection(row,original.steps.map{it.id}.filterNot{it in retained})
+        }
+        return preview(id)
+    }
+
+    suspend fun excludeBlockedStep(id:String,stepId:String,revision:Int):ConfirmationModel {
+        db.withTransaction {
+            val row=plan(id)
+            check(row.status=="FAILED"&&row.selectionRevision==revision)
+            check(confirmation(row)?.steps?.singleOrNull()?.let{it.stepId==stepId&&it.missing==listOf("statement.blocked")}==true)
+            val original=parseStored(row)
+            check(original.steps.single{it.id==stepId}.statementBatch()!=null)
+            val retained=retainedPlan(row).withoutSteps(setOf(stepId)).steps.map{it.id}.toSet()
+            saveSelection(row,original.steps.map{it.id}.filterNot{it in retained})
+        }
+        return preview(id)
+    }
+
+    suspend fun restoreFactSelection(id:String):ConfirmationModel {
+        db.withTransaction {
+            val row=plan(id)
+            check(row.status in listOf("PENDING","FAILED"))
+            saveSelection(row,emptyList())
+        }
+        return preview(id)
+    }
+
+    private suspend fun saveSelection(row:CommandPlanEntity,removed:List<String>) {
+        dao.update(row.copy(excludedStepsJson=commandJson.encodeToString(removed),selectionRevision=row.selectionRevision+1,status="PENDING",
+            confirmationJson=null,normalizedJson=null,executionContextJson=null,checksJson="[]",error=null))
+    }
     suspend fun preview(id:String):ConfirmationModel {
         val row=plan(id);check(row.status in listOf("PENDING","FAILED")){"方案已处理 / プランは処理済みです"}
-        val parsed=try{parseStored(row)}catch(e:Exception){fail(row,e);throw e}
-        require(row.undoOf!=null||parsed.steps.isNotEmpty()){"回答无需执行 / 回答は実行不要です"}
+        val parsed=try{retainedPlan(row)}catch(e:Exception){fail(row,e);throw e}
+        require(row.undoOf!=null||parsed.steps.isNotEmpty()||row.excludedStepsJson!="[]"){"回答无需执行 / 回答は実行不要です"}
         // Fetch public reference rates before entering any database transaction.
         val rates=referenceSnapshot(parsed)
         val date=LocalDate.now(ledger.clock)
@@ -142,7 +199,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         try {
             ledger.mediaWrites.withLock {
                 db.withTransaction {
-                    check(plan(id).status in listOf("PENDING","FAILED"))
+                    check(plan(id).let{it.status in listOf("PENDING","FAILED")&&it.selectionRevision==row.selectionRevision})
                     val (normalized,model)=run(parsed,null,context,row.undoOf)
                     throw TrialRollback(normalized,model)
                 }
@@ -150,33 +207,40 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         }catch(trial:TrialRollback) {
             // Only catch outside the outermost transaction. Cancellation/business errors propagate.
             db.withTransaction {
-                val current=plan(id);check(current.status in listOf("PENDING","FAILED"))
+                val current=plan(id);check(current.status in listOf("PENDING","FAILED")&&current.selectionRevision==row.selectionRevision)
                 dao.update(current.copy(status="PENDING",normalizedJson=storeCommandJson(commandJson.encodeToString(trial.normalized)),
                     confirmationJson=storeCommandJson(commandJson.encodeToString(trial.confirmation)),executionContextJson=commandJson.encodeToString(context),checksJson="[]",error=null))
             }
             return trial.confirmation
         }catch(e:CancellationException){throw e}
-        catch(e:Exception){fail(row,e);throw e}
+        catch(e:StatementStepBlocked){
+            val blocked=StepEffect(e.step.id,e.step.command,emptyList(),emptyList(),missing=listOf("statement.blocked"))
+            fail(row,e,ConfirmationModel(context,listOf(blocked),emptyList(),excludedSteps=commandJson.decodeFromString(row.excludedStepsJson)))
+            throw e
+        }catch(e:Exception){fail(row,e);throw e}
     }
-    suspend fun confirm(id:String,checks:Set<String>):CommandPlanEntity {
+    suspend fun confirm(id:String,checks:Set<String>,reviewed:ConfirmationModel?=null):CommandPlanEntity {
         val row=plan(id)
         if(row.status=="EXECUTED"){followups.resume();return plan(id)}
         check(row.status=="PENDING")
         val preview=requireNotNull(confirmation(row)){"请先预览 / 先にプレビューしてください"}
+        if(reviewed!=null&&reviewed!=preview)throw CommandRepreviewRequired()
         check(preview.executable){if(preview.conflicts.isNotEmpty())"存在撤销冲突，不能整批撤销 / 変更の競合があるため一括取消できません"else"资料不足，不能执行 / 情報不足のため実行できません"}
         val required=preview.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.map{it.key}.toSet()
         require(checks==required){"请逐项勾选当前事实和风险 / 現在の事実とリスクを確認してチェックしてください"}
         val normalized=readCommandDocument<NormalizedPlan>(requireNotNull(row.normalizedJson))
-        val parsed=try{parseStored(row)}catch(e:Exception){fail(row,e);throw e}
+        val parsed=try{retainedPlan(row)}catch(e:Exception){fail(row,e);throw e}
         try {
             val result=ledger.mediaWrites.withLock {
                 db.withTransaction {
                     val current=plan(id)
                     if(current.status=="EXECUTED")return@withTransaction current
-                    check(current.status=="PENDING"&&current.confirmationJson==row.confirmationJson)
+                    check(current.status=="PENDING"&&current.selectionRevision==row.selectionRevision&&current.confirmationJson==row.confirmationJson)
                     if(LocalDate.now(ledger.clock).toString()!=preview.context.asOfDate)throw CommandRepreviewRequired("$.context.asOfDate")
                     if(ledger.clock.zone.id!=preview.context.zoneId)throw CommandRepreviewRequired("$.context.zoneId")
-                    val (_,actual,execution)=run(parsed,normalized,preview.context,row.undoOf)
+                    val (_,actual,execution)=try{run(parsed,normalized,preview.context,row.undoOf)}
+                    catch(e:CancellationException){throw e}
+                    catch(e:Exception){if(preview.batches.isEmpty())throw e else throw CommandRepreviewRequired("statementSourceOrTarget").also{it.initCause(e)}}
                     CommandConfirmationComparator.firstDifference(preview,actual)?.let{throw CommandRepreviewRequired(it)}
                     if(LocalDate.now(ledger.clock).toString()!=preview.context.asOfDate)throw CommandRepreviewRequired("$.context.asOfDate")
                     if(ledger.clock.zone.id!=preview.context.zoneId)throw CommandRepreviewRequired("$.context.zoneId")
@@ -197,7 +261,19 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         }catch(e:CancellationException){throw e}
         catch(e:CommandRepreviewRequired) {
             android.util.Log.d("CommandStage1","confirmation mismatch at ${e.differencePath}")
-            db.withTransaction{val current=plan(id);if(current.status !in listOf("EXECUTED","UNDONE"))dao.update(current.copy(confirmationJson=null,normalizedJson=null,executionContextJson=null,checksJson="[]",error=e.message))}
+            db.withTransaction {
+                val current=plan(id)
+                if(current.status=="PENDING"&&current.selectionRevision==row.selectionRevision&&current.confirmationJson==row.confirmationJson)
+                    dao.update(current.copy(selectionRevision=current.selectionRevision+1,confirmationJson=null,normalizedJson=null,
+                        executionContextJson=null,checksJson="[]",error=e.message))
+            }
+            if(preview.batches.isNotEmpty()&&plan(id).let{it.status=="PENDING"&&it.confirmationJson==null}){
+                val fresh=preview(id)
+                db.withTransaction {
+                    val pending=plan(id)
+                    if(pending.status=="PENDING"&&confirmation(pending)==fresh)dao.update(pending.copy(error=e.message))
+                }
+            }
             throw e
         }catch(e:Exception){fail(row,e);throw e}
     }
@@ -220,10 +296,14 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         if(record!=null) {
             val conflicts=run.undoConflicts(record)
             if(conflicts.isNotEmpty())return Triple(NormalizedPlan(plan.steps),ConfirmationModel(context,emptyList(),
-                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementAssociation","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
+                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
                 conflicts=conflicts,removals=record.removals),run.executionRecord())
         }
-        val journal=CommandUndoJournal(ledger,plan.book_id)
+        val files=ledger.db.fileWorkflowDao()
+        val review=if(plan.steps.any{it.statementBatch()!=null})CommandStatementReview(run,source,run.state(),files.statements(plan.book_id).first())else null
+        val componentBatches=plan.steps.filter{it.command=="statement.componentLink"}.mapNotNull{it.statementBatch()}.toSet()+
+            record?.rows.orEmpty().filter{it.table=="statement_batches"}.map{it.after.getValue("id").jsonPrimitive.content}
+        val journal=CommandUndoJournal(ledger,plan.book_id,componentBatches)
         val beforeRows=journal.snapshot()
         val touchedRows=mutableListOf<UndoRowChange>()
         for((index,step) in plan.steps.withIndex()) {
@@ -232,13 +312,25 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             val normalized=step.copy(input=fixed?.steps?.get(index)?.input?:adapter.normalize(step.input,run))
             steps+=normalized
             val before=run.state()
+            val isBatchStep=step.statementBatch()!=null
+            val batches=if(isBatchStep)files.statements(plan.book_id).first() else emptyList()
+            val decisions=if(isBatchStep)run.statementDecisions() else emptyList()
             val stepRows=journal.snapshot()
-            val rawEffect=if(reviewedRule!=null)(adapter as RuleCommandAdapter).applyReview(normalized,run,reviewedRule)else adapter.execute(normalized,run)
+            val rawEffect=try {
+                if(reviewedRule!=null)(adapter as RuleCommandAdapter).applyReview(normalized,run,reviewedRule)else adapter.execute(normalized,run)
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){if(isBatchStep&&fixed==null)throw StatementStepBlocked(step,e) else throw e}
             val afterStepRows=journal.snapshot()
             val stepChanges=journal.changes(stepRows,after=afterStepRows)
             touchedRows+=stepChanges
             val referenceBasis=journal.referenceBasis(adapter.capability.inputSchema,normalized.input,run,stepRows,afterStepRows)
             val effect=run.finishLedgerEffect(normalized,rawEffect,stepChanges,referenceBasis)
+            review?.bindVersions(step.id,stepChanges+referenceBasis)
+            if(isBatchStep)try {
+                requireNotNull(review).add(normalized,effect,before,run.state(),batches,
+                    if(step.command=="statement.componentLink")files.statements(plan.book_id).first() else batches,decisions)
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){if(fixed==null)throw StatementStepBlocked(step,e) else throw e}
             val inverse=if(undoOf!=null)UndoPreparation(UndoAvailability(false,"撤销操作不能再次撤销。","取消操作を再び取り消すことはできません。"))
                 else if(effect.missing.isNotEmpty())UndoPreparation(UndoAvailability(false,"资料不足，尚不能确定逆操作。","情報不足のため取消方法を確定できません。"))
                 else adapter.inverse(normalized,run,before,run.state())
@@ -297,7 +389,9 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         }
         val inverseSteps=(if(rows.isEmpty())emptyList()else listOf(CommandStep("restore_objects","local.restoreExecution",1,buildJsonObject{})))+preferenceInverseSteps(inverses.asReversed().flatMap{it.steps})
         val undo=if(undoOf==null)UndoRecord(inverseSteps,guards+accountGuards+entryGuards+structureGuards+planningGuards+financeGuards,actualEffects,rows,journal.removals(rows),version=3,databaseVersion=com.yohaku.expensetracker.data.db.DATABASE_VERSION)else null
-        return Triple(NormalizedPlan(steps),ConfirmationModel(context,effects,netEffects(effects),unknown=unknown,removals=record?.removals.orEmpty()),execution.copy(undo=undo))
+        val batches=review?.finish(steps,effects,run.state(),files.statements(plan.book_id).first()).orEmpty()
+        return Triple(NormalizedPlan(steps),ConfirmationModel(context,effects,netEffects(effects),unknown=unknown,
+            removals=record?.removals.orEmpty(),batches=batches,excludedSteps=commandJson.decodeFromString(source.excludedStepsJson)),execution.copy(undo=undo))
     }
     private fun grantedPermissions():Set<String> {
         val context=applicationContext?:return emptySet()
@@ -312,11 +406,11 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         if(cloud.imported(row.sourceKey)==null)cloud.insertImport(CloudImportEntity(row.sourceKey,row.localId,row.taskId,row.resultId,row.resultVersion,row.sha256,row.planId,ledger.clock.millis()))
         cloud.insertAck(CloudAckEntity(row.localId,row.resultId,"imported",row.taskId,ledger.clock.millis()))
     }
-    private suspend fun fail(row:CommandPlanEntity,error:Exception) {
+    private suspend fun fail(row:CommandPlanEntity,error:Exception,blocked:ConfirmationModel?=null) {
         db.withTransaction {
             val current=plan(row.planId)
-            if(current.status !in listOf("EXECUTED","UNDONE")) {
-                dao.update(current.copy(status="FAILED",error=error.message,checksJson="[]"))
+            if(current.status in listOf("PENDING","FAILED")&&current.selectionRevision==row.selectionRevision&&current.confirmationJson==row.confirmationJson) {
+                dao.update(current.copy(status="FAILED",error=error.message,checksJson="[]",confirmationJson=blocked?.let{storeCommandJson(commandJson.encodeToString(it))},normalizedJson=null,executionContextJson=null))
                 if(row.undoOf==null&&db.monthlyDao().submission(row.localId)?.planId!=row.planId)db.cloudDao().insertAck(CloudAckEntity(row.localId,row.resultId,"failed",row.taskId,ledger.clock.millis()))
             }
         }

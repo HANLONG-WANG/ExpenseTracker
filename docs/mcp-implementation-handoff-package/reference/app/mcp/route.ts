@@ -1,4 +1,4 @@
-import {statementOutputRules,statementOutputSchema} from '@/lib/protocol';
+import {commandBatchRules,statementOutputRules,statementOutputSchema} from '@/lib/protocol';
 import {eventDefinitions,subscribe,unsubscribe,EventError} from '@/lib/mcp-events';
 import {auth,jsonBody,listTasks,detail,sourceContext,task,changeStatus,submitResult,publishResult,sql,bucket,HttpError,assert} from '@/lib/service';
 export const dynamic='force-dynamic';
@@ -23,6 +23,7 @@ export async function POST(req:Request){let id:any=null;try{const {owner}=await 
    case 'list_analysis_tasks':value={tasks:(await listTasks(owner)).filter(t=>!a.status||t.status===a.status)};break;
    case 'get_analysis_task':{
     value=await detail(owner,a.taskId);
+    if(value.context.yohaku_protocol==='yohaku.command-task')value.outputRules=commandBatchRules;
     if(value.type==='statement'){
      value.context=await sourceContext(owner,value,value.context);
      value.outputRules=statementOutputRules(value.context);

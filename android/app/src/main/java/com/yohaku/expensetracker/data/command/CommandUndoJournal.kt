@@ -9,13 +9,13 @@ import kotlinx.serialization.encodeToString
 /** Transaction-local ownership journal. Only changed rows in the declared write set are
  * restorable. Deleted relationship rows retain both identity and their exact pre-batch snapshot.
  * Book creation also records its initial budget; no subsequent command may target that book. */
-internal class CommandUndoJournal(private val ledger:LedgerRepository,private val bookId:String) {
+internal class CommandUndoJournal(private val ledger:LedgerRepository,private val bookId:String,private val componentBatches:Set<String> = emptySet()) {
     private val sql=ledger.db.openHelper.writableDatabase
     private val deleteOrder=listOf("monthly_plans","receipt_item_documents","csv_batch_events","csv_batches","analysis_preferences","receipt_images","receipts","attachment_links","draft_media","drafts","revisions","treat_allocations","reserve_uses","event_merchants","event_places","event_activities",
         "financial_drafts","credit_limit_observations","credit_limit_recoveries","credit_limit_group_revisions","credit_limit_group_members","credit_limit_groups",
         "financial_rule_validations","financial_plan_revisions","financial_bill_adjustments","financial_repayment_allocations","financial_contract_plans","financial_arrangements",
         "financial_repayments","debt_contracts","financial_bills","financial_plans","financial_rules","credit_limit_configs",
-        "statement_decisions","expected_incomes","activity_reserves","occurrences","treats","expense_components","transfers","settlements","postings","events",
+        "statement_decisions","statement_batches","expected_incomes","activity_reserves","occurrences","treats","expense_components","transfers","settlements","postings","events",
         "entry_templates","activity_budgets","activity_participants","book_features","recurrences","activities","merchant_locations","merchants","friends","budgets","categories","accounts","books")
     private val merchantHistoryTables=setOf("merchant_operations","merchant_operation_impacts")
     private data class Table(val name:String,val columns:List<String>,val primary:List<String>)
@@ -47,7 +47,11 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     }.toTypedArray()
     private fun read(change:UndoRowChange)=readRows(change.table,clause(change.key),values(change.key)).singleOrNull()
     fun snapshot():Map<String,Pair<String,JsonObject>> = buildMap {
-        for(table in deleteOrder)for(row in if(table in setOf("books","budgets"))readRows(table,"1=1",emptyArray())else readRows(table))put(identity(table,row),table to row)
+        for(table in deleteOrder)for(row in when(table){
+            "books","budgets"->readRows(table,"1=1",emptyArray())
+            "statement_batches"->componentBatches.flatMap{id->readRows(table,"bookId=? AND id=?",arrayOf(bookId,id))}
+            else->readRows(table)
+        })put(identity(table,row),table to row)
     }
     fun changes(before:Map<String,Pair<String,JsonObject>>,touched:List<UndoRowChange> = emptyList(),after:Map<String,Pair<String,JsonObject>> = snapshot()):List<UndoRowChange> {
         val touchedKeys=touched.map{identity(it.table,it.after)}.toSet()
@@ -220,7 +224,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     /** Missing databaseVersion identifies journals written before v40. Only frozen migration
      * values are supplied; current values (including later source keys) are still compared. */
     fun migratedRecord(record:UndoRecord):UndoRecord {
-        // v47 only adds external observations. No owned row or serialized guard gained a column.
+        // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
         if(record.databaseVersion>=46)return record
         fun row(table:String,value:JsonObject):JsonObject {
             val defaults=buildMap<String,JsonElement> {
@@ -376,6 +380,8 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         check(record.version in 2..3)
         val rows=record.rows
         for(change in rows) {
+            if(change.table=="statement_batches")check(change.before!=null&&!change.removed&&
+                change.before-"componentLinksJson"==change.after-"componentLinksJson")
             check(change.table in deleteOrder&&change.key==key(change.table,change.after)&&(change.table=="books"||change.after["bookId"]==JsonPrimitive(bookId)||change.table=="budgets"&&rows.any{it.table=="books"&&it.before==null&&it.after["id"]==change.after["bookId"]}))
             check(comparableRow(change.table,read(change))==if(change.removed)null else comparableRow(change.table,restorableRow(change.table,change.after)))
         }
@@ -392,7 +398,9 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
                 sql.execSQL("DELETE FROM `${change.table}` WHERE "+clause(change.key),values(change.key))
                 continue
             }
-            if(read(change)==null)sql.execSQL("INSERT INTO `${change.table}` ("+before.keys.joinToString{ "`$it`" }+") VALUES ("+before.keys.joinToString{ "?" }+")",values(before))
+            if(change.table=="statement_batches")sql.execSQL("UPDATE statement_batches SET componentLinksJson=? WHERE "+clause(change.key),
+                arrayOf(before.getValue("componentLinksJson").jsonPrimitive.contentOrNull,*values(change.key)))
+            else if(read(change)==null)sql.execSQL("INSERT INTO `${change.table}` ("+before.keys.joinToString{ "`$it`" }+") VALUES ("+before.keys.joinToString{ "?" }+")",values(before))
             else sql.execSQL("UPDATE `${change.table}` SET "+before.keys.joinToString{ "`$it`=?" }+" WHERE "+clause(change.key),arrayOf(*values(before),*values(change.key)))
             check(read(change)==before)
         }

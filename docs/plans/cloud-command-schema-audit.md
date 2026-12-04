@@ -1,6 +1,6 @@
 # 云端办理 schema 后续改进审计
 
-本表逐项覆盖当前90条注册命令。源码路径前缀均为 `android/app/src/main/java/com/yohaku/expensetracker/`；除特别注明的领域文件，校验位置位于 `data/command/` 或 `data/repository/`。
+本表逐项覆盖当前91条注册命令。源码路径前缀均为 `android/app/src/main/java/com/yohaku/expensetracker/`；除特别注明的领域文件，校验位置位于 `data/command/` 或 `data/repository/`。
 
 - D：`format=date`、`pattern=^[0-9]{4}-[0-9]{2}-[0-9]{2}$`，本机另用严格 `LocalDate.parse` 排除不存在日期。
 - M：`pattern=^[0-9]{4}-(0[1-9]|1[0-2])$`、`x-format=year-month`，本机 `YearMonth.parse`。
@@ -85,6 +85,7 @@
 | 70. `statement.accept` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
 | 71. `statement.unlink` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
 | 72. `statement.supplement` | occurredDate/postedDate：D（手工schema）；set.date/settlementDate/rateDate/toDate：D；feeDate：C(D)；cardPaymentMonth：C(M)，cardPaymentPeriods：C≥1；amount/accountAmount/baseAmount/toAmount/feeAmount/feeAccountAmount/feeBaseAmount/reserveAmount 的 minor：C≥1；cardPaymentFee.minor：C≥0 | FileCommandAdapters.kt StatementAdapter.validate；StatementEntryDrafts.kt；LedgerRepository.kt prepareEntry；CurrencyTransactions.kt；TransferTransactions.kt prepareTransfer；CardPayments.kt cardPayment；LedgerRepository.kt 预留消费检查 |
+| 增补 `statement.componentLink` | index ≥ 0；bill 非空时需实际修订 revision，bill=null 解除本组成关联 | CommandStatementFacts.kt，复用 StatementActions.kt |
 | 73. `statement.confirmActual` | postedDate：D（手工schema）；set.baseAmount.minor：C≥1 | FileCommandAdapters.kt StatementAdapter.validate；StatementEntryDrafts.kt；CurrencyTransactions.kt |
 | 74. `csvBatch.undo` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
 | 75. `preferences.analysis` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
@@ -116,9 +117,9 @@
 
 `CommandRegistry.planSchema()` 使用 `CommandPlan`/`CommandStep` serializer 推导对象字段和 required（顶层 message/questions/steps 可省略），固定 format/version，UUID 使用与现有规范化比较相容的大小写十六进制模式，两个 digest 声明64位小写十六进制，steps 上限与 capability limits 共用500。严格对象均为 additionalProperties=false，与 commandJson.ignoreUnknownKeys=false 一致。
 
-steps.items.oneOf 含90条命令分支，每个分支固定 command/command_version，id 共用本机正则，input 引用 `$defs/<command>`。`$defs` 包括 stepReference 及原封复用的90份 inputSchema。顶层 description 指向协议“引用与金额”“只看附件时的填写顺序”“确认与一致性”，说明前序/输出类型、ID唯一、附件身份与digest原样复制及手机预览要求。
+steps.items.oneOf 含91条命令分支，每个分支固定 command/command_version，id 共用本机正则，input 引用 `$defs/<command>`。`$defs` 包括 stepReference 及原封复用的91份 inputSchema。顶层 description 指向协议“引用与金额”“只看附件时的填写顺序”“确认与一致性”，说明前序/输出类型、ID唯一、附件身份与digest原样复制及手机预览要求。
 
-catalogDigest 仍计算现有能力内容，不加入额外 schema 摘要。输入 schema 和说明变化会自然改变 catalogDigest。两处 command-plan.v1.schema.json 与两处 capabilities.valid.json 已在扫描阶段 4 通过 `-Dyohaku.updateCapabilities=true` 生成，并由 `CommandCapabilitiesTest` 核验全部 90 条分支、输入示例及副本一致性。
+catalogDigest 仍计算现有能力内容，不加入额外 schema 摘要。输入 schema 和说明变化会自然改变 catalogDigest。两处 command-plan.v1.schema.json 与两处 capabilities.valid.json 随注册表变更通过 `-Dyohaku.updateCapabilities=true` 生成，并由 `CommandCapabilitiesTest` 核验全部 91 条分支、输入示例及副本一致性。
 
 ## 规格取舍及验证边界
 

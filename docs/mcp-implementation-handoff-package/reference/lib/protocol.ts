@@ -2,10 +2,16 @@ import receipt from './formats/receipt-items.v1.schema.json';
 import statement from './formats/statement.v1.schema.json';
 export const TYPES={receipt:{name:'小票整理',kind:'yohaku.receipt-items',description:'从原图提取商品，保留原记账关联与版本。'},statement:{name:'银行流水',kind:'yohaku.statement',description:'把原始流水转换为统一格式，疑点与缺页明确保留。'},general:{name:'通用分析',kind:'general',description:'按任务要求整理资料，交回文件和分析说明。'}};
 export const STATUS:Record<string,string>={uploading:'上传中',queued:'待分析',analyzing:'分析中',needs_info:'待补资料',review:'结果待检查',ready:'结果可领取',archived:'已归档'};
-export function schemaErrors(schema:any,data:any,path='$',root=schema):string[]{
- if(schema.$ref) return schemaErrors(root.$defs[schema.$ref.slice('#/$defs/'.length)],data,path,root);
+export function schemaErrors(schema:any,data:any,path='$',root=schema,earlier?:Map<string,any>):string[]{
+ if(schema.$ref){
+  const field=root.$defs?.[schema.$ref.slice('#/$defs/'.length)];
+  return field?schemaErrors(field,data,path,root,earlier):[path+': 未知结构引用'];
+ }
+ if(earlier&&schema['x-reference-type']&&data&&typeof data==='object'&&earlier.get(data.ref)?.outputs?.[data.output]!==schema['x-reference-type'])
+  return [path+': 前序输出类型与目标字段不符'];
  const e:string[]=[]; const fail=(m:string)=>e.push(`${path}: ${m}`);
- if(schema.anyOf&&!schema.anyOf.some((s:any)=>schemaErrors(s,data,path,root).length===0))fail('字段类型或格式不符合协议');
+ if(schema.oneOf&&!schema.oneOf.some((s:any)=>schemaErrors(s,data,path,root,earlier).length===0))fail('字段不符合任一允许结构');
+ if(schema.anyOf&&!schema.anyOf.some((s:any)=>schemaErrors(s,data,path,root,earlier).length===0))fail('字段类型或格式不符合协议');
  if('const' in schema&&data!==schema.const)fail('应为 '+schema.const);
  if(schema.enum&&!schema.enum.includes(data))fail('不支持的值');
  if(schema.type){const valid=schema.type==='null'?data===null:schema.type==='array'?Array.isArray(data):schema.type==='integer'?Number.isInteger(data):schema.type==='object'?data!==null&&typeof data==='object'&&!Array.isArray(data):typeof data===schema.type;if(!valid){fail('需要 '+schema.type);return e;}}
@@ -15,12 +21,13 @@ export function schemaErrors(schema:any,data:any,path='$',root=schema):string[]{
  }
  if(typeof data==='number'&&schema.minimum!==undefined&&data<schema.minimum)fail('低于最小值');
  if(typeof data==='number'&&schema.maximum!==undefined&&data>schema.maximum)fail('超过最大值');
- if(Array.isArray(data)){if(schema.minItems&&data.length<schema.minItems)fail('内容不能为空');if(schema.items)data.forEach((v,i)=>e.push(...schemaErrors(schema.items,v,`${path}[${i}]`,root)));}
+ if(Array.isArray(data)){if(schema.minItems&&data.length<schema.minItems)fail('内容不能为空');if(schema.items)data.forEach((v,i)=>e.push(...schemaErrors(schema.items,v,`${path}[${i}]`,root,earlier)));}
  if(data&&typeof data==='object'&&!Array.isArray(data)){
+  if(schema.additionalProperties===false)for(const k of Object.keys(data))if(!Object.hasOwn(schema.properties??{},k))fail('未知字段 '+k);
   for(const k of schema.required??[])if(!(k in data))e.push(`${path}.${k}: 缺少必填字段`);
-  for(const [k,s] of Object.entries(schema.properties??{}))if(k in data)e.push(...schemaErrors(s,data[k],`${path}.${k}`,root));
+  for(const [k,s] of Object.entries(schema.properties??{}))if(k in data)e.push(...schemaErrors(s,data[k],`${path}.${k}`,root,earlier));
  }
- for(const s of schema.allOf??[]){if(s.if){if(schemaErrors(s.if,data,path,root).length===0)e.push(...schemaErrors(s.then??{},data,path,root));}else e.push(...schemaErrors(s,data,path,root));}
+ for(const s of schema.allOf??[]){if(s.if){if(schemaErrors(s.if,data,path,root).length===0)e.push(...schemaErrors(s.then??{},data,path,root));}else e.push(...schemaErrors(s,data,path,root,earlier));}
  return e.slice(0,100);
 }
 export const STATEMENT_EVIDENCE_PROFILE = 'period-evidence-v1';
@@ -86,6 +93,77 @@ function statementEvidenceErrors(data:any,context:any):string[] {
  });
  return errors;
 }
+export const commandBatchRules = '按任务的能力附件和范围记录选择命令。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。';
+
+const rowCommands = new Set(['statement.accept','statement.unlink','statement.supplement','statement.confirmActual']);
+export function commandResultReview(plan:any,context:any,catalog:any,records:any) {
+ const errors:string[]=[];
+ const batches=new Map<string,{source:string;account:string;version:string;facts:Map<string,{label:string;steps:string[]}>}>();
+ const fail=(message:string)=>errors.push(message);
+ const modern=catalog?.statementFactReview==='batch-selection-v1';
+ const object=(v:any)=>v!==null && typeof v==='object' && !Array.isArray(v);
+ const only=(v:any,keys:string[])=>object(v)&&Object.keys(v).every(k=>keys.includes(k));
+ const warnings=[modern?'发布后由手机按来源批次重算保留事实；用户核对本期、下期和实际付款银行后确认。':'按本次手机能力逐步试运行与确认。'];
+ if(!catalog || catalog.format!=='yohaku.capabilities' || !Array.isArray(catalog.commands))fail('缺少本次手机的能力附件');
+ if(!only(plan,['format','version','book_id','plan_id','catalog_digest','context_digest','message','questions','steps']) ||
+   plan.format!=='yohaku.command-plan'||plan.version!==1||plan.book_id!==context.book_id||plan.context_digest!==context.context_digest||
+   plan.catalog_digest!==catalog?.catalogDigest||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(plan.plan_id)||
+   (plan.message!==undefined&&typeof plan.message!=='string')||(plan.questions!==undefined&&(!Array.isArray(plan.questions)||plan.questions.some((q:any)=>typeof q!=='string')))||
+   (context.purpose==='monthly-review'&&(typeof plan.message!=='string'||!plan.message.trim()))||
+   (plan.steps!==undefined&&(!Array.isArray(plan.steps)||plan.steps.length>500)))
+   fail('方案格式、账本或任务摘要不符');
+ if(errors.length)return {errors,warnings,batches:[]};
+ const earlier=new Map<string,any>();
+ const workflows=records?.book_id===context.book_id?records.workflows??[]:[];
+ for(const [i,step] of (plan.steps??[]).entries()){
+  const path='steps['+i+']';
+  const capability=catalog.commands.find((c:any)=>c.name===step?.command && c.version===step?.command_version);
+  if(!only(step,modern?['id','command','command_version','input','evidence','depends_on']:['id','command','command_version','input'])||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(step.id)||typeof step.id!=='string'||earlier.has(step.id)||!capability||!object(step.input)){
+    fail(path+'：步骤标识、字段或命令超出本次手机能力');continue;
+  }
+  const deps=step.depends_on??[];
+  if(step.depends_on===null||!Array.isArray(deps)||new Set(deps).size!==deps.length||deps.some((id:any)=>!earlier.has(id)))fail(path+'：依赖必须是不同的前序步骤');
+  errors.push(...schemaErrors(capability.inputSchema,step.input,path+'.input',catalog,earlier));
+  function refs(v:any){
+   if(!v||typeof v!=='object')return;
+   if(Object.hasOwn(v,'ref') && Object.hasOwn(v,'output')){
+    if(!Object.hasOwn(earlier.get(v.ref)?.outputs??{},v.output))fail(path+'：引用的前序输出不存在');
+   }else Object.values(v).forEach(refs);
+  }
+  refs(step.input);earlier.set(step.id,capability);
+  if(!modern)continue;
+  const evidence=step.evidence;
+  if(evidence!=null && (!only(evidence,['batch','row','sourceVersion'])||typeof evidence.row!=='string'||typeof evidence.batch!=='string'||
+      !/^[a-f0-9]{64}$/.test(evidence.sourceVersion)||step.command!=='entry.update'||step.input.targets?.ids?.length!==1)){
+   fail(path+'：证据必须对应一条原行及一笔明确记录');continue;
+  }
+  const component=step.command==='statement.componentLink';
+  if(!rowCommands.has(step.command)&&!component&&!evidence)continue;
+  const batchId=evidence?.batch??step.input.batch;
+  const batch=workflows.find((w:any)=>w.kind==='statement_batch'&&w.id===batchId);
+  const part=component?batch?.values.components?.find((c:any)=>c.index===step.input.index):null;
+  const rowId=evidence?.row??step.input.row??part?.source.row_id;
+  const row=workflows.find((w:any)=>w.kind==='statement_row'&&w.id===rowId&&w.values.batchId===batchId);
+  if(!batch||(!component&&!row)||(component&&!part)||(evidence&&evidence.sourceVersion!==batch.values.sourceVersion)){
+   fail(path+'：来源批次、行、组成或原件版本不在此次导出范围');continue;
+  }
+  if(component && (step.input.bill==null?(step.input.revision!=null||step.input.suppliedAmount!=null||!part.link):
+     !part.candidates?.some((c:any)=>c.bill===step.input.bill&&c.revision===step.input.revision))){
+   fail(path+'：组成关联的账单或修订无效');continue;
+  }
+  const group=batches.get(batchId)??{source:batch.name,account:batch.values.accountId,version:batch.values.sourceVersion,facts:new Map()};
+  batches.set(batchId,group);
+  const settlement=['statement.supplement','statement.confirmActual'].includes(step.command);
+  const stable=(v:any):any=>Array.isArray(v)?v.map(stable):object(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+  const identity=JSON.stringify(settlement?[rowId,'settlement',step.input.postedDate]:[rowId,step.command,stable(step.input)]);
+  const amount=part?.source.amount??row?.values.settlement;
+  const label=[row?.name??part?.source.kind,row?.values.date,amount&&amount.amount+' '+amount.currency,rowId??'#'+step.input.index].filter(Boolean).join(' · ');
+  const fact=group.facts.get(identity)??{label,steps:[]};fact.steps.push(step.id);group.facts.set(identity,fact);
+ }
+ return {errors,warnings,batches:[...batches].map(([batch,g])=>({batch,source:g.source,account:g.account,version:g.version,facts:[...g.facts.values()]}))};
+}
+
 export function validateResult(type:string,data:any,context:any){
  const errors:string[]=[];const warnings:string[]=[];
  if(type==='general')return {errors,warnings:['通用结果仅检查可读取性；请按任务要求人工检查内容。']};

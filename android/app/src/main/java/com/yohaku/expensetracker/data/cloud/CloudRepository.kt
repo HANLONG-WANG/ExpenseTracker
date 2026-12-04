@@ -261,7 +261,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         require(bundle.context.book_id==bookId&&bundle.records?.book_id?.let{it==bookId}!=false)
         monthly?.let{require(it.context==bundle.context&&it.summary.book_id==bookId&&bundle.records==null&&sources.isEmpty());require(java.time.YearMonth.parse(it.summary.month)<java.time.YearMonth.now(ledger.clock))}
         val purpose=if(monthly==null)"command"else"monthly-review"
-        val instructions=request+"\n按附件 yohaku-command-protocol-v1.md 的约定，只返回一份 yohaku.command-plan v1 JSON。"
+        val instructions=request+"\n按附件 yohaku-command-protocol-v1.md 的约定，只返回一份 yohaku.command-plan v1 JSON。涉及流水时标明批行来源、前序步骤及金额依赖，事实由手机重算后确认。"
         return prepare(bookId,"general",title,instructions,taskContext=buildJsonObject{
             put("book_id",bookId);put("yohaku_protocol","yohaku.command-task");put("protocol_version",1);put("purpose",purpose);monthly?.let{put("month",it.summary.month)}
             put("context_digest",bundle.context.contextDigest)

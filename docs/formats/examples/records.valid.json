@@ -31,7 +31,17 @@
       "cardPaymentPeriods": null,
       "cardPaymentMonth": null,
       "cardBillingMonth": null,
-      "cardPaymentFeeMinor": null
+      "cardPaymentFeeMinor": null,
+      "postings": [
+        {
+          "id": "record-1:main",
+          "account": "bank-1",
+          "deltaMinor": -500,
+          "currency": "JPY",
+          "date": "2026-10-20",
+          "confirmed": true
+        }
+      ]
     },
     {
       "id": "transfer-1",
@@ -125,6 +135,54 @@
         "explainedInSourceMinor": null,
         "paymentEvidence": "银行实扣明细",
         "allocations": []
+      }
+    }
+  ],
+  "workflows": [
+    {
+      "id": "batch-1",
+      "name": "10月明細",
+      "kind": "statement_batch",
+      "values": {
+        "accountId": "bank-1",
+        "sourceVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "from": "2026-10-01",
+        "through": "2026-10-31",
+        "dateBasis": "posted_date",
+        "complete": true,
+        "issues": [],
+        "originalPeriod": "2026-10",
+        "periodFrom": "2026-10-01",
+        "periodThrough": "2026-10-31",
+        "componentsComplete": null,
+        "scope": null,
+        "status": null,
+        "components": [],
+        "ledgerOnlyPostingIds": []
+      }
+    },
+    {
+      "id": "coffee",
+      "kind": "statement_row",
+      "name": "星巴克",
+      "values": {
+        "batchId": "batch-1",
+        "sourceVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "accountId": "bank-1",
+        "date": "2026-10-20",
+        "direction": "out",
+        "settlement": {
+          "amount": "500",
+          "currency": "JPY"
+        },
+        "originalPeriod": "2026-10",
+        "sourceRef": "p1 L4",
+        "locations": [],
+        "associated": true,
+        "associationKind": "exact",
+        "postingId": "record-1:main",
+        "reservedPostingId": null,
+        "candidatePostingIds": []
       }
     }
   ]

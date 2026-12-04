@@ -33,7 +33,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         when(action){"accept"->"Existing statement row and live entry in this book with matching account/currency/direction; reviewed posting must be unoccupied.";"unlink"->"Existing reviewed association for this statement batch/row in this book; preserves source and entry.";"supplement"->"Existing statement row in an active account without exact/manual association; shared record validation. Financial borrowing/repayment use their dedicated commands.";else->"Existing statement row and live entry in this book with matching account/currency/direction; shared actual-amount preparation and phone USER_FACT."},
         when(action){"accept"->"Accept a reviewed difference linking this statement row to the specified existing entry; does not change ledger amounts.";"unlink"->"Remove only this row's existing reviewed association; retain the statement source and all ledger records.";"supplement"->"Create the missing entry from this statement row, preserving its known source amount/currency/dates/direction and confirmed settlement; phone USER_FACT covers the posted date and amount.";else->"Confirm the specified entry's actual account amount from this statement row, with explicit postedDate; only missing baseAmount (or feeBaseAmount for a separate transfer fee) may be supplied in set. Phone USER_FACT is required."},
         when(action){"accept"->"""{"batch":"batch-id","row":"row-id","entry":"entry-id","note":"日期差异已核对"}""";"unlink"->"""{"batch":"batch-id","row":"row-id"}""";"supplement"->"""{"batch":"batch-id","row":"row-id","occurredDate":"2026-11-01","postedDate":"2026-11-02","set":{"category":"category-id"}}""";else->"""{"batch":"batch-id","row":"row-id","entry":"entry-id","postedDate":"2026-11-02"}"""})
-        .let{if(action in setOf("supplement","confirmActual"))it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT)else it}
+        .let{it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT,description=it.description+" Review the cited row in the phone batch selection before execution.")}
     override fun validate(input:JsonObject) {
         val v=commandJson.decodeFromJsonElement<StatementCommandInput>(input)
         if(action in setOf("accept","confirmActual"))require(v.entry!=null&&v.entry!=JsonNull)
@@ -49,6 +49,8 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         val file=FileProtocols.statement(batch.originalJson);val row=file.rows.single{it.row_id==v.row}
         val basis=ObjectEffect("statementRow",v.batch+":"+v.row,encoded(row),encoded(row))
         var ids=emptySet<String>()
+        var acceptedPosting:String?=null
+        var acceptedNote=""
         when(action) {
             "accept"->{
                 val entry=run.resolve(requireNotNull(v.entry));ids=setOf(entry)
@@ -78,6 +80,9 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                     val owner=projections.single{it.batch.id==v.batch}
                     val linked=owner.result.exact.find{it.rowId==v.row}?.postingId?:owner.decisions.find{it.active&&it.saved.rowId==v.row}?.saved?.postingId
                     require(linked==null||linked==source.id)
+                    owner.decisions.find{it.active&&it.saved.rowId==v.row&&it.saved.postingId==source.id}?.let{
+                        acceptedPosting=it.saved.postingId;acceptedNote=it.saved.note
+                    }
                     require(v.postedDate==(row.posted_date?:row.date.takeIf{file.date_basis=="posted_date"}?:v.postedDate))
                     val d=s.statementActualDraft(StatementActualSeed(run.resolve(requireNotNull(v.entry)),file.account_id,row,requireNotNull(v.postedDate),v.postingId))
                     require("feeBaseAmount" !in v.set||d.kind==EntryKind.TRANSFER&&s.statementPosting(d.id!!,file.account_id,row,v.postingId).id==d.id+":fee")
@@ -93,6 +98,8 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                         else->change.event.id+":to"
                     })
                     r.bindStatementPosting(current,v.batch,row,post.id)
+                }else acceptedPosting?.let{posting->
+                    r.bindStatementPosting(run.state(refresh=true).ledger,v.batch,row,posting,acceptedNote)
                 }
             }
         }
@@ -173,4 +180,4 @@ internal class DraftCategoryAdapter:LedgerAdapter() {
         run.state(refresh=true);return StepEffect(step.id,step.command,emptyList(),emptyList())
     }
 }
-internal fun fileCommandAdapters():List<CommandAdapter> = listOf(StatementAdapter("accept"),StatementAdapter("unlink"),StatementAdapter("supplement"),StatementAdapter("confirmActual"),CsvUndoAdapter(),AnalysisAdapter(),ReceiptProductsAdapter(),DraftCategoryAdapter())
+internal fun fileCommandAdapters():List<CommandAdapter> = listOf(StatementAdapter("accept"),StatementAdapter("unlink"),StatementAdapter("supplement"),StatementAdapter("confirmActual"),StatementComponentAdapter(),CsvUndoAdapter(),AnalysisAdapter(),ReceiptProductsAdapter(),DraftCategoryAdapter())

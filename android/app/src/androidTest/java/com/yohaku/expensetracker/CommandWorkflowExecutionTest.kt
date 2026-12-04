@@ -88,6 +88,29 @@ class CommandWorkflowExecutionTest {
         assertEquals(before,CommandUndoJournal(r,book).snapshot())
     }
 
+    @Test fun componentLinkUsesCurrentBillRevisionAndUndoKeepsOriginal()=runBlocking<Unit> {
+        val (book,bank,category)=setup()
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+        val rule=com.yohaku.expensetracker.domain.finance.FinancialRuleVersion("",book,card,
+            com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",
+            billing=com.yohaku.expensetracker.domain.finance.BillingRule(25,true,1,5,bank))
+        r.commitFinancialRule(r.previewFinancialRule(book,card,rule))
+        r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,date="2026-11-02",amount="1200",cardPaymentChoice="SINGLE"))
+        val file=StatementFile("yohaku.statement",1,r.id(),book,card,"JPY","2026-11-01","2026-11-30","posted_date",true,"手数料",emptyList(),emptyList(),
+            statement_info=StatementInfo(original_period="2026-11",components=listOf(StatementComponent("fee",FileMoney("JPY","50"),source_ref="p2 L3"))))
+        val raw=FileProtocols.json.encodeToString(file)
+        r.saveStatement(book,r.previewStatement(book,raw))
+        val bill=db.financialDao().graph(book).first()!!.bills.single{it.active}
+        val row=receive(book,listOf(step("component","statement.componentLink",
+            """{"batch":"${file.file_id}","index":0,"bill":"${bill.id}","revision":${bill.revision}}""")))
+        val model=execute(row)
+        assertEquals("p2 L3",model.batches.single().facts.single().sourceRef)
+        assertEquals(bill.revision,db.fileWorkflowDao().statement(book,file.file_id)!!.componentLinks().getValue("0").revision)
+        undo(row)
+        val saved=db.fileWorkflowDao().statement(book,file.file_id)!!
+        assertEquals(raw,saved.originalJson);assertTrue(saved.componentLinks().isEmpty())
+    }
+
     @Test fun statementSupplementPreservesSourceMoneyAndForeignConfirmation()=runBlocking<Unit> {
         val (book,account,category)=setup()
         val rows=listOf(StatementRow(r.id(),"2026-11-02","out",FileMoney("JPY","1000"),"同币种"),

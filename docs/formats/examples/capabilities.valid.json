@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "fff9bd2fabb032e5eb8e0097f0e5162ec0dd308639db14308c5ee0a6bb55a2f8",
+    "catalogDigest": "ba291ca1c6a337aacd3c6ff374f133f73a1969712eb7741041ff3f5f0e426f86",
     "commands": [
         {
             "comparisonFields": [
@@ -17384,10 +17384,11 @@
             ],
             "confirmationTypes": [
                 "INFORMATION",
-                "RISK"
+                "RISK",
+                "USER_FACT"
             ],
             "defaults": "batch/row/entry required; postingId selects the exact posting when ambiguous; note defaults empty.",
-            "description": "Accept a reviewed difference linking this statement row to the specified existing entry; does not change ledger amounts.",
+            "description": "Accept a reviewed difference linking this statement row to the specified existing entry; does not change ledger amounts. Review the cited row in the phone batch selection before execution.",
             "example": {
                 "batch": "batch-id",
                 "entry": "entry-id",
@@ -17454,10 +17455,11 @@
             ],
             "confirmationTypes": [
                 "INFORMATION",
-                "RISK"
+                "RISK",
+                "USER_FACT"
             ],
             "defaults": "batch/row required; no default association is inferred.",
-            "description": "Remove only this row's existing reviewed association; retain the statement source and all ledger records.",
+            "description": "Remove only this row's existing reviewed association; retain the statement source and all ledger records. Review the cited row in the phone batch selection before execution.",
             "example": {
                 "batch": "batch-id",
                 "row": "row-id"
@@ -17500,7 +17502,7 @@
                 "USER_FACT"
             ],
             "defaults": "batch/row/occurredDate/postedDate required; kind=EXPENSE, set={}; originalEvent required for REFUND. Supply missing category/foreign amounts; source-side amount/direction cannot be overridden.",
-            "description": "Create the missing entry from this statement row, preserving its known source amount/currency/dates/direction and confirmed settlement; phone USER_FACT covers the posted date and amount.",
+            "description": "Create the missing entry from this statement row, preserving its known source amount/currency/dates/direction and confirmed settlement; phone USER_FACT covers the posted date and amount. Review the cited row in the phone batch selection before execution.",
             "example": {
                 "batch": "batch-id",
                 "occurredDate": "2026-11-01",
@@ -18661,7 +18663,7 @@
                 "USER_FACT"
             ],
             "defaults": "batch/row/entry/postedDate required; postingId identifies the exact posting (required if account/direction are ambiguous); set={} may supply baseAmount or, for a separate transfer fee, feeBaseAmount. Actual account amount comes from the statement row.",
-            "description": "Confirm the specified entry's actual account amount from this statement row, with explicit postedDate; only missing baseAmount (or feeBaseAmount for a separate transfer fee) may be supplied in set. Phone USER_FACT is required.",
+            "description": "Confirm the specified entry's actual account amount from this statement row, with explicit postedDate; only missing baseAmount (or feeBaseAmount for a separate transfer fee) may be supplied in set. Phone USER_FACT is required. Review the cited row in the phone batch selection before execution.",
             "example": {
                 "batch": "batch-id",
                 "entry": "entry-id",
@@ -18844,6 +18846,83 @@
             "name": "statement.confirmActual",
             "outputs": {},
             "prerequisites": "Existing statement row and live entry in this book with matching account/currency/direction; shared actual-amount preparation and phone USER_FACT.",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "full before/after business fields and typed relationships",
+                "fixed targets and identifying facts",
+                "absolute balances, budgets, credit limits and per-period forecasts",
+                "save/default ordering; every intermediate effect",
+                "generated IDs mapped by step/output/business key; audit timestamps ignored; recovery deadlines rechecked"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK",
+                "USER_FACT"
+            ],
+            "defaults": "batch/index/bill required. bill=null releases this component. For a link supply the selected bill revision; suppliedAmount is an optional decimal in bill currency for a missing source amount.",
+            "description": "Link one original component to an existing bill revision or release its link. Preserve all source evidence; phone batch USER_FACT and two-period preview.",
+            "example": {
+                "batch": "batch-id",
+                "bill": "bill-id",
+                "index": 0,
+                "revision": 1
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "batch": {
+                        "type": "string"
+                    },
+                    "bill": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "index": {
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "revision": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "suppliedAmount": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "batch",
+                    "index",
+                    "bill"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "statement.componentLink",
+            "outputs": {},
+            "prerequisites": "Select a component and a candidate bill in this batch/account/period from scoped records. The current bill revision must match.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -20973,5 +21052,6 @@
         "steps": 500,
         "targets": 5000
     },
+    "statementFactReview": "batch-selection-v1",
     "version": 1
 }

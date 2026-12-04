@@ -87,10 +87,10 @@ internal fun FinancialReviewState.periodComposition(accountId:String,month:YearM
     return PeriodComposition(accountId,month,account.currency,rows,rows.sumOf{it.cashRequiredMinor?:0L},unknown,evidence)
 }
 
-internal data class ReviewAmount(val minor:Long?,val currency:String,val issues:List<String> = emptyList(),val estimated:Boolean=false)
-internal data class ReviewChange(val before:ReviewAmount,val after:ReviewAmount)
-internal data class BankReviewChange(val name:String,val date:String,val change:ReviewChange)
-internal data class StatementPeriodImpact(val month:YearMonth,val current:ReviewChange,val following:ReviewChange,val banks:List<BankReviewChange>)
+@Serializable data class ReviewAmount(val minor:Long?,val currency:String,val issues:List<String> = emptyList(),val estimated:Boolean=false)
+@Serializable data class ReviewChange(val before:ReviewAmount,val after:ReviewAmount)
+@Serializable data class BankReviewChange(val name:String,val date:String,val change:ReviewChange)
+@Serializable data class StatementPeriodImpact(val month:@Serializable(with=BillingMonthSerializer::class) YearMonth,val current:ReviewChange,val following:ReviewChange,val banks:List<BankReviewChange>)
 
 internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState,accountId:String,month:YearMonth,asOf:LocalDate,beforeBatches:List<StatementBatchEntity> = emptyList(),afterBatches:List<StatementBatchEntity> = beforeBatches,sourceBank:String?=null):StatementPeriodImpact {
     val account=before.ledger.accounts.single{it.id==accountId}
@@ -111,17 +111,24 @@ internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState
     val currentRows=(left+right).flatMap{it.bills}
     val payers=if(!debt)setOf(accountId)else (currentRows+(nextLeft+nextRight).flatMap{it.bills}).mapNotNull{it.cashAccountId}.toSet()+setOfNotNull(sourceBank)
     fun bank(state:FinancialReviewState,id:String,day:LocalDate,issues:List<String>):ReviewAmount {
-        val payer=state.ledger.accounts.first{it.id==id}
+        val payer=state.ledger.accounts.find{it.id==id}?:return ReviewAmount(null,(after.ledger.accounts+before.ledger.accounts).first{it.id==id}.currency,listOf("PAYMENT_ACCOUNT_ABSENT"))
         val stale=state.finance.plans.filter{it.active&&predictionEvidenceIssue(state.ledger,state.finance,it,true)!=null}.map{it.id}.toSet()
         val timeline=state.ledger.cashTimeline(state.finance,asOf,day,stale)
         val step=timeline.steps.lastOrNull{it.item.accountId==id}
         val balance=if(step!=null)step.baselineAfterMinor else state.ledger.cashBalanceAt(payer,asOf.toString())
         return ReviewAmount(balance,payer.currency,issues+listOfNotNull(if(balance==null)"UNKNOWN_AMOUNT" else null),step?.baselineEstimated==true)
     }
-    val banks=payers.map{id->
-        val date=maxOf(asOf,LocalDate.parse(currentRows.filter{it.cashAccountId==id}.maxOfOrNull{it.bill.date}?:asOf.toString()))
-        BankReviewChange(before.ledger.accounts.first{it.id==id}.name,date.toString(),ReviewChange(
+    val banks=payers.sorted().map{id->
+        val debitRows=currentRows.filter{it.cashAccountId==id}.ifEmpty{(nextLeft+nextRight).flatMap{it.bills}.filter{it.cashAccountId==id}}
+        val date=maxOf(asOf,LocalDate.parse(debitRows.maxOfOrNull{it.bill.date}?:asOf.toString()))
+        BankReviewChange((after.ledger.accounts.find{it.id==id}?:before.ledger.accounts.first{it.id==id}).name,date.toString(),ReviewChange(
             bank(before,id,date,left.flatMap{it.unknown}.distinct()),bank(after,id,date,right.flatMap{it.unknown}.distinct())))
     }
     return StatementPeriodImpact(month,ReviewChange(amount(left),amount(right)),ReviewChange(amount(nextLeft),amount(nextRight)),banks)
+}
+
+internal object BillingMonthSerializer:kotlinx.serialization.KSerializer<YearMonth> {
+    override val descriptor=kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("BillingMonth",kotlinx.serialization.descriptors.PrimitiveKind.STRING)
+    override fun serialize(encoder:kotlinx.serialization.encoding.Encoder,value:YearMonth)=encoder.encodeString(value.toString())
+    override fun deserialize(decoder:kotlinx.serialization.encoding.Decoder):YearMonth=YearMonth.parse(decoder.decodeString())
 }

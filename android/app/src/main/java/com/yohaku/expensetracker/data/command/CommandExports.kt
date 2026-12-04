@@ -6,6 +6,7 @@ import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.first
+import com.yohaku.expensetracker.domain.reconcile.sourcePeriod
 import com.yohaku.expensetracker.data.files.FileProtocols
 
 /** Explicit outbound DTOs. No Entity serializer, file path, draft/media payload or credentials. */
@@ -86,7 +87,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     preferences?.commandValues(bookId)?.forEach{(key,value)->add(key,"preference",key){put("value",value)}}
     db.csvImportDao().batches(bookId).first().forEach{batch->add(batch.id,"csv_batch",batch.fileName){put("rowCount",batch.rowCount);put("importedCount",batch.importedCount);put("accountId",batch.accountId);put("trashed",batch.undoGroupId!=null)}}
     db.monthlyDao().plan(bookId)?.let{plan->add(bookId,"monthly_plan","月度计划 / 月の計画"){put("text",plan.text)}}
-    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement rows, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
+    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement coverage, source versions, component/bill links, row associations and candidates, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
     val generated=instant.toString()
     val export=LedgerContextExport(book_id=bookId,generatedAt=generated,coverage=coverage,items=items.sortedWith(compareBy<ContextItem>{it.kind}.thenBy{it.id}),contextDigest="",asOfDate=asOf,zoneId=clock.zone.id)
     val context=export.copy(contextDigest=digest(encoded(export).jsonObject.let{JsonObject(it.filterKeys{k->k!="contextDigest"})}))
@@ -119,21 +120,27 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 val components=file.componentEvidence().mapIndexedNotNull{i,c->
                     if(c.row_id !in scopedRowIds && !(c.row_id==null&&wholeRange))return@mapIndexedNotNull null
                     buildJsonObject {
-                        put("index",i);put("source",encoded(c));val link=links[i.toString()]
-                        put("link",encoded(link));put("active",link!=null&&f.bills.any{it.active&&it.id==link.billId&&it.revision==link.revision})
+                        put("index",i);put("source",encoded(c));put("candidates",JsonArray(s.componentTargets(f,file,c).map{bill->buildJsonObject{put("bill",bill.id);put("revision",bill.revision)}}));val link=links[i.toString()]
+                        put("link",encoded(link));put("active",link!=null&&f.bills.any{bill->bill.active&&bill.id==link.billId&&bill.revision==link.revision&&f.plans.any{it.id==bill.planId&&it.active}})
                     }
                 }
                 workflows+=ContextItem(batch.id,"statement_batch",file.source,buildJsonObject{
                     put("accountId",file.account_id);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
-                    put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
+                    put("sourceVersion",batch.fingerprint);put("dateBasis",file.date_basis);put("scope",file.statement_info?.scope);put("status",file.statement_info?.status)
+                    put("ledgerOnlyPostingIds",encoded(p.result.ledgerOnly.filter{it in allowedPostings}))
+                    put("componentsComplete",file.statement_info?.components_complete);put("periodFrom",file.statement_info?.period_from);put("periodThrough",file.statement_info?.period_to);put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
                 })
             }
             scopedRows.forEach{row->
                 workflows+=ContextItem(row.row_id,"statement_row",row.summary,buildJsonObject {
-                    put("batchId",batch.id);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
-                    put("payment",encoded(row.payment));put("originalPeriod",file.statement_info?.original_period)
+                    put("batchId",batch.id);put("sourceVersion",batch.fingerprint);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
+                    put("payment",encoded(row.payment));put("originalPeriod",file.sourcePeriod(row))
                     put("locations",encoded(row.locations));put("sourceRef",row.source_ref)
-                    val linked=p.result.exact.find{it.rowId==row.row_id}?.postingId?:p.decisions.find{it.active&&it.saved.rowId==row.row_id}?.saved?.postingId
+                    val exact=p.result.exact.find{it.rowId==row.row_id}
+                    val decision=p.decisions.find{it.saved.rowId==row.row_id}
+                    val linked=exact?.postingId?:decision?.takeIf{it.active}?.saved?.postingId
+                    put("associationKind",when{exact!=null->"exact";decision?.active==true->"reviewed";decision!=null->"stale";else->"none"})
+                    put("reservedPostingId",decision?.saved?.postingId?.takeIf{it in allowedPostings})
                     put("associated",linked!=null);put("postingId",linked?.takeIf{it in allowedPostings})
                     put("candidatePostingIds",encoded(p.result.differences.find{it.rowId==row.row_id}?.candidatePostingIds.orEmpty().filter{it in allowedPostings}))
                     put("date",row.date);put("direction",row.direction);put("settlement",encoded(row.settlement));put("original",row.original?.let{encoded(it)}?:JsonNull)

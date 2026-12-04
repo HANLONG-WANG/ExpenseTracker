@@ -27,6 +27,8 @@ data class MediaImportProgress(val session:String,val current:Int,val total:Int)
 typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRequestTarget
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
 data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
+internal data class CommandStatementSource(val batch:String,val row:String?,val component:Int?)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(val repository:LedgerRepository,val preferences:AppPreferences,val referenceRates:ReferenceRates=ReferenceRates(preferences,clock=repository.clock),val reminders:com.yohaku.expensetracker.platform.ReminderCoordinator?=null,val locationSource:com.yohaku.expensetracker.platform.CurrentLocationSource?=null,val cloud:com.yohaku.expensetracker.data.cloud.CloudRepository?=null):ViewModel() {
     private val writes=Mutex()
@@ -42,6 +44,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val route=MutableStateFlow("home")
     val statementReturn=MutableStateFlow<StatementSupplementSeed?>(null)
     val commands by lazy{cloud?.commands?:com.yohaku.expensetracker.data.command.CommandRepository(repository,preferences=preferences)}
+    internal val commandStatementSource=MutableStateFlow<CommandStatementSource?>(null)
     val selectedStatementBatch=MutableStateFlow<String?>(null)
     /** Target stays attached to the local picker until submitted or dismissed. */
     val statementCommandSeed=MutableStateFlow<StatementImportSeed?>(null)
@@ -487,6 +490,11 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val commandPlanId=kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val monthlyReviewMonth=MutableStateFlow<String?>(null)
     fun openMonthlyReview(month:String){monthlyReviewMonth.value=month;navigate("monthly-submit")}
+    internal fun openCommandStatement(bookId:String,source:CommandStatementSource)=execute(onSuccess={
+        selectedStatementBatch.value=source.batch;commandStatementSource.value=source;navigate("statements")
+    }){
+        requireNotNull(repository.db.fileWorkflowDao().statement(bookId,source.batch)){"原批次已移除 / 元の明細バッチは削除されています"}
+    }
     fun openCommandPlan(id:String){commandPlanId.value=id;navigate("command-preview")}
     fun saveEntry(bookId:String) {
         if(savingEntry)return

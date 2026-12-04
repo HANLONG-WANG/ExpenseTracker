@@ -6,8 +6,23 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.command.*
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import com.yohaku.expensetracker.data.db.YohakuDatabase
 import com.yohaku.expensetracker.data.db.BookEntity
-import com.yohaku.expensetracker.data.repository.BookSnapshot
+import com.yohaku.expensetracker.data.files.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.features.*
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.*
 import com.yohaku.expensetracker.ui.features.command.CommandEffectsSheet
 import com.yohaku.expensetracker.ui.theme.YohakuTheme
 import kotlinx.serialization.json.*
@@ -17,6 +32,94 @@ import java.io.File
 
 class CommandMoneyFactsUiTest {
     @get:Rule val ui=createComposeRule()
+
+    @get:Rule(order=-2) val preferences=TestAppPreferencesRule()
+
+    @Test fun retainedStatementFactsExecuteAndUndoAcrossLooks() {
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val context=inst.targetContext
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        val repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-20T03:00:00Z"),ZoneId.of("Asia/Tokyo")))
+        val vm=AppViewModel(repo,preferences.preferences,testReferenceRates(preferences.preferences,repo.clock))
+        val commands=vm.commands
+        fun tap(tag:String){
+            ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        fun capture(name:String,tag:String){
+            ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            if(!visualEnabled())return
+            ui.waitForIdle();inst.uiAutomation.waitForIdle(350,5000)
+            val folder=File(context.getExternalFilesDir(null),"command-money-facts").also{it.mkdirs()}
+            val bitmap=inst.uiAutomation.takeScreenshot()
+            File(folder,"$name.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+            bitmap.recycle()
+        }
+        try {
+            ui.setContent{NativeApp(vm)}
+            for((theme,language) in testLooks(this)){
+                val book=runBlocking{
+                    repo.createBook("照合",Currency.JPY,theme,language,startDate="2026-11-01").also{
+                        repo.updateBook(repo.dao.book(it)!!.copy(initialized=true));vm.preferences.select(it)
+                    }
+                }
+                val batch=repo.id()
+                val source=runBlocking{
+                    val card=repo.saveAccount(book,"生活カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+                    val bank=repo.saveAccount(book,"青空銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,30000),"2026-11-01")
+                    val rule=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",BillingRule(30,true,1,5,bank))
+                    repo.commitFinancialRule(repo.previewFinancialRule(book,card,rule))
+                    val rows=listOf("980" to "書店","620" to "喫茶").mapIndexed{i,(amount,name)->
+                        StatementRow(repo.id(),"2026-11-10","out",FileMoney("JPY",amount),name,source_ref="p1 L${i+1}",payment=StatementPayment("single"))
+                    }
+                    StatementFile("yohaku.statement",1,batch,book,card,"JPY","2026-11-01","2026-11-20","posted_date",true,"利用明細",emptyList(),rows)
+                }
+                val raw=FileProtocols.json.encodeToString(source)
+                val plan=runBlocking{
+                    repo.saveStatement(book,repo.previewStatement(book,raw))
+                    val category=repo.saveCategory(book,"日常",EntryKind.EXPENSE,null)
+                    val steps=source.rows.mapIndexed{i,row->CommandStep("purchase$i","statement.supplement",1,buildJsonObject{
+                        put("batch",batch);put("row",row.row_id);put("occurredDate",row.date);put("postedDate",row.date)
+                        put("set",buildJsonObject{put("category",category);put("cardPaymentChoice","SINGLE")})
+                    })}+CommandStep("annotate","entry.update",1,commandJson.parseToJsonElement(
+                        """{"targets":{"ids":[{"ref":"purchase1","output":"entry"}]},"set":{"note":"receipt"}}""").jsonObject)
+                    val input=CommandPlan("yohaku.command-plan",1,repo.id(),book,commands.registry.catalogDigest,"a".repeat(64),steps=steps)
+                    commands.receive(commandClaim(input),"https://example.test",input.context_digest)
+                }
+                val original=runBlocking{commands.preview(plan.planId)}
+                val group=original.batches.single()
+                assertEquals(2,group.facts.size)
+                assertEquals(1,original.requirements.count{it.kind==ConfirmationKind.USER_FACT})
+                ui.runOnIdle{vm.openCommandPlan(plan.planId)}
+                val toggle="command-batch-check-$batch"
+                tap(toggle);ui.onNodeWithTag(toggle).assertIsOn()
+                capture("$theme-$language-4c-batch-switch",toggle)
+                tap("command-exclude-"+group.facts.single{it.row==source.rows[1].row_id}.id)
+                ui.waitUntil(20000){!vm.busy.value&&runBlocking{commands.confirmation(commands.plan(plan.planId))?.excludedSteps?.size==2}}
+                ui.onNodeWithTag(toggle).assertIsOff()
+                ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+                val retained=runBlocking{commands.confirmation(commands.plan(plan.planId))!!}
+                val impact=retained.batches.single().impact
+                assertEquals(listOf("purchase0"),retained.steps.map{it.stepId})
+                assertEquals(980L,impact.current.after.minor)
+                assertEquals(0L,impact.following.after.minor)
+                assertEquals(29020L,impact.banks.single().change.after.minor)
+                assertTrue(runCatching{runBlocking{commands.confirm(plan.planId,commandChecks(original))}}.isFailure)
+                capture("$theme-$language-4c-retained-impact","command-batch-impact-$batch")
+                tap(toggle);tap("command-confirm")
+                ui.waitUntil(20000){!vm.busy.value&&runBlocking{commands.plan(plan.planId).status=="EXECUTED"}}
+                capture("$theme-$language-4c-undo","command-undo-"+plan.planId)
+                runBlocking {
+                    commands.confirm(plan.planId,commandChecks(retained))
+                    assertEquals(980L,repo.snapshot(repo.dao.book(book)!!).first().visibleEvents.single().amountMinor)
+                    val inverse=commands.prepareUndo(plan.planId)
+                    commands.confirm(inverse.planId,commandChecks(commands.preview(inverse.planId)))
+                    assertTrue(repo.snapshot(repo.dao.book(book)!!).first().visibleEvents.isEmpty())
+                    assertEquals(raw,db.fileWorkflowDao().statement(book,batch)!!.originalJson)
+                }
+            }
+        }finally{vm.viewModelScope.cancel();db.close()}
+    }
 
     @Test fun mixedCurrencyReviewAcrossLooks() {
         fun j(text:String)=commandJson.parseToJsonElement(text)

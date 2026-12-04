@@ -966,3 +966,9 @@ Room 44→45 新增按账户核对提醒开关和每次流水领取的原件清�
 账户详情可按日初、日终或具体时刻记录余额观察。卡片分别核对剩余本金和指定扣款日的请款总额。批次余额表按实际对应分录核对有序流水。证据不足时指出区间；有完整前置差额依据时可预览建议期初及未来 90 天备款影响，在账户编辑页保存。Room 46→47 仅新增观察表，整库备份保留来源和日期。
 
 JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#version46OpeningUndoPreservesNewExternalReading、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData 和 StatementReviewStorageTest#manualObservationSurvivesAndRecalculatesAfterRealSupplement。在 S24 基准上以 looks=all、visual=true 运行 StatementFileWorkflowTest#balanceTraceOpeningPreviewAndAccountRiskAcrossLooks。截图位于 external-files/phase-d-statements-standard/，名称为 {theme}-{language}-4b-{first-row,interval,opening-preview,account-gap,risk-gap}.png。
+
+### 云端办理的批次事实确认（阶段 4c）
+
+流水办理方案按来源批次列出事实。点原行或原件页行可以回查；剔除一条会同时排除依赖它的步骤。手机重新试算本期、下期和付款银行的前后金额，用户打开该批唯一开关后才能执行。历史可查看保留步骤并整批撤销，原始批次继续可查。 Room 47→48 保存方案的剔除步骤及选择代次，旧方案默认全部保留。
+
+日常验证用 CommandProtocolTest、CommandConfirmationTest、CommandCapabilitiesTest。设备流程用 DatabaseUpgradeTest#version47PlanKeepsOriginalSelectionAndUndo、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandWorkflowExecutionTest 的流水方法。S24 基准用 looks=all、visual=true 运行 CommandMoneyFactsUiTest#retainedStatementFactsExecuteAndUndoAcrossLooks，截图位于 external-files/command-money-facts/{主题}-{语言}-4c-{batch-switch,retained-impact,undo}.png。参考服务契约为 node docs/mcp-implementation-handoff-package/contract-test.mjs。

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.cloud.statementOrigins
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.*
@@ -125,8 +126,10 @@ import java.time.format.DateTimeFormatter
     if(history.isEmpty())YEmpty(word("还没有收到办理方案。","まだ手続きプランは届いていません。"))
     history.forEachIndexed{index,row->CommandCard(index+1,commandStatus(row.status),"history-${row.planId}",history=true) {
         val plan=remember(row.planJson){runCatching{readCommandDocument<CommandPlan>(row.planJson)}.getOrNull()}
+        val excluded=remember(row.excludedStepsJson){commandJson.decodeFromString<List<String>>(row.excludedStepsJson).size}
+        val kept=(plan?.steps?.size?:0)-excluded
         YText(if(row.undoOf!=null)undoTitle(history.firstOrNull{it.planId==row.undoOf})else plan?.message?.take(180)?.ifBlank{word("办理方案","手続きプラン")}?:word("无法识别的方案","読み取れないプラン"),14)
-        YText(if(row.undoOf!=null)word("本机撤销 · ${plan?.steps?.size?:0} 个步骤","端末での取消・${plan?.steps?.size?:0} ステップ")else if(row.origin=="local")word("本机保存的付款规则","端末で保存した支払条件")else if(plan?.steps?.isEmpty()==true)word("文字回答","テキスト回答")else word("${plan?.steps?.size?:0} 个步骤 · 结果版本 ${row.resultVersion}","${plan?.steps?.size?:0} ステップ・結果バージョン ${row.resultVersion}"),11,color=LocalYohaku.current.muted)
+        YText(if(row.undoOf!=null)word("本机撤销 · ${plan?.steps?.size?:0} 个步骤","端末での取消・${plan?.steps?.size?:0} ステップ")else if(row.origin=="local")word("本机保存的付款规则","端末で保存した支払条件")else if(plan?.steps?.isEmpty()==true)word("文字回答","テキスト回答")else if(excluded>0)word("保留 $kept 步 · 剔除 $excluded 步 · 结果 v${row.resultVersion}","採用 $kept 件・除外 $excluded 件・結果 v${row.resultVersion}")else word("${plan?.steps?.size?:0} 个步骤 · 结果版本 ${row.resultVersion}","${plan?.steps?.size?:0} ステップ・結果バージョン ${row.resultVersion}"),11,color=LocalYohaku.current.muted)
         row.undoneAt?.let{YText(word("撤销记录时间：","取消の記録日時：")+commandTime(it),12,number=true)}
         if(row.status in listOf("EXECUTED","UNDONE"))CommandFollowups(row.planId,vm)
         if(row.status=="EXECUTED"&&row.undoOf==null)CommandUndoEntry(row,vm)
@@ -148,7 +151,7 @@ import java.time.format.DateTimeFormatter
     val model=remember(row?.confirmationJson){row?.let{commands.confirmation(it)}}
     var checks by remember(model){mutableStateOf<Set<String>>(emptySet())}
     var details by remember(model){mutableStateOf<List<ObjectEffect>?>(null)}
-    LaunchedEffect(planId) {planId?.let{id->vm.execute{val p=commands.plan(id);if(p.status=="PENDING"&&p.confirmationJson==null&&(p.undoOf!=null||readCommandDocument<CommandPlan>(p.planJson).steps.isNotEmpty())&&vm.repository.db.monthlyDao().submission(p.localId)==null)commands.preview(id)}}}
+    LaunchedEffect(row?.sourceKey) {row?.planId?.let{id->vm.execute{val p=commands.plan(id);if(p.status=="PENDING"&&p.confirmationJson==null&&(p.undoOf!=null||readCommandDocument<CommandPlan>(p.planJson).steps.isNotEmpty())&&vm.repository.db.monthlyDao().submission(p.localId)==null)commands.preview(id)}}}
     val title=when {
         monthly!=null->word("这个月，留下了什么？","今月、どんな一歩を残した？")
         answer->word("助手的回答。","アシスタントからの回答。")
@@ -181,13 +184,28 @@ import java.time.format.DateTimeFormatter
         val saved=remember(monthly?.snapshotJson){monthly?.let{readCommandDocument<MonthlyReviewBundle>(it.snapshotJson)}}
         saved?.let{YText(it.summary.month,14);YText(word("当时的月计划：","送信時の計画：")+it.summary.monthlyPlan,13)}
         YText(monthlySuggestionStatus(row,plan),12)
-        plan?.steps?.forEachIndexed{index,step->YText(commandStepName(index+1,step.command),13)}
+        plan?.steps?.filterNot{it.id in model?.excludedSteps.orEmpty()}?.forEachIndexed{index,step->YText(commandStepName(index+1,step.command),13)}
         if(plan?.steps?.isNotEmpty()==true&&model==null&&row.status in listOf("PENDING","FAILED"))YButton(word("预览建议步骤","提案の手順を確認"),{vm.execute{commands.preview(row.planId)}},Modifier.testTag("monthly-preview-suggestions"),primary=true,enabled=!busy)
     }
     if(answer){Box(Modifier.testTag("command-answer")){YText(word("已保存到历史","履歴に保存済み"),12)};return}
     CommandResultCopy(row,vm)
     if(row.status=="EXECUTED"&&row.undoOf==null)CommandUndoEntry(row,vm)
-    if(model!=null) {
+    val blocked=model?.steps?.singleOrNull()?.takeIf{row.status=="FAILED"&&it.missing==listOf("statement.blocked")}
+    if(blocked!=null){
+        plan?.steps?.find{it.id==blocked.stepId}?.let{step->
+            ThemeAuditPanel(commandName(step.command)){
+                val batch=step.statementBatch()
+                val sourceRow=step.evidence?.row?:step.input["row"]?.jsonPrimitive?.contentOrNull
+                if(batch!=null)YLink(listOfNotNull(word("查看来源批次","元の明細を見る"),sourceRow?:batch).joinToString(" · "),{
+                    vm.openCommandStatement(row.bookId,CommandStatementSource(batch,sourceRow,step.input["index"]?.jsonPrimitive?.intOrNull))
+                })
+                YButton(word("剔除此步骤及依赖并重算","この手順と依存手順を除外して再試算"),{
+                    checks=emptySet();vm.execute{commands.excludeBlockedStep(row.planId,step.id,row.selectionRevision)}
+                },Modifier.fillMaxWidth(),enabled=!busy)
+            }
+        }
+    }
+    if(model!=null&&blocked==null) {
         if(model.conflicts.isNotEmpty())CommandCard(null,word("整批撤销已阻止","一括取消を停止しました"),"command-undo-conflicts") {
             YText(word("以下对象与执行后状态不一致；没有进行任何撤销。请核对后重新预览。","次の対象が実行直後の状態と一致しません。取消は一切行っていません。確認してから再プレビューしてください。"),13)
             model.conflicts.forEach{conflict->
@@ -219,6 +237,11 @@ import java.time.format.DateTimeFormatter
         }
         model.steps.forEachIndexed{index,step->CommandCard(index+1,commandName(step.command),"command-step-${step.stepId}") {
             YText(if(step.command=="entry.prepareDraft")word("将生成 1 份草稿，待你补完后保存","下書きを1件作成し、ご自身で補完して保存")else word("方案中间状态 · ${step.targets.size} 个目标","プランの途中の状態・対象 ${step.targets.size} 件"),11,color=LocalYohaku.current.muted)
+            model.batches.firstOrNull{step.stepId in it.actions}?.let{batch->
+                var showImpact by remember(model){mutableStateOf(false)}
+                YLink(word("查看本步两期与付款银行","この手順の今期・次期と引落口座を見る"),{showImpact=!showImpact})
+                if(showImpact)ReviewImpactPanel(batch.actions.getValue(step.stepId))
+            }
             CommandExecutionMode(step)
             StepSummary(step,s,model)
             CommandRiskNotices(step.risks,s,model)
@@ -270,15 +293,43 @@ import java.time.format.DateTimeFormatter
             }
         }
         if(row.status=="PENDING") {
-            model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.forEachIndexed{index,requirement->
+            model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION&&model.batches.none{batch->batch.requirement==it}}.forEachIndexed{index,requirement->
                 val stepNumber=model.steps.indexOfFirst{it.stepId==requirement.stepId}+1
                 YToggle(word("步骤 $stepNumber · ","ステップ ${stepNumber}・")+commandRequirementText(requirement,model),requirement.key in checks,{checked->checks=if(checked)checks+requirement.key else checks-requirement.key},Modifier.testTag("command-check-$index"))
             }
-            YButton(if(row.undoOf!=null)word("确认撤销整份云端方案","クラウドプラン全体の取消を確定")else if(model.steps.isEmpty())word("确认收阅","受け取りを確認")else word("确认执行整份方案","プラン全体を確定"),{vm.execute{try{val result=commands.confirm(row.planId,checks);if(result.status=="EXECUTED")vm.haptic(if(result.undoOf!=null)Haptic.Restored else Haptic.Done)}catch(e:CommandRepreviewRequired){checks=emptySet();vm.haptic(Haptic.Warning)}}},Modifier.fillMaxWidth().testTag("command-confirm"),primary=true,
+        }
+        if(model.excludedSteps.isNotEmpty())Panel {
+            YText(word("已剔除的步骤","除外した手順"),14)
+            val batches by remember(row.bookId){vm.repository.db.fileWorkflowDao().statements(row.bookId)}.collectAsStateWithLifecycle(emptyList())
+            val originals=remember(batches,model.excludedSteps){batches.filter{b->plan?.steps.orEmpty().any{it.id in model.excludedSteps&&it.statementBatch()==b.id}}
+                .associate{it.id to com.yohaku.expensetracker.data.files.FileProtocols.statement(it.originalJson)}}
+            plan?.steps?.filter{it.id in model.excludedSteps}?.forEach{step->
+                val file=originals[step.statementBatch()]
+                val sourceRow=step.evidence?.row?:step.input["row"]?.jsonPrimitive?.contentOrNull
+                val original=file?.rows?.find{it.row_id==sourceRow}
+                val label=original?.let{listOf(it.date,it.summary,receiptCurrencyText(it.settlement.amount,it.settlement.currency)).joinToString(" · ")}
+                    ?:file?.source?:word("依赖步骤","依存する手順")
+                ExcludedCommandStep(commandName(step.command)+" · "+label)
+            }
+        }
+        model.batches.forEach{batch->
+            val origins by remember(row.bookId,batch.batch){vm.repository.db.cloudDao().statementOrigins(row.bookId,batch.batch)}.collectAsStateWithLifecycle(emptyList())
+            var page by remember{mutableStateOf<OriginalPage?>(null)}
+            CommandBatchReviewPanel(batch,s.accounts.find{it.id==batch.account}?.name?:batch.account,row.status=="PENDING",busy,
+                batch.requirement.key in checks,{value->checks=if(value)checks+batch.requirement.key else checks-batch.requirement.key},
+                onExclude={fact->checks=emptySet();vm.execute{commands.excludeFact(row.planId,batch.requirement.key,fact.id)}},
+                onSource={fact->vm.openCommandStatement(row.bookId,CommandStatementSource(batch.batch,fact.row,fact.component))},
+                onDetails={fact->details=model.steps.filter{it.stepId in fact.stepIds}.flatMap{it.objects}},
+                locations={fact->StatementLocationLinks(fact.locations,origins.flatMap{it.statementOrigins(batch.batch)}){page=it}})
+            page?.let{StatementSourceSheet(it,vm){page=null}}
+        }
+        if(row.status=="PENDING") {
+            YButton(if(row.undoOf!=null)word("确认撤销整份云端方案","クラウドプラン全体の取消を確定")else if(model.steps.isEmpty()&&model.excludedSteps.isNotEmpty())word("没有保留的步骤","実行する手順はありません")else if(model.steps.isEmpty())word("确认收阅","受け取りを確認")else word("确认执行整份方案","プラン全体を確定"),{vm.execute{try{val result=commands.confirm(row.planId,checks,model);if(result.status=="EXECUTED")vm.haptic(if(result.undoOf!=null)Haptic.Restored else Haptic.Done)}catch(e:CommandRepreviewRequired){checks=emptySet();vm.haptic(Haptic.Warning)}}},Modifier.fillMaxWidth().testTag("command-confirm"),primary=true,
                 enabled=!busy&&model.executable&&model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.all{it.key in checks})
         }
     }
     if(row.status in listOf("PENDING","FAILED")) {
+        if(row.excludedStepsJson!="[]")YLink(word("恢复全部原步骤并重算","元の手順をすべて戻して再試算"),{checks=emptySet();if(!busy)vm.execute{commands.restoreFactSelection(row.planId)}})
         YButton(word("重新试运行","再び試算"),{checks=emptySet();vm.execute{commands.preview(row.planId)}},Modifier.testTag("command-repreview"),enabled=!busy)
         YLink(word("拒绝此方案","このプランを拒否"),{if(!busy)vm.execute{commands.reject(row.planId);vm.haptic(Haptic.Removed)}},Modifier.testTag("command-reject"))
     }
@@ -304,6 +355,7 @@ import java.time.format.DateTimeFormatter
     return word("撤销「${title}」","「${title}」を取り消す")
 }
 @Composable private fun undoObjectType(table:String)=when(table) {
+    "statement_batches"->word("流水批次与组成关联","明細バッチと内訳の関連")
     "balance_observations"->word("账户余额观察","口座残高の観察記録")
     "receipt_item_documents"->word("本方案新增的商品文档","このプランで追加した商品文書");"analysis_preferences"->word("本方案设置的分析偏好","このプランで設定した分析項目");"attachment_links"->word("本方案建立的记录附件关系","このプランで作成した記録の添付関係");"receipts"->word("本方案建立的小票归属","このプランで作成したレシートの帰属");"receipt_images"->word("本方案建立的小票图片关系","このプランで作成したレシート画像の関連");
     "activities"->word("本方案新建的活动","このプランで作成したシーン");"activity_reserves"->word("本方案新建的预留","このプランで作成した確保");"recurrences"->word("本方案新建的周期规则","このプランで作成した定期ルール");"occurrences"->word("本方案生成的周期实例","このプランで作成した定期予定");"expected_incomes"->word("本方案新建的预计收入","このプランで作成した収入予定");"treats"->word("本方案新建的请客记录","このプランで作成したごちそう記録");"activity_budgets"->word("本方案设置的活动分类预算","このプランで設定したシーンのカテゴリ予算");"activity_participants"->word("本方案新增的活动参与关系","このプランで追加したシーンの参加関係");"book_features"->word("本方案新增的活动模式设置","このプランで追加したシーンモード設定");"treat_allocations"->word("本方案产生的请客份额","このプランによるごちそうの取り分");"reserve_uses"->word("本方案产生的预留使用关系","このプランによる確保の使用関係");"draft_media"->word("草稿暂存附件关系","下書きの添付関係");

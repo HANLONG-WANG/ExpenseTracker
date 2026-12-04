@@ -27,7 +27,7 @@ class CommandRegistry {
         RecurrenceAdapter(),RecurrenceAdapter(true),OccurrenceAdapter("resolve"),OccurrenceAdapter("update"),OccurrenceAdapter("lifecycle"),OccurrenceAdapter("link"),OccurrenceAdapter("unlink"),OccurrenceAdapter("pay"),
         ExpectedIncomeAdapter("save"),ExpectedIncomeAdapter("cancel"),ExpectedIncomeAdapter("arrive")) + financeCommandAdapters() + fileCommandAdapters() + followupCommandAdapters()
     val capabilities:List<CommandCapability> get()=adapters.map{it.capability}
-    private val content get()=buildJsonObject{put("format","yohaku.capabilities");put("version",1);put("\$defs",buildJsonObject{put("stepReference",descriptorSchema(CommandRef.serializer().descriptor))});put("commands",encoded(capabilities));put("forbidden",encoded(forbidden));put("forbiddenAlternatives",encoded(permanentAlternatives));put("limits",buildJsonObject{put("steps",maxSteps);put("targets",5000)})}
+    private val content get()=buildJsonObject{put("format","yohaku.capabilities");put("version",1);put("\$defs",buildJsonObject{put("stepReference",descriptorSchema(CommandRef.serializer().descriptor))});put("statementFactReview","batch-selection-v1");put("commands",encoded(capabilities));put("forbidden",encoded(forbidden));put("forbiddenAlternatives",encoded(permanentAlternatives));put("limits",buildJsonObject{put("steps",maxSteps);put("targets",5000)})}
     val catalogDigest:String get()=digest(content)
     fun export():JsonObject=JsonObject(content+("catalogDigest" to JsonPrimitive(catalogDigest)))
     /** Derived entirely from the v1 serializers and this registry; no independent digest. */
@@ -45,6 +45,10 @@ class CommandRegistry {
                     "id" to buildJsonObject{put("type","string");put("pattern",stepIdPattern)},
                     "command" to buildJsonObject{put("const",capability.name)},
                     "command_version" to buildJsonObject{put("const",capability.version)},
+                    "depends_on" to buildJsonObject{put("type","array");put("uniqueItems",true);put("items",buildJsonObject{put("type","string");put("pattern",stepIdPattern)})},
+                    "evidence" to if(capability.name=="entry.update")nullableSchema(patchSchema(descriptorSchema(StatementEvidenceRef.serializer().descriptor),mapOf(
+                        "sourceVersion" to buildJsonObject{put("type","string");put("pattern","^[a-f0-9]{64}$")}
+                    )))else buildJsonObject{put("type","null")},
                     "input" to buildJsonObject{put("\$ref","#/\$defs/${capability.name}")}
                 ))}))
             })}
@@ -70,6 +74,8 @@ class CommandRegistry {
         for(step in plan.steps) {
             require(step.id.matches(Regex(stepIdPattern))&&step.id !in prior){"步骤ID重复或无效 / ステップIDが重複または無効です"}
             require(step.command !in forbidden){permanentAlternative(step.command)}
+            require(step.depends_on.distinct()==step.depends_on && step.depends_on.all{it in prior}){"依赖必须指向前序步骤 / 依存先は先行ステップを指定してください"}
+            step.validateStatementEvidence()
             val adapter=adapter(step.command)
             require(step.command_version==adapter.capability.version){"未知命令版本 / 未知のコマンドバージョン"}
             validateSchema(step.input,adapter.capability.inputSchema,step.id,prior)
