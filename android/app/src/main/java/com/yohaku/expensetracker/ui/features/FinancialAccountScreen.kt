@@ -158,6 +158,7 @@ import kotlinx.serialization.encodeToString
         if(limitRuleReturn!=null)YButton(word("返回规则草稿","条件の下書きへ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm)
     }else if(tab=="manage/rules") {
+        AccountBaseVersions(s,account,finance,vm)
         modes.forEach{mode->
             val latest=rules.filter{it.mode==mode.name}.maxByOrNull{it.version}
             val rule=latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}
@@ -167,21 +168,32 @@ import kotlinx.serialization.encodeToString
                 else {
                     RecordFacts(listOf(word("版本 / 生效日","バージョン・適用日") to "${latest.version} · ${rule.effectiveFrom}",word("时区","タイムゾーン") to rule.zoneId))
                     FinancialReadiness(rule.readiness())
+                    finance.repeatedRuleDeviation(rule.id)?.let{deviation->
+                        val label=when(deviation.amount){ComparedAmount.FEE->word("费用","手数料");ComparedAmount.PRINCIPAL->word("本金","元金");ComparedAmount.TOTAL->word("合计","合計")}
+                        YText(label+" · "+word("连续两期与预计同向偏差。本期差额","2回続けて予測と同じ方向にずれています。今回の差額")+" "+Money(Currency.valueOf(account.currency),deviation.minor).display()+
+                            word("，可核对未来规则的取整与计息。","。今後の条件の端数処理・計息を確認できます。"),12)
+                    }
                     YText(financeLabel(finance.ruleValidationStatus(rule.id)),11,Modifier.testTag("finance-validation-${rule.id}"),color=LocalYohaku.current.muted)
                 }
                 YButton(if(rule==null)word("填写规则","条件を設定")else word("编辑为新版本","新バージョンとして編集"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),primary=rule==null,enabled=!busy)
             }
         }
-        if(rules.isNotEmpty()) {
+        val versions=rules+finance.storedRules.filter{it.accountId==account.id&&it.mode==BILLING_BASE}
+        if(versions.isNotEmpty()) {
             YButton(word("规则版本历史","条件のバージョン履歴")+if(history)" −"else " +",{history=!history},Modifier.testTag("finance-rule-history"))
-            if(history)rules.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
+            if(history)versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
                 YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),14)
                 YText(version.effectiveFrom,12)
-                FinancialReadiness(vm.repository.json.decodeFromString<FinancialRuleVersion>(version.json).readiness())
-                YText(financeLabel(finance.ruleValidationStatus(version.id)),11)
+                if(version.mode!=BILLING_BASE) {
+                    FinancialReadiness(version.definition().readiness())
+                    YText(financeLabel(finance.ruleValidationStatus(version.id)),11)
+                }
                 YButton(word("查看当时规则","当時の条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id})
                 if(historyVersion==version.id) {
-                    FinancialRuleFacts(vm.repository.json.decodeFromString(version.json),s,finance.bills)
+                    val definition=version.definition()
+                    definition.billingBaseId?.let{id->YText(word("引用的基础版本","参照先の共通条件")+" v"+finance.storedRules.single{it.id==id}.version,12)}
+                    FinancialRuleFacts(definition,s,finance.bills)
+                    BillingExample(definition.billing,definition.effectiveFrom,s)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
                     saved?.let{id->YLink(word("预览撤销这次规则保存","条件保存の取消内容を確認"),{vm.execute{
                         val undo=vm.commands.prepareUndo(id);vm.commands.preview(undo.planId);vm.openCommandPlan(undo.planId)

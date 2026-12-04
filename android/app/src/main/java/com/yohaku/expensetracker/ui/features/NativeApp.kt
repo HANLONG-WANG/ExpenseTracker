@@ -783,7 +783,9 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             val proposed=opening.toBigDecimalOrNull()?.let{runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()}
             if(proposed!=null&&proposed!=original.openingMinor)YText(word("保存后账户余额：","保存後の残高：")+Money(currency,Math.addExact(s.balance(original)-original.openingMinor,proposed)).display(),16,Modifier.padding(top=16.dp),number=true)
         }
-        YButton(word("保存账户信息","口座情報を保存"),{
+        if(original==null && type.debt)key(type){AccountBillingSetup(s,vm,name,type,currency,opening,date,cardDefault.takeIf{type==AccountType.CREDIT},reminderChange){id->
+            vm.haptic(Haptic.Done);onClose();vm.entry.value?.takeIf{it.accountId==null}?.let{vm.changeEntry(s.book.id,it.copy(accountId=id))}
+        }}else YButton(word("保存账户信息","口座情報を保存"),{
             if(saving)return@YButton
             saving=true
             val submittedName=name;val submittedType=type;val submittedCurrency=currency;val submittedOpening=opening;val submittedDate=date

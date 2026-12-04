@@ -22,6 +22,33 @@ class FinancialStorageTest {
     private val clock=Clock.fixed(Instant.parse("2026-10-15T00:00:00Z"),ZoneId.of("Asia/Tokyo"))
     private fun rule(book:String,card:String,bank:String?)=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",billing=BillingRule(31,true,1,27,bank))
 
+    @Test fun sharedBillingSettingsStayIndependentOfModesAndPreserveHistoricalExceptions()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val repo=LedgerRepository(db,clock)
+            val book=repo.createBook("账期",Currency.JPY)
+            val card=repo.saveAccount(book,"卡",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
+            val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
+            val dao=db.financialDao()
+            assertTrue(dao.storedRules(book,card).isEmpty())
+            val base=rule(book,card,bank).copy(billingBaseOnly=true)
+            suspend fun save(rule:FinancialRuleVersion)=checkNotNull(repo.commitFinancialRule(repo.previewFinancialRule(book,card,rule)))
+            val first=save(base)
+            assertTrue(dao.rules(book,card).isEmpty())
+            assertTrue(dao.plans(book,card).isEmpty())
+            val exception=base.copy(billingBaseOnly=false,billingBaseId=first,billing=base.billing!!.copy(paymentDay=14))
+            save(exception)
+            val second=save(base.copy(effectiveFrom="2026-11-01",billing=base.billing!!.copy(paymentDay=9)))
+            val inherited=base.copy(effectiveFrom="2026-11-02",mode=FinanceMode.INSTALLMENT,billingBaseOnly=false,billing=null,billingBaseId=second)
+            save(inherited)
+            val effective=LocalDate.parse("2026-11-05")
+            assertEquals(14,repo.effectiveFinancialRule(book,card,FinanceMode.SINGLE,effective)!!.billing!!.paymentDay)
+            assertEquals(9,repo.effectiveFinancialRule(book,card,FinanceMode.INSTALLMENT,effective)!!.billing!!.paymentDay)
+            assertNull(dao.storedRules(book,card).single{it.mode=="INSTALLMENT"}.definition().billing)
+            assertEquals(first,dao.storedRules(book,card).billingBase(card,"2026-10-31")!!.id)
+        }finally{db.close()}
+    }
+
     @Test fun incompleteRulesAndManualSchedulesSurviveReopenWithoutCreatingMoney()=runBlocking {
         val name="finance-storage-verification.db"
         context.deleteDatabase(name)

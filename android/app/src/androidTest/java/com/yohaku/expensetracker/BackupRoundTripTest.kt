@@ -14,7 +14,7 @@ import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
-import com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput
+import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.json.*
 import com.yohaku.expensetracker.domain.merchant.*
 import com.yohaku.expensetracker.domain.reminders.ReminderPreferences
@@ -61,6 +61,9 @@ class BackupRoundTripTest {
             val other=repo.createBook("旅行",Currency.CNY,"objects","zh")
             val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,80000),"2026-10-01")
             val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE",statementReminderEnabled=false)
+            val settings=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",
+                billing=BillingRule(31,true,1,27,account,true),billingBaseOnly=true)
+            val settingsId=checkNotNull(repo.commitFinancialRule(repo.previewFinancialRule(book,card,settings)))
             fun yen(n:Long)=Money(Currency.JPY,n)
             val creditPlan=checkNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"既知の請求",com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,
                 listOf(KnownBillInput("2026-10-21",50000,50000,0,account)),50000,true))))
@@ -137,19 +140,22 @@ class BackupRoundTripTest {
             val archive=File(root,"backup.yohaku")
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             // Change each storage domain after export, including a new book that restore must remove.
-            repo.updateBook(repo.dao.book(book)!!.copy(name="Changed"))
-            repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE",statementReminderEnabled=true))
-            val supplemented=payment.copy(eventId=paymentId,sourceFee=yen(120),received=yen(50000),paymentEvidence="銀行手数料明細")
-            assertEquals(paymentId,repo.commitFinancialLedger(repo.previewRepayment(book,supplemented)))
-            assertEquals(0L,db.financialDao().repayment(book,paymentId)!!.unexplainedMinor)
-            prefs.waitForStatement(wait.copy(until="2026-12-31"))
-            repo.createBook("Only after backup",Currency.USD)
-            repo.dao.putEvent(event.copy(note="Changed"))
-            db.monthlyDao().savePlan(monthlyPlan.copy(text="Changed"));db.monthlyDao().update(monthlyReview.copy(planId="Changed"))
-            db.fileWorkflowDao().deleteObservation(book,reading.id)
-            commands.restoreFactSelection(plan.plan_id)
-            original.writeText("Changed image")
-            prefs.setScanAutoCapture(false);prefs.setScanAutoProcess(true);prefs.setPhotoSaveOriginal(false);prefs.setHapticsEnabled(true);prefs.setAutomaticReferenceRates(true);prefs.saveReminderSettings(book,ReminderPreferences(time="12:30"))
+            suspend fun mutateAfterBackup() {
+                repo.updateBook(repo.dao.book(book)!!.copy(name="Changed"))
+                repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE",statementReminderEnabled=true))
+                val supplemented=payment.copy(eventId=paymentId,sourceFee=yen(120),received=yen(50000),paymentEvidence="銀行手数料明細")
+                assertEquals(paymentId,repo.commitFinancialLedger(repo.previewRepayment(book,supplemented)))
+                assertEquals(0L,db.financialDao().repayment(book,paymentId)!!.unexplainedMinor)
+                prefs.waitForStatement(wait.copy(until="2026-12-31"))
+                repo.createBook("Only after backup",Currency.USD)
+                repo.dao.putEvent(event.copy(note="Changed"))
+                db.monthlyDao().savePlan(monthlyPlan.copy(text="Changed"));db.monthlyDao().update(monthlyReview.copy(planId="Changed"))
+                db.fileWorkflowDao().deleteObservation(book,reading.id)
+                commands.restoreFactSelection(plan.plan_id)
+                original.writeText("Changed image")
+                prefs.setScanAutoCapture(false);prefs.setScanAutoProcess(true);prefs.setPhotoSaveOriginal(false);prefs.setHapticsEnabled(true);prefs.setAutomaticReferenceRates(true);prefs.saveReminderSettings(book,ReminderPreferences(time="12:30"))
+            }
+            mutateAfterBackup()
             val stage=File(root,"import")
             val manifest=archive.inputStream().use{BackupArchive.extract(it,stage,BACKUP_SCHEMA_VERSION)}
             assertEquals(setOf(book,other),manifest.books.map{it.id}.toSet())
@@ -163,6 +169,7 @@ class BackupRoundTripTest {
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
             val recovered=db.financialDao().graph(book).first()!!
+            assertEquals(settings.copy(id=settingsId),recovered.storedRules.single{it.id==settingsId}.definition())
             assertEquals(versions,recovered.requests.sortedBy{it.version})
             assertEquals(requestFile.rows.map{it.row_id},recovered.currentRequests().single().facts().sourceRows)
             assertEquals("2026-11-06",recovered.currentRequests().single().paymentDate)
@@ -180,18 +187,7 @@ class BackupRoundTripTest {
             assertTrue(manifest.entries.none{it.sha256==source.sha256})
             assertFalse(repo.dao.account(book,card)!!.statementReminderEnabled)
             assertEquals("ACCOUNT_RULE",repo.dao.account(book,card)!!.defaultCardPayment)
-            val repayment=db.financialDao().repayment(book,paymentId)!!
-            val credit=db.financialDao().repaymentAllocations(book,paymentId).single()
-            assertEquals(creditBill.id,credit.billId);assertEquals(3000L,credit.creditedMinor)
-            assertEquals("JPY",credit.creditedCurrency);assertEquals("明細 A",credit.creditEvidence);assertNull(credit.principalMinor)
-            assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)
-            assertNull(repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
-            assertEquals(0L,repayment.sourceFeeMinor);assertEquals(payment.paymentEvidence,repayment.paymentEvidence)
-            assertTrue(expected.expenseComponents.none{it.eventId==paymentId})
-            val exported=repo.commandExports(book,RecordScope("account",account=account)).records!!.records.single{it.id==paymentId}.financial!!
-            assertEquals(JsonPrimitive(120L),exported["unexplainedMinor"])
-            assertEquals(JsonPrimitive("JPY"),exported["unexplainedCurrency"])
-            assertEquals(JsonPrimitive(payment.paymentEvidence),exported["paymentEvidence"])
+            assertRestoredRepayment(repo,book,account,paymentId,creditBill.id,payment.paymentEvidence,expected)
             val restored=prefs.statementWaits.first().single()
             assertTrue(restored.hides(book,card,wait.reason,"2026-11-29"))
             assertFalse(restored.hides(book,card,wait.reason,"2026-11-30"))
@@ -205,5 +201,20 @@ class BackupRoundTripTest {
             }
             assertFalse(layout.journal.exists())
         }finally{db.close();scope.coroutineContext[Job]!!.cancelAndJoin();root.deleteRecursively()}
+    }
+    private suspend fun assertRestoredRepayment(repo:LedgerRepository,book:String,account:String,paymentId:String,billId:String,evidence:String?,expected:BookSnapshot) {
+        val db=repo.db
+        val repayment=db.financialDao().repayment(book,paymentId)!!
+        val credit=db.financialDao().repaymentAllocations(book,paymentId).single()
+        assertEquals(billId,credit.billId);assertEquals(3000L,credit.creditedMinor)
+        assertEquals("JPY",credit.creditedCurrency);assertEquals("明細 A",credit.creditEvidence);assertNull(credit.principalMinor)
+        assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)
+        assertNull(repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
+        assertEquals(0L,repayment.sourceFeeMinor);assertEquals(evidence,repayment.paymentEvidence)
+        assertTrue(expected.expenseComponents.none{it.eventId==paymentId})
+        val exported=repo.commandExports(book,RecordScope("account",account=account)).records!!.records.single{it.id==paymentId}.financial!!
+        assertEquals(JsonPrimitive(120L),exported["unexplainedMinor"])
+        assertEquals(JsonPrimitive("JPY"),exported["unexplainedCurrency"])
+        assertEquals(JsonPrimitive(evidence),exported["paymentEvidence"])
     }
 }

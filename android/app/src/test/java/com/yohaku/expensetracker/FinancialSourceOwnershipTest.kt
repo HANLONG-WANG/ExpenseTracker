@@ -37,7 +37,7 @@ class FinancialSourceOwnershipTest {
             val rule=FinancialRuleVersion(id,book.id,account.id,FinanceMode.SINGLE,start,"Asia/Tokyo",BillingRule(closingDay=day))
             return FinancialRuleEntity(book.id,id,account.id,"SINGLE",version,start,Json.encodeToString(rule),0)
         }
-        val f=graph(emptyList()).copy(rules=listOf(row(1,"2026-10-01",31),row(2,"2026-11-20",25)))
+        val f=graph(emptyList()).copy(storedRules=listOf(row(1,"2026-10-01",31),row(2,"2026-11-20",25)))
         fun close(date:String)=nextStatementClose(f,account.id,setOf("SINGLE"),java.time.LocalDate.parse(date)).toString()
         assertEquals("2026-11-25",close("2026-10-31"))
         assertEquals("2026-12-25",close("2026-11-25"))

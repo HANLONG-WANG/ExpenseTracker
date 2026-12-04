@@ -116,3 +116,5 @@ command-plan schema 由注册表完整生成，含全部91条命令的 inputSche
 流水事实确认能力通过 statementFactReview 的 batch-selection-v1 标记协商。范围记录可查来源版本、实际关联、组成候选及账单修订。手机按批次重算保留步骤、两期与实际付款银行，依赖声明见办理协议。
 
 还款按目标记录归属。financialRepayment.save / confirm 的 allocations 可分别传债务币种的 credited 与 creditEvidence。记录范围内导出 creditedMinor、creditedCurrency、creditEvidence。既有银行出账传 eventId，可附 expectedEventRevision；整期凭据可传 requestId 和 requestVersion。补证与确认都修订原付款，只有经确认的本金减少欠款。
+
+账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。

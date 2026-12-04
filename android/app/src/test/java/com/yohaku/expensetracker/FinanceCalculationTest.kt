@@ -62,6 +62,16 @@ class FinanceCalculationTest {
         assertEquals(1479L,second.value.feeMinor)
     }
 
+    @Test fun weekendCandidateCrossesMonthWithoutShiftingTheFollowingContractualMonth() {
+        val billing=BillingRule(15,true,0,31,"bank",true)
+        val first=billingDates(LocalDate.parse("2026-01-15"),billing)
+        assertEquals("2026-02-02",first.paymentDate.toString())
+        assertEquals("2026-03-02",billing.monthlyPayment(first.paymentDate,1).toString())
+        assertEquals("2026-03-31",billing.monthlyPayment(first.paymentDate,2).toString())
+        val actual=LocalDate.parse("2026-02-03")
+        assertEquals(actual,billingDates(first.closingDate,billing,actual).paymentDate)
+    }
+
     @Test fun closingBoundaryMonthEndAndActualDateOverride() {
         val rule = BillingRule(31,true,1,31,"bank-id")
         assertTrue(rule.copy(closingDay=20,paymentDay=5,paymentMonthOffset=0).issues().contains("billing.paymentOrder"))

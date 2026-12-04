@@ -2,12 +2,11 @@ package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
-import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
+import com.yohaku.expensetracker.domain.finance.contractualMonth
 import com.yohaku.expensetracker.domain.model.AccountType
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.domain.model.Currency
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -27,8 +26,11 @@ internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPla
     if(plan.origin=="CARD_ENTRY" && event?.cardBillingMonth!=null && event.cardPaymentChoice !in setOf("BONUS","DEFERRED"))
         return YearMonth.parse(event.cardBillingMonth).plusMonths(bill.number-1L)
     val rule=finance.rules.firstOrNull{it.id==bill.ruleVersionId}
-    val offset=rule?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).billing?.paymentMonthOffset}?:return null
-    return YearMonth.parse((bill.predictedDate?:bill.date).take(7)).minusMonths(offset.toLong())
+    val billing=rule?.definition()?.billing?:return null
+    val offset=billing.paymentMonthOffset?:return null
+    val predicted=LocalDate.parse(bill.predictedDate?:bill.date)
+    val month=if(billing.shiftWeekend==true)billing.paymentDay?.let{billing.contractualMonth(predicted,it)} else null
+    return (month?:YearMonth.from(predicted)).minusMonths(offset.toLong())
 }
 
 internal fun BookSnapshot.componentTargets(finance:FinancialGraph,file:StatementFile,c:StatementComponent):List<FinancialBillEntity> {

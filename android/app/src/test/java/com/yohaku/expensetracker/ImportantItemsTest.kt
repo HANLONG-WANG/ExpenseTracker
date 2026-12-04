@@ -36,7 +36,7 @@ class ImportantItemsTest {
         val rule=FinancialRuleVersion("rule",b,card,FinanceMode.INSTALLMENT,"2026-10-01","Asia/Tokyo",
         deadlines=listOf(ChangeDeadline(bill.id,FinanceMode.INSTALLMENT,"2026-10-18","18:00","Asia/Tokyo")))
         fun entity(id:String,version:Int,rule:FinancialRuleVersion)=FinancialRuleEntity(b,id,card,"INSTALLMENT",version,rule.effectiveFrom,kotlinx.serialization.json.Json.encodeToString(FinancialRuleVersion.serializer(),rule),version.toLong())
-        val f=fixture.graph.copy(rules=listOf(entity("old",1,rule),entity("current",2,rule.copy(deadlines=rule.deadlines.map{it.copy(date="2026-10-20")})),
+        val f=fixture.graph.copy(storedRules=listOf(entity("old",1,rule),entity("current",2,rule.copy(deadlines=rule.deadlines.map{it.copy(date="2026-10-20")})),
         entity("future",3,rule.copy(effectiveFrom="2026-11-01",deadlines=rule.deadlines.map{it.copy(date="2026-11-20")}))))
         var s=fixture.snapshot()
         assertEquals("2026-10-20",s.financialDeadlines(f,"2026-10-15","2027-01-15").single().deadline.date)

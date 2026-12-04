@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.yohaku.expensetracker.ui.theme.word
 
 @Composable internal fun financeLabel(name:String):String=when(name) {
+    "BILLING_BASE"->word("账户基础账期","口座共通の締日・引落条件")
     "SINGLE"->word("一次付","一括払い")
     "INSTALLMENT"->word("分期","分割払い")
     "REVOLVING"->word("循环还款","リボ")

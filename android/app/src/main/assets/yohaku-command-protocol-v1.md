@@ -170,6 +170,8 @@
 ## 信用卡字段在哪里
 
 - account.save：名称、类型、币种、期初欠款与日期；编辑时 account 指向已有账户。类型不能改，有历史时币种不能改。type 即使在编辑时也默认 CREDIT，因此编辑银行/现金/贷款/IC账户必须显式传入其原类型。account 省略或 null 都表示新建；名称、币种、期初金额和日期每次必须给出。可附 creditLimit 设置总/分期/循环/共用子额度、占用基准、恢复方式和延迟天数、占用口径与起点、时区。省略保留已有额度配置。statementReminderEnabled 控制银行及信用卡的流水核对提醒；新建默认 true，编辑省略或 null 保留已有值。defaultCardPayment 只用于 CREDIT 新录入，支持 SINGLE、ACCOUNT_RULE（使用卡片自动リボ规则）、REVOLVING。编辑时省略或 null 保留原值；新建信用卡默认 SINGLE，其他类型无此设置。卡上次手动保存的明确选择优先于卡默认。creditLimit 不含 accountId，继承本步骤账户。共享额度组的创建/完整成员管理用 creditLimitGroup.save。
+- 账户共享账期也通过 financialRule.addVersion 保存。卡使用 SINGLE，网贷使用 CREDIT_LINE，设置 billingBaseOnly=true 并给出完整 billing。此步骤只保存账户基础版本，不启用模式、不回填、不建池。单独建户可以跳过。启用模式时按业务日期选择该账户已生效的基础版本（同日取最新），billingBaseId 接受已有规则 ID 或前一步 rule 输出；省略 billing 表示继承，billing 中的非空字段是该模式的例外，其他字段沿用所引基础版本。保存后的引用固定到该版。未使用基础版本的旧规则继续按原 billing 解释。
+- billing.shiftWeekend=true 仅将周末候选顺延到周一。平台实际扣款日期来自账单；已知期初首期使用 financialManualPlan.save、opening=true，不再记消费。technicalDefaultsVersion=1 的技术参数须同时传实际值与 technicalSources 数组（field 与 SYSTEM_DEFAULT、USER_EDITED 或 STATEMENT）。未记录来源的旧值保持未知。年率、实际本金和支付方式从业务资料取得。手机新建版本使用年度365天、不含起日含止日、期末向下取整、费用优先和尾差置末的预计口径；账单确认优先。
 - financialRule.addVersion：按本账户、本模式追加完整版本。手机一次列出受影响的预测、受保护期次、阻断原因及可回填的历史消费，再在重核通过后一起提交。在本版生效区间内，只为已记录明确方式且未认领的消费建立可计算的一次付或分期预测；自动リボ消费保留消费时的方式事实。已有关联的付款、办理记录、逾期及确认账单均保留。已有预测含 SINGLE 和依据齐备的账户池。整批撤销恢复原计划、账单与来源占用，也移除本批创建的版本和预测。rule 是能力清单里的规则结构，不含 id/bookId/accountId。信用卡模式 SINGLE、INSTALLMENT、REVOLVING；覆盖账期、扣款账户、奖金月窗口、分期费表/尾差、循环利息/余额阶梯/自动循环/付款分配/办理期限。paymentAccount 可用有类型引用并覆盖 billing.paymentAccountId；省略或 null 时保留本次 rule 中的扣款设置。rule.billing.paymentAccountId 和 rule.deadlines[].billId 也支持 schema 标明的有类型引用；其他字符串字段不能塞入引用对象。保存不完整规则允许，但不表示已核验或可计算。
 - 负债账户结构导出的 attention 是按原因计数的待办。例如 CARD_PAYMENT_CHOICE_REQUIRED、UNASSIGNED_OPENING、RECONCILIATION_REMAINDER、BILL_PAYMENT_ACCOUNT，以及对应消费规则的 CARD_* 缺项。账户中的收起操作只影响手机提示。银行入账流水补借入使用 financialBorrowing.save，合同日期 date 与实际到账日 receivedDate 可分别填写；之后按实际 posting 核对原行。同账本、同账户及方向、按文件口径的日期、实际入账币种和金额一致，且原行与未占用分录互为唯一对应时才自动匹配。同日同额多笔列为候选，由用户选择。
 - financialRule.addVersion 的 annualRate、totalRate 用非负小数字符串表达比例，例如 `"0.18"` 表示 18%。未知时省略或传 null。feePerHundred 为非负数值字符串。
@@ -284,7 +286,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 - `financialRule.addVersion` 覆盖全部信用卡/贷款模式与还款方法；`financialRule.validate` 根据同一期预测和实际确认账单生成核验结果，不接受云端指定“核验通过”。
 - `financialManualPlan.save` 记录完整或部分已知逐期安排；`financialPrediction.save` 新建/重算规则预测。二者输出 `prediction`。新建的手工安排和规则预测需手机事实声明。`financialBill.resolve` 输入 planId（可前步 prediction 引用）及 number，输出 `bill`；`financialBill.confirm` 保存实际账单并要求用户核对，仍输出 bill；核验命令输出 validation。
 - `financialBill.confirm` 只录一张平台账单。原金额、组成、日期及付款银行一致时保留其他期的数值并同步确认依据。有变化时，手机试运行列出可重算的后续未确认期、保留的已确认期、已关联付款、逾期或已办理项及逐项受阻原因。仅有总额也可确认，本金拆分留空。原先已经变化的来源、规则、池成员或既有清偿仍须核对。确认页的 `billConfirmation` 影响与账单、预测、历史同属本次手机 USER_FACT 核对范围。已办理事实、银行实际分录按各自记录保留。
-- `financialPool.save` 建立、采纳已有安排、对账或重算余额池，输出 prediction。明确 openingMinor、sourceDate 和 terms；不猜期初范围，未分配还款按 `unallocatedShares:[{eventId,minor}]` 指定（eventId 支持类型引用）；adoptedFees 明确采纳安排的费用归属。旧池付款变更历史自动保留，不能借重算抹除。
+- `financialPool.save` 建立、采纳已有安排、对账或重算余额池，输出 prediction。明确 openingMinor 与 sourceDate。已有池须提交明确 terms。新池可给出明确 terms，也可在能力支持时改给 candidateCount（1–1200）由手机从同模式首期依据与账期条件推算区间、扣款日及起始序号；付款日或区间无法推出时须补资料。两种输入互斥；不猜期初范围，未分配还款按 `unallocatedShares:[{eventId,minor}]` 指定（eventId 支持类型引用）；adoptedFees 明确采纳安排的费用归属。旧池付款变更历史自动保留，不能借重算抹除。
 - `financialArrangement.record` 的 `input` 使用完整安排业务字段，支持分期/循环、手工逐期、池转出、并池、原费用处理、清偿分配迁移和贷款额度影响；外层 `appliedAt` 是用户提供的实际办理时刻。输出 prediction、arrangement。`financialArrangement.reconcile` 重核来源、退款、清偿、原保留账期及池证据，输出 prediction；poolUnallocatedShares 是已有付款 ID 到整数的映射。资料缺失或冲突整批失败。
 - `financialPool.changePayment` 使用 `{input:{planId,effectiveDate,setting,feeMinor,...},appliedAt}`，记录已办理的共同月付款变更，输出 prediction。
 - `financialBatchRevolving.apply` 使用 `{input:{accountId,paymentDate,planIds,principalMinor,poolId,effectiveDate,feeMinor,...},appliedAt}`。planIds 是固定目标集合，输出 `batch`（revolvingBatch）；`financialBatchRevolving.undo` 输入 undoGroupId，可引用前步 batch，恢复一次既有批量转循环操作。
@@ -305,7 +307,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 
 ## 完整示例：新信用卡、额度与当前还款规则
 
-用户描述一张日本新信用卡：总额度30万日元，目前无欠款，月底结账，次月27日从已有日元银行账户扣款，未另说明方式和额度政策。假设任务asOfDate=2026-11-02、zoneId=Asia/Tokyo，银行ID为bank-1。可以直接给下列两步提案，不追问约定已能解决的字段；book_id、UUID、digest、名称和账户ID须替换成本次实际值。此例无欠款，所以不创建零本金预测。
+用户描述一张日本新信用卡：总额度30万日元，目前无欠款，月底结账，次月27日从已有日元银行账户扣款，未另说明方式和额度政策。假设任务asOfDate=2026-11-02、zoneId=Asia/Tokyo，银行ID为bank-1。可以直接给下列三步提案，不追问约定已能解决的字段；book_id、UUID、digest、名称和账户ID须替换成本次实际值。此例无欠款，所以不创建零本金预测。
 
 ```json
 {
@@ -320,9 +322,13 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
       "name":"新信用卡","type":"CREDIT","defaultCardPayment":"SINGLE","statementReminderEnabled":true,"currency":"JPY","openingMinor":0,"openingDate":"2026-11-02",
       "creditLimit":{"totalMinor":300000,"installmentMinor":null,"revolvingMinor":null,"sharing":null,"combinedMinor":null,"effectiveFrom":"2026-11-02","basisDate":"2026-11-02","usedTotalMinor":0,"usedInstallmentMinor":0,"usedRevolvingMinor":0,"recovery":null,"usageBasis":null,"zoneId":"Asia/Tokyo","usageStart":null,"recoveryDelayDays":0}
     }},
-    {"id":"rule","command":"financialRule.addVersion","command_version":1,"input":{
+    {"id":"base","command":"financialRule.addVersion","command_version":1,"input":{
       "account":{"ref":"card","output":"account"},"paymentAccount":"bank-1",
-      "rule":{"mode":"SINGLE","effectiveFrom":"2026-11-02","zoneId":"Asia/Tokyo","billing":{"closingDay":31,"closingDayInCurrentBill":true,"paymentMonthOffset":1,"paymentDay":27}}
+      "rule":{"billingBaseOnly":true,"mode":"SINGLE","effectiveFrom":"2026-11-02","zoneId":"Asia/Tokyo","billing":{"closingDay":31,"closingDayInCurrentBill":true,"paymentMonthOffset":1,"paymentDay":27}}
+    }},
+    {"id":"rule","command":"financialRule.addVersion","command_version":1,"input":{
+      "account":{"ref":"card","output":"account"},
+      "rule":{"mode":"SINGLE","effectiveFrom":"2026-11-02","zoneId":"Asia/Tokyo","billingBaseId":{"ref":"base","output":"rule"}}
     }}
   ]
 }

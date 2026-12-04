@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.rotate
@@ -60,10 +61,15 @@ import com.yohaku.expensetracker.ui.theme.*
         SettingsRow(word("备份与恢复","バックアップと復元"),onBackup,"settings-backup")
         SettingsRow(word("从 CSV 导入","CSV から移行"),onCsv,"settings-csv",last=true)
     }
+    var billingHelp by rememberSaveable{mutableStateOf(false)}
     SettingsGroup(word("其他","その他")) {
+        SettingsRow(word("账户账期与预计金额","口座の締日と予測額"),{billingHelp=true})
         SettingsRow(word("回收站 · 30天","ごみ箱 · 30日"),onTrash,last=true)
     }
     YText("余量 / ヨハク / YOHAKU",12,color=t.muted)
+    if(billingHelp)YSheet(word("账户账期与预计金额","口座の締日と予測額"),{billingHelp=false}){
+        YText(word("在账户的金融规则中保存基础账期，再选需要沿用的付款方式。技术参数的来源与版本可在高级设置核对。≈ 表示预计，实际扣款以平台账单为准。","口座の金融条件で共通の締日・引落条件を保存し、各方式で参照します。技術設定の根拠と版は詳細設定で確認できます。≈ は予測額で、実際の引落は明細で確定します。"),14)
+    }
     if(showPhotoStorage)YSheet(word("照片保存方式","写真の保存方法"),{showPhotoStorage=false}) {
         YText(word("所有账本共用；作为新表单的默认值，导入时仍可切换。","全帳簿共通の新しいフォームの初期設定です。取り込み時にも切り替えられます。"),12,color=t.muted)
         listOf(false,true).forEach{original->YButton(word(if(original)"原样保存"else"节省空间",if(original)"そのまま保存"else"省容量"),{vm.execute{vm.preferences.setPhotoSaveOriginal(original)}},Modifier.fillMaxWidth().testTag("photo-storage-$original"),primary=photoOriginal==original,enabled=photoOriginal!=null,haptic=Haptic.Select)}

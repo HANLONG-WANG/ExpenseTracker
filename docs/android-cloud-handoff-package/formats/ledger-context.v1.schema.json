@@ -40,7 +40,7 @@
           },
           "values": {
             "type": "object",
-            "description": "For a debt account, nextDebitDate and nextDebitBillIds refer to the first outstanding date on or after asOfDate. Financial bill amounts are in the plan currency. Optional fields may be absent in older exports.",
+            "description": "For a debt account, nextDebitDate and nextDebitBillIds refer to the first outstanding date on or after asOfDate. Financial bill amounts are in the plan currency. Financial rule items named BILLING_BASE carry account-level billing settings. Mode definitions with billingBaseId pin that base; an explicit billing object overrides it. Old mode rules have independent billing. Optional fields may be absent in older exports.",
             "properties": {
               "nextDebitDate": {
                 "anyOf": [

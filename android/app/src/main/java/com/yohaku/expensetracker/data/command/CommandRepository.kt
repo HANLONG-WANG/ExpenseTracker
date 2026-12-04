@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.command
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.db.definition
 import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
@@ -86,7 +87,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         val rule=review.rule
         val today=LocalDate.now(ledger.clock)
         if(today.toString()!=review.asOf||ledger.financialReviewState(rule.bookId)!=review.before)return@withTransaction null
-        val definition=JsonObject(encoded(rule).jsonObject-setOf("id","bookId","accountId"))
+        val definition=JsonObject(encoded(review.row.definition()).jsonObject-setOf("id","bookId","accountId"))
         val input=buildJsonObject{put("account",rule.accountId);put("rule",definition)}
         val step=CommandStep("rule","financialRule.addVersion",1,input)
         val account=review.before.ledger.accounts.first{it.id==rule.accountId}
@@ -101,6 +102,42 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             confirmationJson=storeCommandJson(commandJson.encodeToString(model)),executionContextJson=commandJson.encodeToString(context),
             executionJson=storeCommandJson(commandJson.encodeToString(execution))))
         rule.id
+    }
+
+    private fun initializationRow(plan:CommandPlan)=CommandPlanEntity(plan.plan_id,plan.book_id,"","local","","",0,"","local-card:"+plan.plan_id,
+        storeCommandJson(commandJson.encodeToString(plan)),plan.context_digest,createdAt=ledger.clock.millis())
+
+    internal suspend fun previewInitialization(input:AccountInitialization)=previewLocalFinance(input,input.book,input.name,input.steps())
+
+    internal suspend fun <T> previewLocalFinance(input:T,book:String,name:String,steps:List<CommandStep>):LocalFinanceReview<T> {
+        val plan=CommandPlan("yohaku.command-plan",1,UUID.randomUUID().toString(),book,registry.catalogDigest,digest(encoded(steps)),name,steps=steps)
+        val today=LocalDate.now(ledger.clock)
+        val context=ExecutionContext(today.toString(),ledger.clock.zone.id,today.plusDays(366).toString(),preferences?.referenceRateCache()?.rates.orEmpty())
+        try {
+            db.withTransaction {
+                dao.insert(initializationRow(plan))
+                val (normalized,model)=run(plan,null,context)
+                require(model.executable)
+                throw TrialRollback(normalized,model)
+            }
+        }catch(trial:TrialRollback){return LocalFinanceReview(input,plan,trial.normalized,trial.confirmation)}
+    }
+
+    internal suspend fun commitInitialization(review:AccountInitializationReview,checks:Set<String>)=
+        commitLocalFinance(review,checks).outputs.getValue("card").getValue("account")
+
+    internal suspend fun commitLocalFinance(review:LocalFinanceReview<*>,checks:Set<String>):CommandExecutionRecord=db.withTransaction {
+        val model=review.model
+        require(checks==model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.map{it.key}.toSet())
+        if(model.context.asOfDate!=LocalDate.now(ledger.clock).toString()||model.context.zoneId!=ledger.clock.zone.id)throw CommandRepreviewRequired()
+        val row=initializationRow(review.plan)
+        dao.insert(row)
+        val (normalized,actual,execution)=run(review.plan,review.normalized,model.context)
+        CommandConfirmationComparator.firstDifference(model,actual)?.let{throw CommandRepreviewRequired(it)}
+        dao.update(row.copy(status="EXECUTED",executedAt=ledger.clock.millis(),normalizedJson=storeCommandJson(commandJson.encodeToString(normalized)),
+            checksJson=commandJson.encodeToString(checks.sorted()),confirmationJson=storeCommandJson(commandJson.encodeToString(actual)),
+            executionContextJson=commandJson.encodeToString(model.context),executionJson=storeCommandJson(commandJson.encodeToString(execution))))
+        execution
     }
 
     /** Local-only plan identity. Never accepts an inverse command through the cloud parser. */

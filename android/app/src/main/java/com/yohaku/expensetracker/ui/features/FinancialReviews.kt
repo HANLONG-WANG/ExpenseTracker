@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.repository.*
-import com.yohaku.expensetracker.data.db.FinancialBillEntity
+import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
@@ -46,7 +46,7 @@ import com.yohaku.expensetracker.ui.theme.*
         is Calculation.Ready->{
             YText(word("仅计算预览，不创建计划或付款。","計算プレビューのみ。プラン・支払は作成しません。"),11,color=LocalYohaku.current.muted)
             val periods=result.value.sortedBy{it.date}
-            ArrangementRows(word("试算期次","試算の各回"),periods.map{ArrangementMoneyRow(it.date.toString(),it.principalMinor,it.feeMinor,it.totalMinor,null)},currency,
+            ArrangementRows(word("≈ 预计各期","≈ 各回の予測"),periods.map{ArrangementMoneyRow(it.date.toString(),it.principalMinor,it.feeMinor,it.totalMinor,null)},currency,
                 basisId="trial",remainingByRow=periods.map{it.remainingPrincipalMinor},periodNumbers=periods.map{it.number},rowTag={"finance-trial-period-${periods[it].number}"})
 
         }
@@ -91,6 +91,10 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
         YText(r.rule.effectiveFrom+(r.untilExclusive?.let{word(" 至 $it 前"," ～ $it の前日まで")}?:word(" 起"," から")),12)
         ConfirmationImpactFacts("rule.impact",r.periods,r.issues,r.retainedFacts,Currency.valueOf(account.currency))
     }
+    r.rule.billingBaseId?.let{id->r.before.finance.storedRules.single{it.id==id}.let{base->
+        YText(word("引用账户基础账期","参照する口座共通条件")+" · v"+base.version+" · "+base.effectiveFrom,12)
+    }}
+    BillingExample(r.rule.billing,r.rule.effectiveFrom,r.before.ledger)
     when(val readiness=r.readiness) {
         is RuleReadiness.Incomplete->{
             val explained=r.issues.map(::ruleIssueKey).toSet()
@@ -99,7 +103,7 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
         }
         else->FinancialReadiness(readiness)
     }
-    val names=r.before.ledger.accounts.associate{it.id to it.name}+r.before.finance.bills.associate{bill->bill.id to ((r.before.finance.plans.firstOrNull{it.id==bill.planId}?.name?.plus(" · ").orEmpty())+word("第${bill.number}期","第${bill.number}回")+" · "+bill.date)}
+    val names=r.before.finance.storedRules.filter{it.mode==BILLING_BASE}.associate{it.id to ("v"+it.version+" · "+it.effectiveFrom)}+r.before.ledger.accounts.associate{it.id to it.name}+r.before.finance.bills.associate{bill->bill.id to ((r.before.finance.plans.firstOrNull{it.id==bill.planId}?.name?.plus(" · ").orEmpty())+word("第${bill.number}期","第${bill.number}回")+" · "+bill.date)}
     val unavailable=word("原资料待核查","元の情報を要確認")
     FinancialRuleChangeSummary(FinancialDisplayFacts.rule(previous,r.rule),r.before.ledger,Currency.valueOf(r.before.ledger.accounts.first{it.id==r.rule.accountId}.currency),referenceName={names[it]?:unavailable})
     YText(word("保存新版本不会覆盖已确认账单，也不会办理金融操作。","新バージョンを保存しても確定請求は書き換えず、金融手続きも行いません。"),11,color=LocalYohaku.current.muted)
@@ -112,7 +116,11 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
     YButton(word("确认保存规则版本","条件バージョンを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()}) {
                 saved=commitFinancialDraft(draftSession){vm.commands.commitReviewedRule(r)}!=null
                 if(saved)vm.financialRuleReview.value=null else {
-                    vm.financialRuleReview.value=vm.repository.previewFinancialRule(r.rule.bookId,r.rule.accountId,r.rule)
+                    val stored=r.row.definition()
+                    val current=if(stored.billingBaseId!=null)vm.repository.db.financialDao().storedRules(stored.bookId,stored.accountId)
+                        .billingBase(stored.accountId,stored.effectiveFrom)?.id else null
+                    if(stored.billingBaseId!=null && current==null)vm.financialRuleReview.value=null
+                    else vm.financialRuleReview.value=vm.repository.previewFinancialRule(stored.bookId,stored.accountId,stored.copy(billingBaseId=current))
                     vm.financialReviewRefreshed.value=true
                 }
             }},Modifier.testTag("finance-rule-confirm"),primary=true,enabled=!busy)
@@ -120,8 +128,10 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
 
 @Composable internal fun FinanceRefreshed()=YText(word("资料已变化，请确认重新计算的结果。","情報が変わりました。再計算した結果を確認してください。"),12,Modifier.testTag("finance-review-refreshed"),color=LocalYohaku.current.warm)
 
-@Composable internal fun FinancialRuleFacts(rule:FinancialRuleVersion,s:BookSnapshot,bills:List<FinancialBillEntity> = emptyList()) {
-    val currency=Currency.valueOf(s.accounts.first{it.id==rule.accountId}.currency)
+@Composable internal fun FinancialRuleFacts(rule:FinancialRuleVersion,s:BookSnapshot,bills:List<FinancialBillEntity> = emptyList(),currency:Currency=Currency.valueOf(s.accounts.first{it.id==rule.accountId}.currency)) {
+    rule.technicalDefaultsVersion?.let{YText(word("技术默认版本","技術設定の既定版")+" v"+it,12)}
+    if(rule.technicalSources.isNotEmpty())RecordFacts(rule.technicalSources.map{technicalFieldLabel(it.field) to technicalSourceLabel(it.source)})
+    else if(rule.mode!=FinanceMode.SINGLE)YText(word("未记录技术参数来源","技術設定の根拠は未記録"),12)
     val values=rule.toForm(currency).values
     val names=listOf(
         "closing" to financialIssueName("billing.closingDay"),"closingIncluded" to financialIssueName("billing.closingBoundary"),

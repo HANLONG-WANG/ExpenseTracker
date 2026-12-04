@@ -29,7 +29,7 @@ fun bonusPaymentDate(date:LocalDate,windows:List<BonusPaymentWindow>):LocalDate?
 }
 fun deferredPaymentDate(date:LocalDate,month:YearMonth,billing:BillingRule):LocalDate {
     require(month>=YearMonth.from(billingDates(date,billing).paymentDate)){"指定付款月不能早于正常一次付月份 / 指定月は通常の一括支払月以降にしてください"}
-    return dayInMonth(month,billing.paymentDay!!)
+    return billing.paymentCandidate(dayInMonth(month,billing.paymentDay!!))
 }
 fun paymentRecoveryDate(date:LocalDate,delayDays:Int):LocalDate {
     require(delayDays>=0)

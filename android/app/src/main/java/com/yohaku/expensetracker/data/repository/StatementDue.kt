@@ -39,7 +39,7 @@ fun statementDuePeriods(accounts:List<AccountEntity>,rules:List<FinancialRuleEnt
     }
 
 private fun cardBilling(rules:List<FinancialRuleEntity>,accountId:String,start:LocalDate)=
-    listOf(FinanceMode.SINGLE,FinanceMode.REVOLVING,FinanceMode.INSTALLMENT).firstNotNullOfOrNull{mode->
+    rules.billingBase(accountId,start.toString())?.definition()?.billing ?: listOf(FinanceMode.SINGLE,FinanceMode.REVOLVING,FinanceMode.INSTALLMENT).firstNotNullOfOrNull{mode->
         rules.cardRule(accountId,start.toString(),mode.name)?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).billing}?.takeIf{it.issues().isEmpty()}
     }
 

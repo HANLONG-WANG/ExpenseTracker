@@ -90,17 +90,41 @@ class CommandExecutionTest {
         val raw=protocol.substringAfter("## 完整示例：新信用卡、额度与当前还款规则").substringAfter("```json").substringBefore("```")
         val example=commandJson.decodeFromString<CommandPlan>(raw)
         val plan=example.copy(plan_id=UUID.randomUUID().toString(),book_id=book,catalog_digest=commands.registry.catalogDigest,context_digest=exported.contextDigest,
-            steps=example.steps.map{step->if(step.command=="financialRule.addVersion")step.copy(input=JsonObject(step.input+("paymentAccount" to JsonPrimitive(bank))))else step})
+            steps=example.steps.map{step->if(step.id=="base")step.copy(input=JsonObject(step.input+("paymentAccount" to JsonPrimitive(bank))))else step})
         val before=CommandUndoJournal(r,book).snapshot()
         val row=receive(plan);assertEquals(row.error,"PENDING",row.status)
         val model=commands.preview(row.planId)
-        assertEquals(2,model.steps.size);assertTrue(model.steps.flatMap{it.missing}.toString(),model.executable)
+        assertEquals(3,model.steps.size);assertTrue(model.steps.flatMap{it.missing}.toString(),model.executable)
         assertTrue(model.requirements.any{it.kind==ConfirmationKind.USER_FACT&&it.stepId=="card"})
         assertTrue(model.steps.none{it.command=="financialPrediction.save"})
         assertEquals(before,CommandUndoJournal(r,book).snapshot())
         commands.confirm(row.planId,commandChecks(model))
+        val graph=r.db.financialDao().graph(book).first()!!
+        val base=graph.storedRules.single{it.mode==BILLING_BASE}
+        val mode=graph.rules.single().definition()
+        assertEquals(base.id,mode.billingBaseId);assertEquals(bank,mode.billing?.paymentAccountId)
+        assertTrue(graph.plans.isEmpty())
         val inverse=commands.prepareUndo(row.planId)
         commands.confirm(inverse.planId,commandChecks(commands.preview(inverse.planId)))
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
+    }
+
+    @Test fun localOpeningBillInitializationRollsBackAndUndoesAsOneGroup()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val input=AccountInitialization(book,"首期卡",AccountType.CREDIT,Money(Currency.JPY,5000),"2026-11-02","SINGLE",true,
+            null,emptyList(),100000,KnownBillInput("2026-11-27",1000,paymentAccountId=bank),com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE)
+        val before=CommandUndoJournal(r,book).snapshot()
+        val failure=runCatching{commands.previewInitialization(input.copy(firstBill=input.firstBill!!.copy(totalMinor=-1)))}.exceptionOrNull()
+        assertNotNull(failure)
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
+        val reviewed=commands.previewInitialization(input)
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
+        val id=commands.commitInitialization(reviewed,commandChecks(reviewed.model))
+        assertEquals(5000L,r.dao.account(book,id)!!.openingMinor)
+        val plan=r.db.financialDao().plans(book,id).single()
+        assertEquals("OPENING",plan.origin);assertEquals(1000L,r.db.financialDao().bills(book,plan.id).single().totalMinor)
+        val undo=commands.prepareUndo(reviewed.plan.plan_id)
+        commands.confirm(undo.planId,commandChecks(commands.preview(undo.planId)))
         assertEquals(before,CommandUndoJournal(r,book).snapshot())
     }
 

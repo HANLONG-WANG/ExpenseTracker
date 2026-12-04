@@ -185,7 +185,7 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
                 val plans=initial.finance.plans.filter{it.accountId==file.account_id&&it.active}.associateBy{it.id}
                 put("planRevisions",encoded(plans.mapValues{it.value.revision}))
                 put("billRevisions",encoded(initial.finance.bills.filter{it.planId in plans&&it.active}.associate{it.id to it.revision}))
-                put("ruleVersions",encoded(initial.finance.rules.filter{it.accountId==file.account_id}.associate{it.id to it.version}))
+                put("ruleVersions",encoded(initial.finance.storedRules.filter{it.accountId==file.account_id}.associate{it.id to it.version}))
                 put("actions",encoded(actions.getValue(batch)));put("impact",encoded(impact))
                 put("origins",JsonArray(origins.sortedBy{it.receipt.importKey}.map{origin->buildJsonObject{
                     put("receipt",origin.receipt.importKey);put("version",origin.receipt.resultVersion)

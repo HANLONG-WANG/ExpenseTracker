@@ -53,7 +53,8 @@ interface FinancialDao {
     suspend fun hasBookData(bookId:String):Boolean
     @Insert suspend fun insertRule(rule:FinancialRuleEntity)
     @Query("SELECT * FROM financial_rules WHERE bookId=:bookId AND accountId=:accountId ORDER BY mode,effectiveFrom,version")
-    suspend fun rules(bookId:String,accountId:String):List<FinancialRuleEntity>
+    suspend fun storedRules(bookId:String,accountId:String):List<FinancialRuleEntity>
+    suspend fun rules(bookId:String,accountId:String) = storedRules(bookId,accountId).resolvedModeRules()
     @Query("SELECT * FROM financial_rules WHERE bookId=:bookId AND id=:id")
     suspend fun rule(bookId:String,id:String):FinancialRuleEntity?
     @Insert suspend fun insertPlan(plan:FinancialPlanEntity)
@@ -78,7 +79,7 @@ interface FinancialDao {
 
 data class FinancialGraph(
     @Embedded val book:BookEntity,
-    @Relation(parentColumn="id",entityColumn="bookId") val rules:List<FinancialRuleEntity>,
+    @Relation(parentColumn="id",entityColumn="bookId") val storedRules:List<FinancialRuleEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val plans:List<FinancialPlanEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val bills:List<FinancialBillEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val validations:List<FinancialRuleValidationEntity>,
@@ -91,4 +92,6 @@ data class FinancialGraph(
     @Relation(parentColumn="id",entityColumn="bookId") val requests:List<FinancialRequestEntity> = emptyList(),
     @Relation(parentColumn="id",entityColumn="bookId") val statementBatches:List<StatementBatchEntity> = emptyList(),
     @Relation(parentColumn="id",entityColumn="bookId") val statementDecisions:List<StatementDecisionEntity> = emptyList()
-)
+) {
+    @delegate:Ignore @get:Ignore val rules:List<FinancialRuleEntity> by lazy { storedRules.resolvedModeRules() }
+}

@@ -12,7 +12,7 @@ import java.time.Instant
  * differ on the wire; cloud input never contains a platformConfirmed/exceptionAccepted boolean. */
 private val financeReferenceTypes=mapOf(
     "accountId" to "account","debtAccountId" to "account","sourceAccountId" to "account","fundingAccountId" to "account",
-    "paymentAccountId" to "account","separateFeeAccountId" to "account","accountIds" to "account",
+    "billingBaseId" to "rule","paymentAccountId" to "account","separateFeeAccountId" to "account","accountIds" to "account",
     "eventId" to "entry","sourceEventId" to "entry","linkedTransferEventId" to "entry",
     "planId" to "prediction","planIds" to "prediction","poolId" to "prediction","mergePoolId" to "prediction",
     "billId" to "bill","poolBillId" to "bill","contractId" to "contract","allocationId" to "repaymentAllocation",
@@ -55,9 +55,9 @@ internal fun financeInput(schema:JsonObject,input:JsonElement,resolve:(JsonEleme
 @Serializable internal data class FinanceObservation(val scope:String,@SchemaRange(minimum=0) val availableMinor:Long,@SchemaFormat("instant") val observedAt:String,val accountId:String?=null,val groupId:String?=null)
 @Serializable internal data class FinanceDraftCategory(val sourceCategoryId:String,val categoryId:String,val slots:List<String>?=null)
 @Serializable internal data class FinancePoolShare(val eventId:String,@SchemaRange(minimum=0,condition="Matched repayment share in the selected pool; unused entries do not acquire a new rejection rule.") val minor:Long)
-@Serializable internal data class FinancePoolSave(val accountId:String,val name:String,val mode:FinanceMode,val terms:FinancialScheduleTerms,
+@Serializable internal data class FinancePoolSave(val accountId:String,val name:String,val mode:FinanceMode,val terms:FinancialScheduleTerms?=null,
     @SchemaRange(minimum=0) val openingMinor:Long,val sourceDate:PoolSourceDate,val paymentAccountId:String?=null,val planId:String?=null,
-    val adoptExisting:Boolean=false,val unallocatedShares:List<FinancePoolShare> = emptyList(),val adoptedFees:List<PoolAdoptedFee> = emptyList())
+    val adoptExisting:Boolean=false,val unallocatedShares:List<FinancePoolShare> = emptyList(),val adoptedFees:List<PoolAdoptedFee> = emptyList(),@SchemaRange(minimum=1,maximum=1200) val candidateCount:Int?=null)
 
 /** Outbound guidance shared by standalone limit configuration and account.save.creditLimit. */
 internal const val creditLimitInputGuide="Credit-limit object is a full version: required nullable fields must be present, not omitted. totalMinor is the known total capacity; installmentMinor/revolvingMinor are separate sublimits, combinedMinor is the shared subpool cap, sharing is TOTAL_ONLY/SEPARATE_CAPS/SHARED_SUBPOOL; use null for unspecified caps/sharing, never infer them from the total. usedTotalMinor/usedInstallmentMinor/usedRevolvingMinor are usage at basisDate, not balances computed by the assistant; unknown=null, explicit no debt/no occupancy permits 0 for all three, subject to phone USER_FACT. For current/now statements, effectiveFrom and basisDate may both use task asOfDate, with assumptions in message; basisDate<=effectiveFrom<=phone today. recovery is PAYMENT_DATE/PLATFORM_CONFIRMATION/MANUAL or null unknown; usageBasis is PRINCIPAL_ONLY/PLATFORM_ONLY or null unknown; usageStart is TRANSACTION_DATE/ACCOUNT_POSTING_DATE or null (default); zoneId is explicit; recoveryDelayDays defaults to 0 and only applies to PAYMENT_DATE. Unknown policies are valid saved configuration: automatic available-limit estimates remain unknown unless usageBasis=PRINCIPAL_ONLY and recovery/usageStart are known. They do not block creating the account, saving the stated total limit or saving a billing rule. Do not invent bank-specific recovery/usage policies just to produce a numeric estimate."
@@ -184,17 +184,28 @@ internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
         financeFact(step,run,effect.copy(objects=effect.objects+summary),encoded(v),account,v.bill.totalMinor,v.bill.date,"这是平台账单的实际日期和金额。","返済先の請求の実際の日付・金額です。")
     },
     financeAdapter("financialPool.save",FinancePoolSave.serializer(),mapOf("prediction" to "prediction"),
-        "Required openingMinor/sourceDate/terms; no invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
+        "Required openingMinor/sourceDate. Supply explicit terms or, only for a new pool, candidateCount to derive editable dates and first number from the applicable billing rule and confirmed bill. Explicit terms on existing pools preserve their original basis. No invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
         "Active compatible revolving/credit-line account, complete rule inputs, ordered dates and available opening/source principal. Adoption and unallocated payment shares obey poolFacts and reconciliation checks.",
         "Create, adopt existing arrangements into, reconcile or recalculate the account balance pool. Uses previewFinancialPool/commitFinancialPrediction; no fake transfer.",
         """{"accountId":"card-id","name":"循环还款计划","mode":"REVOLVING","openingMinor":10000,"sourceDate":"TRANSACTION","terms":{"agreementDate":"2026-11-02","paymentDates":["2026-12-10"],"accrualWindows":[{"start":"2026-11-02","end":"2026-12-09"}],"firstPeriodNumber":1}}""",fact=true) {step,run,v->
         val before=run.state();val rows=financeRows(run);require(v.unallocatedShares.map{it.eventId}.distinct().size==v.unallocatedShares.size)
         val existing=v.planId?.let{id->before.finance.plans.single{it.id==id}.termsJson?.let{commandJson.decodeFromString<FinancialPredictionInput>(it)}}
-        val input=FinancialPredictionInput(v.accountId,v.name,v.mode,v.terms,paymentAccountId=v.paymentAccountId,planId=v.planId,currentArrangementConfirmed=true,
+        require((v.terms!=null)!=(v.candidateCount!=null)){"请提供明确区间或候选期数 / 期間または候補回数を指定してください"}
+        val seed=v.candidateCount?.let{
+            require(v.planId==null)
+            before.finance.poolBillingCandidate(before.ledger.accounts.single{it.id==v.accountId},v.mode,run.context.asOfDate)
+        }
+        val terms=v.terms?:requireNotNull(seed).let{
+            val payment=requireNotNull(it.payment){"缺少候选付款日 / 引落予定日が未設定です"}
+            val end=requireNotNull(it.end){"缺少计费截止日 / 計算終了日が未設定です"}
+            val rows=monthlyCandidates(requireNotNull(v.candidateCount),it.start,payment,end,it.rule,v.mode)
+            FinancialScheduleTerms(before.ledger.accounts.single{a->a.id==v.accountId}.openingDate,rows.map{r->r.first},rows.map{r->r.second},firstPeriodNumber=it.number)
+        }
+        val input=FinancialPredictionInput(v.accountId,v.name,v.mode,terms,paymentAccountId=v.paymentAccountId?:seed?.bank,planId=v.planId,currentArrangementConfirmed=true,
             pool=FinancialPoolInput(v.openingMinor,v.sourceDate,v.unallocatedShares.associate{it.eventId to it.minor},v.adoptExisting,paymentChanges=existing?.pool?.paymentChanges.orEmpty(),adoptedFees=v.adoptedFees))
         val review=run.ledger.previewFinancialPool(run.bookId,input);requireReady(review.calculation)
         run.output(step.id,"prediction",checkNotNull(run.ledger.commitFinancialPrediction(review)),v.planId==null)
-        financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),v.accountId,review.originalPrincipalMinor,v.terms.agreementDate,"循环还款计划范围、期初本金、已采纳安排和未分配还款归属均已核对。","リボ・循環返済プランの対象・期首元金・統合予定・未充当返済の帰属を確認しました。")
+        financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),v.accountId,review.originalPrincipalMinor,terms.agreementDate,"循环还款计划范围、期初本金、已采纳安排和未分配还款归属均已核对。","リボ・循環返済プランの対象・期首元金・統合予定・未充当返済の帰属を確認しました。")
     },
     arrangementAdapter(),reconciliationAdapter(),poolPaymentAdapter(),batchRevolvingAdapter(),batchUndoAdapter(),
     borrowingAdapter(),repaymentAdapter(false),repaymentAdapter(true),

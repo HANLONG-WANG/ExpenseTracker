@@ -77,6 +77,27 @@ class FinancialRuleModesFlowTest {
             bitmap.recycle()
         }
     }
+    @Test fun cardSetupCanSaveAccountWithoutBilling() {
+        for((theme,language) in testLooks(this@FinancialRuleModesFlowTest)){
+            val book=runBlocking{
+                val b=repo.createBook("口座",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b);b
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("accounts-add")
+            val label=if(language=="ja")"種類"else "账户类型"
+            tapTag("select-trigger-$label")
+            tapTag("select-option-$label-"+AccountType.CREDIT.ordinal)
+            textField(if(language=="ja")"口座名"else "账户名称").performTextReplacement("生活カード")
+            ui.onNodeWithTag("account-base-toggle").performScrollTo()
+            shot("$theme-$language-card-setup","sheet-scroll")
+            tapTag("account-save-button")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.name=="生活カード"}==true}
+            assertTrue(runBlocking{db.financialDao().graph(book).first()!!.storedRules.isEmpty()})
+        }
+    }
+
     /** Configure through the native form; fixtures only establish existing debt and a platform bill. */
     @Test fun configureAllModesAndFixedLoanMethodsWithoutChangingKnownFacts() {
         val args=InstrumentationRegistry.getArguments()
@@ -125,7 +146,16 @@ class FinancialRuleModesFlowTest {
                     if(mode==FinanceMode.REVOLVING)choice("automatic",2)else ui.onAllNodesWithTag("finance-choice-automatic").assertCountEquals(0)
                 }
             }
+            if(case=="SINGLE") {
+                ui.onNodeWithTag("billing-example").performScrollTo()
+                shot("$theme-$language-closing-example","finance-flow")
+            }
             tapTag("finance-advanced")
+            if(case=="REVOLVING"){
+                ui.onNodeWithTag("finance-technical-sources").performScrollTo()
+                    .assert(hasAnyDescendant(hasText(text("日息按 365 天折算 · 系统默认","日利は年365日換算 · システム既定"))))
+                shot("$theme-$language-technical-sources","finance-flow")
+            }
             if(interest) {
                 choice("balance",BalanceBasis.OPENING_BALANCE.ordinal+1);choice("first",FirstCharge.NORMAL.ordinal+1);choice("roundAt",ChargeRounding.PERIOD_TOTAL.ordinal+1)
             }

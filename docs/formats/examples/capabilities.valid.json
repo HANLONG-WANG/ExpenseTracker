@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "b81a461265ab784f985fdbe525239bb0ff083e946ca244eb38e312d57392f866",
+    "catalogDigest": "1576fe437d952dbeee7a6e4b01c2b094dcf5081d9d027a5771afea8298472d86",
     "commands": [
         {
             "comparisonFields": [
@@ -324,7 +324,7 @@
                 "INFORMATION",
                 "RISK"
             ],
-            "defaults": "Append a version, never a patch of the previous rule. For current/now conditions, explicitly set rule.effectiveFrom=task asOfDate and zoneId=task zoneId (Japanese card: Asia/Tokyo if no contrary evidence). Japanese credit card mode omitted in the request: propose SINGLE; month-end closing: billing.closingDay=31; closing-day purchases: billing.closingDayInCurrentBill=true; next-month payment: billing.paymentMonthOffset=1, with paymentDay taken from the request. State these assumptions in message. Do not invent unknown fees, rates or historical facts from an institution name. Outer paymentAccount, when supplied, overrides rule.billing.paymentAccountId; omitted/null leaves the supplied rule billing unchanged. Payment account and deadline bill IDs accept typed earlier-step references, including nested billing.paymentAccountId/deadlines.billId.",
+            "defaults": "Append a version. With billingBaseOnly=true use SINGLE for a card or CREDIT_LINE for a loan and complete billing; settings alone do not enable a mode or backfill. A mode may pin the account base via billingBaseId (rule output reference); omit billing to inherit, or set individual non-null billing fields as exceptions. shiftWeekend=true moves Saturday/Sunday candidates to Monday; actual platform dates take precedence. Record technicalDefaultsVersion and technicalSources for supplied technical values. For current/now conditions, explicitly set rule.effectiveFrom=task asOfDate and zoneId=task zoneId (Japanese card: Asia/Tokyo if no contrary evidence). Japanese credit card mode omitted in the request: propose SINGLE; month-end closing: billing.closingDay=31; closing-day purchases: billing.closingDayInCurrentBill=true; next-month payment: billing.paymentMonthOffset=1, with paymentDay taken from the request. State these assumptions in message. Do not invent unknown fees, rates or historical facts from an institution name. Outer paymentAccount, when supplied, overrides rule.billing.paymentAccountId; omitted/null leaves the supplied rule billing unchanged. Payment account and deadline bill IDs accept typed earlier-step references, including nested billing.paymentAccountId/deadlines.billId.",
             "description": "Append a rule version: SINGLE (billing and bonus windows), INSTALLMENT (fees, remainder), REVOLVING (interest, tiers, automatic mode), FIXED_LOAN/CREDIT_LINE, all loan methods (EQUAL_PRINCIPAL/ANNUITY/INTEREST_ONLY/MANUAL) and revolving methods (FIXED_PRINCIPAL/TOTAL_PAYMENT/BALANCE_TIERS). Rebuild eligible periods and backfill unclaimed purchases with recorded SINGLE or INSTALLMENT in the effective interval. Preserve paid, confirmed, overdue and applied obligations. Blocked items keep their previous facts.",
             "example": {
                 "account": {
@@ -495,6 +495,16 @@
                                                     },
                                                     "when": "Billing calculation requires these bounds; saving an incomplete rule remains allowed."
                                                 }
+                                            },
+                                            "shiftWeekend": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "boolean"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
                                             }
                                         },
                                         "required": [],
@@ -504,6 +514,28 @@
                                         "type": "null"
                                     }
                                 ]
+                            },
+                            "billingBaseId": {
+                                "anyOf": [
+                                    {
+                                        "anyOf": [
+                                            {
+                                                "minLength": 1,
+                                                "type": "string"
+                                            },
+                                            {
+                                                "$ref": "#/$defs/stepReference"
+                                            }
+                                        ],
+                                        "x-reference-type": "rule"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "billingBaseOnly": {
+                                "type": "boolean"
                             },
                             "bonusPayments": {
                                 "items": {
@@ -1256,6 +1288,40 @@
                                         "type": "null"
                                     }
                                 ]
+                            },
+                            "technicalDefaultsVersion": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "technicalSources": {
+                                "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "field": {
+                                            "type": "string"
+                                        },
+                                        "source": {
+                                            "enum": [
+                                                "SYSTEM_DEFAULT",
+                                                "USER_EDITED",
+                                                "STATEMENT"
+                                            ],
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "field",
+                                        "source"
+                                    ],
+                                    "type": "object"
+                                },
+                                "type": "array"
                             },
                             "unsupportedReason": {
                                 "anyOf": [
@@ -13380,7 +13446,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Required openingMinor/sourceDate/terms; no invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
+            "defaults": "Required openingMinor/sourceDate. Supply explicit terms or, only for a new pool, candidateCount to derive editable dates and first number from the applicable billing rule and confirmed bill. Explicit terms on existing pools preserve their original basis. No invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",
             "description": "Create, adopt existing arrangements into, reconcile or recalculate the account balance pool. Uses previewFinancialPool/commitFinancialPrediction; no fake transfer.",
             "example": {
                 "accountId": "card-id",
@@ -13461,6 +13527,18 @@
                         },
                         "type": "array"
                     },
+                    "candidateCount": {
+                        "anyOf": [
+                            {
+                                "maximum": 1200,
+                                "minimum": 1,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
                     "mode": {
                         "enum": [
                             "SINGLE",
@@ -13524,251 +13602,258 @@
                         "type": "string"
                     },
                     "terms": {
-                        "additionalProperties": false,
-                        "properties": {
-                            "accrualWindows": {
-                                "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "end": {
-                                            "format": "date",
-                                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-                                            "type": "string"
-                                        },
-                                        "start": {
-                                            "format": "date",
-                                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-                                            "type": "string"
-                                        }
-                                    },
-                                    "required": [
-                                        "start",
-                                        "end"
-                                    ],
-                                    "type": "object"
-                                },
-                                "type": "array"
-                            },
-                            "additionalFees": {
-                                "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "minor": {
-                                            "minimum": 0,
-                                            "type": "integer"
-                                        },
-                                        "number": {
-                                            "minimum": 1,
-                                            "type": "integer"
-                                        }
-                                    },
-                                    "required": [
-                                        "number",
-                                        "minor"
-                                    ],
-                                    "type": "object"
-                                },
-                                "type": "array"
-                            },
-                            "agreementDate": {
-                                "format": "date",
-                                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-                                "type": "string"
-                            },
-                            "firstPeriodNumber": {
-                                "minimum": 1,
-                                "type": "integer"
-                            },
-                            "overrides": {
-                                "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "feeMinor": {
-                                            "minimum": 0,
-                                            "type": "integer"
-                                        },
-                                        "number": {
-                                            "minimum": 1,
-                                            "type": "integer"
-                                        },
-                                        "principalMinor": {
-                                            "minimum": 0,
-                                            "type": "integer"
-                                        }
-                                    },
-                                    "required": [
-                                        "number",
-                                        "principalMinor",
-                                        "feeMinor"
-                                    ],
-                                    "type": "object"
-                                },
-                                "type": "array"
-                            },
-                            "paymentDates": {
-                                "items": {
-                                    "format": "date",
-                                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-                                    "type": "string"
-                                },
-                                "type": "array"
-                            },
-                            "paymentSettings": {
-                                "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "fromPaymentDate": {
-                                            "type": "string"
-                                        },
-                                        "method": {
-                                            "anyOf": [
-                                                {
-                                                    "enum": [
-                                                        "FIXED_PRINCIPAL",
-                                                        "TOTAL_PAYMENT",
-                                                        "BALANCE_TIERS"
-                                                    ],
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "accrualWindows": {
+                                        "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "end": {
+                                                    "format": "date",
+                                                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                                                     "type": "string"
                                                 },
-                                                {
-                                                    "type": "null"
+                                                "start": {
+                                                    "format": "date",
+                                                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                                                    "type": "string"
                                                 }
-                                            ]
+                                            },
+                                            "required": [
+                                                "start",
+                                                "end"
+                                            ],
+                                            "type": "object"
                                         },
-                                        "paymentMinor": {
-                                            "anyOf": [
-                                                {
+                                        "type": "array"
+                                    },
+                                    "additionalFees": {
+                                        "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "minor": {
+                                                    "minimum": 0,
                                                     "type": "integer"
                                                 },
-                                                {
-                                                    "type": "null"
+                                                "number": {
+                                                    "minimum": 1,
+                                                    "type": "integer"
                                                 }
+                                            },
+                                            "required": [
+                                                "number",
+                                                "minor"
                                             ],
-                                            "x-local-constraint": {
-                                                "schema": {
+                                            "type": "object"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "agreementDate": {
+                                        "format": "date",
+                                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                                        "type": "string"
+                                    },
+                                    "firstPeriodNumber": {
+                                        "minimum": 1,
+                                        "type": "integer"
+                                    },
+                                    "overrides": {
+                                        "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "feeMinor": {
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                },
+                                                "number": {
+                                                    "minimum": 1,
+                                                    "type": "integer"
+                                                },
+                                                "principalMinor": {
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "number",
+                                                "principalMinor",
+                                                "feeMinor"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "paymentDates": {
+                                        "items": {
+                                            "format": "date",
+                                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "paymentSettings": {
+                                        "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "fromPaymentDate": {
+                                                    "type": "string"
+                                                },
+                                                "method": {
                                                     "anyOf": [
                                                         {
-                                                            "minimum": 1,
-                                                            "type": "integer"
+                                                            "enum": [
+                                                                "FIXED_PRINCIPAL",
+                                                                "TOTAL_PAYMENT",
+                                                                "BALANCE_TIERS"
+                                                            ],
+                                                            "type": "string"
                                                         },
                                                         {
                                                             "type": "null"
                                                         }
                                                     ]
                                                 },
-                                                "when": "FIXED_PRINCIPAL or TOTAL_PAYMENT calculation; other methods ignore this amount."
-                                            }
-                                        },
-                                        "tierBalanceDate": {
-                                            "anyOf": [
-                                                {
-                                                    "enum": [
-                                                        "BILL_CLOSING",
-                                                        "PAYMENT_DATE"
-                                                    ],
-                                                    "type": "string"
-                                                },
-                                                {
-                                                    "type": "null"
-                                                }
-                                            ]
-                                        },
-                                        "tierPaymentIncludesFees": {
-                                            "anyOf": [
-                                                {
-                                                    "type": "boolean"
-                                                },
-                                                {
-                                                    "type": "null"
-                                                }
-                                            ]
-                                        },
-                                        "tiers": {
-                                            "items": {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                    "paymentMinor": {
-                                                        "type": "integer",
-                                                        "x-local-constraint": {
-                                                            "schema": {
-                                                                "minimum": 1,
-                                                                "type": "integer"
-                                                            },
-                                                            "when": "BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed."
+                                                "paymentMinor": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
                                                         }
-                                                    },
-                                                    "upToMinor": {
-                                                        "anyOf": [
-                                                            {
-                                                                "type": "integer"
+                                                    ],
+                                                    "x-local-constraint": {
+                                                        "schema": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "minimum": 1,
+                                                                    "type": "integer"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "when": "FIXED_PRINCIPAL or TOTAL_PAYMENT calculation; other methods ignore this amount."
+                                                    }
+                                                },
+                                                "tierBalanceDate": {
+                                                    "anyOf": [
+                                                        {
+                                                            "enum": [
+                                                                "BILL_CLOSING",
+                                                                "PAYMENT_DATE"
+                                                            ],
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "tierPaymentIncludesFees": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "boolean"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "tiers": {
+                                                    "items": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "paymentMinor": {
+                                                                "type": "integer",
+                                                                "x-local-constraint": {
+                                                                    "schema": {
+                                                                        "minimum": 1,
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "when": "BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed."
+                                                                }
                                                             },
-                                                            {
-                                                                "type": "null"
-                                                            }
-                                                        ],
-                                                        "x-local-constraint": {
-                                                            "schema": {
+                                                            "upToMinor": {
                                                                 "anyOf": [
                                                                     {
-                                                                        "minimum": 1,
                                                                         "type": "integer"
                                                                     },
                                                                     {
                                                                         "type": "null"
                                                                     }
-                                                                ]
-                                                            },
-                                                            "when": "BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed."
-                                                        }
-                                                    }
-                                                },
-                                                "required": [
-                                                    "upToMinor",
-                                                    "paymentMinor"
-                                                ],
-                                                "type": "object"
+                                                                ],
+                                                                "x-local-constraint": {
+                                                                    "schema": {
+                                                                        "anyOf": [
+                                                                            {
+                                                                                "minimum": 1,
+                                                                                "type": "integer"
+                                                                            },
+                                                                            {
+                                                                                "type": "null"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    "when": "BALANCE_TIERS calculation; final upToMinor is null. Saving an incomplete rule remains allowed."
+                                                                }
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "upToMinor",
+                                                            "paymentMinor"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    "type": "array"
+                                                }
                                             },
-                                            "type": "array"
-                                        }
+                                            "required": [
+                                                "fromPaymentDate",
+                                                "method"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "type": "array"
                                     },
-                                    "required": [
-                                        "fromPaymentDate",
-                                        "method"
-                                    ],
-                                    "type": "object"
-                                },
-                                "type": "array"
-                            },
-                            "remainingFeeMinor": {
-                                "anyOf": [
-                                    {
-                                        "type": "integer"
-                                    },
-                                    {
-                                        "type": "null"
-                                    }
-                                ],
-                                "x-local-constraint": {
-                                    "schema": {
+                                    "remainingFeeMinor": {
                                         "anyOf": [
                                             {
-                                                "minimum": 0,
                                                 "type": "integer"
                                             },
                                             {
                                                 "type": "null"
                                             }
-                                        ]
-                                    },
-                                    "when": "When used to override the installment total fee; ignored by other modes."
-                                }
+                                        ],
+                                        "x-local-constraint": {
+                                            "schema": {
+                                                "anyOf": [
+                                                    {
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "when": "When used to override the installment total fee; ignored by other modes."
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "agreementDate",
+                                    "paymentDates"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
                             }
-                        },
-                        "required": [
-                            "agreementDate",
-                            "paymentDates"
-                        ],
-                        "type": "object"
+                        ]
                     },
                     "unallocatedShares": {
                         "items": {
@@ -13810,7 +13895,6 @@
                     "accountId",
                     "name",
                     "mode",
-                    "terms",
                     "openingMinor",
                     "sourceDate"
                 ],

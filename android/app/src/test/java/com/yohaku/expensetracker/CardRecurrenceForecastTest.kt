@@ -19,7 +19,7 @@ class CardRecurrenceForecastTest {
     private val through=LocalDate.parse("2027-04-30")
     private val single=FinancialRuleVersion("single","b",card.id,FinanceMode.SINGLE,"2026-01-01","Asia/Tokyo",BillingRule(15,true,1,10,bank.id))
     private fun row(rule:FinancialRuleVersion,version:Int=1)=FinancialRuleEntity("b",rule.id,card.id,rule.mode.name,version,rule.effectiveFrom,Json.encodeToString(rule),0)
-    private fun graph(vararg rules:FinancialRuleVersion)=fixture.graph.copy(plans=emptyList(),bills=emptyList(),rules=rules.map{row(it)})
+    private fun graph(vararg rules:FinancialRuleVersion)=fixture.graph.copy(plans=emptyList(),bills=emptyList(),storedRules=rules.map{row(it)})
     private fun snapshot(choice:String?="SINGLE",periods:Int?=null,date:String="2026-12-01"):BookSnapshot {
         val rule=RecurrenceEntity("b","galaxy","Galaxy Care",card.id,"cat","JPY",1091,1091,false,"MONTHLY",date,date,cardPaymentChoice=choice,cardPaymentPeriods=periods)
         return fixture.snapshot().copy(accounts=listOf(bank,card),recurrences=listOf(rule))

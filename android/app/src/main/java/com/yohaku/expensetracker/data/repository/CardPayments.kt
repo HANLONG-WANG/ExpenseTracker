@@ -44,11 +44,11 @@ internal suspend fun LedgerRepository.cardPayment(event:EventEntity,draft:EntryD
 }
 
 internal fun recordedSinglePaymentDate(event:EventEntity,rule:FinancialRuleVersion):LocalDate=when(event.cardPaymentChoice) {
-    "BONUS"->requireNotNull(bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)){"需补齐ボーナス払い设置 / ボーナス払い設定の補完が必要です"}
+    "BONUS"->requireNotNull(rule.billing).paymentCandidate(requireNotNull(bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)){"需补齐ボーナス払い设置 / ボーナス払い設定の補完が必要です"})
     "DEFERRED"->deferredPaymentDate(LocalDate.parse(event.date),YearMonth.parse(event.cardPaymentMonth!!),rule.billing!!)
     else->event.cardBillingMonth?.let { month->
         val billing=requireNotNull(rule.billing)
-        dayInMonth(YearMonth.parse(month).plusMonths(billing.paymentMonthOffset!!.toLong()),billing.paymentDay!!)
+        billing.paymentCandidate(dayInMonth(YearMonth.parse(month).plusMonths(billing.paymentMonthOffset!!.toLong()),billing.paymentDay!!))
     }?:billingDates(LocalDate.parse(event.date),rule.billing!!).paymentDate
 }
 
@@ -74,7 +74,7 @@ internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,ru
     if(event.cardPaymentChoice=="DEFERRED"&&YearMonth.parse(event.cardPaymentMonth)<YearMonth.from(billingDates(LocalDate.parse(event.date),billing).paymentDate))
         return failed("plan.deferredMonth")
     val first=recordedSinglePaymentDate(event,rule)
-    val dates=if(count==1)listOf(first.toString())else (0 until count).map{dayInMonth(YearMonth.from(first).plusMonths(it.toLong()),billing.paymentDay!!).toString()}
+    val dates=if(count==1)listOf(first.toString())else (0 until count).map{billing.monthlyPayment(first,it.toLong()).toString()}
     return CardEntrySchedule(FinancialScheduleTerms(event.date,dates,additionalFees=event.cardPaymentFeeMinor?.let{listOf(AdditionalPeriodFee(1,it))}.orEmpty()),payer.id)
 }
 
@@ -121,7 +121,7 @@ internal fun cardPredictionInput(state:FinancialReviewState,event:EventEntity,ac
 internal fun List<FinancialRuleEntity>.billingMonth(event:EventEntity):YearMonth? {
     event.cardBillingMonth?.let{return YearMonth.parse(it)}
     val billing=cardRule(event.accountId,event.date,event.cardPaymentMode?:"SINGLE")
-        ?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).billing}?:return null
+        ?.definition()?.billing ?: billingBase(event.accountId,event.date)?.definition()?.billing ?:return null
     if(billing.issues().isNotEmpty())return null
     return YearMonth.from(billingDates(LocalDate.parse(event.date),billing).closingDate)
 }

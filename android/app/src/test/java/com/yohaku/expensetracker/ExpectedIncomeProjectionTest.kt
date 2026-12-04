@@ -54,7 +54,7 @@ class ExpectedIncomeProjectionTest {
         val b=x.bill.copy(ruleVersionId="rule",predictedDate="2026-11-10",predictedTotalMinor=700,predictedPrincipalMinor=700,predictedFeeMinor=0,
             confirmedDate=null,confirmedAt=null,confirmedTotalMinor=null,confirmedFeeMinor=null,confirmedPrincipalMinor=null,basisJson=json.encodeToString(FinancialCalculationBasis.serializer(),basis))
         val f=x.graph.copy(plans=listOf(p,p.copy(id="next-plan",sourceEventId=next.id)),bills=listOf(b,b.copy(id="next-bill",planId="next-plan",predictedDate="2026-12-10",
-            predictedTotalMinor=1000,predictedPrincipalMinor=1000,basisJson=null)),rules=listOf(ruleRow))
+            predictedTotalMinor=1000,predictedPrincipalMinor=1000,basisJson=null)),storedRules=listOf(ruleRow))
         val postings=listOf(PostingEntity("b","refund-posting",refund.id,x.card.id,-300,"JPY",refund.date))
         val s=x.snapshot().copy(events=listOf(source,next,refund),storedPostings=postings,postings=postings,
             settlements=listOf(SettlementEntity("b",refund.id,300,"JPY",true,refund.date,"",refund.date,300,300,source.id)))

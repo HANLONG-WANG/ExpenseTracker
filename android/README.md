@@ -982,3 +982,5 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 阶段 5 的设备验收用 CommandFinanceExecutionTest 的 wholePeriodRevisionsReplaceOnlyCoveredBillsAndUndoRestoresDates、matchingPeriodTotalsNeverConfirmOffsettingUnreviewedRows，DatabaseUpgradeTest 的 version48JournalSurvivesNewPeriodReceiptTable 和 BackupRoundTripTest 的 exportMutateRestorePreservesWholeApplicationData。在 S24 基准用 looks=all、visual=true 跑 StatementFileWorkflowTest 的 periodCompositionStatusRevisionBankAndCommandAcrossLooks，检查 `phase-d-statements-standard/{theme}-{language}-5-{composition,status,revision,bank,command}.png` 共 30 张。组成图展开期次，修订图选中 11 月 6 日，命令图取自本机自动试运行。
 
 阶段 6 使用 Room v50。还款目标可独立留存已知可抵额、币种与依据。设备回归见 FinancialRepaymentFlowTest.sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks、CommandFinanceExecutionTest.existingDebitPartialEvidenceThenClearingUsesSamePostingAndUndoRestoresBothStages、DatabaseUpgradeTest.version49UndoRestoresOriginalAllocationAndDetectsNewEvidence 及 BackupRoundTripTest。视觉测试截图写入外部 files/phase-c-repayment/。
+
+账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。

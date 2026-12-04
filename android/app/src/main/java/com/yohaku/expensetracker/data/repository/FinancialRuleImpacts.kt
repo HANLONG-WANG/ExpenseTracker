@@ -19,7 +19,7 @@ internal fun FinancialPredictionReview.calculationIssues()=when(val result=calcu
 
 internal fun LedgerRepository.rulePlanImpacts(before:FinancialReviewState,rule:FinancialRuleVersion,row:FinancialRuleEntity,
     until:String?,today:String):List<RulePlanImpact> = buildList {
-    val f=before.finance.copy(rules=before.finance.rules+row)
+    val f=before.finance.copy(storedRules=before.finance.storedRules+row)
     val state=before.copy(finance=f)
     val s=state.ledger
     val account=s.accounts.first{it.id==rule.accountId}

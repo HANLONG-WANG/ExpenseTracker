@@ -130,7 +130,7 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
                 put("overBudget",p.remainingMinor?.let{it<0});put("overAvailable",p.availableMinor?.let{it<0})
             })
         }
-        for(rule in f.rules.filter{it.accountId in accounts})add("rule",rule.id,commandRuleFacts(encoded(rule)))
+        for(rule in f.storedRules.filter{it.accountId in accounts})add("rule",rule.id,commandRuleFacts(encoded(rule)))
         val plans=f.plans.filter{it.accountId in accounts}
         for(plan in plans) {
             add("prediction",plan.id,row(encoded(plan),setOf("createdAt","revision")))

@@ -49,7 +49,9 @@ import kotlinx.serialization.json.*
         return rate.movePointRight(2).stripTrailingZeros().toPlainString()+"%"
     }
     if(raw.isEmpty())return word("未填写","未入力")
-    if(key in setOf("paymentAccountId","billId"))return referenceName(raw)
+    if(key=="field")return technicalFieldLabel(raw)
+    if(key=="source")com.yohaku.expensetracker.domain.finance.TechnicalSource.entries.firstOrNull{it.name==raw}?.let{return technicalSourceLabel(it)}
+    if(key in setOf("billingBaseId","paymentAccountId","billId"))return referenceName(raw)
     if(key.endsWith("Minor"))return Money(currency,raw.toLong()).display()
     if(raw=="true")return word("是","はい")
     if(raw=="false")return word("否","いいえ")

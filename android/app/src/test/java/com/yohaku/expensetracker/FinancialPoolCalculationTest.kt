@@ -1,12 +1,31 @@
 package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.poolBillingCandidate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
 
 class FinancialPoolCalculationTest {
     private fun version(date:String="2026-01-01",payment:Long=10000)=EffectiveFinancialRule(1,FinancialRuleVersion("r","b","a",FinanceMode.REVOLVING,date,"Asia/Tokyo",BillingRule(31,true,1,5,"bank"),revolving=RevolvingRule(InterestRule("0.18",ChargeFrequency.DAILY,BalanceBasis.EVENT_BALANCE,true,true,365,ChargeRounding.PERIOD_TOTAL,"HALF_UP",FirstCharge.NORMAL),PaymentMethod.FIXED_PRINCIPAL,payment,allocation=AllocationOrder.FEES_FIRST,automatic=true)))
+    @Test fun poolSeedUsesSharedScheduleAndRetainsKnownFirstPayment() {
+        val fixture=CashProjectionFixture()
+        val mode=FinanceMode.CREDIT_LINE
+        val loan=fixture.card.copy(type="LOAN",defaultCardPayment=null)
+        val base=FinancialRuleVersion("base","b",loan.id,mode,loan.openingDate,"Asia/Tokyo",
+            BillingRule(15,true,1,1,fixture.bank.id,true),billingBaseOnly=true)
+        val row=FinancialRuleEntity("b",base.id,loan.id,BILLING_BASE,1,base.effectiveFrom,Json.encodeToString(base),0)
+        val graph=fixture.graph.copy(storedRules=listOf(row))
+        val seed=graph.poolBillingCandidate(loan,mode,loan.openingDate)
+        assertEquals("2026-11-02",seed.payment.toString());assertEquals("2026-10-15",seed.end.toString())
+        val known=graph.copy(plans=listOf(fixture.plan.copy(mode=mode.name)),bills=listOf(fixture.bill.copy(number=4)))
+        val withBill=known.poolBillingCandidate(loan,mode,loan.openingDate)
+        assertEquals(4,withBill.number);assertEquals(fixture.bill.date,withBill.payment.toString())
+    }
+
     @Test fun combinedAdvancesAndActualClearingUseOnePaymentAndTheirOwnInterestDates() {
         val terms=FinancialScheduleTerms("2026-01-01",listOf("2026-01-30"),listOf(AccrualWindow("2026-01-01","2026-01-30")))
         val result=reconciledSchedule(100000,FinanceMode.REVOLVING,terms,listOf(version()),emptyList(),listOf(SchedulePrincipalFact("paid","2026-01-21",20000)),LocalDate.parse("2026-01-15"),listOf(SchedulePrincipalAddition("draw","2026-01-16",50000))) as Calculation.Ready

@@ -20,7 +20,7 @@ internal suspend fun LedgerRepository.financialReviewState(bookId:String,include
     val ledger=snapshot(book).first()
     // Financial comparisons omit appearance/drafts; commands also need the original editable inputs.
     return FinancialReviewState(if(preserveLedgerInputs)ledger else ledger.reviewState(),graph.copy(
-        book=graph.book.copy(theme="",language=""),requests=graph.requests.sortedBy{it.id},rules=graph.rules.sortedBy{it.id},plans=graph.plans.sortedBy{it.id},
+        book=graph.book.copy(theme="",language=""),requests=graph.requests.sortedBy{it.id},storedRules=graph.storedRules.sortedBy{it.id},plans=graph.plans.sortedBy{it.id},
         bills=graph.bills.sortedBy{it.id},validations=graph.validations.sortedBy{it.id},contracts=graph.contracts.sortedBy{it.id},repayments=graph.repayments.sortedBy{it.eventId},repaymentAllocations=graph.repaymentAllocations.sortedBy{it.id},contractPlans=graph.contractPlans.sortedBy{it.planId},arrangements=graph.arrangements.sortedBy{it.id},billAdjustments=graph.billAdjustments.sortedBy{it.id}),limits.copy(book=limits.book.copy(theme="",language=""),configs=limits.configs.sortedBy{it.id},groups=limits.groups.sortedBy{it.id},members=limits.members.sortedBy{it.accountId},recoveries=limits.recoveries.sortedBy{it.id},observations=limits.observations.sortedBy{it.id}))
 }
 
@@ -54,21 +54,43 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val account=requireNotNull(state.ledger.accounts.firstOrNull{it.id==accountId}){"账户不属于本账本 / 別の帳簿の口座です"}
     requireMode(account,input.mode)
     input.requireValidRates()
+    if(input.technicalSources.isNotEmpty()) {
+        val sources=input.technicalSources.associate { it.field to it.source }
+        val actual=input.toForm(com.yohaku.expensetracker.domain.model.Currency.valueOf(account.currency))
+        require(sources.size==input.technicalSources.size && sources.all{(key,source)->
+            key in technicalDefaults && actual[key].isNotBlank() &&
+                (source!=TechnicalSource.SYSTEM_DEFAULT || input.technicalDefaultsVersion==1 && actual[key]==technicalDefaults[key])
+        }){"请核对技术参数的实际值、来源与版本 / 技術設定の値・根拠・版を確認してください"}
+    }
     LocalDate.parse(input.effectiveFrom);ZoneId.of(input.zoneId)
-    requirePaymentAccount(bookId,input.billing?.paymentAccountId)
     input.deadlines.forEach{deadline->
         deadline.instant()
         require(input.mode==deadline.changeType){"变更期限须属于当前配置模式 / 変更締切は設定中の方式を指定してください"}
         val bill=state.finance.bills.firstOrNull{it.id==deadline.billId}
         require(bill!=null&&state.finance.plans.any{it.id==bill.planId&&it.accountId==accountId}){"请选择本账户的具体账期 / この口座の対象請求を選択してください"}
     }
-    val rule=input.copy(id=id())
-    val old=state.finance.rules.filter{it.accountId==accountId&&it.mode==input.mode.name}
+    val scope = if (input.billingBaseOnly) BILLING_BASE else input.mode.name
+    if (input.billingBaseOnly) {
+        require(input.mode in setOf(FinanceMode.SINGLE,FinanceMode.CREDIT_LINE) && input.billingBaseId == null)
+        require(input.billing != null && input.billing.issues().isEmpty())
+        require(input.copy(id="", billing=null, billingBaseOnly=false) ==
+            FinancialRuleVersion("",bookId,accountId,input.mode,input.effectiveFrom,input.zoneId))
+    }
+    val base = input.billingBaseId?.let { id ->
+        require(input.mode != FinanceMode.FIXED_LOAN)
+        requireNotNull(state.finance.storedRules.billingBase(accountId,input.effectiveFrom)?.takeIf{it.id==id}){
+            "基础账期版本已变化，请按生效日重新选择 / 共通条件の版が変わりました。適用日を確認してください"
+        }
+    }
+    val stored = input.copy(id=id())
+    val rule = stored.copy(billing=base?.definition()?.billing?.withExceptions(stored.billing) ?: stored.billing)
+    requirePaymentAccount(bookId,rule.billing?.paymentAccountId)
+    val old=state.finance.storedRules.filter{it.accountId==accountId&&it.mode==scope}
     val version=Math.addExact(old.maxOfOrNull{it.version}?:0,1)
     val until=old.filter{it.effectiveFrom>rule.effectiveFrom}.minOfOrNull{it.effectiveFrom}
-    val row=FinancialRuleEntity(bookId,rule.id,accountId,rule.mode.name,version,rule.effectiveFrom,json.encodeToString(rule),clock.millis())
+    val row=FinancialRuleEntity(bookId,rule.id,accountId,scope,version,rule.effectiveFrom,json.encodeToString(stored),clock.millis())
     val asOf=LocalDate.now(clock).toString()
-    FinancialRuleReview(state,rule,version,row,until,asOf,rulePlanImpacts(state,rule,row,until,asOf))
+    FinancialRuleReview(state,rule,version,row,until,asOf,if(input.billingBaseOnly)emptyList() else rulePlanImpacts(state,rule,row,until,asOf))
 }
 
 /** Incomplete rules may be stored. Their readiness remains explicit, never "validated". */
@@ -236,4 +258,33 @@ fun FinancialGraph.ruleValidationStatus(ruleId:String):String {
     if(checks.isEmpty())return "UNVERIFIED"
     if(checks.any{it.dateChanged||it.totalDifferenceMinor!=0L||it.principalDifferenceMinor?.let{n->n!=0L}==true||it.feeDifferenceMinor?.let{n->n!=0L}==true})return "DIFFERENT"
     return if(checks.all{it.principalDifferenceMinor==0L&&it.feeDifferenceMinor==0L})"VERIFIED" else "INCOMPLETE"
+}
+
+internal enum class ComparedAmount { FEE, PRINCIPAL, TOTAL }
+internal data class RuleDeviation(val amount:ComparedAmount,val minor:Long,val date:String)
+
+/** Compare consecutive bills of one plan using the same rule and amount component. */
+internal fun FinancialGraph.repeatedRuleDeviation(ruleId:String):RuleDeviation? {
+    val rule=rules.firstOrNull{it.id==ruleId}?.definition()?:return null
+    if(rule.technicalSources.none{it.source==TechnicalSource.SYSTEM_DEFAULT})return null
+    fun difference(b:FinancialBillEntity,amount:ComparedAmount):Long? {
+        val (actual,predicted)=when(amount){
+            ComparedAmount.FEE->b.confirmedFeeMinor to b.predictedFeeMinor
+            ComparedAmount.PRINCIPAL->b.confirmedPrincipalMinor to b.predictedPrincipalMinor
+            ComparedAmount.TOTAL->{
+                if(b.basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it).additionalFeeUnknown}==true)return null
+                b.confirmedTotalMinor to b.predictedTotalMinor
+            }
+        }
+        return if(actual==null||predicted==null)null else actual-predicted
+    }
+    return bills.filter{it.active && it.confirmed && it.ruleVersionId==ruleId}.groupBy{it.planId}.values.mapNotNull{group->
+        val pair=group.sortedByDescending{it.number}.take(2)
+        if(pair.size!=2 || pair[0].number!=pair[1].number+1)return@mapNotNull null
+        ComparedAmount.entries.firstNotNullOfOrNull{amount->
+            val last=difference(pair[0],amount)?:return@firstNotNullOfOrNull null
+            val prior=difference(pair[1],amount)?:return@firstNotNullOfOrNull null
+            if(last!=0L && last.compareTo(0L)==prior.compareTo(0L))RuleDeviation(amount,last,pair[0].date)else null
+        }
+    }.maxByOrNull{it.date}
 }

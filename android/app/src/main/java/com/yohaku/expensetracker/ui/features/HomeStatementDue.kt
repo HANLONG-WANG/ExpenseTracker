@@ -31,12 +31,10 @@ import java.time.YearMonth
 @Composable internal fun HomeStatementDue(s:BookSnapshot,vm:AppViewModel,today:LocalDate) {
     val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(null)
     val skips by remember(s.book.id){vm.repository.db.fileWorkflowDao().reviewSkips(s.book.id)}.collectAsStateWithLifecycle(null)
-    val finance by vm.financialState.collectAsStateWithLifecycle()
-    // Card periods depend on billing rules; wait for every source rather than flash calendar-month guesses.
-    val rules=finance?.takeIf{it.book.id==s.book.id}?.rules
+    val rules=s.cardRules
     val files=remember(batches){batches.orEmpty().map{it to FileProtocols.statement(it.originalJson)}}
     val due=remember(s.accounts,files,skips,rules,today) {
-        if(batches==null||skips==null||rules==null)emptyList()
+        if(batches==null||skips==null)emptyList()
         else statementDuePeriods(s.accounts,rules,
             files.map{it.second}.filter{it.complete&&it.issues.isEmpty()}
                 .groupBy({it.account_id},{LocalDate.parse(it.from) to LocalDate.parse(it.to)}),

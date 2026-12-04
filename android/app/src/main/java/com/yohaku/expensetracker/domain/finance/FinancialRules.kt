@@ -19,6 +19,8 @@ import kotlinx.serialization.Serializable
 @Serializable enum class LoanMethod { EQUAL_PRINCIPAL, ANNUITY, INTEREST_ONLY, MANUAL }
 @Serializable enum class AllocationOrder { FEES_FIRST, PRINCIPAL_FIRST }
 @Serializable enum class LimitRecovery { PAYMENT_DATE, PLATFORM_CONFIRMATION, MANUAL }
+@Serializable data class TechnicalParameter(val field:String,val source:TechnicalSource)
+@Serializable enum class TechnicalSource { SYSTEM_DEFAULT, USER_EDITED, STATEMENT }
 @Serializable enum class FirstCharge { NORMAL, WAIVED }
 
 internal const val RATE_PATTERN = "^[+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$"
@@ -115,7 +117,7 @@ internal fun FinancialRuleVersion.requireValidRates() {
 @Serializable data class BillingRule(
     @SchemaRange(minimum=1,maximum=31,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val closingDay: Int? = null, val closingDayInCurrentBill: Boolean? = null,
     @SchemaRange(minimum=0,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val paymentMonthOffset: Int? = null, @SchemaRange(minimum=1,maximum=31,condition="Billing calculation requires these bounds; saving an incomplete rule remains allowed.") val paymentDay: Int? = null,
-    val paymentAccountId: String? = null
+    val paymentAccountId: String? = null, val shiftWeekend: Boolean? = null
 ) {
     fun issues(): List<String> = buildList {
         if (closingDay == null || closingDay !in 1..31) add("billing.closingDay")
@@ -126,6 +128,19 @@ internal fun FinancialRuleVersion.requireValidRates() {
         if (paymentMonthOffset==0&&closingDay!=null&&paymentDay!=null&&paymentDay<closingDay) add("billing.paymentOrder")
     }
 }
+
+/** A mode may override individual inherited fields. All fields on legacy standalone rules retain their original meaning. */
+internal fun BillingRule.withExceptions(exception:BillingRule?) = if(exception==null)this else BillingRule(
+    exception.closingDay ?: closingDay,exception.closingDayInCurrentBill ?: closingDayInCurrentBill,
+    exception.paymentMonthOffset ?: paymentMonthOffset,exception.paymentDay ?: paymentDay,
+    exception.paymentAccountId ?: paymentAccountId,exception.shiftWeekend ?: shiftWeekend
+)
+
+internal fun BillingRule.exceptionsFrom(base:BillingRule)=BillingRule(
+    closingDay.takeIf{it!=base.closingDay},closingDayInCurrentBill.takeIf{it!=base.closingDayInCurrentBill},
+    paymentMonthOffset.takeIf{it!=base.paymentMonthOffset},paymentDay.takeIf{it!=base.paymentDay},
+    paymentAccountId.takeIf{it!=base.paymentAccountId},shiftWeekend.takeIf{it!=base.shiftWeekend}
+).takeUnless{it==BillingRule()}
 
 @Serializable data class FinancialRuleVersion(
     val id: String, val bookId: String, val accountId: String, val mode: FinanceMode,
@@ -141,13 +156,18 @@ internal fun FinancialRuleVersion.requireValidRates() {
     val unsupportedReason: String? = null,
     val loanPrincipalRemainder: RemainderPlacement? = null,
     val deadlines: List<ChangeDeadline> = emptyList(),
-    val bonusPayments: List<BonusPaymentWindow> = emptyList()
+    val bonusPayments: List<BonusPaymentWindow> = emptyList(),
+    val billingBaseOnly: Boolean = false,
+    val billingBaseId: String? = null,
+    val technicalDefaultsVersion: Int? = null,
+    val technicalSources: List<TechnicalParameter> = emptyList()
 ) {
     fun issues(): List<String> = buildList {
         if (runCatching { LocalDate.parse(effectiveFrom) }.isFailure) add("rule.effectiveFrom")
         if (runCatching { ZoneId.of(zoneId) }.isFailure) add("rule.zoneId")
         if (deadlines.any { it.billId.isBlank() || it.changeType !in listOf(FinanceMode.INSTALLMENT,FinanceMode.REVOLVING) || runCatching { it.instant() }.isFailure } ||
             deadlines.map { it.billId to it.changeType }.distinct().size != deadlines.size) add("rule.deadlines")
+        if (billingBaseOnly) { addAll(billing?.issues() ?: listOf("billing")); return@buildList }
         when (mode) {
             FinanceMode.SINGLE -> { addAll(billing?.issues() ?: listOf("billing"));addAll(bonusPaymentIssues(bonusPayments)) }
             FinanceMode.INSTALLMENT -> { addAll(billing?.issues() ?: listOf("billing")); addAll(installment?.issues() ?: listOf("installment")) }
@@ -180,6 +200,24 @@ fun monthlyDate(first:LocalDate, offset:Long, ruleDay:Int?=null):LocalDate {
     return dayInMonth(month.plusMonths(offset),day)
 }
 
+fun BillingRule.paymentCandidate(date:LocalDate):LocalDate =
+    if(shiftWeekend==true && date.dayOfWeek.value>=6) date.plusDays((8-date.dayOfWeek.value).toLong()) else date
+
+/** Keep the contractual month even when its weekend debit moves into the following month.
+ * A manually chosen first payment remains the first date. */
+internal fun BillingRule.monthlyPayment(first:LocalDate,offset:Long):LocalDate {
+    if(offset==0L)return first
+    val day=paymentDay ?: return monthlyDate(first,offset)
+    val originalMonth=contractualMonth(first,day)
+    return if(originalMonth!=null)paymentCandidate(dayInMonth(originalMonth.plusMonths(offset),day))
+        else paymentCandidate(monthlyDate(first,offset,day))
+}
+
+internal fun BillingRule.contractualMonth(payment:LocalDate,day:Int):YearMonth? {
+    val month=YearMonth.from(payment)
+    return listOf(month.minusMonths(1),month).firstOrNull{paymentCandidate(dayInMonth(it,day))==payment}
+}
+
 data class BillDates(val closingDate: LocalDate, val paymentDate: LocalDate, val monthEndAdjusted: Boolean)
 fun billingDates(transactionDate: LocalDate, rule: BillingRule, actualPaymentDate: LocalDate? = null): BillDates {
     require(rule.issues().isEmpty())
@@ -187,7 +225,9 @@ fun billingDates(transactionDate: LocalDate, rule: BillingRule, actualPaymentDat
     val boundary = dayInMonth(month, rule.closingDay!!)
     if (transactionDate > boundary || transactionDate == boundary && rule.closingDayInCurrentBill == false) month = month.plusMonths(1)
     val paymentMonth = month.plusMonths(rule.paymentMonthOffset!!.toLong())
-    return BillDates(dayInMonth(month, rule.closingDay), actualPaymentDate ?: dayInMonth(paymentMonth, rule.paymentDay!!),
+    val scheduled = dayInMonth(paymentMonth, rule.paymentDay!!)
+    val candidate = rule.paymentCandidate(scheduled)
+    return BillDates(dayInMonth(month, rule.closingDay), actualPaymentDate ?: candidate,
         rule.closingDay > month.lengthOfMonth() || rule.paymentDay!! > paymentMonth.lengthOfMonth())
 }
 

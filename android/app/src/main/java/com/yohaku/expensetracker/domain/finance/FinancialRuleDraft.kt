@@ -5,10 +5,31 @@ import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 import kotlinx.serialization.Serializable
 
+internal val technicalDefaults = mapOf("balance" to "EVENT_BALANCE","includeStart" to "false","includeEnd" to "true",
+    "yearDays" to "365","roundAt" to "PERIOD_TOTAL","rounding" to "DOWN","first" to "NORMAL",
+    "allocation" to "FEES_FIRST","principalRemainder" to "LAST","feeRemainder" to "LAST")
+
+internal fun newRuleDraft(mode:FinanceMode,effective:String,zone:String):FinancialRuleDraft {
+    val keys = when(mode) {
+        FinanceMode.SINGLE -> emptySet()
+        FinanceMode.INSTALLMENT -> setOf("principalRemainder","feeRemainder","rounding")
+        FinanceMode.FIXED_LOAN -> technicalDefaults.keys - "feeRemainder"
+        else -> technicalDefaults.keys - setOf("principalRemainder","feeRemainder")
+    }
+    val defaults = technicalDefaults.filterKeys { it in keys }
+    return FinancialRuleDraft(mode, mapOf("effective" to effective,"zone" to zone) + defaults,
+        defaultsVersion=1.takeIf { defaults.isNotEmpty() },
+        sources=defaults.keys.associateWith { TechnicalSource.SYSTEM_DEFAULT })
+}
+
 /** Text remains editable until preview; invalid text is never converted to an unknown/zero. */
-@Serializable internal data class FinancialRuleDraft(val mode:FinanceMode,val values:Map<String,String> = emptyMap(),val deadlines:List<ChangeDeadline> = emptyList()) {
+@Serializable internal data class FinancialRuleDraft(val mode:FinanceMode,val values:Map<String,String> = emptyMap(),val deadlines:List<ChangeDeadline> = emptyList(),val defaultsVersion:Int?=null,val sources:Map<String,TechnicalSource> = emptyMap()) {
     operator fun get(key:String)=values[key].orEmpty()
-    fun with(key:String,value:String)=copy(values=values+(key to value))
+    fun with(key:String,value:String)=copy(values=values+(key to value), sources=when {
+        key !in technicalDefaults -> sources
+        value.isBlank() -> sources-key
+        else -> sources+(key to TechnicalSource.USER_EDITED)
+    })
     private fun optional(key:String)=get(key).takeIf{it.isNotBlank()}
     private fun integer(key:String)=optional(key)?.let{it.toIntOrNull()?:error("请输入整数 / 整数を入力してください")}
     private fun amount(key:String,currency:Currency)=optional(key)?.let{Money.parse(it,currency).minor}
@@ -28,10 +49,10 @@ import kotlinx.serialization.Serializable
                 InstallmentFee(fields[0].trim().toIntOrNull()?:error("期数必须是整数 / 回数は整数です"),fields[1].trim())}.orEmpty(),
             choice("principalRemainder"),choice("feeRemainder"),optional("rounding"))
         return FinancialRuleVersion("",bookId,accountId,mode,get("effective"),get("zone"),
-            if(mode in listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING))BillingRule(integer("closing"),boolean("closingIncluded"),integer("monthOffset"),integer("payday"),optional("bank"))else null,
+            if(mode in listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)||mode==FinanceMode.CREDIT_LINE && listOf("closing","closingIncluded","monthOffset","payday","bank","shiftWeekend").any{get(it).isNotBlank()})BillingRule(integer("closing"),boolean("closingIncluded"),integer("monthOffset"),integer("payday"),optional("bank"),boolean("shiftWeekend"))else null,
             if(mode==FinanceMode.INSTALLMENT)installment else null,if(mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE))revolving else null,
             if(mode==FinanceMode.FIXED_LOAN)choice("loanMethod")else null,if(mode==FinanceMode.FIXED_LOAN)interest else null,
-            choice("allocation"),null,optional("unsupported"),loanPrincipalRemainder=choice("principalRemainder"),deadlines=deadlines,bonusPayments=if(mode==FinanceMode.SINGLE)(0..1).filter{get("bonus${it}Enabled")=="true"}.map{i->BonusPaymentWindow(integer("bonus${i}StartMonth")?:0,integer("bonus${i}StartDay")?:0,integer("bonus${i}EndMonth")?:0,integer("bonus${i}EndDay")?:0,integer("bonus${i}PaymentMonth")?:0,integer("bonus${i}PaymentDay")?:0)}else emptyList()).also { it.requireValidRates() }
+            if(mode==FinanceMode.FIXED_LOAN||revolving.allocation!=null)choice("allocation")else null,null,optional("unsupported"),loanPrincipalRemainder=choice("principalRemainder"),deadlines=deadlines,technicalDefaultsVersion=defaultsVersion,technicalSources=sources.map{TechnicalParameter(it.key,it.value)},bonusPayments=if(mode==FinanceMode.SINGLE)(0..1).filter{get("bonus${it}Enabled")=="true"}.map{i->BonusPaymentWindow(integer("bonus${i}StartMonth")?:0,integer("bonus${i}StartDay")?:0,integer("bonus${i}EndMonth")?:0,integer("bonus${i}EndDay")?:0,integer("bonus${i}PaymentMonth")?:0,integer("bonus${i}PaymentDay")?:0)}else emptyList()).also { it.requireValidRates() }
     }
 }
 
@@ -39,7 +60,7 @@ internal fun FinancialRuleVersion.toForm(currency:Currency):FinancialRuleDraft {
     val values=mutableMapOf("effective" to effectiveFrom,"zone" to zoneId)
     fun put(key:String,value:Any?){if(value!=null)values[key]=value.toString()}
     fun amount(key:String,value:Long?)=put(key,value?.let{Money(currency,it).decimal.toPlainString()})
-    billing?.let{put("closing",it.closingDay);put("closingIncluded",it.closingDayInCurrentBill);put("monthOffset",it.paymentMonthOffset);put("payday",it.paymentDay);put("bank",it.paymentAccountId)}
+    billing?.let{put("closing",it.closingDay);put("closingIncluded",it.closingDayInCurrentBill);put("monthOffset",it.paymentMonthOffset);put("payday",it.paymentDay);put("bank",it.paymentAccountId);put("shiftWeekend",it.shiftWeekend)}
     bonusPayments.forEachIndexed{i,w->put("bonus${i}Enabled",true);put("bonus${i}StartMonth",w.startMonth);put("bonus${i}StartDay",w.startDay);put("bonus${i}EndMonth",w.endMonth);put("bonus${i}EndDay",w.endDay);put("bonus${i}PaymentMonth",w.paymentMonth);put("bonus${i}PaymentDay",w.paymentDay)}
     val interest=revolving?.interest?:loanInterest
     interest?.let{put("apr",it.annualRate?.let { rate -> rate.rateValue()?.movePointRight(2)?.toPlainString() ?: rate });put("frequency",it.frequency);put("balance",it.balanceBasis)
@@ -47,5 +68,5 @@ internal fun FinancialRuleVersion.toForm(currency:Currency):FinancialRuleDraft {
     revolving?.let{put("paymentMethod",it.method);amount("payment",it.paymentMinor);put("tiers",it.tiers.joinToString(","){tier->(tier.upToMinor?.let{n->Money(currency,n).decimal.toPlainString()}?:"*")+":"+Money(currency,tier.paymentMinor).decimal.toPlainString()});put("tiersIncludeFees",it.tierPaymentIncludesFees);put("tierBalanceDate",it.tierBalanceDate);put("allocation",it.allocation);put("automatic",it.automatic)}
     installment?.let{put("periods",it.supportedPeriods.joinToString(","));put("feeMethod",it.feeMethod);amount("totalFee",it.totalFeeMinor);put("totalRate",it.totalRate?.let { rate -> rate.rateValue()?.movePointRight(2)?.toPlainString() ?: rate });put("feeTable",it.feeTable.joinToString(","){f->"${f.periods}:${f.feePerHundred}"});put("principalRemainder",it.principalRemainder);put("feeRemainder",it.feeRemainder);put("rounding",it.roundingMode)}
     put("loanMethod",loanMethod);put("principalRemainder",loanPrincipalRemainder?:installment?.principalRemainder);put("allocation",allocation?:revolving?.allocation);put("recovery",limitRecovery);put("unsupported",unsupportedReason)
-    return FinancialRuleDraft(mode,values,deadlines)
+    return FinancialRuleDraft(mode,values,deadlines,technicalDefaultsVersion,technicalSources.associate{it.field to it.source})
 }

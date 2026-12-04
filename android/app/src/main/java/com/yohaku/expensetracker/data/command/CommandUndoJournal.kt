@@ -102,7 +102,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         val bills=readRows("financial_bills").associate{row->row.getValue("id").jsonPrimitive.content to
             ((named[row["planId"]?.jsonPrimitive?.content].orEmpty())+" · "+row.getValue("number").jsonPrimitive.content+"期 / 回 · "+(row["confirmedDate"]?.jsonPrimitive?.contentOrNull?:row["predictedDate"]?.jsonPrimitive?.contentOrNull).orEmpty())}
         val rules=readRows("financial_rules").associate{row->row.getValue("id").jsonPrimitive.content to
-            (named[row["accountId"]?.jsonPrimitive?.content].orEmpty()+" · "+row.getValue("version").jsonPrimitive.content+"版 / 版")}
+            (named[row["accountId"]?.jsonPrimitive?.content].orEmpty()+(if(row["mode"]?.jsonPrimitive?.content=="BILLING_BASE")" · 基础账期 / 共通条件" else "")+" · "+row.getValue("version").jsonPrimitive.content+"版 / 版")}
         val receipts=readRows("receipts").associate{row->row.getValue("id").jsonPrimitive.content to (entries[row.getValue("eventId").jsonPrimitive.content]?:"小票 / レシート")}
         val requests=readRows("financial_requests").associate{it.getValue("id").jsonPrimitive.content to name(it,named)}
         return named+entries+bills+rules+receipts+requests

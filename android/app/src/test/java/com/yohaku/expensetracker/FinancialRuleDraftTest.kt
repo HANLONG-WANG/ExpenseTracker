@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.features.*
 import java.time.LocalDate
@@ -10,6 +11,35 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class FinancialRuleDraftTest {
+    @Test fun sharedBillingReadsOnlyEnabledModesAndKeepsTheirPinnedDateAndException() {
+        val settings=FinancialRuleVersion("base1","b","a",FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,27,"bank"),billingBaseOnly=true)
+        fun row(rule:FinancialRuleVersion,version:Int)=FinancialRuleEntity("b",rule.id,"a",if(rule.billingBaseOnly)BILLING_BASE else rule.mode.name,
+            version,rule.effectiveFrom,Json.encodeToString(rule),0)
+        val base1=row(settings,1)
+        val base2=row(settings.copy(id="base2",effectiveFrom="2026-11-01",billing=settings.billing!!.copy(paymentDay=9)),2)
+        val bases=listOf(base1,base2)
+        assertNull(emptyList<FinancialRuleEntity>().billingBase("a","2026-10-01"))
+        assertTrue(bases.resolvedModeRules().isEmpty())
+        val inherited=settings.copy(id="mode1",billingBaseOnly=false,billingBaseId=base1.id,billing=null)
+        val exception=inherited.copy(id="exception",mode=FinanceMode.INSTALLMENT,billing=BillingRule(paymentDay=14))
+        val next=inherited.copy(id="mode2",effectiveFrom="2026-11-04",billingBaseId=bases.billingBase("a","2026-11-04")!!.id)
+        val rules=(bases+row(inherited,1)+row(exception,1)+row(next,2)).resolvedModeRules()
+        assertEquals(listOf(27,14,9),rules.map{it.definition().billing!!.paymentDay})
+        assertEquals("bank",rules.single{it.id=="exception"}.definition().billing!!.paymentAccountId)
+    }
+
+    @Test fun defaultsPersistWithTheirSourcesAndLeaveBusinessTermsUnknown() {
+        val initial=newRuleDraft(FinanceMode.CREDIT_LINE,"2026-01-01","Asia/Tokyo")
+        val draft=initial.with("yearDays","360").with("apr","12")
+        val rule=draft.build("b","a",Currency.JPY)
+        assertNull(rule.revolving!!.method)
+        assertNull(rule.billing)
+        assertEquals(360,rule.revolving!!.interest.yearDays)
+        assertEquals(1,rule.technicalDefaultsVersion)
+        assertEquals(TechnicalSource.USER_EDITED,rule.toForm(Currency.JPY).sources["yearDays"])
+        assertEquals(TechnicalSource.SYSTEM_DEFAULT,rule.toForm(Currency.JPY).sources["allocation"])
+    }
+
     @Test fun malformedStoredRateCanBeReadAndCorrected() {
         val old=FinancialRuleVersion("r","b","a",FinanceMode.FIXED_LOAN,"2026-01-01","UTC",loanInterest=InterestRule("18%"))
         assertThrows(IllegalArgumentException::class.java) { old.requireValidRates() }
