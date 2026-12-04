@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker.ui.features
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -52,14 +53,52 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
+// The scheduling check and the rule editor refer to the same missing payer by different keys.
+private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PAYMENT_ACCOUNT_REQUIRED" else code
+
+@Composable internal fun RuleImpactRows(periods:List<ConfirmationPeriodImpact>,issues:List<String>,retained:List<ConfirmationRetainedFact>,currency:Currency) {
+    val blockers=issues.map(::ruleIssueKey).distinct()
+    fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
+    @Composable fun status(code:String):String {
+        val number=blockers.indexOf(ruleIssueKey(code))+1
+        return if(number==0)confirmationReason(code)
+            else word("待补资料","要確認")+if(blockers.size>1)" ($number)" else ""
+    }
+    blockers.forEachIndexed{i,code->
+        YText((if(blockers.size>1)"(${i+1}) " else "")+confirmationReason(code),12,color=LocalYohaku.current.warm)
+    }
+    retained.forEach{fact->
+        YText(listOfNotNull(status(fact.reason),fact.name,fact.date,fact.amountMinor?.let{Money(Currency.valueOf(fact.currency),it).display()}).joinToString(" · "),
+            12,Modifier.testTag("rule-impact-source-${fact.id}"))
+    }
+    periods.sortedWith(compareBy<ConfirmationPeriodImpact>{it.reason=="rule.backfill"}.thenBy{it.date}.thenBy{it.planName}).forEach{p->
+        val value=if(p.previousMinor==p.nextMinor)amount(p.nextMinor) else amount(p.previousMinor)+" → "+amount(p.nextMinor)
+        Column(Modifier.testTag("rule-impact-period-${p.billId}")) {
+            YText(p.planName+" · "+word("第${p.number}期","第${p.number}回")+" · "+(p.previousDate?.let{"$it → "}.orEmpty())+p.date,12)
+            RecordFacts(listOf(status(p.reason) to value))
+        }
+    }
+}
+
 @Composable internal fun FinancialRuleReviewContent(r:FinancialRuleReview,vm:AppViewModel) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
     if(refreshed)FinanceRefreshed()
-    val previous=r.before.finance.rules.filter{it.accountId==r.rule.accountId&&it.mode==r.rule.mode.name}.maxByOrNull{it.version}
+    val previous=r.before.finance.rules.cardRule(r.rule.accountId,r.rule.effectiveFrom,r.rule.mode.name)
         ?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}
     YText(word("新版本","新バージョン")+" · "+r.version,12)
-    YText(word("需重算的预测账单：","再計算が必要な予測請求：")+r.affectedPredictions.size+" · "+word("已确认账单保持不变：","確定済みの請求は変更しません：")+r.retainedConfirmedBills.size,11)
-    FinancialReadiness(r.readiness)
+    val account=r.before.ledger.accounts.first{it.id==r.rule.accountId}
+    FinancialReviewSection(account.name+" · "+financeLabel(r.rule.mode.name),Modifier.testTag("rule-impact-periods")) {
+        YText(r.rule.effectiveFrom+(r.untilExclusive?.let{word(" 至 $it 前"," ～ $it の前日まで")}?:word(" 起"," から")),12)
+        ConfirmationImpactFacts("rule.impact",r.periods,r.issues,r.retainedFacts,Currency.valueOf(account.currency))
+    }
+    when(val readiness=r.readiness) {
+        is RuleReadiness.Incomplete->{
+            val explained=r.issues.map(::ruleIssueKey).toSet()
+            val fields=readiness.fields.filterNot{ruleIssueKey(it) in explained}
+            if(fields.isNotEmpty())FinancialReadiness(RuleReadiness.Incomplete(fields))
+        }
+        else->FinancialReadiness(readiness)
+    }
     val names=r.before.ledger.accounts.associate{it.id to it.name}+r.before.finance.bills.associate{bill->bill.id to ((r.before.finance.plans.firstOrNull{it.id==bill.planId}?.name?.plus(" · ").orEmpty())+word("第${bill.number}期","第${bill.number}回")+" · "+bill.date)}
     val unavailable=word("原资料待核查","元の情報を要確認")
     FinancialRuleChangeSummary(FinancialDisplayFacts.rule(previous,r.rule),r.before.ledger,Currency.valueOf(r.before.ledger.accounts.first{it.id==r.rule.accountId}.currency),referenceName={names[it]?:unavailable})
@@ -71,7 +110,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
     YButton(word("确认保存规则版本","条件バージョンを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()}) {
-                saved=commitFinancialDraft(draftSession){vm.repository.commitFinancialRule(r)}!=null
+                saved=commitFinancialDraft(draftSession){vm.commands.commitReviewedRule(r)}!=null
                 if(saved)vm.financialRuleReview.value=null else {
                     vm.financialRuleReview.value=vm.repository.previewFinancialRule(r.rule.bookId,r.rule.accountId,r.rule)
                     vm.financialReviewRefreshed.value=true

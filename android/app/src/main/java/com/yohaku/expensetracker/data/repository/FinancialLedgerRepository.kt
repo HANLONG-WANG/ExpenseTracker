@@ -87,8 +87,11 @@ suspend fun LedgerRepository.previewBorrowing(bookId:String,input:FinancialBorro
         if(funds.currency==debt.currency)require(addExact(received.minor,it.minor)==input.principal.minor){"到账与预扣费用合计不等于合同本金 / 入金額と天引手数料の合計が契約元金と一致しません"}}
     val previous=input.eventId?.let{requireNotNull(s.visibleEvents.firstOrNull{e->e.id==it&&e.kind==EntryKind.BORROWING.name&&e.accountId==debt.id})}
     if(previous!=null&&old==null)require(s.storedPostings.any{it.eventId==previous.id&&it.accountId==debt.id&&it.confirmed&&it.deltaMinor==input.principal.minor&&it.date==input.date}&&s.storedPostings.any{it.eventId==previous.id&&it.accountId==funds.id&&it.confirmed&&it.deltaMinor==received.minor&&it.date==input.date}){"已有借入须与实际账户、日期和金额一致 / 既存の借入は実口座・日付・金額を一致させてください"}
+    val previousReceipt=previous?.let{e->s.storedPostings.firstOrNull{it.eventId==e.id&&it.id==e.id+":received"}}
+    val receivedDate=input.receivedDate?:previousReceipt?.date?.takeIf{it!=previous?.date}?:input.date
+    LocalDate.parse(receivedDate)
     val event=EventEntity(bookId,previous?.id?:id(),EntryKind.BORROWING.name,debt.id,null,input.principal.minor,debt.currency,0,input.date,input.name.trim(),input.note,revision=(previous?.revision?:0)+1,createdAt=previous?.createdAt?:clock.millis())
-    val postings=mutableListOf(PostingEntity(bookId,event.id+":principal",event.id,debt.id,input.principal.minor,debt.currency,input.date),PostingEntity(bookId,event.id+":received",event.id,funds.id,received.minor,funds.currency,input.date))
+    val postings=mutableListOf(PostingEntity(bookId,event.id+":principal",event.id,debt.id,input.principal.minor,debt.currency,input.date),PostingEntity(bookId,event.id+":received",event.id,funds.id,received.minor,funds.currency,receivedDate))
     val components=mutableListOf<ExpenseComponentEntity>()
     val withheldBase=input.withheldFee?.let{feeBase(s.book,it,input.withheldFeeBase)}
     if(input.withheldFee!=null&&input.withheldFee.minor>0)components+=ExpenseComponentEntity(bookId,event.id+":withheld",event.id,debt.id,input.withheldFee.minor,debt.currency,withheldBase!!.minor,input.date,true,"WITHHELD",input.withheldFee.minor,debt.currency)

@@ -209,14 +209,14 @@ private sealed interface DraftRowsRead {
     }
     when(context.kind) {
         "RULE"->{val mode=FinanceMode.valueOf(requireNotNull(context.mode));val rule=f.rules.filter{it.accountId==a.id&&it.mode==mode.name}.maxByOrNull{it.version};FinancialRuleEditor(s,a,mode,rule?.let{vm.repository.json.decodeFromString(it.json)},vm,onClose,onLimits)}
-        "MANUAL"->ManualFinancialPlanEditor(s,a,vm,onClose,onSaved=onPlanSaved)
+        "MANUAL"->ManualFinancialPlanEditor(s,a,vm,onClose,onSaved=onPlanSaved,opening=context.opening)
         "PREDICTION"->FinancialPredictionEditor(s,a,f,plan,vm,onClose,onSaved=onPlanSaved)
         "POOL"->FinancialPoolEditor(s,a,f,plan,vm,onClose,onBill)
         "BATCH_REVOLVING"->BatchRevolvingEditor(s,a,f,requireNotNull(context.targetId),vm,onClose,onPool)
         "POOL_PAYMENT","ARRANGEMENT"->LaunchedEffect(context){onOpenAdjustment(context)}
         "ARRANGEMENT_REVIEW"->FinancialReconciliationEditor(s,a,f,requireNotNull(plan),vm,onClose,onBill,onParent)
-        "BORROW"->FinancialBorrowingEditor(s,a,vm,onClose,context.opening,contract,context.targetId)
-        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate)
+        "BORROW"->FinancialBorrowingEditor(s,a,vm,onClose,context.opening,contract,context.targetId,context.statement)
+        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate,context.statement)
         "BILL"->FinancialBillConfirmationEditor(s,a.id,f.bills.first{it.id==context.billId},Currency.valueOf(a.currency),vm,onClose)
         "LIMIT_CONFIG"->if(l!=null)CreditLimitConfigEditor(s,a,l.configs.filter{it.accountId==a.id}.maxByOrNull{it.version},vm,onClose)
         "LIMIT_GROUP"->if(l!=null)CreditLimitGroupEditor(s,a,l.groups.firstOrNull{it.id==context.targetId},l,vm,onClose)

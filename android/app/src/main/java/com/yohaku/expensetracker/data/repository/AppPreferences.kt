@@ -57,6 +57,13 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
         storage.edit{it[reminderDeliveryKey]=json.encodeToString(value);it[reminderPlanKey]=json.encodeToString(plan)}
     }
     suspend fun savedReminderPlan()=storage.data.first()[reminderPlanKey]?.let{json.decodeFromString<List<com.yohaku.expensetracker.domain.reminders.ReminderSlot>>(it)}?:emptyList()
+    private val waitsKey=stringPreferencesKey("statement_waits")
+    private fun waits(p:Preferences)=p[waitsKey]?.let{json.decodeFromString<List<StatementWait>>(it)}.orEmpty()
+    val statementWaits=storage.data.map(::waits).distinctUntilChanged()
+    suspend fun waitForStatement(wait:StatementWait) {
+        java.time.LocalDate.parse(wait.until)
+        storage.edit{p->p[waitsKey]=json.encodeToString(waits(p).filterNot{it.bookId==wait.bookId&&it.accountId==wait.accountId&&it.reason==wait.reason}+wait)}
+    }
     private val locationBooksKey = stringSetPreferencesKey("foreground_location_books")
     val foregroundLocationBooks=storage.data.map{it[locationBooksKey]?:emptySet()}.distinctUntilChanged()
     suspend fun setForegroundLocation(bookId:String,enabled:Boolean) {
@@ -74,6 +81,7 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
     suspend fun clearSelection(){storage.edit{it.remove(active)}}
     suspend fun pruneBookPreferences(retained:Set<String>) {
         storage.edit { prefs ->
+            prefs[waitsKey]=json.encodeToString(waits(prefs).filter{it.bookId in retained})
             val settings=prefs[reminderSettingsKey]?.let{json.decodeFromString<Map<String,com.yohaku.expensetracker.domain.reminders.ReminderPreferences>>(it)}
             if(settings!=null)prefs[reminderSettingsKey]=json.encodeToString(settings.filterKeys{it in retained})
             prefs[locationBooksKey]?.let{prefs[locationBooksKey]=it.intersect(retained)}
@@ -131,7 +139,7 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
             p[reminderSettingsKey]?.let{json.decodeFromString(it)}?:emptyMap(),
             p[reminderDeliveryKey]?.let{json.decodeFromString(it)}?:com.yohaku.expensetracker.domain.reminders.ReminderDeliveryState(),
             p[locationBooksKey]?:emptySet(),p[active],p[setup]?.let{json.decodeFromString<SetupDraft>(it)},p[photoOriginalKey]?:false,p[commandReceipts]?:emptySet(),hapticsEnabled=p[hapticsKey]?:true,
-            scanAutoCapture=p[scanAutoCaptureKey]?:false,scanAutoProcess=p[scanAutoProcessKey]?:true
+            scanAutoCapture=p[scanAutoCaptureKey]?:false,scanAutoProcess=p[scanAutoProcessKey]?:true,statementWaits=waits(p)
         )
     }
     suspend fun restoreBackup(value:com.yohaku.expensetracker.data.backup.BackupPreferences) {
@@ -146,6 +154,7 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
             p[hapticsKey]=value.hapticsEnabled
             p[scanAutoCaptureKey]=value.scanAutoCapture
             p[scanAutoProcessKey]=value.scanAutoProcess
+            p[waitsKey]=json.encodeToString(value.statementWaits)
             p[rateCache]=json.encodeToString(value.referenceRates)
             p[reminderSettingsKey]=json.encodeToString(value.reminderSettings)
             p[reminderDeliveryKey]=json.encodeToString(value.reminderDelivery)

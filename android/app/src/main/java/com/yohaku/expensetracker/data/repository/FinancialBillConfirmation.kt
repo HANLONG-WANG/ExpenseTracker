@@ -16,7 +16,7 @@ internal fun FinancialBillEntity.sameObligation(other:FinancialBillEntity?)=othe
         confirmedAt=other.confirmedAt,revision=other.revision)==other
 
 @Serializable data class ConfirmationPeriodImpact(val billId:String,val number:Int,val date:String,val reason:String,
-    val previousMinor:Long?,val nextMinor:Long?,val planName:String)
+    val previousMinor:Long?,val nextMinor:Long?,val planName:String,val previousDate:String?=null)
 @Serializable data class ConfirmationRetainedFact(val id:String,val reason:String,val date:String,val name:String,val amountMinor:Long?,val currency:String)
 internal data class ConfirmationPlanUpdate(val plan:FinancialPlanEntity,val bills:List<FinancialBillEntity>,
     val periods:List<ConfirmationPeriodImpact>,val issues:List<String>,val arrangementIds:List<String>)

@@ -5,6 +5,8 @@ import com.yohaku.expensetracker.domain.model.*
 
 internal fun AppViewModel.startStatementSupplement(s:BookSnapshot,seed:StatementSupplementSeed) {
     val draft=s.statementSupplementDraft(seed)
+    selectedStatementBatch.value=seed.batchId
+    statementReturn.value=seed
     entryReturnRoute.value=route.value
     entry.value=draft
     navigate(if(draft.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))"category-picker"else "entry")

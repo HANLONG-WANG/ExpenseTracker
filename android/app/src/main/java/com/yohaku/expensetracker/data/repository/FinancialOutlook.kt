@@ -45,15 +45,19 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
 data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null)
 fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTimeline,stalePlanIds:Set<String>):List<FinancialAttention> = buildList {
     for(a in accounts.filter{AccountType.valueOf(it.type).debt}) {
-        val summary=financialAccountSummary(f,a.id,asOf)
-        if(summary.unplanned.isNotEmpty()||summary.unassignedOpeningMinor!=0L||summary.reconciliationRemainders.isNotEmpty())add(FinancialAttention("unplanned:${a.id}","ACCOUNT",a.id,a.id,"UNPLANNED_DEBT"))
+        val summary=financialAccountSummary(f,a.id,asOf,stalePlanIds)
+        debtAttentionItems(a,f,summary,asOf).groupBy{it.reason}.forEach{(reason,rows)->
+            add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,name=rows.size.toString()))
+        }
         val pending=repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&visibleEvents.any{e->e.id==it.eventId}}
         pending.forEach{add(FinancialAttention("clearing:${it.eventId}","RECORD",a.id,it.eventId,"PENDING_CLEARING"))}
         if(repaymentPrincipalNeedingAllocation(f,a.id,stalePlanIds)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
     }
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}
-    timeline.steps.filter{it.item.accountId==null||it.item.accountDeltaMinor==null}.forEach{row->
-        val item=row.item
+    timeline.steps.map{it.item}.filter{item->
+        (item.accountId==null||item.accountDeltaMinor==null)&&
+            !(item.kind=="BILL"&&(item.paidTowardEstimateMinor!=null||item.issue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")))
+    }.forEach{item->
         add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {

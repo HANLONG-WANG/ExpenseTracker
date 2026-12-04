@@ -82,6 +82,7 @@ class CommandRegistry {
 
 internal val accountSchema:JsonObject get()=patchSchema(descriptorSchema(AccountCommandInput.serializer().descriptor),mapOf(
     "account" to nullableSchema(referenceSchema("account")),
+    "defaultCardPayment" to nullableSchema(enumSchema(*com.yohaku.expensetracker.data.repository.cardPaymentDefaults.toTypedArray())),
     "type" to enumSchema(*AccountType.entries.map{it.name}.toTypedArray()),
     "creditLimit" to nullableSchema(withoutFields(descriptorSchema(CreditLimitInput.serializer().descriptor),setOf("accountId")))))
 internal val ruleSchema:JsonObject get()=patchSchema(descriptorSchema(RuleCommandInput.serializer().descriptor),mapOf(

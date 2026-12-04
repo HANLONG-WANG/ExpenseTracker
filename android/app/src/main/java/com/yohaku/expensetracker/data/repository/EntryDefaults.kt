@@ -19,12 +19,13 @@ fun BookSnapshot.newTransferDraft(date:String,fromId:String?=null,toAccountId:St
     val to=destination?.takeIf{it.id!=from?.id}?:targets.firstOrNull{it.id==previous&&it.id!=from?.id}?:targets.firstOrNull{it.id!=from?.id}
     return withRememberedCardPayment(EntryDraft(kind=EntryKind.TRANSFER,date=date,accountId=from?.id,toAccountId=to?.id))
 }
+val cardPaymentDefaults=listOf("SINGLE","ACCOUNT_RULE","REVOLVING")
 fun EntryDraft.clearCardPayment()=copy(cardPaymentChoice=null,cardPaymentPeriods="",cardPaymentMonth="",cardPaymentFee="",cardPaymentRecheck=false)
 fun BookSnapshot.withRememberedCardPayment(d:EntryDraft):EntryDraft {
     if(accounts.none{it.id==d.accountId&&it.type==AccountType.CREDIT.name}||d.kind !in listOf(EntryKind.EXPENSE,EntryKind.TRANSFER))return d.clearCardPayment()
     if(d.id!=null)return d
     val last=lastSavedEntry{it.accountId==d.accountId&&it.kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)}
-    return d.clearCardPayment().copy(cardPaymentChoice=last?.cardPaymentChoice,cardPaymentPeriods=last?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
+    return d.clearCardPayment().copy(cardPaymentChoice=last?.cardPaymentChoice?:accounts.first{it.id==d.accountId}.defaultCardPayment,cardPaymentPeriods=last?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
 }
 fun EntryDraft.hasManualInput(baseline:EntryDraft?):Boolean {
     if(baseline==null)return kind==EntryKind.TRANSFER||categoryId!=null||note.isNotBlank()||attachmentIds.isNotEmpty()||receiptFileIds.isNotEmpty()||amount.isNotBlank()||accountAmount.isNotBlank()||merchantManuallyEdited||merchantPlace!=null

@@ -29,9 +29,14 @@ fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
     val exact = mutableListOf<StatementMatch>()
     val remaining = mutableListOf<com.yohaku.expensetracker.data.files.StatementRow>()
     // Allocate exact matches first: a loose candidate must never consume another row's exact match.
+    fun key(date:String,direction:String,amount:BigDecimal)=Triple(date,direction,amount.stripTrailingZeros())
+    val exactPostings=available.groupBy{key(date(it),it.direction,it.amount)}
+    val rowCounts=file.rows.groupingBy{key(it.date,it.direction,it.settlement.amount.toBigDecimal())}.eachCount()
     file.rows.forEach { row ->
-        val p = available.firstOrNull { it.postingId !in used && it.direction == row.direction && date(it) == row.date && it.amount.compareTo(row.settlement.amount.toBigDecimal()) == 0 }
-        if (p == null) remaining += row else { used += p.postingId; exact += StatementMatch(row.row_id, p.postingId) }
+        val identity=key(row.date,row.direction,row.settlement.amount.toBigDecimal())
+        val p=exactPostings[identity]?.singleOrNull()
+        val competingRows=rowCounts.getValue(identity)
+        if (p == null || competingRows>1) remaining += row else { used += p.postingId; exact += StatementMatch(row.row_id, p.postingId) }
     }
     val differences = mutableListOf<StatementDifference>()
     val statementOnly = mutableListOf<String>()

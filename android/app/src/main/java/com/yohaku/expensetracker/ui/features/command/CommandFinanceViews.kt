@@ -92,8 +92,8 @@ internal val financeFieldLabels=mapOf(
         val account=after["accountId"]
         val mode=after["mode"]
         val previous=(effect.before as? JsonObject)?:rules.mapNotNull{it.before as? JsonObject}
-            .filter{it["accountId"]==account&&it["mode"]==mode}
-            .maxByOrNull{it["version"]!!.jsonPrimitive.int}
+            .filter{it["accountId"]==account&&it["mode"]==mode&&it.getValue("effectiveFrom").jsonPrimitive.content<=after.getValue("effectiveFrom").jsonPrimitive.content}
+            .maxWithOrNull(compareBy<JsonObject>{it.getValue("effectiveFrom").jsonPrimitive.content}.thenBy{it.getValue("version").jsonPrimitive.int})
         val definition=after["json"] as? JsonObject
         if(definition!=null) {
             Column(Modifier.testTag("command-finance-rule-diff")) {

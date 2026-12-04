@@ -63,13 +63,14 @@ class FinancialRuleModesFlowTest {
         val matcher=hasTestTag("field-$label")
         return ui.onNode(if(ancestor==null)matcher else matcher and hasAnyAncestor(hasTestTag(ancestor)))
     }
-    private fun shot(name:String) {
+    private fun shot(name:String,windowTag:String?=null) {
         if (!visualEnabled()) return
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val file=File(context.getExternalFilesDir(null),"phase-c-rule-modes/$name.png");file.parentFile!!.mkdirs()
-        file.outputStream().use{ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
+        val surface=windowTag?.let{ui.onNodeWithTag(it)}?:ui.onRoot()
+        file.outputStream().use{surface.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
         if(name.endsWith("-ime")||name.endsWith("-history")) {
             val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             File(file.parentFile,"$name-screen.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
@@ -228,6 +229,8 @@ class FinancialRuleModesFlowTest {
                 val bank=repo.saveAccount(b,"支払口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
                 val a=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
                 repo.commitFinancialRule(repo.previewFinancialRule(b,a,FinancialRuleVersion("",b,a,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,15,bank))))
+                val category=repo.saveCategory(b,"買物",EntryKind.EXPENSE,null)
+                repo.saveEntry(b,EntryDraft(accountId=a,categoryId=category,amount="800",date="2026-10-10",merchant="書店",cardPaymentChoice="SINGLE"))
                 vm.preferences.select(b);b to a
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
@@ -241,7 +244,12 @@ class FinancialRuleModesFlowTest {
             ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText("31 → 30")))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText("支払口座 → "+text("未填写","未入力"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText(text("付款账户","引落口座"))))
-            shot("$theme-$language-rule-new-version-diff")
+            assertTrue(vm.financialRuleReview.value!!.periods.any{it.planName=="書店"&&it.reason=="CARD_PAYMENT_ACCOUNT_REQUIRED"})
+            ui.onAllNodesWithText(text("卡规则未指定有效资金付款账户，请补齐付款账户。","カード条件に有効な資金引落口座がありません。引落口座を設定してください。")).assertCountEquals(1)
+            alignFinancialFlowSection(ui,"finance-rule-diff-billing.closingDay")
+            shot("$theme-$language-rule-new-version-diff","finance-flow")
+            alignFinancialFlowSection(ui,"rule-impact-periods")
+            shot("$theme-$language-rule-period-impact","finance-flow")
             tapTag("finance-flow-back");closing.assertTextEquals("30")
             tapTag("finance-rule-preview")
             val first=vm.financialRuleReview.value!!.rule
@@ -254,7 +262,65 @@ class FinancialRuleModesFlowTest {
             ui.onNodeWithTag("finance-rule-confirm").assertIsDisplayed()
             tapTag("finance-rule-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialRuleReview.value==null}
-            assertEquals(3,runBlocking{db.financialDao().rules(book,card).size})
+            runBlocking {
+                val versions=db.financialDao().rules(book,card)
+                assertEquals(3,versions.size)
+                val saved=db.commandDao().source("local-rule:"+versions.maxBy{it.version}.id)!!
+                val inverse=vm.commands.prepareUndo(saved.planId)
+                val impact=vm.commands.preview(inverse.planId)
+                assertTrue(impact.executable)
+                vm.commands.confirm(inverse.planId,commandChecks(impact))
+                assertEquals(2,db.financialDao().rules(book,card).size)
+            }
+        }
+    }
+
+    @Test fun savingInstallmentRuleShowsChangedProtectedAndBackfilledBills() {
+        for((theme,language) in testLooks(this)) {
+            val (book,card,history,protectedBill)=runBlocking {
+                val b=repo.createBook("分割 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
+                val a=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val rule=FinancialRuleVersion("",b,a,FinanceMode.INSTALLMENT,"2026-10-01","Asia/Tokyo",BillingRule(20,true,1,5,bank),
+                    installment=InstallmentRule(listOf(2),InstallmentFeeMethod.TOTAL_AMOUNT,totalFeeMinor=60,
+                        principalRemainder=RemainderPlacement.LAST,feeRemainder=RemainderPlacement.LAST,roundingMode="HALF_UP"))
+                repo.commitFinancialRule(repo.previewFinancialRule(b,a,rule))
+                val category=repo.saveCategory(b,"買物",EntryKind.EXPENSE,null)
+                val purchase=EntryDraft(accountId=a,categoryId=category,amount="1000",date="2026-10-10",merchant="書店",cardPaymentChoice="INSTALLMENT",cardPaymentPeriods="2")
+                repo.saveEntry(b,purchase)
+                val history=repo.saveEntry(b,purchase.copy(merchant="文具店",amount="900",date="2026-10-12",cardPaymentPeriods="3"))
+                val known=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(a,"平台明細",FinanceMode.INSTALLMENT,
+                    listOf(KnownBillInput("2026-11-01",400,400,0,bank)))))!!
+                vm.preferences.select(b)
+                listOf(b,a,history,db.financialDao().bills(b,known).single().id)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$card");tapTag("account-financial");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
+            fun fill(key:String,value:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-field-$key"))).performScrollTo().performTextReplacement(value)
+            fill("periods","2,3");fill("totalFee","100")
+            tapTag("finance-rule-preview")
+            ui.waitUntil(10000){vm.financialRuleReview.value!=null&&!vm.busy.value}
+            val review=vm.financialRuleReview.value!!
+            val changed=review.periods.single{it.planName=="書店"&&it.number==1}
+            assertEquals("confirmation.rebuilt",changed.reason)
+            val rebuilt=ui.onNodeWithTag("rule-impact-period-${changed.billId}")
+            val kept=ui.onNodeWithTag("rule-impact-period-$protectedBill")
+            val source=ui.onNodeWithTag("rule-impact-source-$history")
+            alignFinancialFlowSection(ui,"rule-impact-periods")
+            rebuilt.assertIsDisplayed().assert(hasAnyDescendant(hasText("¥530 → ¥550")))
+            kept.assertIsDisplayed().assert(hasAnyDescendant(hasText(if(language=="ja")"確定額を保持" else "保留已确认金额")))
+            source.assertIsDisplayed().assert(hasText("文具店 · 2026-10-12 · ¥900",substring=true))
+            shot("$theme-$language-rule-backfill-impact","finance-flow")
+            tapTag("finance-rule-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&vm.financialRuleReview.value==null}
+            runBlocking {
+                assertEquals(550L,db.financialDao().bill(book,changed.billId)!!.totalMinor)
+                assertEquals(400L,db.financialDao().bill(book,protectedBill)!!.confirmedTotalMinor)
+                val added=db.financialDao().plans(book,card).single{it.sourceEventId==history}
+                assertEquals(3,db.financialDao().bills(book,added.id).size)
+            }
         }
     }
 

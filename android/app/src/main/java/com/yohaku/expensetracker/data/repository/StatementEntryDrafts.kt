@@ -6,7 +6,19 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class StatementSupplementSeed(val bookId:String,val accountId:String,val row:StatementRow,
-    val kind:EntryKind,val occurredDate:String,val postedDate:String,val originalEventId:String?=null)
+    val kind:EntryKind,val occurredDate:String,val postedDate:String,val originalEventId:String?=null,val batchId:String?=null)
+
+/** The loan currency belongs to the contract, the settlement currency to its actual receipt. */
+internal data class StatementBorrowingSeed(val name:String,val date:String,val receivedDate:String?,
+    val funds:String?,val received:String,val principal:String)
+
+internal fun StatementSupplementSeed.borrowingSeed(debtCurrency:String):StatementBorrowingSeed {
+    require(kind==EntryKind.BORROWING)
+    val principal=row.original?.takeIf{it.currency==debtCurrency}?.amount
+        ?:row.settlement.amount.takeIf{row.settlement.currency==debtCurrency}.orEmpty()
+    return StatementBorrowingSeed(row.summary,occurredDate,postedDate.takeIf{row.direction=="in"},accountId.takeIf{row.direction=="in"},
+        row.settlement.amount.takeIf{row.direction=="in"}.orEmpty(),principal)
+}
 
 /** Shared statement-to-editor preparation. Missing amounts stay empty, never zero. */
 fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDraft {

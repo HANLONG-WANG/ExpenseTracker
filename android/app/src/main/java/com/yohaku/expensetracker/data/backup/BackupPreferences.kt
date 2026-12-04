@@ -18,7 +18,8 @@ import kotlinx.serialization.Serializable
     val commandEffectReceipts:Set<String> = emptySet(),
     val hapticsEnabled:Boolean=true,
     val scanAutoCapture:Boolean=false,
-    val scanAutoProcess:Boolean=true
+    val scanAutoProcess:Boolean=true,
+    val statementWaits:List<com.yohaku.expensetracker.data.repository.StatementWait> = emptyList()
 ) {
     fun validate(){reminderSettings.values.forEach{it.validate()}}
 }

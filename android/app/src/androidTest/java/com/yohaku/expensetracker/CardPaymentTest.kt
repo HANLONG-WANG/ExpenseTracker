@@ -52,6 +52,14 @@ class CardPaymentTest {
             assertEquals(3020L,summary.rows.filter{it.bill.date.startsWith("2026-12")}.statementTotals().totalMinor)
             assertEquals(listOf(unknown),summary.unplanned.map{it.id});assertEquals(3,f.bills.count{it.planId==f.plans.single{p->p.sourceEventId==split}.id})
             assertEquals(3,f.plans.size);assertTrue(f.plans.all{it.origin=="CARD_ENTRY"})
+            val batch=r.previewSinglePayments(v.book,v.card,listOf(unknown))
+            assertEquals("2026-11-05",batch.changes.single().forecast!!.bills.single().date)
+            assertNull(r.dao.event(v.book,unknown)!!.cardPaymentChoice)
+            assertTrue(r.commitSinglePayments(batch));assertFalse(r.commitSinglePayments(batch))
+            assertEquals("SINGLE",r.dao.event(v.book,unknown)!!.cardPaymentMode)
+            val next=db.financialDao().graph(v.book).first()!!
+            assertEquals(1,next.plans.count{it.sourceEventId==unknown})
+            assertEquals(s.storedPostings,v.snapshot().storedPostings)
         }finally{db.close()}
     }
     @Test fun automaticChoiceRetainsPurchaseRuleAndRechecksRelevantRuleWhenPreviewIsSaved()=runBlocking {

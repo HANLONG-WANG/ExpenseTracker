@@ -98,6 +98,40 @@ class CommandExecutionTest {
         assertTrue(model.requirements.any{it.kind==ConfirmationKind.USER_FACT&&it.stepId=="card"})
         assertTrue(model.steps.none{it.command=="financialPrediction.save"})
         assertEquals(before,CommandUndoJournal(r,book).snapshot())
+        commands.confirm(row.planId,commandChecks(model))
+        val inverse=commands.prepareUndo(row.planId)
+        commands.confirm(inverse.planId,commandChecks(commands.preview(inverse.planId)))
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
+    }
+
+    @Test fun oldAccountEditAndRuleBackfillUndoRestoreOriginalPurchases()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01",defaultCardPayment="ACCOUNT_RULE")
+        val cat=r.saveCategory(book,"買物",EntryKind.EXPENSE,null)
+        suspend fun purchase(date:String,choice:String?)=r.saveEntry(book,EntryDraft(accountId=card,categoryId=cat,amount="200",date=date,cardPaymentChoice=choice))
+        val eligible=purchase("2026-11-01","SINGLE")
+        purchase("2026-10-31","SINGLE");purchase("2026-11-01",null)
+        val owned=purchase("2026-11-01","SINGLE")
+        val manual=r.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"確認済",com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,
+            listOf(KnownBillInput("2026-12-10",200,200,0,bank)),sourceEventId=owned))
+        checkNotNull(r.commitManualFinancialPlan(manual))
+        val bill=manual.bills.single()
+        checkNotNull(r.commitFinancialLedger(r.previewRepayment(book,com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(bank,card,Money(Currency.JPY,200),"2026-11-02",received=Money(Currency.JPY,200),
+            allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(bill.id,null,200,0,0))))))
+        val base=fixture(book,bank)
+        val edit=base.steps.first().copy(input=commandJson.parseToJsonElement("""{"account":"$card","name":"カード編集","currency":"JPY","openingMinor":0,"openingDate":"2026-10-01"}""").jsonObject)
+        val rule=base.steps[1].copy(input=JsonObject(base.steps[1].input+("account" to JsonPrimitive(card))))
+        val before=CommandUndoJournal(r,book).snapshot()
+        val row=receive(base.copy(steps=listOf(edit,rule)))
+        val model=commands.preview(row.planId)
+        assertTrue(model.executable);assertEquals(before,CommandUndoJournal(r,book).snapshot())
+        commands.confirm(row.planId,commandChecks(model))
+        assertEquals("ACCOUNT_RULE",r.dao.account(book,card)!!.defaultCardPayment)
+        assertEquals(setOf(eligible,owned),db.financialDao().plans(book,card).map{it.sourceEventId}.toSet())
+        assertEquals(bill,db.financialDao().bill(book,bill.id))
+        val undo=commands.prepareUndo(row.planId)
+        commands.confirm(undo.planId,commandChecks(commands.preview(undo.planId)))
+        assertEquals(before,CommandUndoJournal(r,book).snapshot())
     }
 
     @Test fun cardRulePredictionRunsLocallyThenCommitsWithDurableReceiptAndDeduplicates()=runBlocking<Unit> {

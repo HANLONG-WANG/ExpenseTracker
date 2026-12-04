@@ -42,6 +42,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var matchedOpen by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var billChooser by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var billId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var financialSeedJson by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    val seed=financialSeedJson?.let{vm.repository.json.decodeFromString<StatementSupplementSeed>(it)}
+    val route by vm.route.collectAsStateWithLifecycle()
+    val returned by vm.statementReturn.collectAsStateWithLifecycle()
     var financialKind by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var financialAccount by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     val finance by vm.financialState.collectAsStateWithLifecycle()
@@ -79,7 +83,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             if(exact==null) {
                 YActionRow {
                     YButton(word("查看候选与差异","候補と差異を見る"),{rowId=row.row_id},Modifier.testTag("statement-candidates-${row.row_id}"),enabled=!busy)
-                    if(activeAccount?.active==true)YLink(word("选择类型补记","種類を選んで記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
+                    if(activeAccount?.active==true&&manual?.active!=true)YLink(word("选择类型补记","種類を選んで記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
                 }
             }
             row.source_ref?.let{YText(word("来源行：","元の行：")+it,10,color=LocalYohaku.current.muted)}
@@ -141,7 +145,24 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val file=p.file
         val account=requireNotNull(activeAccount)
         rowId?.let{id->file.rows.find{it.row_id==id}?.let { row-> StatementDifferenceSheet(s,p,projections,row,vm,{rowId=null},{eventId,postedDate,postingId->rowId=null;onActual(eventId,file.account_id,row,postedDate,postingId)},{event->rowId=null;onRecord(event)}) } }
-        if(account.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,{supplement=null},{seed->supplement=null;onSupplement(seed)},{kind,debt->supplement=null;financialAccount=debt;financialKind=kind})}}
+        if(account.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,{supplement=null},{draft->supplement=null;onSupplement(draft.copy(batchId=p.batch.id))},{draft:StatementSupplementSeed,debt:String->
+            supplement=null;financialAccount=debt;financialKind=draft.kind.name
+            val origin=draft.copy(batchId=p.batch.id)
+            financialSeedJson=vm.repository.json.encodeToString(StatementSupplementSeed.serializer(),origin)
+            vm.selectedStatementBatch.value=p.batch.id
+        })}}
+        returned?.takeIf{route=="statements"&&it.bookId==s.book.id&&it.batchId==p.batch.id}?.let{origin->
+            val row=file.rows.firstOrNull{it.row_id==origin.row.row_id}
+            if(row!=null) {
+                val match=exactByRow[row.row_id]
+                if(match!=null)YSheet(word("返回原流水","元の明細に戻る"),{vm.statementReturn.value=null}) {
+                    YText(row.summary+" · "+row.date,14)
+                    StatementPostingLink(s,postings[match.postingId]){vm.statementReturn.value=null;onRecord(it)}
+                }else StatementDifferenceSheet(s,p,projections,row,vm,{vm.statementReturn.value=null},{event,date,posting->
+                    vm.statementReturn.value=null;onActual(event,file.account_id,row,date,posting)
+                },{vm.statementReturn.value=null;onRecord(it)})
+            }
+        }
         if(deleting)YSheet(word("删除核对资料","照合資料を削除"),{deleting=false}) {
             YText(word("只移除本批原文件和核对关联，不删除或修改手动账目。","このバッチの元ファイルと照合関連だけを削除し、手動記録は削除・変更しません。"),13)
             YButton(word("确认删除资料","資料の削除を確認"),{vm.execute(onSuccess={deleting=false}){vm.repository.deleteStatement(s.book.id,p.batch.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("statement-delete-confirm"),primary=true,enabled=!busy)
@@ -160,8 +181,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date}){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{showSides=false;onRecord(event)})}}
     }
     val debt=s.accounts.find{it.id==financialAccount}
-    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,{financialKind=null;financialAccount=null})
-    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,{financialKind=null;financialAccount=null})
+    fun returnToRow(){vm.statementReturn.value=seed;financialSeedJson=null;financialKind=null;financialAccount=null}
+    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,::returnToRow,statementSeed=seed)
+    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,::returnToRow,statementSeed=seed)
 }
 
 @Composable private fun StatementItem(content:@Composable ColumnScope.()->Unit) {

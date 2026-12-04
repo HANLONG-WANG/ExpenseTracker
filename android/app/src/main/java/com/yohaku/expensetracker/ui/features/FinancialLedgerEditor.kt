@@ -21,20 +21,26 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 @Serializable private data class BorrowingDraft(
     val name:String="",val mode:String=FinanceMode.FIXED_LOAN.name,val principal:String="",val date:String,
     val funds:String?=null,val received:String="",val withheld:String="",val withheldBase:String="",
-    val separatePayer:String?=null,val separate:String="",val separateBase:String="",val note:String=""
+    val separatePayer:String?=null,val separate:String="",val separateBase:String="",val note:String="",val receivedDate:String?=null
 )
 
-@Composable internal fun FinancialBorrowingEditor(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,opening:Boolean=false,contract:DebtContractEntity?=null,eventId:String?=contract?.fundingEventId) {
-    FinancialDraftHost(s,FinancialDraftContext("BORROW",account.id,targetId=eventId,contractId=contract?.id,opening=opening),vm,onClose){FinancialBorrowingEditorContent(s,account,vm,onClose,opening,contract,eventId)}
+@Composable internal fun FinancialBorrowingEditor(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,opening:Boolean=false,contract:DebtContractEntity?=null,eventId:String?=contract?.fundingEventId,statementSeed:StatementSupplementSeed?=null) {
+    FinancialDraftHost(s,FinancialDraftContext("BORROW",account.id,targetId=eventId,contractId=contract?.id,opening=opening,statement=statementSeed),vm,onClose){FinancialBorrowingEditorContent(s,account,vm,onClose,opening,contract,eventId,statementSeed)}
 }
 
-@Composable private fun FinancialBorrowingEditorContent(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,opening:Boolean=false,contract:DebtContractEntity?=null,eventId:String?=contract?.fundingEventId) {
+@Composable private fun FinancialBorrowingEditorContent(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,opening:Boolean=false,contract:DebtContractEntity?=null,eventId:String?=contract?.fundingEventId,statementSeed:StatementSupplementSeed?=null) {
     val original=eventId?.let{id->s.events.firstOrNull{it.id==id}}
     val legacyReceipt=if(contract==null&&original!=null)s.storedPostings.firstOrNull{it.eventId==original.id&&it.deltaMinor>=0&&s.accounts.any{a->a.id==it.accountId&&!AccountType.valueOf(a.type).debt}}else null
     var encoded by financialField("encoded"){vm.repository.json.encodeToString(
         BorrowingDraft(contract?.name?:original?.merchant.orEmpty(),contract?.mode?:FinanceMode.FIXED_LOAN.name,amount(account.currency,contract?.principalMinor?:original?.amountMinor),contract?.date?:original?.date?:if(opening)account.openingDate else LocalDate.now(vm.repository.clock).toString(),
             (contract?.fundingAccountId?:legacyReceipt?.accountId),amount(s.accounts.firstOrNull{it.id==(contract?.fundingAccountId?:legacyReceipt?.accountId)}?.currency?:account.currency,contract?.receivedMinor?:legacyReceipt?.deltaMinor),amount(account.currency,contract?.withheldFeeMinor),amount(s.book.currency,contract?.withheldFeeBaseMinor),contract?.separateFeeAccountId,
-            amount(s.accounts.firstOrNull{it.id==contract?.separateFeeAccountId}?.currency?:account.currency,contract?.separateFeeMinor),amount(s.book.currency,contract?.separateFeeBaseMinor),original?.note.orEmpty())
+            amount(s.accounts.firstOrNull{it.id==contract?.separateFeeAccountId}?.currency?:account.currency,contract?.separateFeeMinor),amount(s.book.currency,contract?.separateFeeBaseMinor),original?.note.orEmpty(),eventId?.let{id->s.storedPostings.firstOrNull{it.id==id+":received"}?.date?.takeIf{it!=original?.date}}).let{draft->
+            if(statementSeed==null)draft else {
+                val seed=statementSeed.borrowingSeed(account.currency)
+                draft.copy(name=seed.name,note=seed.name,date=seed.date,receivedDate=seed.receivedDate,
+                    funds=seed.funds,received=seed.received,principal=seed.principal)
+            }
+        }
     )}
     val d=vm.repository.json.decodeFromString<BorrowingDraft>(encoded)
     fun update(v:BorrowingDraft){encoded=vm.repository.json.encodeToString(v)}
@@ -49,24 +55,18 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val r=review?.takeIf{it.borrowingInput?.accountId==account.id&&it.before.ledger.book.id==s.book.id}
     FinancialFlow(if(opening)word("补充期初借款合同","期首の借入契約を補完")else word("实际借入","実際の借入"),step=if(r!=null)1 else 0,
         onClose={vm.financialLedgerReview.value=null;onClose()},onBack={vm.financialLedgerReview.value=null},
-        scrollState=if(r!=null)reviewScroll else formScroll,actions={
-            if(r!=null)FinancialLedgerReviewActions(r,vm,onClose)else {
-                YButton(word("预览借入记录","借入記録を確認"),{vm.execute {
-            val input=FinancialBorrowingInput(account.id,d.name,FinanceMode.valueOf(d.mode),requireNotNull(money(account.currency,d.principal)),d.date,
-                if(opening)null else d.funds,if(opening)null else money(currency,d.received),if(opening)null else money(account.currency,d.withheld),if(opening)null else money(s.book.currency,d.withheldBase),
-                if(opening)null else d.separatePayer,if(opening)null else money(feeCurrency,d.separate),if(opening)null else money(s.book.currency,d.separateBase),opening,eventId,contract?.id,d.note)
-            vm.financialReviewRefreshed.value=false;vm.financialLedgerReview.value=vm.repository.previewBorrowing(s.book.id,input)
-        }},Modifier.testTag("finance-borrow-preview"),primary=true,enabled=!busy)
-            }
-        }) {
+        scrollState=if(r!=null)reviewScroll else formScroll,
+        showActions=r!=null,actions={if(r!=null)FinancialLedgerReviewActions(r,vm,onClose)}) {
         if(r!=null){FinancialLedgerReviewContent(r,vm,onClose);return@FinancialFlow}
         FinancialDraftNotice()
+        statementSeed?.let{StatementFundingSource(s,it)}
         FinancialReviewSection(account.name){YText(if(opening)word("期初欠款已包含在账户余额中，此处只补充合同，不再次增加本金或到账。","期首債務は口座残高に含まれています。契約のみ補完し、元金・入金を再加算しません。")else word("合同本金、实际到账与费用分别记录。未知费用留空，不把到账差额自动当作费用。","契約元金・実入金・手数料を分けて記録します。不明な手数料は空欄にし、入金差額から推定しません。"),11)}
         YField(word("合同名称","契約名"),d.name,{update(d.copy(name=it))})
         YSelect(word("借款模式","借入方式"),d.mode,listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE).map{it.name to financeLabel(it.name)},{update(d.copy(mode=it))})
         YField(word("合同本金","契約元金")+" · "+account.currency,d.principal,{update(d.copy(principal=it))},numeric=true)
         YDateFields(listOf(YDateField("date",word("借入日期","借入日"),d.date)),dateOwner,{dateOwner=it},{_,v->update(d.copy(date=v))})
         if(!opening) {
+            if(statementSeed!=null||d.receivedDate!=null)YDateFields(listOf(YDateField("receipt",word("实际到账日","実入金日"),d.receivedDate?:d.date)),dateOwner,{dateOwner=it},{_,v->update(d.copy(receivedDate=v))},group="receipt-date")
             YSelect(word("实际到账账户","実際の入金先口座"),d.funds,listOf(null to word("请选择","選択してください"))+funds.map{it.id as String? to (it.name+" · "+it.currency)},{update(d.copy(funds=it,received="",separatePayer=null,separate="",separateBase=""))},columns=2)
             YField(word("实际到账","実入金額")+" · "+currency,d.received,{update(d.copy(received=it))},numeric=true)
             YField(word("预扣费用 / 不明留空","天引手数料・不明なら空欄")+" · "+account.currency,d.withheld,{update(d.copy(withheld=it))},numeric=true)
@@ -76,7 +76,12 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             if(feeCurrency!=s.book.currency)YField(word("另付费用统计金额","別払い手数料の集計額")+" · "+s.book.currency,d.separateBase,{update(d.copy(separateBase=it))},numeric=true)
             YField(word("备注","メモ"),d.note,{update(d.copy(note=it))})
         }
-
+        YButton(word("预览借入记录","借入記録を確認"),{vm.execute {
+            val input=FinancialBorrowingInput(account.id,d.name,FinanceMode.valueOf(d.mode),requireNotNull(money(account.currency,d.principal)),d.date,
+                if(opening)null else d.funds,if(opening)null else money(currency,d.received),if(opening)null else money(account.currency,d.withheld),if(opening)null else money(s.book.currency,d.withheldBase),
+                if(opening)null else d.separatePayer,if(opening)null else money(feeCurrency,d.separate),if(opening)null else money(s.book.currency,d.separateBase),opening,eventId,contract?.id,d.note,d.receivedDate)
+            vm.financialReviewRefreshed.value=false;vm.financialLedgerReview.value=vm.repository.previewBorrowing(s.book.id,input)
+        }},Modifier.testTag("finance-borrow-preview"),primary=true,enabled=!busy)
     }
 }
 
@@ -90,7 +95,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             YText(input.name,18)
             val unknown=word("未知","不明")
             RecordFacts(listOf(word("合同本金","契約元金") to input.principal.display()))
-            if(!input.opening)RecordFacts(listOf(word("实际到账","実入金額") to (input.received?.display()?:unknown),
+            if(!input.opening)RecordFacts(listOf(word("实际到账日","実入金日") to r.change!!.postings.first{it.id.endsWith(":received")}.date,word("实际到账","実入金額") to (input.received?.display()?:unknown),
                 word("预扣费用","天引手数料") to (input.withheldFee?.display()?:unknown),word("另付费用","別払い手数料") to (input.separateFee?.display()?:unknown)))
         }
     }
@@ -169,15 +174,26 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     if(c.fundingEventId==null)YText(word("期初合同 · 不产生新的资金变动","期首契約・新しい資金変動は発生しません"),11)
     else {
         val funds=s.accounts.first{it.id==c.fundingAccountId}
-        RecordFacts(listOf(word("实际到账账户","実際の入金先口座") to funds.name,word("实际到账","実入金額") to display(funds.currency,c.receivedMinor),word("预扣费用","天引手数料") to display(c.currency,c.withheldFeeMinor),word("另付费用","別払い手数料") to display(s.accounts.firstOrNull{it.id==c.separateFeeAccountId}?.currency?:funds.currency,c.separateFeeMinor)))
+        RecordFacts(listOf(word("实际到账账户","実際の入金先口座") to funds.name,word("实际到账日","実入金日") to (s.storedPostingsByEvent[c.fundingEventId]?.firstOrNull{it.id.endsWith(":received")}?.date?:c.date),word("实际到账","実入金額") to display(funds.currency,c.receivedMinor),word("预扣费用","天引手数料") to display(c.currency,c.withheldFeeMinor),word("另付费用","別払い手数料") to display(s.accounts.firstOrNull{it.id==c.separateFeeAccountId}?.currency?:funds.currency,c.separateFeeMinor)))
     }
 }
 
 @Composable internal fun FinancialLedgerReviewActions(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,onStale:()->Unit={}) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YButton(word("确认保存实际记录","実際の記録を保存"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()}) {
-            saved=commitFinancialDraft(draftSession){vm.repository.commitFinancialLedger(r)}!=null
+    YButton(word("确认保存实际记录","実際の記録を保存"),{var saved=false;vm.execute(onSuccess={
+            if(saved){
+                onClose()
+                draftSession.context.statement?.let{seed->
+                    vm.selectedStatementBatch.value=seed.batchId;vm.statementReturn.value=seed
+                    if(vm.route.value!="statements")vm.navigate("statements")
+                }
+            }
+        }) {
+            saved=commitFinancialDraft(draftSession){
+                draftSession.context.statement?.let{vm.repository.requireOpenFinancialStatementRow(it,r.before.ledger)}
+                vm.repository.commitFinancialLedger(r)
+            }!=null
             if(saved)vm.financialLedgerReview.value=null else {
                 vm.financialLedgerReview.value=if(r.borrowingInput!=null)vm.repository.previewBorrowing(r.before.ledger.book.id,r.borrowingInput)else null
                 onStale()

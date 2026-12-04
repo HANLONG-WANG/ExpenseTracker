@@ -219,9 +219,10 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     /** Missing databaseVersion identifies journals written before v40. Only frozen migration
      * values are supplied; current values (including later source keys) are still compared. */
     fun migratedRecord(record:UndoRecord):UndoRecord {
-        if(record.databaseVersion>=40)return record
+        if(record.databaseVersion>=43)return record
         fun row(table:String,value:JsonObject):JsonObject {
             val defaults=buildMap<String,JsonElement> {
+                if(table=="accounts")put("defaultCardPayment",if(value["type"]?.jsonPrimitive?.content=="CREDIT")JsonPrimitive("SINGLE") else JsonNull)
                 if(record.databaseVersion<40&&table=="csv_batch_events")put("sourceMatchKey",com.yohaku.expensetracker.data.db.csvRevisionSourceKeyV40(sql,bookId,value.getValue("eventId").jsonPrimitive.content)?.let(::JsonPrimitive)?:JsonNull)
                 if(record.databaseVersion<39&&table in setOf("events","entry_templates"))put("budgetExcluded",JsonPrimitive(0))
             }
@@ -230,6 +231,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         fun event(value:JsonElement):JsonElement = if(record.databaseVersion<39&&value is JsonObject)
             JsonObject(mapOf("budgetExcluded" to JsonPrimitive(false))+value)else value
         val guards=record.guards.map{guard->guard.copy(after=when {
+            guard.type=="account"&&guard.after is JsonObject->row("accounts",guard.after)
             guard.type=="entry"->event(guard.after)
             guard.type=="entryAssociations"->JsonObject(guard.after.jsonObject.mapValues{(field,value)->when(field) {
                 "original"->event(value)

@@ -30,7 +30,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 5. `settlement` 是此账户的实际入账金额（币种必须与账户一致），流入in、流出out。信用卡消费out、还款退款in。银行付款out、收款in。可选 `original`、`occurred_date`、`posted_date`、`fees`、`exchange_rate` 只填已知事实；`event_hint` 可为expense/income/transfer/repayment/refund/borrowing，仅辅助查找。
 6. `statement_info` 可补principal/fees/total货币对象及payment_date，只作独立资料，不能因导入覆盖已确认账单或计划。
 
-同账户、同方向、指定日期语义和实际金额精确一致才能完全匹配；逐条占用资金端。同日同额不合并。日期/金额差异留作人工处理；接受差异仍为差异。转账和还款两端各自核对，不将未导入的另一账户判漏记。相同file_id或内容指纹提示重复，区间重叠单列提示，不能按同日同额删真实行。
+同账户、同方向、指定日期语义和实际金额精确一致才能完全匹配；逐条占用资金端。同日同额有多条流水或多个候选分录时留供人工选择。日期/金额差异留作人工处理；接受差异仍为差异。转账和还款两端各自核对，不将未导入的另一账户判漏记。相同file_id或内容指纹提示重复，区间重叠单列提示，不能按同日同额删真实行。
 
 预览取消不写入。确认导入只写独立核对资料并保留原文件。用户补记必须选择类型，进入普通表单并主动保存；外币实际确认另作影响预览。删除核对资料不删手工账目。
 
@@ -88,3 +88,5 @@ command-plan schema 由注册表完整生成，含全部90条命令的 inputSche
 ### 手机主金额算式与云端草稿（2026-11-13）
 
 手机支出/收入主金额可暂存尚未结算的算式；跨币种时该文本在`EntryDraft.accountAmount`，同币时在`amount`。这只是本地输入格式，不改变转换文件的十进制字符串规则，也不改变办理命令的最小单位`Money`对象。`ledger-context`/records不导出普通草稿。命令内部差异事实和撤销日志保留原始草稿JSON，未完成算式不是已记账金额；`entryDraft.reclassify`只迁移分类，不计算或提交金额。恢复本地周期付款草稿的`occurrence.pay`经共用适配器按账户币种HALF_UP结算主金额，无效算式使办理失败；正式金额、余额和预算继续只读已存记录。周期/分类预算改版仅改变本地展示分组，不新增云端接口或schema。
+
+账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。

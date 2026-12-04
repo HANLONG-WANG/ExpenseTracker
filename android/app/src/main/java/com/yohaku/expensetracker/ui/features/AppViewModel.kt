@@ -40,6 +40,8 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun dismissNotice(id:Long){if(notice.value?.id==id)notice.value=null}
     val selectedBookMetadata=MutableStateFlow<BookEntity?>(null)
     val route=MutableStateFlow("home")
+    val statementReturn=MutableStateFlow<StatementSupplementSeed?>(null)
+    val commands by lazy{cloud?.commands?:com.yohaku.expensetracker.data.command.CommandRepository(repository,preferences=preferences)}
     val selectedStatementBatch=MutableStateFlow<String?>(null)
     /** Account and period handed from the home reconciliation reminder to the statement handoff sheet, consumed once. */
     val statementImportSeed=MutableStateFlow<StatementImportSeed?>(null)
@@ -476,7 +478,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     }
     private fun entrySaved(bookId:String,d:EntryDraft) {
         haptic(Haptic.Saved)
-        clearEntrySession();backStack.clear();route.value=if(entryReturnRoute.value=="statements")"statements"else"ledger"
+        clearEntrySession();backStack.clear();route.value=entryReturnRoute.value.takeIf{it in setOf("statements","rules") }?:"ledger"
         execute{repository.collectUnusedMedia()}
         notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"记录已保存" else "修改已保存到原条目",if(d.id==null)"記録を保存しました" else "元の記録に変更を保存")
     }

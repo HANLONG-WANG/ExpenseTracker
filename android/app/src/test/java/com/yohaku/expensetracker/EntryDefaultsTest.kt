@@ -33,6 +33,11 @@ class EntryDefaultsTest {
         assertEquals("DEFERRED",next.cardPaymentChoice);assertEquals("",next.cardPaymentMonth);assertEquals("",next.cardPaymentFee);assertEquals("",next.cardPaymentPeriods)
         assertNull(s.withRememberedCardPayment(next.copy(accountId="bank")).cardPaymentChoice)
         assertNull(s.withRememberedCardPayment(d.copy(accountId="other-card")).cardPaymentChoice)
+        val configured=s.copy(accounts=s.accounts.map{if(it.id=="card")it.copy(defaultCardPayment="ACCOUNT_RULE")else it},
+            events=listOf(event("unknown","card")))
+        assertEquals("ACCOUNT_RULE",configured.withRememberedCardPayment(d).cardPaymentChoice)
+        assertEquals("ACCOUNT_RULE",configured.copy(events=emptyList()).withRememberedCardPayment(d).cardPaymentChoice)
+        assertNull(configured.withRememberedCardPayment(d.copy(id="unknown")).cardPaymentChoice)
         val edited=d.copy(id="old",cardPaymentChoice="SINGLE");assertEquals(edited,s.withRememberedCardPayment(edited))
     }
     @Test fun untouchedDraftIgnoresCategoryAndAutomaticMerchantButKeepsRealEditsAndResumedDrafts() {

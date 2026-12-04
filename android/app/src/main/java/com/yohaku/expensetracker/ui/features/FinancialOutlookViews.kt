@@ -31,7 +31,14 @@ import java.time.*
 }?:word("金额未知","金額不明")
 
 @Composable internal fun attentionLabel(reason:String)=when(reason) {
-    "UNPLANNED_DEBT"->word("消费 / 借入或期初本金尚无完整付款安排","利用・借入・期首元金の支払予定が未補完")
+    "CARD_PAYMENT_CHOICE_REQUIRED"->word("消费尚未选择付款方式","利用時の支払方法が未選択")
+    "CARD_INSTALLMENT_PERIODS_UNSUPPORTED"->word("消费分期次数需核对","利用時の分割回数を確認")
+    "plan.deferredMonth"->financialIssueName(reason)
+    "UNASSIGNED_OPENING"->word("期初本金尚未安排","期首元金が未割当て")
+    "RECONCILIATION_REMAINDER"->word("退款或重核后仍有未安排本金","返金・再確認後の元金が未割当て")
+    "BILL_PAYMENT_ACCOUNT"->word("账单缺有效付款账户","請求の引落口座が未設定・停止中")
+    "UNSCHEDULED_PURCHASE"->word("消费尚未对应账期","利用分の支払予定が未設定")
+    "UNSCHEDULED_BORROWING"->word("借入尚未对应还款计划","借入に返済予定が未設定")
     "UNALLOCATED_CLEARING"->word("实际清偿尚未分配到具体义务","実際の返済が個別債務に未充当")
     "CLEARING_AFTER_DUE"->word("记录的清偿日晚于账单到期日，请核对付款时间","記録した返済日が請求期日より後です。支払時期を確認")
     else->cashIssue(reason)

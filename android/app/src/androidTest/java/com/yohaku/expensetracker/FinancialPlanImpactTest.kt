@@ -60,7 +60,10 @@ class FinancialPlanImpactTest {
             val stale=repo.previewRepayment(book,repayment.copy(eventId=payment))
             repo.saveAccount(book,"銀行 更新",AccountType.BANK,Currency.JPY,Money(Currency.JPY,200000),"2026-04-01",bank)
             assertNull(repo.commitFinancialLedger(stale));assertEquals(versions,db.financialDao().planRevisions(book,plan).first())
-            repo.commitFinancialRule(repo.previewFinancialRule(book,card,rule(book,card,bank).copy(revolving=rule(book,card,bank).revolving!!.copy(interest=InterestRule()))))
+            val ruleChange=repo.previewFinancialRule(book,card,rule(book,card,bank).copy(revolving=rule(book,card,bank).revolving!!.copy(interest=InterestRule())))
+            assertTrue(ruleChange.issues.isNotEmpty())
+            assertTrue(ruleChange.periods.any{it.billId==confirmed.id&&it.reason=="confirmation.paid"})
+            assertNotNull(repo.commitFinancialRule(ruleChange))
             val second=before[1]
             val missing=repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,1000),"2026-06-10",Money(Currency.JPY,1000),Money(Currency.JPY,1000),Money(Currency.JPY,0),Money(Currency.JPY,0),platformConfirmed=true,clearingDate="2026-06-10",allocations=listOf(RepaymentAllocationInput(second.id,null,1000,0,0))))
             assertFalse(missing.planImpacts.single().updatesPrediction)

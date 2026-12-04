@@ -156,8 +156,9 @@
 
 ## 信用卡字段在哪里
 
-- account.save：名称、类型、币种、期初欠款与日期；编辑时 account 指向已有账户。类型不能改，有历史时币种不能改。type 即使在编辑时也默认 CREDIT，因此编辑银行/现金/贷款/IC账户必须显式传入其原类型。account 省略或 null 都表示新建；名称、币种、期初金额和日期每次必须给出。可附 creditLimit 设置总/分期/循环/共用子额度、占用基准、恢复方式和延迟天数、占用口径与起点、时区。省略保留已有额度配置。creditLimit 不含 accountId，继承本步骤账户。共享额度组的创建/完整成员管理用 creditLimitGroup.save。
-- financialRule.addVersion：追加版本，不覆盖已确认账单。rule 是能力清单里的规则结构，不含 id/bookId/accountId。信用卡模式 SINGLE、INSTALLMENT、REVOLVING；覆盖账期、扣款账户、奖金月窗口、分期费表/尾差、循环利息/余额阶梯/自动循环/付款分配/办理期限。paymentAccount 可用有类型引用并覆盖 billing.paymentAccountId；省略或 null 时保留本次 rule 中的扣款设置。rule.billing.paymentAccountId 和 rule.deadlines[].billId 也支持 schema 标明的有类型引用；其他字符串字段不能塞入引用对象。保存不完整规则允许，但不表示已核验或可计算。
+- account.save：名称、类型、币种、期初欠款与日期；编辑时 account 指向已有账户。类型不能改，有历史时币种不能改。type 即使在编辑时也默认 CREDIT，因此编辑银行/现金/贷款/IC账户必须显式传入其原类型。account 省略或 null 都表示新建；名称、币种、期初金额和日期每次必须给出。可附 creditLimit 设置总/分期/循环/共用子额度、占用基准、恢复方式和延迟天数、占用口径与起点、时区。省略保留已有额度配置。defaultCardPayment 只用于 CREDIT 新录入，支持 SINGLE、ACCOUNT_RULE（使用卡片自动リボ规则）、REVOLVING。编辑时省略或 null 保留原值；新建信用卡默认 SINGLE，其他类型无此设置。卡上次手动保存的明确选择优先于卡默认。creditLimit 不含 accountId，继承本步骤账户。共享额度组的创建/完整成员管理用 creditLimitGroup.save。
+- financialRule.addVersion：按本账户、本模式追加完整版本。手机一次列出受影响的预测、受保护期次、阻断原因及可回填的历史消费，再在重核通过后一起提交。在本版生效区间内，只为已记录明确方式且未认领的消费建立可计算的一次付或分期预测；自动リボ消费保留消费时的方式事实。已有关联的付款、办理记录、逾期及确认账单均保留。已有预测含 SINGLE 和依据齐备的账户池。整批撤销恢复原计划、账单与来源占用，也移除本批创建的版本和预测。rule 是能力清单里的规则结构，不含 id/bookId/accountId。信用卡模式 SINGLE、INSTALLMENT、REVOLVING；覆盖账期、扣款账户、奖金月窗口、分期费表/尾差、循环利息/余额阶梯/自动循环/付款分配/办理期限。paymentAccount 可用有类型引用并覆盖 billing.paymentAccountId；省略或 null 时保留本次 rule 中的扣款设置。rule.billing.paymentAccountId 和 rule.deadlines[].billId 也支持 schema 标明的有类型引用；其他字符串字段不能塞入引用对象。保存不完整规则允许，但不表示已核验或可计算。
+- 负债账户结构导出的 attention 是按原因计数的待办。例如 CARD_PAYMENT_CHOICE_REQUIRED、UNASSIGNED_OPENING、RECONCILIATION_REMAINDER、BILL_PAYMENT_ACCOUNT，以及对应消费规则的 CARD_* 缺项。账户中的收起操作只影响手机提示。银行入账流水补借入使用 financialBorrowing.save，合同日期 date 与实际到账日 receivedDate 可分别填写；之后按实际 posting 核对原行。同账本、同账户及方向、按文件口径的日期、实际入账币种和金额一致，且原行与未占用分录互为唯一对应时才自动匹配。同日同额多笔列为候选，由用户选择。
 - financialRule.addVersion 的 annualRate、totalRate 用非负小数字符串表达比例，例如 `"0.18"` 表示 18%。未知时省略或传 null。feePerHundred 为非负数值字符串。
 - financialPrediction.save：按规则建立或重算预测。account、name、mode；给 terms（agreementDate、逐期 paymentDates、循环的 accrualWindows、可选逐期平台本金/费用 overrides、firstPeriodNumber、remainingFeeMinor 等），或者 candidates（基准日、明确的期数、首次付款日、首次计息截止日，由手机按同一界面逻辑生成候选月度日期）。首期与规则日号匹配（含短月截短）时按原日号逐月生成，否则跟随所填首期日号；自定义逐期日期直接给 terms。付款日须在债务来源日当天或之后，固定贷款首期须晚于起始日。除 SINGLE 外，terms 或 candidates 必须明确填写 firstPeriodNumber；不得猜测从合同第1期开始。重算时 plan 指向旧计划；保留债务来源、模式及已确认账期。已办理计划还须保留当前办理生效日和已保存的 additionalFees（金额及所属期号）；直接给 terms 时不得删除、修改或转移办理费，费用变更需走明确的已办理调整流程。使用 candidates 重算会由手机沿用已保存的 additionalFees 和 paymentSettings；其 agreementDate 仍须填写当前办理生效日，不能回退到原消费日。REVOLVING / CREDIT_LINE 的每个 accrualWindows.start 不得早于 agreementDate，否则返回 plan.accrualBeforeAgreement 并阻止整批执行，请核对日期后重新预览。保留账单的本金拆分未知（包括末期）会返回缺项并阻止整批执行，不能用预测本金或账单总额假定全部清偿。可补齐实际拆分；已有全额确认清偿的实际拆分可用于计算，原账单未知字段仍保留。
 - 期初债务用 openingPrincipalMinor，并给合同/期初基准日。该预测不增加欠款；金额不得超过账户未分配的期初债务；手填与预测共用占用检查，计算独立期初计划、余额池及已转换后停用的原计划，采纳进池的同一本金不重复计算。已归属计划或余额池的消费不能另建独立计划。已有消费用 sourceEvent；不要伪造一笔消费来表示期初债务。奖金月和指定月付款采用记录及规则的现有选择。
@@ -299,7 +300,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
   "questions":[],
   "steps":[
     {"id":"card","command":"account.save","command_version":1,"input":{
-      "name":"新信用卡","type":"CREDIT","currency":"JPY","openingMinor":0,"openingDate":"2026-11-02",
+      "name":"新信用卡","type":"CREDIT","defaultCardPayment":"SINGLE","currency":"JPY","openingMinor":0,"openingDate":"2026-11-02",
       "creditLimit":{"totalMinor":300000,"installmentMinor":null,"revolvingMinor":null,"sharing":null,"combinedMinor":null,"effectiveFrom":"2026-11-02","basisDate":"2026-11-02","usedTotalMinor":0,"usedInstallmentMinor":0,"usedRevolvingMinor":0,"recovery":null,"usageBasis":null,"zoneId":"Asia/Tokyo","usageStart":null,"recoveryDelayDays":0}
     }},
     {"id":"rule","command":"financialRule.addVersion","command_version":1,"input":{

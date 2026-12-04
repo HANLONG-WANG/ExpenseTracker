@@ -29,12 +29,9 @@ fun BookSnapshot.financialAccountSummary(finance:FinancialGraph,accountId:String
     val account=accounts.first{it.id==accountId}
     val plans=finance.plans.filter{it.accountId==accountId&&it.active}
     val rows=statementRows(finance,plans,stalePlanIds,asOf,rates)
-    val sources=plans.mapNotNull{it.sourceEventId}.toSet()+plans.filter{it.origin=="POOL"}.flatMap{poolInput(it)?.facts?.sources.orEmpty().mapNotNull{source->source.eventId}}
-
-    val unplanned=visibleEvents.filter{it.accountId==accountId&&it.isFinancialSource(accounts.first{a->a.id==accountId})&&!it.historicalIncluded&&it.id !in sources&&financialSourcePrincipal(it.id,accountId)?.minor?.let{n->n>0}==true}
-    val opening=finance.plans.filter{it.accountId==accountId&&it.origin=="OPENING"&&(it.active||finance.arrangements.any{a->a.originalPlanId==it.id})&&finance.arrangements.none{a->a.targetPlanId==it.id}}.map{it.principalMinor}.knownTotal()
-    val poolOpening=plans.filter{it.origin=="POOL"}.mapNotNull{poolInput(it)?.openingMinor}.fold(0L,::addExact)
-    val unassigned=opening?.let{subtractExact(account.openingMinor,addExact(it,poolOpening))}
+    val unplanned=visibleEvents.filter{it.isFinancialSource(account)&&!it.historicalIncluded&&!financialSourceOwned(finance,it.id)&&
+        financialSourcePrincipal(it.id,accountId)?.minor?.let{n->n>0}==true}
+    val unassigned=finance.allocatedOpeningPrincipal(accountId)?.let{subtractExact(account.openingMinor,it)}
     val next=rows.nextCashPayment(asOf)
     val remainders=finance.plans.filter{it.accountId==accountId}.mapNotNull{p->p.reconciliation()?.unassignedOriginalMinor?.takeIf{it>0}?.let{FinancialReconciliationRemainder(p.id,it)}}
     return FinancialAccountSummary(rows,unplanned,unassigned,next.firstOrNull()?.bill?.date,next,rows.filter{it.bill.date<asOf&&it.outstanding.hasUnpaidObligation},remainders)

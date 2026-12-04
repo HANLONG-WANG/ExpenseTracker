@@ -26,6 +26,8 @@
       "name": "信用卡",
       "values": {
         "type": "CREDIT",
+        "defaultCardPayment": "SINGLE",
+        "attention": {"CARD_PAYMENT_CHOICE_REQUIRED": 2},
         "currency": "JPY",
         "nextDebitDate": "2026-11-10",
         "nextDebitBillIds": [

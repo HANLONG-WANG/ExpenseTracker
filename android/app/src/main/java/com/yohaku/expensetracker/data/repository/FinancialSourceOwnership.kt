@@ -20,14 +20,18 @@ internal fun FinancialGraph.requireOpeningPrincipal(account:AccountEntity,princi
 
 /** Shared by manual and predicted plans, including inactive applied pool memberships. */
 internal fun FinancialReviewState.financialSourceOwned(eventId:String,exceptPlanId:String?=null):Boolean {
+    return ledger.financialSourceOwned(finance,eventId,exceptPlanId)
+}
+
+internal fun BookSnapshot.financialSourceOwned(finance:FinancialGraph,eventId:String,exceptPlanId:String?=null):Boolean {
     val lineage=exceptPlanId?.let{arrangementLineage(finance,it).toSet()}.orEmpty()
     val owned=finance.plans.any{p->p.sourceEventId==eventId&&p.id !in lineage&&
         (p.active||p.origin in listOf("POOL_MEMBER","POOL_RETAINED")||finance.arrangements.any{it.originalPlanId==p.id||it.targetPlanId==p.id})}
     // Retained plans still own deleted sources. Only live sources can gain implicit pool ownership;
     // source-principal validation separately rejects recalculating a missing purchase/borrowing.
-    val event=ledger.visibleEvents.firstOrNull{it.id==eventId}?:return owned
+    val event=visibleById[eventId]?:return owned
     val pooled=finance.plans.any{p->p.active&&p.origin=="POOL"&&p.accountId==event.accountId&&p.id !in lineage&&
-        poolMode(ledger,finance,event.accountId,eventId)==p.mode}
+        poolMode(this,finance,event.accountId,eventId)==p.mode}
     return owned||pooled
 }
 

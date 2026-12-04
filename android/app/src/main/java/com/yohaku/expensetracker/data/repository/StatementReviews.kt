@@ -51,6 +51,17 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     }
 }
 
+/** Verify the originating row in the same transaction that will create the actual borrowing or repayment. */
+internal suspend fun LedgerRepository.requireOpenFinancialStatementRow(seed:StatementSupplementSeed,s:BookSnapshot) {
+    val files=db.fileWorkflowDao()
+    val projection=s.reviewStatements(files.statements(seed.bookId).first(),files.decisions(seed.bookId).first())
+        .firstOrNull{it.batch.id==seed.batchId}
+    require(projection!=null&&projection.file.account_id==seed.accountId&&seed.row in projection.file.rows){"原流水已变化，请返回核对 / 元明細が変わりました。照合画面で確認してください"}
+    require(projection.result.exact.none{it.rowId==seed.row.row_id}&&projection.decisions.none{it.active&&it.saved.rowId==seed.row.row_id}){
+        "这行已关联记账，请返回查看 / この明細には対応する記録があります。照合画面で確認してください"
+    }
+}
+
 data class StatementDifferenceReview(val bookId:String,val batchId:String,val row:StatementRow,
     val posting:ReviewedPostingFact,val prior:StatementDecisionEntity?,val note:String)
 suspend fun LedgerRepository.previewStatementDifference(bookId:String,batchId:String,rowId:String,postingId:String,note:String):StatementDifferenceReview {

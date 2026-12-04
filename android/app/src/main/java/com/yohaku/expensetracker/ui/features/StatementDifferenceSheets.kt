@@ -95,7 +95,7 @@ import java.time.LocalDate
 }
 
 @Composable internal fun StatementSupplementSheet(s:BookSnapshot,file:StatementFile,row:StatementRow,vm:AppViewModel,
-    onClose:()->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(String,String)->Unit) {
+    onClose:()->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit) {
     val account=s.accounts.first{it.id==file.account_id}
     val debt=AccountType.valueOf(account.type).debt
     var kind by rememberSaveable(row.row_id){mutableStateOf<String?>(null)}
@@ -115,7 +115,7 @@ import java.time.LocalDate
             if(!debt)add(EntryKind.REPAYMENT.name to word("偿还信用卡 / 借款","カード・借入返済"))
             if(account.type==AccountType.LOAN.name)add(EntryKind.BORROWING.name to word("借入，非收入","借入・収入ではありません"))
         }else {
-            if(!debt){add(EntryKind.INCOME.name to word("实际收入","実際の収入"));add(EntryKind.TRANSFER.name to word("账户转账 / 换汇","口座振替・両替"))}
+            if(!debt){add(EntryKind.BORROWING.name to word("借入到账","借入金の入金"));add(EntryKind.INCOME.name to word("实际收入","実際の収入"));add(EntryKind.TRANSFER.name to word("账户转账 / 换汇","口座振替・両替"))}
             if(debt)add(EntryKind.REPAYMENT.name to word("偿还信用卡 / 借款","カード・借入返済"))
             add(EntryKind.REFUND.name to word("原消费的退款","元購入の返金"))
         }
@@ -123,18 +123,31 @@ import java.time.LocalDate
     YSheet(word("先选补记类型","記録の種類を選択"),onClose) {
         YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
         YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
-        if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
-            YSelect(word("债务账户","債務口座"),debtAccount,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(kind!=EntryKind.BORROWING.name||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},columns=2)
-            YButton(word("打开正式金融表单","正式な金融フォームを開く"),{onFinancial(kind!!,debtAccount!!)},Modifier.testTag("statement-start-supplement"),primary=true,enabled=debtAccount!=null)
-        }else if(kind!=null) {
-            if(kind==EntryKind.REFUND.name)YSelect(word("关联原消费","元の支出と関連付け"),original,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it})
+        if(kind!=null){
             YDateFields(listOf(YDateField("occurred",word("交易发生日","利用日"),occurred),YDateField("posted",word("实际入账日","実計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
             if(knownOccurred==null||knownPosted==null) {
                 YText(word("流水缺少部分日期，请补上。","明細に日付が欠けています。入力してください。"),11,color=LocalYohaku.current.warm)
                 YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
             }
+        }
+        if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
+            YSelect(word("债务账户","債務口座"),debtAccount,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(kind!=EntryKind.BORROWING.name||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},columns=2)
+            YButton(word("打开正式金融表单","正式な金融フォームを開く"),{onFinancial(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted),debtAccount!!)},Modifier.testTag("statement-start-supplement"),primary=true,enabled=debtAccount!=null&&dateConfirmed)
+        }else if(kind!=null) {
+            if(kind==EntryKind.REFUND.name)YSelect(word("关联原消费","元の支出と関連付け"),original,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it})
             YButton(word("打开普通记账表单","通常の記録フォームを開く"),{onStart(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted,original))},Modifier.testTag("statement-start-supplement"),primary=true,enabled=dateConfirmed&&(kind!=EntryKind.REFUND.name||original!=null))
         }
+    }
+}
+
+@Composable internal fun StatementFundingSource(s:BookSnapshot,seed:StatementSupplementSeed) {
+    val row=seed.row
+    FinancialReviewSection(s.accounts.first{it.id==seed.accountId}.name+" · "+word("原流水","元明細")) {
+        YText(row.summary,13)
+        RecordFacts(listOf(word("发生日 / 入账日","利用日・計上日") to (seed.occurredDate+" / "+seed.postedDate),
+            word("实际入账金额","実計上額") to receiptCurrencyText(row.settlement.amount,row.settlement.currency))+
+            listOfNotNull(row.original?.let{word("原币金额","元通貨額") to receiptCurrencyText(it.amount,it.currency)}))
+        YText(word("来源行","元の行")+" · "+(row.source_ref?:row.row_id),11)
     }
 }
 

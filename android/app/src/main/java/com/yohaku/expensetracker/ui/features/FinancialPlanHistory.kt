@@ -113,6 +113,7 @@ private sealed interface PlanHistoryRead {
     "CREATED"->word("创建计划","予定作成")
     "EXISTING"->word("既有计划基线","既存予定の保存")
     "RECALCULATED"->word("明确重算","再計算")
+    "RULE_UPDATED"->word("保存规则时重算","条件保存時に再計算")
     "SOURCE_UPDATED"->word("原消费资料更新","元の利用情報を更新")
     "SOURCE_PAYMENT_CORRECTED"->word("纠正付款方式，替换本地预测","支払方式の訂正で予測を置換")
     "SOURCE_TRASHED"->word("原消费移入回收站，移除本地预测","元の利用をごみ箱へ移し、予測を削除")

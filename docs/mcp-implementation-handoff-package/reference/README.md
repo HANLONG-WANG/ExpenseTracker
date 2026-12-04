@@ -71,3 +71,5 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 手机照片导入可按全局设置优化或原样保存；分析读取已保存图片，打包不再转码，ZIP大小/SHA对应实际入包字节。具体尺寸、编码及回退规则见 [业务格式](lib/formats/README.md)。
 
 办理任务读取手机随附的协议与能力目录。账单确认的预测影响、下次扣款以及资金估算和下界由手机计算，工作台按原文件交接。
+
+账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。

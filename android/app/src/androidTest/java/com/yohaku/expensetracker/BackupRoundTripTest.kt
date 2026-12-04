@@ -31,7 +31,7 @@ class BackupRoundTripTest {
         try {
             val source=File(root,"database/yohaku.db").apply{parentFile!!.mkdirs()}
             android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source,null).use{merchantV39Fixture(it)}
-            val prefs=File(root,"preferences.json").apply{writeText(BackupArchive.json.encodeToString(BackupPreferences.serializer(),BackupPreferences()))}
+            val prefs=File(root,"preferences.json").apply{writeText("{}")}
             val manifest=BackupManifest("yohaku.backup",1,"old",1,39,"2026-11-01T00:00:00Z",emptyList(),0,0,
                 listOf(source,prefs).map{BackupEntry(it.relativeTo(root).path,it.length(),BackupArchive.sha256(it))})
             prepareRestore(context,root,manifest)
@@ -55,6 +55,9 @@ class BackupRoundTripTest {
             val book=repo.createBook("日常 / 日々",Currency.JPY,"journal","ja",budgetMinor=50000)
             val other=repo.createBook("旅行",Currency.CNY,"objects","zh")
             val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
+            val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,1000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE")
+            val wait=StatementWait(book,card,"UNASSIGNED_OPENING","2026-11-30")
+            prefs.waitForStatement(wait)
             val category=repo.saveCategory(book,"食事",EntryKind.EXPENSE,null)
             val event=EventEntity(book,"event",EntryKind.EXPENSE.name,account,category,1000,"JPY",1000,"2026-10-20","お店","備考",budgetExcluded=true)
             repo.dao.putEvent(event)
@@ -80,12 +83,15 @@ class BackupRoundTripTest {
             val csvSource=CsvBatchEventEntity(book,event.id,"csv","original-source-key")
             db.csvImportDao().putEvents(listOf(csvSource))
             val expectedPrefs=prefs.backup()
+            assertEquals(listOf(wait),expectedPrefs.statementWaits)
             val expected=repo.snapshot(repo.dao.book(book)!!).first()
             val expectedBooks=repo.books.first()
             val archive=File(root,"backup.yohaku")
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             // Change each storage domain after export, including a new book that restore must remove.
             repo.updateBook(repo.dao.book(book)!!.copy(name="Changed"))
+            repo.dao.putAccount(repo.dao.account(book,card)!!.copy(defaultCardPayment="SINGLE"))
+            prefs.waitForStatement(wait.copy(until="2026-12-31"))
             repo.createBook("Only after backup",Currency.USD)
             repo.dao.putEvent(event.copy(note="Changed"))
             db.monthlyDao().savePlan(monthlyPlan.copy(text="Changed"));db.monthlyDao().update(monthlyReview.copy(planId="Changed"))
@@ -103,6 +109,10 @@ class BackupRoundTripTest {
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
+            assertEquals("ACCOUNT_RULE",repo.dao.account(book,card)!!.defaultCardPayment)
+            val restored=prefs.statementWaits.first().single()
+            assertTrue(restored.hides(book,card,wait.reason,"2026-11-29"))
+            assertFalse(restored.hides(book,card,wait.reason,"2026-11-30"))
             assertEquals(blob.checksum,BackupArchive.sha256(repo.mediaFile(blob)))
             assertNotNull(BitmapFactory.decodeFile(repo.mediaFile(blob).path))
             assertEquals(monthlyPlan,db.monthlyDao().plan(book));assertEquals(monthlyReview,db.monthlyDao().review(book,"2026-10"))

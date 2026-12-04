@@ -23,8 +23,8 @@ import java.time.LocalDate
     fun input(currency:Currency)=KnownBillInput(date,Money.parse(total,currency).minor,principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},paymentAccountId)
 }
 
-@Composable internal fun ManualFinancialPlanEditor(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
-    FinancialDraftHost(s,FinancialDraftContext("MANUAL",account.id),vm,onClose){ManualFinancialPlanEditorContent(s,account,vm,onClose,contract,onSaved)}
+@Composable internal fun ManualFinancialPlanEditor(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,opening:Boolean=false) {
+    FinancialDraftHost(s,FinancialDraftContext("MANUAL",account.id,opening=opening),vm,onClose){ManualFinancialPlanEditorContent(s,account,vm,onClose,contract,onSaved)}
 }
 
 @Composable private fun ManualFinancialPlanEditorContent(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
@@ -34,7 +34,7 @@ import java.time.LocalDate
     val currency=Currency.valueOf(account.currency)
     var name by financialField("name"){sourceContract?.name.orEmpty()}
     var mode by financialField("mode"){sourceContract?.mode?:if(account.type==AccountType.CREDIT.name)FinanceMode.SINGLE.name else FinanceMode.FIXED_LOAN.name}
-    var origin by financialField("origin"){if(sourceContract==null)"MANUAL"else if(sourceContract.fundingEventId==null)"OPENING"else "EVENT"}
+    var origin by financialField("origin"){if(draftSession.context.opening)"OPENING" else if(sourceContract==null)"MANUAL"else if(sourceContract.fundingEventId==null)"OPENING"else "EVENT"}
     var sourceEvent by financialField<String?>("sourceEvent"){sourceContract?.fundingEventId}
     var principal by financialField("principal"){sourceContract?.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
     var complete by financialField("complete"){false}

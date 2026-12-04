@@ -109,7 +109,7 @@ class StatementFileWorkflowTest {
                 repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
                 val account=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
                 val category=repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)
-                for(amount in listOf("1000","1000","1200"))repo.saveEntry(b,EntryDraft(accountId=account,categoryId=category,amount=amount,date="2026-10-14",merchant="店"))
+                for(amount in listOf("990","1010","1200"))repo.saveEntry(b,EntryDraft(accountId=account,categoryId=category,amount=amount,date="2026-10-14",merchant="店"))
                 vm.preferences.select(b);b
             }
             fun state()=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -118,7 +118,7 @@ class StatementFileWorkflowTest {
             val ids=runBlocking{repo.importIdentifiers(book)}
             val account=ids.accounts.single()
             val source=StatementFile("yohaku.statement",1,repo.id(),ids.book_id,account.account_id,account.currency,"2026-10-01","2026-10-31","posted_date",true,"銀行CSV",emptyList(),
-                listOf("1000","1000","950","500").map{amount->StatementRow(repo.id(),"2026-10-14","out",FileMoney(account.currency,amount),"原始摘要",occurred_date="2026-10-14",posted_date="2026-10-14")})
+                listOf("990","1010","950","500").map{amount->StatementRow(repo.id(),"2026-10-14","out",FileMoney(account.currency,amount),"原始摘要",occurred_date="2026-10-14",posted_date="2026-10-14")})
             val raw=FileProtocols.json.encodeToString(source)
             val batch=runBlocking{repo.saveStatement(book,repo.previewStatement(book,raw))}
             ui.runOnIdle{vm.selectedStatementBatch.value=batch;vm.navigate("statements")}
@@ -153,6 +153,7 @@ class StatementFileWorkflowTest {
             val matched=after.reviewStatements(runBlocking{db.fileWorkflowDao().statements(book).first()},runBlocking{db.fileWorkflowDao().decisions(book).first()}).single()
             assertEquals(3,matched.result.exact.size);assertEquals(1,matched.decisions.size);assertTrue(matched.decisions.single().active)
             shot("$theme-$language-reconciled")
+            click("sheet-close")
             assertEquals(batch,runBlocking{repo.previewStatement(book,raw)}.duplicateBatchId)
             assertEquals(1,runBlocking{db.fileWorkflowDao().statements(book).first().size})
             if(theme=="objects"&&language=="ja") {
@@ -293,12 +294,18 @@ class StatementFileWorkflowTest {
     }
 
     @Test fun typeHandoffsKeepExistingDraftAndUseRefundTransferAndRepaymentForms() {
+        for((theme,language) in testLooks(this))checkTypeHandoffs(theme,language)
+    }
+
+    private fun checkTypeHandoffs(theme:String,language:String) {
+        fun text(zh:String,ja:String)=if(language=="ja")ja else zh
         val ids=runBlocking {
-            val b=repo.createBook("補記の種類",Currency.JPY,theme="journal",language="ja")
+            val b=repo.createBook("補記の種類",Currency.JPY,theme=theme,language=language)
             repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
             val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
             val target=repo.saveAccount(b,"別銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
             val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,1000),"2026-10-01")
+            repo.saveAccount(b,"ローン",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
             val category=repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)
             val expense=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="500",date="2026-10-14",merchant="元購入"))
             vm.preferences.select(b);listOf(b,bank,target,card,expense)
@@ -308,40 +315,66 @@ class StatementFileWorkflowTest {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&vm.financialState.value?.book?.id==book}
         val outgoing=StatementRow(repo.id(),"2026-10-15","out",FileMoney("JPY","1000"),"支払",occurred_date="2026-10-14",posted_date="2026-10-15")
         val refund=outgoing.copy(row_id=repo.id(),direction="in",settlement=FileMoney("JPY","200"),summary="返金")
-        val file=StatementFile("yohaku.statement",1,repo.id(),book,ids[1],"JPY","2026-10-01","2026-10-31","posted_date",false,"銀行",emptyList(),listOf(outgoing,refund))
+        val borrowing=refund.copy(row_id=repo.id(),settlement=FileMoney("JPY","3800"),summary="借入金")
+        val file=StatementFile("yohaku.statement",1,repo.id(),book,ids[1],"JPY","2026-10-01","2026-10-31","posted_date",false,"銀行",emptyList(),listOf(outgoing,refund,borrowing))
         runBlocking{repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(file)));repo.saveDraft(book,EntryDraft(amount="77",merchant="残した下書き"))}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft!=null}
         ui.runOnIdle{vm.selectedStatementBatch.value=file.file_id;vm.navigate("statements")}
-        fun choose(row:StatementRow,index:Int) {pageClick("statement-supplement-${row.row_id}");click("statement-supplement-kind");click("select-option-記録の種類-$index")}
+        fun choose(row:StatementRow,index:Int) {pageClick("statement-supplement-${row.row_id}");click("statement-supplement-kind");click("select-option-"+text("补记类型","記録の種類")+"-$index")}
         choose(outgoing,2);click("statement-start-supplement")
-        ui.onNode(hasText("既存の下書きを続ける")and hasClickAction()).assertExists()
+        ui.onNode(hasText(text("继续已有草稿","既存の下書きを続ける"))and hasClickAction()).assertExists()
         assertEquals("77",state().draft!!.amount);assertEquals(1,state().events.size)
-        shot("journal-ja-existing-draft")
-        ui.onNode(hasText("下書きを破棄して明細フォームを開く")and hasClickAction()).performScrollTo().performClick()
+        shot("$theme-$language-existing-draft")
+        ui.onNode(hasText(text("放弃草稿，打开流水表单","下書きを破棄して明細フォームを開く"))and hasClickAction()).performScrollTo().performClick()
         ui.waitUntil(10000){!vm.busy.value&&vm.entry.value?.kind==EntryKind.TRANSFER}
         assertEquals(ids[1],vm.entry.value!!.accountId);assertEquals("1000",vm.entry.value!!.amount);assertNull(vm.entry.value!!.toAccountId)
         ui.runOnIdle{vm.leaveEntry(book,false,"statements")}
         ui.waitUntil(10000){vm.entry.value==null}
-        choose(refund,3)
-        click("select-trigger-元の支出と関連付け")
-        click("select-option-元の支出と関連付け-1");click("statement-start-supplement")
+        click("sheet-close")
+        choose(refund,4)
+        click("select-trigger-"+text("关联原消费","元の支出と関連付け"))
+        click("select-option-"+text("关联原消费","元の支出と関連付け")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.REFUND}
         assertEquals(ids[4],vm.entry.value!!.originalEventId);assertEquals("200",vm.entry.value!!.amount)
         ui.runOnIdle{vm.leaveEntry(book,false,"statements")}
         ui.waitUntil(10000){vm.entry.value==null}
+        click("sheet-close")
         choose(outgoing,3)
-        click("select-trigger-債務口座");click("select-option-債務口座-1")
+        click("select-trigger-"+text("债务账户","債務口座"));click("select-option-"+text("债务账户","債務口座")+"-1")
         click("statement-start-supplement")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("finance-flow").assertIsDisplayed()
-        ui.onNodeWithText("返済を記録").assertExists();shot("journal-ja-repayment-handoff")
+        ui.onNodeWithText(text("记录还款","返済を記録")).assertExists();shot("$theme-$language-repayment-handoff")
         assertEquals(1,state().events.size);assertEquals(9500L,state().balance(state().accounts.first{it.id==ids[1]}))
         ui.onNodeWithTag("finance-flow-close").performClick()
+        click("sheet-close")
+        choose(borrowing,1)
+        ui.onNodeWithTag("select-trigger-"+text("补记类型","記録の種類")).assert(hasText(text("借入到账","借入金の入金")))
+        ui.onNodeWithTag("date-field-0").assert(hasText("2026-10-14"))
+        ui.onNodeWithTag("date-field-1").assert(hasText("2026-10-15"))
+        ui.onNodeWithTag("sheet-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-10000f)}
+        ui.onNode(hasText("¥3,800",substring=true) and hasAnyAncestor(hasTestTag("sheet-body-content"))).assertIsDisplayed()
+        shot("$theme-$language-statement-borrowing-option")
+        click("select-trigger-"+text("债务账户","債務口座"));click("select-option-"+text("债务账户","債務口座")+"-1");click("statement-start-supplement")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("finance-borrow-preview").fetchSemanticsNodes().isNotEmpty()}
+        val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-scroll")))
+        preview.performScrollTo().assertIsDisplayed().performClick()
+        ui.waitUntil(10000){vm.financialLedgerReview.value?.borrowingInput!=null}
+        val input=vm.financialLedgerReview.value!!.borrowingInput!!
+        assertEquals("2026-10-14",input.date);assertEquals("2026-10-15",input.receivedDate)
+        assertEquals(ids[1],input.fundingAccountId);assertEquals(3800L,input.received!!.minor)
+        ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-ledger-confirm").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("finance-ledger-confirm").assertIsDisplayed().performClick()
+        ui.waitUntil(10000){!vm.busy.value&&state().contracts.isNotEmpty()&&vm.statementReturn.value?.row?.row_id==borrowing.row_id}
+        val checked=state().reviewStatements(runBlocking{db.fileWorkflowDao().statements(book).first()},emptyList()).single()
+        val posting=state().storedPostings.single{it.id==checked.result.exact.single{it.rowId==borrowing.row_id}.postingId}
+        assertEquals(ids[1],posting.accountId);assertEquals("2026-10-15",posting.date);assertEquals(3800L,posting.deltaMinor)
+        click("sheet-close")
         runBlocking{repo.commitAccountOperation(repo.previewAccountOperation(book,ids[1],AccountOperation.DEACTIVATE))}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.firstOrNull{it.id==ids[1]}?.active==false}
         ui.revealOnPage("statement-row-${outgoing.row_id}")
         ui.onNodeWithTag("statement-supplement-${outgoing.row_id}").assertDoesNotExist()
         ui.onNodeWithTag("statement-candidates-${outgoing.row_id}").assertExists()
-        println("Statement typed handoffs passed: existing draft explicitly retained/discarded; transfer/refund normal unsaved forms; repayment financial draft host; no automatic facts")
     }
 
 }

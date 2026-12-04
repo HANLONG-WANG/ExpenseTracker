@@ -67,6 +67,29 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         enqueueAcks();return row
     }
 
+    /** The phone has already displayed the reviewed periods. Journal that exact write with
+     * the same row/reference guards as a command, without creating a cloud import or receipt. */
+    suspend fun commitReviewedRule(review:FinancialRuleReview):String?=db.withTransaction {
+        val rule=review.rule
+        val today=LocalDate.now(ledger.clock)
+        if(today.toString()!=review.asOf||ledger.financialReviewState(rule.bookId)!=review.before)return@withTransaction null
+        val definition=JsonObject(encoded(rule).jsonObject-setOf("id","bookId","accountId"))
+        val input=buildJsonObject{put("account",rule.accountId);put("rule",definition)}
+        val step=CommandStep("rule","financialRule.addVersion",1,input)
+        val account=review.before.ledger.accounts.first{it.id==rule.accountId}
+        val message=if(ledger.dao.book(rule.bookId)?.language=="ja")"${account.name} · 支払条件 v${review.version}" else "${account.name} · 付款规则 v${review.version}"
+        val plan=CommandPlan("yohaku.command-plan",1,UUID.randomUUID().toString(),rule.bookId,registry.catalogDigest,digest(input),message,steps=listOf(step))
+        val row=CommandPlanEntity(plan.plan_id,rule.bookId,"","local","","",0,"","local-rule:${rule.id}",
+            storeCommandJson(commandJson.encodeToString(plan)),plan.context_digest,createdAt=ledger.clock.millis())
+        dao.insert(row)
+        val context=ExecutionContext(review.asOf,ledger.clock.zone.id,today.plusDays(366).toString(),preferences?.referenceRateCache()?.rates.orEmpty())
+        val (normalized,model,execution)=run(plan,null,context,reviewedRule=review)
+        dao.update(row.copy(status="EXECUTED",executedAt=ledger.clock.millis(),normalizedJson=storeCommandJson(commandJson.encodeToString(normalized)),
+            confirmationJson=storeCommandJson(commandJson.encodeToString(model)),executionContextJson=commandJson.encodeToString(context),
+            executionJson=storeCommandJson(commandJson.encodeToString(execution))))
+        rule.id
+    }
+
     /** Local-only plan identity. Never accepts an inverse command through the cloud parser. */
     suspend fun prepareUndo(id:String):CommandPlanEntity=db.withTransaction {
         val original=plan(id)
@@ -181,7 +204,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
     suspend fun reject(id:String) {
         db.withTransaction {val row=plan(id);check(row.status in listOf("PENDING","FAILED"));dao.update(row.copy(status="REJECTED",checksJson="[]"))}
     }
-    private suspend fun run(plan:CommandPlan,fixed:NormalizedPlan?,context:ExecutionContext,undoOf:String?=null):Triple<NormalizedPlan,ConfirmationModel,CommandExecutionRecord> {
+    private suspend fun run(plan:CommandPlan,fixed:NormalizedPlan?,context:ExecutionContext,undoOf:String?=null,reviewedRule:FinancialRuleReview?=null):Triple<NormalizedPlan,ConfirmationModel,CommandExecutionRecord> {
         val record=undoOf?.let{id->
             val original=this.plan(id)
             check(original.status=="EXECUTED"){"方案已撤销 / プランは取消済みです"}
@@ -210,7 +233,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             steps+=normalized
             val before=run.state()
             val stepRows=journal.snapshot()
-            val rawEffect=adapter.execute(normalized,run)
+            val rawEffect=if(reviewedRule!=null)(adapter as RuleCommandAdapter).applyReview(normalized,run,reviewedRule)else adapter.execute(normalized,run)
             val afterStepRows=journal.snapshot()
             val stepChanges=journal.changes(stepRows,after=afterStepRows)
             touchedRows+=stepChanges

@@ -19,11 +19,11 @@ import java.time.LocalDate
 private fun amount(currency:String,value:Long?)=value?.let{Money(Currency.valueOf(currency),it).decimal.toPlainString()}.orEmpty()
 private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.let{Money.parse(it,Currency.valueOf(currency))}
 
-@Composable internal fun FinancialRepaymentEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,vm:AppViewModel,onClose:()->Unit,eventId:String?=null,billId:String?=null,contractId:String?=null,paymentDate:String?=null) {
-    FinancialDraftHost(s,FinancialDraftContext("REPAY",account.id,targetId=eventId,billId=billId,contractId=contractId,paymentDate=paymentDate),vm,onClose){FinancialRepaymentEditorContent(s,account,finance,vm,onClose,eventId,billId,contractId,paymentDate)}
+@Composable internal fun FinancialRepaymentEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,vm:AppViewModel,onClose:()->Unit,eventId:String?=null,billId:String?=null,contractId:String?=null,paymentDate:String?=null,statementSeed:StatementSupplementSeed?=null) {
+    FinancialDraftHost(s,FinancialDraftContext("REPAY",account.id,targetId=eventId,billId=billId,contractId=contractId,paymentDate=paymentDate,statement=statementSeed),vm,onClose){FinancialRepaymentEditorContent(s,account,finance,vm,onClose,eventId,billId,contractId,paymentDate,statementSeed)}
 }
 
-@Composable private fun FinancialRepaymentEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,vm:AppViewModel,onClose:()->Unit,eventId:String?,billId:String?,contractId:String?,paymentDate:String?) {
+@Composable private fun FinancialRepaymentEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,vm:AppViewModel,onClose:()->Unit,eventId:String?,billId:String?,contractId:String?,paymentDate:String?,statementSeed:StatementSupplementSeed?) {
     val old=s.repayments.firstOrNull{it.eventId==eventId}
     val event=s.events.firstOrNull{it.id==eventId}
     val initialDate=LocalDate.now(vm.repository.clock).toString()
@@ -42,7 +42,11 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             false,old?.clearingDate?:initialDate,old?.paymentType?:RepaymentType.NORMAL.name,amount(event?.currency?:account.currency,old?.sourceFeeMinor),amount(s.book.currency,old?.sourceFeeBaseMinor),
             if(old!=null)s.repaymentAllocations.filter{it.eventId==eventId}.map{AllocationDraft(it.billId,it.contractId,amount(account.currency,it.principalMinor),amount(account.currency,it.interestMinor),amount(account.currency,it.feeMinor))}else if(billId!=null||contractId!=null)listOf(AllocationDraft(billId,contractId))else emptyList(),
             old?.linkedTransferEventId,eventId,event?.note.orEmpty(),interestManual=old!=null,singleTarget=old==null).let{it.copy(singleTarget=old==null||it.canShareComposition())}.withSingleAllocation().let{draft->
-            if(paymentDate==null)draft else repaymentDateDraft(draft,dateTargets,stale,Currency.valueOf(account.currency),initialCurrency==account.currency)
+            if(statementSeed!=null){
+                val row=statementSeed.row
+                if(row.direction=="out")draft.copy(source=statementSeed.accountId,paid=row.settlement.amount,date=statementSeed.postedDate,note=row.summary)
+                else draft.copy(received=row.settlement.amount,clearingDate=statementSeed.postedDate,note=row.summary)
+            }else if(paymentDate==null)draft else repaymentDateDraft(draft,dateTargets,stale,Currency.valueOf(account.currency),initialCurrency==account.currency)
         })}
     val stored=vm.repository.json.decodeFromString<RepaymentDraft>(encoded)
     val d=if(stored.singleTarget==null)stored.copy(singleTarget=stored.canShareComposition())else stored
@@ -169,5 +173,6 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         }
 
         FinancialDraftNotice()
+        statementSeed?.let{StatementFundingSource(s,it)}
     }
 }

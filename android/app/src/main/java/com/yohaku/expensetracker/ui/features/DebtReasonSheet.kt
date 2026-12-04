@@ -1,0 +1,77 @@
+package com.yohaku.expensetracker.ui.features
+
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.theme.*
+
+@Composable internal fun DebtReasonSheet(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,reason:String,onClose:()->Unit,
+    onRecord:(EventEntity)->Unit,onRule:(String,String)->Unit,onPlan:(String?)->Unit,onBill:(String)->Unit) {
+    val today by vm.today.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val items=remember(s,a,f,today,reason){
+        val stale=f.plans.filter{it.accountId==a.id&&vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
+        s.debtAttentionItems(a,f,s.financialAccountSummary(f,a.id,today.toString(),stale),today.toString()).filter{it.reason==reason}
+    }
+    var preview by remember(a.id,reason){mutableStateOf<SinglePaymentReview?>(null)}
+    var excluded by rememberSaveable(a.id,reason){mutableStateOf(emptyList<String>())}
+    var waiting by rememberSaveable(a.id,reason){mutableStateOf(false)}
+    val knownClose=nextStatementClose(f,a.id,items.mapNotNull{it.mode}.toSet(),today)
+    var closing by rememberSaveable(a.id,reason,knownClose){mutableStateOf(knownClose?.toString().orEmpty())}
+    var owner by remember{mutableStateOf<YDateSelection?>(null)}
+    val sheetScroll=rememberScrollState()
+    LaunchedEffect(preview){sheetScroll.scrollTo(0)}
+    YSheet(attentionLabel(reason),onClose,sheetScroll) {
+        val review=preview
+        if(review!=null) {
+            ThemeAuditPanel(word("确认以下消费均为一次付","以下の利用分を一括払いとして確認"),Modifier.testTag("debt-single-list")) {
+                YText(a.name+" · "+word("已选 ${review.changes.size} 笔","選択 ${review.changes.size} 件"),13)
+                for(change in review.changes) {
+                    val e=change.original
+                    FinancialCompactRow(e.merchant.ifBlank{e.note.ifBlank{e.date}},s.accountMoney(e).display(),e.date,"debt-single-item-${e.id}"){onRecord(e)}
+                    for(b in change.forecast?.bills.orEmpty())YText(b.date+" · "+financialAmount(Currency.valueOf(a.currency),b.totalMinor),12)
+                    change.issue?.let{YText(attentionLabel(it),11)}
+                }
+            }
+            YLink(word("调整所选消费","対象の利用分を選び直す"),{preview=null},Modifier.testTag("debt-single-edit"))
+            YButton(word("确认设为一次付","一括払いに設定"),{vm.execute(onSuccess=onClose){
+                if(!vm.repository.commitSinglePayments(review)){preview=null;error("资料已变化，请重新预览 / 情報が変わりました。再確認してください")}
+            }},Modifier.testTag("debt-single-confirm"),enabled=!busy,primary=true)
+        }else {
+            if(items.isEmpty())YEmpty(word("当前没有此项待办","現在、この確認項目はありません"))
+            for(item in items)ThemeAuditPanel(item.event?.let{it.merchant.ifBlank{it.note.ifBlank{it.date}}}
+                ?:item.planId?.let{id->f.plans.first{it.id==id}.name}?:a.name,Modifier.testTag("debt-item-${item.event?.id?:item.bill?.id?:item.planId?:reason}")) {
+                val currency=Currency.valueOf(a.currency)
+                YText(listOfNotNull(item.event?.date?:item.bill?.date,(item.principal?:item.bill?.totalMinor)?.let{financialAmount(currency,it)}).joinToString(" · "),13)
+                if(reason=="CARD_PAYMENT_CHOICE_REQUIRED"&&item.event!=null)YToggle(word("纳入一次付预览","一括払いの確認対象"),item.event.id !in excluded,
+                    {include->excluded=if(include)excluded-item.event.id else excluded+item.event.id})
+                item.event?.let{e->if(e.cardPaymentChoice!=null)YText(recordedPaymentLabel(s,e),12);YLink(word("核对原记录","元の記録を確認"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))}
+                when {
+                    item.bill!=null->YButton(word("核对该期付款账户","この回の引落口座を確認"),{onBill(item.bill.id)})
+                    item.planId!=null->YButton(word("打开对应计划","対象の予定を開く"),{onPlan(item.planId)})
+                    reason=="UNASSIGNED_OPENING"->YButton(word("填写已知期初账单","既知の期首請求を入力"),{onPlan(null)})
+                    item.event!=null&&reason !in setOf("CARD_PAYMENT_CHOICE_REQUIRED","UNSCHEDULED_BORROWING")->YButton(word("核对对应付款规则","該当する支払条件を確認"),{onRule(item.mode?:"REVOLVING",item.event.date)},Modifier.testTag("debt-rule-${item.event.id}"))
+                }
+            }
+            if(reason=="CARD_PAYMENT_CHOICE_REQUIRED"&&items.isNotEmpty()&&a.active)YButton(word("预览所选消费设为一次付","選択した利用分を一括払いにする内容を確認"),{
+                vm.execute{preview=vm.repository.previewSinglePayments(s.book.id,a.id,items.map{it.event!!.id}.filterNot{it in excluded})}
+            },Modifier.testTag("debt-single-preview"),enabled=!busy&&items.any{it.event?.id !in excluded},primary=true)
+            if(items.isNotEmpty()&&reason!="BILL_PAYMENT_ACCOUNT") {
+                if(!waiting)YLink(word("等平台出账，稍后再看","明細が出るまで保留"),{waiting=true},Modifier.testTag("debt-wait"))
+                else {
+                    if(knownClose==null)YDateFields(listOf(YDateField("closing",word("下个结账日","次の締め日"),closing.ifBlank{today.toString()})),owner,{owner=it},{_,v->closing=v})
+                    else YText(word("下个结账日","次の締め日")+" · "+closing,13)
+                    YButton(word("收起到结账日","締め日まで保留"),{vm.execute(onSuccess=onClose){vm.preferences.waitForStatement(StatementWait(s.book.id,a.id,reason,closing))}},
+                        Modifier.testTag("debt-wait-confirm"),enabled=closing>today.toString()&&!busy)
+                }
+            }
+        }
+    }
+}

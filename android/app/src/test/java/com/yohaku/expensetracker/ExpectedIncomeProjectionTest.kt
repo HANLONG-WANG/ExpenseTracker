@@ -36,6 +36,13 @@ class ExpectedIncomeProjectionTest {
         val day=LocalDate.parse(x.due)
         val item=pending.cashTimeline(f,day,day).steps.single().item
         assertEquals("FEE_PENDING",item.issue);assertEquals(0L,item.accountDeltaMinor);assertTrue(item.estimated)
+        val foreignBank=pending.copy(accounts=pending.accounts.map{if(it.id==x.payer.id)it.copy(currency="CNY")else it})
+        val foreignBill=f.copy(bills=listOf(predicted.copy(paymentAccountId=x.payer.id)))
+        val timeline=foreignBank.cashTimeline(foreignBill,day,day)
+        assertEquals("UNKNOWN_CONVERSION",timeline.steps.single().item.issue)
+        val attention=foreignBank.financialAttention(foreignBill,day.toString(),timeline,emptySet())
+        assertTrue(attention.none{it.kind=="BILL"||it.kind=="DEBT_ATTENTION"})
+        assertTrue(attention.any{it.reason=="PENDING_CLEARING"})
         val actual=pending.cashTimeline(x.graph,day,day,setOf(x.plan.id)).steps.single().item
         assertEquals(0L,actual.accountDeltaMinor);assertFalse(actual.estimated)
     }

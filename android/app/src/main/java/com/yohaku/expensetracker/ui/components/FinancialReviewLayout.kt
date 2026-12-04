@@ -25,6 +25,7 @@ import com.yohaku.expensetracker.ui.theme.*
     title:String, step:Int, onClose:()->Unit, onBack:()->Unit,
     processing:Boolean=false, trial:Boolean=false,
     scrollState:ScrollState=rememberScrollState(),
+    showActions:Boolean=true,
     actions:@Composable ColumnScope.()->Unit,
     content:@Composable ColumnScope.()->Unit
 ) {
@@ -69,7 +70,7 @@ import com.yohaku.expensetracker.ui.theme.*
             Column(Modifier.weight(1f).fillMaxWidth().then(paper).verticalScroll(scrollState).testTag("finance-flow-scroll")) {
                 Column(Modifier.fillMaxWidth().padding(start=if(journal)26.dp else 20.dp,end=20.dp,top=16.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
             }
-            Column(Modifier.fillMaxWidth().testTag("finance-flow-actions")
+            if(showActions)Column(Modifier.fillMaxWidth().testTag("finance-flow-actions")
                 .then(when{objects->Modifier.padding(8.dp).background(t.soft,RoundedCornerShape(16.dp));journal->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())};else->Modifier.background(t.bg)})
                 .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=actions)
         }

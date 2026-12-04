@@ -24,14 +24,14 @@ internal fun capability(name:String,schema:JsonObject,outputs:Map<String,String>
     listOf(ConfirmationKind.INFORMATION,ConfirmationKind.RISK)+if(facts)listOf(ConfirmationKind.USER_FACT)else emptyList(),
     when(name) {
         "account.save"->listOf("account fields and opening debt/date","absolute ledger/as-of balances and negative state","credit-limit configuration, capacity, usage, available amount and issues","related shared limit and cash/budget forecast")
-        "financialRule.addVersion"->listOf("account facts","rule definition and effective/version order","retained confirmed and predicted bill facts","affected cash, limits and budget forecast")
+        "financialRule.addVersion"->listOf("account facts","rule definition and effective/version order","per-period recalculations, protected facts, blocked reasons and eligible historical purchases","affected cash, limits and budget forecast")
         "financialPrediction.save"->listOf("source and opening principal","plan before/after and retained/withdrawn periods","per-period date, principal, fees, payment account, rule basis and confirmation state","repayment/refund fact revisions","absolute balances, limits, cash and budget forecast","user fact condition bound to this step")
         else->listOf("fixed IDs and all identifying event facts","settlement, media and other retained relations","old/new categories and hierarchy","category/month budget absolute values and risk","save ordering and remembered-default semantics","related balances, limits and forecast","every intermediate step, even when later reverted")
     },
     description,commandJson.parseToJsonElement(example).jsonObject,undo=when(name) {
         "account.save"->"Local batch undo restores existing account fields. Accounts and credit-limit versions created by this execution are removed with recorded dependent rows only if unchanged and free of references outside the batch."
         "entry.update"->"Local batch undo restores every original category, including a persisted null or archived category, while retaining entry audit revisions. Full event revisions and related facts must still match execution."
-        "financialRule.addVersion"->"Local batch undo removes the version created by this execution, including on an existing account, only if unchanged and without external FK/JSON/draft references."
+        "financialRule.addVersion"->"Local batch undo removes the version created by this execution, including on an existing account, and restores the affected plans, bills, revisions and purchase ownership together, subject to modification and external-reference checks."
         "financialPrediction.save"->"Local batch undo removes owned new plans, bills and revision rows; recalculation of an existing plan restores its exact recorded pre-batch plan and bill values. Any changed object or external reference blocks the whole undo."
         else->"Local inverse; cannot itself be undone."
     },unavailable=if(name=="financialPrediction.save")"Incomplete calculation produces a non-executable preview with missing fields. Invalid source relationships or failed commits reject the batch; do not create a zero-debt prediction."else"Reject the batch on invalid input or unmet prerequisites; unspecified nullable fields may remain unknown as documented.")
@@ -39,14 +39,14 @@ internal fun requirement(step:String,kind:ConfirmationKind,condition:JsonElement
 
 internal class AccountCommandAdapter:CommandAdapter {
     override suspend fun inverse(step:CommandStep,run:CommandRun,before:FinancialReviewState,after:FinancialReviewState)=UndoPreparation(accountUndo)
-    override val capability=capability("account.save",accountSchema,mapOf("account" to "account"),"Full account save: account omitted/null creates; type=CREDIT even on edit, so explicitly supply the existing type for non-CREDIT accounts. name/currency/openingMinor/openingDate required. creditLimit omitted/null preserves existing settings; it cannot delete a configuration. Assistant proposal convention: for a current/now state, use task asOfDate for openingDate; no debt means openingMinor=0 and zero usage anchors when adding creditLimit. List every assumption in message, never supply USER_FACT flags. " + creditLimitInputGuide,
+    override val capability=capability("account.save",accountSchema,mapOf("account" to "account"),"Full account save: account omitted/null creates; type=CREDIT even on edit, so explicitly supply the existing type for non-CREDIT accounts. name/currency/openingMinor/openingDate required. defaultCardPayment omitted/null preserves the existing choice on edit. New CREDIT defaults to SINGLE, other types have no default. CREDIT accepts SINGLE, ACCOUNT_RULE or REVOLVING. creditLimit omitted/null preserves existing settings; it cannot delete a configuration. Assistant proposal convention: for a current/now state, use task asOfDate for openingDate; no debt means openingMinor=0 and zero usage anchors when adding creditLimit. List every assumption in message, never supply USER_FACT flags. " + creditLimitInputGuide,
         "Create/edit CASH, BANK, CREDIT, LOAN or IC accounts, opening balance/debt and opening date. Optional creditLimit covers total/installment/revolving/shared sublimits, usage anchor, recovery policy/delay, usage start and timezone. Payment modes/bonus windows are financialRule.addVersion.",
-        """{"name":"カード","currency":"JPY","openingMinor":30000,"openingDate":"2026-11-01"}""",facts=true)
+        """{"name":"カード","defaultCardPayment":"SINGLE","currency":"JPY","openingMinor":30000,"openingDate":"2026-11-01"}""",facts=true)
     override fun validate(input:JsonObject) { val v=commandJson.decodeFromJsonElement<AccountCommandInput>(input);AccountType.valueOf(v.type);Currency.valueOf(v.currency);LocalDate.parse(v.openingDate) }
     override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {
         val v=commandJson.decodeFromJsonElement<AccountCommandInput>(step.input);val r=run.ledger
         val old=v.account?.let{run.resolve(it)}
-        val before=run.state();val account=r.saveAccount(run.bookId,v.name,AccountType.valueOf(v.type),Currency.valueOf(v.currency),Money(Currency.valueOf(v.currency),v.openingMinor),v.openingDate,old)
+        val before=run.state();val account=r.saveAccount(run.bookId,v.name,AccountType.valueOf(v.type),Currency.valueOf(v.currency),Money(Currency.valueOf(v.currency),v.openingMinor),v.openingDate,old,v.defaultCardPayment)
         run.output(step.id,"account",account,old==null)
         var savedLimit:CreditLimitInput?=null
         v.creditLimit?.let{raw->
@@ -64,7 +64,7 @@ internal class AccountCommandAdapter:CommandAdapter {
 internal class RuleCommandAdapter:CommandAdapter {
     override suspend fun inverse(step:CommandStep,run:CommandRun,before:FinancialReviewState,after:FinancialReviewState)=UndoPreparation(ruleUndo)
     override val capability=capability("financialRule.addVersion",ruleSchema,mapOf("rule" to "rule"),"Append a version, never a patch of the previous rule. For current/now conditions, explicitly set rule.effectiveFrom=task asOfDate and zoneId=task zoneId (Japanese card: Asia/Tokyo if no contrary evidence). Japanese credit card mode omitted in the request: propose SINGLE; month-end closing: billing.closingDay=31; closing-day purchases: billing.closingDayInCurrentBill=true; next-month payment: billing.paymentMonthOffset=1, with paymentDay taken from the request. State these assumptions in message. Do not invent unknown fees, rates or historical facts from an institution name. Outer paymentAccount, when supplied, overrides rule.billing.paymentAccountId; omitted/null leaves the supplied rule billing unchanged. Payment account and deadline bill IDs accept typed earlier-step references, including nested billing.paymentAccountId/deadlines.billId.",
-        "Append a rule version: SINGLE (billing and bonus windows), INSTALLMENT (fees, remainder), REVOLVING (interest, tiers, automatic mode), FIXED_LOAN/CREDIT_LINE, all loan methods (EQUAL_PRINCIPAL/ANNUITY/INTEREST_ONLY/MANUAL) and revolving methods (FIXED_PRINCIPAL/TOTAL_PAYMENT/BALANCE_TIERS). Existing confirmed bills are preserved.",
+        "Append a rule version: SINGLE (billing and bonus windows), INSTALLMENT (fees, remainder), REVOLVING (interest, tiers, automatic mode), FIXED_LOAN/CREDIT_LINE, all loan methods (EQUAL_PRINCIPAL/ANNUITY/INTEREST_ONLY/MANUAL) and revolving methods (FIXED_PRINCIPAL/TOTAL_PAYMENT/BALANCE_TIERS). Rebuild eligible periods and backfill unclaimed purchases with recorded SINGLE or INSTALLMENT in the effective interval. Preserve paid, confirmed, overdue and applied obligations. Blocked items keep their previous facts.",
         """{"account":{"ref":"card","output":"account"},"rule":{"mode":"SINGLE","effectiveFrom":"2026-11-01","zoneId":"Asia/Tokyo"}}""")
     override fun validate(input:JsonObject) { commandJson.decodeFromJsonElement<RuleCommandInput>(input) }
     override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {
@@ -73,10 +73,29 @@ internal class RuleCommandAdapter:CommandAdapter {
         var fields=JsonObject(resolvedRule+mapOf("id" to JsonPrimitive(""),"bookId" to JsonPrimitive(run.bookId),"accountId" to JsonPrimitive(account)))
         v.paymentAccount?.let{payment->fields=JsonObject(fields+("billing" to JsonObject((fields["billing"] as? JsonObject).orEmpty()+("paymentAccountId" to JsonPrimitive(run.resolve(payment))))))}
         val rule=commandJson.decodeFromJsonElement<FinancialRuleVersion>(fields)
-        val before=run.state();val review=run.ledger.previewFinancialRule(run.bookId,account,rule)
+        return applyReview(step,run,run.ledger.previewFinancialRule(run.bookId,account,rule))
+    }
+
+    internal suspend fun applyReview(step:CommandStep,run:CommandRun,review:FinancialRuleReview):StepEffect {
+        val before=run.state()
+        val rule=review.rule
+        val account=rule.accountId
         val id=checkNotNull(run.ledger.commitFinancialRule(review)){"规则资料已变化 / 条件情報が変わりました"}
         run.output(step.id,"rule",id,true)
-        return run.effect(step,before,run.state(refresh=true),setOf(account),unknown=rule.issues())
+        val effect=run.effect(step,before,run.state(refresh=true),setOf(account),unknown=rule.issues())
+        val plans=review.impacts.mapNotNull{it.existingPlanId}.toSet()
+        val bills=review.periods.map{it.billId}.toSet()
+        val sourceIds=before.finance.plans.filter{it.id in plans}.mapNotNull{it.sourceEventId}.toSet()+review.retainedFacts.map{it.id}
+        fun revisions(values:List<Pair<String,Int>>)=JsonArray(values.map{(id,revision)->buildJsonObject{put("id",id);put("revision",revision)}})
+        val impact=buildJsonObject {
+            put("planRevisions",revisions(before.finance.plans.filter{it.id in plans}.map{it.id to it.revision}))
+            put("billRevisions",revisions(before.finance.bills.filter{it.id in bills}.map{it.id to it.revision}))
+            put("sourceRevisions",revisions(before.ledger.visibleEvents.filter{it.id in sourceIds}.map{it.id to it.revision}))
+            put("kind","rule.impact");put("currency",before.ledger.accounts.first{it.id==account}.currency)
+            put("from",rule.effectiveFrom);put("untilExclusive",review.untilExclusive)
+            put("periods",encoded(review.periods.sortedWith(compareBy<ConfirmationPeriodImpact>{it.planName}.thenBy{it.number}.thenBy{run.semantic(JsonPrimitive(it.billId)).jsonPrimitive.content})));put("issues",encoded((review.issues+rule.issues()).distinct().sorted()));put("retained",encoded(review.retainedFacts))
+        }
+        return effect.copy(objects=effect.objects+ObjectEffect("ruleImpact",run.semantic(JsonPrimitive(id)).jsonPrimitive.content,JsonNull,run.semantic(impact)))
     }
 }
 

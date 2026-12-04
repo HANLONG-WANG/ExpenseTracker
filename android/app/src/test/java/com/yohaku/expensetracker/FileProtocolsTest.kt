@@ -40,15 +40,15 @@ class FileProtocolsTest {
     }
     private fun posting(file: StatementFile, id: String, amount: String = "1200", date: String = "2026-10-05") =
         ReconcilePosting(file.book_id, file.account_id, id, "event-$id", "JPY", BigDecimal(amount), "out", date, "2026-10-04")
-    @Test fun sameDaySameAmountUsesEachPostingOnceAndRespectsOtherBatches() {
+    @Test fun ambiguousSameDayAmountsRemainCandidatesAndRespectOccupiedPostings() {
         val file = FileProtocols.statement(sample("statement.valid"))
         val postings = listOf(posting(file, "a"), posting(file, "b"), posting(file, "c"))
         val result = matchStatement(file, postings, setOf("a"))
-        assertEquals(listOf("b", "c"), result.exact.map { it.postingId })
-        assertTrue(result.ledgerOnly.isEmpty())
+        assertTrue(result.exact.isEmpty())
+        assertEquals(listOf(listOf("b","c"),listOf("b","c")),result.differences.map{it.candidatePostingIds})
         val one = matchStatement(file, postings.take(1))
-        assertEquals(1, one.exact.size)
-        assertEquals(1, one.statementOnly.size)
+        assertTrue(one.exact.isEmpty())
+        assertEquals(listOf(listOf("a"),listOf("a")),one.differences.map{it.candidatePostingIds})
     }
     @Test fun exactMatchesTakePriorityAndDifferencesNeverBecomeExact() {
         val file = FileProtocols.statement(sample("statement.valid"))

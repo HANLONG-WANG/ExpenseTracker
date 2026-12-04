@@ -22,6 +22,41 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version42CardDefaultsAndPreUpgradeAccountUndo()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="account-default-v42.db";context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        current.dao().putBook(BookEntity("b","Before","JPY","2026-01-01"))
+        current.dao().putAccount(AccountEntity("b","bank","Bank","BANK","JPY",1000,"2026-01-01"))
+        current.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
+            restoreFixtureDatabase(old,42,"com.yohaku.expensetracker.data.db.YohakuDatabase/42.json")
+            old.execSQL("INSERT INTO accounts(bookId,id,name,type,currency,openingMinor,openingDate,active) VALUES ('b','card','Before','CREDIT','JPY',0,'2026-01-01',1)")
+            old.execSQL("UPDATE accounts SET name='After' WHERE bookId='b' AND id='card'")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            val repo=LedgerRepository(db)
+            assertEquals("SINGLE",repo.dao.account("b","card")!!.defaultCardPayment)
+            assertNull(repo.dao.account("b","bank")!!.defaultCardPayment)
+            val journal=CommandUndoJournal(repo,"b")
+            val after=commandJson.parseToJsonElement("""{"bookId":"b","id":"card","name":"After","type":"CREDIT","currency":"JPY","openingMinor":0,"openingDate":"2026-01-01","active":1}""").jsonObject
+            val before=JsonObject(after+("name" to JsonPrimitive("Before")))
+            val key=JsonObject(after.filterKeys{it in setOf("bookId","id")})
+            val guard=UndoGuard("account","card",JsonObject(after+("active" to JsonPrimitive(true))))
+            val record=UndoRecord(emptyList(),listOf(guard),emptyList(),listOf(UndoRowChange("accounts",key,before,after)),version=3,databaseVersion=42)
+            val migrated=journal.migratedRecord(record)
+            assertTrue(journal.conflicts(migrated).isEmpty())
+            val card=repo.dao.account("b","card")!!
+            assertEquals(encoded(card),migrated.guards.single().after)
+            repo.dao.putAccount(card.copy(defaultCardPayment="ACCOUNT_RULE"))
+            assertTrue(journal.conflicts(migrated).any{it.field=="defaultCardPayment"})
+            repo.dao.putAccount(card)
+            db.withTransaction{journal.restore(CommandRun(repo,"b",ExecutionContext("2026-11-10","Asia/Tokyo","2027-11-10"),record))}
+            assertEquals(card.copy(name="Before"),repo.dao.account("b","card"))
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version39BackfillsOriginalCsvKeysAndUpgradesUndoExpectations()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val current=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()

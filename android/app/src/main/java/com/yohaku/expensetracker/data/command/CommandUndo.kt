@@ -5,7 +5,7 @@ import kotlinx.serialization.json.*
 
 internal val localUndoUnavailable=UndoAvailability(false,"撤销操作不能再次撤销。","取消操作を再び取り消すことはできません。")
 internal val accountUndo=UndoAvailability(true,"恢复原账户信息；本方案新建的账户和额度版本在无修改、无方案外引用时整体移除。","元の口座情報に戻します。このプランで作成した口座・利用枠の版は、変更やプラン外の参照がなければ削除します。")
-internal val ruleUndo=UndoAvailability(true,"移除本方案新增且未被修改、无方案外引用的规则版本。","このプランで追加し、変更やプラン外の参照がない条件バージョンを削除します。")
+internal val ruleUndo=UndoAvailability(true,"一并撤销规则、预测与回填，恢复原账期及来源占用。","条件・予測・過去利用分の補完をまとめて取り消し、元の請求期間と利用記録の割当てを復元します。")
 internal val predictionUndo=UndoAvailability(true,"移除本方案新建的预测、账期和修订；重算已有预测时恢复执行前快照。","このプランで作成した予測・請求期間・履歴を削除します。既存の予測の再計算は、実行前の状態に戻します。")
 
 internal suspend fun CommandRun.undoValue(type:String,key:String):JsonElement {

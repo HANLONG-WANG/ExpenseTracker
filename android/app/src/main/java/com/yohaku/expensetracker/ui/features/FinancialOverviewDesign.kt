@@ -55,7 +55,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val status=when {
         summary.next.isEmpty()&&summary.overdue.any{it.cashRequiredMinor!=0L}->word("核对实际扣款","実際の引落を確認")
         summary.next.isEmpty()&&summary.rows.isNotEmpty()->word("已知账单无需重复备款","既知の請求の資金を再度準備する必要はありません")
-        summary.next.isEmpty()->word("请补齐已知付款安排","既知の支払予定を補完してください")
+        summary.next.isEmpty()->word("当前没有已知扣款","現在、既知の引落はありません")
         summary.next.all{it.bill.confirmed}->word("已确认","確認済")
         summary.next.none{it.bill.confirmed}->word("本地预测 / 待核对","ローカル予測・要確認")
         else->word("含确认与预测","確定・予測を含みます")

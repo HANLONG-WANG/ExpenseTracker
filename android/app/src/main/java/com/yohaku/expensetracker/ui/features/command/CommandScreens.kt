@@ -108,14 +108,14 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun CommandHistoryScreen(s:BookSnapshot,vm:AppViewModel) {
-    val commands=vm.cloud?.commands?:return
+    val commands=vm.commands
     val history by remember(s.book.id){commands.history(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     CommandHeading(word("每份方案，都有来处。","プランの歩みを残す。"),word("预览、执行、拒绝与撤销都保存在本机。","確認・実行・拒否・取消の履歴は端末に保存します。"),"03","HISTORY")
     if(history.isEmpty())YEmpty(word("还没有收到办理方案。","まだ手続きプランは届いていません。"))
     history.forEachIndexed{index,row->CommandCard(index+1,commandStatus(row.status),"history-${row.planId}",history=true) {
         val plan=remember(row.planJson){runCatching{readCommandDocument<CommandPlan>(row.planJson)}.getOrNull()}
         YText(if(row.undoOf!=null)undoTitle(history.firstOrNull{it.planId==row.undoOf})else plan?.message?.take(180)?.ifBlank{word("办理方案","手続きプラン")}?:word("无法识别的方案","読み取れないプラン"),14)
-        YText(if(row.undoOf!=null)word("本机撤销 · ${plan?.steps?.size?:0} 个步骤","端末での取消・${plan?.steps?.size?:0} ステップ")else if(plan?.steps?.isEmpty()==true)word("文字回答","テキスト回答")else word("${plan?.steps?.size?:0} 个步骤 · 结果版本 ${row.resultVersion}","${plan?.steps?.size?:0} ステップ・結果バージョン ${row.resultVersion}"),11,color=LocalYohaku.current.muted)
+        YText(if(row.undoOf!=null)word("本机撤销 · ${plan?.steps?.size?:0} 个步骤","端末での取消・${plan?.steps?.size?:0} ステップ")else if(row.origin=="local")word("本机保存的付款规则","端末で保存した支払条件")else if(plan?.steps?.isEmpty()==true)word("文字回答","テキスト回答")else word("${plan?.steps?.size?:0} 个步骤 · 结果版本 ${row.resultVersion}","${plan?.steps?.size?:0} ステップ・結果バージョン ${row.resultVersion}"),11,color=LocalYohaku.current.muted)
         row.undoneAt?.let{YText(word("撤销记录时间：","取消の記録日時：")+commandTime(it),12,number=true)}
         if(row.status in listOf("EXECUTED","UNDONE"))CommandFollowups(row.planId,vm)
         if(row.status=="EXECUTED"&&row.undoOf==null)CommandUndoEntry(row,vm)
@@ -125,7 +125,7 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun CommandPreviewScreen(s:BookSnapshot,vm:AppViewModel) {
-    val commands=vm.cloud?.commands?:return
+    val commands=vm.commands
     val planId by vm.commandPlanId.collectAsStateWithLifecycle()
     val observedRow by remember(planId){commands.observePlan(planId.orEmpty())}.collectAsStateWithLifecycle(null)
     val row=observedRow
@@ -150,6 +150,7 @@ import java.time.format.DateTimeFormatter
         answer->word("回答已保存在历史，无需确认执行。","回答は履歴に保存済みです。実行の確認は不要です。")
         row?.status=="UNDONE"||row?.undoOf!=null&&row.status=="EXECUTED"->word("数据库恢复已提交；原执行记录保留，后续恢复见撤销方案状态。","データベースの復元は保存済みです。元の履歴は保持し、後続の復元は取消プランの状態で確認できます。")
         row?.undoOf!=null->word("由本机执行记录生成；下列变更将恢复原方案执行前的业务状态。","端末の実行履歴から作成。以下の変更で元のプラン実行前の状態に戻します。")
+        row?.origin=="local"&&row.status=="EXECUTED"->word("规则与预览中的账单变化已保存。","条件と確認した請求の変更を保存しました。")
         row?.status=="EXECUTED"->word("数据库步骤已提交；后续步骤见下方状态，回执由队列发送。","データベースの処理は保存済みです。後続の状態は下に表示し、受領通知はキューで送信します。")
         else->word("账本尚未改变；下列数字来自本机。","帳簿はまだ変わりません。数値は端末で試算します。")
     }
@@ -274,13 +275,14 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable private fun CommandUndoEntry(row:CommandPlanEntity,vm:AppViewModel) {
-    val commands=vm.cloud!!.commands
+    val commands=vm.commands
     val availability=remember(row){commands.undoAvailability(row)}
     val effects by remember(row.planId){commands.effects(row.planId)}.collectAsStateWithLifecycle(emptyList())
     val busy by vm.busy.collectAsStateWithLifecycle()
-    CommandCard(null,word("撤销整份云端方案","クラウドプラン全体を取り消す"),"command-undo-availability-${row.planId}") {
+    val title=if(row.origin=="local")word("撤销这次规则保存","今回の条件保存を取り消す")else word("撤销整份云端方案","クラウドプラン全体を取り消す")
+    CommandCard(null,title,"command-undo-availability-${row.planId}") {
         YText(if(LocalLanguage.current=="ja")availability.ja else availability.zh,12,color=LocalYohaku.current.muted)
-        if(availability.available)YButton(word("撤销整份云端方案","クラウドプラン全体を取り消す"),{
+        if(availability.available)YButton(title,{
             vm.execute{val inverse=commands.prepareUndo(row.planId);commands.preview(inverse.planId);vm.openCommandPlan(inverse.planId)}
         },Modifier.testTag("command-undo-${row.planId}"),enabled=!busy&&effects.all{it.status=="DONE"})
     }

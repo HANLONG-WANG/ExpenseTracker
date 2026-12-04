@@ -33,6 +33,15 @@ class StatementEntryDraftsTest {
         }
     }
 
+    @Test fun borrowingSupplementSeparatesContractMoneyAndActualBankPosting() {
+        val seed=StatementSupplementSeed("b","bank",row("1000","in").copy(original=FileMoney("CNY","50")),
+            EntryKind.BORROWING,"2026-11-01",date,batchId="import")
+        val draft=seed.borrowingSeed("CNY")
+        assertEquals("bank",draft.funds);assertEquals("1000",draft.received);assertEquals("50",draft.principal)
+        assertEquals("2026-11-01",draft.date);assertEquals(date,draft.receivedDate)
+        assertEquals("",seed.borrowingSeed("USD").principal)
+    }
+
     @Test fun supplementChecksDerivedSourceMoneyAndRetainsForeignOriginalFacts() {
         val s=BookSnapshot(book,listOf(bank),emptyList(),emptyList(),emptyList(),null)
         val seed=StatementSupplementSeed("b","bank",row("1000"),EntryKind.EXPENSE,date,date)

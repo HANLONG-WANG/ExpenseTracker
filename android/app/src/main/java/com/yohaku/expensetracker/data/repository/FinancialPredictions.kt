@@ -21,10 +21,10 @@ class FinancialPredictionReview internal constructor(
 )
 
 fun BookSnapshot.financialSourcePrincipal(eventId:String,accountId:String):Money? {
-    val event=visibleEvents.firstOrNull{it.id==eventId&&it.accountId==accountId}?:return null
+    val event=visibleById[eventId]?.takeIf{it.accountId==accountId}?:return null
     val original=accountMoney(event)
-    val refunds=settlements.filter{it.originalEventId==event.id&&it.confirmed}.map{it.eventId}.toSet()
-    val delta=postings.filter{it.eventId in refunds&&it.accountId==accountId}.fold(0L){sum,p->Math.addExact(sum,p.deltaMinor)}
+    val delta=confirmedRefunds[event.id].orEmpty().flatMap{storedPostingsByEvent[it.id].orEmpty()}
+        .filter{it.confirmed&&it.accountId==accountId}.fold(0L){sum,p->Math.addExact(sum,p.deltaMinor)}
     return original.copy(minor=Math.addExact(original.minor,delta))
 }
 
@@ -83,7 +83,8 @@ internal fun predictionEvidenceIssue(s:BookSnapshot,finance:FinancialGraph,plan:
     }
     val rules=finance.rules.filter{it.accountId==plan.accountId&&it.mode==plan.mode}.groupBy{it.effectiveFrom}.values.map{it.maxBy{v->v.version}}
     fun at(date:String)=rules.filter{it.effectiveFrom<=date}.maxByOrNull{it.effectiveFrom}?.id
-    val changedRule=finance.bills.filter{it.planId==plan.id&&it.active&&!it.confirmed&&it.basisJson!=null}.any{bill->
+    val preserved=savedFacts.retainedBills.map{it.id}.toSet()+input.confirmationBlockedBills
+    val changedRule=finance.bills.filter{it.planId==plan.id&&it.active&&!it.confirmed&&it.id !in preserved&&it.basisJson!=null}.any{bill->
         val basis=kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(bill.basisJson!!)
         val w=input.ruleWindow(bill,basis)
         val expected=(listOfNotNull(at(w.start))+rules.filter{it.effectiveFrom>w.start&&it.effectiveFrom<=w.end}.map{it.id}).toSet()
@@ -206,9 +207,9 @@ suspend fun LedgerRepository.commitFinancialPrediction(review:FinancialPredictio
     writeFinancialPrediction(review,"RECALCULATED")
 }
 
-internal suspend fun LedgerRepository.writeFinancialPrediction(review:FinancialPredictionReview,reason:String,causeEventId:String?=null,origin:String?=null):String {
+internal suspend fun LedgerRepository.writeFinancialPrediction(review:FinancialPredictionReview,reason:String,causeEventId:String?=null,origin:String?=null,adoptMembers:Boolean=true):String {
     val dao=db.financialDao()
-    if(review.input.pool!=null)writeFinancialPoolAdoption(review)
+    if(adoptMembers&&review.input.pool!=null)writeFinancialPoolAdoption(review)
     review.before.finance.plans.firstOrNull{it.id==review.plan.id}?.let{old->archiveExistingPlan(old,review.before.finance.bills.filter{it.planId==old.id},predictionFacts(review.before.ledger,review.before.finance,old.id,old.sourceEventId,LocalDate.now(clock).toString()))}
     val plan=if(origin==null)review.plan else review.plan.copy(origin=origin)
     val existed=review.before.finance.plans.any{it.id==plan.id}

@@ -26,8 +26,15 @@ internal suspend fun LedgerRepository.financialReviewState(bookId:String,include
 
 class FinancialRuleReview internal constructor(
     internal val before:FinancialReviewState,val rule:FinancialRuleVersion,val version:Int,
-    val affectedPredictions:List<FinancialBillEntity>,val retainedConfirmedBills:List<FinancialBillEntity>
-) { val readiness:RuleReadiness get()=rule.readiness() }
+    internal val row:FinancialRuleEntity,val untilExclusive:String?,val asOf:String,
+    internal val impacts:List<RulePlanImpact>
+) {
+    val periods=impacts.flatMap{it.periods}
+    val retainedFacts=impacts.flatMap{it.facts}.distinctBy{it.id}
+    val issues=impacts.flatMap{it.issues}.distinct()
+    val retainedConfirmedBills=before.finance.bills.filter{it.confirmed&&periods.any{p->p.billId==it.id}}
+    val affectedPredictions=before.finance.bills.filter{bill->periods.any{it.billId==bill.id&&it.reason in setOf("confirmation.rebuilt","confirmation.withdrawn")}}
+    val readiness:RuleReadiness get()=rule.readiness() }
 
 internal fun requireMode(account:AccountEntity,mode:FinanceMode) {
     val allowed=if(account.type==AccountType.CREDIT.name)setOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)
@@ -58,27 +65,20 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val rule=input.copy(id=id())
     val old=state.finance.rules.filter{it.accountId==accountId&&it.mode==input.mode.name}
     val version=Math.addExact(old.maxOfOrNull{it.version}?:0,1)
-    val plans=state.finance.plans.filter{it.active&&it.accountId==accountId&&it.mode==input.mode.name}
-        .associate{it.id to it.termsJson?.let{terms->json.decodeFromString<FinancialPredictionInput>(terms)}}
-    val nextVersionDate=old.filter{it.effectiveFrom>rule.effectiveFrom}.minOfOrNull{it.effectiveFrom}
-    val affected=state.finance.bills.filter{bill->
-        if(!bill.active||bill.planId !in plans)return@filter false
-        // Manual confirmed amounts are shown as retained facts, with no prediction to recalculate.
-        if(bill.basisJson==null)return@filter bill.confirmed&&bill.date>=rule.effectiveFrom
-        val definition=plans[bill.planId]?:return@filter false
-        val basis=json.decodeFromString<FinancialCalculationBasis>(bill.basisJson)
-        val window=definition.ruleWindow(bill,basis)
-        rule.effectiveFrom<=window.end&&(nextVersionDate==null||window.start<nextVersionDate)
-    }
-    FinancialRuleReview(state,rule,version,affected.filterNot{it.confirmed},affected.filter{it.confirmed})
+    val until=old.filter{it.effectiveFrom>rule.effectiveFrom}.minOfOrNull{it.effectiveFrom}
+    val row=FinancialRuleEntity(bookId,rule.id,accountId,rule.mode.name,version,rule.effectiveFrom,json.encodeToString(rule),clock.millis())
+    val asOf=LocalDate.now(clock).toString()
+    FinancialRuleReview(state,rule,version,row,until,asOf,rulePlanImpacts(state,rule,row,until,asOf))
 }
 
 /** Incomplete rules may be stored. Their readiness remains explicit, never "validated". */
 suspend fun LedgerRepository.commitFinancialRule(review:FinancialRuleReview):String?=db.withTransaction {
     val r=review.rule
-    if(financialReviewState(r.bookId)!=review.before)return@withTransaction null
-    db.financialDao().insertRule(FinancialRuleEntity(r.bookId,r.id,r.accountId,r.mode.name,review.version,r.effectiveFrom,json.encodeToString(r),clock.millis()))
-    // Existing bill snapshots are untouched; callers can explicitly recalculate unconfirmed plans.
+    if(LocalDate.now(clock).toString()!=review.asOf||financialReviewState(r.bookId)!=review.before)return@withTransaction null
+    db.financialDao().insertRule(review.row)
+    for(impact in review.impacts)impact.forecast?.let{forecast->
+        writeFinancialPrediction(forecast,"RULE_UPDATED",origin="CARD_ENTRY".takeIf{impact.backfill},adoptMembers=false)
+    }
     r.id
 }
 

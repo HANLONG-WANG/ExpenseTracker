@@ -67,6 +67,8 @@ internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,ru
     if(event.cardPaymentChoice=="BONUS"&&(bonusPaymentIssues(rule.bonusPayments).isNotEmpty()||bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)==null))return failed(incomplete)
     val count=if(mode==FinanceMode.SINGLE)1 else event.cardPaymentPeriods?:return failed("CARD_INSTALLMENT_PERIODS_UNSUPPORTED")
     if(mode==FinanceMode.INSTALLMENT&&count !in rule.installment!!.supportedPeriods)return failed("CARD_INSTALLMENT_PERIODS_UNSUPPORTED")
+    if(event.cardPaymentChoice=="DEFERRED"&&YearMonth.parse(event.cardPaymentMonth)<YearMonth.from(billingDates(LocalDate.parse(event.date),billing).paymentDate))
+        return failed("plan.deferredMonth")
     val first=recordedSinglePaymentDate(event,rule)
     val dates=if(count==1)listOf(first.toString())else (0 until count).map{dayInMonth(YearMonth.from(first).plusMonths(it.toLong()),billing.paymentDay!!).toString()}
     return CardEntrySchedule(FinancialScheduleTerms(event.date,dates,additionalFees=event.cardPaymentFeeMinor?.let{listOf(AdditionalPeriodFee(1,it))}.orEmpty()),payer.id)
@@ -99,11 +101,15 @@ internal suspend fun LedgerRepository.refreshCardEntryPrediction(event:EventEnti
     if(!account.active||event.deletedAt!=null||event.historicalIncluded||account.type!=AccountType.CREDIT.name||event.cardPaymentMode !in listOf("SINGLE","INSTALLMENT"))return
     // Inactive applied members still own the source; editing it must not recreate a standalone plan.
     if(state.financialSourceOwned(event.id,old?.id))return
-    val mode=FinanceMode.valueOf(event.cardPaymentMode!!)
     val schedule=cardEntrySchedule(event,state.ledger.accounts,state.finance.rules)
-    val terms=schedule.terms?:return
-    if(state.ledger.financialSourcePrincipal(event.id,account.id)?.minor?.let{it>0}!=true)return
-    val input=FinancialPredictionInput(account.id,event.merchant.ifBlank{event.note.ifBlank{event.date}},mode,terms,sourceEventId=event.id,planId=old?.id,currentArrangementConfirmed=true,additionalFeeUnknown=event.cardPaymentChoice=="DEFERRED"&&event.cardPaymentFeeMinor==null)
+    val input=cardPredictionInput(state,event,account,schedule,old?.id)?:return
     val review=prepareFinancialPrediction(state,input)
     if(review.calculation is Calculation.Ready)writeFinancialPrediction(review,"SOURCE_UPDATED",event.id,origin="CARD_ENTRY")
+}
+
+internal fun cardPredictionInput(state:FinancialReviewState,event:EventEntity,account:AccountEntity,schedule:CardEntrySchedule,oldId:String?=null):FinancialPredictionInput? {
+    val mode=FinanceMode.valueOf(event.cardPaymentMode!!)
+    val terms=schedule.terms?:return null
+    if(state.ledger.financialSourcePrincipal(event.id,account.id)?.minor?.let{it>0}!=true)return null
+    return FinancialPredictionInput(account.id,event.merchant.ifBlank{event.note.ifBlank{event.date}},mode,terms,sourceEventId=event.id,planId=oldId,currentArrangementConfirmed=true,additionalFeeUnknown=event.cardPaymentChoice=="DEFERRED"&&event.cardPaymentFeeMinor==null)
 }

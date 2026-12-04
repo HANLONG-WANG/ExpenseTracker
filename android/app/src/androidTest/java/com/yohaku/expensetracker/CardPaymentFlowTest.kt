@@ -62,13 +62,14 @@ class CardPaymentFlowTest {
         val matcher=hasTestTag("field-$label")
         return ui.onNode(if(ancestor==null)matcher else matcher and hasAnyAncestor(hasTestTag(ancestor)))
     }
-    private fun shot(name:String) {
+    private fun shot(name:String,windowTag:String?=null) {
         if (!visualEnabled()) return
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val file=File(context.getExternalFilesDir(null),"phase-c-card/$name.png");file.parentFile!!.mkdirs()
-        file.outputStream().use{ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
+        val surface=windowTag?.let{ui.onNodeWithTag(it)}?:ui.onRoot()
+        file.outputStream().use{surface.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
         if(name.endsWith("-ime")||name.endsWith("-history")) {
             val bitmap=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
             File(file.parentFile,"$name-screen.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
@@ -96,6 +97,8 @@ class CardPaymentFlowTest {
             ui.runOnIdle{vm.startEntry(snapshot);vm.changeEntry(book,vm.entry.value!!.copy(accountId=card,categoryId=category));vm.navigate("entry")}
             textField(text("金额","金額")+" · JPY").performScrollTo().performTextReplacement("3000")
             tapTag("select-trigger-"+text("平台当前付款方式","現在の支払方法"))
+            ui.onNodeWithText(text("尚未确认 · 尚未排期","未確認・支払日未定")).performScrollTo().assertIsDisplayed()
+            shot("$theme-$language-card-method-last")
             ui.onNodeWithText(text("分期","分割払い")).performScrollTo().performClick()
             val periods=textField(text("分期次数","分割回数"));periods.performScrollTo()
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("分期次数","分割回数"))
@@ -123,9 +126,12 @@ class CardPaymentFlowTest {
             ui.onNodeWithTag("finance-overview-next").performScrollTo();if (visualEnabled()) ui.waitUntil(5000){vm.notice.value==null};shot("$theme-$language-card-overview")
             ui.onNodeWithTag("finance-pending-$pending").assertExists()
             ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("¥500")))
-            tapTag("finance-unplanned-open")
-            ui.onNodeWithTag("finance-add-arrangement").assertExists()
-            tapTag("finance-tab-overview")
+            tapTag("finance-attention-CARD_PAYMENT_CHOICE_REQUIRED")
+            val unchosen=saved.visibleEvents.single{it.merchant=="未補完の利用"}
+            tapTag("finance-unplanned-${unchosen.id}")
+            ui.onNodeWithTag("card-payment-choice").performScrollTo().assertIsDisplayed()
+            shot("$theme-$language-debt-reason-editor")
+            ui.entryAction("entry-cancel-edit").performClick()
             val bank=saved.accounts.single{it.name=="引落銀行"}
             ui.onNodeWithTag("finance-funding-${bank.id}").performScrollTo();shot("$theme-$language-card-funding")
             tapTag("finance-next-statement")
@@ -150,4 +156,58 @@ class CardPaymentFlowTest {
             assertNull(vm.error.value)
         }
     }
+    @Test fun debtReasonGroupsAllowSelectionAndWaitingUntilStatementClose() {
+        for((theme,language) in testLooks(this)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,card,purchases)=runBlocking {
+                val b=repo.createBook("支払方法 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,5000),"2026-10-01")
+                val a=repo.saveAccount(b,"生活カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,500),"2026-10-01")
+                repo.commitFinancialRule(repo.previewFinancialRule(b,a,FinancialRuleVersion("",b,a,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(20,true,1,5,bank))))
+                val category=repo.saveCategory(b,"買物",EntryKind.EXPENSE,null)
+                val events=listOf("書店","文具店","喫茶店").mapIndexed{i,name->
+                    repo.saveEntry(b,EntryDraft(accountId=a,categoryId=category,date="2026-10-${10+i}",amount="${(i+1)*100}",merchant=name))
+                }
+                vm.preferences.select(b);Triple(b,a,events)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$card");tapTag("account-financial")
+            val choices="finance-attention-CARD_PAYMENT_CHOICE_REQUIRED"
+            ui.waitUntil(10000){ui.onAllNodesWithTag(choices).fetchSemanticsNodes().isNotEmpty()}
+            val opening=ui.onNodeWithTag("finance-attention-UNASSIGNED_OPENING")
+            opening.performScrollTo().assertIsDisplayed().assert(hasText("生活カード"))
+            ui.onNodeWithTag(choices).assertIsDisplayed().assert(hasText("3"))
+            shot("$theme-$language-debt-reason-groups")
+            tapTag(choices)
+            tapTag("debt-single-preview")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("debt-single-list").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("debt-single-item-${purchases.last()}").assertExists()
+            tapTag("debt-single-edit")
+            tapTag("toggle-"+text("纳入一次付预览","一括払いの確認対象"),"debt-item-${purchases.last()}")
+            tapTag("debt-single-preview")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("debt-single-list").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("debt-single-item-${purchases.last()}").assertDoesNotExist()
+            ui.onNodeWithTag("debt-single-item-${purchases[0]}").assertIsDisplayed().assert(hasText("書店"))
+            ui.onNodeWithTag("debt-single-item-${purchases[1]}").assertIsDisplayed().assert(hasText("¥200"))
+            shot("$theme-$language-batch-single-preview","sheet-viewport")
+            tapTag("debt-single-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("debt-single-confirm").fetchSemanticsNodes().isEmpty()}
+            ui.waitUntil(10000){ui.onAllNodes(hasTestTag(choices) and hasText("1")).fetchSemanticsNodes().isNotEmpty()}
+            tapTag(choices);tapTag("debt-wait");tapTag("debt-wait-confirm")
+            val waiting=ui.onNodeWithTag("finance-attention-waiting")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-attention-waiting").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(choices).assertDoesNotExist()
+            waiting.performScrollTo().assertIsDisplayed().assert(hasText(text("查看仍可处理的待办","保留中の項目を確認")))
+            shot("$theme-$language-statement-wait-collapsed")
+            tapTag("finance-attention-waiting")
+            ui.onNodeWithTag(choices).assert(hasText("2026-10-20",substring=true))
+            tapTag(choices)
+            tapTag("finance-unplanned-${purchases.last()}")
+            ui.onNodeWithTag("card-payment-choice").performScrollTo().assertIsDisplayed()
+            ui.entryAction("entry-cancel-edit").performClick()
+        }
+    }
+
 }

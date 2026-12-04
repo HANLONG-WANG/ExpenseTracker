@@ -31,6 +31,18 @@ class FinancialSourceOwnershipTest {
         assertThrows(IllegalArgumentException::class.java){unknown.requireOpeningPrincipal(account,1)}
     }
 
+    @Test fun nextCloseUsesTheVersionInEffectOnThatClosingDay() {
+        fun row(version:Int,start:String,day:Int):FinancialRuleEntity {
+            val id=version.toString()
+            val rule=FinancialRuleVersion(id,book.id,account.id,FinanceMode.SINGLE,start,"Asia/Tokyo",BillingRule(closingDay=day))
+            return FinancialRuleEntity(book.id,id,account.id,"SINGLE",version,start,Json.encodeToString(rule),0)
+        }
+        val f=graph(emptyList()).copy(rules=listOf(row(1,"2026-10-01",31),row(2,"2026-11-20",25)))
+        fun close(date:String)=nextStatementClose(f,account.id,setOf("SINGLE"),java.time.LocalDate.parse(date)).toString()
+        assertEquals("2026-11-25",close("2026-10-31"))
+        assertEquals("2026-12-25",close("2026-11-25"))
+    }
+
     @Test fun sourceOwnershipSurvivesInactivePoolMembershipAndAllowsOwnArrangementRecalculation() {
         val event=EventEntity("b","purchase","EXPENSE",account.id,null,3000,"JPY",3000,"2026-10-02","","",createdAt=0)
         val s=BookSnapshot(book,listOf(account),emptyList(),listOf(event),emptyList(),null)
@@ -39,6 +51,7 @@ class FinancialSourceOwnershipTest {
         val member=plan("member",3000,"POOL_MEMBER","REVOLVING",event.id,false)
         val f=graph(listOf(original,member,pool(0)),listOf(change(original.id,member.id)))
         assertThrows(IllegalArgumentException::class.java){FinancialReviewState(s,f,limits).requireFinancialSourceAvailable(event.id)}
+        assertTrue(s.financialAccountSummary(f,account.id,"2026-10-02").unplanned.isEmpty())
         val arranged=f.copy(plans=listOf(original,member.copy(origin="ARRANGEMENT",active=true)))
         FinancialReviewState(s,arranged,limits).requireFinancialSourceAvailable(event.id,member.id)
         val removed=FinancialReviewState(s.copy(events=emptyList()),f,limits)

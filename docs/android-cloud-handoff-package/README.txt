@@ -69,3 +69,5 @@ UI 外壳账户身份补充（2026-11-15）：
 已核对 FinanceCommandAdapters 的 financialRepayment.save / confirm 与 CommandExports：save 保持清偿待确认，confirm 仍需手机事实确认；导出的实际付款、目标账户、platformConfirmed 和 allocations 足以区分付款与清偿。本次只修展示与共用文字排版，不新增命令、字段或协议版本；服务端继续传递原始事实，不根据卡片余额推断还款未发生。
 
 单期实际账单仍通过 financialBill.confirm 提交。手机区分原值确认、修正后续预测和待补本金拆分，保留其他真实失效及付款历史。请按任务 asOfDate 读取 nextDebitDate、nextDebitBillIds 和逾期原约定日。cashForecast 的估值、原币下界、首次不足和首个未知日按任务所附协议解释。
+
+账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。

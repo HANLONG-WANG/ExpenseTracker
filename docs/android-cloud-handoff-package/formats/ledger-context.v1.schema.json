@@ -95,6 +95,27 @@
                   "null"
                 ],
                 "description": "Attributable debit account for the projection. Null when the payer is unresolved."
+              },
+              "defaultCardPayment": {
+                "enum": [
+                  "SINGLE",
+                  "ACCOUNT_RULE",
+                  "REVOLVING"
+                ],
+                "description": "Default for new CREDIT entries without an explicit previous choice on this card."
+              },
+              "attention": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Unscheduled debt and missing payment accounts, counted by reason in this account. Device reminder deferrals are presentation preferences."
+              },
+              "receivedDate": {
+                "type": "string",
+                "format": "date",
+                "description": "Actual funding-account posting date for a borrowing contract."
               }
             }
           }

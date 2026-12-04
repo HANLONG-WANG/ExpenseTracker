@@ -27,11 +27,11 @@ import java.time.*
     return outlookAmount(currency.name,map{it.cashRequiredMinor}.knownTotal(),any{!it.bill.confirmed})
 }
 
-@Composable private fun recordedPaymentLabel(s:BookSnapshot,e:EventEntity):String {
+@Composable internal fun recordedPaymentLabel(s:BookSnapshot,e:EventEntity):String {
     val mode=e.cardPaymentMode?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.mode
     return if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))cardPaymentLabel(e.cardPaymentChoice)+e.cardPaymentMonth?.let{" · "+it}.orEmpty()else if(mode==null)cardPaymentLabel(null)else financeLabel(mode)
 }
-@Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepay:(String?)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit) {
+@Composable internal fun FinancialAccountOverview(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onStatement:(String)->Unit,onRepay:(String?)->Unit,onCompare:(String)->Unit,onRules:()->Unit,onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit={},onFund:((String,String?)->Unit)?=null,onBatchRevolving:(String)->Unit={},onLimits:()->Unit={},onBillAmount:(String)->Unit,onDebtReason:(String)->Unit) {
     val language=LocalLanguage.current
     val date by vm.today.collectAsStateWithLifecycle();val today=date.toString();val c=Currency.valueOf(a.currency)
     val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
@@ -82,8 +82,8 @@ import java.time.*
         FinancialFundingGroup(a.type==AccountType.CREDIT.name,id) {
             if(a.type==AccountType.CREDIT.name)RecordFacts(listOf(word("付款账户","引落口座") to (bank?.let{it.name+" · "+it.currency}?:word("尚未确定","未定"))))
             else YText(bank?.name?:word("付款账户未确定","引落口座未定"),18)
-            if(bank==null)YButton(word("补齐扣款安排","引落予定を補完"),onPlan)
-            else {
+            if(bank==null&&rows.any{it.rollingMinor!=0L})YButton(word("补齐付款账户","引落口座を補完"),{onDebtReason("BILL_PAYMENT_ACCOUNT")})
+            else if(bank!=null) {
                 val bc=Currency.valueOf(bank.currency);val current=s.cashBalanceAt(bank,today)
                 val ownNeed=rows.map{it.rollingMinor}.knownTotal()
                 val rate=rates.filter{it.base==c&&it.quote==bc&&it.date<=today}.maxByOrNull{it.date}
@@ -109,7 +109,7 @@ import java.time.*
     }
     }
     if(a.type==AccountType.CREDIT.name)ThemeAuditPanel(if(compact)word("先看付款账户","実際の引落口座")else word("先看实际付款账户","まず、実際の引落口座"),Modifier.testTag("finance-card-funding")) {
-        if(banks.isEmpty())YText(word("尚无已知扣款安排，请补齐账单与付款账户。","既知の引落予定はありません。請求と引落口座を補完してください。"),12)
+        if(banks.isEmpty())YText(word("目前没有已知待扣款。","現在、既知の引落予定はありません。"),12)
         FundingContent()
         RecordFacts(listOf(word("当前未偿本金","現在の未返済元金") to Money(c,s.cashBalanceAt(a,today)).display(),
             word("≈ 可用额度 / 非现金","≈ 利用可能額・現金ではない") to financialAmount(c,limits?.effectiveTotalMinor)))
@@ -149,16 +149,21 @@ import java.time.*
         candidates.forEach{r->FinancialCompactRow(r.plan.name,listOf(r).cashLabel(c),r.bill.date,"finance-compare-candidate-${r.plan.id}"){choosing=false;onCompare(r.plan.id)}}
     }
     if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan)
-    if(summary.unplanned.isNotEmpty()||summary.unassignedOpeningMinor!=0L||summary.reconciliationRemainders.isNotEmpty()) {
+    val groups=s.debtAttentionItems(a,f,summary,today).groupBy{it.reason}
+    val waits by vm.preferences.statementWaits.collectAsStateWithLifecycle(emptyList())
+    if(groups.isNotEmpty()) {
         ThemeSection(word("尚未完整安排","予定の未補完分"),"NOT YET SCHEDULED")
-        RecordFacts(listOf(word("未安排消费 / 借入","予定のない利用・借入") to summary.unplanned.size.toString(),word("未分配期初本金","未割当ての期首元金") to financialAmount(c,summary.unassignedOpeningMinor)))
-        YText(word("这部分不会被已有账单合计掩盖，也不会按零费用或虚构日期补齐。","既存の請求合計でこの分を隠さず、手数料0・架空の日付で補いません。"),11)
-        summary.unplanned.forEach{e->
-            YText(e.date+" · "+e.merchant.ifBlank{e.note}+" · "+s.accountMoney(e).display()+" · "+recordedPaymentLabel(s,e),12)
-            YButton(word("核对原消费 / 借入","元の利用・借入を確認"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))
+        val deferred=groups.keys.filter{code->waits.any{it.hides(s.book.id,a.id,code,today)}}
+        var showDeferred by androidx.compose.runtime.saveable.rememberSaveable(a.id){mutableStateOf(false)}
+        if(deferred.isNotEmpty())FinancialCompactRow(
+            word("等出账","明細待ち"),deferred.size.toString(),
+            if(showDeferred)word("收起待办","項目を折りたたむ")else word("查看仍可处理的待办","保留中の項目を確認"),
+            "finance-attention-waiting"){showDeferred=!showDeferred}
+        for((reason,items) in groups){
+            if(reason in deferred&&!showDeferred)continue
+            val wait=waits.firstOrNull{it.hides(s.book.id,a.id,reason,today)}
+            FinancialCompactRow(attentionLabel(reason),items.size.toString(),wait?.let{word("等出账至 ","明細待ち ～ ")+it.until}?:a.name,"finance-attention-$reason"){onDebtReason(reason)}
         }
-        summary.reconciliationRemainders.forEach{part->YText(word("上次重核仍未安排的来源本金：","前回の再確認で未予定の元金：")+Money(c,part.principalMinor).display()+" · "+f.plans.first{it.id==part.planId}.name,12,Modifier.testTag("finance-reconciliation-unassigned-${part.planId}"))}
-        YButton(word("补齐计划与账单","予定・請求を補完"),onPlan,Modifier.testTag("finance-unplanned-open"))
     }
     FinancialLoanModes(s,a,f,onPlan,onMovements)
 }

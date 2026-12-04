@@ -41,7 +41,7 @@ internal fun canonical(value:JsonElement):JsonElement=when(value) {
 @Serializable data class CommandExecutionRecord(val outputs:Map<String,Map<String,String>>,val generatedIds:Map<String,String>,val undo:UndoRecord?=null,val followups:List<CommandFollowup> = emptyList())
 
 @Serializable data class AccountCommandInput(val name:String,val currency:String,val openingMinor:Long,@SchemaFormat("date") val openingDate:String,
-    val account:JsonElement?=null,val type:String="CREDIT",val creditLimit:JsonObject?=null)
+    val account:JsonElement?=null,val type:String="CREDIT",val creditLimit:JsonObject?=null,val defaultCardPayment:String?=null)
 @Serializable data class RuleCommandInput(val account:JsonElement,val rule:JsonObject,val paymentAccount:JsonElement?=null)
 @Serializable data class PredictionCommandInput(val account:JsonElement,val name:String,val mode:FinanceMode,
     val terms:FinancialScheduleTerms?=null,val sourceEvent:JsonElement?=null,@SchemaRange(minimum=1,condition="Opening source with no sourceEvent or arrangement overriding the principal; otherwise derived from source.") val openingPrincipalMinor:Long?=null,

@@ -207,6 +207,21 @@
                 "currency": {
                     "type": "string"
                 },
+                "defaultCardPayment": {
+                    "anyOf": [
+                        {
+                            "enum": [
+                                "SINGLE",
+                                "ACCOUNT_RULE",
+                                "REVOLVING"
+                            ],
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
                 "name": {
                     "type": "string"
                 },
@@ -9480,6 +9495,18 @@
                         },
                         "when": "Actual borrowing (opening=false); ignored for opening contracts."
                     }
+                },
+                "receivedDate": {
+                    "anyOf": [
+                        {
+                            "format": "date",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "separateFee": {
                     "anyOf": [

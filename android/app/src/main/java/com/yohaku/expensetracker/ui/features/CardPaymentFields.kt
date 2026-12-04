@@ -20,7 +20,7 @@ import com.yohaku.expensetracker.ui.theme.*
     else->word("尚未确认","未確認")
 }
 @Composable internal fun CardPaymentFields(d:EntryDraft,onChange:(EntryDraft)->Unit) {
-    YSelect(word("平台当前付款方式","現在の支払方法"),d.cardPaymentChoice,listOf(null to word("尚未确认","未確認"))+CardPaymentChoice.entries.map{it.name as String? to cardPaymentLabel(it.name)},{onChange(d.copy(cardPaymentChoice=it,cardPaymentRecheck=false,cardPaymentPeriods=if(it=="INSTALLMENT")d.cardPaymentPeriods else ""))},Modifier.testTag("card-payment-choice"))
+    YSelect(word("平台当前付款方式","現在の支払方法"),d.cardPaymentChoice,CardPaymentChoice.entries.map{it.name as String? to cardPaymentLabel(it.name)}+listOf(null to word("尚未确认 · 尚未排期","未確認・支払日未定")),{onChange(d.copy(cardPaymentChoice=it,cardPaymentRecheck=false,cardPaymentPeriods=if(it=="INSTALLMENT")d.cardPaymentPeriods else ""))},Modifier.testTag("card-payment-choice"))
     if(d.id!=null&&d.cardPaymentChoice=="ACCOUNT_RULE")YToggle(word("明确重新核对本次自动方式","今回の自動方式を再確認"),d.cardPaymentRecheck,{onChange(d.copy(cardPaymentRecheck=it))},Modifier.testTag("card-payment-recheck"))
     if(d.cardPaymentChoice=="INSTALLMENT")YField(word("分期次数","分割回数"),d.cardPaymentPeriods,{onChange(d.copy(cardPaymentPeriods=it))},Modifier.testTag("card-payment-periods"),numeric=true)
     if(d.cardPaymentChoice=="DEFERRED") {

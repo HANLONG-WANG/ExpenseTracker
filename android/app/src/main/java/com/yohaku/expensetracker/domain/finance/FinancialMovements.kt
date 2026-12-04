@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
     val accountId:String,val name:String,val mode:FinanceMode,@SchemaRange(minimum=1,property="minor") val principal:Money,@SchemaFormat("date") val date:String,
     val fundingAccountId:String?=null,@SchemaRange(minimum=0,property="minor",condition="Actual borrowing (opening=false); ignored for opening contracts.") val received:Money?=null,@SchemaRange(minimum=0,property="minor",condition="Actual borrowing (opening=false); ignored for opening contracts.") val withheldFee:Money?=null,@SchemaRange(minimum=0,property="minor",condition="Actual borrowing with a nonzero fee in foreign currency; otherwise derived or ignored.") val withheldFeeBase:Money?=null,
     val separateFeeAccountId:String?=null,@SchemaRange(minimum=0,property="minor",condition="Actual borrowing (opening=false); ignored for opening contracts.") val separateFee:Money?=null,@SchemaRange(minimum=0,property="minor",condition="Actual borrowing with a nonzero fee in foreign currency; otherwise derived or ignored.") val separateFeeBase:Money?=null,
-    val opening:Boolean=false,val eventId:String?=null,val contractId:String?=null,val note:String=""
+    val opening:Boolean=false,val eventId:String?=null,val contractId:String?=null,val note:String="",@SchemaFormat("date") val receivedDate:String?=null
 )
 @Serializable data class RepaymentAllocationInput(
     val billId:String?=null,val contractId:String?=null,@SchemaRange(minimum=0) val principalMinor:Long?=null,@SchemaRange(minimum=0) val interestMinor:Long?=null,@SchemaRange(minimum=0) val feeMinor:Long?=null
