@@ -70,7 +70,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         s.originalMonth(f,plan,b)?.toString()?.let{period->put("originalPeriod",period);put("requestId",requestId(bookId,plan.accountId,period,plan.currency))}
         put("revision",b.revision);put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
         billRowsById[b.id]?.let{row->
-            put("cashAccountId",row.cashAccountId);put("cashRequiredMinor",row.cashRequiredMinor);put("estimated",!b.confirmed);put("cashIssue",row.cashIssue)
+            put("pendingCreditedMinor",row.pendingTotalMinor);put("outstandingMinor",row.outstanding.knownTotalMinor);put("cashAccountId",row.cashAccountId);put("cashRequiredMinor",row.cashRequiredMinor);put("estimated",!b.confirmed);put("cashIssue",row.cashIssue)
             put("lowerBoundMinor",row.lowerBoundMinor);put("paidTowardEstimateMinor",row.paidTowardEstimateMinor)
         }}}
     val projections=s.reviewStatements(db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first())
@@ -220,8 +220,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("clearingDate",repayment.clearingDate);put("platformConfirmed",repayment.platformConfirmed);put("paymentType",repayment.paymentType);put("linkedTransferEventId",repayment.linkedTransferEventId)
                     put("sourceFeeMinor",repayment.sourceFeeMinor);put("sourceFeeBaseMinor",repayment.sourceFeeBaseMinor)
                     put("unexplainedMinor",repayment.unexplainedMinor);put("unexplainedCurrency",repayment.unexplainedCurrency)
-                    put("explainedInSourceMinor",repayment.explainedInSourceMinor);put("paymentEvidence",repayment.paymentEvidence)
-                    put("allocations",JsonArray(s.repaymentAllocations.filter{it.eventId==e.id}.map{a->buildJsonObject{put("id",a.id);put("billId",a.billId);put("contractId",a.contractId);put("principalMinor",a.principalMinor);put("interestMinor",a.interestMinor);put("feeMinor",a.feeMinor)}}))
+                    put("explainedInSourceMinor",repayment.explainedInSourceMinor);put("paymentEvidence",repayment.paymentEvidence);put("requestId",repayment.requestId);put("requestVersion",repayment.requestVersion)
+                    put("allocations",JsonArray(s.repaymentAllocations.filter{it.eventId==e.id}.map{a->buildJsonObject{put("id",a.id);put("billId",a.billId);put("contractId",a.contractId);put("principalMinor",a.principalMinor);put("interestMinor",a.interestMinor);put("feeMinor",a.feeMinor);put("creditedMinor",a.creditedMinor);put("creditedCurrency",a.creditedCurrency);put("creditEvidence",a.creditEvidence)}}))
                 }}?:s.contracts.firstOrNull{it.fundingEventId==e.id}?.let{c->buildJsonObject{put("contractId",c.id)}},
                 fromDate=transfer?.fromDate?:legacyFrom?.date,fromConfirmed=fromConfirmed,
                 toDate=transfer?.toDate?:legacyTo?.date,toConfirmed=transfer?.toConfirmed?:legacyTo?.confirmed,

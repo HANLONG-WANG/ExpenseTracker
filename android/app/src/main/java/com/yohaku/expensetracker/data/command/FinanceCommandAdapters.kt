@@ -319,14 +319,32 @@ private fun borrowingAdapter()=financeAdapter("financialBorrowing.save",Financia
         financeEffect(step,run,before,rows)
     }
 private fun repaymentAdapter(cleared:Boolean)=financeAdapter(if(cleared)"financialRepayment.confirm"else"financialRepayment.save",FinancialRepaymentInput.serializer(),mapOf("entry" to "entry"),
-    "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
-    "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending.",
+    "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+    "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
     "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
     if(cleared)"""{"sourceAccountId":"bank-id","debtAccountId":"loan-id","paid":{"currency":"JPY","minor":50120},"date":"2026-11-02","received":{"currency":"JPY","minor":50000},"principal":{"currency":"JPY","minor":50000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0},"sourceFee":{"currency":"JPY","minor":120},"paymentEvidence":"Bank fee receipt","clearingDate":"2026-11-02"}"""
-    else """{"sourceAccountId":"bank-id","debtAccountId":"loan-id","paid":{"currency":"JPY","minor":50120},"date":"2026-11-02","principal":{"currency":"JPY","minor":50000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0},"sourceFee":{"currency":"JPY","minor":0},"paymentEvidence":"Bank debit statement"}""",fact=cleared,omit=setOf("platformConfirmed")) {step,run,v->
+    else """{"sourceAccountId":"bank-id","debtAccountId":"loan-id","paid":{"currency":"JPY","minor":50120},"date":"2026-11-02","principal":{"currency":"JPY","minor":50000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0},"sourceFee":{"currency":"JPY","minor":0},"paymentEvidence":"Bank debit statement"}""",fact=cleared,omit=setOf("platformConfirmed"),schemaPatch=mapOf("requestId" to nullableSchema(referenceSchema("financialRequest")))) {step,run,v->
         val before=run.state();val rows=financeRows(run);val review=run.ledger.previewRepayment(run.bookId,v.copy(platformConfirmed=cleared))
         val id=checkNotNull(run.ledger.commitFinancialLedger(review));run.output(step.id,"entry",id,v.eventId==null)
-        val effect=financeEffect(step,run,before,rows)
+        val changes=financeEffect(step,run,before,rows)
+        val targets=(v.allocations.mapNotNull{it.billId}+before.ledger.repaymentAllocations.filter{it.eventId==id}.mapNotNull{it.billId}).distinct()
+        fun funding(state:FinancialReviewState):Map<String,JsonElement>{
+            if(targets.isEmpty())return emptyMap()
+            val ledger=state.ledger
+            val plans=state.finance.plans.filter{it.active&&it.accountId==v.debtAccountId}
+            val stale=plans.filter{run.ledger.financialPredictionStale(ledger,state.finance,it)}.map{it.id}.toSet()
+            val bills=ledger.statementRows(state.finance,plans,stale,run.context.asOfDate,run.context.referenceRates)
+            return ledger.periodCashRows(state.finance,bills,ledger.periodRefunds(state.finance,bills)).filter{it.bill.id in targets}.associate{bill->
+                bill.bill.id to buildJsonObject{
+                    put("currency",bill.plan.currency);put("outstandingMinor",bill.outstanding.knownTotalMinor)
+                    put("cashRequiredMinor",bill.rollingMinor)
+                }
+            }
+        }
+        val prior=funding(before);val next=funding(run.state())
+        val effect=changes.copy(objects=changes.objects+targets.map{bill->
+            ObjectEffect("repaymentFunding",run.semantic(JsonPrimitive(bill)).jsonPrimitive.content,prior[bill]?:JsonNull,next[bill]?:JsonNull)
+        })
         if(cleared)financeFact(step,run,effect,encoded(v),v.debtAccountId,v.principal?.minor,requireNotNull(v.clearingDate),"平台已确认清偿；实收、本金、利息、费用和分配对象均已核对。","返済先が返済を確定済みで、受取額・元金・利息・手数料・充当先を確認しました。")else effect
     }
 private fun limitConfigAdapter()=financeAdapter("creditLimit.save",CreditLimitInput.serializer(),mapOf("config" to "creditLimitConfig"),

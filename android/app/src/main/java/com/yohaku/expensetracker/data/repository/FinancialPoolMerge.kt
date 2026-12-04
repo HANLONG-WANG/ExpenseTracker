@@ -42,7 +42,7 @@ internal fun LedgerRepository.prepareExistingPoolMerge(state:FinancialReviewStat
         else seededBills.firstOrNull{it.id==value&&it.active&&it.planId in poolMembers}
     if(input.clearingMoves.any{it.poolBillId!=null&&destination(it.poolBillId)?.date?.let{d->d>=effective}!=true})return incomplete("arrangement.poolClearingChoice")
     val changes=later.map{row->val moves=input.clearingMoves.filter{it.allocationId==row.id}
-        ArrangementClearingChange(row,if(moves.size==1&&moves.single().poolBillId==null)listOf(row)else moves.map{move->row.copy(id=id(),billId=move.poolBillId?.let{destination(it)!!.id}?:row.billId,principalMinor=move.principalMinor,interestMinor=move.interestMinor,feeMinor=move.feeMinor)})
+        ArrangementClearingChange(row,if(moves.size==1&&moves.single().poolBillId==null)listOf(row)else moves.map{move->row.copy(id=id(),creditedMinor=null,creditedCurrency=null,creditEvidence=null,billId=move.poolBillId?.let{destination(it)!!.id}?:row.billId,principalMinor=move.principalMinor,interestMinor=move.interestMinor,feeMinor=move.feeMinor)})
     }
     val allocations=s.repaymentAllocations.filter{row->later.none{it.id==row.id}}+changes.flatMap{it.replacements}
     val after=provisional.copy(repaymentAllocations=allocations)

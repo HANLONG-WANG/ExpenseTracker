@@ -139,15 +139,39 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             val currency=Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency)
             val unknown=word("未知","不明")
             fun value(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
+            val today=LocalDate.now(vm.repository.clock).toString()
+            val changedPlans=r.planImpacts.filter{it.updatesPrediction}
+            val graph=r.before.finance.copy(plans=r.before.finance.plans.map{p->changedPlans.find{it.original.id==p.id}?.forecast?.plan?:p},repayments=r.after.repayments,repaymentAllocations=r.after.repaymentAllocations,
+                bills=r.before.finance.bills.filter{b->changedPlans.none{it.original.id==b.planId}}+changedPlans.flatMap{it.nextBills})
+            fun summary(s:BookSnapshot,f:FinancialGraph):FinancialAccountSummary {
+                val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
+                return s.financialAccountSummary(f,input.debtAccountId,today,stale)
+            }
+            val before=remember(r){summary(r.before.ledger,r.before.finance)}
+            val after=remember(r){summary(r.after,graph)}
+            val debt=r.after.accounts.first{it.id==input.debtAccountId}
+            RecordFacts(listOf(word("账户剩余本金","口座の残元金") to (value(r.before.ledger.balance(debt))+" → "+value(r.after.balance(debt)))))
+            for(req in after.requests.filter{q->input.allocations.any{it.billId in q.covered}}){
+                val prior=before.requests.find{it.request.requestId==req.request.requestId}
+                RecordFacts(listOf((req.request.originalPeriod+" · "+word("整期仍需备款","期間の準備残額")) to (value(prior?.minor)+" → "+value(req.minor))))
+            }
             input.allocations.forEach{a->
                 a.billId?.let{id->r.before.finance.bills.first{it.id==id}.let{b->
                     YText(r.before.finance.plans.first{it.id==b.planId}.name+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date,12)
+                    val prior=before.rows.find{it.bill.id==id}
+                    val next=after.rows.find{it.bill.id==id}
+                    RecordFacts(listOf(word("本目标仍需备款","この対象の準備残額") to (value(prior?.rollingMinor)+" → "+value(next?.rollingMinor))))
                     RecordFacts(listOf(word("账单待付","請求残額") to (value(r.before.ledger.billOutstanding(b).knownTotalMinor)+" → "+value(r.after.billOutstanding(b).knownTotalMinor))))
                 }}
                 a.contractId?.let{id->r.before.finance.contracts.first{it.id==id}.let{c->
                     YText(c.name,12)
                     RecordFacts(listOf(word("合同剩余本金","契約の残元金") to (value(r.before.ledger.contractRemaining(c))+" → "+value(r.after.contractRemaining(c)))))
                 }}
+                if(a.credited==null && listOf(a.principalMinor,a.interestMinor,a.feeMinor).any{it==null})
+                    YText(word("本目标可抵额待核，暂保留备款。","この対象の充当額は要確認です。準備額を維持します。"),12,color=LocalYohaku.current.warm)
+                if(a.credited!=null && input.paid.currency!=currency && input.received==null && input.explainedInSource==null)
+                    YText(word("实际换算待核，此目标暂保留备款。","実際の換算額を要確認。この対象の準備額を維持します。"),12,color=LocalYohaku.current.warm)
+                a.credited?.let{RecordFacts(listOf(word("目标可抵额","対象の充当可能額") to it.display(),word("归属依据","帰属の根拠") to a.creditEvidence.orEmpty()))}
                 RecordFacts(listOf(word("分配本金 / 利息 / 费用","充当元金・利息・手数料") to listOf(a.principalMinor,a.interestMinor,a.feeMinor).joinToString(" / "){value(it)}))
             }
             if(input.allocations.isEmpty())YText(word("未分配到具体账单或合同","個別の請求・契約に未充当"),12)

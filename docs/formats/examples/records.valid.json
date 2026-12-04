@@ -134,7 +134,21 @@
         "unexplainedCurrency": "JPY",
         "explainedInSourceMinor": null,
         "paymentEvidence": "银行实扣明细",
-        "allocations": []
+        "allocations": [
+          {
+            "id": "allocation-a",
+            "billId": "bill-late",
+            "contractId": null,
+            "principalMinor": null,
+            "interestMinor": null,
+            "feeMinor": null,
+            "creditedMinor": 3000,
+            "creditedCurrency": "JPY",
+            "creditEvidence": "返済明細 A"
+          }
+        ],
+        "requestId": null,
+        "requestVersion": null
       }
     }
   ],

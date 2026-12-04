@@ -101,6 +101,25 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             require(change.event.kind==seed.kind.name)
             val live=change.before?.let{s.visibleById[it.id]}
             require(live==change.before){"记录已变化，请重新预览 / 記録が変わりました。再確認してください"}
+            val reviewed=seed.reviewedPostingId
+            if(reviewed!=null){
+                val posting=s.reconciliationPostings().single{it.postingId==reviewed}
+                val original=review.decisions.find{it.saved.rowId==seed.row.row_id}
+                require(seed.kind==EntryKind.REPAYMENT && posting.eventId==live?.id && live?.revision==seed.reviewedEventRevision &&
+                    (original?.takeIf{it.active}?.saved?.postingId==reviewed || review.result.exact.any{it.rowId==seed.row.row_id&&it.postingId==reviewed})){
+                    "原流水关联已变化，请重新核对 / 元明細の関連が変わりました。再照合してください"
+                }
+                require(change.postings.any{it.id==reviewed&&it.accountId==posting.accountId&&it.currency==posting.currency&&
+                    it.date==posting.postedDate&&it.deltaMinor==s.storedPostings.single{p->p.id==reviewed}.deltaMinor}){
+                    "请保留已记出账的账户、日期、币种和金额 / 計上済みの出金口座・日付・通貨・金額を保持してください"
+                }
+                check(commitFinancialLedger(requireNotNull(action.financial))!=null)
+                // Freeze the pre-conversion facts for an automatic match too. Changed facts then
+                // surface on this same row for explicit review, even if another candidate matches.
+                if(original==null)bindStatementPosting(s,batchId,seed.row,reviewed)
+                return
+            }
+            require(review.decisions.none{it.saved.rowId==seed.row.row_id}){"请先重新核对原关联 / 元の関連を先に再照合してください"}
             requireOpenFinancialStatementRow(seed,s)
             val posted=change.postings.filter{it.accountId==seed.accountId&&it.confirmed&&it.date==seed.postedDate&&
                 it.currency==file.account_currency&&(action.existingPosting==null||it.id==action.existingPosting)}
@@ -114,6 +133,10 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 require(s.storedPostings.any{it.id==existing&&it.eventId==change.event.id})
                 val projections=s.reviewStatements(files.statements(bookId).first(),files.decisions(bookId).first())
                 projections.requireAvailablePosting(batchId,action.rowId,existing)
+            }
+            if(change.before!=null && action.financial?.repaymentInput!=null){
+                val previous=s.storedPostings.single{it.id==match.id&&it.eventId==change.before.id}
+                s.reviewStatements(files.statements(bookId).first(),files.decisions(bookId).first()).requireAvailablePosting(batchId,seed.row.row_id,previous.id)
             }
             if(action.financial!=null)check(commitFinancialLedger(action.financial)!=null)else {
                 val savedAt=nextEntrySaveTime(s)

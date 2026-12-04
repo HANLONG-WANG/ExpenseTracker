@@ -28,7 +28,9 @@
         "type": "CREDIT",
         "defaultCardPayment": "SINGLE",
         "statementReminderEnabled": true,
-        "attention": {"CARD_PAYMENT_CHOICE_REQUIRED": 2},
+        "attention": {
+          "CARD_PAYMENT_CHOICE_REQUIRED": 2
+        },
         "currency": "JPY",
         "nextDebitDate": "2026-11-10",
         "nextDebitBillIds": [
@@ -58,7 +60,9 @@
         "paymentAccountId": "bank-1",
         "cashRequiredMinor": 300,
         "estimated": false,
-        "cashAccountId": "bank-1"
+        "cashAccountId": "bank-1",
+        "pendingCreditedMinor": 3000,
+        "outstandingMinor": 3300
       }
     },
     {

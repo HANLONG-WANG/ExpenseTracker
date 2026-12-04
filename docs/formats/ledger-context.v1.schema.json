@@ -169,5 +169,5 @@
     "items",
     "contextDigest"
   ],
-  "description": "financial_request exposes originalPeriod, version, paymentDate, dateSource, payer, coverage, amountSource, basis, asOf, localMinor, comparableMinor, totalsMatch and detailsVerified. nextRequestIds identifies period funding replacing covered bills."
+  "description": "financial_request exposes originalPeriod, version, paymentDate, dateSource, payer, coverage, amountSource, basis, asOf, localMinor, comparableMinor, totalsMatch and detailsVerified. nextRequestIds identifies period funding replacing covered bills. financial_bill exposes pendingCreditedMinor and outstandingMinor alongside cashRequiredMinor. Remaining funding deducts each evidenced target credit once, including a documented credit whose principal/charges are not yet known."
 }

@@ -30,7 +30,8 @@ data class FinancialRepaymentEntity(
     val paymentType:String,val linkedTransferEventId:String?,val originalInputJson:String,
     val sourceFeeMinor:Long?,val sourceFeeBaseMinor:Long?,
     val unexplainedMinor:Long?=null,val unexplainedCurrency:String?=null,
-    val explainedInSourceMinor:Long?=null,val paymentEvidence:String?=null
+    val explainedInSourceMinor:Long?=null,val paymentEvidence:String?=null,
+    val requestId:String?=null,val requestVersion:Int?=null
 )
 
 @Serializable
@@ -41,7 +42,8 @@ data class FinancialRepaymentEntity(
 ],indices=[Index(value=["bookId","eventId"]),Index(value=["bookId","billId"]),Index(value=["bookId","contractId"])])
 data class FinancialRepaymentAllocationEntity(
     val bookId:String,val id:String,val eventId:String,val billId:String?,val contractId:String?,
-    val principalMinor:Long?,val interestMinor:Long?,val feeMinor:Long?
+    val principalMinor:Long?,val interestMinor:Long?,val feeMinor:Long?,
+    val creditedMinor:Long?=null,val creditedCurrency:String?=null,val creditEvidence:String?=null
 )
 
 @Entity(tableName="financial_contract_plans",primaryKeys=["bookId","planId"],foreignKeys=[

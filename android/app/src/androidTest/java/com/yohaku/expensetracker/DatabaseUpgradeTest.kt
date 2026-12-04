@@ -22,6 +22,56 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version49UndoRestoresOriginalAllocationAndDetectsNewEvidence()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="repayment-v49.db"
+        context.deleteDatabase(name)
+        val first=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val r=LedgerRepository(first)
+        val book=r.createBook("旧充当",Currency.JPY)
+        val bank=r.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),"2026-01-01")
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,1000),"2026-01-01")
+        val plan=checkNotNull(r.commitManualFinancialPlan(r.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"請求",
+            com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,listOf(KnownBillInput("2026-02-01",1000,1000,0,bank)),1000,true))))
+        val bill=first.financialDao().bills(book,plan).single().id
+        val id=checkNotNull(r.commitFinancialLedger(r.previewRepayment(book,com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(
+            bank,card,Money(Currency.JPY,500),"2026-02-01",allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(billId=bill))))))
+        first.close()
+        val table="financial_repayment_allocations"
+        val change=SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
+            restoreFixtureDatabase(old,49,"com.yohaku.expensetracker.data.db.YohakuDatabase/49.json")
+            fun allocation()=old.rawQuery("SELECT * FROM $table WHERE eventId=?",arrayOf(id)).use{cursor->
+                check(cursor.moveToFirst())
+                buildJsonObject{cursor.columnNames.forEachIndexed{i,key->put(key,when(cursor.getType(i)){
+                    android.database.Cursor.FIELD_TYPE_INTEGER->JsonPrimitive(cursor.getLong(i))
+                    android.database.Cursor.FIELD_TYPE_NULL->JsonNull
+                    else->JsonPrimitive(cursor.getString(i))
+                })}}
+            }
+            val before=allocation()
+            old.execSQL("UPDATE $table SET principalMinor=300 WHERE eventId=?",arrayOf(id))
+            UndoRowChange(table,buildJsonObject{put("bookId",book);put("id",before.getValue("id"))},before,allocation())
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try{
+            val repo=LedgerRepository(db);val journal=CommandUndoJournal(repo,book)
+            val run=CommandRun(repo,book,ExecutionContext("2026-02-01","Asia/Tokyo","2027-02-01"))
+            val current=run.undoValue("entryDetails",id).jsonObject
+            val legacy=JsonObject(current+("repaymentAllocations" to JsonArray(listOf(change.after))))
+            val record=UndoRecord(emptyList(),listOf(UndoGuard("entryDetails",id,legacy)),emptyList(),listOf(change),version=3,databaseVersion=49)
+            val upgraded=journal.migratedRecord(record)
+            assertEquals(current,upgraded.guards.single().after)
+            assertNull(db.financialDao().repaymentAllocations(book,id).single().creditedMinor)
+            assertTrue(journal.conflicts(upgraded).isEmpty())
+            val sql=db.openHelper.writableDatabase
+            sql.execSQL("UPDATE $table SET creditedMinor=300,creditedCurrency='JPY',creditEvidence='later' WHERE eventId=?",arrayOf(id))
+            assertTrue(journal.conflicts(upgraded).isNotEmpty())
+            sql.execSQL("UPDATE $table SET creditedMinor=NULL,creditedCurrency=NULL,creditEvidence=NULL WHERE eventId=?",arrayOf(id))
+            db.withTransaction{journal.restore(CommandRun(repo,book,ExecutionContext("2026-02-01","Asia/Tokyo","2027-02-01"),record))}
+            assertNull(db.financialDao().repaymentAllocations(book,id).single().principalMinor)
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version47PlanKeepsOriginalSelectionAndUndo()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="selection-v47.db"

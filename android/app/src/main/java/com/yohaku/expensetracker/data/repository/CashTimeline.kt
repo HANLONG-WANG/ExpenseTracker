@@ -99,7 +99,7 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
             else->rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor?.let{Math.negateExact(it)}
         }
         add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,row.cashAccountId,plan.currency,remaining,false,
-            delta,!covered&&(!b.confirmed||rate!=null),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor))
+            delta,!covered&&(!b.confirmed||rate!=null||row.cashIssue=="PENDING_CLEARING_AMOUNT"),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor))
     }
     for(e in expectedIncomes.filter{it.status=="PENDING"}) {
         val a=accounts.first{it.id==e.accountId}

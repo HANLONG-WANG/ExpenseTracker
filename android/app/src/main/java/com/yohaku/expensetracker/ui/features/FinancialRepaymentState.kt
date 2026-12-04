@@ -1,7 +1,9 @@
 package com.yohaku.expensetracker.ui.features
 
+import com.yohaku.expensetracker.data.repository.knownTotal
 import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.FinancialStatementRow
+import com.yohaku.expensetracker.domain.finance.AllocationOrder
 import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -13,6 +15,17 @@ internal data class RepaymentSuggestion(val paid:Long?,val principal:Long?,val i
     val split:Boolean get()=interest!=null&&fee!=null
     fun differsFromPaid(value:String,currency:Currency):Boolean = paid!=null &&
         value.trim().toBigDecimalOrNull()?.let{it.compareTo(Money(currency,paid).decimal)!=0}==true
+}
+internal fun RepaymentSuggestion.contractSplit(credited:Long,order:AllocationOrder):RepaymentSuggestion? {
+    val p=principal?:return null
+    val i=interest?:return null
+    val f=fee?:return null
+    if(credited !in 1..Math.addExact(p,Math.addExact(i,f)))return null
+    val principalPart=if(order==AllocationOrder.PRINCIPAL_FIRST)minOf(p,credited) else (credited-i-f).coerceAtLeast(0)
+    val charges=credited-principalPart
+    // The contract specifies principal vs charges, but may not prioritize interest vs a platform fee.
+    val feePart=when{charges==i+f->f;f==0L||charges==0L->0L;i==0L->charges;else->null}
+    return RepaymentSuggestion(credited,principalPart,feePart?.let{charges-it},feePart)
 }
 internal fun repaymentSuggestion(row:FinancialStatementRow,stale:Boolean):RepaymentSuggestion {
     if(stale&&!row.bill.confirmed)return RepaymentSuggestion(null,null,null,null)
@@ -46,7 +59,7 @@ internal fun BookSnapshot.repaymentGroups(rows:List<FinancialStatementRow>)=rows
         RepaymentGroup(row.bill.date,payer?.id,payer?.currency,row.bill.id.takeIf{payer==null})
     }
 
-@Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="")
+@Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="",val credited:String="",val creditEvidence:String="")
 @Serializable internal data class RepaymentDraft(
     val source:String?=null,val paid:String="",val date:String,val received:String="",val principal:String="",val interest:String="",val fee:String="",val feeBase:String="",
     val confirmed:Boolean=false,val clearingDate:String,val type:String="NORMAL",val sourceFee:String="",val sourceFeeBase:String="",
@@ -56,7 +69,7 @@ internal fun BookSnapshot.repaymentGroups(rows:List<FinancialStatementRow>)=rows
     val singleTarget:Boolean?=null,val interestDerived:Boolean=false,
     val debitObserved:Boolean=false,val confirmationChoice:Boolean?=null,val suggestedReceipt:Boolean=false,
     val explainedInSource:String="",val paymentEvidence:String="",val receiptEntered:Boolean=false,
-    val enteredComponents:Set<String> = emptySet()
+    val enteredComponents:Set<String> = emptySet(),val eventRevision:Int?=null,val requestVersion:Int?=null
 ) {
     /** Reconcile the bank observation with each confirmed bill before suggesting one-step clearing. */
     fun assessClearing(debt:Currency,sourceCurrency:Currency?,today:String,targets:List<FinancialStatementRow>):RepaymentDraft {
@@ -68,13 +81,17 @@ internal fun BookSnapshot.repaymentGroups(rows:List<FinancialStatementRow>)=rows
         val fullyAssigned=rows.isNotEmpty() && rows.all{it.billId!=null || it.contractId!=null} &&
             assigned.all{amounts->amounts.all{it!=null}} &&
             composition==composition.indices.map{i->assigned.sumOf{it[i]!!}}
+        val creditsAgree=rows.indices.all{i->
+            val row=rows[i]
+            row.credited.isBlank() || (row.creditEvidence.isNotBlank()&&minor(row.credited)==assigned[i].knownTotal())
+        }
         val billEvidence=rows.indices.all{i->
             val target=byBill[rows[i].billId]?:return@all false
             val split=repaymentSuggestion(target,false)
             target.bill.confirmed && target.cashAccountId==source && split.paid!=null &&
                 assigned[i]==listOf(split.principal,split.interest,split.fee)
         }
-        val complete=fullyAssigned && (billEvidence || receiptEntered && enteredComponents.containsAll(listOf("principal","interest","fee")))
+        val complete=fullyAssigned && creditsAgree && (billEvidence || receiptEntered && enteredComponents.containsAll(listOf("principal","interest","fee")))
         val same=debt==sourceCurrency
         val comparable=if(same)total else sourceCurrency?.let{minor(explainedInSource,it)}?.takeIf{paymentEvidence.isNotBlank()}
         val paidMinor=sourceCurrency?.let{minor(paid,it)}

@@ -24,7 +24,7 @@ import java.time.*
         val suffix=if(other.isEmpty())"" else word("；其他仍需 ","・ほかの必要額 ")+outlookAmount(currency.name,other.map{it.cashRequiredMinor}.knownTotal(),other.any{!it.bill.confirmed})
         return word("已付 $amount，等实际请求额","$amount 支払済み・実請求額待ち")+suffix
     }
-    return outlookAmount(currency.name,map{it.cashRequiredMinor}.knownTotal(),any{!it.bill.confirmed})
+    return outlookAmount(currency.name,map{it.cashRequiredMinor}.knownTotal(),any{!it.bill.confirmed||it.cashIssue=="PENDING_CLEARING_AMOUNT"})
 }
 
 @Composable internal fun recordedPaymentLabel(s:BookSnapshot,e:EventEntity):String {
@@ -65,7 +65,7 @@ import java.time.*
             }
         }
         summary.overdue.firstOrNull{it.bill.id==selected}?.let{row->
-            DebitCheckSheet(s,row,summary.rows,{selected=null},onObserved,onBillAmount,onRecord,onActual)
+            DebitCheckSheet(s,row,{selected=null},onObserved,onBillAmount,onRecord,onActual)
         }
     }
     val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&s.visibleEvents.any{e->e.id==it.eventId}}

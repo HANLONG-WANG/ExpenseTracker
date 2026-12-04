@@ -62,8 +62,11 @@ class BackupRoundTripTest {
             val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,80000),"2026-10-01")
             val card=repo.saveAccount(book,"自動カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",defaultCardPayment="ACCOUNT_RULE",statementReminderEnabled=false)
             fun yen(n:Long)=Money(Currency.JPY,n)
+            val creditPlan=checkNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"既知の請求",com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,
+                listOf(KnownBillInput("2026-10-21",50000,50000,0,account)),50000,true))))
+            val creditBill=db.financialDao().bills(book,creditPlan).single()
             val payment=FinancialRepaymentInput(account,card,yen(50120),"2026-10-21",principal=yen(50000),
-                interest=yen(0),fee=yen(0),sourceFee=yen(0),paymentEvidence="10/21 引落明細")
+                interest=yen(0),fee=yen(0),sourceFee=yen(0),paymentEvidence="10/21 引落明細",allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(billId=creditBill.id,credited=yen(3000),creditEvidence="明細 A")))
             val paymentId=checkNotNull(repo.commitFinancialLedger(repo.previewRepayment(book,payment)))
             val wait=StatementWait(book,card,"UNASSIGNED_OPENING","2026-11-30")
             prefs.waitForStatement(wait)
@@ -178,6 +181,9 @@ class BackupRoundTripTest {
             assertFalse(repo.dao.account(book,card)!!.statementReminderEnabled)
             assertEquals("ACCOUNT_RULE",repo.dao.account(book,card)!!.defaultCardPayment)
             val repayment=db.financialDao().repayment(book,paymentId)!!
+            val credit=db.financialDao().repaymentAllocations(book,paymentId).single()
+            assertEquals(creditBill.id,credit.billId);assertEquals(3000L,credit.creditedMinor)
+            assertEquals("JPY",credit.creditedCurrency);assertEquals("明細 A",credit.creditEvidence);assertNull(credit.principalMinor)
             assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)
             assertNull(repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
             assertEquals(0L,repayment.sourceFeeMinor);assertEquals(payment.paymentEvidence,repayment.paymentEvidence)

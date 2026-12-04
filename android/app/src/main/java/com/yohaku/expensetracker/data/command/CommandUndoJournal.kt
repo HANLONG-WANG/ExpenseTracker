@@ -231,10 +231,12 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     fun migratedRecord(record:UndoRecord):UndoRecord {
         // v49 only adds immutable request revisions. No legacy business row gains columns.
         // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
-        if(record.databaseVersion>=46)return record
+        if(record.databaseVersion>=50)return record
         fun row(table:String,value:JsonObject):JsonObject {
             val defaults=buildMap<String,JsonElement> {
-                if(table=="events")put("cardBillingMonth",JsonNull)
+                if(table=="financial_repayments")for(column in listOf("requestId","requestVersion"))put(column,JsonNull)
+                if(table=="financial_repayment_allocations")for(column in listOf("creditedMinor","creditedCurrency","creditEvidence"))put(column,JsonNull)
+                if(record.databaseVersion<46&&table=="events")put("cardBillingMonth",JsonNull)
                 if(table=="statement_batches")put("componentLinksJson",JsonNull)
                 if(record.databaseVersion<45&&table=="accounts")put("statementReminderEnabled",JsonPrimitive(1))
                 if(record.databaseVersion<44&&table=="financial_repayments")for(column in listOf("unexplainedMinor","unexplainedCurrency","explainedInSourceMinor","paymentEvidence"))put(column,JsonNull)
@@ -254,7 +256,11 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
             record.databaseVersion<45&&guard.type=="account"&&guard.after is JsonObject->JsonObject(row("accounts",guard.after)+("statementReminderEnabled" to JsonPrimitive(true)))
             guard.type=="entry"->event(guard.after)
             guard.type=="entryDetails"&&guard.after is JsonObject->JsonObject(guard.after.mapValues{(key,value)->
-                if(key=="repayment"&&value is JsonObject)row("financial_repayments",value)else value
+                when{
+                    key=="repayment"&&value is JsonObject->row("financial_repayments",value)
+                    key=="repaymentAllocations"&&value is JsonArray->JsonArray(value.map{row("financial_repayment_allocations",it.jsonObject)})
+                    else->value
+                }
             })
             guard.type=="entryAssociations"->JsonObject(guard.after.jsonObject.mapValues{(field,value)->when(field) {
                 "original"->event(value)

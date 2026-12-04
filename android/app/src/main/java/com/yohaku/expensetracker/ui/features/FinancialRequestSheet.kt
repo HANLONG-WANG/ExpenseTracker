@@ -70,6 +70,12 @@ import java.time.YearMonth
         drill!=null->drill=null
         else->onClose()
     }}
+    var paying by androidx.compose.runtime.saveable.rememberSaveable(id){mutableStateOf(false)}
+    if(paying){
+        FinancialRepaymentEditor(s,account,f,vm,{paying=false},requestId=id,
+            periodBillIds=detail.funding?.covered?:composition.bills.map{it.bill.id}.toSet())
+        return
+    }
     YSheet(if(currentReview!=null)word("确认本版凭据","今回の証憑を確定")else if(editing)word("修订整期凭据","請求期間の証憑を改訂")else title,::close) {
         YText(account.name+" · "+month+" · "+account.currency,18,bold=true)
         if(currentReview!=null){
@@ -192,7 +198,8 @@ import java.time.YearMonth
                     BalanceGapActions(bank)
                 }
             }
-            YButton(word("核对或修订本期","この請求期間を確認・改訂"),{editing=true},Modifier.fillMaxWidth().testTag("request-edit"),primary=true)
+            YButton(word("核对本期实际扣款","この期間の実出金を確認"),{paying=true},Modifier.fillMaxWidth().testTag("request-repay"),primary=true)
+            YButton(word("核对或修订本期","この請求期間を確認・改訂"),{editing=true},Modifier.fillMaxWidth().testTag("request-edit"))
             UndoLocalReview(vm,s.book.id,"request:"+id)
             ReviewGroup(1,word("组成与依据","内訳と根拠"),composition.bills.size)
             composition.bills.forEach{r->

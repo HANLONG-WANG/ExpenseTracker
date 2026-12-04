@@ -25,15 +25,15 @@ class ExpectedIncomeProjectionTest {
         assertEquals(7000L,s.financialAccountSummary(f.copy(requests=listOf(gross)),x.card.id,"2026-10-15").nextNeed)
     }
 
-    @Test fun pendingAllocationNeedsWholePaymentEvidenceInTimelineAndAccountSummary() {
+    @Test fun unprovenTargetKeepsItsFullReserveInTimelineAndAccountSummary() {
         val x=CashProjectionFixture();val pending=x.pending(x.snapshot(),300)
         val incomplete=pending.copy(repaymentAllocations=pending.repaymentAllocations.map{it.copy(interestMinor=null)})
         val overAllocated=pending.copy(repaymentAllocations=pending.repaymentAllocations+pending.repaymentAllocations.single().copy(id="other",billId="other-bill"))
         for(s in listOf(incomplete,overAllocated)) {
             val bill=s.cashTimeline(x.graph,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-10-31")).steps.single().item
-            assertEquals("PENDING_CLEARING_AMOUNT",bill.issue);assertNull(bill.amountMinor);assertNull(bill.accountDeltaMinor)
+            assertEquals("PENDING_CLEARING_AMOUNT",bill.issue);assertEquals(x.principal,bill.amountMinor);assertEquals(-x.principal,bill.accountDeltaMinor)
             val row=s.financialAccountSummary(x.graph,x.card.id,"2026-10-15").rows.single()
-            assertNull(row.pendingTotalMinor);assertNull(row.cashRequiredMinor)
+            assertEquals(0L,row.pendingTotalMinor);assertEquals(x.principal,row.cashRequiredMinor)
         }
         // A pending clearing usually lacks the platform receipt; the same-currency actual payment bounds it.
         val awaitingReceipt=pending.copy(repayments=pending.repayments.map{it.copy(receivedMinor=null,principalMinor=null)})
@@ -117,7 +117,7 @@ class ExpectedIncomeProjectionTest {
         payment=timeline.steps.single{it.item.id=="bill:${bill.id}"}
         assertEquals(-500L,payment.item.accountDeltaMinor);assertEquals(-300L,payment.baselineAfterMinor);assertEquals(800L,s.billOutstanding(bill).totalMinor)
         val unknownClearing=s.copy(repaymentAllocations=s.repaymentAllocations.map{it.copy(principalMinor=null)}).cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-10-31"))
-        assertNull(unknownClearing.steps.last().baselineAfterMinor);assertEquals("PENDING_CLEARING_AMOUNT",unknownClearing.steps.last().item.issue)
+        assertEquals(-800L,unknownClearing.steps.last().item.accountDeltaMinor);assertEquals("PENDING_CLEARING_AMOUNT",unknownClearing.steps.last().item.issue)
         val income=s.expectedIncomes.single()
         val unknown=s.copy(expectedIncomes=listOf(income.copy(currency="CNY",accountMinor=null))).cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-10-31"))
         assertNull(unknown.steps.last().includingIncomeAfterMinor);assertEquals(-300L,unknown.steps.last().baselineAfterMinor)

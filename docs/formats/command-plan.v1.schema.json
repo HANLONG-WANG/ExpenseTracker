@@ -11114,6 +11114,45 @@
                                     }
                                 ]
                             },
+                            "creditEvidence": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "credited": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "currency": {
+                                                "enum": [
+                                                    "JPY",
+                                                    "CNY",
+                                                    "USD"
+                                                ],
+                                                "type": "string"
+                                            },
+                                            "minor": {
+                                                "minimum": 0,
+                                                "type": "integer"
+                                            }
+                                        },
+                                        "required": [
+                                            "currency",
+                                            "minor"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
                             "feeMinor": {
                                 "anyOf": [
                                     {
@@ -11195,6 +11234,16 @@
                                 }
                             ],
                             "x-reference-type": "entry"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "expectedEventRevision": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
                         },
                         {
                             "type": "null"
@@ -11454,6 +11503,35 @@
                                 "minor"
                             ],
                             "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "requestId": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "financialRequest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "requestVersion": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
                         },
                         {
                             "type": "null"
@@ -11624,6 +11702,45 @@
                                     }
                                 ]
                             },
+                            "creditEvidence": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "credited": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "currency": {
+                                                "enum": [
+                                                    "JPY",
+                                                    "CNY",
+                                                    "USD"
+                                                ],
+                                                "type": "string"
+                                            },
+                                            "minor": {
+                                                "minimum": 0,
+                                                "type": "integer"
+                                            }
+                                        },
+                                        "required": [
+                                            "currency",
+                                            "minor"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
                             "feeMinor": {
                                 "anyOf": [
                                     {
@@ -11705,6 +11822,16 @@
                                 }
                             ],
                             "x-reference-type": "entry"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "expectedEventRevision": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
                         },
                         {
                             "type": "null"
@@ -11964,6 +12091,35 @@
                                 "minor"
                             ],
                             "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "requestId": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "financialRequest"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "requestVersion": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
                         },
                         {
                             "type": "null"

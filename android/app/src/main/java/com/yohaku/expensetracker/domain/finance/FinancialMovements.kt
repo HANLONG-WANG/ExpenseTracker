@@ -13,7 +13,8 @@ import kotlinx.serialization.Serializable
     val opening:Boolean=false,val eventId:String?=null,val contractId:String?=null,val note:String="",@SchemaFormat("date") val receivedDate:String?=null
 )
 @Serializable data class RepaymentAllocationInput(
-    val billId:String?=null,val contractId:String?=null,@SchemaRange(minimum=0) val principalMinor:Long?=null,@SchemaRange(minimum=0) val interestMinor:Long?=null,@SchemaRange(minimum=0) val feeMinor:Long?=null
+    val billId:String?=null,val contractId:String?=null,@SchemaRange(minimum=0) val principalMinor:Long?=null,@SchemaRange(minimum=0) val interestMinor:Long?=null,@SchemaRange(minimum=0) val feeMinor:Long?=null,
+    @SchemaRange(minimum=0,property="minor") val credited:Money?=null,val creditEvidence:String?=null
 )
 @Serializable data class FinancialRepaymentInput(
     val sourceAccountId:String,val debtAccountId:String,@SchemaRange(minimum=1,property="minor") val paid:Money,@SchemaFormat("date") val date:String,
@@ -23,14 +24,20 @@ import kotlinx.serialization.Serializable
     val allocations:List<RepaymentAllocationInput> = emptyList(),val linkedTransferEventId:String?=null,
     val eventId:String?=null,val note:String="",
     @SchemaRange(minimum=0,property="minor") val explainedInSource:Money?=null,
-    val paymentEvidence:String?=null
+    val paymentEvidence:String?=null,val expectedEventRevision:Int?=null,
+    val requestId:String?=null,val requestVersion:Int?=null
 )
 
 /** Compare documented amounts in the debit currency. A positive remainder is still unexplained.
  * A known receipt takes precedence over its components. An actual conversion must refer to the receipt or the evidenced components. */
 internal fun FinancialRepaymentInput.unexplainedPayment(debtCurrency:String):Money? {
-    val debtExplained=received?.minor?:listOfNotNull(principal,interest,fee)
-        .takeIf{it.isNotEmpty()}?.fold(0L){n,v->Math.addExact(n,v.minor)}
+    val components=listOfNotNull(principal,interest,fee).takeIf{it.isNotEmpty()}?.fold(0L){n,v->Math.addExact(n,v.minor)}
+    val assigned=allocations.mapNotNull{row->
+        val parts=listOfNotNull(row.principalMinor,row.interestMinor,row.feeMinor)
+        val knownParts=parts.takeIf{it.isNotEmpty()}?.fold(0L,Math::addExact)
+        listOfNotNull(row.credited?.minor,knownParts).maxOrNull()
+    }.takeIf{it.isNotEmpty()}?.fold(0L,Math::addExact)
+    val debtExplained=received?.minor?:listOfNotNull(components,assigned).maxOrNull()
     val converted=explainedInSource
     if(converted!=null)require(debtExplained!=null && paid.currency.name!=debtCurrency &&
         converted.currency==paid.currency && converted.minor>=0 && !paymentEvidence.isNullOrBlank()) {

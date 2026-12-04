@@ -175,7 +175,7 @@ internal fun LedgerRepository.prepareFinancialArrangement(state:FinancialReviewS
         if(input.manualPeriods!=null)input.manualComplete else periods.lastOrNull()?.basis?.remainingPrincipalMinor==0L,clock.millis(),termsJson=if(input.manualPeriods!=null)null else json.encodeToString(FinancialPredictionInput(old.accountId,input.name,input.mode,terms,old.sourceEventId,if(old.sourceEventId==null)principal else null,input.paymentAccountId,currentArrangementConfirmed=true)))
     val bills=manualArrangementBills(s,input,target)?:periods.map{p->FinancialBillEntity(s.book.id,id(),target.id,p.period.number,input.paymentAccountId?:rule?.billing?.paymentAccountId,p.ruleId,p.period.date.toString(),p.period.principalMinor,p.period.feeMinor,p.period.totalMinor,json.encodeToString(p.basis),null,null,null,null,null)}
     val changes=later.map{row->val moves=input.clearingMoves.filter{it.allocationId==row.id};ArrangementClearingChange(row,if(moves.size==1&&moves.single().period==null)listOf(row)else moves.map{move->
-        row.copy(id=id(),billId=if(move.period==null)row.billId else bills.firstOrNull{it.number==move.period}?.id,principalMinor=move.principalMinor,interestMinor=move.interestMinor,feeMinor=move.feeMinor)
+        row.copy(id=id(),creditedMinor=null,creditedCurrency=null,creditEvidence=null,billId=if(move.period==null)row.billId else bills.firstOrNull{it.number==move.period}?.id,principalMinor=move.principalMinor,interestMinor=move.interestMinor,feeMinor=move.feeMinor)
     })}
     val nextAllocations=s.repaymentAllocations.filter{row->later.none{it.id==row.id}}+changes.flatMap{it.replacements}
     val nextSnapshot=s.copy(billAdjustments=s.billAdjustments+adjusted,repaymentAllocations=nextAllocations)

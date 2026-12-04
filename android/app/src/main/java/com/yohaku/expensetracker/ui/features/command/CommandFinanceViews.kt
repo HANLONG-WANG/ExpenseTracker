@@ -16,15 +16,16 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
 import kotlinx.serialization.json.*
 import com.yohaku.expensetracker.ui.theme.word
 
-internal val financeObjectTypes=setOf("revolvingBatchArchive","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")
+internal val financeObjectTypes=setOf("revolvingBatchArchive","ruleValidation","contract","contractBalance","repayment","repaymentFunding","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")
 internal val financeObjectLabels=mapOf("revolvingBatchArchive" to ("批量转换恢复范围" to "一括変更の復元範囲"),
     "ruleValidation" to ("规则核验" to "条件の検証"),"contract" to ("借款合同" to "借入契約"),"contractBalance" to ("借贷剩余本金" to "借入の残元金"),
-    "repayment" to ("还款记录" to "返済の記録"),"repaymentAllocation" to ("还款分配" to "返済の充当"),"contractPlan" to ("合同与计划关联" to "契約とプランの関連"),
+    "repaymentFunding" to ("账期应付与备款" to "請求残額・準備額"),"repayment" to ("还款记录" to "返済の記録"),"repaymentAllocation" to ("还款分配" to "返済の充当"),"contractPlan" to ("合同与计划关联" to "契約とプランの関連"),
     "arrangement" to ("已办理安排" to "手続き済みの予定"),"arrangementReconciliation" to ("安排重核" to "予定の再確認"),"poolPaymentChange" to ("共同月付款变更" to "共通月払いの変更"),
     "billAdjustment" to ("原账期义务调整" to "元の請求債務の調整"),"creditLimitConfig" to ("额度配置版本" to "利用枠設定の版"),"creditLimitGroupSetting" to ("共享额度组" to "共通利用枠"),
     "creditLimitMember" to ("共享额度成员" to "共通利用枠の所属口座"),"creditLimitRecovery" to ("额度恢复确认" to "利用枠回復の確認"),"creditLimitObservation" to ("平台可用额度观测" to "返済先の利用可能枠の確認"),"financialDraft" to ("金融表单草稿" to "金融フォームの下書き")
 )
 internal val financeFieldLabels=mapOf(
+    "creditedMinor" to ("目标可抵额" to "対象の充当可能額"),"creditedCurrency" to ("目标币种" to "対象通貨"),"creditEvidence" to ("归属依据" to "帰属の根拠"),
     "paid" to ("实际扣款" to "実出金額"),"received" to ("实际到账／实收" to "実入金・受取額"),"principal" to ("本金" to "元金"),"interest" to ("利息" to "利息"),"fee" to ("费用" to "手数料"),"sourceFee" to ("付款端费用" to "出金側手数料"),"feeBase" to ("费用本位币金额" to "手数料の基準通貨額"),"sourceFeeBase" to ("付款端费用本位币金额" to "出金側手数料の基準通貨額"),
     "principalDifferenceMinor" to ("本金差额" to "元金の差額"),"feeDifferenceMinor" to ("费用差额" to "手数料の差額"),"totalDifferenceMinor" to ("账单合计差额" to "請求合計の差額"),"dateChanged" to ("付款日期不同" to "支払日の相違"),"billRevision" to ("核验所用账单版本" to "検証対象の請求版"),
     "sourceCurrency" to ("付款端币种" to "出金側の通貨"),"fundingCurrency" to ("到账账户币种" to "入金先口座の通貨"),"separateFeeCurrency" to ("另付费用币种" to "別払い手数料の通貨"),
@@ -63,8 +64,18 @@ internal val financeFieldLabels=mapOf(
         targets.forEach{effect->
             val a=effect.after.jsonObject
             YText(listOfNotNull(a["billId"]?.jsonPrimitive?.contentOrNull,a["contractId"]?.jsonPrimitive?.contentOrNull).joinToString(" · "){resolveName(it,s,model)},12)
+            a["creditEvidence"]?.jsonPrimitive?.contentOrNull?.let{source->
+                RecordFacts(listOf(word("目标可抵额","対象の充当可能額") to value(a["creditedMinor"]),word("归属依据","帰属の根拠") to source))
+            }
             YText(word("分配本金 / 利息 / 费用","充当元金・利息・手数料"),11,color=LocalYohaku.current.muted)
             YText(listOf("principalMinor","interestMinor","feeMinor").joinToString(" / "){value(a[it])},12)
+        }
+        step.objects.filter{it.type=="repaymentFunding"}.forEach{effect->
+            val old=effect.before as? JsonObject
+            val current=effect.after as? JsonObject
+            YText(resolveName(effect.key,s,model),13)
+            RecordFacts(listOf(word("本期应付余额","当期の請求残額") to (value(old?.get("outstandingMinor"))+" → "+value(current?.get("outstandingMinor"))),
+                word("仍需备款","準備残額") to (value(old?.get("cashRequiredMinor"))+" → "+value(current?.get("cashRequiredMinor")))))
         }
         RecordFacts(listOf(word("平台实收","返済先受取額") to value(after["receivedMinor"]),word("清偿本金","返済元金") to value(after["principalMinor"])))
         YText(if(confirmed)word("仍需在下方确认已核实的平台事实。","下で確認済みの返済先の事実をチェックしてください。")else word("仅记录实际付款，不提前结清债务。","実支払のみを記録し、債務を精算済みとしません。"),11)

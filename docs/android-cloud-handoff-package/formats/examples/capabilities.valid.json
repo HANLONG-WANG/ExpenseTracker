@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "a3a61b260e82e28863f1b7ffc08e0b532b5a7e2d0e9dae71c130d76afea1a7e3",
+    "catalogDigest": "b81a461265ab784f985fdbe525239bb0ff083e946ca244eb38e312d57392f866",
     "commands": [
         {
             "comparisonFields": [
@@ -15777,7 +15777,7 @@
                 "INFORMATION",
                 "RISK"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "date": "2026-11-02",
@@ -15844,6 +15844,45 @@
                                                 }
                                             ],
                                             "x-reference-type": "contract"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "creditEvidence": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "credited": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "currency": {
+                                                    "enum": [
+                                                        "JPY",
+                                                        "CNY",
+                                                        "USD"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "minor": {
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "currency",
+                                                "minor"
+                                            ],
+                                            "type": "object"
                                         },
                                         {
                                             "type": "null"
@@ -15931,6 +15970,16 @@
                                     }
                                 ],
                                 "x-reference-type": "entry"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "expectedEventRevision": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
                             },
                             {
                                 "type": "null"
@@ -16190,6 +16239,35 @@
                                     "minor"
                                 ],
                                 "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "requestId": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "financialRequest"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "requestVersion": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
                             },
                             {
                                 "type": "null"
@@ -16320,7 +16398,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1
@@ -16340,7 +16418,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "clearingDate": "2026-11-02",
@@ -16412,6 +16490,45 @@
                                                 }
                                             ],
                                             "x-reference-type": "contract"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "creditEvidence": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "credited": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "currency": {
+                                                    "enum": [
+                                                        "JPY",
+                                                        "CNY",
+                                                        "USD"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "minor": {
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "currency",
+                                                "minor"
+                                            ],
+                                            "type": "object"
                                         },
                                         {
                                             "type": "null"
@@ -16499,6 +16616,16 @@
                                     }
                                 ],
                                 "x-reference-type": "entry"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "expectedEventRevision": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
                             },
                             {
                                 "type": "null"
@@ -16764,6 +16891,35 @@
                             }
                         ]
                     },
+                    "requestId": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "financialRequest"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "requestVersion": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
                     "sourceAccountId": {
                         "anyOf": [
                             {
@@ -16888,7 +17044,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1

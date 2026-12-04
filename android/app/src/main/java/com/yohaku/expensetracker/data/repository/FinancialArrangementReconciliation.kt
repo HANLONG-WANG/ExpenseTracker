@@ -124,7 +124,7 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
     if(input.clearingMoves.any{move->relevant.none{it.id==move.allocationId}||move.billId?.let{it !in allowed}==true||listOf(move.principalMinor,move.interestMinor,move.feeMinor).any{it<0}})return failed("arrangement.clearingSplit")
     val changes=relevant.mapNotNull{row->val moves=input.clearingMoves.filter{it.allocationId==row.id};if(moves.isEmpty())null else {
         if(moves.sumOf{it.principalMinor}!=row.principalMinor||moves.sumOf{it.interestMinor}!=row.interestMinor||moves.sumOf{it.feeMinor}!=row.feeMinor)return failed("arrangement.clearingSplit")
-        if(moves.size==1&&moves.single().billId==row.billId)null else ArrangementClearingChange(row,moves.map{row.copy(id=id(),billId=it.billId,principalMinor=it.principalMinor,interestMinor=it.interestMinor,feeMinor=it.feeMinor)})
+        if(moves.size==1&&moves.single().billId==row.billId)null else ArrangementClearingChange(row,moves.map{row.copy(id=id(),creditedMinor=null,creditedCurrency=null,creditEvidence=null,billId=it.billId,principalMinor=it.principalMinor,interestMinor=it.interestMinor,feeMinor=it.feeMinor)})
     }}
     if(changes.flatMap{it.replacements}.any{row->
         val bill=row.billId?.let{id->f.bills.first{it.id==id}}

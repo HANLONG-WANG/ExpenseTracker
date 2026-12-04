@@ -39,21 +39,19 @@ import com.yohaku.expensetracker.ui.theme.*
         {onPay(bill.id)},Modifier.testTag(if(prefix=="statement")"statement-repay-${bill.id}"else"finance-pay-bill-${bill.id}"),primary=true)
 }
 
-@Composable internal fun DebitCheckSheet(s:BookSnapshot,row:FinancialStatementRow,rows:List<FinancialStatementRow>,onClose:()->Unit,onRepay:(CheckedDebit)->Unit,onBillAmount:(String)->Unit,onRecord:(EventEntity)->Unit,onActual:(String)->Unit) {
+@Composable internal fun DebitCheckSheet(s:BookSnapshot,row:FinancialStatementRow,onClose:()->Unit,onRepay:(CheckedDebit)->Unit,onBillAmount:(String)->Unit,onRecord:(EventEntity)->Unit,onActual:(String)->Unit) {
     YSheet(word("扣了吗？","引き落とされた？"),onClose) {
         YText(row.plan.name,16)
         YText(word("原约定日 ${row.bill.date} 已过","${row.bill.date} の引落予定日は過ぎています"),12,color=LocalYohaku.current.warm)
-        val group=s.repaymentGroups(rows.filter{it.bill.date==row.bill.date}).values.firstOrNull{items->items.any{it.bill.id==row.bill.id}}.orEmpty()
         val bank=s.accounts.firstOrNull{it.id==row.cashAccountId}
-        val checked=bank?.takeIf{it.active && it.currency==row.plan.currency && group.isNotEmpty() && group.all{item->item.bill.confirmed}}
-            ?.let{payer->group.map{it.cashRequiredMinor}.knownTotal()?.takeIf{it>0}?.let{sum->
+        val checked=bank?.takeIf{it.active && it.currency==row.plan.currency && row.bill.confirmed}
+            ?.let{payer->row.cashRequiredMinor?.takeIf{it>0}?.let{sum->
                 CheckedDebit(row.bill.id,row.bill.date,payer.id,Money(Currency.valueOf(payer.currency),sum))
             }}
         RecordFacts(listOf(
             word("本期应扣金额","当期の引落予定額") to listOf(row).cashLabel(Currency.valueOf(row.plan.currency)),
             word("扣款账户","引落口座") to (bank?.name?:word("尚未确定","未定"))
         ))
-        if(group.size>1)RecordFacts(listOf(word("同笔扣款（${group.size} 期）","同じ引落（${group.size} 回分）") to group.cashLabel(Currency.valueOf(row.plan.currency))))
         row.cashIssue?.let{YText(cashIssue(it),12)}
         val ids=s.repaymentAllocations.filter{it.billId==row.bill.id}.map{it.eventId}.toSet()
         val payments=s.visibleEvents.filter{it.id in ids}

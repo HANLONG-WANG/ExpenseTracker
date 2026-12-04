@@ -118,8 +118,16 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     requireMoney(input.paid,source.currency,true);LocalDate.parse(input.date)
     listOfNotNull(input.received,input.principal,input.interest,input.fee).forEach{requireMoney(it,debt.currency)}
     input.clearingDate?.let{LocalDate.parse(it)}
+    require(input.expectedEventRevision==null || old?.revision==input.expectedEventRevision){"付款版本已变化，请重新核对 / 支払記録が改訂されました。再確認してください"}
+    require((input.requestId==null)==(input.requestVersion==null))
+    if(input.requestId!=null)require(state.finance.currentRequests().any{it.requestId==input.requestId&&it.version==input.requestVersion&&it.accountId==debt.id}){
+        "整期凭据已变化，请返回核对 / 期間の証憑が改訂されました。再確認してください"
+    }
+    val originalPayment=s.repayments.firstOrNull{it.eventId==old?.id}
+    require(originalPayment==null||originalPayment.debtAccountId==debt.id){"请在原债务账户补证 / 元の債務口座で根拠を追記してください"}
+    val priorDebit=old?.let{e->s.storedPostingsByEvent[e.id].orEmpty().singleOrNull{it.confirmed&&it.accountId==e.accountId&&it.deltaMinor<0}}
     if(old!=null&&s.repayments.none{it.eventId==old.id}) {
-        require(old.accountId==source.id&&s.storedPostings.any{it.eventId==old.id&&it.accountId==source.id&&it.confirmed&&it.deltaMinor== -input.paid.minor&&it.date==input.date}){"关联付款须与实际账户、日期和金额一致 / 関連する支払は実口座・日付・金額を一致させてください"}
+        require(old.accountId==source.id&&priorDebit!=null&&priorDebit.currency==source.currency&&priorDebit.deltaMinor== -input.paid.minor&&priorDebit.date==input.date){"关联付款须与实际账户、日期和金额一致 / 関連する支払は実口座・日付・金額を一致させてください"}
     }
     if(old?.kind==EntryKind.EXPENSE.name) {
         require(old.accountId==source.id&&s.accountMoney(old)==input.paid&&s.settlements.firstOrNull{it.eventId==old.id}?.confirmed!=false&&s.storedPostings.any{it.eventId==old.id&&it.accountId==source.id&&it.confirmed&&it.deltaMinor== -input.paid.minor&&it.date==input.date}){"关联付款须与实际账户、日期和金额一致 / 関連する支払は実口座・日付・金額を一致させてください"}
@@ -133,7 +141,7 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)}
     val unexplained=input.unexplainedPayment(debt.currency)
     val event=EventEntity(bookId,old?.id?:id(),EntryKind.REPAYMENT.name,source.id,null,input.paid.minor,source.currency,0,input.date,old?.merchant.orEmpty(),input.note,revision=(old?.revision?:0)+1,createdAt=old?.createdAt?:clock.millis())
-    val posts=mutableListOf(PostingEntity(bookId,event.id+":paid",event.id,source.id,-input.paid.minor,source.currency,input.date))
+    val posts=mutableListOf(PostingEntity(bookId,priorDebit?.id?:event.id+":paid",event.id,source.id,-input.paid.minor,source.currency,input.date))
     val components=mutableListOf<ExpenseComponentEntity>()
     var platformFeeBase:Money?=null
     if(input.platformConfirmed) {
@@ -144,9 +152,10 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     }
     val sourceFeeBase=input.sourceFee?.let{feeBase(s.book,it,input.sourceFeeBase)}
     if(input.sourceFee!=null&&input.sourceFee.minor>0)components+=ExpenseComponentEntity(bookId,event.id+":source-fee",event.id,source.id,input.sourceFee.minor,source.currency,sourceFeeBase!!.minor,input.date,true,"INCLUDED_FROM",input.sourceFee.minor,source.currency)
-    val original=s.repayments.firstOrNull{it.eventId==event.id}
+    val original=originalPayment
     val repayment=FinancialRepaymentEntity(bookId,event.id,debt.id,input.received?.minor,input.principal?.minor,input.interest?.minor,input.fee?.minor,platformFeeBase?.minor,input.clearingDate,input.platformConfirmed,input.type.name,input.linkedTransferEventId,original?.originalInputJson?:json.encodeToString(input),input.sourceFee?.minor,sourceFeeBase?.minor,
-        unexplained?.minor,unexplained?.currency?.name,input.explainedInSource?.minor,input.paymentEvidence?.trim()?.takeIf{it.isNotEmpty()})
+        unexplained?.minor,unexplained?.currency?.name,input.explainedInSource?.minor,input.paymentEvidence?.trim()?.takeIf{it.isNotEmpty()},
+        input.requestId?:original?.requestId,input.requestVersion?:original?.requestVersion)
     val allocations=prepareRepaymentAllocations(state,event.id,debt,input)
     val prior=s.settlements.firstOrNull{it.eventId==event.id}
     val settlement=SettlementEntity(bookId,event.id,input.paid.minor,source.currency,true,input.date,"manual",input.date,prior?.expectedAccountMinor?:input.paid.minor,0,expectedAccountCurrency=source.currency)
@@ -157,7 +166,9 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
 private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput):List<FinancialRepaymentAllocationEntity> {
     val s=state.ledger;val f=state.finance
     require(input.allocations.map{it.billId to it.contractId}.distinct().size==input.allocations.size){"同一笔付款不能重复关联相同义务 / 同じ支払を同じ債務に重複関連付けできません"}
-    val allocations=input.allocations.mapIndexed{i,a->
+    val previous=s.repaymentAllocations.filter{it.eventId==eventId}.associateBy{it.billId to it.contractId}
+    val revision=(s.visibleById[eventId]?.revision?:0)+1
+    val allocations=input.allocations.mapIndexed{index,a->
         require((a.billId!=null||a.contractId!=null)&&listOfNotNull(a.principalMinor,a.interestMinor,a.feeMinor).all{it>=0})
         if(input.platformConfirmed)require(a.principalMinor!=null&&a.interestMinor!=null&&a.feeMinor!=null&&addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!))>0){"请填写完整且大于0的清偿分配 / 内訳をすべて入力し、0より大きい額を充当してください"}
         val bill=a.billId?.let{id->requireNotNull(f.bills.firstOrNull{it.id==id&&it.active&&f.plans.any{p->p.id==it.planId&&p.accountId==debt.id}}){"账单不属于本债务账户 / 請求はこの債務口座のものではありません"}}
@@ -167,12 +178,33 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         val billPlan=bill?.let{b->f.plans.first{it.id==b.planId}}
         if(billPlan?.origin=="POOL"&&contractId!=null)require(f.contracts.firstOrNull{it.id==contractId}?.mode==billPlan.mode||f.poolArrangements(billPlan.id).any{change->json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson).contractId==contractId}){"此合同尚未并入该循环池，请先核对归属 / この契約はこの循環プールに未統合です。帰属を先に確認してください"}
         contractId?.let{id->require(f.contracts.any{it.id==id&&it.accountId==debt.id}){"合同不属于本债务账户 / 契約はこの債務口座のものではありません"}}
-        FinancialRepaymentAllocationEntity(debt.bookId,eventId+":allocation:$i",eventId,bill?.id,contractId,a.principalMinor,a.interestMinor,a.feeMinor)
+        val credit=a.credited
+        require((credit==null)==a.creditEvidence.isNullOrBlank()){"请同时填写目标可抵额和归属依据 / 対象の充当可能額と帰属の根拠を併記してください"}
+        if(credit!=null){
+            requireMoney(credit,debt.currency)
+            val parts=listOfNotNull(a.principalMinor,a.interestMinor,a.feeMinor)
+            require((parts.size==3 && parts.sum()==credit.minor) || (parts.size<3 && parts.sum()<=credit.minor)){
+                "目标可抵额与分项不符 / 対象の充当可能額と内訳が一致しません"
+            }
+        }
+        val allocationId=previous[bill?.id to contractId]?.id?:"$eventId:allocation:$revision:$index"
+        FinancialRepaymentAllocationEntity(debt.bookId,allocationId,eventId,bill?.id,contractId,a.principalMinor,a.interestMinor,a.feeMinor,
+            credit?.minor,credit?.currency?.name,a.creditEvidence?.trim()?.takeIf{it.isNotEmpty()})
     }
     require(allocations.map{it.billId to it.contractId}.distinct().size==allocations.size){"同一义务被重复分配 / 同じ債務に重複充当されています"}
     require(repaymentAllocationsWithinAmounts(allocations,input.principal?.minor,input.interest?.minor,input.fee?.minor,input.received?.minor,
         input.paid.minor.takeIf{input.paid.currency.name==debt.currency}?.let{subtractExact(it,input.sourceFee?.minor?:0)})) {
         "清偿分配超过已知付款或清偿金额，请先核对分配 / 充当額が既知の支払・返済額を超えています。充当を確認してください"
+    }
+    val credits=s.pendingCredits()
+    for((billId,rows) in allocations.filter{it.billId!=null}.groupBy{requireNotNull(it.billId)}){
+        if(rows.none{it.creditedMinor!=null})continue
+        val other=s.repaymentAllocations.filter{it.billId==billId&&it.eventId!=eventId}.sumOf{credits[it.id]?:0}
+        val bill=f.bills.first{it.id==billId}
+        val cap=s.billOutstanding(bill,eventId).knownTotalMinor
+        require(cap==null||rows.sumOf{it.creditedMinor?:it.componentTotal()?:0}<=subtractExact(cap,other)){
+            "目标可抵额超过本期剩余义务 / 対象の充当可能額がこの回の残額を超えています"
+        }
     }
     if(input.platformConfirmed)s.validateRepaymentAllocationCapacity(f,eventId,allocations,json)
     return allocations
@@ -181,6 +213,18 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
 suspend fun LedgerRepository.commitFinancialLedger(review:FinancialLedgerReview):String?=db.withTransaction {
     if(financialReviewState(review.before.ledger.book.id)!=review.before)return@withTransaction null
     for(impact in review.planImpacts)archiveExistingPlan(impact.original,impact.originalBills,predictionFacts(review.before.ledger,review.before.finance,impact.original.id,impact.original.sourceEventId,LocalDate.now(clock).toString()))
+    // If an automatically matched debit changes one of the reviewed dates, keep its
+    // previous facts on the original bank row. Matching must not select another event for it.
+    if(review.repaymentInput?.eventId!=null && review.before.finance.statementBatches.isNotEmpty()){
+        val before=review.before.ledger
+        val old=before.reconciliationPostings().filter{it.eventId==review.repaymentInput.eventId&&it.direction=="out"}.associateBy{it.postingId}
+        val after=review.after.reconciliationPostings().associateBy{it.postingId}
+        val changed=old.filter{(key,post)->after[key]?.reviewFact()!=post.reviewFact()}.keys
+        if(changed.isNotEmpty())for(batch in before.reviewStatements(review.before.finance.statementBatches.sortedBy{it.createdAt},review.before.finance.statementDecisions)){
+            for(match in batch.result.exact.filter{it.postingId in changed})
+                bindStatementPosting(before,batch.batch.id,batch.file.rows.single{it.row_id==match.rowId},match.postingId)
+        }
+    }
     val saved=review.change?.let{val savedAt=nextEntrySaveTime(review.before.ledger);writeChange(it.withSaveTime(savedAt),savedAt=savedAt)}?:run{db.financialDao().putContract(review.contract!!);review.contract.id}
     writeFinancialPlanImpacts(review,review.change?.event?.id)
     saved

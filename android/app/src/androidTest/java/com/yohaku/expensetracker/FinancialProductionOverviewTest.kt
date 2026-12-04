@@ -199,6 +199,10 @@ class FinancialProductionOverviewTest {
 
                 tap("finance-tab-manage");tap("finance-manage-records");tap("finance-add-repayment")
                 shot("$theme-$language-repayment-open")
+                // The only unpaid bill is suggested. This payment has no established target.
+                tap("select-trigger-"+(if(language=="ja")"返済の対象"else"还款目标"))
+                val unassigned="三井住友 · "+(if(language=="ja")"請求を指定しない"else"不指定账单")
+                ui.onNode(hasText(unassigned) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
                 tap("select-trigger-"+(if(language=="ja")"実際の支払口座"else"实际付款账户"))
                 shot("$theme-$language-repayment-accounts")
                 ui.onNode(hasText("人民币生活账户 · CNY") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
@@ -222,7 +226,7 @@ class FinancialProductionOverviewTest {
                 androidx.test.espresso.Espresso.closeSoftKeyboard()
                 tap("finance-repay-preview")
                 ui.onNodeWithTag("finance-repay-review-summary").assertExists()
-                ui.onNodeWithTag("finance-ledger-confirm").assertIsDisplayed()
+                ui.onNodeWithTag("finance-ledger-confirm").assertIsDisplayed().assertIsEnabled()
                 shot("$theme-$language-repayment-fullscreen-preview")
                 tap("finance-flow-back");paid.assertTextEquals("100")
                 tap("finance-repay-preview")

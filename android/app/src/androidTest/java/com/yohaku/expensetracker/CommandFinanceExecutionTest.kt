@@ -125,6 +125,55 @@ class CommandFinanceExecutionTest {
         assertNotNull(db.fileWorkflowDao().statement(book,exact.file_id))
     }
 
+    @Test fun existingDebitPartialEvidenceThenClearingUsesSamePostingAndUndoRestoresBothStages()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val debt=card(book,"二期",4800)
+        fun yen(n:Long)=Money(Currency.JPY,n)
+        val plan=checkNotNull(r.commitManualFinancialPlan(r.previewManualFinancialPlan(book,ManualFinancialPlanInput(debt,"二期",FinanceMode.SINGLE,
+            listOf(KnownBillInput("2026-11-10",3000,2900,100,bank),KnownBillInput("2026-12-10",2000,1900,100,bank)),4800,true))))
+        val (a,b)=db.financialDao().bills(book,plan).sortedBy{it.date}
+        val cat=r.saveCategory(book,"仮払",EntryKind.EXPENSE,null)
+        val debit=r.saveEntry(book,EntryDraft(accountId=bank,categoryId=cat,amount="5000",date="2026-11-02"))
+        val state=r.financialReviewState(book)
+        val posting=state.ledger.reconciliationPostings().single{it.eventId==debit}.postingId
+        val row=StatementRow(r.id(),"2026-11-02","out",FileMoney("JPY","5000"),"引落")
+        val file=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY",row.date,row.date,"posted_date",false,"銀行",emptyList(),listOf(row))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),file)))
+        r.acceptStatementDifference(r.previewStatementDifference(book,file.file_id,row.row_id,posting,"通帳"))
+        val pending=FinancialRepaymentInput(bank,debt,yen(5000),row.date,eventId=debit,sourceFee=yen(0),
+            allocations=listOf(RepaymentAllocationInput(billId=a.id,credited=yen(3000),creditEvidence="返済明細 A"),
+                RepaymentAllocationInput(billId=b.id)))
+        fun command(name:String,v:FinancialRepaymentInput)=CommandStep("repay",name,1,JsonObject(encoded(v).jsonObject-"platformConfirmed"))
+        fun verify(s:FinancialReviewState,principal:Long,due:List<Long>,reserve:List<Long>){
+            val ledger=s.ledger
+            assertEquals(1,ledger.postings.count{it.accountId==bank&&it.deltaMinor<0})
+            assertEquals(295000L,ledger.balance(ledger.accounts.single{it.id==bank}))
+            assertEquals(principal,ledger.balance(ledger.accounts.single{it.id==debt}))
+            val bills=ledger.financialAccountSummary(s.finance,debt,row.date).rows
+            assertEquals(due,bills.map{it.outstanding.totalMinor})
+            assertEquals(reserve,bills.map{it.cashRequiredMinor})
+            val original=ledger.reviewStatements(s.finance.statementBatches,s.finance.statementDecisions).single().decisions.single()
+            assertTrue(original.active);assertEquals(posting,original.saved.postingId)
+        }
+        val initial=CommandUndoJournal(r,book).snapshot()
+        val first=receive(book,listOf(command("financialRepayment.save",pending)))
+        val preview=commands.preview(first.planId);assertTrue(preview.executable)
+        commands.confirm(first.planId,commandChecks(preview))
+        val partial=r.financialReviewState(book)
+        verify(partial,4800,listOf(3000L,2000L),listOf(0L,2000L))
+        assertEquals(2000L,partial.ledger.repayments.single().unexplainedMinor)
+        val complete=pending.copy(received=yen(5000),principal=yen(4800),interest=yen(200),fee=yen(0),clearingDate=row.date,
+            expectedEventRevision=partial.ledger.visibleById.getValue(debit).revision,
+            allocations=listOf(pending.allocations.first().copy(principalMinor=2900,interestMinor=100,feeMinor=0),
+                RepaymentAllocationInput(billId=b.id,principalMinor=1900,interestMinor=100,feeMinor=0,credited=yen(2000),creditEvidence="返済明細 B")))
+        cycle(book,listOf(command("financialRepayment.confirm",complete))){_,cleared->
+            verify(cleared,0,listOf(0L,0L),listOf(0L,0L));assertEquals(0L,cleared.ledger.repayments.single().unexplainedMinor)
+        }
+        verify(r.financialReviewState(book),4800,listOf(3000L,2000L),listOf(0L,2000L))
+        undo(book,first.planId,initial)
+        assertEquals("EXPENSE",r.financialReviewState(book).ledger.visibleById.getValue(debit).kind)
+    }
+
     @Test fun pendingRepaymentRejectsOverAllocationLocallyAndThroughCloudCommand()=runBlocking<Unit> {
         val (b,bank)=setup();val debt=card(b,"待确认",2000)
         val plan=checkNotNull(r.commitManualFinancialPlan(r.previewManualFinancialPlan(b,ManualFinancialPlanInput(debt,"两期",FinanceMode.SINGLE,

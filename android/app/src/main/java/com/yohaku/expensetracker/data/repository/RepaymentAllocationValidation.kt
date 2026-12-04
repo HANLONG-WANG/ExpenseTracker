@@ -9,23 +9,35 @@ import java.lang.Math.subtractExact
 internal fun repaymentAllocationsWithinAmounts(allocations:List<FinancialRepaymentAllocationEntity>,principal:Long?,interest:Long?,fee:Long?,received:Long?,paidInDebtCurrency:Long?):Boolean {
     fun total(value:(FinancialRepaymentAllocationEntity)->Long?)=allocations.fold(0L){sum,a->addExact(sum,value(a)?:0)}
     val p=total{it.principalMinor};val i=total{it.interestMinor};val f=total{it.feeMinor}
-    val all=addExact(p,addExact(i,f))
+    val all=total{row->maxOf(row.creditedMinor?:0,addExact(row.principalMinor?:0,addExact(row.interestMinor?:0,row.feeMinor?:0)))}
     return (principal==null||p<=principal)&&(interest==null||i<=interest)&&(fee==null||f<=fee)&&
         (received==null||all<=received)&&(paidInDebtCurrency==null||all<=paidInDebtCurrency)
 }
 
-/** A pending payment offsets bills only when every allocation is complete and a known cash amount
- * (platform receipt, or the same-currency payment net of its source fee) bounds them. A pending
- * clearing normally has no platform receipt yet, so the actual payment is the usual bound. */
-internal fun BookSnapshot.pendingRepaymentAmountKnown(eventId:String):Boolean {
-    val repayment=repayments.first{it.eventId==eventId}
-    val event=visibleEvents.first{it.id==eventId}
-    val debt=accounts.first{it.id==repayment.debtAccountId}
-    val rows=repaymentAllocations.filter{it.eventId==eventId}
-    if(rows.any{it.principalMinor==null||it.interestMinor==null||it.feeMinor==null})return false
-    val paid=event.amountMinor.takeIf{event.currency==debt.currency}?.let{subtractExact(it,repayment.sourceFeeMinor?:0)}
-    if(repayment.receivedMinor==null&&paid==null)return false
-    return repaymentAllocationsWithinAmounts(rows,repayment.principalMinor,repayment.interestMinor,repayment.feeMinor,repayment.receivedMinor,paid)
+internal fun FinancialRepaymentAllocationEntity.componentTotal():Long? {
+    return addExact(principalMinor?:return null,addExact(interestMinor?:return null,feeMinor?:return null))
+}
+
+/** An allocation needs its own evidence. A cash bound alone cannot identify the target. */
+internal fun BookSnapshot.pendingCredits():Map<String,Long?> {
+    val result=mutableMapOf<String,Long?>()
+    val rowsByPayment=repaymentAllocations.groupBy{it.eventId}
+    for(payment in repayments.filterNot{it.platformConfirmed}) {
+        val event=visibleById[payment.eventId]?:continue
+        val unit=accounts.first{it.id==payment.debtAccountId}.currency
+        val paid=event.amountMinor.takeIf{event.currency==unit}?.let{subtractExact(it,payment.sourceFeeMinor?:0)}
+        val rows=rowsByPayment[payment.eventId].orEmpty()
+        val converted=payment.explainedInSourceMinor?.let{it in 1..subtractExact(event.amountMinor,payment.sourceFeeMinor?:0)}==true && !payment.paymentEvidence.isNullOrBlank()
+        val bounded=(payment.receivedMinor!=null || paid!=null || converted) &&
+            repaymentAllocationsWithinAmounts(rows,payment.principalMinor,payment.interestMinor,payment.feeMinor,payment.receivedMinor,paid)
+        for(row in rows)result[row.id]=when{
+            !bounded->null
+            row.creditedMinor==null->row.componentTotal()
+            row.creditedCurrency==unit&&!row.creditEvidence.isNullOrBlank()->row.creditedMinor
+            else->null
+        }
+    }
+    return result
 }
 
 /** Shared by save and restore, with the candidate event excluded from the other applied payments.

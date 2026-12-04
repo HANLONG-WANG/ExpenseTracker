@@ -1,5 +1,7 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.files.*
+import kotlinx.serialization.encodeToString
 import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -173,11 +175,83 @@ class FinancialRepaymentFlowTest {
             tapTag("financial-draft-discard")
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected();assertNull(vm.error.value)
             tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-add-repayment")
-            paid.performTextReplacement("800")
-            textField(text("清偿本金","返済元金")+" · JPY").assertDoesNotExist()
-            ui.onNodeWithTag("finance-repay-allocation-summary").assert(hasAnyDescendant(hasText(text("未知 / 未知 / 未知","不明 / 不明 / 不明"),substring=true)))
-            if(visualEnabled())showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-unknown-collapsed")
+            paid.assertTextEquals("1000")
+            ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+            if(visualEnabled())showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-single-remaining")
             tapTag("financial-draft-discard")
+        }
+    }
+
+    @Test fun sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks() {
+        for((theme,language) in testLooks(this)){
+            val ids=runBlocking{
+                val b=repo.createBook("引落 $theme $language",Currency.JPY,theme,language,startDate="2026-09-01")
+                val bank=repo.saveAccount(b,"みどり銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-09-01")
+                val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
+                val rule=FinancialRuleVersion("",b,card,FinanceMode.SINGLE,"2026-09-01","Asia/Tokyo",BillingRule(30,true,1,14,bank))
+                repo.commitFinancialRule(repo.previewFinancialRule(b,card,rule))
+                val cat=repo.saveCategory(b,"購入",EntryKind.EXPENSE,null)
+                repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,date="2026-09-10",amount="3000",merchant="書店",cardPaymentChoice="SINGLE"))
+                val bill=repo.financialReviewState(b).finance.bills.single()
+                check(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput("2026-10-14",3000,3000,0,bank))))
+                val event=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,date="2026-10-14",amount="3000",merchant="引落"))
+                val row=StatementRow(repo.id(),"2026-10-14","out",FileMoney("JPY","3000"),"引落")
+                val file=StatementFile("yohaku.statement",1,repo.id(),b,bank,"JPY",row.date,row.date,"posted_date",false,"通帳",emptyList(),listOf(row))
+                repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(file)))
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b)
+                listOf(b,bank,card,bill.id,event,file.file_id,row.row_id)
+            }
+            val (book,bank,card,bill,event)=ids
+            val batch=ids[5];val row=ids[6]
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            fun preview(entry:String,fromBank:Boolean=false){
+                if(!fromBank)tapTag("finance-repay-use-"+event)
+                tapTag("finance-repay-preview")
+                ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
+                val input=checkNotNull(vm.financialLedgerReview.value?.repaymentInput)
+                assertEquals(event,input.eventId);assertEquals(bank,input.sourceAccountId)
+                assertEquals(bill,input.allocations.single().billId);assertEquals(3000L,input.paid.minor)
+                top();shot("$theme-$language-6-$entry")
+                if(!fromBank){tapTag("finance-flow-back");tapTag("financial-draft-discard")}
+            }
+            ui.runOnIdle{vm.navigate("home")}
+            tapTag("outlook-item-bill:"+bill);preview("home")
+            tapTag("outlook-item-bill:"+bill)
+            val paid=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
+            paid.performScrollTo().performTextReplacement("3120")
+            tapTag("finance-repay-observed");tapTag("finance-repay-no-source-fee");tapTag("finance-repay-preview")
+            ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
+            assertEquals(120L,vm.financialLedgerReview.value!!.change!!.repayment!!.unexplainedMinor)
+            top();shot("$theme-$language-6-difference")
+            tapTag("finance-flow-back");tapTag("financial-draft-discard")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card);tapTag("account-financial")
+            tapTag("finance-overdue-"+bill)
+            ui.onNodeWithText(if(language=="ja")"表示どおりに引落済み・出金側手数料なし" else "按所示日期及金额扣款，无付款端费用").performScrollTo().performClick()
+            preview("overdue")
+            tapTag("finance-tab-statement");tapTag("finance-period-2026-09");tapTag("request-repay");preview("period")
+            runBlocking{
+                repo.saveEntry(book,EntryDraft(accountId=card,categoryId=repo.financialReviewState(book).ledger.categories.first{it.name=="購入"}.id,
+                    date="2026-10-05",amount="800",merchant="文具",cardPaymentChoice="SINGLE"))
+            }
+            ui.runOnIdle{vm.selectedStatementBatch.value=batch;vm.navigate("statements")}
+            ui.onNodeWithTag("page-scroll").performScrollToNode(hasTestTag("statement-matched-toggle"))
+            tapTag("statement-matched-toggle")
+            ui.onNodeWithTag("page-scroll").performScrollToNode(hasTestTag("statement-repay-"+row))
+            tapTag("statement-repay-"+row)
+            val target=if(language=="ja")"返済の対象" else "还款目标"
+            tapTag("select-trigger-"+target)
+            shot("$theme-$language-6-select")
+            tapTag("select-option-"+target+"-1")
+            tapTag("finance-repay-no-source-fee")
+            preview("bank",true)
+            if(visualEnabled())showSection("finance-repay-review-targets");shot("$theme-$language-6-allocation")
+            tapTag("finance-ledger-confirm")
+            ui.waitUntil(15000){vm.financialLedgerReview.value==null&&vm.statementReturn.value?.batchId==batch&&!vm.busy.value}
+            shot("$theme-$language-6-return")
+            val saved=runBlocking{repo.financialReviewState(book)}
+            assertEquals(1,saved.ledger.postings.count{it.accountId==bank&&it.deltaMinor<0})
+            assertEquals(800L,saved.ledger.balance(saved.ledger.accounts.first{it.id==card}))
+            ui.runOnIdle{vm.statementReturn.value=null}
         }
     }
 
@@ -297,7 +371,7 @@ class FinancialRepaymentFlowTest {
             // Collapsing sections never deletes their original values.
             tapTag("finance-repay-details");tapTag("finance-repay-link-existing");tapTag("finance-repay-multiple-targets")
             tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
-            assertEquals(review.repaymentInput!!.copy(sourceFeeBase=Money(Currency.JPY,100)),vm.financialLedgerReview.value!!.repaymentInput)
+            assertEquals(review.repaymentInput!!.copy(sourceFeeBase=Money(Currency.JPY,100),expectedEventRevision=snapshot().visibleById.getValue(existing).revision),vm.financialLedgerReview.value!!.repaymentInput)
             tapTag("finance-ledger-confirm");ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null}
             assertEquals(2,snapshot().events.size);assertEquals(9900L,snapshot().balance(snapshot().accounts.first{it.id==bank}));assertNull(vm.error.value)
         }

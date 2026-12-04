@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class StatementSupplementSeed(val bookId:String,val accountId:String,val row:StatementRow,
-    val kind:EntryKind,val occurredDate:String,val postedDate:String,val originalEventId:String?=null,val batchId:String?=null)
+    val kind:EntryKind,val occurredDate:String,val postedDate:String,val originalEventId:String?=null,val batchId:String?=null,val reviewedPostingId:String?=null,val reviewedEventRevision:Int?=null)
 
 /** The loan currency belongs to the contract, the settlement currency to its actual receipt. */
 internal data class StatementBorrowingSeed(val name:String,val date:String,val receivedDate:String?,
@@ -68,7 +68,7 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
 }
 
 @Serializable
-data class StatementActualSeed(val eventId:String,val accountId:String,val row:StatementRow,val postedDate:String,val postingId:String?=null,val batchId:String?=null)
+data class StatementActualSeed(val eventId:String,val accountId:String,val row:StatementRow,val postedDate:String,val postingId:String?=null,val batchId:String?=null,val reviewedPostingId:String?=null,val reviewedEventRevision:Int?=null)
 
 fun BookSnapshot.statementActualDraft(seed:StatementActualSeed):EntryDraft {
     java.time.LocalDate.parse(seed.postedDate)

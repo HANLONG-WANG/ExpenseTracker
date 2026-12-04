@@ -412,6 +412,24 @@
                             "integer",
                             "null"
                           ]
+                        },
+                        "creditedMinor": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "creditedCurrency": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "creditEvidence": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       }
                     }
@@ -446,6 +464,18 @@
                       "null"
                     ],
                     "description": "Evidence for reconciling this payment, including an actual conversion when supplied."
+                  },
+                  "requestId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "requestVersion": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   }
                 }
               }

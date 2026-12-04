@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.files.*
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,12 +38,22 @@ class FinancialLedgerTest {
             val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(loan,"第1期",FinanceMode.FIXED_LOAN,listOf(KnownBillInput("2026-10-20",2100,2000,100,bank)),sourceEventId=borrowed)))!!
             val bill=db.financialDao().bills(book,plan).single()
             val category=repo.saveCategory(book,"一時的な支払",EntryKind.EXPENSE,null)
-            val alreadyPaid=repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="2100",date="2026-10-20",merchant="返済"))
+            val alreadyPaid=repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="2100",date="2026-10-19",settlementDate="2026-10-20",merchant="返済"))
+            val row=StatementRow(repo.id(),"2026-10-20","out",FileMoney("JPY","2100"),"引落")
+            val file=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY",row.date,row.date,"posted_date",false,"通帳",emptyList(),listOf(row))
+            repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),file)))
+            val sourcePosting=repo.financialReviewState(book).ledger.reconciliationPostings().single{it.eventId==alreadyPaid}.postingId
+            repo.acceptStatementDifference(repo.previewStatementDifference(book,file.file_id,row.row_id,sourcePosting,"原確認"))
             val repayment=FinancialRepaymentInput(bank,loan,Money(Currency.JPY,2100),"2026-10-20",Money(Currency.JPY,2100),Money(Currency.JPY,2000),Money(Currency.JPY,100),Money(Currency.JPY,0),platformConfirmed=true,clearingDate="2026-10-20",type=RepaymentType.PARTIAL,allocations=listOf(RepaymentAllocationInput(bill.id,null,2000,100,0)),eventId=alreadyPaid)
             val review=repo.previewRepayment(book,repayment)
             assertEquals(2400L,review.expenses.single().beforeMinor);assertEquals(400L,review.expenses.single().afterMinor)
             assertTrue(review.balances.none{it.account.id==bank})
             assertEquals(alreadyPaid,repo.commitFinancialLedger(review))
+            val state=repo.financialReviewState(book)
+            val decision=state.ledger.reviewStatements(state.finance.statementBatches,state.finance.statementDecisions).single().decisions.single()
+            assertFalse(decision.active);assertEquals(sourcePosting,decision.current?.postingId)
+            assertEquals("2026-10-19",decision.original.occurredDate);assertEquals("2026-10-20",decision.current?.occurredDate)
+            repo.acceptStatementDifference(repo.previewStatementDifference(book,file.file_id,row.row_id,sourcePosting,"再確認"))
             s=repo.snapshot(repo.dao.book(book)!!).first()
             assertEquals(2,s.events.size);assertEquals(7600L,s.balance(s.accounts.first{it.id==bank}));assertEquals(8000L,s.balance(s.accounts.first{it.id==loan}))
             assertEquals(8000L,s.contractRemaining(contract));assertEquals(0L,s.billOutstanding(bill).totalMinor)

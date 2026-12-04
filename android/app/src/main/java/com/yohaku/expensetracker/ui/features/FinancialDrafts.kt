@@ -217,7 +217,7 @@ private sealed interface DraftRowsRead {
         "POOL_PAYMENT","ARRANGEMENT"->LaunchedEffect(context){onOpenAdjustment(context)}
         "ARRANGEMENT_REVIEW"->FinancialReconciliationEditor(s,a,f,requireNotNull(plan),vm,onClose,onBill,onParent)
         "BORROW"->FinancialBorrowingEditor(s,a,vm,onClose,context.opening,contract,context.targetId,context.statement)
-        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate,context.statement,resume=true)
+        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate,context.statement,resume=true,requestId=context.requestId)
         "BILL"->FinancialBillConfirmationEditor(s,a.id,f.bills.first{it.id==context.billId},Currency.valueOf(a.currency),vm,onClose)
         "LIMIT_CONFIG"->if(l!=null)CreditLimitConfigEditor(s,a,l.configs.filter{it.accountId==a.id}.maxByOrNull{it.version},vm,onClose)
         "LIMIT_GROUP"->if(l!=null)CreditLimitGroupEditor(s,a,l.groups.firstOrNull{it.id==context.targetId},l,vm,onClose)

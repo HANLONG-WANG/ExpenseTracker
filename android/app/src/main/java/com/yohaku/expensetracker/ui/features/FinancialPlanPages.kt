@@ -80,7 +80,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         if(check) {
                             val stalePlans=finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet()
                             val rows=s.financialAccountSummary(finance,plan.accountId,java.time.LocalDate.now(vm.repository.clock).toString(),stalePlans).rows
-                            DebitCheckSheet(s,row,rows,{check=false},onObserved,onConfirm,onPayment,onPay)
+                            DebitCheckSheet(s,row,{check=false},onObserved,onConfirm,onPayment,onPay)
                         }
                     }
                     FinancialBillPayment(s,row,onPay,onPayment,"period")

@@ -17,6 +17,17 @@ class RepaymentAllocationValidationTest {
         val event=base.events.single();val repayment=base.repayments.single()
         return base.copy(events=rows.map{event.copy(id=it.eventId)},repayments=rows.map{repayment.copy(eventId=it.eventId,platformConfirmed=true,clearingDate="2026-10-15")},repaymentAllocations=rows)
     }
+    @Test fun crossCurrencyTargetWithUnknownSplitNeedsReceiptOrDocumentedConversion() {
+        val base=x.pending(x.snapshot(),500)
+        val row=base.repaymentAllocations.single().copy(principalMinor=null,interestMinor=null,feeMinor=null,
+            creditedMinor=300,creditedCurrency="JPY",creditEvidence="明細 #1")
+        val event=base.events.single().copy(currency="USD",amountMinor=500)
+        val pending=base.repayments.single().copy(receivedMinor=null,principalMinor=null)
+        fun snapshot(payment:FinancialRepaymentEntity)=base.copy(events=listOf(event),repayments=listOf(payment),repaymentAllocations=listOf(row))
+        assertNull(snapshot(pending).pendingCredits()[row.id])
+        assertEquals(300L,snapshot(pending.copy(explainedInSourceMinor=220,paymentEvidence="両替明細")).pendingCredits()[row.id])
+        assertEquals(300L,snapshot(pending.copy(receivedMinor=400)).pendingCredits()[row.id])
+    }
     @Test fun pendingKnownComponentsAndCashBoundAllAllocationsIncludingPartialRows() {
         val rows=listOf(allocation("a"),allocation("b",bill="other"))
         assertFalse(repaymentAllocationsWithinAmounts(rows,1000,null,null,null,null))

@@ -62,6 +62,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var billChooser by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var billId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var financialSeedJson by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var repaymentRow by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     val seed=financialSeedJson?.let{vm.repository.json.decodeFromString<StatementSupplementSeed>(it)}
     val route by vm.route.collectAsStateWithLifecycle()
     val returned by vm.statementReturn.collectAsStateWithLifecycle()
@@ -157,6 +158,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             val suggested=suggestions[row.row_id].orEmpty()
             if(exact!=null||group==5)emptyList() else file.rankedCandidates(row,postings.values.toList()).filter{post->
                 post.postingId in suggested||post.postingId==manual?.saved?.postingId||
+                    manual!=null&&!manual.active&&(post.eventId==manual.original.eventId ||
+                        kotlin.math.abs(file.dayDifference(row,post))<=4 && post.amount.compareTo(sourceAmount)==0)||
                     post.postingId in owners&&(file.postingDate(post)==row.date&&post.amount.compareTo(sourceAmount)==0||
                         post.merchant.isNotBlank()&&post.merchant.equals(row.summary.trim(),ignoreCase=true))
             }
@@ -200,7 +203,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         },ledger={
             YText(status,12,Modifier.testTag("statement-status-${row.row_id}"),color=LocalYohaku.current.warm)
             val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
+            if(manual!=null&&!manual.active){
+                val old=manual.original
+                YText(word("原确认","前回の確認")+" · "+old.occurredDate+" / "+old.postedDate+" · "+old.currency+" "+old.amount,12)
+                manual.current?.let{post->YText(word("当前记账","現在の記録")+" · "+post.occurredDate+" / "+post.postedDate+" · "+post.currency+" "+post.amount,12)}
+            }
             if(linked!=null)YLink(word("对应记账","対応記録")+" · "+linked.merchant.ifBlank{linked.date},{onRecord(linked)},Modifier.testTag("statement-open-record-${row.row_id}"))
+            if(row.direction=="out" && activeAccount?.type==AccountType.BANK.name &&
+                (manual==null||manual.active) && (linked?.kind in setOf("EXPENSE","REPAYMENT") || linked==null&&group==1)){
+                YButton(word("核对实际还款","実際の返済を確認"),{repaymentRow=row.row_id},
+                    Modifier.fillMaxWidth().testTag("statement-repay-"+row.row_id))
+            }
             if(manual?.active!=true&&tied)YText(word("同日同额，需选择","同日・同額のため選択"),12,bold=true)
             var limit by rememberSaveable(batchId,row.row_id){mutableIntStateOf(5)}
             if(manual?.active!=true)for(post in candidates.take(limit)){
@@ -435,6 +448,25 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
             if(current.actions.all{it is StatementAction.Add})YLink(word("继续选择其他流水","ほかの明細も選ぶ"),{trial=null;choosingMore=true})
         }}
+        repaymentRow?.let{id->file.rows.find{it.row_id==id}?.let{row->
+            val post=postings[exactByRow[id]?.postingId?:decisionsByRow[id]?.takeIf{it.active}?.saved?.postingId]
+            val previous=s.repayments.find{it.eventId==post?.eventId}
+            val debts=s.accounts.filter{AccountType.valueOf(it.type).debt && (if(previous!=null)it.id==previous.debtAccountId else it.active)}
+            fun open(debt:String){
+                val draft=StatementSupplementSeed(s.book.id,account.id,row,EntryKind.REPAYMENT,
+                    post?.occurredDate?:row.occurred_date?:row.date,post?.postedDate?:row.posted_date?:row.date,
+                    batchId=p.batch.id,reviewedPostingId=post?.postingId,reviewedEventRevision=post?.let{s.visibleById[it.eventId]?.revision})
+                financialSeedJson=vm.repository.json.encodeToString(StatementSupplementSeed.serializer(),draft)
+                financialAccount=debt;financialKind=EntryKind.REPAYMENT.name;repaymentRow=null
+            }
+            if(post==null&&file.date_basis!="posted_date"&&row.posted_date==null){
+                LaunchedEffect(id){repaymentRow=null;supplement=id}
+            }else if(debts.size==1){LaunchedEffect(id){open(debts.single().id)}}
+            else YSheet(word("选择还款账户","返済先を選択"),{repaymentRow=null}){
+                debts.forEach{d->YButton(d.name+" · "+d.currency,{open(d.id)},Modifier.fillMaxWidth())}
+                if(debts.isEmpty())YText(word("此账本还没有可选的债务账户","この帳簿には選択可能な債務口座がありません"),13)
+            }
+        }}
         if(account.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,{supplement=null},
             if(postings.values.any{it.accountId==account.id&&it.direction==row.direction&&it.currency==row.settlement.currency&&it.postingId !in owners})
                 ({supplement=null;rowId=id})else null,{add->supplement=null;stage(add)},{draft->supplement=null;onSupplement(draft.copy(batchId=p.batch.id))},{draft:StatementSupplementSeed,debt:String->
@@ -502,8 +534,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }
     val debt=s.accounts.find{it.id==financialAccount}
     fun returnToRow(){vm.statementReturn.value=seed;financialSeedJson=null;financialKind=null;financialAccount=null}
-    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,::returnToRow,statementSeed=seed)
-    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,::returnToRow,statementSeed=seed)
+    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,::returnToRow,eventId=seed?.reviewedPostingId?.let{postings[it]?.eventId},statementSeed=seed)
+    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,::returnToRow,eventId=seed?.reviewedPostingId?.let{postings[it]?.eventId},statementSeed=seed)
 }
 
 @Composable private fun StatementItem(content:@Composable ColumnScope.()->Unit) {

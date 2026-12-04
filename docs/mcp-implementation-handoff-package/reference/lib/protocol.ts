@@ -101,7 +101,7 @@ function statementEvidenceErrors(data:any,context:any):string[] {
  });
  return errors;
 }
-export const commandBatchRules = '按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交整期凭据。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。';
+export const commandBatchRules = '按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交整期凭据。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。当手机能力声明 allocations[].credited 时，有目标归属凭据才填该目标的 credited 与 creditEvidence。已有实际出账传 eventId，补证时完整保存原分配；linkedTransferEventId 仅指先前转入付款账户的换汇。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。';
 
 const rowCommands = new Set(['statement.accept','statement.unlink','statement.supplement','statement.confirmActual']);
 export function commandResultReview(plan:any,context:any,catalog:any,records:any) {

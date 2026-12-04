@@ -93,6 +93,7 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
     val byPlan=plans.associateBy{it.id}
     val pendingIds=repayments.filter{!it.platformConfirmed&&it.eventId in visibleById}.map{it.eventId}.toSet()
     val pendingByBill=repaymentAllocations.filter{it.eventId in pendingIds}.groupBy{it.billId}
+    val credits=pendingCredits()
     val definitions=plans.filter{it.id in stale}.associate{p->p.id to p.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}}
     val comparable=definitions.filter{(id,input)->input!=null&&comparableScope(f,byPlan.getValue(id),input)}.keys
     val partial=definitions.filter{(id,definition)->definition!=null&&definition.confirmationIssues.isNotEmpty()&&
@@ -100,10 +101,11 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
     return f.bills.filter{it.active&&it.planId in byPlan}.map{b->
         val plan=byPlan.getValue(b.planId)
         val pending=pendingByBill[b.id].orEmpty()
-        val known=pending.all{pendingRepaymentAmountKnown(it.eventId)}
-        val principal=if(known)pending.map{it.principalMinor}.knownTotal()else null
-        val fee=if(known)pending.sumOf{addExact(it.interestMinor!!,it.feeMinor!!)} else null
-        val paid=if(principal!=null&&fee!=null)addExact(principal,fee)else null
+        val known=pending.all{credits[it.id]!=null}
+        val splitKnown=known && pending.all{it.componentTotal()==credits[it.id]}
+        val principal=if(splitKnown)pending.map{it.principalMinor}.knownTotal()else null
+        val fee=if(splitKnown)pending.sumOf{addExact(it.interestMinor!!,it.feeMinor!!)} else null
+        val paid=pending.fold(0L){sum,row->addExact(sum,credits[row.id]?:0L)}
         val basis=b.basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it)}
         val outdated=!b.confirmed&&b.planId in stale&&(b.planId !in partial||b.id in partial[b.planId]!!.confirmationBlockedBills)
         val projection=definitions[b.planId]?.projections?.firstOrNull{it.number==b.number&&it.date==b.predictedDate}
@@ -113,14 +115,14 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
         val remaining=billOutstanding(b,feeUnknown=b.hasUnknownPredictedFee()||deferral!=null&&deferral.cardPaymentFeeMinor==null)
         val principalEvidenced=plan.sourceEventId?.let{settlementByEvent[it]?.confirmed}!=false&&
             (!outdated||deferral!=null&&financialSourcePrincipal(deferral.id,plan.accountId)?.minor==b.predictedPrincipalMinor)
-        val lower=if(remaining.feeUnknown&&usable&&principalEvidenced)remaining.principalMinor?.let{p->principal?.let{subtractExact(p,it).coerceAtLeast(0)}} else null
+        val lower=if(remaining.feeUnknown&&usable&&principalEvidenced)remaining.principalMinor?.let{p->subtractExact(p,principal?:paid).coerceAtLeast(0)} else null
         val priorFeeTotal=if(remaining.feeUnknown&&deferral!=null&&b.predictedPrincipalMinor!=null)
             basis?.previousFeeInclusiveTotalMinor?:legacyDeferredFees[DeferredFeePeriod(deferral.id,b.id,b.date,b.predictedPrincipalMinor,plan.currency)]
             else null
         val gross=if(remaining.feeUnknown)priorFeeTotal?:b.predictedTotalMinor else b.totalMinor
-        val need=if(usable&&paid!=null&&gross!=null)subtractExact(addExact(remaining.totalMinor,subtractExact(gross,b.totalMinor)),paid).coerceAtLeast(lower?:0L) else null
-        val amountPaid=paid?.let{addExact(it,addExact(remaining.paidPrincipalMinor,remaining.paidFeeMinor))}
-        val awaiting=amountPaid?.takeIf{!b.confirmed&&it>0&&need==0L}
+        val need=if(usable&&gross!=null)subtractExact(addExact(remaining.totalMinor,subtractExact(gross,b.totalMinor)),paid).coerceAtLeast(lower?:0L) else null
+        val amountPaid=addExact(paid,addExact(remaining.paidPrincipalMinor,remaining.paidFeeMinor))
+        val awaiting=amountPaid.takeIf{!b.confirmed&&it>0&&need==0L}
         val definition=definitions[b.planId]
         val rulePayerChanged=if(outdated&&definition!=null&&definition.paymentAccountId==null&&basis!=null&&usable) {
             val effective=f.rules.cardRule(plan.accountId,definition.ruleWindow(b,basis).end,plan.mode)
@@ -143,6 +145,6 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
             pending.isNotEmpty()->"PENDING_CLEARING"
             else->null
         }
-        FinancialStatementRow(plan,b,remaining,principal,fee,paid,need.takeUnless{awaiting!=null},if(known)pending.sumOf{it.feeMinor!!}else null,issue,lower,awaiting,usable,cashAccountId,gross?.let{subtractExact(it,b.totalMinor)}?:0)
+        FinancialStatementRow(plan,b,remaining,principal,fee,paid,need.takeUnless{awaiting!=null},if(splitKnown)pending.sumOf{it.feeMinor!!}else null,issue,lower,awaiting,usable,cashAccountId,gross?.let{subtractExact(it,b.totalMinor)}?:0)
     }.sortedWith(compareBy<FinancialStatementRow>{it.bill.date}.thenBy{it.plan.name}.thenBy{it.bill.number})
 }

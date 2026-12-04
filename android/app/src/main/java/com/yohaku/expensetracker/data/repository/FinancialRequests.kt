@@ -37,9 +37,9 @@ internal fun FinancialStatementRow.grossMinor():Long? = if(!comparableAmount)nul
 internal fun BookSnapshot.allocatedPayments(ids:Set<String>):List<ReflectedPayment>? {
     val allocations=repaymentAllocations.filter{it.billId in ids&&it.eventId in visibleById}
     val known=repayments.filter{it.platformConfirmed}.map{it.eventId}.toSet()
-    if(allocations.any{it.eventId !in known&&!pendingRepaymentAmountKnown(it.eventId)})return null
-    return allocations.groupBy{it.eventId to requireNotNull(it.billId)}.map{(pair,parts)->
-        ReflectedPayment(pair.first,pair.second,parts.sumOf{Math.addExact(requireNotNull(it.principalMinor),Math.addExact(requireNotNull(it.interestMinor),requireNotNull(it.feeMinor)))})
+    val credits=pendingCredits()
+    return allocations.filter{it.eventId in known||credits[it.id]!=null}.groupBy{it.eventId to requireNotNull(it.billId)}.map{(pair,parts)->
+        ReflectedPayment(pair.first,pair.second,parts.sumOf{if(it.eventId in known)requireNotNull(it.componentTotal()) else requireNotNull(credits[it.id])})
     }.sortedWith(compareBy({it.eventId},{it.billId}))
 }
 
@@ -68,7 +68,7 @@ internal fun BookSnapshot.requestFunding(f:FinancialGraph,rows:List<FinancialSta
     val amount=if(unknownCutoff)null else if(platform)remainingRequest(requireNotNull(r.amountMinor),paid,facts.reflected)
         else if(selected.isEmpty()&&!facts.detailsVerified&&facts.adjustments.isEmpty())null
         else selected.map{it.rollingMinor}.knownTotal()?.let{Math.addExact(it,facts.adjustments.sumOf{a->a.minor}).coerceAtLeast(0)}
-    val pending=!facts.detailsVerified||selected.any{facts.verifiedRevisions[it.bill.id]!=it.bill.revision}
+    val pending=!facts.detailsVerified||selected.any{it.cashIssue=="PENDING_CLEARING_AMOUNT"}||selected.any{facts.verifiedRevisions[it.bill.id]!=it.bill.revision}
     return RequestFunding(r,ids,amount,platform,!platform&&selected.any{!it.bill.confirmed}&&pending,pending)
 }
 

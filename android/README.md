@@ -980,3 +980,5 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 修订扣款日使用日历。截至时点可以选择日期、小时和分钟，新录值沿用账本时钟的时区，已有凭据保留其 UTC 偏移。高级时间设置可改时区或清空时点。更改原件载明的时点后，可恢复原值或切换到手动凭据再预览。
 
 阶段 5 的设备验收用 CommandFinanceExecutionTest 的 wholePeriodRevisionsReplaceOnlyCoveredBillsAndUndoRestoresDates、matchingPeriodTotalsNeverConfirmOffsettingUnreviewedRows，DatabaseUpgradeTest 的 version48JournalSurvivesNewPeriodReceiptTable 和 BackupRoundTripTest 的 exportMutateRestorePreservesWholeApplicationData。在 S24 基准用 looks=all、visual=true 跑 StatementFileWorkflowTest 的 periodCompositionStatusRevisionBankAndCommandAcrossLooks，检查 `phase-d-statements-standard/{theme}-{language}-5-{composition,status,revision,bank,command}.png` 共 30 张。组成图展开期次，修订图选中 11 月 6 日，命令图取自本机自动试运行。
+
+阶段 6 使用 Room v50。还款目标可独立留存已知可抵额、币种与依据。设备回归见 FinancialRepaymentFlowTest.sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks、CommandFinanceExecutionTest.existingDebitPartialEvidenceThenClearingUsesSamePostingAndUndoRestoresBothStages、DatabaseUpgradeTest.version49UndoRestoresOriginalAllocationAndDetectsNewEvidence 及 BackupRoundTripTest。视觉测试截图写入外部 files/phase-c-repayment/。
