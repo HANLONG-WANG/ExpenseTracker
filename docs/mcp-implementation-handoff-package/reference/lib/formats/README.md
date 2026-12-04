@@ -78,3 +78,7 @@ ZIP包括根目录 `manifest.json` 和 `images/<receipt_id>/<image_id>` 小票�
 - `receipt-items.invalid.json`：商品引用了不属于本条来源图片的ID，结构合法但语义拒绝。
 
 有效示例只证明文件格式；能否关联取决于当前账本真实数据及导出修订。
+
+### 整期请求凭据（Room 49）
+
+云端按本任务能力清单使用 financialRequest.confirm。仅在流水任务声明 request_amount_basis=true 和 period-evidence-v1 时，原件金额口径与截至时点可写入 statement_info.amount_basis、amount_as_of；旧任务省略。单期仍用已有命令。还款后余额 7,000 已包含实付 3,000 时，覆盖项只备 7,000。示例及撤销语义以本次办理任务附带的协议与能力清单为准。

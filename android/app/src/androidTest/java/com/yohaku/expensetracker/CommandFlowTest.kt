@@ -159,7 +159,7 @@ class CommandFlowTest {
         claim();tap("statement-archive-only");tap("cloud-open-batch-${monthly.file_id}")
         ui.revealOnPage("statement-summary")
         shot("$theme-$language-received-period")
-        ui.revealOnPage("statement-head-evidence-only")
+        ui.revealOnPage("statement-open-request")
         ui.onAllNodesWithTag("statement-confirm-bill-info").assertCountEquals(0)
         fun openPage(location:StatementLocation,name:String) {
             val tag="statement-location-${location.file_id}-${location.page}-${location.line}"

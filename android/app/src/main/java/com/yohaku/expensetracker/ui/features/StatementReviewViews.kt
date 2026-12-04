@@ -43,7 +43,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false) {
+@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false,sourceLabel:String?=null,ledgerLabel:String?=null) {
     val t=LocalYohaku.current
     val line=t.line
     val space=Arrangement.spacedBy(6.dp)
@@ -62,14 +62,14 @@ import com.yohaku.expensetracker.ui.theme.*
             actions()
         }
         "journal"->Row(base.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YText(date.takeLast(5).replace('-','/'),12,Modifier.width(40.dp),number=true)
+            YText(if(date.length==7)date.takeLast(2)+"月" else date.takeLast(5).replace('-','/'),12,Modifier.width(40.dp),number=true)
             Column(Modifier.weight(1f).drawBehind{drawLine(line,Offset.Zero,Offset(0f,size.height))}.padding(start=12.dp),verticalArrangement=space){
-                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("原件","原本")else word("账本","帳簿"),11,color=t.muted);ledger();actions()
+                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本","帳簿"),11,color=t.muted);ledger();actions()
             }
         }
         else->Column(base.background(t.soft,RoundedCornerShape(18.dp)).padding(14.dp),verticalArrangement=space){
-            YText((if(ledgerOnly)word("账本记录","帳簿の記録")else word("流水","明細"))+"   "+date,11,color=t.muted);source();evidence()
-            YText("⇣  "+if(ledgerOnly)word("原件","原本")else word("账本记录","帳簿の記録"),11,color=t.muted)
+            YText((if(ledgerOnly)word("账本记录","帳簿の記録")else sourceLabel?:word("流水","明細"))+"   "+date,11,color=t.muted);source();evidence()
+            YText("⇣  "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本记录","帳簿の記録"),11,color=t.muted)
             Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=space){ledger()}
             Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
         }
@@ -103,7 +103,7 @@ import com.yohaku.expensetracker.ui.theme.*
     if(sourceAmount.toBigDecimal().compareTo(postingAmount.toBigDecimal())==0)word("关联此记录","この記録に関連付け")
     else word("关联此记录，保留金额差异","記録に関連付け、金額差を保持")
 
-@Composable private fun reviewIssue(code:String)=when(code){
+@Composable internal fun reviewIssue(code:String)=when(code){
     "PAYMENT_ACCOUNT_ABSENT"->word("该时点尚无此付款银行","この時点で引落口座が未登録")
     "NO_DEBT_PERIOD"->word("没有对应的债务期次","対象の債務回なし")
     "STATEMENT_PARTIAL"->word("交易区间有缺页或待核项","取引明細に不足・要確認項目あり")

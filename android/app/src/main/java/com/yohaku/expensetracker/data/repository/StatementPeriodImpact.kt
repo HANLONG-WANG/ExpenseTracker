@@ -19,7 +19,7 @@ fun StatementBatchEntity.componentLinks():Map<String,StatementComponentLink> =
 data class PeriodComponentEvidence(val batchId:String,val index:Int,val rowId:String?,val billId:String?,val active:Boolean,val statementMonth:YearMonth,val originalPeriod:String?,
     val kind:String,val amount:FileMoney?,val locations:List<StatementLocation>,val sourceRef:String?)
 data class PeriodComposition(val accountId:String,val month:YearMonth,val currency:String,
-    val bills:List<FinancialStatementRow>,val knownMinor:Long,val unknown:List<String>,val evidence:List<PeriodComponentEvidence>)
+    val bills:List<FinancialStatementRow>,val knownMinor:Long,val unknown:List<String>,val evidence:List<PeriodComponentEvidence>,val refunds:List<PeriodRefund> = emptyList(),val adjustments:List<PeriodAdjustment> = emptyList())
 
 internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity):YearMonth? {
     // The rule and predicted date on the bill identify its original cycle even after a debit-date confirmation.
@@ -37,20 +37,26 @@ internal fun BookSnapshot.componentTargets(finance:FinancialGraph,file:Statement
         val plan=plans[bill.planId]?:return@filter false
         val month=originalMonth(finance,plan,bill)
         bill.active && (c.payment?.installment_number==null||c.payment.installment_number==bill.number) &&
-            (c.kind!="installment"||plan.mode=="INSTALLMENT") &&
+            (c.kind!="installment"||plan.mode in setOf("INSTALLMENT","FIXED_LOAN")) &&
             (c.kind!="revolving"||plan.mode in setOf("REVOLVING","CREDIT_LINE")) &&
             (file.statement_info?.original_period==null||month==null||file.statement_info.original_period==month.toString())
     }.sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number}.thenBy{it.id})
 }
 
-internal fun FinancialReviewState.periodComposition(accountId:String,month:YearMonth,asOf:LocalDate,batches:List<StatementBatchEntity> = emptyList()):PeriodComposition {
+internal fun FinancialReviewState.periodComposition(accountId:String,month:YearMonth,asOf:LocalDate,batches:List<StatementBatchEntity> = emptyList()):PeriodComposition = ledger.periodComposition(finance,accountId,month,asOf,batches)
+
+internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:String,month:YearMonth,asOf:LocalDate,batches:List<StatementBatchEntity>,assignedPeriods:Map<String,YearMonth> = emptyMap()):PeriodComposition {
+    val ledger=this
     val account=ledger.accounts.single{it.id==accountId}
     val stale=finance.plans.filter{it.active&&it.accountId==accountId&&predictionEvidenceIssue(ledger,finance,it,true)!=null}.map{it.id}.toSet()
-    val summary=ledger.financialAccountSummary(finance,accountId,asOf.toString(),stale)
+    val summary=ledger.buildFinancialAccountSummary(finance,accountId,asOf.toString(),stale,emptyList(),includeRequests=false)
     val incomplete=mutableListOf<String>()
+    val periodReceipts=finance.currentRequests().filter{it.accountId==accountId}
+    val receiptMonths=periodReceipts.flatMap{r->r.facts().billIds.map{it to YearMonth.parse(r.originalPeriod)}}.groupBy({it.first},{it.second})
+    val sourceMonths=finance.requests.filter{it.sourceBatchId!=null}.associate{it.sourceBatchId to it.originalPeriod}
     val allEvidence=batches.filter{it.bookId==ledger.book.id&&it.accountId==accountId}.flatMap{batch->
         val file=FileProtocols.statement(batch.originalJson)
-        val statementMonth=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:file.to.take(7))
+        val statementMonth=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:assignedPeriods[batch.id]?.toString()?:sourceMonths[batch.id]?:file.to.take(7))
         if(statementMonth==month){
             if(!file.complete||file.issues.isNotEmpty())incomplete+="STATEMENT_PARTIAL"
             if(file.statement_info?.components_complete==false)incomplete+="STATEMENT_COMPONENT_PENDING"
@@ -67,7 +73,7 @@ internal fun FinancialReviewState.periodComposition(accountId:String,month:YearM
     }
     val evidence=allEvidence.filter{it.statementMonth==month}
     val cited=allEvidence.filter{it.active}.groupBy{it.billId}.mapValues{(_,facts)->facts.map{it.statementMonth}.distinct().singleOrNull()}
-    val groups=summary.rows.groupBy{ledger.originalMonth(finance,it.plan,it.bill)?:cited[it.bill.id]}
+    val groups=summary.rows.groupBy{ledger.originalMonth(finance,it.plan,it.bill)?:cited[it.bill.id]?:receiptMonths[it.bill.id]?.distinct()?.singleOrNull()}
     val rows=groups[month].orEmpty()
     val unknown=buildList {
         addAll(incomplete)
@@ -84,7 +90,10 @@ internal fun FinancialReviewState.periodComposition(accountId:String,month:YearM
         for(row in rows)if(row.outstanding.hasUnpaidObligation&&(row.cashRequiredMinor==null||
             row.cashIssue in setOf("FEE_PENDING","STALE_PLAN","PREVIOUS_ESTIMATE","PRINCIPAL_SPLIT_PENDING")))add(row.cashIssue?:"UNKNOWN_AMOUNT")
     }.distinct()
-    return PeriodComposition(accountId,month,account.currency,rows,rows.sumOf{it.cashRequiredMinor?:0L},unknown,evidence)
+    val refunds=ledger.periodRefunds(finance,summary.rows).filter{it.month==month}
+    val cash=ledger.periodCashRows(finance,summary.rows,refunds).associateBy{it.bill.id}
+    val adjustments=finance.currentRequests().find{it.accountId==accountId&&it.originalPeriod==month.toString()}?.facts()?.adjustments.orEmpty()
+    return PeriodComposition(accountId,month,account.currency,rows,(rows.sumOf{cash[it.bill.id]?.rollingMinor?:0L}+adjustments.sumOf{it.minor}).coerceAtLeast(0),unknown,evidence,refunds,adjustments)
 }
 
 @Serializable data class ReviewAmount(val minor:Long?,val currency:String,val issues:List<String> = emptyList(),val estimated:Boolean=false)
@@ -95,21 +104,37 @@ internal fun FinancialReviewState.periodComposition(accountId:String,month:YearM
 internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState,accountId:String,month:YearMonth,asOf:LocalDate,beforeBatches:List<StatementBatchEntity> = emptyList(),afterBatches:List<StatementBatchEntity> = beforeBatches,sourceBank:String?=null):StatementPeriodImpact {
     val account=before.ledger.accounts.single{it.id==accountId}
     val debt=AccountType.valueOf(account.type).debt
+    fun FinancialReviewState.schedule(group:PeriodComposition):List<Pair<String?,String>> {
+        val receipt=finance.currentRequests().find{it.accountId==group.accountId&&it.originalPeriod==group.month.toString()}
+        val request=receipt?.let{ledger.requestFunding(finance,group.bills,it)}
+        return group.bills.filterNot{it.bill.id in request?.covered.orEmpty()}.map{it.cashAccountId to it.bill.date}+
+            listOfNotNull(request?.request?.let{it.paymentAccountId to it.paymentDate})
+    }
     fun FinancialReviewState.period(m:YearMonth,batches:List<StatementBatchEntity>):List<PeriodComposition> = if(debt)listOf(periodComposition(accountId,m,asOf,batches))
-        else ledger.accounts.filter{AccountType.valueOf(it.type).debt}.map{periodComposition(it.id,m,asOf,batches)}.filter{p->p.bills.any{it.cashAccountId==accountId}}
-    fun amount(groups:List<PeriodComposition>):ReviewAmount {
+        else ledger.accounts.filter{AccountType.valueOf(it.type).debt}.map{periodComposition(it.id,m,asOf,batches)}.filter{p->schedule(p).any{it.first==accountId}}
+    fun FinancialReviewState.amount(groups:List<PeriodComposition>):ReviewAmount {
         if(!debt && groups.isEmpty())return ReviewAmount(null,account.currency,listOf("NO_DEBT_PERIOD"))
         if(groups.any{it.currency!=account.currency})return ReviewAmount(null,account.currency,listOf("UNKNOWN_CONVERSION"))
-        val rows=groups.flatMap{it.bills}.filter{debt||it.cashAccountId==accountId}
-        return ReviewAmount(rows.sumOf{it.cashRequiredMinor?:0L},account.currency,groups.flatMap{it.unknown}.distinct(),rows.any{!it.bill.confirmed&&it.outstanding.hasUnpaidObligation})
+        var total=0L
+        var estimated=false
+        for(group in groups){
+            val receipt=finance.currentRequests().find{it.accountId==group.accountId&&it.originalPeriod==group.month.toString()}
+            val funding=receipt?.let{ledger.requestFunding(finance,group.bills,it)}
+            val rows=group.bills.filter{debt||(if(it.bill.id in funding?.covered.orEmpty())receipt?.paymentAccountId else it.cashAccountId)==accountId}
+            total+=rows.sumOf{it.grossMinor()?:0L}+group.refunds.filter{debt||it.payer==accountId}.sumOf{it.minor}
+            if(debt||receipt?.paymentAccountId==accountId)total+=group.adjustments.sumOf{it.minor}
+            estimated=estimated||rows.any{!it.bill.confirmed&&it.outstanding.hasUnpaidObligation}
+        }
+        return ReviewAmount(total,account.currency,groups.flatMap{it.unknown}.distinct(),estimated)
     }
     val left=before.period(month,beforeBatches)
     val right=after.period(month,afterBatches)
     val next=month.plusMonths(1)
     val nextLeft=before.period(next,beforeBatches)
     val nextRight=after.period(next,afterBatches)
-    val currentRows=(left+right).flatMap{it.bills}
-    val payers=if(!debt)setOf(accountId)else (currentRows+(nextLeft+nextRight).flatMap{it.bills}).mapNotNull{it.cashAccountId}.toSet()+setOfNotNull(sourceBank)
+    val currentDates=left.flatMap{before.schedule(it)}+right.flatMap{after.schedule(it)}
+    val nextDates=nextLeft.flatMap{before.schedule(it)}+nextRight.flatMap{after.schedule(it)}
+    val payers=if(!debt)setOf(accountId)else (currentDates+nextDates).mapNotNull{it.first}.toSet()+setOfNotNull(sourceBank)
     fun bank(state:FinancialReviewState,id:String,day:LocalDate,issues:List<String>):ReviewAmount {
         val payer=state.ledger.accounts.find{it.id==id}?:return ReviewAmount(null,(after.ledger.accounts+before.ledger.accounts).first{it.id==id}.currency,listOf("PAYMENT_ACCOUNT_ABSENT"))
         val stale=state.finance.plans.filter{it.active&&predictionEvidenceIssue(state.ledger,state.finance,it,true)!=null}.map{it.id}.toSet()
@@ -119,12 +144,12 @@ internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState
         return ReviewAmount(balance,payer.currency,issues+listOfNotNull(if(balance==null)"UNKNOWN_AMOUNT" else null),step?.baselineEstimated==true)
     }
     val banks=payers.sorted().map{id->
-        val debitRows=currentRows.filter{it.cashAccountId==id}.ifEmpty{(nextLeft+nextRight).flatMap{it.bills}.filter{it.cashAccountId==id}}
-        val date=maxOf(asOf,LocalDate.parse(debitRows.maxOfOrNull{it.bill.date}?:asOf.toString()))
+        val debitRows=currentDates.filter{it.first==id}.ifEmpty{nextDates.filter{it.first==id}}
+        val date=maxOf(asOf,LocalDate.parse(debitRows.maxOfOrNull{it.second}?:asOf.toString()))
         BankReviewChange((after.ledger.accounts.find{it.id==id}?:before.ledger.accounts.first{it.id==id}).name,date.toString(),ReviewChange(
             bank(before,id,date,left.flatMap{it.unknown}.distinct()),bank(after,id,date,right.flatMap{it.unknown}.distinct())))
     }
-    return StatementPeriodImpact(month,ReviewChange(amount(left),amount(right)),ReviewChange(amount(nextLeft),amount(nextRight)),banks)
+    return StatementPeriodImpact(month,ReviewChange(before.amount(left),after.amount(right)),ReviewChange(before.amount(nextLeft),after.amount(nextRight)),banks)
 }
 
 internal object BillingMonthSerializer:kotlinx.serialization.KSerializer<YearMonth> {

@@ -185,6 +185,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             fun openTimelineItem(item:CashTimelineItem) {
                 sheet=null
                 when(item.kind) {
+                    "REQUEST"->openFinancial(item.sourceId,item.scheduledDate.take(7))
                     "BILL"->{
                         val bill=vm.financialState.value?.bills?.firstOrNull{it.active&&item.id=="bill:${it.id}"}
                         if(bill!=null&&item.scheduledDate<today.toString())openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")

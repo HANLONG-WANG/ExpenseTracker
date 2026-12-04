@@ -11,7 +11,7 @@ type Statement = {
  source:string; from:string; to:string; account_currency:string; date_basis:string; complete:boolean; issues:string[]; rows:Row[];
  opening_balance?:Endpoint; closing_balance?:Endpoint;
  statement_info?:{scope?:string; status?:string; original_period?:string; period_from?:string; period_to?:string; closing_date?:string; payment_date?:string;
-  total?:Amount; principal?:Amount; fees?:Amount; components_complete?:boolean; components?:Component[]};
+  amount_basis?:string; amount_as_of?:string; total?:Amount; principal?:Amount; fees?:Amount; components_complete?:boolean; components?:Component[]};
 };
 
 export function StatementPreview({data,language='zh'}:{data:Statement;language?:string}) {
@@ -36,6 +36,7 @@ export function StatementPreview({data,language='zh'}:{data:Statement;language?:
    {(info.period_from||info.period_to)&&<p className="muted">{word('账期','請求期間')} · {info.period_from??'…'} — {info.period_to??'…'}</p>}
    <p>{word('合计','合計')} <strong>{format(info.total)}</strong>
     {info.payment_date&&<> · {word('扣款日','引落日')} {info.payment_date}</>}</p>
+   {(info.amount_basis||info.amount_as_of)&&<p>{info.amount_basis==='gross'?word('抵付前应付','充当前の請求額'):info.amount_basis==='remaining'?word('已抵付后的余额','充当後の残額'):word('口径待核','基準を要確認')} · {info.amount_as_of??'—'}</p>}
    {(info.principal||info.fees||info.closing_date)&&<p className="muted">
     {[info.principal&&word('本金','元金')+' '+format(info.principal),info.fees&&word('息费','利息・手数料')+' '+format(info.fees),
       info.closing_date&&word('结账日','締日')+' '+info.closing_date].filter(Boolean).join(' · ')}

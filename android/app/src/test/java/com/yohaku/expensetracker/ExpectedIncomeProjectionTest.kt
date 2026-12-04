@@ -8,6 +8,23 @@ import org.junit.Test
 import java.time.LocalDate
 
 class ExpectedIncomeProjectionTest {
+    @Test fun repaymentAlreadyReflectedInPeriodBalanceIsDeductedOnlyOnce() {
+        val x=CashProjectionFixture(principal=10000)
+        val s=x.pending(x.snapshot(),3000)
+        val reflected=ReflectedPayment("payment",x.bill.id,3000)
+        val v=FinancialRequestInput("request",x.card.id,"2026-10","JPY",0,x.due,x.bank.id,"manual",7000,"confirmed","remaining",
+            "2026-10-15T18:00:00+09:00","selected",listOf(x.bill.id),listOf(reflected),reflectedKnown=true)
+        val evidence=v.toEntity("b",null,RequestFacts(v.billIds,v.reflected,emptyList(),emptyMap(),true))
+        val f=x.graph.copy(requests=listOf(evidence))
+        val cash=s.cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse(x.due))
+        assertEquals("REQUEST",cash.steps.single().item.kind)
+        assertEquals(-7000L,cash.steps.single().item.accountDeltaMinor)
+        assertEquals(7000L,s.financialAccountSummary(f,x.card.id,"2026-10-15").nextNeed)
+        val gross=evidence.copy(amountMinor=10000,basis="gross",factsJson=com.yohaku.expensetracker.data.files.FileProtocols.json.encodeToString(
+            RequestFacts.serializer(),evidence.facts().copy(reflected=emptyList())))
+        assertEquals(7000L,s.financialAccountSummary(f.copy(requests=listOf(gross)),x.card.id,"2026-10-15").nextNeed)
+    }
+
     @Test fun pendingAllocationNeedsWholePaymentEvidenceInTimelineAndAccountSummary() {
         val x=CashProjectionFixture();val pending=x.pending(x.snapshot(),300)
         val incomplete=pending.copy(repaymentAllocations=pending.repaymentAllocations.map{it.copy(interestMinor=null)})
@@ -23,6 +40,28 @@ class ExpectedIncomeProjectionTest {
         val row=awaitingReceipt.financialAccountSummary(x.graph,x.card.id,"2026-10-15").rows.single()
         assertEquals(300L,row.pendingTotalMinor)
     }
+    @Test fun refundAfterClosingStaysInFollowingPeriodWhenPredictionAlreadyAbsorbedIt(){
+        val x=CashProjectionFixture(principal=1000,due="2026-11-10")
+        val source=EventEntity("b","purchase","EXPENSE",x.card.id,"cat",1000,"JPY",1000,"2026-10-10","店","",
+            cardPaymentChoice="SINGLE",cardPaymentMode="SINGLE",cardBillingMonth="2026-10")
+        val next=source.copy(id="next",date="2026-11-01",cardBillingMonth="2026-11")
+        val refund=source.copy(id="refund",kind="REFUND",date="2026-11-03",amountMinor=300,cardBillingMonth=null)
+        val rule=FinancialRuleVersion("rule","b",x.card.id,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,10,x.bank.id))
+        val json=kotlinx.serialization.json.Json
+        val ruleRow=FinancialRuleEntity("b","rule",x.card.id,"SINGLE",1,rule.effectiveFrom,json.encodeToString(FinancialRuleVersion.serializer(),rule),0)
+        val p=x.plan.copy(origin="CARD_ENTRY",sourceEventId=source.id)
+        val basis=FinancialCalculationBasis(listOf("rule"),0,emptyList(),principalFacts=listOf(SchedulePrincipalFact(refund.id,refund.date,300,kind="REFUND")))
+        val b=x.bill.copy(ruleVersionId="rule",predictedDate="2026-11-10",predictedTotalMinor=700,predictedPrincipalMinor=700,predictedFeeMinor=0,
+            confirmedDate=null,confirmedAt=null,confirmedTotalMinor=null,confirmedFeeMinor=null,confirmedPrincipalMinor=null,basisJson=json.encodeToString(FinancialCalculationBasis.serializer(),basis))
+        val f=x.graph.copy(plans=listOf(p,p.copy(id="next-plan",sourceEventId=next.id)),bills=listOf(b,b.copy(id="next-bill",planId="next-plan",predictedDate="2026-12-10",
+            predictedTotalMinor=1000,predictedPrincipalMinor=1000,basisJson=null)),rules=listOf(ruleRow))
+        val postings=listOf(PostingEntity("b","refund-posting",refund.id,x.card.id,-300,"JPY",refund.date))
+        val s=x.snapshot().copy(events=listOf(source,next,refund),storedPostings=postings,postings=postings,
+            settlements=listOf(SettlementEntity("b",refund.id,300,"JPY",true,refund.date,"",refund.date,300,300,source.id)))
+        val day=LocalDate.parse("2026-11-04")
+        assertEquals(listOf(1000L,700L),s.cashTimeline(f,day,day.plusMonths(2)).steps.map{it.item.amountMinor})
+    }
+
     @Test fun paymentCoveringOnlyAnEstimateKeepsActualRequestAndUnknownFeeOpen() {
         val x=CashProjectionFixture()
         val feeBasis=kotlinx.serialization.json.Json.encodeToString(FinancialCalculationBasis.serializer(),

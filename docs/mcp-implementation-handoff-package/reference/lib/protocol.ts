@@ -36,12 +36,18 @@ const upgrade = '请升级手机后重建流水任务，以保留账期与覆盖
 export function statementOutputRules(context:any):string {
  if (context.statement_output !== STATEMENT_EVIDENCE_PROFILE)
   return '旧任务只收 v1 交易行及交易区间 complete。省略 statement_info、余额、支付与组成等扩展。若原件的整期或覆盖事实因此丢失，设 needs_info 并提示：'+upgrade;
- return '可返回 v1 账期证据。rows 仅含区间内真实交易。分别填写 complete 与 statement_info.components_complete；整期/单期、暂定/确定/原件未说明分别用 scope/status 表示。往期份额、息费与结转放 components；locations 使用输入原件文件 ID 和从 1 起的页行。以原件日期填账面余额：银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负。按截图确认 from/to 与原账期；context.statement_target 是请求线索，不能证明已覆盖。';
+ return (context.request_amount_basis===true?'原件注明抵付前总额或还款后余额时填 amount_basis=gross/remaining。amount_as_of 仅取原件截至时间，含时区。':'省略 amount_basis 和 amount_as_of。')+'可返回 v1 账期证据。rows 仅含区间内真实交易。分别填写 complete 与 statement_info.components_complete；整期/单期、暂定/确定/原件未说明分别用 scope/status 表示。往期份额、息费与结转放 components；locations 使用输入原件文件 ID 和从 1 起的页行。以原件日期填账面余额：银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负。按截图确认 from/to 与原账期；context.statement_target 是请求线索，不能证明已覆盖。';
 }
 
 // Used both by the download package and by the MCP detail response.
 export function statementOutputSchema(context:any) {
- if (context.statement_output === STATEMENT_EVIDENCE_PROFILE) return statement;
+ if (context.statement_output === STATEMENT_EVIDENCE_PROFILE) {
+  if(context.request_amount_basis===true)return statement;
+  const schema=structuredClone(statement);
+  const props=schema.properties.statement_info.anyOf[0].properties!;
+  Object.assign(props,{amount_basis:{type:'null'},amount_as_of:{type:'null'}});
+  return schema;
+ }
  const schema = statement;
  const props = schema.properties;
  const row = props.rows.items.properties;
@@ -54,6 +60,8 @@ export function statementOutputSchema(context:any) {
 function statementEvidenceErrors(data:any,context:any):string[] {
  const errors:string[]=[];
  const info=data.statement_info;
+ if((info?.amount_as_of!=null||info?.amount_basis!=null)&&context.request_amount_basis!==true)errors.push('$.statement_info: 任务未声明金额口径');
+ if(info?.amount_as_of!=null&&(!/(Z|[+-]\d{2}:\d{2})$/.test(info.amount_as_of)||!Number.isFinite(Date.parse(info.amount_as_of))))errors.push('$.statement_info.amount_as_of: 需要带时区的截至时点');
  const sources=new Set(context.source_file_ids ?? []);
  const rows=new Set(data.rows.map((r:any)=>r.row_id));
  const locations=(values:any[],path:string)=>{
@@ -93,7 +101,7 @@ function statementEvidenceErrors(data:any,context:any):string[] {
  });
  return errors;
 }
-export const commandBatchRules = '按任务的能力附件和范围记录选择命令。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。';
+export const commandBatchRules = '按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交整期凭据。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。';
 
 const rowCommands = new Set(['statement.accept','statement.unlink','statement.supplement','statement.confirmActual']);
 export function commandResultReview(plan:any,context:any,catalog:any,records:any) {
@@ -132,6 +140,16 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
    }else Object.values(v).forEach(refs);
   }
   refs(step.input);earlier.set(step.id,capability);
+  if(step.command==='financialRequest.confirm'&&step.input.sourceBatchId!=null){
+   const v=step.input;
+   const header=workflows.find((w:any)=>w.kind==='statement_batch'&&w.id===v.sourceBatchId)?.values;
+   if(!header?.wholeHeader||header.scope!=='whole_period'||header.accountId!==v.accountId||
+      (header.originalPeriod!=null&&header.originalPeriod!==v.originalPeriod)||
+      (header.requestId!=null&&typeof v.requestId==='string'&&header.requestId!==v.requestId))
+    fail(path+'：整期凭据必须引用此次导出中的原账期与完整账单头');
+   if(header&&(header.status??'unspecified')!==v.status)fail(path+'：必须保留原件的金额状态');
+   if(v.reflected?.length&&(!v.reflectedKnown||v.basis!=='remaining'||!v.asOf))fail(path+'：已抵付款需要核实剩余口径与截至时点');
+  }
   if(!modern)continue;
   const evidence=step.evidence;
   if(evidence!=null && (!only(evidence,['batch','row','sourceVersion'])||typeof evidence.row!=='string'||typeof evidence.batch!=='string'||

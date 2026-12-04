@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FinancialDao {
+    @Insert suspend fun insertRequest(request:FinancialRequestEntity)
     @Query("SELECT * FROM financial_drafts WHERE bookId=:bookId ORDER BY slot") suspend fun bookDrafts(bookId:String):List<FinancialDraftEntity>
     @Upsert suspend fun putDraft(draft:FinancialDraftEntity)
     @Query("SELECT * FROM financial_drafts WHERE bookId=:bookId AND slot=:slot") suspend fun draft(bookId:String,slot:String):FinancialDraftEntity?
@@ -48,7 +49,7 @@ interface FinancialDao {
     @Insert suspend fun insertRepaymentAllocations(allocations:List<FinancialRepaymentAllocationEntity>)
     @Upsert suspend fun putContractPlan(link:FinancialContractPlanEntity)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM credit_limit_configs WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_groups WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_observations WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_rules WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_plans WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM debt_contracts WHERE bookId=:bookId)")
+    @Query("SELECT EXISTS(SELECT 1 FROM credit_limit_configs WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_groups WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_observations WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_rules WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_plans WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_requests WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM debt_contracts WHERE bookId=:bookId)")
     suspend fun hasBookData(bookId:String):Boolean
     @Insert suspend fun insertRule(rule:FinancialRuleEntity)
     @Query("SELECT * FROM financial_rules WHERE bookId=:bookId AND accountId=:accountId ORDER BY mode,effectiveFrom,version")
@@ -86,5 +87,8 @@ data class FinancialGraph(
     @Relation(parentColumn="id",entityColumn="bookId") val repaymentAllocations:List<FinancialRepaymentAllocationEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val contractPlans:List<FinancialContractPlanEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val arrangements:List<FinancialArrangementEntity>,
-    @Relation(parentColumn="id",entityColumn="bookId") val billAdjustments:List<FinancialBillAdjustmentEntity>
+    @Relation(parentColumn="id",entityColumn="bookId") val billAdjustments:List<FinancialBillAdjustmentEntity>,
+    @Relation(parentColumn="id",entityColumn="bookId") val requests:List<FinancialRequestEntity> = emptyList(),
+    @Relation(parentColumn="id",entityColumn="bookId") val statementBatches:List<StatementBatchEntity> = emptyList(),
+    @Relation(parentColumn="id",entityColumn="bookId") val statementDecisions:List<StatementDecisionEntity> = emptyList()
 )

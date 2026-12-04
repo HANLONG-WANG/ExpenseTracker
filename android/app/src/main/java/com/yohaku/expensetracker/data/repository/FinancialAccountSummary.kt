@@ -12,12 +12,16 @@ internal fun FinancialBillEntity.hasUnknownPredictedFee() = !confirmed && basisJ
 /** Bill month follows its effective debit date, never the purchase's calendar month. */
 data class FinancialStatementRow(val plan:FinancialPlanEntity,val bill:FinancialBillEntity,val outstanding:FinancialBillOutstanding,
     val pendingPrincipalMinor:Long?,val pendingFeeMinor:Long?,val pendingTotalMinor:Long?,val cashRequiredMinor:Long?,val pendingPlatformFeeMinor:Long?,
-    val cashIssue:String?=null,val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,val comparableAmount:Boolean=true,val cashAccountId:String?=bill.paymentAccountId) {
+    val cashIssue:String?=null,val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,val comparableAmount:Boolean=true,val cashAccountId:String?=bill.paymentAccountId,val grossEstimateDifference:Long=0) {
     val rollingMinor:Long? get()=cashRequiredMinor?:paidTowardEstimateMinor?.let{0L}
 }
 data class FinancialStatementTotals(val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long?,val pendingMinor:Long?,val cashRequiredMinor:Long?,val confirmed:Int,val predicted:Int)
 data class FinancialReconciliationRemainder(val planId:String,val principalMinor:Long)
-data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val overdue:List<FinancialStatementRow>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList())
+data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val overdue:List<FinancialStatementRow>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList(),
+    val requests:List<RequestFunding> = emptyList()) {
+    val nextRequests get()=requests.filter{it.request.paymentDate==nextDate&&it.minor!=0L}
+    val nextNeed get()=(next.map{it.rollingMinor}+nextRequests.map{it.minor}).knownTotal()
+}
 fun Iterable<Long?>.knownTotal():Long? {var value=0L;for(n in this)value=addExact(value,n?:return null);return value}
 fun List<FinancialStatementRow>.statementTotals()=FinancialStatementTotals(map{r->r.outstanding.principalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.feeMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.knownTotalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{it.pendingTotalMinor}.knownTotal(),map{it.cashRequiredMinor}.knownTotal(),count{it.bill.confirmed},count{!it.bill.confirmed})
 internal fun List<FinancialStatementRow>.nextCashPayment(asOf:String):List<FinancialStatementRow> {
@@ -25,16 +29,26 @@ internal fun List<FinancialStatementRow>.nextCashPayment(asOf:String):List<Finan
     val date=unpaid.minOfOrNull{it.bill.date}
     return unpaid.filter{it.bill.date==date}
 }
-fun BookSnapshot.financialAccountSummary(finance:FinancialGraph,accountId:String,asOf:String,stalePlanIds:Set<String> = emptySet(),rates:List<ReferenceRateSnapshot> = emptyList()):FinancialAccountSummary {
+fun BookSnapshot.financialAccountSummary(finance:FinancialGraph,accountId:String,asOf:String,stalePlanIds:Set<String> = emptySet(),rates:List<ReferenceRateSnapshot> = emptyList()):FinancialAccountSummary =
+    buildFinancialAccountSummary(finance,accountId,asOf,stalePlanIds,rates,includeRequests=true)
+
+internal fun BookSnapshot.buildFinancialAccountSummary(finance:FinancialGraph,accountId:String,asOf:String,stalePlanIds:Set<String>,
+    rates:List<ReferenceRateSnapshot>,includeRequests:Boolean):FinancialAccountSummary {
     val account=accounts.first{it.id==accountId}
     val plans=finance.plans.filter{it.accountId==accountId&&it.active}
     val rows=statementRows(finance,plans,stalePlanIds,asOf,rates)
     val unplanned=visibleEvents.filter{it.isFinancialSource(account)&&!it.historicalIncluded&&!financialSourceOwned(finance,it.id)&&
         financialSourcePrincipal(it.id,accountId)?.minor?.let{n->n>0}==true}
     val unassigned=finance.allocatedOpeningPrincipal(accountId)?.let{subtractExact(account.openingMinor,it)}
-    val next=rows.nextCashPayment(asOf)
+    val cashRows=periodCashRows(finance,rows,periodRefunds(finance,rows))
+    val requests=if(includeRequests)periodFunding(finance,cashRows,java.time.LocalDate.parse(asOf),accountId)else emptyList()
+    val covered=requests.flatMap{it.covered}.toSet()
+    val separate=cashRows.filterNot{it.bill.id in covered}
+    val billsDue=separate.nextCashPayment(asOf)
+    val nextDate=(requests.filter{it.request.paymentDate>=asOf&&it.minor!=0L}.map{it.request.paymentDate}+billsDue.map{it.bill.date}).minOrNull()
+    val next=billsDue.filter{it.bill.date==nextDate}
     val remainders=finance.plans.filter{it.accountId==accountId}.mapNotNull{p->p.reconciliation()?.unassignedOriginalMinor?.takeIf{it>0}?.let{FinancialReconciliationRemainder(p.id,it)}}
-    return FinancialAccountSummary(rows,unplanned,unassigned,next.firstOrNull()?.bill?.date,next,rows.filter{it.bill.date<asOf&&it.outstanding.hasUnpaidObligation},remainders)
+    return FinancialAccountSummary(rows,unplanned,unassigned,nextDate,next,separate.filter{it.bill.date<asOf&&it.outstanding.hasUnpaidObligation},remainders,requests)
 }
 
 /** The old amount must still describe the same source, currency and period. A changed
@@ -129,6 +143,6 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
             pending.isNotEmpty()->"PENDING_CLEARING"
             else->null
         }
-        FinancialStatementRow(plan,b,remaining,principal,fee,paid,need.takeUnless{awaiting!=null},if(known)pending.sumOf{it.feeMinor!!}else null,issue,lower,awaiting,usable,cashAccountId)
+        FinancialStatementRow(plan,b,remaining,principal,fee,paid,need.takeUnless{awaiting!=null},if(known)pending.sumOf{it.feeMinor!!}else null,issue,lower,awaiting,usable,cashAccountId,gross?.let{subtractExact(it,b.totalMinor)}?:0)
     }.sortedWith(compareBy<FinancialStatementRow>{it.bill.date}.thenBy{it.plan.name}.thenBy{it.bill.number})
 }

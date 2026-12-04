@@ -114,3 +114,7 @@ command-plan schema 由注册表完整生成，含全部91条命令的 inputSche
 从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。
 
 流水事实确认能力通过 statementFactReview 的 batch-selection-v1 标记协商。范围记录可查来源版本、实际关联、组成候选及账单修订。手机按批次重算保留步骤、两期与实际付款银行，依赖声明见办理协议。
+
+### 整期请求凭据（Room 49）
+
+云端按本任务能力清单使用 financialRequest.confirm。仅在流水任务声明 request_amount_basis=true 和 period-evidence-v1 时，原件金额口径与截至时点可写入 statement_info.amount_basis、amount_as_of；旧任务省略。单期仍用已有命令。示例及撤销语义见 yohaku-command-protocol-v1.md。

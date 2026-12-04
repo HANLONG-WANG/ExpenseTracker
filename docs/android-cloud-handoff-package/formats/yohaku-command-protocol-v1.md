@@ -427,3 +427,19 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 结果仍是同一 `yohaku.command-plan` v1：**评语写在非空 `message`，可选建议写为 `steps`**，不要新增 review 字段、执行状态或另一个格式。仅评语时 `steps=[]`；有建议时只能使用能力附件支持的命令，手机仍须完整预览/确认/执行/撤销。**助手不能声明 USER_FACT，不能代勾事实、不能声称已在银行办理**；建议若需要事实确认，必须留给手机用户亲自核对。缺资料用 questions 说明，不填零或编造事实。
 
 手机领取后立即保存评语、被评月及提交快照；不执行或拒绝建议也保存评语。imported 回执在这里表示评语已保存，不表示建议已执行。每账本每月保存首次成功领取的评语，后续重复领取不会重执行业务；不要用新的 plan_id 覆盖已保存月份。普通 `purpose="command"` 的无步骤结果同样作为回答保存、显示并在历史回看，**不显示执行确认按钮**。
+
+### 整期请求凭据与扣款日修订
+
+能力清单含 `financialRequest.confirm` 时，以导出的 requestId、债务账户、originalPeriod、币种和 expectedVersion 提交一次完整修订。新凭据版本从 0 起提交，现有凭据取当前版本。来源账单头用 sourceBatchId，单期原件继续用 financialBill.confirm。手机在同一事务重新检查版本、逐行证据、覆盖项和实付。confirmBillIds 仅可选择已逐行核实的账单，所有结果一起撤销。旧能力集不能拆单模拟此命令。
+
+coverage 可为 period（本账户原账期）、selected（列明 billIds）或 unknown。status 保留 confirmed、provisional 或 unspecified。basis 为 gross、remaining 或 unknown。asOf 为带偏移的原件截至时点。remaining 的 reflected 按 eventId、billId、minor 列出截至该时点平台已反映的债务币种分配；reflectedKnown=true 表示已逐项核实，空数组也须有依据。paymentDate 与 dateSource（platform、manual、schedule、weekend）区分平台扣款日、人工核实与候选。银行分录保留原日。
+
+确定额且口径、范围、截至时点及已抵实付明确时，覆盖范围只备 `max(0, 平台额 − 尚未反映的已归属实付)`，另加覆盖外义务；缺页时仍照此办理并提示「另有明细待核」。例如本期 10,000、实付 3,000、平台剩余 7,000 已反映该笔，仍备 7,000。覆盖关系不明时并列平台与本地。试运行、结构导出分别给出 totalsMatch（同口径合计相符）与 detailsVerified（完整且逐行核实），同额不确认单笔。记录范围内的 financial_request_revision 可追回历版扣款日、付款银行、来源及抵付集合。资金预测 REQUEST 替代所覆盖的 BILL。按任务能力附件中的 schema/example 填写。
+
+例如 10 月应付原为 10,000 JPY，银行已于 11 月 1 日实付 3,000，平台在该笔抵付后显示剩余 7,000。以下为命令 input；标识从本任务的结构及记录附件复制。付款关联应核对到实际分配，版本变更后重做试算。
+
+```json
+{"requestId":"period-id","expectedVersion":1,"accountId":"card-id","originalPeriod":"2026-10","currency":"JPY","paymentDate":"2026-11-27","paymentAccountId":"bank-id","dateSource":"platform","sourceBatchId":"batch-id","status":"confirmed","amountMinor":7000,"basis":"remaining","asOf":"2026-11-01T18:00:00+09:00","coverage":"period","billIds":[],"reflectedKnown":true,"reflected":[{"eventId":"payment-id","billId":"bill-id","minor":3000}],"confirmBillIds":[]}
+```
+
+独立的退款、减免和其他有方向的调整可在详情逐项核实，adjustmentIndices 引用本批次的组成索引。已关联流水或账单的组成不能再次独立入账；同一外部来源标记的调整只算一次。选择只改整期应付与备款。此操作保留全部分录及债务本金。

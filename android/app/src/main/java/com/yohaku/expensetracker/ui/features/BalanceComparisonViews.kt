@@ -51,13 +51,18 @@ private val LocalOpenEvidence=compositionLocalOf<(StatementImportSeed)->Unit> { 
 
 @Composable internal fun balanceReviewProjections()=LocalEvidence.current.reviews
 @Composable internal fun balanceGapLabel(a:AccountEntity)=LocalEvidence.current.accounts[a.id]?.gap?.let{
-    it.reading.basis.label()+" · "+word("差 ","差 ")+requireNotNull(it.reading.difference).abs().amount(a)
+    it.reading.basis.label()+" · "+comparisonDirection(requireNotNull(it.reading.difference),a)
 }
 @Composable internal fun balanceGapAccounts()=LocalEvidence.current.accounts.filterValues{it.gap!=null}.keys
 
 private fun BigInteger.amount(a:AccountEntity):String {
     val c=Currency.valueOf(a.currency)
     return (if(signum()<0)"−"else "")+c.symbol+DecimalFormat(if(c.scale==0)"#,##0" else "#,##0.00",DecimalFormatSymbols(Locale.JAPAN)).format(abs().toBigDecimal(c.scale))
+}
+@Composable private fun comparisonDirection(delta:BigInteger, account:AccountEntity):String = when(delta.signum()) {
+    -1 -> word("观察值低于账面","観察値が帳簿より少ない")+" "+delta.amount(account)
+    1 -> word("观察值高于账面","観察値が帳簿より多い")+" +"+delta.amount(account)
+    else -> word("与账面相符","帳簿と一致")
 }
 @Composable private fun BalanceBasis.label()=when(this){
     BalanceBasis.FUNDS->word("账户余额","口座残高")
@@ -97,7 +102,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
             YText("$source  "+r.source.amount(a),16)
             YText("$book  "+(r.ledger?.amount(a)?:unknown),14)
         }
-        r.difference?.let{YText("$source − $book   "+it.amount(a),14,color=if(it.signum()!=0)t.warm else t.muted)}
+        r.difference?.let{YText(comparisonDirection(it,a),14,color=if(it.signum()!=0)t.warm else t.muted)}
     }
 }
 
@@ -106,11 +111,9 @@ private fun BigInteger.amount(a:AccountEntity):String {
     val gap=evidence.accounts[a.id]?.gap?:return
     val r=gap.reading
     val delta=requireNotNull(r.difference)
-    val diff=delta.abs().amount(a)
-    val question=r.basis.label()+" · "+word("差 ","差 ")+diff
-    val direction=if(delta.signum()>0)word("观察值高于账面","観察値が帳簿より多い")else word("观察值低于账面","観察値が帳簿より少ない")
+    val question=r.basis.label()+" · "+comparisonDirection(delta,a)
     val p=evidence.reviews.find{it.batch.id==gap.batchId}
-    val note="$question · $direction · ${r.date}"
+    val note="$question · ${r.date}"
     val target=p?.evidenceTarget(note,r.rowId)?:StatementImportSeed(a.bookId,a.id,note,from=r.date,to=r.date)
     val open=LocalOpenEvidence.current
     val review=LocalReview.current
@@ -119,7 +122,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     Column(Modifier.fillMaxWidth().testTag("balance-gap-"+a.id),verticalArrangement=Arrangement.spacedBy(5.dp)){
         YText(question,16,bold=true,color=LocalYohaku.current.warm)
         val moment=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{word("扣款日 ","引落日 ")+it}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
-        YText(direction+" · "+r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
+        YText(r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
         YLink(word("截图核对差额","画像で差を照合"),{open(target)},Modifier.testTag("balance-gap-image"))
         if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
         if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))

@@ -11,7 +11,7 @@ import kotlinx.serialization.encodeToString
  * Book creation also records its initial budget; no subsequent command may target that book. */
 internal class CommandUndoJournal(private val ledger:LedgerRepository,private val bookId:String,private val componentBatches:Set<String> = emptySet()) {
     private val sql=ledger.db.openHelper.writableDatabase
-    private val deleteOrder=listOf("monthly_plans","receipt_item_documents","csv_batch_events","csv_batches","analysis_preferences","receipt_images","receipts","attachment_links","draft_media","drafts","revisions","treat_allocations","reserve_uses","event_merchants","event_places","event_activities",
+    private val deleteOrder=listOf("financial_requests","monthly_plans","receipt_item_documents","csv_batch_events","csv_batches","analysis_preferences","receipt_images","receipts","attachment_links","draft_media","drafts","revisions","treat_allocations","reserve_uses","event_merchants","event_places","event_activities",
         "financial_drafts","credit_limit_observations","credit_limit_recoveries","credit_limit_group_revisions","credit_limit_group_members","credit_limit_groups",
         "financial_rule_validations","financial_plan_revisions","financial_bill_adjustments","financial_repayment_allocations","financial_contract_plans","financial_arrangements",
         "financial_repayments","debt_contracts","financial_bills","financial_plans","financial_rules","credit_limit_configs",
@@ -80,6 +80,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     }
     private fun name(row:JsonObject,names:Map<String,String>):String {
         fun text(key:String)=row[key]?.jsonPrimitive?.contentOrNull?.takeIf{it.isNotBlank()}
+        if("requestId" in row)return listOfNotNull(names[text("accountId")],text("originalPeriod"),"v"+text("version")).joinToString(" · ")
         if("text" in row)return "月度计划 / 月の計画"
         if(text("modulesJson")!=null)return "分析设置 / 分析設定 · "+names[text("bookId")].orEmpty()
         if("point" in row && "basis" in row && "amountMinor" in row)return listOfNotNull(text("date"),text("source"),names[text("accountId")]).joinToString(" · ")
@@ -103,7 +104,8 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         val rules=readRows("financial_rules").associate{row->row.getValue("id").jsonPrimitive.content to
             (named[row["accountId"]?.jsonPrimitive?.content].orEmpty()+" · "+row.getValue("version").jsonPrimitive.content+"版 / 版")}
         val receipts=readRows("receipts").associate{row->row.getValue("id").jsonPrimitive.content to (entries[row.getValue("eventId").jsonPrimitive.content]?:"小票 / レシート")}
-        return named+entries+bills+rules+receipts
+        val requests=readRows("financial_requests").associate{it.getValue("id").jsonPrimitive.content to name(it,named)}
+        return named+entries+bills+rules+receipts+requests
     }
     // A batch can touch thousands of instances. Load relationship tables once per final-state
     // guard pass, not once per instance; CommandRun invalidates this cache on a state refresh.
@@ -158,8 +160,11 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         }
         val own=relationRows.getValue(table).filter{it["id"]==JsonPrimitive(id)||table=="financial_repayments"&&it["eventId"]==JsonPrimitive(id)}
         val outgoing=own.flatMap{row->row.filterKeys{it.endsWith("Id")&&it!="bookId"}.values.mapNotNull{it.jsonPrimitive.contentOrNull}}.toSet()
+        val periodBills=if(table=="financial_requests")own.flatMap{r->
+            commandJson.parseToJsonElement(r.getValue("factsJson").jsonPrimitive.content).jsonObject.getValue("billIds").jsonArray.map{it.jsonPrimitive.content}
+        }.toSet()else emptySet()
         return JsonObject(relationRows.filterKeys{it !in setOf("financial_plan_revisions","credit_limit_group_revisions")}.mapValues{(_,rows)->JsonArray(rows.filter{row->
-            row in own||row["id"]?.jsonPrimitive?.contentOrNull in outgoing||row.any{(key,value)->
+            row in own||row["billId"]?.jsonPrimitive?.contentOrNull in periodBills||row["id"]?.jsonPrimitive?.contentOrNull in periodBills||row["id"]?.jsonPrimitive?.contentOrNull in outgoing||row.any{(key,value)->
                 (key.endsWith("Id")&&key!="bookId"||key.endsWith("Json")||key in setOf("json","sourceProof","slot"))&&mentions(value)
             }
         }.sortedBy{canonical(it).toString()})}.filterValues{it.isNotEmpty()})
@@ -224,6 +229,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     /** Missing databaseVersion identifies journals written before v40. Only frozen migration
      * values are supplied; current values (including later source keys) are still compared. */
     fun migratedRecord(record:UndoRecord):UndoRecord {
+        // v49 only adds immutable request revisions. No legacy business row gains columns.
         // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
         if(record.databaseVersion>=46)return record
         fun row(table:String,value:JsonObject):JsonObject {

@@ -36,6 +36,7 @@ import java.util.zip.ZipFile
  * only adds what the user cannot see on the page; restated rules and disclaimers would surface as warnings.
  */
 internal const val STATEMENT_TASK_RULES="""- 日期：银行账户用流水上的入账日（date_basis=posted_date）；信用卡用明细上列出的日期，通常是利用日（occurred_date）。收支方向按金额栏（支出/入金、正负号）判断。按资料格式判断即可，只有资料本身确实看不出时才要求补充。
+- request_amount_basis=true 时，原件明确写有抵付前总额或还款后剩余时填 statement_info.amount_basis=gross/remaining，原件的截至时点（含时区）填 amount_as_of。缺依据留空。
 - 本任务声明 $STATEMENT_EVIDENCE_PROFILE（context.statement_output）。complete 只表示 from–to 的交易覆盖，rows 仅放按 date_basis 落在区间内的真实收支。
 - 按原件提取 statement_info 的 original_period（账期月）及原件所列 period_from/period_to、closing_date、payment_date、本金、费用、合计；scope 区分 whole_period / single_installment / unspecified；status 为 provisional / confirmed / unspecified。未说明不能推为暂定或确定。
 - components_complete 单独表示本期应付组成是否齐全。components 列当期份额、息费或往期结转，引用本批 row_id 或原利用日、原期及来源。payment 可写 method、installment_number、installment_count；行的当期份额填 current_share。
@@ -242,7 +243,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         return prepare(bookId,"statement",title,instructions,accountId=accountId,taskContext=buildJsonObject {
             put("book_id",bookId); put("account_id",accountId); put("account_currency",account.currency)
             target?.let{put("statement_target",cloudJson.encodeToJsonElement(it.copy(previousResult=previous)))}
-            put("statement_output", STATEMENT_EVIDENCE_PROFILE); put("account_type",account.type)
+            put("statement_output", STATEMENT_EVIDENCE_PROFILE); put("request_amount_basis",true); put("account_type",account.type)
         }) { localId,directory ->
             require(sources.size<200) { "须为账户标识保留一个文件位置 / 口座識別ファイルの枠を1つ残してください" }
             val copied=copySources(localId,directory,sources)

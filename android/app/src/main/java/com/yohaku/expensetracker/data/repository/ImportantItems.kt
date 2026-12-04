@@ -25,7 +25,7 @@ private fun List<Long?>.knownTotal():Long? = fold(0L as Long?){total,amount->
 }
 
 /** Presentation/reminder groups only; the underlying obligations and cash timeline stay per bill. */
-fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.item.kind=="BILL"}
+fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.item.kind in setOf("BILL","REQUEST")}
     .groupBy{val i=it.item;ImportantBillGroupKey(i.sourceId,i.scheduledDate,i.accountId,i.currency)}
     .map{(key,payments)->ImportantBillGroup(key,payments)}
 
@@ -34,10 +34,10 @@ data class FinancialDeadline(val accountId:String,val accountName:String,val cur
 
 /** Payment already recorded but awaiting clearing remains an obligation, even with no more cash needed. */
 fun BookSnapshot.importantPayments(f:FinancialGraph,timeline:CashTimeline):List<ImportantPayment> = timeline.steps
-    .map{it.item}.filter{it.kind in listOf("BILL","RECURRENCE","CARD_RECURRENCE")}.map{item->
+    .map{it.item}.filter{it.kind in listOf("REQUEST","BILL","RECURRENCE","CARD_RECURRENCE")}.map{item->
         val bill=if(item.kind=="BILL")f.bills.first{it.id==item.id.removePrefix("bill:")}else null
         val outstanding=if(bill==null)item.amountMinor else billOutstanding(bill).knownTotalMinor
-        ImportantPayment(item,outstanding,bill?.confirmed==true)
+        ImportantPayment(item,outstanding,bill?.confirmed==true||item.kind=="REQUEST"&&!item.estimated)
     }
 
 /** The effective version replaces its earlier deadlines; paid or retired obligations disappear. */

@@ -28,7 +28,7 @@ internal fun commandTableType(table:String)=when(table) {
     "monthly_plans"->"monthlyPlan";"books"->"book";"accounts"->"account";"categories"->"category";"events"->"entry";"merchants"->"merchant";"merchant_locations"->"merchantLocation";"friends"->"friend";"entry_templates"->"template"
     "activities"->"activity";"activity_reserves"->"reserve";"activity_budgets"->"activityBudget";"activity_participants"->"activityParticipant";"book_features"->"activityMode";"recurrences"->"recurrence";"occurrences"->"occurrence";"treats"->"treat";"expected_incomes"->"expectedIncome"
     "financial_rule_validations"->"ruleValidation";"financial_arrangements"->"arrangement";"financial_bill_adjustments"->"billAdjustment";"debt_contracts"->"contract";"financial_repayments"->"repayment";"financial_repayment_allocations"->"repaymentAllocation";"financial_contract_plans"->"contractPlan";"financial_drafts"->"financialDraft";"credit_limit_configs"->"creditLimitConfig";"credit_limit_groups"->"creditLimitGroupSetting";"credit_limit_group_members"->"creditLimitMember";"credit_limit_recoveries"->"creditLimitRecovery";"credit_limit_observations"->"creditLimitObservation";
-    "financial_rules"->"rule";"financial_plans"->"prediction";"financial_bills"->"bill";"budgets"->"budgetSetting"
+    "financial_requests"->"financialRequestRevision";"financial_rules"->"rule";"financial_plans"->"prediction";"financial_bills"->"bill";"budgets"->"budgetSetting"
     else->table
 }
 internal fun CommandRun.registerLedgerRows(step:String,rows:List<UndoRowChange>) {

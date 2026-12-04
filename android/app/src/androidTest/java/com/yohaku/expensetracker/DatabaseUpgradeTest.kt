@@ -51,6 +51,35 @@ class DatabaseUpgradeTest {
         }finally{db.close();context.deleteDatabase(name)}
     }
 
+    @Test fun version48JournalSurvivesNewPeriodReceiptTable()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="period-v48.db"
+        context.deleteDatabase(name)
+        val old=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val repo=LedgerRepository(old)
+        val book=repo.createBook("旧方案",Currency.JPY)
+        val account=repo.saveAccount(book,"通帳",AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),"2026-11-01")
+        val commands=CommandRepository(repo)
+        val input=buildJsonObject{put("account",account);put("type","BANK");put("name","改名");put("currency","JPY");put("openingMinor",1000);put("openingDate","2026-11-01")}
+        val plan=CommandPlan("yohaku.command-plan",1,repo.id(),book,commands.registry.catalogDigest,"a".repeat(64),steps=listOf(CommandStep("edit","account.save",1,input)))
+        commands.receive(commandClaim(plan),"https://example.test",plan.context_digest)
+        val executed=commands.confirm(plan.plan_id,commandChecks(commands.preview(plan.plan_id)))
+        val execution=readCommandExecution(executed.executionJson!!)
+        old.commandDao().update(executed.copy(executionJson=storeCommandJson(commandJson.encodeToString(execution.copy(undo=execution.undo!!.copy(databaseVersion=48))))))
+        old.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{
+            restoreFixtureDatabase(it,48,"com.yohaku.expensetracker.data.db.YohakuDatabase/48.json")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            val upgraded=CommandRepository(LedgerRepository(db))
+            assertTrue(db.financialDao().graph(book).first()!!.requests.isEmpty())
+            val undo=upgraded.prepareUndo(plan.plan_id)
+            upgraded.confirm(undo.planId,commandChecks(upgraded.preview(undo.planId)))
+            assertEquals("通帳",db.dao().account(book,account)!!.name)
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version46OpeningUndoPreservesNewExternalReading()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="balance-v46.db"

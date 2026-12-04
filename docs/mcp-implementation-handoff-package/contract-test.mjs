@@ -114,6 +114,10 @@ await test('statement fixtures keep transaction dates, source links, independent
  assert.equal(statementFixture.closing_balance.balance.amount,String(after));
  const sample=()=>structuredClone(statementFixture);
  let s=sample();s.statement_info.components_complete=false;assert.deepEqual(errors(s),[]);
+ s=sample();s.statement_info.amount_basis='remaining';s.statement_info.amount_as_of='2026-10-20T12:00:00+09:00';
+ assert(errors(s).some(e=>e.includes('口径')));
+ assert.deepEqual(validateResult('statement',s,{...context,request_amount_basis:true}).errors,[]);
+ s.statement_info.amount_as_of='2026-10-20';assert(validateResult('statement',s,{...context,request_amount_basis:true}).errors.length);
  for(const [value,valid] of [['-9223372036854775808',true],['-9223372036854775809',false],['-0',false],['1.00',false]]){
   s=sample();s.rows[0].balance_after.amount=value;assert.equal(errors(s).length===0,valid,value);
  }
@@ -193,6 +197,15 @@ await test('command batch proposals bind scoped originals and earlier dependenci
  assert.ok(commandResultReview(plan,context,legacy,records).errors.length);
  assert.ok(commandResultReview({...plan,steps:[{...steps[0],input:{...steps[0].input,row:'out-of-scope'}}]},context,modern,records).errors.length);
  assert.ok(commandResultReview({...plan,steps:[{...steps[0],checked:true}]},context,modern,records).errors.length);
+ const typed=catalog.commands.find(c=>c.name==='financialRequest.confirm')??{name:'financialRequest.confirm',version:1,inputSchema:{type:'object'},outputs:{request:'financialRequest'}};
+ const current={...modern,commands:[...modern.commands.filter(c=>c.name!==typed.name),typed]};
+ const period={...plan,steps:[{id:'period',command:typed.name,command_version:1,input:{requestId:'period-1',accountId:'bank',originalPeriod:'2026-11',currency:'JPY',
+  expectedVersion:0,paymentDate:'2026-12-05',paymentAccountId:'payer',dateSource:'platform',amountMinor:7000,status:'confirmed',basis:'remaining',asOf:'2026-11-20T10:00:00+09:00',
+  coverage:'period',billIds:[],reflected:[],reflectedKnown:true,sourceBatchId:batch}}]};
+ const scoped={...records,workflows:[{...records.workflows[0],values:{accountId:'bank',scope:'whole_period',wholeHeader:true,requestId:'period-1',originalPeriod:'2026-11',status:'confirmed'}}]};
+ assert.deepEqual(commandResultReview(period,context,current,scoped).errors,[]);
+ assert(commandResultReview(period,context,current,records).errors.length);
+ assert(commandResultReview(period,context,{...current,commands:current.commands.filter(c=>c!==typed)},scoped).errors.length);
  const wrongType={...patch,input:{...patch.input,set:{category:{ref:'A',output:'entry'}}}};
  assert.ok(commandResultReview({...plan,steps:[steps[0],wrongType]},context,modern,records).errors.length);
 });

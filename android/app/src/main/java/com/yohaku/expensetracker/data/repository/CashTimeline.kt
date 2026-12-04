@@ -12,7 +12,8 @@ import java.lang.Math.subtractExact
 @kotlinx.serialization.Serializable data class CashTimelineItem(val id:String,val kind:String,val sourceId:String,val date:String,val name:String,
     val accountId:String?,val currency:String,val amountMinor:Long?,val incoming:Boolean,
     val accountDeltaMinor:Long?,val estimated:Boolean=false,val issue:String?=null,val scheduledDate:String=date,val referenceRate:ReferenceRateSnapshot?=null,
-    val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null)
+    val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,
+    val requestCoverage:String?=null,val requestAmountSource:String?=null,val pendingRequestDetails:Boolean=false)
 @kotlinx.serialization.Serializable data class CashTimelineStep(val item:CashTimelineItem,val baselineAfterMinor:Long?,val includingIncomeAfterMinor:Long?,val baselineEstimated:Boolean=false,val includingEstimated:Boolean=false)
 @kotlinx.serialization.Serializable data class CashAccountOpening(val account:AccountEntity,val actualMinor:Long)
 @kotlinx.serialization.Serializable data class CashTimeline(val asOf:String,val through:String,val openings:List<CashAccountOpening>,val steps:List<CashTimelineStep>)
@@ -53,7 +54,37 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
         val issue=when{r.accountId !in fundIds->"RESERVE_ACCOUNT_REQUIRED";accounts.first{it.id==r.accountId}.active.not()->"PAYMENT_ACCOUNT_INACTIVE";amount==null->"UNKNOWN_CONVERSION";debits.any{it.accountDeltaMinor==null}->"UNKNOWN_AMOUNT";else->null}
         add(CashTimelineItem("reserve:${r.id}","RESERVE",r.activityId,r.date,r.name,r.accountId,amount?.currency?.name?:book.currency,held?:reserveRemaining(r),false,if(issue==null)held?.let{Math.negateExact(it)}else null,true,issue))
     }
-    if(finance!=null)for(row in statementRows(finance,finance.plans.filter{it.active},stalePlanIds,today,referenceRates)) {
+    val billRows=finance?.let{f->val raw=statementRows(f,f.plans.filter{p->p.active},stalePlanIds,today,referenceRates)
+        periodCashRows(f,raw,periodRefunds(f,raw))}.orEmpty()
+    val requests=finance?.let{periodFunding(it,billRows,asOf)}.orEmpty()
+    val coveredBills=requests.flatMap{it.covered}.toSet()
+    for(funding in requests) {
+        val r=funding.request
+        val bank=funds.find{it.id==r.paymentAccountId}
+        val rate=bank?.takeIf{it.currency!=r.currency}?.let{a->referenceRates.filter{it.base.name==r.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
+        val amount=funding.minor
+        val debit=when {
+            amount==0L->0L
+            bank?.active!=true||amount==null->null
+            bank.currency==r.currency->amount
+            else->rate?.convert(Money(Currency.valueOf(r.currency),amount))?.minor
+        }
+        val issue=when {
+            amount==0L->null
+            bank==null->"PAYMENT_ACCOUNT_REQUIRED"
+            !bank.active->"PAYMENT_ACCOUNT_INACTIVE"
+            amount==null->"PENDING_CLEARING_AMOUNT"
+            debit==null->"UNKNOWN_CONVERSION"
+            rate!=null->"REFERENCE_CONVERSION"
+            else->null
+        }
+        add(CashTimelineItem("request:"+r.requestId,"REQUEST",r.accountId,r.paymentDate,
+            accounts.first{it.id==r.accountId}.name+" · "+r.originalPeriod,bank?.id,r.currency,amount,false,
+            debit?.let(Math::negateExact),funding.estimated||rate!=null,issue,referenceRate=rate,requestCoverage=r.coverage,
+            requestAmountSource=if(funding.platform)"platform" else "local",pendingRequestDetails=funding.pendingDetails))
+    }
+    for(row in billRows) {
+        if(row.bill.id in coveredBills)continue
         if(!row.outstanding.hasUnpaidObligation)continue
         val b=row.bill;val plan=row.plan
         val account=funds.firstOrNull{it.id==row.cashAccountId}

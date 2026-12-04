@@ -65,6 +65,7 @@ internal fun statementFingerprint(file: StatementFile): String {
 /** Use the normal bill validator before offering a confirmed, explicitly individual header. */
 fun StatementFile.singleBillEvidence():Boolean {
     val head=statement_info?:return false
+    if(head.amount_basis!=null&&head.amount_basis!="gross")return false
     if(head.scope!="single_installment"||head.status!="confirmed"||head.payment_date==null||head.total==null)return false
     if(listOfNotNull(head.total,head.principal,head.fees).any{it.currency!=account_currency})return false
     fun minor(m:FileMoney)=Money.parse(m.amount,Currency.valueOf(account_currency)).minor

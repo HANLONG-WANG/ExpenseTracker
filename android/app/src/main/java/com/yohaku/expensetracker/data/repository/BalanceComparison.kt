@@ -214,13 +214,23 @@ private fun BookSnapshot.trace(a:AccountEntity,p:StatementReviewProjection):Batc
 private fun FinancialGraph.dueOn(a:AccountEntity,date:String,period:String?,s:BookSnapshot):BigInteger? {
     val plans=this.plans.filter{it.active&&it.accountId==a.id&&it.currency==a.currency}.associateBy{it.id}
     val all=bills.filter{it.active&&it.planId in plans}
-    val due=if(period==null)all.filter{it.date==date} else {
+    val dates=mutableMapOf<String,String>()
+    for(r in currentRequests().filter{it.accountId==a.id&&it.coverage!="unknown"}){
+        val covered=r.facts().billIds.toSet()
+        for(b in all){
+            val original=s.originalMonth(this,plans.getValue(b.planId),b)?.toString()
+            if((original==r.originalPeriod||original==null&&b.id in covered)&&(r.coverage=="period"||b.id in covered))dates[b.id]=r.paymentDate
+        }
+    }
+    fun effective(b:FinancialBillEntity)=dates[b.id]?:b.date
+    val due=if(period==null)all.filter{effective(it)==date} else {
         val byPeriod=all.groupBy{s.originalMonth(this,plans.getValue(it.planId),it)?.toString()}
         if(byPeriod[null].orEmpty().any{it.date==date})return null
         byPeriod[period].orEmpty()
     }
-    if(due.isEmpty() || due.any{!it.confirmed || it.date!=date})return null
-    return due.sumOf{it.totalMinor.toBigInteger()}
+    if(due.isEmpty() || due.any{!it.confirmed || effective(it)!=date})return null
+    return due.sumOf{b->val remaining=s.billOutstanding(b)
+        (remaining.totalMinor.toBigInteger()+remaining.paidPrincipalMinor.toBigInteger()+remaining.paidFeeMinor.toBigInteger())}
 }
 
 internal fun BookSnapshot.compareBalances(projections:List<StatementReviewProjection>,observations:List<BalanceObservationEntity>,
@@ -233,9 +243,15 @@ internal fun BookSnapshot.compareBalances(projections:List<StatementReviewProjec
             val trace=trace(a,p)
             val info=p.file.statement_info
             val total=info?.total?.takeIf{it.currency==a.currency && a.balanceBasis()==BalanceBasis.PRINCIPAL}
+            val receipt=finance?.currentRequests()?.find{it.sourceBatchId==p.batch.id}
             val due=if(total!=null)BalanceReading(info.closing_date?:p.file.to,ReadingPoint.CLOSE,BalanceBasis.DUE,total.units(),
                 when {
                     finance==null || info.payment_date==null || info.status!="confirmed"->null
+                    receipt!=null->{
+                        val detail=requestDetail(finance,receipt.input(),LocalDate.parse(p.file.to),projections,receipt)
+                        detail.comparableMinor?.takeIf{detail.detailsVerified||detail.composition.bills.isNotEmpty()&&detail.composition.bills.all{it.bill.confirmed}}?.toBigInteger()
+                    }
+                    info.amount_basis in setOf("remaining","unknown")->null
                     info.scope=="whole_period" && info.original_period!=null->finance.dueOn(a,info.payment_date,info.original_period,this)
                     info.scope=="single_installment"->{
                         val link=p.batch.componentLinks().values.distinctBy{it.billId to it.revision}.singleOrNull()

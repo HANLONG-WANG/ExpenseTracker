@@ -972,3 +972,11 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 流水办理方案按来源批次列出事实。点原行或原件页行可以回查；剔除一条会同时排除依赖它的步骤。手机重新试算本期、下期和付款银行的前后金额，用户打开该批唯一开关后才能执行。历史可查看保留步骤并整批撤销，原始批次继续可查。 Room 47→48 保存方案的剔除步骤及选择代次，旧方案默认全部保留。
 
 日常验证用 CommandProtocolTest、CommandConfirmationTest、CommandCapabilitiesTest。设备流程用 DatabaseUpgradeTest#version47PlanKeepsOriginalSelectionAndUndo、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandWorkflowExecutionTest 的流水方法。S24 基准用 looks=all、visual=true 运行 CommandMoneyFactsUiTest#retainedStatementFactsExecuteAndUndoAcrossLooks，截图位于 external-files/command-money-facts/{主题}-{语言}-4c-{batch-switch,retained-impact,undo}.png。参考服务契约为 node docs/mcp-implementation-handoff-package/contract-test.mjs。
+
+### 整期请求凭据（Room 49）
+
+账单详情与整期流水头可按债务账户、原账期、币种核对本地组成和平台合计，分别显示「合计相符」「明细已核」。已核实时点、口径和覆盖范围的确定额直接用于覆盖项备款，另计覆盖外义务。还款后剩余只扣尚未反映的有据实付。扣款日和银行修订保留原账期与版本，银行实际分录保留发生日。
+
+修订扣款日使用日历。截至时点可以选择日期、小时和分钟，新录值沿用账本时钟的时区，已有凭据保留其 UTC 偏移。高级时间设置可改时区或清空时点。更改原件载明的时点后，可恢复原值或切换到手动凭据再预览。
+
+阶段 5 的设备验收用 CommandFinanceExecutionTest 的 wholePeriodRevisionsReplaceOnlyCoveredBillsAndUndoRestoresDates、matchingPeriodTotalsNeverConfirmOffsettingUnreviewedRows，DatabaseUpgradeTest 的 version48JournalSurvivesNewPeriodReceiptTable 和 BackupRoundTripTest 的 exportMutateRestorePreservesWholeApplicationData。在 S24 基准用 looks=all、visual=true 跑 StatementFileWorkflowTest 的 periodCompositionStatusRevisionBankAndCommandAcrossLooks，检查 `phase-d-statements-standard/{theme}-{language}-5-{composition,status,revision,bank,command}.png` 共 30 张。组成图展开期次，修订图选中 11 月 6 日，命令图取自本机自动试运行。

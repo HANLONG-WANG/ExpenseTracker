@@ -13,6 +13,7 @@ private val workflowLabels=mapOf(
 private val financeCommandLabels=mapOf(
     "financialRepaymentAllocation.resolve" to ("选择还款分配" to "返済充当を選択"),
     "financialBill.resolve" to ("选择计划账期" to "プランの請求を選択"),"financialRule.validate" to ("核验规则与实际账单" to "条件と確定請求を照合"),
+    "financialRequest.confirm" to ("核对或修订整期凭据" to "期間の証憑を確認・改訂"),
     "financialManualPlan.save" to ("记录已知逐期计划" to "既知の各回予定を記録"),"financialBill.confirm" to ("核对平台账单" to "返済先の請求を確認"),
     "financialPool.save" to ("建立、采纳或重算循环还款计划" to "リボ・循環返済プランの作成・統合・再計算"),"financialArrangement.record" to ("记录已办理安排" to "手続き済みの予定を記録"),
     "financialArrangement.reconcile" to ("核对当前还款安排" to "現在の返済予定を確認"),"financialPool.changePayment" to ("记录循环还款计划月付款变更" to "リボ・循環返済プランの月払い変更を記録"),

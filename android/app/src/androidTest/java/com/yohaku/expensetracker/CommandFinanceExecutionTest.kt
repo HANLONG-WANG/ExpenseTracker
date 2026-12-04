@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.files.*
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -47,6 +48,83 @@ class CommandFinanceExecutionTest {
         commands.confirm(inverse.planId,commandChecks(model));assertEquals(original,CommandUndoJournal(r,b).snapshot());assertEquals("UNDONE",commands.plan(id).status)
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
     }
+    @Test fun wholePeriodRevisionsReplaceOnlyCoveredBillsAndUndoRestoresDates()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val card=card(book,"引落額",0)
+        val rule=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))
+        r.commitFinancialRule(r.previewFinancialRule(book,card,rule))
+        val category=r.saveCategory(book,"買物",EntryKind.EXPENSE,null)
+        for((name,amount) in listOf("A" to "12000","B" to "500"))
+            r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,amount=amount,date="2026-11-02",merchant=name,cardPaymentChoice="SINGLE"))
+        val initial=r.financialReviewState(book)
+        val bill=initial.finance.bills.single{it.totalMinor==12000L}
+        val period="2026-11"
+        val request=requestId(book,card,period,"JPY")
+        val input=FinancialRequestInput(request,card,period,"JPY",0,"2026-12-10",bank,"manual",10000,"confirmed","gross",
+            "2026-11-02T12:00:00+09:00","selected",listOf(bill.id))
+        fun command(v:FinancialRequestInput)=CommandStep("period","financialRequest.confirm",1,encoded(v).jsonObject)
+        val today=LocalDate.parse("2026-11-02")
+        fun debits(state:FinancialReviewState)=state.ledger.cashTimeline(state.finance,today,today.plusMonths(2)).steps.map{it.item}
+        for(amount in listOf(10000L,14000L)){
+            val file=StatementFile("yohaku.statement",1,r.id(),book,card,"JPY","2026-11-01","2026-11-30","posted_date",false,"請求書",
+                listOf("p.2"),emptyList(),StatementInfo(original_period=period,payment_date=input.paymentDate,scope="whole_period",status="confirmed",
+                    total=FileMoney("JPY",amount.toString()),components_complete=false))
+            r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),file)),acceptOverlap=true)
+            val v=input.copy(amountMinor=amount,dateSource="platform",sourceBatchId=file.file_id)
+            cycle(book,listOf(command(v))){model,state->
+                val effect=model.steps.single().objects.single{it.type=="requestPeriod"}.after.jsonObject
+                assertFalse(effect.getValue("detailsVerified").jsonPrimitive.boolean)
+                assertEquals(amount,debits(state).single{it.kind=="REQUEST"}.amountMinor)
+                assertTrue(debits(state).single{it.kind=="REQUEST"}.pendingRequestDetails)
+                assertEquals(500L,debits(state).single{it.kind=="BILL"}.amountMinor)
+                assertEquals(amount+500,state.ledger.financialAccountSummary(state.finance,card,today.toString()).nextNeed)
+            }
+        }
+        r.commitRequest(r.previewRequest(book,input))
+        val revised=input.copy(expectedVersion=1,paymentDate="2026-12-14")
+        cycle(book,listOf(command(revised))){_,state->
+            assertEquals(2,state.finance.requests.size)
+            assertEquals(listOf("2026-12-14"),debits(state).filter{it.kind=="REQUEST"}.map{it.date})
+            assertTrue(debits(state).none{it.id=="bill:"+bill.id})
+        }
+        assertEquals("2026-12-10",debits(r.financialReviewState(book)).single{it.kind=="REQUEST"}.date)
+    }
+
+    @Test fun matchingPeriodTotalsNeverConfirmOffsettingUnreviewedRows()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val card=card(book,"請求照合",0)
+        r.commitFinancialRule(r.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))))
+        val category=r.saveCategory(book,"生活",EntryKind.EXPENSE,null)
+        for((i,n) in listOf(1000,2000).withIndex())r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,
+            amount=n.toString(),date="2026-11-02",merchant="store$i",cardPaymentChoice="SINGLE"))
+        val rows=listOf("1300","1700").mapIndexed{i,n->StatementRow(r.id(),"2026-11-02","out",FileMoney("JPY",n),"store$i",payment=StatementPayment("single"))}
+        val source=StatementFile("yohaku.statement",1,r.id(),book,card,"JPY","2026-11-01","2026-11-30","posted_date",true,"請求書",emptyList(),rows,
+            StatementInfo(total=FileMoney("JPY","3000"),original_period="2026-11",payment_date="2026-12-10",scope="whole_period",status="confirmed",components_complete=true))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),source)))
+        val v=FinancialRequestInput(requestId(book,card,"2026-11","JPY"),card,"2026-11","JPY",0,"2026-12-10",bank,"platform",3000,"confirmed","gross",
+            "2026-11-30T20:00:00+09:00","period",emptyList(),sourceBatchId=source.file_id)
+        val review=r.previewRequest(book,v)
+        assertTrue(review.detail.totalsMatch);assertFalse(review.detail.detailsVerified)
+        assertTrue(review.detail.pendingRows.containsAll(rows.map{it.row_id}));assertTrue(review.detail.verifiedBills.isEmpty())
+        assertTrue(runCatching{r.previewRequest(book,v.copy(confirmBillIds=review.detail.composition.bills.map{it.bill.id}))}.isFailure)
+        r.commitRequest(review)
+        assertTrue(r.financialReviewState(book).finance.bills.none{it.confirmed})
+        // Replace the incomplete comparison with the individually evidenced statement, without a printed total.
+        r.undoLocalReview(book,"request:"+v.requestId,db.fileWorkflowDao().localUndo(book,"request:"+v.requestId)!!.token)
+        r.deleteStatement(book,source.file_id)
+        val exact=source.copy(file_id=r.id(),rows=rows.mapIndexed{i,row->row.copy(settlement=FileMoney("JPY",listOf("1000","2000")[i]))},
+            statement_info=source.statement_info!!.copy(total=null))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),exact)))
+        val batch=v.copy(sourceBatchId=exact.file_id,amountMinor=null,confirmBillIds=review.detail.composition.bills.map{it.bill.id})
+        val checked=r.previewRequest(book,batch)
+        assertTrue(checked.detail.detailsVerified);assertFalse(checked.detail.totalsMatch);assertEquals(3000L,checked.detail.localMinor)
+        r.commitRequest(checked)
+        assertTrue(r.financialReviewState(book).finance.bills.all{it.confirmed})
+        r.undoLocalReview(book,"request:"+v.requestId,db.fileWorkflowDao().localUndo(book,"request:"+v.requestId)!!.token)
+        assertTrue(r.financialReviewState(book).finance.bills.none{it.confirmed})
+        assertNotNull(db.fileWorkflowDao().statement(book,exact.file_id))
+    }
+
     @Test fun pendingRepaymentRejectsOverAllocationLocallyAndThroughCloudCommand()=runBlocking<Unit> {
         val (b,bank)=setup();val debt=card(b,"待确认",2000)
         val plan=checkNotNull(r.commitManualFinancialPlan(r.previewManualFinancialPlan(b,ManualFinancialPlanInput(debt,"两期",FinanceMode.SINGLE,

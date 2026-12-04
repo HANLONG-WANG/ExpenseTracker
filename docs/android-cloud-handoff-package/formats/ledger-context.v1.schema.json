@@ -168,5 +168,6 @@
     "coverage",
     "items",
     "contextDigest"
-  ]
+  ],
+  "description": "financial_request exposes originalPeriod, version, paymentDate, dateSource, payer, coverage, amountSource, basis, asOf, localMinor, comparableMinor, totalsMatch and detailsVerified. nextRequestIds identifies period funding replacing covered bills."
 }

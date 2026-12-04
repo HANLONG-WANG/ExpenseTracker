@@ -48,8 +48,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         if(com.yohaku.expensetracker.domain.model.AccountType.valueOf(a.type).debt) {
             val summary=s.financialAccountSummary(f,a.id,asOf,stale)
             put("attention",encoded(s.debtAttentionItems(a,f,summary,asOf).groupingBy{it.reason}.eachCount()))
-            val next=billRows.filter{it.plan.accountId==a.id}.nextCashPayment(asOf)
-            put("nextDebitDate",next.firstOrNull()?.bill?.date);put("nextDebitBillIds",encoded(next.map{it.bill.id}))
+            val next=summary.next
+            put("nextDebitDate",summary.nextDate);put("nextRequestIds",encoded(summary.nextRequests.map{it.request.requestId}));put("nextDebitBillIds",encoded(next.map{it.bill.id}))
         }}}
     s.categories.forEach{c->add(c.id,"category",s.path(c.id)){put("kind",c.kind);put("parentId",c.parentId);put("active",c.active);put("favorite",c.favorite);put("icon",c.icon)}}
     s.merchants.forEach{m->add(m.id,"merchant",m.name){put("note",m.note);put("active",m.active)}}
@@ -66,11 +66,26 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             input.pool?.let{pool->put("pool",buildJsonObject{put("openingMinor",pool.openingMinor);put("sourceDate",pool.sourceDate.name);put("unallocatedShares",encoded(pool.unallocatedShares));put("adoptExisting",pool.adoptExisting);put("paymentChanges",encoded(pool.paymentChanges));put("adoptedFees",encoded(pool.adoptedFees))})}}
     }}
     val billRowsById=billRows.associateBy{it.bill.id}
-    f.bills.forEach{b->add(b.id,"financial_bill","${b.number}"){put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
+    f.bills.forEach{b->add(b.id,"financial_bill","${b.number}"){val plan=f.plans.first{it.id==b.planId}
+        s.originalMonth(f,plan,b)?.toString()?.let{period->put("originalPeriod",period);put("requestId",requestId(bookId,plan.accountId,period,plan.currency))}
+        put("revision",b.revision);put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
         billRowsById[b.id]?.let{row->
             put("cashAccountId",row.cashAccountId);put("cashRequiredMinor",row.cashRequiredMinor);put("estimated",!b.confirmed);put("cashIssue",row.cashIssue)
             put("lowerBoundMinor",row.lowerBoundMinor);put("paidTowardEstimateMinor",row.paidTowardEstimateMinor)
         }}}
+    val projections=s.reviewStatements(db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first())
+    f.currentRequests().forEach{r->
+        val detail=s.requestDetail(f,r.input(),java.time.LocalDate.parse(asOf),projections,r)
+        add(r.requestId,"financial_request",r.originalPeriod){
+            put("accountId",r.accountId);put("originalPeriod",r.originalPeriod);put("currency",r.currency);put("version",r.version)
+            put("paymentDate",r.paymentDate);put("dateSource",r.dateSource);put("paymentAccountId",r.paymentAccountId)
+            put("basis",r.basis);put("asOf",r.asOf);put("status",r.status);put("coverage",r.coverage)
+            put("amountSource",if(r.sourceBatchId==null)"manual"else "statement");put("amountMinor",r.amountMinor)
+            put("localMinor",detail.localMinor);put("comparableMinor",detail.comparableMinor)
+            put("totalsMatch",detail.totalsMatch);put("detailsVerified",detail.detailsVerified)
+            put("coveredNeedMinor",detail.funding?.minor);put("outsideMinor",detail.outsideMinor)
+        }
+    }
     f.validations.forEach{v->add(v.id,"rule_validation","规则核验 / 条件の検証"){put("ruleId",v.ruleVersionId);put("billId",v.billId);put("billRevision",v.billRevision);put("principalDifferenceMinor",v.principalDifferenceMinor);put("feeDifferenceMinor",v.feeDifferenceMinor);put("totalDifferenceMinor",v.totalDifferenceMinor);put("dateChanged",v.dateChanged);put("checkedAt",v.checkedAt)}}
     f.contracts.forEach{c->add(c.id,"debt_contract",c.name){put("accountId",c.accountId);put("mode",c.mode);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingPrincipalMinor",s.contractRemaining(c));put("date",c.date);put("fundingEventId",c.fundingEventId);put("fundingAccountId",c.fundingAccountId);put("receivedMinor",c.receivedMinor);c.fundingEventId?.let{id->s.storedPostingsByEvent[id]?.firstOrNull{it.id==id+":received"}?.let{put("receivedDate",it.date)}};put("withheldFeeMinor",c.withheldFeeMinor);put("separateFeeMinor",c.separateFeeMinor);put("separateFeeAccountId",c.separateFeeAccountId)}}
     f.arrangements.forEach{a->add(a.id,"financial_arrangement","已办理安排 / 手続き済みの予定"){put("originalPlanId",a.originalPlanId);put("targetPlanId",a.targetPlanId);put("effectiveDate",a.effectiveDate);put("appliedAt",a.appliedAt);put("principalMinor",a.principalMinor);put("changeFeeMinor",a.changeFeeMinor);put("feeTreatment",a.feeTreatment);put("undoGroupId",json.decodeFromString<FinancialArrangementInput>(a.inputJson).undoGroupId)}}
@@ -94,7 +109,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     val selector=recordScopeSelector(scope)
     if(scope.mode=="account")require(s.accounts.any{it.id==scope.account})
     val records=selector?.let{q->
-        val related=(s.storedPostings.filter{it.accountId==scope.account}.map{it.eventId}+s.transfers.filter{it.toAccountId==scope.account}.map{it.eventId}+s.expenseComponents.filter{it.accountId==scope.account}.map{it.eventId}).toSet()
+        val related=(s.storedPostings.filter{it.accountId==scope.account}.map{it.eventId}+s.transfers.filter{it.toAccountId==scope.account}.map{it.eventId}+s.expenseComponents.filter{it.accountId==scope.account}.map{it.eventId}+s.repayments.filter{it.debtAccountId==scope.account}.map{it.eventId}).toSet()
         val selected=if(scope.mode=="account")s.visibleEvents.filter{(it.accountId==scope.account||it.id in related)&&(scope.from==null||it.date>=scope.from)&&(scope.through==null||it.date<=scope.through)}else selectEntries(s,q)
         // Other-paid treats are actual facts, not automatically uploaded book structure. They
         // have no user payment account and are included only in an explicitly selected date range.
@@ -107,7 +122,20 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         }else emptyList()
         val workflows=mutableListOf<ContextItem>()
         val selectedIds=selected.map{it.id}.toSet()
-        val projections=s.reviewStatements(db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first())
+        f.requests.filter{(scope.mode!="account"||it.accountId==scope.account)&&(scope.from==null||it.paymentDate>=scope.from)&&(scope.through==null||it.paymentDate<=scope.through)}.forEach{r->
+            val facts=r.facts()
+            workflows+=ContextItem(r.id,"financial_request_revision",r.originalPeriod,buildJsonObject{
+                put("requestId",r.requestId);put("version",r.version);put("accountId",r.accountId);put("originalPeriod",r.originalPeriod)
+                put("currency",r.currency);put("paymentDate",r.paymentDate);put("paymentAccountId",r.paymentAccountId);put("dateSource",r.dateSource)
+                put("amountMinor",r.amountMinor);put("basis",r.basis);put("asOf",r.asOf);put("status",r.status);put("coverage",r.coverage)
+                val original=projections.find{it.batch.id==r.sourceBatchId}
+                val includedRows=original?.file?.rows.orEmpty().filter{row->row.row_id in facts.sourceRows&&
+                    (scope.from==null||row.date>=scope.from)&&(scope.through==null||row.date<=scope.through)}
+                put("sourceBatchId",r.sourceBatchId);put("sourceRows",encoded(includedRows.map{it.row_id}));put("sourceVersion",original?.batch?.fingerprint)
+                put("billIds",encoded(facts.billIds));put("reflected",encoded(facts.reflected.filter{it.eventId in selectedIds}))
+                put("adjustmentIndices",encoded(facts.adjustments.map{it.index}));put("reflectedComplete",facts.reflectedKnown&&facts.reflected.all{it.eventId in selectedIds})
+            })
+        }
         val allowedPostings=s.storedPostings.filter{it.eventId in selectedIds}.map{it.id}.toSet()
         projections.forEach{p->
             val batch=p.batch
@@ -128,6 +156,26 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("accountId",file.account_id);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
                     put("sourceVersion",batch.fingerprint);put("dateBasis",file.date_basis);put("scope",file.statement_info?.scope);put("status",file.statement_info?.status)
                     put("ledgerOnlyPostingIds",encoded(p.result.ledgerOnly.filter{it in allowedPostings}))
+                    if(wholeRange&&file.statement_info?.scope=="whole_period"){
+                        put("wholeHeader",true)
+                        val period=file.statement_info.original_period?:file.statement_info.closing_date?.take(7)
+                        if(period!=null){
+                            val id=requestId(bookId,file.account_id,period,file.account_currency)
+                            val current=f.currentRequests().find{it.requestId==id}
+                            val info=file.statement_info
+                            val input=FinancialRequestInput(id,file.account_id,period,file.account_currency,current?.version?:0,
+                                info.payment_date?:current?.paymentDate?:file.to,current?.paymentAccountId,if(info.payment_date==null)"schedule"else "platform",
+                                info.total?.takeIf{it.currency==file.account_currency}?.let{com.yohaku.expensetracker.domain.model.Money.parse(it.amount,com.yohaku.expensetracker.domain.model.Currency.valueOf(it.currency)).minor},
+                                info.status?:"unspecified",info.amount_basis?:"unknown",info.amount_as_of,"period",emptyList(),sourceBatchId=batch.id)
+                            val draft=current?.takeIf{it.sourceBatchId==batch.id}?.input()?:input
+                            val detail=s.requestDetail(f,draft,java.time.LocalDate.parse(asOf),projections,current?.takeIf{it.sourceBatchId==batch.id})
+                            put("requestId",id);put("expectedVersion",input.expectedVersion);put("totalsMatch",detail.totalsMatch)
+                            put("detailsVerified",detail.detailsVerified);put("verifiedBillIds",encoded(detail.verifiedBills.sorted()))
+                            put("pendingRows",encoded(detail.pendingRows.filter{it in scopedRowIds||it in allowedPostings||it.startsWith("component:")}))
+                        }
+                        put("paymentDate",file.statement_info.payment_date);put("total",encoded(file.statement_info.total))
+                        put("amountBasis",file.statement_info.amount_basis);put("amountAsOf",file.statement_info.amount_as_of)
+                    }
                     put("componentsComplete",file.statement_info?.components_complete);put("periodFrom",file.statement_info?.period_from);put("periodThrough",file.statement_info?.period_to);put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
                 })
             }

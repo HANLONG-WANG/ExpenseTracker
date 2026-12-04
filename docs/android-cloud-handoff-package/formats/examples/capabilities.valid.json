@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "ba291ca1c6a337aacd3c6ff374f133f73a1969712eb7741041ff3f5f0e426f86",
+    "catalogDigest": "a3a61b260e82e28863f1b7ffc08e0b532b5a7e2d0e9dae71c130d76afea1a7e3",
     "commands": [
         {
             "comparisonFields": [
@@ -12600,6 +12600,269 @@
             "prerequisites": "Pending or invalidated arrival; actual live confirmed INCOME in planned account, not historical opening; record and settlement dates <=today; no other expected item already linked. Cancelled plan cannot arrive.",
             "unavailable": "Reject the entire batch on missing required facts, invalid relationships or a false/null domain commit. Unknown optional estimates stay unknown; never infer a payment or create an incomplete interactive draft.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "all before/after domain rows and fixed referenced identities",
+                "per-period dates, principal, fees, payment account, rule basis, confirmed/predicted status",
+                "source, repayment/refund revisions, contract remaining principal, pool sources and allocations",
+                "credit-limit configuration, group revision/members, recovery and observation evidence, absolute available amounts",
+                "cash and budget forecast, saved-entry ordering",
+                "generated IDs in nested evidence mapped by step/role/business key; audit instants ignored",
+                "USER_FACT digest binds the resolved input and complete effect, never display text"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK",
+                "USER_FACT"
+            ],
+            "defaults": "Append a full revision to the original account/period/currency requestId. expectedVersion=0 creates; otherwise copy current version. Use explicit unknown basis/coverage; source status is preserved.",
+            "description": "Preview and confirm one period, or revise its date, payer or coverage. Confirmed comparable platform amounts replace covered obligations; add obligations outside coverage. Compare total and row verification independently. Phone USER_FACT covers the complete revision.",
+            "example": {
+                "accountId": "card-id",
+                "amountMinor": 10000,
+                "asOf": "2026-11-01T12:00:00+09:00",
+                "basis": "gross",
+                "billIds": [],
+                "coverage": "period",
+                "currency": "JPY",
+                "dateSource": "manual",
+                "expectedVersion": 0,
+                "originalPeriod": "2026-10",
+                "paymentAccountId": "bank-id",
+                "paymentDate": "2026-11-10",
+                "requestId": "request-id",
+                "status": "confirmed"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "accountId": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "account"
+                    },
+                    "adjustmentIndices": {
+                        "items": {
+                            "type": "integer"
+                        },
+                        "type": "array"
+                    },
+                    "amountMinor": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "asOf": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "basis": {
+                        "enum": [
+                            "gross",
+                            "remaining",
+                            "unknown"
+                        ],
+                        "type": "string"
+                    },
+                    "billIds": {
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "bill"
+                        },
+                        "type": "array"
+                    },
+                    "confirmBillIds": {
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "bill"
+                        },
+                        "type": "array"
+                    },
+                    "coverage": {
+                        "enum": [
+                            "period",
+                            "selected",
+                            "unknown"
+                        ],
+                        "type": "string"
+                    },
+                    "currency": {
+                        "type": "string"
+                    },
+                    "dateSource": {
+                        "enum": [
+                            "manual",
+                            "platform",
+                            "schedule",
+                            "weekend"
+                        ],
+                        "type": "string"
+                    },
+                    "expectedVersion": {
+                        "type": "integer"
+                    },
+                    "originalPeriod": {
+                        "type": "string"
+                    },
+                    "paymentAccountId": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "account"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "paymentDate": {
+                        "type": "string"
+                    },
+                    "reflected": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "billId": {
+                                    "anyOf": [
+                                        {
+                                            "minLength": 1,
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/$defs/stepReference"
+                                        }
+                                    ],
+                                    "x-reference-type": "bill"
+                                },
+                                "eventId": {
+                                    "anyOf": [
+                                        {
+                                            "minLength": 1,
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/$defs/stepReference"
+                                        }
+                                    ],
+                                    "x-reference-type": "entry"
+                                },
+                                "minor": {
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "eventId",
+                                "billId",
+                                "minor"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "reflectedKnown": {
+                        "type": "boolean"
+                    },
+                    "requestId": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "financialRequest"
+                    },
+                    "sourceBatchId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "status": {
+                        "enum": [
+                            "confirmed",
+                            "provisional",
+                            "unspecified"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "requestId",
+                    "accountId",
+                    "originalPeriod",
+                    "currency",
+                    "expectedVersion",
+                    "paymentDate",
+                    "paymentAccountId",
+                    "dateSource",
+                    "amountMinor",
+                    "status",
+                    "basis",
+                    "asOf",
+                    "coverage",
+                    "billIds"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "financialRequest.confirm",
+            "outputs": {
+                "request": "financialRequest"
+            },
+            "prerequisites": "Use the exported requestId for the originalPeriod. A whole_period source must match. remaining requires explicit reflected debt allocations and an offset timestamp for substitution. confirmBillIds only accepts individually verified current bills.",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1
         },
         {

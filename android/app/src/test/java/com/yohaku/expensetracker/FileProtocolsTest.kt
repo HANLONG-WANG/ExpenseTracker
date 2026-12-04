@@ -59,6 +59,7 @@ class FileProtocolsTest {
         assertFalse(file.singleBillEvidence())
         val single=file.statement_info.copy(scope="single_installment",status="confirmed")
         assertTrue(file.copy(statement_info=single).singleBillEvidence())
+        assertFalse(file.copy(statement_info=single.copy(amount_basis="remaining")).singleBillEvidence())
         assertFalse(file.copy(statement_info=single.copy(status="provisional")).singleBillEvidence())
         assertFalse(file.copy(statement_info=single.copy(scope=null)).singleBillEvidence())
         assertFalse(file.copy(statement_info=single.copy(principal=FileMoney("JPY","9999"))).singleBillEvidence())

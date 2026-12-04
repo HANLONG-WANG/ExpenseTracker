@@ -164,7 +164,10 @@
             ]
           },
           "cardBillingMonth": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
             "description": "Confirmed closing month for a credit purchase. Null or absent uses the purchase date and billing rule."
           },
@@ -612,5 +615,6 @@
     "generatedAt",
     "scope",
     "records"
-  ]
+  ],
+  "description": "Scoped financial_request_revision workflow objects identify requestId, sourceBatchId, version, originalPeriod, covered billIds and reflected allocations. reflectedComplete=false warns that payment evidence is unknown or outside the selected record scope."
 }

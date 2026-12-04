@@ -62,7 +62,7 @@ internal fun BookSnapshot.paymentReminders(payments:List<ImportantPayment>):List
     }
     // A card bank-debit forecast is not a reminder: the purchase is reminded on its own date,
     // and once recorded its CARD_ENTRY bill brings the repayment reminder.
-    val recurring=payments.filter{it.item.kind!="BILL"&&it.item.kind!="CARD_RECURRENCE"}.map{payment->
+    val recurring=payments.filter{it.item.kind=="RECURRENCE"}.map{payment->
         val i=payment.item
         ReminderItem(book.id,i.id,"RECURRING",i.scheduledDate,i.currency,payment.outstandingMinor,
             i.name,accounts.firstOrNull{it.id==i.accountId}?.name.orEmpty(),i.estimated||i.issue!=null)

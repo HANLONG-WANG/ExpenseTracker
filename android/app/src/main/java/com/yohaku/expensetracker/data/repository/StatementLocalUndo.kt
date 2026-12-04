@@ -25,11 +25,11 @@ internal suspend fun LedgerRepository.withLocalReviewUndo(bookId:String,scope:St
     write()
     val changes=journal.changes(before)
     val run=CommandRun(this,bookId,undoContext())
-    val guards=changes.filter{it.before!=null}.flatMap{row->
+    val guards=changes.filter{it.before!=null||it.table=="financial_requests"}.flatMap{row->
         val id=row.after["id"]?.jsonPrimitive?.content?:return@flatMap emptyList()
         val types=when(row.table){
             "events"->listOf("entry","entryDetails","entryPlace","entryAssociations")
-            "financial_plans","financial_bills"->listOf("finance:"+row.table)
+            "financial_requests","financial_plans","financial_bills"->listOf("finance:"+row.table)
             else->emptyList()
         }
         types.map{UndoGuard(it,id,run.undoValue(it,id))}

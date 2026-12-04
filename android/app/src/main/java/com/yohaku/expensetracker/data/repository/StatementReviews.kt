@@ -125,6 +125,9 @@ suspend fun LedgerRepository.clearStatementDecision(bookId:String,batchId:String
 /** Local-only permanent removal; deliberately not exposed by the command registry. */
 suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.withTransaction {
     requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
+    require(db.financialDao().graph(bookId).first()?.requests.orEmpty().none{it.sourceBatchId==batchId}){
+        "整期凭据引用了此原件，请保留核对资料 / 期間の証憑が参照しているため、この原本は保持してください"
+    }
     db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")
     db.fileWorkflowDao().deleteStatement(bookId,batchId)
 }

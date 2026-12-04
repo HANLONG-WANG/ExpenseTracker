@@ -57,6 +57,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var deleting by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var showSides by rememberSaveable(s.book.id){mutableStateOf(false)}
     var matchedOpen by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
+    var chosenPeriod by rememberSaveable(batchId){mutableStateOf("")}
+    var requestOpen by rememberSaveable(batchId){mutableStateOf(false)}
     var billChooser by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
     var billId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
     var financialSeedJson by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
@@ -207,7 +209,11 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 val delta=sourceAmount-post.amount
                 val detail=listOfNotNull(post.merchant.takeIf{it.isNotBlank()},file.postingDate(post),
                     receiptCurrencyText(post.amount.toPlainString(),post.currency),
-                    if(delta.signum()!=0)word("差","差額")+" "+receiptCurrencyText(delta.toPlainString(),post.currency)else null,
+                    when(delta.signum()) {
+                        -1 -> word("原件低于账面","原本の方が少ない")+" "+receiptCurrencyText(delta.toPlainString(),post.currency)
+                        1 -> word("原件高于账面","原本の方が多い")+" +"+receiptCurrencyText(delta.toPlainString(),post.currency)
+                        else -> null
+                    },
                     if(days!=0L)word("相差 ${days} 天","${days} 日差")else null).joinToString(" · ")
                 if(owner!=null){
                     val line=projections.first{it.batch.id==owner.first}.file.rows.indexOfFirst{it.row_id==owner.second}+1
@@ -355,7 +361,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     StatementLocationLinks(info.locations,origins){originalPage=it}
                     if(verified.isNotEmpty()&&!matchedOpen)YLink(word("查看已核组成","照合済み内訳を見る")+" · "+verified.size,{matchedOpen=true})
                     if(file.singleBillEvidence()&&activeAccount?.type in listOf("CREDIT","LOAN"))YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
-                    else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
+                    else if(info.scope=="whole_period"&&activeAccount?.type in listOf("CREDIT","LOAN")){
+                        YButton(word("核对本期应付","この期間の支払額を照合"),{requestOpen=true},Modifier.fillMaxWidth().testTag("statement-open-request"),primary=true,enabled=graph!=null)
+                    }else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
                 YButton(word("导出识别结果 JSON","認識結果を JSON で保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
                 YLink(word("删除此核对资料","この照合資料を削除"),{deleting=true},Modifier.testTag("statement-delete"))
@@ -469,6 +477,16 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         }
         originalPage?.let{StatementSourceSheet(it,vm){originalPage=null}}
+        if(requestOpen&&graph!=null){
+            val supplied=file.statement_info?.let{it.original_period?:it.closing_date?.take(7)}
+            var periodAccepted by remember(batchId){mutableStateOf(false)}
+            val saved=graph.requests.find{it.sourceBatchId==batchId}?.originalPeriod
+            val month=supplied?:saved?:chosenPeriod.takeIf{periodAccepted}
+            if(month==null)YSheet(word("核实原账期","元の請求期間を確認"),{requestOpen=false}){
+                YField(word("原账期（YYYY-MM）","元の締め月（YYYY-MM）"),chosenPeriod,{chosenPeriod=it})
+                YButton(word("查看本期组成","この期間の内訳を見る"),{periodAccepted=true},primary=true,enabled=runCatching{YearMonth.parse(chosenPeriod).toString()==chosenPeriod}.getOrDefault(false))
+            }else FinancialRequestSheet(s,graph,vm,account,month,p.batch.id,{requestOpen=false})
+        }
         if(billChooser&&file.singleBillEvidence())StatementBillChooser(s,p,graph,{billChooser=false},{billId=it;billChooser=false},{billChooser=false;onFinancial(account.id)})
         if(file.singleBillEvidence())billId?.let { id->graph?.bills?.firstOrNull{it.id==id}?.let { bill->
             val info=file.statement_info

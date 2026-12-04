@@ -154,7 +154,7 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
         for(r in state.limits.recoveries.filter{it.accountId in accounts})add("creditLimitRecovery",r.id,JsonObject(row(encoded(r))+("currency" to JsonPrimitive(s.accounts.first{it.id==r.accountId}.currency))))
         for(o in state.limits.observations.filter{it.accountId in accounts||state.limits.members.any{m->m.accountId in accounts&&m.groupId==it.groupId}})add("creditLimitObservation",o.id,JsonObject(row(encoded(o))+("currency" to JsonPrimitive(s.accounts.firstOrNull{it.id==o.accountId}?.currency?:state.limits.groups.first{it.id==o.groupId}.currency))))
         val risks=cash.accountRisks().associateBy{it.opening.account.id}
-        fun unassigned(item:CashTimelineItem)=item.kind in setOf("BILL","CARD_RECURRENCE")&&item.accountId==null
+        fun unassigned(item:CashTimelineItem)=item.kind in setOf("REQUEST","BILL","CARD_RECURRENCE")&&item.accountId==null
         for(a in s.accounts.filter{it.id in allAccounts&&(!AccountType.valueOf(it.type).debt||cash.steps.any{row->unassigned(row.item)&&row.item.sourceId==it.id})}) {
             // Preserve the bill reference separately so generated IDs can be normalized.
             val steps=cash.steps.filter{it.item.accountId==a.id||unassigned(it.item)&&it.item.sourceId==a.id}.map{step->
@@ -162,6 +162,7 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
                 val item=buildJsonObject {
                     value.getValue("item").jsonObject.filterKeys{it!="id"}.forEach{(k,v)->put(k,v)}
                     put("accountCurrency",a.currency)
+                    if(step.item.kind=="REQUEST")put("requestId",step.item.id.removePrefix("request:"))
                     if(step.item.kind=="BILL")put("billId",step.item.id.removePrefix("bill:"))
                 }
                 JsonObject(value+("item" to item))

@@ -76,10 +76,14 @@ UI 外壳账户身份补充（2026-11-15）：
 
 本版流水任务在 context.statement_output 声明 period-evidence-v1，状态及允许字段见流水格式表。分析助手从 get_analysis_task 的 outputRules、outputSchema 或分析包 INSTRUCTIONS.md、result.schema.json 读取本任务规则。旧任务只处理交易，必须表达整期或覆盖含义时提示升级并重建任务。参考服务将 schema 错误保存为 draft，发布时返回 422；MCP 工具调用把该错误放进 isError。上线前用新旧任务分别核实实际部署版本、提交及授权发布。
 
-从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期或暂定头部留待对正。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
+从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期头可打开原账期核对，暂定金额保留原件状态。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
 
 从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。
 
 余额差额送图继续使用 statement_target 的账户、日期区间、批行与待查问题。手机以原件时点和对应分录定位差额，业务命令与 cashForecast 仍以正式账面计算；手输余额观察仅保存在手机和整库备份中。
 
 阶段 4c。能力附件标记 statementFactReview=batch-selection-v1；statement.componentLink 处理原件组成和具体账单修订。来源行修正用 entry.update 的步骤顶层 evidence，前序金额等业务依赖放步骤顶层 depends_on。Web/MCP 校验范围、版本及依赖，可查看待手机确认的来源事实；手机重算实际保留集合并确认。旧手机按当次能力附件处理，需要新版批次办理时升级并重建任务。
+
+整期请求凭据（Room 49）
+
+云端按本任务能力清单使用 financialRequest.confirm。仅在流水任务声明 request_amount_basis=true 和 period-evidence-v1 时，原件金额口径与截至时点可写入 statement_info.amount_basis、amount_as_of；旧任务省略。单期仍用已有命令。还款后余额 7,000 已包含实付 3,000 时，覆盖项只备 7,000。示例及撤销语义以本次办理任务附带的协议与能力清单为准。

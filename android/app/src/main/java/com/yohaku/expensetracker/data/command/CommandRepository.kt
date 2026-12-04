@@ -296,12 +296,13 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         if(record!=null) {
             val conflicts=run.undoConflicts(record)
             if(conflicts.isNotEmpty())return Triple(NormalizedPlan(plan.steps),ConfirmationModel(context,emptyList(),
-                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
+                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","financialRequestRevision","requestPeriod","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
                 conflicts=conflicts,removals=record.removals),run.executionRecord())
         }
         val files=ledger.db.fileWorkflowDao()
         val review=if(plan.steps.any{it.statementBatch()!=null})CommandStatementReview(run,source,run.state(),files.statements(plan.book_id).first())else null
         val componentBatches=plan.steps.filter{it.command=="statement.componentLink"}.mapNotNull{it.statementBatch()}.toSet()+
+            plan.steps.filter{it.command=="financialRequest.confirm"}.mapNotNull{it.input["sourceBatchId"]?.jsonPrimitive?.contentOrNull}+
             record?.rows.orEmpty().filter{it.table=="statement_batches"}.map{it.after.getValue("id").jsonPrimitive.content}
         val journal=CommandUndoJournal(ledger,plan.book_id,componentBatches)
         val beforeRows=journal.snapshot()
@@ -382,7 +383,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             val id=row.after.getValue("fileId").jsonPrimitive.content
             UndoGuard("planningFile",id,run.undoValue("planningFile",id))
         }
-        val financeGuards=rows.filter{it.before!=null&&it.table in setOf("financial_rules","financial_plans","financial_bills","financial_arrangements","financial_repayments","financial_repayment_allocations","debt_contracts","credit_limit_configs","credit_limit_groups","credit_limit_recoveries","credit_limit_observations")}.map{row->
+        val financeGuards=rows.filter{it.table=="financial_requests"||it.before!=null&&it.table in setOf("financial_rules","financial_plans","financial_bills","financial_arrangements","financial_repayments","financial_repayment_allocations","debt_contracts","credit_limit_configs","credit_limit_groups","credit_limit_recoveries","credit_limit_observations")}.map{row->
             val id=(row.after["id"]?:row.after.getValue("eventId")).jsonPrimitive.content
             val type="finance:"+row.table
             UndoGuard(type,id,run.undoValue(type,id))

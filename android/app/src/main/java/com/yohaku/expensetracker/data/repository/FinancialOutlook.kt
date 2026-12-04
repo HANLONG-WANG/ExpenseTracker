@@ -58,7 +58,7 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         (item.accountId==null||item.accountDeltaMinor==null)&&
             !(item.kind=="BILL"&&(item.paidTowardEstimateMinor!=null||item.issue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")))
     }.forEach{item->
-        add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
+        add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {
         val bill=f.bills.firstOrNull{it.id==row.billId}?:continue

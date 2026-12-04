@@ -177,7 +177,7 @@ import java.time.format.DateTimeFormatter
         row.undoneAt?.let{YText(word("撤销记录时间：","取消の記録日時：")+commandTime(it),12,number=true)}
         if(row.undoOf!=null)YText(undoTitle(original),15)
         if(monthly==null)plan?.let{if(it.message.isNotBlank())YText(it.message,15,lineHeightMultiplier=1.7f);it.questions.forEach{q->YText("• $q",13)}}
-        row.error?.let{YText(localizedCommand(it),13,color=LocalYohaku.current.warm)}
+        row.error?.let{YText(localizedCommand(it),13,Modifier.testTag("command-preview-error"),color=LocalYohaku.current.warm)}
     }
     if(monthly!=null)MonthlyPanel(word("月度评语","月の振り返り"),"monthly-review") {
         plan?.let{YText(it.message,15,lineHeightMultiplier=1.7f);it.questions.forEach{q->YText("• $q",13)}}
@@ -355,6 +355,7 @@ import java.time.format.DateTimeFormatter
     return word("撤销「${title}」","「${title}」を取り消す")
 }
 @Composable private fun undoObjectType(table:String)=when(table) {
+    "financial_requests"->word("整期凭据修订","請求期間の証憑改訂")
     "statement_batches"->word("流水批次与组成关联","明細バッチと内訳の関連")
     "balance_observations"->word("账户余额观察","口座残高の観察記録")
     "receipt_item_documents"->word("本方案新增的商品文档","このプランで追加した商品文書");"analysis_preferences"->word("本方案设置的分析偏好","このプランで設定した分析項目");"attachment_links"->word("本方案建立的记录附件关系","このプランで作成した記録の添付関係");"receipts"->word("本方案建立的小票归属","このプランで作成したレシートの帰属");"receipt_images"->word("本方案建立的小票图片关系","このプランで作成したレシート画像の関連");

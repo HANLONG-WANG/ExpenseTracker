@@ -84,6 +84,7 @@ data class StatementInfo(val principal: FileMoney? = null, val fees: FileMoney? 
     val scope: String? = null, val status: String? = null,
     @Serializable(with = StatementBoolean::class) val components_complete: Boolean? = null,
     val components: List<StatementComponent>? = null, val locations: List<StatementLocation>? = null,
+    val amount_basis:String?=null,val amount_as_of:String?=null,
 )
 @Serializable
 data class StatementFile(
@@ -141,11 +142,11 @@ object FileProtocols {
     private inline fun <reified T> decode(text: String): T = try { json.decodeFromString<T>(text.removePrefix("\uFEFF")) }
         catch (e: SerializationException) { throw FileValidationException(listOf(FileProblem("$", "JSON 字段/类型错误 / JSONフィールド・型エラー: ${e.message}"))) }
     data class StatementTask(val outputProfile: String?, val sourceFileIds: Set<String>,
-        val accountId: String?, val bookId: String?, val currency: String?) {
+        val accountId: String?, val bookId: String?, val currency: String?,val requestAmountBasis:Boolean=false) {
         companion object {
             fun fromContext(context: JsonObject?, sourceFileIds: Set<String>): StatementTask {
                 fun field(key: String) = (context?.get(key) as? JsonPrimitive)?.contentOrNull
-                return StatementTask(field("statement_output"), sourceFileIds, field("account_id"), field("book_id"), field("account_currency"))
+                return StatementTask(field("statement_output"), sourceFileIds, field("account_id"), field("book_id"), field("account_currency"),context?.get("request_amount_basis")==JsonPrimitive(true))
             }
         }
     }
@@ -213,6 +214,9 @@ object FileProtocols {
             if (info.period_from != null && info.period_to != null)
                 check("$p.period_to", info.period_from <= info.period_to, "账期结束早于开始 / 請求期間の終了日が開始日より前です")
             info.closing_date?.let { date("$p.closing_date", it) }
+            check("$p.amount_basis",task==null||task.requestAmountBasis||info.amount_basis==null&&info.amount_as_of==null,"任务未声明金额口径 / 金額基準に未対応のタスクです")
+            choice("$p.amount_basis",info.amount_basis,listOf("gross","remaining","unknown"))
+            info.amount_as_of?.let{check("$p.amount_as_of",runCatching{java.time.OffsetDateTime.parse(it)}.isSuccess,"请提供带时区的截至时点 / オフセット付きの基準時刻が必要です")}
             choice("$p.status", info.status, listOf("provisional", "confirmed", "unspecified"))
             choice("$p.scope", info.scope, listOf("whole_period", "single_installment", "unspecified"))
             locations("$p.locations", info.locations)

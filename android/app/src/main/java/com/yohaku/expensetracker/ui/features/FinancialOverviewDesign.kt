@@ -41,9 +41,10 @@ import com.yohaku.expensetracker.ui.theme.*
         else->word("借款方式待补齐","借入方式は未補完")
     }
     val totals=summary.next.statementTotals()
-    val nextUnknown=totals.cashRequiredMinor==null
+    val nextUnknown=if(summary.nextRequests.isEmpty())totals.cashRequiredMinor==null else summary.nextNeed==null
     val awaitingClearing=summary.rows.any{it.outstanding.totalMinor>0}
     val next=when {
+        summary.nextRequests.isNotEmpty()->summary.nextCashLabel(currency)
         summary.next.isEmpty()&&summary.overdue.any{it.cashRequiredMinor!=0L}->word("有到期款待核对","期日経過の支払を要確認")
         summary.next.isEmpty()&&awaitingClearing->word("已付款，待平台确认","支払済み・返済先の確認待ち")
         summary.next.isEmpty()&&summary.rows.isNotEmpty()->word("已知账单无需备款","既知の請求に資金準備は不要")
@@ -53,6 +54,7 @@ import com.yohaku.expensetracker.ui.theme.*
         else->summary.next.cashLabel(currency)
     }
     val status=when {
+        summary.nextRequests.isNotEmpty()->word("整期凭据","期間の証憑")
         summary.next.isEmpty()&&summary.overdue.any{it.cashRequiredMinor!=0L}->word("核对实际扣款","実際の引落を確認")
         summary.next.isEmpty()&&summary.rows.isNotEmpty()->word("已知账单无需重复备款","既知の請求の資金を再度準備する必要はありません")
         summary.next.isEmpty()->word("当前没有已知扣款","現在、既知の引落はありません")
@@ -67,8 +69,8 @@ import com.yohaku.expensetracker.ui.theme.*
         if(loan)"MY BORROWING"else"CREDIT / IN CONTEXT",
         if(loan)Money(currency,s.cashBalanceAt(a,today)).display()else next,
         if(loan)word("未还本金","未返済元金")else listOfNotNull(summary.nextDate,if(summary.next.isNotEmpty())word("仍需备款","今後必要な資金")else null,status).joinToString(" · "),
-        amountIsText=!loan&&(summary.next.isEmpty()||nextUnknown),pageFlow=true,
-        amountIsStatus=!loan&&(summary.next.isEmpty()||nextUnknown),
+        amountIsText=!loan&&(summary.next.isEmpty()&&summary.nextRequests.isEmpty()||nextUnknown),pageFlow=true,
+        amountIsStatus=!loan&&(summary.next.isEmpty()&&summary.nextRequests.isEmpty()||nextUnknown),
         supportingText=pendingRepaymentLabel(s,a.id,today).orEmpty())
 }
 
@@ -158,7 +160,7 @@ import com.yohaku.expensetracker.ui.theme.*
             val banks=summary.next.map{r->s.accounts.firstOrNull{it.id==r.cashAccountId}?.let{it.name+" · "+it.currency}?:word("付款账户未定","引落口座未定")}.distinct()
             YText(banks.joinToString(" / "),if(journal)11 else 9,color=t.muted)
         }
-        val amount=if(summary.next.isEmpty())"—"else summary.next.cashLabel(currency)
+        val amount=summary.nextCashLabel(currency)
         YText(amount,if(compact)14 else 18,Modifier.testTag("finance-overview-amount"),number=summary.next.isNotEmpty())
     }
     var details by androidx.compose.runtime.saveable.rememberSaveable(a.id){mutableStateOf(false)}
@@ -170,4 +172,10 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         YButton(word("查看该月账单","該当月の明細を見る"),{onStatement(requireNotNull(summary.nextDate).take(7))},Modifier.testTag("finance-next-statement"))
     }
+}
+
+@Composable internal fun FinancialAccountSummary.nextCashLabel(currency:Currency)=when {
+    nextRequests.isNotEmpty()->outlookAmount(currency.name,nextNeed,nextRequests.any{it.estimated}||next.any{!it.bill.confirmed})
+    next.isEmpty()->"—"
+    else->next.cashLabel(currency)
 }

@@ -11,6 +11,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yohaku.expensetracker.data.command.*
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
@@ -152,6 +155,80 @@ class StatementFileWorkflowTest {
             ui.revealOnPage("balance-comparison")
             ui.onNodeWithTag("balance-opening-preview").assertDoesNotExist()
             assertEquals(3,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().postings.count{it.accountId==bank}})
+        }
+    }
+
+    @Test fun periodCompositionStatusRevisionBankAndCommandAcrossLooks(){
+        for((theme,language) in testLooks(this)){
+            val (file,bill,v)=runBlocking{
+                val book=repo.createBook("月次請求",Currency.JPY,theme,language,"2026-10-01")
+                val bank=repo.saveAccount(book,"青空銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,33000),"2026-10-01")
+                val card=repo.saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                repo.commitFinancialRule(repo.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank))))
+                val cat=repo.saveCategory(book,"日用品",EntryKind.EXPENSE,null)
+                repo.saveEntry(book,EntryDraft(accountId=card,categoryId=cat,date="2026-10-12",amount="12000",merchant="百貨店",cardPaymentChoice="SINGLE"))
+                val f=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY","2026-10-01","2026-10-15","posted_date",false,"10月請求書",
+                    listOf("p.2"),listOf(StatementRow(repo.id(),"2026-10-12","out",FileMoney("JPY","12000"),"百貨店",payment=StatementPayment("single"))),
+                    StatementInfo(total=FileMoney("JPY","10000"),payment_date="2026-11-05",original_period="2026-10",scope="whole_period",status="confirmed",
+                        components_complete=false,amount_basis="gross",amount_as_of="2026-10-15T12:00:00+09:00"))
+                repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(f)))
+                val v=FinancialRequestInput(requestId(book,card,"2026-10","JPY"),card,"2026-10","JPY",0,"2026-11-05",bank,"platform",
+                    10000,"confirmed","gross",f.statement_info!!.amount_as_of,"period",emptyList(),sourceBatchId=f.file_id)
+                repo.commitRequest(repo.previewRequest(book,v))
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)
+                Triple(f,repo.financialReviewState(book).finance.bills.single().id,v)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==file.book_id}
+            ui.runOnIdle{vm.selectedStatementBatch.value=file.file_id;vm.navigate("statements")}
+            pageClick("statement-open-request")
+            fun capture(tag:String,name:String){
+                ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed();shot("$theme-$language-5-$name")
+            }
+            val shortfall = if(language=="ja") "返済先の方が少ない" else "平台低于本地"
+            val unfinished = if(language=="ja") "明細の照合：未完了" else "明细已核：未完成"
+            fun checkStatus(tag:String) {
+                val panel=ui.onNodeWithTag(tag)
+                panel.assert(hasAnyDescendant(hasText("$shortfall  −¥2,000")))
+                panel.assert(hasAnyDescendant(hasText(unfinished)))
+            }
+            capture("request-status","status")
+            checkStatus("request-status")
+            click("request-bill-"+bill)
+            capture("request-bill-details","composition")
+            click("request-bill-"+bill)
+            capture("request-bank","bank")
+            click("request-edit")
+            ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("request-date"))).performScrollTo().performClick()
+            ui.onNodeWithContentDescription("2026-11-06").performScrollTo().performClick()
+            ui.onNodeWithTag("request-date").assert(hasAnyDescendant(hasText("2026-11-06")))
+            capture("request-date","revision")
+            ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("request-as-of"))).performScrollTo().performClick()
+            ui.onNodeWithContentDescription("2026-10-14").performScrollTo().performClick()
+            ui.onNodeWithTag("request-preview").assertIsNotEnabled()
+            ui.onNodeWithText(if(language=="ja") "原本の基準日時に戻す" else "恢复原件时点").performScrollTo().performClick()
+            ui.onNodeWithTag("request-preview").assertIsEnabled()
+            click("sheet-close")
+            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("2026-11-05", substring=true)))
+            click("sheet-close")
+            val plan=runBlocking{
+                val revise=v.copy(expectedVersion=1,dateSource="manual",paymentDate="2026-11-06")
+                val digest=repo.commandExports(file.book_id,RecordScope()).context.contextDigest
+                val cmd=CommandPlan("yohaku.command-plan",1,repo.id(),file.book_id,vm.commands.registry.catalogDigest,digest,
+                    steps=listOf(CommandStep("revise","financialRequest.confirm",1,encoded(revise).jsonObject)))
+                vm.commands.receive(commandClaim(cmd,resultId=cmd.plan_id,localId=cmd.plan_id),"https://example.test",cmd.context_digest)
+            }
+            assertEquals(plan.error, "PENDING", plan.status)
+            ui.runOnIdle{vm.openCommandPlan(plan.planId)}
+            ui.waitUntil(15000) {
+                ui.onAllNodes(hasTestTag("command-context") or hasTestTag("command-preview-error")).fetchSemanticsNodes().isNotEmpty()
+            }
+            val trial=runBlocking { vm.commands.plan(plan.planId) }
+            assertEquals(trial.error, "PENDING", trial.status)
+            val effect=vm.commands.confirmation(trial)!!.steps.single().objects.single { it.type=="requestPeriod" }
+            assertEquals("2026-11-06", effect.after.jsonObject.getValue("paymentDate").jsonPrimitive.content)
+            capture("command-request-period","command")
+            checkStatus("command-request-period")
         }
     }
 

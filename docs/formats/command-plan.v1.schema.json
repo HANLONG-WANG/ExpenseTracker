@@ -12148,6 +12148,226 @@
             ],
             "type": "object"
         },
+        "financialRequest.confirm": {
+            "additionalProperties": false,
+            "properties": {
+                "accountId": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "account"
+                },
+                "adjustmentIndices": {
+                    "items": {
+                        "type": "integer"
+                    },
+                    "type": "array"
+                },
+                "amountMinor": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "asOf": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "basis": {
+                    "enum": [
+                        "gross",
+                        "remaining",
+                        "unknown"
+                    ],
+                    "type": "string"
+                },
+                "billIds": {
+                    "items": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "bill"
+                    },
+                    "type": "array"
+                },
+                "confirmBillIds": {
+                    "items": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "bill"
+                    },
+                    "type": "array"
+                },
+                "coverage": {
+                    "enum": [
+                        "period",
+                        "selected",
+                        "unknown"
+                    ],
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "dateSource": {
+                    "enum": [
+                        "manual",
+                        "platform",
+                        "schedule",
+                        "weekend"
+                    ],
+                    "type": "string"
+                },
+                "expectedVersion": {
+                    "type": "integer"
+                },
+                "originalPeriod": {
+                    "type": "string"
+                },
+                "paymentAccountId": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "account"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "paymentDate": {
+                    "type": "string"
+                },
+                "reflected": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "billId": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "bill"
+                            },
+                            "eventId": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "entry"
+                            },
+                            "minor": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "eventId",
+                            "billId",
+                            "minor"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
+                },
+                "reflectedKnown": {
+                    "type": "boolean"
+                },
+                "requestId": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "financialRequest"
+                },
+                "sourceBatchId": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "confirmed",
+                        "provisional",
+                        "unspecified"
+                    ],
+                    "type": "string"
+                }
+            },
+            "required": [
+                "requestId",
+                "accountId",
+                "originalPeriod",
+                "currency",
+                "expectedVersion",
+                "paymentDate",
+                "paymentAccountId",
+                "dateSource",
+                "amountMinor",
+                "status",
+                "basis",
+                "asOf",
+                "coverage",
+                "billIds"
+            ],
+            "type": "object"
+        },
         "financialRule.addVersion": {
             "additionalProperties": false,
             "properties": {
@@ -19914,6 +20134,42 @@
                             },
                             "input": {
                                 "$ref": "#/$defs/expectedIncome.arrive"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "financialRequest.confirm"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/financialRequest.confirm"
                             }
                         },
                         "required": [

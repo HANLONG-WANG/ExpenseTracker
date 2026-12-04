@@ -811,6 +811,27 @@
                   "type": "null"
                 }
               ]
+            },
+            "amount_basis": {
+              "enum": [
+                "gross",
+                "remaining",
+                "unknown",
+                null
+              ],
+              "description": "Issuer total before payments or balance after reflected payments; only for request_amount_basis tasks."
+            },
+            "amount_as_of": {
+              "description": "Issuer cutoff timestamp with timezone offset.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": []

@@ -37,7 +37,7 @@ import java.time.LocalDate
                 Column(Modifier.testTag("cash-${item.id}")) {
                     FutureTimelineRow(item.id,item.date,if(item.name in EntryKind.entries.map{it.name})entryKindName(EntryKind.valueOf(item.name))else item.name,account?.let{it.name+" · "+it.currency}?:word("付款账户未确定","引落口座未定"),
                         item.signedAmount(),
-                        when(item.kind){"EXPECTED_INCOME"->word("预计收入 · 尚未到账","収入予定・未入金");"RESERVE"->word("主动资金预留 · 非实际支出","自分で設定した資金確保・実支出ではない");else->if(item.estimated)word("预计 / 待确认安排","見込み・確認待ち予定")else word("已知安排","既知の予定")},atRisk=step.baselineAfterMinor?.let{it<0}==true,last=step===rows.last()) {
+                        when(item.kind){"REQUEST"->(if(item.requestAmountSource=="platform")word("平台确定额","返済先の確定額")else word("本地组成","帳簿内訳"))+" · "+requestTerm(item.requestCoverage.orEmpty())+if(item.pendingRequestDetails)word(" · 另有明细待核"," · 未照合の明細あり")else ""; "EXPECTED_INCOME"->word("预计收入 · 尚未到账","収入予定・未入金");"RESERVE"->word("主动资金预留 · 非实际支出","自分で設定した資金確保・実支出ではない");else->if(item.estimated)word("预计 / 待确认安排","見込み・確認待ち予定")else word("已知安排","既知の予定")},atRisk=step.baselineAfterMinor?.let{it<0}==true,last=step===rows.last()) {
                     val unknown=word("未知 / 请补充资料","不明・情報を補足してください")
                     fun amount(n:Long?,estimated:Boolean=false)=if(account==null||n==null)unknown else (if(estimated)"≈ "else"")+Money(Currency.valueOf(account.currency),n).display()
                     YText(word("不含预计收入，安排后：","収入見込みなし・予定後：")+amount(step.baselineAfterMinor,step.baselineEstimated),11,Modifier.padding(top=9.dp),color=if(step.baselineAfterMinor?.let{it<0}==true)LocalYohaku.current.warm else LocalYohaku.current.muted)
@@ -48,7 +48,7 @@ import java.time.LocalDate
                     CashItemEvidence(item)
                     if(onTimelineItem!=null)YLink(word("查看并处理安排","予定を確認・対応"),{onTimelineItem(item)},Modifier.testTag("cash-open-${item.id}"))
                     else when(item.kind) {
-                        "BILL","CARD_RECURRENCE"->YLink(word("查看账单与调整方案","請求・支払方法を見る"),{onFinancial(item.sourceId)},Modifier.testTag("cash-open-${item.id}"))
+                        "REQUEST","BILL","CARD_RECURRENCE"->YLink(word("查看账单与调整方案","請求・支払方法を見る"),{onFinancial(item.sourceId)},Modifier.testTag("cash-open-${item.id}"))
                         "RECURRENCE"->YLink(word("查看周期账单","定期支払を見る"),onRecurring)
                         "RESERVE"->YLink(word("查看活动预留","シーンの確保を見る"),{onActivity(item.sourceId)})
                         "ACTUAL","TRANSFER"->s.visibleEvents.firstOrNull{it.id==item.sourceId}?.let{e->YLink(word("查看实际记录","実際の記録を見る"),{onRecord(e)})}

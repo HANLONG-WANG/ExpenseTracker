@@ -117,6 +117,16 @@ class BackupRoundTripTest {
             commands.excludeFact(plan.plan_id,review.requirement.key,review.facts.single().id)
             val reading=BalanceObservationEntity(book,"reading",card,"2026-10-02","TIME","10:15","PRINCIPAL","JPY",-500,"カードアプリ",3)
             db.fileWorkflowDao().insertObservation(reading)
+            val requestFile=evidence.copy(file_id=repo.id(),from="2026-11-01",to="2026-11-01",
+                rows=listOf(StatementRow(repo.id(),"2026-11-01","out",FileMoney("JPY","7000"),"請求明細")),
+                statement_info=StatementInfo(original_period="2026-10",scope="whole_period",status="confirmed",
+                    payment_date="2026-11-05",total=FileMoney("JPY","7000")))
+            repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(requestFile)))
+            val request=FinancialRequestInput(requestId(book,card,"2026-10","JPY"),card,"2026-10","JPY",0,
+                "2026-11-05",account,"platform",7000,"confirmed","gross","2026-10-31T20:00:00+09:00","period",emptyList(),sourceBatchId=requestFile.file_id)
+            repo.commitRequest(repo.previewRequest(book,request))
+            repo.commitRequest(repo.previewRequest(book,request.copy(expectedVersion=1,paymentDate="2026-11-06",dateSource="manual")))
+            val versions=db.financialDao().graph(book).first()!!.requests.sortedBy{it.version}
             val expectedPrefs=prefs.backup()
             assertEquals(listOf(wait),expectedPrefs.statementWaits)
             val expected=repo.snapshot(repo.dao.book(book)!!).first()
@@ -149,6 +159,10 @@ class BackupRoundTripTest {
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
+            val recovered=db.financialDao().graph(book).first()!!
+            assertEquals(versions,recovered.requests.sortedBy{it.version})
+            assertEquals(requestFile.rows.map{it.row_id},recovered.currentRequests().single().facts().sourceRows)
+            assertEquals("2026-11-06",recovered.currentRequests().single().paymentDate)
             assertEquals(listOf(reading),db.fileWorkflowDao().observations(book).first())
             assertEquals(cardEvent,repo.dao.event(book,cardEvent.id))
             val restoredOrigin=db.cloudDao().statementOrigins(book,evidence.file_id).first().single().statementOrigins(evidence.file_id).single()

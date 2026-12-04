@@ -96,7 +96,13 @@ internal suspend fun financeEffect(step:CommandStep,run:CommandRun,before:Financ
         (before.finance.plans+after.finance.plans).filter{p->changes.any{it.after["planId"]==JsonPrimitive(p.id)||it.after["id"]==JsonPrimitive(p.id)||(before.finance.bills+after.finance.bills).any{bill->bill.planId==p.id&&it.after["billId"]==JsonPrimitive(bill.id)}}}.map{it.accountId}+
         (before.limits.members+after.limits.members).filter{m->changes.any{it.after["groupId"]==JsonPrimitive(m.groupId)||it.after["id"]==JsonPrimitive(m.groupId)}}.map{it.accountId}
     val entries=changes.filter{it.table=="events"}.map{it.after.getValue("id").jsonPrimitive.content}.toSet()
-    val months=(before.ledger.events+after.ledger.events).filter{it.id in entries}.map{it.date.take(7)}.toSet()+run.context.asOfDate.take(7)
+    val periods=changes.filter{it.table=="financial_requests"}.flatMap{change->
+        val r=change.after
+        val month=r.getValue("originalPeriod").jsonPrimitive.content
+        val old=before.finance.currentRequests().find{it.requestId==r.getValue("requestId").jsonPrimitive.content}
+        listOfNotNull(month,java.time.YearMonth.parse(month).plusMonths(1).toString(),old?.paymentDate?.take(7),r.getValue("paymentDate").jsonPrimitive.content.take(7))
+    }
+    val months=(before.ledger.events+after.ledger.events).filter{it.id in entries}.map{it.date.take(7)}.toSet()+run.context.asOfDate.take(7)+periods
     return run.effect(step,before,after,accounts,entries,months=months)
 }
 private fun financeRows(run:CommandRun)=CommandUndoJournal(run.ledger,run.bookId).snapshot()
@@ -128,6 +134,7 @@ internal fun financeUsageFact(step:CommandStep,run:CommandRun,effect:StepEffect,
 }
 
 internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
+    requestAdapter(),
     financeAdapter("financialBill.resolve",FinanceBillResolve.serializer(),mapOf("bill" to "bill"),
         "planId and positive number required; selects exactly one existing period, never creates a bill.","Plan and active bill number belong to this book.","Resolve a bill by plan and period number, including a plan created by a prior step.","""{"planId":{"ref":"schedule","output":"prediction"},"number":1}""") {step,run,v->
         val before=run.state();require(v.number>0)
@@ -354,3 +361,58 @@ private fun limitRecoveryAdapter()=financeAdapter("creditLimitRecovery.confirm",
         run.output(step.id,"recovery",requireNotNull(review.recovery).id,true)
         financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),v.accountId,v.principalMinor,v.date,"这笔还款对应的额度已由平台实际恢复。","この返済に対応する利用枠が返済先で実際に回復しました。")
     }
+
+private fun requestAdapter()=financeAdapter("financialRequest.confirm",FinancialRequestInput.serializer(),mapOf("request" to "financialRequest"),
+    "Append a full revision to the original account/period/currency requestId. expectedVersion=0 creates; otherwise copy current version. Use explicit unknown basis/coverage; source status is preserved.",
+    "Use the exported requestId for the originalPeriod. A whole_period source must match. remaining requires explicit reflected debt allocations and an offset timestamp for substitution. confirmBillIds only accepts individually verified current bills.",
+    "Preview and confirm one period, or revise its date, payer or coverage. Confirmed comparable platform amounts replace covered obligations; add obligations outside coverage. Compare total and row verification independently. Phone USER_FACT covers the complete revision.",
+    """{"requestId":"request-id","accountId":"card-id","originalPeriod":"2026-10","currency":"JPY","expectedVersion":0,"paymentDate":"2026-11-10","paymentAccountId":"bank-id","dateSource":"manual","amountMinor":10000,"status":"confirmed","basis":"gross","asOf":"2026-11-01T12:00:00+09:00","coverage":"period","billIds":[]}""",
+    fact=true,schemaPatch=mapOf("requestId" to referenceSchema("financialRequest"),"billIds" to arraySchema(referenceSchema("bill")),
+        "confirmBillIds" to arraySchema(referenceSchema("bill")),"dateSource" to enumSchema("manual","platform","schedule","weekend"),
+        "basis" to enumSchema("gross","remaining","unknown"),"coverage" to enumSchema("period","selected","unknown"),
+        "status" to enumSchema("confirmed","provisional","unspecified"))) {step,run,v->
+    val before=run.state()
+    val rows=financeRows(run)
+    val review=run.ledger.previewRequest(run.bookId,v)
+    run.ledger.commitRequest(review,localUndo=false)
+    run.output(step.id,"request",v.requestId,false)
+    val effect=financeEffect(step,run,before,rows)
+    val after=run.state()
+    val prior=before.finance.currentRequests().firstOrNull{it.requestId==v.requestId}
+    val banks=(review.detail.composition.bills.mapNotNull{it.cashAccountId}+listOfNotNull(prior?.paymentAccountId,v.paymentAccountId)).distinct()
+    val days=(listOf(v.paymentDate)+listOfNotNull(prior?.paymentDate)+review.detail.composition.bills.map{it.bill.date}).distinct().sorted()
+    fun balances(state:FinancialReviewState)=buildJsonArray{
+        val today=java.time.LocalDate.parse(run.context.asOfDate)
+        val stale=state.finance.plans.filter{it.active&&run.ledger.financialPredictionStale(state.ledger,state.finance,it)}.map{it.id}.toSet()
+        val cash=state.ledger.cashTimeline(state.finance,today,maxOf(today,java.time.LocalDate.parse(days.last())),stale,run.context.referenceRates)
+        for(bank in banks)for(day in days){
+            val a=state.ledger.accounts.first{it.id==bank}
+            val step=cash.steps.lastOrNull{it.item.accountId==bank&&it.item.date<=maxOf(today.toString(),day)}
+            add(buildJsonObject{put("accountId",bank);put("date",day);put("currency",a.currency);put("balanceMinor",if(step==null)state.ledger.cashBalanceAt(a,today.toString())else step.baselineAfterMinor)})
+        }
+    }
+    val period=buildJsonObject {
+        put("bankBalances",balances(after))
+        put("originalPeriod",v.originalPeriod);put("paymentDate",v.paymentDate);put("currency",v.currency)
+        put("localMinor",review.detail.localMinor);put("comparableMinor",review.detail.comparableMinor);put("platformMinor",v.amountMinor)
+        put("totalsMatch",review.detail.totalsMatch);put("detailsVerified",review.detail.detailsVerified)
+        put("coveredNeedMinor",review.detail.funding?.minor);put("outsideMinor",review.detail.outsideMinor)
+        put("pendingRows",encoded(review.detail.pendingRows));put("verifiedBills",encoded(review.detail.verifiedBills.sorted()))
+        put("billVersions",encoded(review.detail.composition.bills.associate{it.bill.id to it.bill.revision}))
+        put("sourceVersion",review.detail.source?.batch?.fingerprint)
+        put("rowBills",encoded(review.detail.rowBills))
+        review.detail.source?.let{source->
+            val links=source.result.exact.associate{it.rowId to it.postingId}+source.decisions.filter{it.active}.associate{it.saved.rowId to it.saved.postingId}
+            val posts=before.ledger.reconciliationPostings().associateBy{it.postingId}
+            put("checkedPostings",buildJsonObject{for((row,id) in links.toSortedMap()){
+                val post=posts.getValue(id)
+                put(row,buildJsonObject{put("posting",encoded(post.reviewFact()));put("eventRevision",before.ledger.visibleById.getValue(post.eventId).revision)})
+            }})
+            put("componentLinks",encoded(source.batch.componentLinks()))
+        }
+    }
+    financeFact(step,run,effect.copy(objects=effect.objects+ObjectEffect("requestPeriod",v.requestId,run.semantic(buildJsonObject{
+            put("version",v.expectedVersion);put("paymentDate",prior?.paymentDate);put("amountMinor",prior?.amountMinor);put("bankBalances",balances(before))
+        }),run.semantic(period))),
+        encoded(v),v.accountId,v.amountMinor,v.paymentDate,"已核对原账期、扣款日、金额口径、覆盖项与已抵付款。","元の請求期間・引落日・金額基準・対象範囲・充当済み支払を確認しました。")
+}
