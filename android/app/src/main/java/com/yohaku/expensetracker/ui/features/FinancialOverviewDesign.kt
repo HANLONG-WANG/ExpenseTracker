@@ -41,16 +41,19 @@ import com.yohaku.expensetracker.ui.theme.*
         else->word("借款方式待补齐","借入方式は未補完")
     }
     val totals=summary.next.statementTotals()
-    val nextUnknown=summary.next.any{!it.bill.confirmed&&it.plan.id in stale}||totals.cashRequiredMinor==null
+    val nextUnknown=totals.cashRequiredMinor==null
     val awaitingClearing=summary.rows.any{it.outstanding.totalMinor>0}
     val next=when {
+        summary.next.isEmpty()&&summary.overdue.any{it.cashRequiredMinor!=0L}->word("有到期款待核对","期日経過の支払を要確認")
         summary.next.isEmpty()&&awaitingClearing->word("已付款，待平台确认","支払済み・返済先の確認待ち")
         summary.next.isEmpty()&&summary.rows.isNotEmpty()->word("已知账单无需备款","既知の請求に資金準備は不要")
         summary.next.isEmpty()->word("尚无已知待付日期","既知の支払日はありません")
+        summary.next.any{it.paidTowardEstimateMinor!=null}->summary.next.cashLabel(currency)
         nextUnknown->word("待核对","要確認")
-        else->financialAmount(currency,totals.cashRequiredMinor)
+        else->summary.next.cashLabel(currency)
     }
     val status=when {
+        summary.next.isEmpty()&&summary.overdue.any{it.cashRequiredMinor!=0L}->word("核对实际扣款","実際の引落を確認")
         summary.next.isEmpty()&&summary.rows.isNotEmpty()->word("已知账单无需重复备款","既知の請求の資金を再度準備する必要はありません")
         summary.next.isEmpty()->word("请补齐已知付款安排","既知の支払予定を補完してください")
         summary.next.all{it.bill.confirmed}->word("已确认","確認済")
@@ -152,10 +155,10 @@ import com.yohaku.expensetracker.ui.theme.*
         YText(summary.nextDate?.takeLast(5)?.replace('-','.')?:"—",if(objects)13 else 19,number=true,color=t.muted)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
             YText(if(summary.next.isNotEmpty()&&summary.next.all{it.bill.confirmed})if(compact)word("已确认应还","次回確定額")else word("下次已确认应还","次回確定支払額")else if(compact)word("下次付款","次回予定")else word("下次付款安排","次回支払予定"),11)
-            val banks=summary.next.map{r->s.accounts.firstOrNull{it.id==r.bill.paymentAccountId}?.let{it.name+" · "+it.currency}?:word("付款账户未定","引落口座未定")}.distinct()
+            val banks=summary.next.map{r->s.accounts.firstOrNull{it.id==r.cashAccountId}?.let{it.name+" · "+it.currency}?:word("付款账户未定","引落口座未定")}.distinct()
             YText(banks.joinToString(" / "),if(journal)11 else 9,color=t.muted)
         }
-        val amount=when{summary.next.isEmpty()->"—";summary.next.any{!it.bill.confirmed&&it.plan.id in stale}->word("待核对","要確認");else->financialAmount(currency,totals.totalMinor)}
+        val amount=if(summary.next.isEmpty())"—"else summary.next.cashLabel(currency)
         YText(amount,if(compact)14 else 18,Modifier.testTag("finance-overview-amount"),number=summary.next.isNotEmpty())
     }
     var details by androidx.compose.runtime.saveable.rememberSaveable(a.id){mutableStateOf(false)}
@@ -163,7 +166,7 @@ import com.yohaku.expensetracker.ui.theme.*
         YButton(word("本金、费用与待确认","元金・費用・確認待ち")+if(details)" −"else" +",{details=!details},Modifier.testTag("loan-next-details"))
         if(details) {
             fun amount(value:Long?)=value?.let{Money(currency,it).display()}?:unknown
-            RecordFacts(listOf(word("待清偿本金","未返済元金") to amount(totals.principalMinor),word("待清偿费用","未返済手数料") to amount(totals.feeMinor),word("已付待确认","支払済み・確認待ち") to amount(totals.pendingMinor),word("仍需备款","今後必要な資金") to amount(totals.cashRequiredMinor)))
+            RecordFacts(listOf(word("待清偿本金","未返済元金") to amount(totals.principalMinor),word("待清偿费用","未返済手数料") to amount(totals.feeMinor),word("已付待确认","支払済み・確認待ち") to amount(totals.pendingMinor),word("仍需备款","今後必要な資金") to summary.next.cashLabel(currency)))
         }
         YButton(word("查看该月账单","該当月の明細を見る"),{onStatement(requireNotNull(summary.nextDate).take(7))},Modifier.testTag("finance-next-statement"))
     }

@@ -185,7 +185,11 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             fun openTimelineItem(item:CashTimelineItem) {
                 sheet=null
                 when(item.kind) {
-                    "BILL"->openFinancial(item.sourceId,item.scheduledDate.take(7))
+                    "BILL"->{
+                        val bill=vm.financialState.value?.bills?.firstOrNull{it.active&&item.id=="bill:${it.id}"}
+                        if(bill!=null&&item.scheduledDate<today.toString())openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")
+                        else openFinancial(item.sourceId,item.scheduledDate.take(7))
+                    }
                     "CARD_RECURRENCE"->when(item.issue) {
                         "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
                         "CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
@@ -200,7 +204,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             }
             fun openAttention(item:com.yohaku.expensetracker.data.repository.FinancialAttention) {
                 if(item.kind=="ACCOUNT")openFinancial(item.sourceId)
-                else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,today.toString(),"",item.accountId,book.currency,null,false,null,issue=item.reason))
+                else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason))
             }
             fun openRisk(id:String){riskAccountId=id;sheet="cash-risk"}
             val desktopTarget by vm.desktopTarget.collectAsStateWithLifecycle()

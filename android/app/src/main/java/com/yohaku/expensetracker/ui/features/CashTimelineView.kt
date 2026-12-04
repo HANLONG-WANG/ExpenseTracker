@@ -36,7 +36,7 @@ import java.time.LocalDate
                 val item=step.item;val account=s.accounts.firstOrNull{it.id==item.accountId}
                 Column(Modifier.testTag("cash-${item.id}")) {
                     FutureTimelineRow(item.id,item.date,if(item.name in EntryKind.entries.map{it.name})entryKindName(EntryKind.valueOf(item.name))else item.name,account?.let{it.name+" · "+it.currency}?:word("付款账户未确定","引落口座未定"),
-                        item.amountMinor?.let{(if(item.incoming)"+ "else"− ")+Money(Currency.valueOf(item.currency),it).display()}?:word("金额未知","金額不明"),
+                        item.signedAmount(),
                         when(item.kind){"EXPECTED_INCOME"->word("预计收入 · 尚未到账","収入予定・未入金");"RESERVE"->word("主动资金预留 · 非实际支出","自分で設定した資金確保・実支出ではない");else->if(item.estimated)word("预计 / 待确认安排","見込み・確認待ち予定")else word("已知安排","既知の予定")},atRisk=step.baselineAfterMinor?.let{it<0}==true,last=step===rows.last()) {
                     val unknown=word("未知 / 请补充资料","不明・情報を補足してください")
                     fun amount(n:Long?,estimated:Boolean=false)=if(account==null||n==null)unknown else (if(estimated)"≈ "else"")+Money(Currency.valueOf(account.currency),n).display()
@@ -45,7 +45,7 @@ import java.time.LocalDate
                     if(step.baselineAfterMinor?.let{it<0}==true)YText(word("基础情景存在本账户资金缺口：","基本シナリオでこの口座に不足：")+amount(Math.negateExact(step.baselineAfterMinor),step.baselineEstimated),13,Modifier.testTag("cash-gap-${item.id}"),color=LocalYohaku.current.warm)
                     if(item.scheduledDate!=item.date)YText(word("原安排 / 记录日期：","元の予定・記録日：")+item.scheduledDate,11,color=LocalYohaku.current.muted)
                     item.referenceRate?.let{ReferenceRateFacts(it)}
-                    item.issue?.let{YText(cashIssue(it),12,color=LocalYohaku.current.warm)}
+                    CashItemEvidence(item)
                     if(onTimelineItem!=null)YLink(word("查看并处理安排","予定を確認・対応"),{onTimelineItem(item)},Modifier.testTag("cash-open-${item.id}"))
                     else when(item.kind) {
                         "BILL","CARD_RECURRENCE"->YLink(word("查看账单与调整方案","請求・支払方法を見る"),{onFinancial(item.sourceId)},Modifier.testTag("cash-open-${item.id}"))
@@ -59,6 +59,17 @@ import java.time.LocalDate
         }
     }
 }
+@Composable internal fun CashItemEvidence(item:CashTimelineItem) {
+    item.paidTowardEstimateMinor?.let{
+        val amount=outlookAmount(item.currency,it)
+        YText(word("已付 $amount，等实际请求额","$amount 支払済み・実請求額待ち"),12)
+    }
+    item.lowerBoundMinor?.let{
+        YText(word("已知尚欠本金 ","既知の残元金 ")+outlookAmount(item.currency,it),11)
+    }
+    item.issue?.let{YText(cashIssue(it),11,color=LocalYohaku.current.warm)}
+}
+
 @Composable internal fun cashIssue(code:String)=when(code) {
     "REVOLVING_OCCURRENCE_UNCOVERED"->word("这笔周期消费尚未记账，循环还款预测尚未覆盖其扣款。","この定期支払は未記帳のため、リボ返済予測に含まれていません。")
     "CARD_PAYMENT_CHOICE_REQUIRED"->word("周期付款尚未指定信用卡付款方式，请编辑周期规则。","定期支払のカード支払方法が未指定です。定期ルールを編集してください。")
@@ -73,6 +84,10 @@ import java.time.LocalDate
     "PAYMENT_ACCOUNT_INACTIVE"->word("所选资金账户已停用，请重新确认实际收付款账户。","選択した資金口座は停止中です。実際の入出金口座を再確認してください。")
     "INCOME_RECEIPT_CHANGED"->word("关联的实际收入已删除或改变，请核对到账。","関連する実収入が削除・変更されています。入金を確認してください。")
     "REFERENCE_CONVERSION"->word("账户金额使用参考估算；换汇/付款费用尚未确认，不代表实际足额或已到账。","口座金額は参考見積もりです。両替・支払手数料は未確定で、実際の充足・入金済みを意味しません。")
+    "PRINCIPAL_SPLIT_PENDING"->word("前期本金拆分待补，沿用本期同口径估值","前回の元金内訳待ち・当期は同条件の見込額")
+    "FEE_PENDING"->word("费用待核对","手数料を要確認")
+    "AWAITING_ACTUAL_REQUEST"->word("实际请求额待确认","実請求額を確認待ち")
+    "PREVIOUS_ESTIMATE"->word("沿用上次同一期的估值","同じ回の前回見込額を使用")
     "STALE_PLAN"->word("原预测资料已变化，请核查并重算后再判断缺口。","予測の根拠が変わっています。確認・再計算してから不足を判定してください。")
     "PENDING_POSTING"->word("资金端尚未确认；此处按已填日期/金额预测，不代表已到账。","出入金は未確認。入力日・金額からの予測で、入金済みを意味しません。")
     "DEBT_PAYMENT_UNSCHEDULED"->word("此安排使用债务账户，尚无实际资金扣款安排。","この予定は借入口座を使用し、実資金の引落予定が未設定です。")

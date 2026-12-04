@@ -14,16 +14,16 @@ import java.lang.Math.subtractExact
 @Serializable data class PoolArrangementBaseline(val poolId:String,val openingMinor:Long,val accountOpeningMinor:Long,val sourceDate:PoolSourceDate,
     val sources:List<PoolSourceFact>,val payments:List<PoolPaymentFact>,val selectedBills:List<FinancialBillEntity>)
 
-internal fun LedgerRepository.poolArrangementBaselineIssue(s:BookSnapshot,f:FinancialGraph,applied:FinancialArrangementEntity,base:PoolArrangementBaseline):String? {
+internal fun poolArrangementBaselineIssue(s:BookSnapshot,f:FinancialGraph,applied:FinancialArrangementEntity,base:PoolArrangementBaseline):String? {
     val pool=f.plans.firstOrNull{it.id==base.poolId}?:return "arrangement.sourceChanged"
-    val input=json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
+    val input=kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
     val definition=input.pool!!
     if(definition.openingMinor!=base.openingMinor||definition.sourceDate!=base.sourceDate)return "arrangement.baselineChanged"
-    val facts=poolFacts(s,f,input,validateArrangements=false)
+    val facts=currentPoolFacts(s,f,input,applied.effectiveDate){null}
     val outgoing=f.arrangements.filter{it.originalPlanId==base.poolId}.map{"arrangement:${it.id}"}.toSet()
     if(facts.accountOpeningMinor!=base.accountOpeningMinor||facts.sources.filter{it.date<=applied.effectiveDate&&it.id !in outgoing}!=base.sources||facts.payments.filter{it.date<=applied.effectiveDate}!=base.payments)return "arrangement.baselineChanged"
-    if(base.selectedBills.any{old->f.bills.firstOrNull{it.id==old.id}!=old})return "arrangement.baselineChanged"
-    if(poolPhysicalRefunds(s,f,pool).any{it.date>applied.effectiveDate})return "arrangement.allocateRefund"
+    if(base.selectedBills.any{old->!old.sameObligation(f.bills.firstOrNull{it.id==old.id})})return "arrangement.baselineChanged"
+    if(poolRefundFacts(s,f,pool).any{it.date>applied.effectiveDate})return "arrangement.allocateRefund"
     return null
 }
 

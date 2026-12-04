@@ -140,9 +140,9 @@ class FinancialPoolFlowTest {
             ui.waitUntil(10000){vm.financialState.value?.plans?.firstOrNull{it.id==pool.id}?.revision==2&&(vm.state.value as? AppState.Ready)?.snapshot?.visibleEvents?.size==2}
             openFinancialPlan(ui,vm,pool.id);tapTag("finance-plan-history-${pool.id}");tapTag("finance-plan-version-open-2");shot("$theme-$language-pool-history")
             tapTag("sheet-close");tapTag("finance-tab-overview");tapTag("finance-next-statement")
-            ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"¥1,035"else"¥11,200")
+            ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"≈ ¥1,035"else"¥11,200")
             tapTag("finance-statement-next")
-            ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"¥1,064"else"¥12,471")
+            ui.onNodeWithTag("finance-statement-amount").assertTextEquals(if(loan)"≈ ¥1,064"else"≈ ¥12,471")
             val sourceBill=vm.financialState.value!!.bills.first{it.planId==pool.id&&it.date.startsWith("2026-12")}
             tapTag("statement-bill-${sourceBill.id}")
             ui.onNodeWithTag("finance-period-source-$source").assertExists()

@@ -39,7 +39,15 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     val items=mutableListOf<ContextItem>()
     fun add(id:String,kind:String,name:String,fields:JsonObjectBuilder.()->Unit){items+=ContextItem(id,kind,name,buildJsonObject(fields))}
     add(s.book.id,"book",s.book.name){put("currency",s.book.currency);put("theme",originalBook.theme);put("language",originalBook.language);put("startDate",s.book.startDate);put("budgetMinor",s.book.budgetMinor);put("archived",s.book.archived);put("initialized",originalBook.initialized);put("setupStep",originalBook.setupStep);put("activityMode",s.features?.activityMode?:false);put("activeActivityId",s.features?.activeActivityId)}
-    s.accounts.forEach{a->add(a.id,"account",a.name){put("type",a.type);put("currency",a.currency);put("openingMinor",a.openingMinor);put("openingDate",a.openingDate);put("balanceMinor",s.balance(a));put("active",a.active)}}
+    val instant=clock.instant()
+    val asOf=instant.atZone(clock.zone).toLocalDate().toString()
+    val stale=f.plans.filter{it.active&&financialPredictionStale(s,f,it)}.map{it.id}.toSet()
+    val billRows=s.statementRows(f,f.plans.filter{it.active},stale,asOf,preferences?.referenceRateCache()?.rates.orEmpty())
+    s.accounts.forEach{a->add(a.id,"account",a.name){put("type",a.type);put("currency",a.currency);put("openingMinor",a.openingMinor);put("openingDate",a.openingDate);put("balanceMinor",s.balance(a));put("active",a.active)
+        if(com.yohaku.expensetracker.domain.model.AccountType.valueOf(a.type).debt) {
+            val next=billRows.filter{it.plan.accountId==a.id}.nextCashPayment(asOf)
+            put("nextDebitDate",next.firstOrNull()?.bill?.date);put("nextDebitBillIds",encoded(next.map{it.bill.id}))
+        }}}
     s.categories.forEach{c->add(c.id,"category",s.path(c.id)){put("kind",c.kind);put("parentId",c.parentId);put("active",c.active);put("favorite",c.favorite);put("icon",c.icon)}}
     s.merchants.forEach{m->add(m.id,"merchant",m.name){put("note",m.note);put("active",m.active)}}
     s.merchantLocations.forEach{p->add(p.id,"place",p.name){put("merchantId",p.merchantId);put("latitude",p.latitude);put("longitude",p.longitude);put("radiusMeters",p.radiusMeters)}}
@@ -54,7 +62,12 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         p.termsJson?.let{raw->val input=json.decodeFromString<FinancialPredictionInput>(raw);put("terms",encoded(input.terms));put("paymentAccountId",input.paymentAccountId)
             input.pool?.let{pool->put("pool",buildJsonObject{put("openingMinor",pool.openingMinor);put("sourceDate",pool.sourceDate.name);put("unallocatedShares",encoded(pool.unallocatedShares));put("adoptExisting",pool.adoptExisting);put("paymentChanges",encoded(pool.paymentChanges));put("adoptedFees",encoded(pool.adoptedFees))})}}
     }}
-    f.bills.forEach{b->add(b.id,"financial_bill","${b.number}"){put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)}}
+    val billRowsById=billRows.associateBy{it.bill.id}
+    f.bills.forEach{b->add(b.id,"financial_bill","${b.number}"){put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
+        billRowsById[b.id]?.let{row->
+            put("cashAccountId",row.cashAccountId);put("cashRequiredMinor",row.cashRequiredMinor);put("estimated",!b.confirmed);put("cashIssue",row.cashIssue)
+            put("lowerBoundMinor",row.lowerBoundMinor);put("paidTowardEstimateMinor",row.paidTowardEstimateMinor)
+        }}}
     f.validations.forEach{v->add(v.id,"rule_validation","规则核验 / 条件の検証"){put("ruleId",v.ruleVersionId);put("billId",v.billId);put("billRevision",v.billRevision);put("principalDifferenceMinor",v.principalDifferenceMinor);put("feeDifferenceMinor",v.feeDifferenceMinor);put("totalDifferenceMinor",v.totalDifferenceMinor);put("dateChanged",v.dateChanged);put("checkedAt",v.checkedAt)}}
     f.contracts.forEach{c->add(c.id,"debt_contract",c.name){put("accountId",c.accountId);put("mode",c.mode);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingPrincipalMinor",s.contractRemaining(c));put("date",c.date);put("fundingEventId",c.fundingEventId);put("fundingAccountId",c.fundingAccountId);put("receivedMinor",c.receivedMinor);put("withheldFeeMinor",c.withheldFeeMinor);put("separateFeeMinor",c.separateFeeMinor);put("separateFeeAccountId",c.separateFeeAccountId)}}
     f.arrangements.forEach{a->add(a.id,"financial_arrangement","已办理安排 / 手続き済みの予定"){put("originalPlanId",a.originalPlanId);put("targetPlanId",a.targetPlanId);put("effectiveDate",a.effectiveDate);put("appliedAt",a.appliedAt);put("principalMinor",a.principalMinor);put("changeFeeMinor",a.changeFeeMinor);put("feeTreatment",a.feeTreatment);put("undoGroupId",json.decodeFromString<FinancialArrangementInput>(a.inputJson).undoGroupId)}}
@@ -72,8 +85,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     db.csvImportDao().batches(bookId).first().forEach{batch->add(batch.id,"csv_batch",batch.fileName){put("rowCount",batch.rowCount);put("importedCount",batch.importedCount);put("accountId",batch.accountId);put("trashed",batch.undoGroupId!=null)}}
     db.monthlyDao().plan(bookId)?.let{plan->add(bookId,"monthly_plan","月度计划 / 月の計画"){put("text",plan.text)}}
     val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement rows, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
-    val instant=clock.instant();val generated=instant.toString()
-    val export=LedgerContextExport(book_id=bookId,generatedAt=generated,coverage=coverage,items=items.sortedWith(compareBy<ContextItem>{it.kind}.thenBy{it.id}),contextDigest="",asOfDate=instant.atZone(clock.zone).toLocalDate().toString(),zoneId=clock.zone.id)
+    val generated=instant.toString()
+    val export=LedgerContextExport(book_id=bookId,generatedAt=generated,coverage=coverage,items=items.sortedWith(compareBy<ContextItem>{it.kind}.thenBy{it.id}),contextDigest="",asOfDate=asOf,zoneId=clock.zone.id)
     val context=export.copy(contextDigest=digest(encoded(export).jsonObject.let{JsonObject(it.filterKeys{k->k!="contextDigest"})}))
     val selector=recordScopeSelector(scope)
     if(scope.mode=="account")require(s.accounts.any{it.id==scope.account})

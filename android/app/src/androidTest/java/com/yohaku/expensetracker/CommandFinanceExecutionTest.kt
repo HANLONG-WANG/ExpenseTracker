@@ -202,6 +202,22 @@ class CommandFinanceExecutionTest {
             assertTrue(model.net.any{it.type=="contractBalance"&&it.after.jsonObject["remainingMinor"]==JsonPrimitive(20000)})
         }
     }
+    @Test fun totalOnlyBillThenActualSplitRebuildsTheLaterPeriodAndUndoesTogether()=runBlocking<Unit> {
+        val (book,bank)=setup();val debt=card(book,"分期",12000)
+        val prefix=commandFinanceSteps(bank,debt).filter{it.id in setOf("splitRule","split")}
+        val billRef=ref("first","bill")
+        cycle(book,prefix+listOf(
+            step("first","financialBill.resolve","""{"planId":${ref("split","prediction")},"number":1}"""),
+            step("total","financialBill.confirm","""{"billId":$billRef,"bill":{"date":"2026-12-10","totalMinor":7000,"paymentAccountId":"$bank"}}"""),
+            step("splitActual","financialBill.confirm","""{"billId":$billRef,"bill":{"date":"2026-12-10","totalMinor":7000,"principalMinor":6950,"feeMinor":50,"paymentAccountId":"$bank"}}""")
+        )){model,state->
+            val impacts=model.steps.mapNotNull{step->step.objects.firstOrNull{it.type=="billConfirmation"}?.after?.jsonObject}
+            assertEquals(listOf("plan.confirmedPrincipal","confirmation.changed"),impacts.map{it.getValue("kind").jsonPrimitive.content})
+            assertEquals(5050L,state.finance.bills.single{it.number==2}.principalMinor)
+            assertFalse(r.financialPredictionStale(state.ledger,state.finance,state.finance.plans.single()))
+        }
+    }
+
     @Test fun ruleValidationAndAppliedArrangementReconciliation()=runBlocking<Unit> {
         val (b,bank)=setup();val a=card(b,"分期卡",12000)
         val prefix=commandFinanceSteps(bank,a,card(b,"循环卡",10000)).filter{it.id in setOf("splitRule","split")}
@@ -209,11 +225,12 @@ class CommandFinanceExecutionTest {
             step("first","financialBill.resolve","""{"planId":${ref("split","prediction")},"number":1}"""),
             step("bill","financialBill.confirm","""{"billId":${ref("first","bill")},"bill":{"date":"2026-12-10","totalMinor":6060,"principalMinor":6000,"feeMinor":60,"paymentAccountId":"$bank"}}"""),
             step("check","financialRule.validate","""{"billId":${ref("first","bill")}}"""),
-            // Confirming an actual bill makes the saved prediction facts stale; the app requires recalculation before arranging.
-            step("recalc","financialPrediction.save","""{"plan":${ref("split","prediction")},"account":"$a","name":"两期分期・2回分割","mode":"INSTALLMENT","openingPrincipalMinor":12000,"paymentAccount":"$bank","terms":{"agreementDate":"2026-11-01","paymentDates":["2026-12-10","2027-01-10"],"firstPeriodNumber":1,"remainingFeeMinor":120}}"""),
             step("arrange","financialArrangement.record","""{"input":{"planId":${ref("split","prediction")},"name":"平台新安排","mode":"INSTALLMENT","terms":{"agreementDate":"2026-11-02","paymentDates":["2026-12-10","2027-01-10"],"firstPeriodNumber":1},"paymentAccountId":"$bank","originalFeeTreatment":"CANCELLED_BY_PLATFORM","changeFeeMinor":0},"appliedAt":"2026-11-02T00:00:00Z"}"""),
             step("second","financialBill.resolve","""{"planId":${ref("split","prediction")},"number":2}"""),
             step("reconcile","financialArrangement.reconcile","""{"planId":${ref("arrange","prediction")},"effectiveDate":"2026-11-02","principalMinor":12000,"bills":[{"billId":${ref("first","bill")},"principalMinor":0,"feeMinor":0},{"billId":${ref("second","bill")},"principalMinor":0,"feeMinor":0}],"refunds":[]}"""))) {model,state->
+            val impact=model.steps.single{it.stepId=="bill"}.objects.single{it.type=="billConfirmation"}.after.jsonObject
+            assertEquals("confirmation.original",impact.getValue("kind").jsonPrimitive.content)
+            assertEquals("confirmation.unchanged",impact.getValue("periods").jsonArray.single().jsonObject.getValue("reason").jsonPrimitive.content)
             assertEquals(1,state.finance.validations.size);assertEquals(0L,state.finance.validations.single().totalDifferenceMinor)
             assertEquals(1,state.finance.arrangements.size);assertNotNull(state.finance.plans.single{it.name=="平台新安排"}.reconciliationJson)
             assertTrue(model.steps.single{it.stepId=="reconcile"}.requirements.any{it.kind==ConfirmationKind.USER_FACT})

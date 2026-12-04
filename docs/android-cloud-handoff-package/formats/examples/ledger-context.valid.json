@@ -19,7 +19,62 @@
         "balanceMinor": 100000,
         "active": true
       }
+    },
+    {
+      "id": "card-1",
+      "kind": "account",
+      "name": "信用卡",
+      "values": {
+        "type": "CREDIT",
+        "currency": "JPY",
+        "nextDebitDate": "2026-11-10",
+        "nextDebitBillIds": [
+          "bill-next"
+        ]
+      }
+    },
+    {
+      "id": "plan-1",
+      "kind": "financial_plan",
+      "name": "分期",
+      "values": {
+        "accountId": "card-1",
+        "mode": "INSTALLMENT",
+        "currency": "JPY",
+        "active": true
+      }
+    },
+    {
+      "id": "bill-late",
+      "kind": "financial_bill",
+      "name": "1",
+      "values": {
+        "planId": "plan-1",
+        "date": "2026-11-01",
+        "confirmed": true,
+        "paymentAccountId": "bank-1",
+        "cashRequiredMinor": 300,
+        "estimated": false,
+        "cashAccountId": "bank-1"
+      }
+    },
+    {
+      "id": "bill-next",
+      "kind": "financial_bill",
+      "name": "2",
+      "values": {
+        "planId": "plan-1",
+        "date": "2026-11-10",
+        "confirmed": false,
+        "paymentAccountId": "bank-1",
+        "cashRequiredMinor": 500,
+        "estimated": true,
+        "cashIssue": "PREVIOUS_ESTIMATE",
+        "cashAccountId": "bank-1"
+      }
     }
   ],
-  "contextDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+  "contextDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+  "asOfDate": "2026-11-02",
+  "zoneId": "Asia/Tokyo"
 }

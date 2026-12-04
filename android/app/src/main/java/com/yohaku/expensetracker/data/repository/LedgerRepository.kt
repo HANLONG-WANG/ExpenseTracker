@@ -26,7 +26,7 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     val activityBudgets:List<ActivityBudgetEntity> = emptyList(),val reserves:List<ActivityReserveEntity> = emptyList(),val reserveUses:List<ReserveUseEntity> = emptyList(),
     val friends:List<FriendEntity> = emptyList(),val participants:List<ActivityParticipantEntity> = emptyList(),val treats:List<TreatEntity> = emptyList(),val allocations:List<TreatAllocationEntity> = emptyList(),val analysisPreferences:AnalysisPreferencesEntity?=null,val merchants:List<MerchantEntity> = emptyList(),val merchantLocations:List<MerchantLocationEntity> = emptyList(),val eventMerchants:List<EventMerchantEntity> = emptyList(),val files:List<FileBlobEntity> = emptyList(),val attachments:List<AttachmentLinkEntity> = emptyList(),val stagedMedia:List<DraftMediaEntity> = emptyList(),val receipts:List<ReceiptEntity> = emptyList(),val receiptImages:List<ReceiptImageEntity> = emptyList(),val contracts:List<DebtContractEntity> = emptyList(),val repayments:List<FinancialRepaymentEntity> = emptyList(),val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val arrangements:List<FinancialArrangementEntity> = emptyList(),val billAdjustments:List<FinancialBillAdjustmentEntity> = emptyList(),val expectedIncomes:List<ExpectedIncomeEntity> = emptyList(),val eventSaveTimes:Map<String,Long> = emptyMap(),val templates:List<EntryTemplateEntity> = emptyList(),val eventPlaces:List<EventPlaceEntity> = emptyList(),
     /** Events whose latest save came from a template; remembered entry defaults skip them. */
-    val templateSavedEvents:Set<String> = emptySet()) {
+    val templateSavedEvents:Set<String> = emptySet(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap()) {
     // Lookups are built once per snapshot; per-event scans over thousands of records made every screen quadratic.
     val visibleEvents by lazy{events.filter{it.deletedAt==null}}
     internal val eventById by lazy{events.associateBy{it.id}}
@@ -89,7 +89,9 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         BookSnapshot(g.book,g.accounts,g.categories,g.events.filter{it.purgedAt==null}.sortedWith(compareByDescending<EventEntity>{it.date}.thenByDescending{it.createdAt}.thenBy{it.id}),
             g.postings.filter{it.confirmed && it.eventId in liveIds},
             g.drafts.singleOrNull()?.let{json.decodeFromString<EntryDraft>(it.json)},g.postings,g.settlements,g.transfers,g.expenseComponents,g.budgets,g.activities,g.features.singleOrNull(),g.eventActivities,g.recurrences,g.occurrences,g.activityBudgets,g.reserves,g.reserveUses,g.friends,g.participants,g.treats,g.allocations,g.analysisPreferences.singleOrNull(),g.merchants,g.merchantLocations,g.eventMerchants,g.files,g.attachments,g.stagedMedia,g.receipts,g.receiptImages,g.contracts,g.repayments,g.repaymentAllocations,g.arrangements,g.billAdjustments,g.expectedIncomes,g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.maxOf{it.timestamp}},g.templates.sortedWith(compareBy<EntryTemplateEntity>{it.sortOrder}.thenBy{it.createdAt}.thenBy{it.id}),eventPlaces=g.eventPlaces,
-            templateSavedEvents=g.savedRevisions.groupBy{it.eventId}.filterValues{rows->rows.maxBy{it.timestamp}.fromTemplate}.keys)
+            templateSavedEvents=g.savedRevisions.groupBy{it.eventId}.filterValues{rows->rows.maxBy{it.timestamp}.fromTemplate}.keys,
+            legacyDeferredFees=if(g.events.any{it.id in liveIds&&it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentFeeMinor==null})
+                legacyDeferredEstimates(db.financialDao().legacyDeferredRevisions(book.id))else emptyMap())
     }
     fun id()=UUID.randomUUID().toString()
     suspend fun createBook(name:String,currency:Currency,theme:String="magazine",language:String="zh",startDate:String=LocalDate.now(clock).toString(),budgetMinor:Long?=null):String=db.withTransaction {

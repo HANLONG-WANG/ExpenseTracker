@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
 import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
 import java.lang.Math.addExact
 import java.lang.Math.subtractExact
@@ -10,38 +11,127 @@ internal fun FinancialBillEntity.hasUnknownPredictedFee() = !confirmed && basisJ
 
 /** Bill month follows its effective debit date, never the purchase's calendar month. */
 data class FinancialStatementRow(val plan:FinancialPlanEntity,val bill:FinancialBillEntity,val outstanding:FinancialBillOutstanding,
-    val pendingPrincipalMinor:Long?,val pendingFeeMinor:Long?,val pendingTotalMinor:Long?,val cashRequiredMinor:Long?,val pendingPlatformFeeMinor:Long?)
+    val pendingPrincipalMinor:Long?,val pendingFeeMinor:Long?,val pendingTotalMinor:Long?,val cashRequiredMinor:Long?,val pendingPlatformFeeMinor:Long?,
+    val cashIssue:String?=null,val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,val comparableAmount:Boolean=true,val cashAccountId:String?=bill.paymentAccountId) {
+    val rollingMinor:Long? get()=cashRequiredMinor?:paidTowardEstimateMinor?.let{0L}
+}
 data class FinancialStatementTotals(val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long?,val pendingMinor:Long?,val cashRequiredMinor:Long?,val confirmed:Int,val predicted:Int)
 data class FinancialReconciliationRemainder(val planId:String,val principalMinor:Long)
 data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val overdue:List<FinancialStatementRow>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList())
 fun Iterable<Long?>.knownTotal():Long? {var value=0L;for(n in this)value=addExact(value,n?:return null);return value}
-fun List<FinancialStatementRow>.statementTotals()=FinancialStatementTotals(map{it.outstanding.principalMinor}.knownTotal(),map{it.outstanding.feeMinor}.knownTotal(),map{it.outstanding.knownTotalMinor}.knownTotal(),map{it.pendingTotalMinor}.knownTotal(),map{it.cashRequiredMinor}.knownTotal(),count{it.bill.confirmed},count{!it.bill.confirmed})
-internal fun List<FinancialStatementRow>.nextCashPayment():List<FinancialStatementRow> {
-    val unpaid=filter{it.outstanding.hasUnpaidObligation&&it.cashRequiredMinor!=0L}
+fun List<FinancialStatementRow>.statementTotals()=FinancialStatementTotals(map{r->r.outstanding.principalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.feeMinor.takeIf{r.comparableAmount}}.knownTotal(),map{r->r.outstanding.knownTotalMinor.takeIf{r.comparableAmount}}.knownTotal(),map{it.pendingTotalMinor}.knownTotal(),map{it.cashRequiredMinor}.knownTotal(),count{it.bill.confirmed},count{!it.bill.confirmed})
+internal fun List<FinancialStatementRow>.nextCashPayment(asOf:String):List<FinancialStatementRow> {
+    val unpaid=filter{it.bill.date>=asOf&&it.outstanding.hasUnpaidObligation&&it.cashRequiredMinor!=0L}
     val date=unpaid.minOfOrNull{it.bill.date}
     return unpaid.filter{it.bill.date==date}
 }
-fun BookSnapshot.financialAccountSummary(finance:FinancialGraph,accountId:String,asOf:String,stalePlanIds:Set<String> = emptySet()):FinancialAccountSummary {
+fun BookSnapshot.financialAccountSummary(finance:FinancialGraph,accountId:String,asOf:String,stalePlanIds:Set<String> = emptySet(),rates:List<ReferenceRateSnapshot> = emptyList()):FinancialAccountSummary {
     val account=accounts.first{it.id==accountId}
     val plans=finance.plans.filter{it.accountId==accountId&&it.active}
-    val live=visibleEvents.associateBy{it.id}
-    val waiting=repayments.filter{!it.platformConfirmed&&it.eventId in live}.map{it.eventId}.toSet()
-    val rows=finance.bills.filter{it.active&&plans.any{p->p.id==it.planId}}.map{b->
-        val remaining=billOutstanding(b)
-        val pending=repaymentAllocations.filter{it.billId==b.id&&it.eventId in waiting}
-        val known=pending.all{pendingRepaymentAmountKnown(it.eventId)}
-        val principal=if(known)pending.map{it.principalMinor}.knownTotal()else null
-        val fee=if(!known)null else pending.map{p->if(p.interestMinor==null||p.feeMinor==null)null else addExact(p.interestMinor,p.feeMinor)}.knownTotal()
-        val total=if(principal==null||fee==null)null else addExact(principal,fee)
-        FinancialStatementRow(plans.first{it.id==b.planId},b,remaining,principal,fee,total,total?.takeUnless{remaining.knownTotalMinor==null||!b.confirmed&&b.planId in stalePlanIds}?.let{subtractExact(remaining.totalMinor,it).coerceAtLeast(0)},if(known)pending.map{it.feeMinor}.knownTotal()else null)
-    }.sortedWith(compareBy<FinancialStatementRow>{it.bill.date}.thenBy{it.plan.name}.thenBy{it.bill.number})
+    val rows=statementRows(finance,plans,stalePlanIds,asOf,rates)
     val sources=plans.mapNotNull{it.sourceEventId}.toSet()+plans.filter{it.origin=="POOL"}.flatMap{poolInput(it)?.facts?.sources.orEmpty().mapNotNull{source->source.eventId}}
 
     val unplanned=visibleEvents.filter{it.accountId==accountId&&it.isFinancialSource(accounts.first{a->a.id==accountId})&&!it.historicalIncluded&&it.id !in sources&&financialSourcePrincipal(it.id,accountId)?.minor?.let{n->n>0}==true}
     val opening=finance.plans.filter{it.accountId==accountId&&it.origin=="OPENING"&&(it.active||finance.arrangements.any{a->a.originalPlanId==it.id})&&finance.arrangements.none{a->a.targetPlanId==it.id}}.map{it.principalMinor}.knownTotal()
     val poolOpening=plans.filter{it.origin=="POOL"}.mapNotNull{poolInput(it)?.openingMinor}.fold(0L,::addExact)
     val unassigned=opening?.let{subtractExact(account.openingMinor,addExact(it,poolOpening))}
-    val next=rows.nextCashPayment()
+    val next=rows.nextCashPayment(asOf)
     val remainders=finance.plans.filter{it.accountId==accountId}.mapNotNull{p->p.reconciliation()?.unassignedOriginalMinor?.takeIf{it>0}?.let{FinancialReconciliationRemainder(p.id,it)}}
     return FinancialAccountSummary(rows,unplanned,unassigned,next.firstOrNull()?.bill?.date,next,rows.filter{it.bill.date<asOf&&it.outstanding.hasUnpaidObligation},remainders)
+}
+
+/** The old amount must still describe the same source, currency and period. A changed
+ * rule can change the estimate. A missing purchase or a reclassified pool cannot supply one. */
+private fun BookSnapshot.comparableScope(f:FinancialGraph,plan:FinancialPlanEntity,input:FinancialPredictionInput):Boolean {
+    if(accounts.none{it.id==plan.accountId&&it.currency==plan.currency}||input.mode.name!=plan.mode||
+        input.accountId!=plan.accountId||input.sourceEventId!=plan.sourceEventId)return false
+    val pool=input.pool
+    if(pool!=null) {
+        val saved=pool.facts?:return false
+        val asOf=saved.asOf?:input.projections.firstNotNullOfOrNull{it.basis.forecastFrom}?:return false
+        val now=currentPoolFacts(this,f,input,asOf){arrangementEvidenceIssue(this,f,it)}
+        fun scope(facts:FinancialPoolFacts)=facts.sources.map{Triple(it.id,it.date,it.kind)}
+        return now.issues.isEmpty()&&now.openingDate==saved.openingDate&&now.accountOpeningMinor==saved.accountOpeningMinor&&
+            scope(now)==scope(saved)&&now.arrangementFees==saved.arrangementFees
+    }
+    val facts=input.facts?:return false
+    if(f.arrangements.any{it.originalPlanId==plan.id})return false
+    val applied=f.currentArrangements.firstOrNull{it.targetPlanId==plan.id}
+    if(applied!=null) {
+        if(arrangementEvidenceIssue(this,f,plan)!=null||input.terms.agreementDate!=applied.effectiveDate)return false
+    }else if(input.sourceEventId!=null) {
+        val source=visibleById[input.sourceEventId]?:return false
+        if(source.accountId!=plan.accountId||source.historicalIncluded||source.date!=input.terms.agreementDate||
+            accountMoney(source).currency.name!=plan.currency||source.cardPaymentMode?.let{it!=plan.mode}==true)return false
+        if(financialSourcePrincipal(source.id,plan.accountId)?.minor?.let{it>0}!=true)return false
+        if(plan.origin=="CARD_ENTRY"&&source.cardPaymentMode!=plan.mode)return false
+        if(plan.origin=="CARD_ENTRY"&&source.cardPaymentPeriods?.let{it!=input.terms.paymentDates.size}==true)return false
+        if(source.cardPaymentChoice=="DEFERRED"&&source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.take(7))return false
+    }else {
+        val account=accounts.first{it.id==plan.accountId}
+        val others=f.allocatedOpeningPrincipal(account.id,plan.id)?:return false
+        if(plan.origin!="OPENING"||input.openingPrincipalMinor!=plan.principalMinor||plan.principalMinor==null||
+            plan.principalMinor>account.openingMinor-others)return false
+    }
+    val current=predictionFacts(this,f,plan.id,input.sourceEventId,facts.asOf)
+    return current.contract?.id==facts.contract?.id&&current.billAdjustments==facts.billAdjustments&&
+        current.repayments.none{r->r.allocations.any{it.billId==null&&it.principalMinor==null}}
+}
+
+internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPlanEntity>,stale:Set<String>,asOf:String,rates:List<ReferenceRateSnapshot> = emptyList()):List<FinancialStatementRow> {
+    val byPlan=plans.associateBy{it.id}
+    val pendingIds=repayments.filter{!it.platformConfirmed&&it.eventId in visibleById}.map{it.eventId}.toSet()
+    val pendingByBill=repaymentAllocations.filter{it.eventId in pendingIds}.groupBy{it.billId}
+    val definitions=plans.filter{it.id in stale}.associate{p->p.id to p.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}}
+    val comparable=definitions.filter{(id,input)->input!=null&&comparableScope(f,byPlan.getValue(id),input)}.keys
+    val partial=definitions.filter{(id,definition)->definition!=null&&definition.confirmationIssues.isNotEmpty()&&
+        predictionEvidenceIssue(this,f,byPlan.getValue(id),includeConfirmation=false)==null}
+    return f.bills.filter{it.active&&it.planId in byPlan}.map{b->
+        val plan=byPlan.getValue(b.planId)
+        val pending=pendingByBill[b.id].orEmpty()
+        val known=pending.all{pendingRepaymentAmountKnown(it.eventId)}
+        val principal=if(known)pending.map{it.principalMinor}.knownTotal()else null
+        val fee=if(known)pending.sumOf{addExact(it.interestMinor!!,it.feeMinor!!)} else null
+        val paid=if(principal!=null&&fee!=null)addExact(principal,fee)else null
+        val basis=b.basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it)}
+        val outdated=!b.confirmed&&b.planId in stale&&(b.planId !in partial||b.id in partial[b.planId]!!.confirmationBlockedBills)
+        val projection=definitions[b.planId]?.projections?.firstOrNull{it.number==b.number&&it.date==b.predictedDate}
+        val usable=!outdated||b.planId in comparable&&basis!=null&&projection!=null
+        val source=plan.sourceEventId?.let(visibleById::get)
+        val deferral=source?.takeIf{it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentMonth==b.date.take(7)&&!b.confirmed}
+        val remaining=billOutstanding(b,feeUnknown=b.hasUnknownPredictedFee()||deferral!=null&&deferral.cardPaymentFeeMinor==null)
+        val principalEvidenced=plan.sourceEventId?.let{settlementByEvent[it]?.confirmed}!=false&&
+            (!outdated||deferral!=null&&financialSourcePrincipal(deferral.id,plan.accountId)?.minor==b.predictedPrincipalMinor)
+        val lower=if(remaining.feeUnknown&&usable&&principalEvidenced)remaining.principalMinor?.let{p->principal?.let{subtractExact(p,it).coerceAtLeast(0)}} else null
+        val priorFeeTotal=if(remaining.feeUnknown&&deferral!=null&&b.predictedPrincipalMinor!=null)
+            basis?.previousFeeInclusiveTotalMinor?:legacyDeferredFees[DeferredFeePeriod(deferral.id,b.id,b.date,b.predictedPrincipalMinor,plan.currency)]
+            else null
+        val gross=if(remaining.feeUnknown)priorFeeTotal?:b.predictedTotalMinor else b.totalMinor
+        val need=if(usable&&paid!=null&&gross!=null)subtractExact(addExact(remaining.totalMinor,subtractExact(gross,b.totalMinor)),paid).coerceAtLeast(lower?:0L) else null
+        val amountPaid=paid?.let{addExact(it,addExact(remaining.paidPrincipalMinor,remaining.paidFeeMinor))}
+        val awaiting=amountPaid?.takeIf{!b.confirmed&&it>0&&need==0L}
+        val definition=definitions[b.planId]
+        val rulePayerChanged=if(outdated&&definition!=null&&definition.paymentAccountId==null&&basis!=null&&usable) {
+            val effective=f.rules.cardRule(plan.accountId,definition.ruleWindow(b,basis).end,plan.mode)
+            effective!=null&&effective.id!=b.ruleVersionId&&kotlinx.serialization.json.Json
+                .decodeFromString<com.yohaku.expensetracker.domain.finance.FinancialRuleVersion>(effective.json).billing?.paymentAccountId!=b.paymentAccountId
+        }else false
+        val cashAccountId=b.paymentAccountId.takeUnless{rulePayerChanged}
+        val bank=accounts.firstOrNull{it.id==cashAccountId&&!AccountType.valueOf(it.type).debt}
+        val issue=when {
+            !known->"PENDING_CLEARING_AMOUNT"
+            b.confirmed&&need==0L->if(pending.isNotEmpty())"PENDING_CLEARING"else null
+            bank==null->"PAYMENT_ACCOUNT_REQUIRED"
+            !bank.active->"PAYMENT_ACCOUNT_INACTIVE"
+            bank.currency!=plan.currency&&rates.none{it.base.name==plan.currency&&it.quote.name==bank.currency&&it.date<=asOf}->"UNKNOWN_CONVERSION"
+            !usable->"STALE_PLAN"
+            outdated&&definitions[plan.id]?.confirmationIssues?.contains("plan.confirmedPrincipal")==true->"PRINCIPAL_SPLIT_PENDING"
+            remaining.feeUnknown->"FEE_PENDING"
+            awaiting!=null->"AWAITING_ACTUAL_REQUEST"
+            outdated->"PREVIOUS_ESTIMATE"
+            pending.isNotEmpty()->"PENDING_CLEARING"
+            else->null
+        }
+        FinancialStatementRow(plan,b,remaining,principal,fee,paid,need.takeUnless{awaiting!=null},if(known)pending.sumOf{it.feeMinor!!}else null,issue,lower,awaiting,usable,cashAccountId)
+    }.sortedWith(compareBy<FinancialStatementRow>{it.bill.date}.thenBy{it.plan.name}.thenBy{it.bill.number})
 }

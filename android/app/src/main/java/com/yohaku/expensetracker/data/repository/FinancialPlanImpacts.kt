@@ -35,7 +35,7 @@ internal fun LedgerRepository.financialPlanImpacts(before:FinancialReviewState,a
     }
 }
 
-private fun LedgerRepository.autoPredictionIssue(state:FinancialReviewState,plan:FinancialPlanEntity,input:FinancialPredictionInput,facts:FinancialPredictionFacts):FinancialPlanImpactIssue? {
+internal fun LedgerRepository.autoPredictionIssue(state:FinancialReviewState,plan:FinancialPlanEntity,input:FinancialPredictionInput,facts:FinancialPredictionFacts):FinancialPlanImpactIssue? {
     val s=state.ledger
     if(plan.origin=="POOL_RETAINED")return FinancialPlanImpactIssue.RETAINED_POOL
     if(s.accounts.none{it.id==plan.accountId&&it.active})return FinancialPlanImpactIssue.ACCOUNT_INACTIVE

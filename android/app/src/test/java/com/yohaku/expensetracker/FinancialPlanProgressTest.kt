@@ -34,14 +34,14 @@ class FinancialPlanProgressTest {
         assertEquals(later.id,progress.nextPayment.single().bill.id)
         assertEquals(fixture.principal,progress.nextPayment.single().cashRequiredMinor)
     }
-    @Test fun unknownDeferredFeeKeepsOutstandingAndCashTotalsUnknown() {
+    @Test fun unknownDeferredFeeKeepsTheTotalUnknownAndRollsThePrincipal() {
         val predicted=bill("unknown",1,"2026-11-05",1000,null,1000).copy(
             predictedDate="2026-11-05",predictedPrincipalMinor=1000,predictedTotalMinor=1000,
             confirmedDate=null,confirmedPrincipalMinor=null,confirmedTotalMinor=null,confirmedAt=null,
             basisJson=Json.encodeToString(FinancialCalculationBasis(emptyList(),0,emptyList(),additionalFeeUnknown=true)))
         val progress=snapshot().financialPlanProgress(graph(listOf(predicted)),plan,"2026-11-01")
         assertEquals(1000L,progress.principalMinor)
-        assertNull(progress.totalMinor);assertNull(progress.cashRequiredMinor)
+        assertNull(progress.totalMinor);assertEquals(1000L,progress.cashRequiredMinor)
     }
     @Test fun unknownSplitsAndOverpaymentDoNotBecomeZeroOrOffsetAnotherUnpaidPeriod() {
         val f=graph(listOf(bill("overpaid",1,"2026-10-05",100,0,100),bill("unknown",2,"2026-11-05",null,null,600)))

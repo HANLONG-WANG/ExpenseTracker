@@ -147,7 +147,7 @@ import kotlinx.serialization.encodeToString
         FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString(it.json)},vm,{editMode=null},onLimits={openRuleLimits(mode.name)});return@content}
     if(tab=="overview") {
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
-        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;navigate("statement")},{bill->movementTarget=bill;movement=if(bill==null)"repay"else"repay-bill"},{arrangementPlan=it},{navigate("rules")},{navigate("plans")},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/contracts")},onFund,{batchDate=it},onLimits={navigate("limits")})
+        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;navigate("statement")},{bill->movementTarget=bill;movement=if(bill==null)"repay"else"repay-bill"},{arrangementPlan=it},{navigate("rules")},{navigate("plans")},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/contracts")},onFund,{batchDate=it},onLimits={navigate("limits")},onBillAmount={confirming=it})
     }else if(tab=="statement") {
         FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"})
     }else if(tab=="manage/limits") {
@@ -295,7 +295,17 @@ import kotlinx.serialization.encodeToString
                 RecordFacts(listOf(word("实际清偿后待付","実返済後の請求残額") to (Money(currency,beforeOutstanding.totalMinor).display()+" → "+Money(currency,afterOutstanding.totalMinor).display())))
                 if(afterOutstanding.totalMinor<0)YText(word("调整后出现多付差额；确认不会撤销已发生付款，请另行核对退款或抵扣。","修正後は過払差額が発生します。確定で実支払は取り消しません。返金・充当を別途確認してください。"),12,color=LocalYohaku.current.warm)
             }
-            YText(word("只修改本期平台义务，不修改规则、原消费或实际资金。","この回の返済先の請求のみ修正し、条件・元の支出・実資金は変更しません。"),11)
+            if(r.original.principalMinor!=r.bill.principalMinor||r.original.feeMinor!=r.bill.feeMinor) {
+                RecordFacts(listOf(word("本金变化","元金の変更") to (financialAmount(currency,r.original.principalMinor)+" → "+financialAmount(currency,r.bill.principalMinor)),
+                    word("费用变化","手数料の変更") to (financialAmount(currency,r.original.feeMinor)+" → "+financialAmount(currency,r.bill.feeMinor))))
+            }
+            if(r.original.date!=r.bill.date)RecordFacts(listOf(word("扣款日","引落日") to (r.original.date+" → "+r.bill.date)))
+            if(r.original.paymentAccountId!=r.bill.paymentAccountId) {
+                val unset=word("未指定","未指定")
+                fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
+                RecordFacts(listOf(word("付款账户","引落口座") to (bank(r.original.paymentAccountId)+" → "+bank(r.bill.paymentAccountId))))
+            }
+            ConfirmationImpactFacts(r.kind,r.periods,r.issues,r.retainedFacts,currency)
             YActionRow {
                 YButton(word("确认本期金额","この回の金額を確定"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()}) {
                     saved=commitFinancialDraft(draftSession){if(vm.repository.commitFinancialBillConfirmation(r))bill.id else null}!=null
@@ -313,4 +323,22 @@ import kotlinx.serialization.encodeToString
         KnownBillFields(s,draft,{encoded=vm.repository.json.encodeToString(it)},date,{date=it},"finance-actual")
         YButton(word("预览本期调整","当期の修正を確認"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency))}},Modifier.testTag("finance-bill-preview"),primary=true,enabled=!busy)
     }
+}
+
+@Composable internal fun ConfirmationImpactFacts(kind:String,periods:List<ConfirmationPeriodImpact>,issues:List<String>,retained:List<ConfirmationRetainedFact>,currency:Currency) {
+    fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
+    YText(financialIssueName(kind),15)
+    issues.filter{it!=kind}.forEach{YText(confirmationReason(it),12,color=LocalYohaku.current.warm)}
+    periods.forEach{p->
+        RecordFacts(listOf((p.planName+" · "+p.date+" · "+word("第${p.number}期","第${p.number}回")) to confirmationReason(p.reason),
+            word("合计","合計") to (amount(p.previousMinor)+" → "+amount(p.nextMinor))))
+    }
+    retained.forEach{fact->
+        YText(listOfNotNull(financialIssueName(fact.reason),fact.date,fact.name,fact.amountMinor?.let{Money(Currency.valueOf(fact.currency),it).display()}).joinToString(" · "),12)
+    }
+}
+
+@Composable internal fun confirmationReason(code:String):String {
+    val issue=FinancialPlanImpactIssue.entries.firstOrNull{it.name==code}
+    return if(issue!=null)planImpactIssue(issue)else financialIssueName(code)
 }

@@ -5,7 +5,7 @@ import com.yohaku.expensetracker.domain.model.*
 
 data class CashAccountRisk(val opening:CashAccountOpening,val nextDate:String?,val nextNeedMinor:Long?,val currentGapMinor:Long?,
     val maximumGapMinor:Long?,val includingIncomeGapMinor:Long?,val firstRiskDate:String?,val firstRiskItemId:String?,val incompleteDate:String?,
-    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean)
+    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean,val firstGapLowerBoundMinor:Long?=null,val nextNeedEstimated:Boolean=false)
 
 /** A maximum needs the whole prefix to be known; an already observed deficit is still reported. */
 fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
@@ -20,14 +20,29 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         return Math.negateExact(minOf(0L,opening.actualMinor,values.filterNotNull().minOrNull()?:opening.actualMinor))
     }
     val first=rows.firstOrNull{it.baselineAfterMinor?.let{n->n<0}==true}
+    // Upper bound on baseline cash at the first shortage. An estimated debit proves only
+    // its evidenced minimum. An estimated credit has no evidenced upper bound.
+    var upper:Long?=opening.actualMinor
+    if(opening.actualMinor>=0&&first!=null)for(row in rows) {
+        val item=row.item
+        if(item.kind!="EXPECTED_INCOME")upper=upper?.let{balance->
+            when {
+                item.accountDeltaMinor==null->null
+                !item.estimated->Math.addExact(balance,item.accountDeltaMinor)
+                item.incoming->null
+                else->Math.subtractExact(balance,item.lowerBoundMinor?.takeIf{item.currency==opening.account.currency}?:0L)
+            }
+        }
+        if(row===first)break
+    }
     CashAccountRisk(opening,next,need,need?.let{Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
         if(opening.actualMinor<0)asOf else first?.item?.date,if(opening.actualMinor<0)null else first?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
         (if(opening.actualMinor<0)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
-        opening.actualMinor>=0&&first?.baselineEstimated==true)
+        opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})
 }
 
-data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String)
+data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null)
 fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTimeline,stalePlanIds:Set<String>):List<FinancialAttention> = buildList {
     for(a in accounts.filter{AccountType.valueOf(it.type).debt}) {
         val summary=financialAccountSummary(f,a.id,asOf)
@@ -39,7 +54,7 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}
     timeline.steps.filter{it.item.accountId==null||it.item.accountDeltaMinor==null}.forEach{row->
         val item=row.item
-        add(FinancialAttention(item.id,item.kind,if(item.kind=="CARD_RECURRENCE")item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT"))
+        add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {
         val bill=f.bills.firstOrNull{it.id==row.billId}?:continue

@@ -41,14 +41,12 @@ suspend fun LedgerRepository.reminderItems(preferences:AppPreferences):List<Remi
 }
 
 internal fun BookSnapshot.fundsReminder(risk:CashAccountRisk):ReminderItem? {
-    val amount=risk.maximumGapMinor?:risk.firstGapMinor?:return null
+    val amount=risk.firstGapMinor?:return null
     val date=risk.firstRiskDate?:return null
     val a=risk.opening.account
-    val title=if(risk.maximumGapMinor==null) {
-        if(book.language=="ja")"最初の資金不足額"else"首次已知资金缺口"
-    }else if(book.language=="ja")"引落口座の資金不足"else"扣款账户资金缺口"
+    val title=if(book.language=="ja")"最初の資金不足額"else"首次资金缺口"
     return ReminderItem(book.id,"funds:${a.id}","FUNDS",date,a.currency,amount,title,a.name,
-        estimated=if(risk.maximumGapMinor==null)risk.firstGapEstimated else risk.estimated,
+        estimated=risk.firstGapEstimated,
         risk=true,basisMinor=risk.nextNeedMinor?:0,mergeKey=risk.firstRiskItemId?:"funds:${a.id}",targetAccountId=a.id)
 }
 

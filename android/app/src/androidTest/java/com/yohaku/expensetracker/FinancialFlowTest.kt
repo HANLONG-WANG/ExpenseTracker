@@ -567,10 +567,27 @@ class FinancialFlowTest {
             assertEquals(listOf("2026-11-27","2026-12-27","2027-01-27"),bills.map{it.date})
             assertEquals(listOf(3333L,3333L,3334L),bills.map{it.principalMinor})
             val first=bills.first()
+            val second=bills[1]
+            runBlocking {
+                val known=KnownBillInput(second.date,second.totalMinor,second.principalMinor,second.feeMinor,second.paymentAccountId)
+                assertTrue(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(book,second.id,known)))
+            }
             openFinancialPeriod(ui,vm,first.id);tapTag("finance-confirm-bill-${first.id}")
             textField(text("已知合计","既知の合計")).performScrollTo().performTextReplacement("3500")
-            textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("167")
-            tapTag("finance-bill-preview");tapTag("finance-bill-confirm")
+            textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("3400")
+            textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("100")
+            tapTag("finance-bill-preview")
+            ui.waitUntil(10000){vm.financialBillReview.value?.bill?.id==first.id&&!vm.busy.value}
+            fun impact(number:Int,date:String)=ui.onNode(hasTestTag("record-facts") and hasAnyDescendant(
+                hasText("実利用の分割 · $date · "+text("第${number}期","第${number}回"))))
+            impact(2,second.date).assert(hasAnyDescendant(hasText(text("保留已确认金额","確定額を保持"))) and
+                hasAnyDescendant(hasText("¥3,400 → ¥3,400")))
+            impact(3,bills.last().date).assert(hasAnyDescendant(hasText(text("重算后续预测","後続の予測を再計算"))) and
+                hasAnyDescendant(hasText("¥3,401 → ¥3,334")))
+            ui.onNodeWithText("¥3,401 → ¥3,334").performScrollTo()
+            ui.onNodeWithText(text("保留已确认金额","確定額を保持")).assertIsDisplayed()
+            shot("$theme-$language-confirm-changed-impact")
+            tapTag("finance-bill-confirm")
             ui.waitUntil(10000){vm.financialBillReview.value==null&&!vm.busy.value}
             openFinancialPeriod(ui,vm,first.id);tapTag("finance-validate-bill-${first.id}")
             ui.waitUntil(10000){vm.financialState.value?.ruleValidationStatus(ruleId)=="DIFFERENT"&&!vm.busy.value}

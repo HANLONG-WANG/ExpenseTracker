@@ -11,7 +11,8 @@ import java.lang.Math.subtractExact
 /** Original currency is retained even when the debit-account conversion is not known. */
 @kotlinx.serialization.Serializable data class CashTimelineItem(val id:String,val kind:String,val sourceId:String,val date:String,val name:String,
     val accountId:String?,val currency:String,val amountMinor:Long?,val incoming:Boolean,
-    val accountDeltaMinor:Long?,val estimated:Boolean=false,val issue:String?=null,val scheduledDate:String=date,val referenceRate:ReferenceRateSnapshot?=null)
+    val accountDeltaMinor:Long?,val estimated:Boolean=false,val issue:String?=null,val scheduledDate:String=date,val referenceRate:ReferenceRateSnapshot?=null,
+    val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null)
 @kotlinx.serialization.Serializable data class CashTimelineStep(val item:CashTimelineItem,val baselineAfterMinor:Long?,val includingIncomeAfterMinor:Long?,val baselineEstimated:Boolean=false,val includingEstimated:Boolean=false)
 @kotlinx.serialization.Serializable data class CashAccountOpening(val account:AccountEntity,val actualMinor:Long)
 @kotlinx.serialization.Serializable data class CashTimeline(val asOf:String,val through:String,val openings:List<CashAccountOpening>,val steps:List<CashTimelineStep>)
@@ -52,21 +53,22 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
         val issue=when{r.accountId !in fundIds->"RESERVE_ACCOUNT_REQUIRED";accounts.first{it.id==r.accountId}.active.not()->"PAYMENT_ACCOUNT_INACTIVE";amount==null->"UNKNOWN_CONVERSION";debits.any{it.accountDeltaMinor==null}->"UNKNOWN_AMOUNT";else->null}
         add(CashTimelineItem("reserve:${r.id}","RESERVE",r.activityId,r.date,r.name,r.accountId,amount?.currency?.name?:book.currency,held?:reserveRemaining(r),false,if(issue==null)held?.let{Math.negateExact(it)}else null,true,issue))
     }
-    if(finance!=null)for(b in finance.bills.filter{it.active&&finance.plans.any{p->p.id==it.planId&&p.active}}) {
-        val outstanding=billOutstanding(b)
-        if(outstanding.totalMinor<=0)continue
-        val plan=finance.plans.first{it.id==b.planId}
-        val waiting=repayments.filter{!it.platformConfirmed&&it.eventId in live}.map{it.eventId}.toSet()
-        val allocations=repaymentAllocations.filter{it.billId==b.id&&it.eventId in waiting}
-        val unknown=allocations.any{!pendingRepaymentAmountKnown(it.eventId)}
-        val paidWaiting=if(unknown)0 else allocations.fold(0L){sum,a->addExact(sum,addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!)))}
-        val remaining=(subtractExact(outstanding.totalMinor,paidWaiting)).coerceAtLeast(0)
-        val account=accounts.firstOrNull{it.id==b.paymentAccountId}
+    if(finance!=null)for(row in statementRows(finance,finance.plans.filter{it.active},stalePlanIds,today,referenceRates)) {
+        if(!row.outstanding.hasUnpaidObligation)continue
+        val b=row.bill;val plan=row.plan
+        val account=funds.firstOrNull{it.id==row.cashAccountId}
+        val remaining=row.rollingMinor
         val rate=account?.takeIf{it.currency!=plan.currency}?.let{a->referenceRates.filter{it.base.name==plan.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
-        val converted=if(account?.currency==plan.currency)remaining else rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor
-        val issue=when{!b.confirmed&&b.planId in stalePlanIds->"STALE_PLAN";unknown->"PENDING_CLEARING_AMOUNT";account==null||account.id !in fundIds->"PAYMENT_ACCOUNT_REQUIRED";!account.active->"PAYMENT_ACCOUNT_INACTIVE";account.currency!=plan.currency&&rate==null->"UNKNOWN_CONVERSION";allocations.isNotEmpty()->"PENDING_CLEARING";rate!=null->"REFERENCE_CONVERSION";else->null}
-        add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,b.paymentAccountId,plan.currency,if(unknown)null else remaining,false,
-            if(issue in listOf(null,"PENDING_CLEARING","REFERENCE_CONVERSION"))converted?.let{Math.negateExact(it)}else null,!b.confirmed||rate!=null,issue,referenceRate=rate))
+        val covered=b.confirmed&&remaining==0L
+        val issue=row.cashIssue?:rate?.let{"REFERENCE_CONVERSION"}
+        val delta=when {
+            covered->0L
+            account?.active!=true||remaining==null->null
+            account.currency==plan.currency->Math.negateExact(remaining)
+            else->rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor?.let{Math.negateExact(it)}
+        }
+        add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,row.cashAccountId,plan.currency,remaining,false,
+            delta,!covered&&(!b.confirmed||rate!=null),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor))
     }
     for(e in expectedIncomes.filter{it.status=="PENDING"}) {
         val a=accounts.first{it.id==e.accountId}

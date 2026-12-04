@@ -64,11 +64,14 @@ internal fun arrangementClearings(s:BookSnapshot,f:FinancialGraph,planIds:List<S
     val payments=s.appliedRepaymentAllocations().filter{it.billId in bills||it.billId==null&&contractId!=null&&it.contractId==contractId}
     return payments.groupBy{it.eventId}.map{(id,rows)->ArrangementClearingProof(id,s.repayments.first{it.eventId==id}.clearingDate!!,rows.fold(0L){sum,a->Math.addExact(sum,a.principalMinor!!)})}.sortedBy{it.eventId}
 }
-internal fun LedgerRepository.arrangementBaselineIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):String? {
+internal fun LedgerRepository.arrangementBaselineIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):String? =
+    arrangementEvidenceIssue(s,f,plan)
+
+internal fun arrangementEvidenceIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):String? {
     val applied=f.currentArrangements.firstOrNull{it.targetPlanId==plan.id}?:return null
     plan.reconciliation()?.let{return reconciliationIssue(s,f,plan,it)}
-    f.arrangements.firstOrNull{it.targetPlanId==applied.originalPlanId}?.let{parent->if(f.plans.first{it.id==parent.targetPlanId}.let{it.reconciliation()!=null||arrangementBaselineIssue(s,f,it)!=null})return "arrangement.parentReview"}
-    val base=json.decodeFromString<FinancialArrangementBaseline>(applied.baselineJson)
+    f.arrangements.firstOrNull{it.targetPlanId==applied.originalPlanId}?.let{parent->if(f.plans.first{it.id==parent.targetPlanId}.let{it.reconciliation()!=null||arrangementEvidenceIssue(s,f,it)!=null})return "arrangement.parentReview"}
+    val base=kotlinx.serialization.json.Json.decodeFromString<FinancialArrangementBaseline>(applied.baselineJson)
     if(plan.sourceEventId==null&&f.arrangements.none{it.targetPlanId==applied.originalPlanId}&&base.contractId!=null&&f.contracts.firstOrNull{it.id==base.contractId}?.principalMinor!=base.sourceGrossMinor)return "arrangement.sourceChanged"
     if(base.pool!=null)return poolArrangementBaselineIssue(s,f,applied,base.pool)
     val current=arrangementClearings(s,f,base.sourcePlanIds,base.contractId).filter{it.date<=applied.effectiveDate}

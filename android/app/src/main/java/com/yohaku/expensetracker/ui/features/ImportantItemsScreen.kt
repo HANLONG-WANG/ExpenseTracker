@@ -45,7 +45,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 rows.forEach{payment->
                     val item=payment.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
-                    val obligation=outlookAmount(item.currency,payment.outstandingMinor)
+                    val obligation=outlookAmount(item.currency,payment.outstandingMinor,item.estimated)
                     ImportantEvent(item.scheduledDate+" · "+item.name,bank+" · "+item.currency,
                         obligation,if(item.estimated)word("预计金额，确认实际执行后解除。","見込み額です。実行確認後に解消します。")else word("尚未确认实际执行。","実際の処理は未確認です。"),
                         "important-payment-${item.id}",{onItem(item)},warning=item.issue!=null||item.scheduledDate<value.timeline.asOf,last=payment===rows.last())
@@ -58,7 +58,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     val item=group.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
                     val obligation=outlookAmount(item.currency,group.outstandingMinor,group.hasUnconfirmed)
-                    val cash=outlookAmount(item.currency,group.cashRequiredMinor)
+                    val cash=outlookAmount(item.currency,group.cashRequiredMinor,group.hasUnconfirmed)
                     val status=when {
                         !group.hasUnconfirmed->word("已确认待清偿","確定未返済額")
                         group.confirmedCount==0->word("本地预测待付","ローカル未払予測")
@@ -71,7 +71,7 @@ import com.yohaku.expensetracker.ui.theme.*
                             if(group.count>1)word(" · 已确认 / 预测笔数：","・確定 / 予測の件数：")+"${group.confirmedCount} / ${group.predictedCount}"else"",
                         "important-payment-bill:${group.key.stableKey}",{onItem(item)},
                         warning=group.issues.isNotEmpty()||item.scheduledDate<value.timeline.asOf,last=group===payments.last())
-                    group.issues.forEach{YText(cashIssue(it),11,color=LocalYohaku.current.warm)}
+                    group.payments.filter{it.item.issue!=null}.forEach{CashItemEvidence(it.item)}
                 }
             }
             if(value.deadlines.isNotEmpty()) {
@@ -96,10 +96,9 @@ import com.yohaku.expensetracker.ui.theme.*
             }
             if(risks.isNotEmpty()) {
                 ThemeSection(word("实际资金账户风险","実資金口座のリスク"),"FUNDS")
-                risks.forEach{risk->val a=risk.opening.account
-                    ImportantEvent(a.name+" · "+a.currency,word("基础最大缺口","基本の最大不足"),outlookAmount(a.currency,risk.maximumGapMinor,risk.estimated),
-                        word("当前备款 / 含预计收入缺口：","現在の準備不足・収入見込みありの不足：")+outlookAmount(a.currency,risk.currentGapMinor)+" / "+outlookAmount(a.currency,risk.includingIncomeGapMinor,risk.includingEstimated),
-                        "important-risk-${a.id}",{onRisk(a.id)},warning=true,last=risk===risks.last())
+                risks.forEach{risk->
+                    val id=risk.opening.account.id
+                    CashRiskCard(risk,Modifier.testTag("important-risk-$id").clickable(role=Role.Button){onRisk(id)})
                 }
             }
             FinancialAttentionList(s,value,onAttention)

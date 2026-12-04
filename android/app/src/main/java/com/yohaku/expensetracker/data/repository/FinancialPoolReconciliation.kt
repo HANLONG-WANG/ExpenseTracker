@@ -3,9 +3,9 @@ package com.yohaku.expensetracker.data.repository
 import com.yohaku.expensetracker.data.db.*
 
 /** Evidence excludes outflows: another reviewed transfer must not invalidate this source proof. */
-internal fun LedgerRepository.reconciliationPoolEvidence(s:BookSnapshot,f:FinancialGraph,pool:FinancialPlanEntity,effective:String):PoolArrangementBaseline {
-    val input=json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
-    val facts=poolFacts(s,f,input,validateArrangements=false)
+internal fun reconciliationPoolEvidence(s:BookSnapshot,f:FinancialGraph,pool:FinancialPlanEntity,effective:String):PoolArrangementBaseline {
+    val input=kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
+    val facts=currentPoolFacts(s,f,input,input.terms.agreementDate){null}
     val outgoing=f.arrangements.filter{it.originalPlanId==pool.id}.map{it.id}.toSet()
     val sources=facts.sources.filter{row->outgoing.none{row.id=="arrangement:$it"||row.id.startsWith("refund-allocation:$it:")}}
     return PoolArrangementBaseline(pool.id,input.pool!!.openingMinor,facts.accountOpeningMinor,input.pool.sourceDate,
@@ -22,9 +22,12 @@ internal fun LedgerRepository.poolExternalReviewIssue(s:BookSnapshot,f:Financial
     !f.isPoolReturn(change,poolId)&&arrangementBaselineIssue(s,f,f.plans.first{it.id==change.targetPlanId})!=null
 }
 
-internal fun LedgerRepository.poolPhysicalRefunds(s:BookSnapshot,f:FinancialGraph,pool:FinancialPlanEntity):List<PredictionRefundFact> {
-    val input=json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
-    val facts=poolFacts(s,f,input,validateArrangements=false)
+internal fun LedgerRepository.poolPhysicalRefunds(s:BookSnapshot,f:FinancialGraph,pool:FinancialPlanEntity):List<PredictionRefundFact> =
+    poolRefundFacts(s,f,pool)
+
+internal fun poolRefundFacts(s:BookSnapshot,f:FinancialGraph,pool:FinancialPlanEntity):List<PredictionRefundFact> {
+    val input=kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!)
+    val facts=currentPoolFacts(s,f,input,input.terms.agreementDate){null}
     val outgoing=f.arrangements.filter{it.originalPlanId==pool.id}.map{it.id}.toSet()
     return facts.sources.filter{it.principalMinor<0&&it.kind in listOf("REFUND","REFUND_ALLOCATION")&&outgoing.none{id->it.id.startsWith("refund-allocation:$id:")}&&
         (it.kind=="REFUND"||f.currentArrangements.any{change->it.id=="refund-allocation:${change.id}:${it.eventId}"&&!f.isPoolReturn(change,pool.id)})}

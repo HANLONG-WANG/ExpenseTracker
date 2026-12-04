@@ -50,6 +50,13 @@ class ReconciledScheduleTest {
     }
 
     @Test fun lastRetainedBillWithUnknownPrincipalCannotAssumeFullRepayment() {
+        val prefix=mutableListOf<PredictedSchedulePeriod>()
+        val unresolved=ConfirmedSchedulePeriod(3,null,null,5000,LocalDate.parse(terms.paymentDates.last()))
+        val partial=reconciledSchedule(100000,FinanceMode.REVOLVING,terms,listOf(EffectiveFinancialRule(1,revolving)),
+            listOf(unresolved),emptyList(),LocalDate.parse("2026-05-01"),completedPeriods=prefix)
+        assertEquals(Calculation.Incomplete(listOf("plan.confirmedPrincipal")),partial)
+        assertEquals(listOf(1,2),prefix.map{it.period.number})
+
         val one=terms.copy(paymentDates=terms.paymentDates.take(1),accrualWindows=terms.accrualWindows.take(1))
         val known=listOf(ConfirmedSchedulePeriod(1,null,null,5000,LocalDate.parse("2026-05-27")))
         for(mode in listOf(FinanceMode.SINGLE,FinanceMode.REVOLVING)) {

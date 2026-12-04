@@ -69,3 +69,5 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 新增迁移只创建 mcp_subscriptions / mcp_deliveries 和索引，不更改原任务与文件。`node scripts/test-mcp.mjs` 验证工具兼容、订阅隔离、签名、提交触发、重试及取消。真实 Work 订阅和手机闭环须另行验收。
 
 手机照片导入可按全局设置优化或原样保存；分析读取已保存图片，打包不再转码，ZIP大小/SHA对应实际入包字节。具体尺寸、编码及回退规则见 [业务格式](lib/formats/README.md)。
+
+办理任务读取手机随附的协议与能力目录。账单确认的预测影响、下次扣款以及资金估算和下界由手机计算，工作台按原文件交接。

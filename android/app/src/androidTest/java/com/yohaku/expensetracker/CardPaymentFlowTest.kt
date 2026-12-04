@@ -119,23 +119,23 @@ class CardPaymentFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("account-financial")
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-overview-next").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("finance-overview-amount").assertTextEquals("¥1,020")
+            ui.onNodeWithTag("finance-overview-amount").assertTextEquals("≈ ¥520")
             ui.onNodeWithTag("finance-overview-next").performScrollTo();if (visualEnabled()) ui.waitUntil(5000){vm.notice.value==null};shot("$theme-$language-card-overview")
             ui.onNodeWithTag("finance-pending-$pending").assertExists()
-            ui.onNode(hasText("¥520") and hasAnyAncestor(hasTestTag("finance-overview-next"))).assertExists()
+            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("¥500")))
             tapTag("finance-unplanned-open")
             ui.onNodeWithTag("finance-add-arrangement").assertExists()
             tapTag("finance-tab-overview")
             val bank=saved.accounts.single{it.name=="引落銀行"}
             ui.onNodeWithTag("finance-funding-${bank.id}").performScrollTo();shot("$theme-$language-card-funding")
             tapTag("finance-next-statement")
-            ui.onNodeWithTag("finance-statement-amount").assertTextEquals("¥1,020")
+            ui.onNodeWithTag("finance-statement-amount").assertTextEquals("≈ ¥1,020")
             ui.onNodeWithTag("finance-statement-total").performScrollTo();shot("$theme-$language-card-statement")
             val later=saved.events.single{it.merchant=="翌々月の利用"}
             val laterBill=vm.financialState.value!!.bills.first{bill->vm.financialState.value!!.plans.any{it.id==bill.planId&&it.sourceEventId==later.id}}
             ui.onNodeWithTag("statement-bill-${laterBill.id}").assertDoesNotExist()
             tapTag("finance-statement-next")
-            ui.onNodeWithTag("finance-statement-amount").assertTextEquals("¥3,020")
+            ui.onNodeWithTag("finance-statement-amount").assertTextEquals("≈ ¥3,020")
             ui.onNodeWithTag("statement-bill-${laterBill.id}").assertExists()
             ui.onNodeWithTag("finance-statement-total").performScrollTo();shot("$theme-$language-card-next-month")
             val eventBill=vm.financialState.value!!.bills.first{bill->bill.date.take(7)==laterBill.date.take(7)&&vm.financialState.value!!.plans.any{it.id==bill.planId&&it.sourceEventId==event.id}}

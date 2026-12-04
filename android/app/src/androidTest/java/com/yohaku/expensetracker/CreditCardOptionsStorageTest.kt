@@ -8,6 +8,7 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,7 +46,19 @@ class CreditCardOptionsStorageTest {
             assertEquals("2027-08-10",bill(summer).date);assertEquals("2027-01-10",bill(winter).date)
             assertEquals("2027-02-10",bill(deferred).date);assertEquals(100L,bill(deferred).feeMinor);assertEquals(7100L,bill(deferred).totalMinor)
             assertEquals("SINGLE",r.dao.event(x.book,deferred)!!.cardPaymentMode);assertEquals("DEFERRED",r.dao.event(x.book,deferred)!!.cardPaymentChoice)
-            assertNull(bill(unknown).feeMinor);assertTrue(r.financialPredictionStale(x.s(),f,f.plans.single{it.sourceEventId==unknown}))
+            assertNull(bill(unknown).feeMinor);assertFalse(r.financialPredictionStale(x.s(),f,f.plans.single{it.sourceEventId==unknown}))
+            val through=LocalDate.parse("2027-03-31")
+            val pending=x.s().cashTimeline(f,LocalDate.now(clock),through).steps.single{it.item.id=="bill:${bill(unknown).id}"}.item
+            assertTrue(pending.estimated);assertEquals(800L,pending.lowerBoundMinor);assertEquals(-800L,pending.accountDeltaMinor);assertEquals("FEE_PENDING",pending.issue)
+            r.saveEntry(x.book,x.draft("7000",choice="DEFERRED").copy(cardPaymentMonth="2027-02",cardPaymentFee="",id=deferred))
+            val prior=x.s().cashTimeline(x.f(),LocalDate.now(clock),through).steps.single{it.item.id=="bill:${bill(deferred).id}"}.item
+            // A pre-upgrade bill has no embedded prior estimate; its immutable revision still does.
+            val current=x.f().bills.single{it.id==bill(deferred).id}
+            val fields=kotlinx.serialization.json.Json.parseToJsonElement(current.basisJson!!).jsonObject
+            db.financialDao().updateBill(current.copy(basisJson=kotlinx.serialization.json.JsonObject(fields-"previousFeeInclusiveTotalMinor").toString()))
+            val restored=x.s().cashTimeline(x.f(),LocalDate.now(clock),through).steps.single{it.item.id=="bill:${current.id}"}.item
+            assertEquals(prior,restored)
+            assertEquals(-7100L,prior.accountDeltaMinor);assertEquals(7000L,prior.lowerBoundMinor);assertEquals("FEE_PENDING",prior.issue)
             assertThrows(IllegalArgumentException::class.java){runBlocking{r.saveEntry(x.book,x.draft("100","2026-06-20","BONUS"))}}
             assertThrows(IllegalArgumentException::class.java){runBlocking{r.saveEntry(x.book,x.draft("100",choice="DEFERRED").copy(cardPaymentMonth="2026-10",cardPaymentFee="0"))}}
             assertEquals(4,x.s().events.size);assertEquals(15800L,x.s().balance(x.s().accounts.first{it.id==x.card}))

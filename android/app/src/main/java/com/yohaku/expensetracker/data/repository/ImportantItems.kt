@@ -15,7 +15,7 @@ data class ImportantBillGroup(val key:ImportantBillGroupKey,val payments:List<Im
     val predictedCount=count-confirmedCount
     val hasUnconfirmed=predictedCount>0
     val outstandingMinor=payments.map{it.outstandingMinor}.knownTotal()
-    val cashRequiredMinor=payments.map{it.item.amountMinor}.knownTotal()
+    val cashRequiredMinor=payments.map{p->p.item.amountMinor.takeIf{p.item.paidTowardEstimateMinor==null}}.knownTotal()
     val issues=payments.mapNotNull{it.item.issue}.distinct()
     val estimated=payments.any{it.item.estimated}||issues.isNotEmpty()
 }
@@ -36,7 +36,7 @@ data class FinancialDeadline(val accountId:String,val accountName:String,val cur
 fun BookSnapshot.importantPayments(f:FinancialGraph,timeline:CashTimeline):List<ImportantPayment> = timeline.steps
     .map{it.item}.filter{it.kind in listOf("BILL","RECURRENCE","CARD_RECURRENCE")}.map{item->
         val bill=if(item.kind=="BILL")f.bills.first{it.id==item.id.removePrefix("bill:")}else null
-        val outstanding=bill?.let{billOutstanding(it).totalMinor}?:item.amountMinor
+        val outstanding=if(bill==null)item.amountMinor else billOutstanding(bill).knownTotalMinor
         ImportantPayment(item,outstanding,bill?.confirmed==true)
     }
 

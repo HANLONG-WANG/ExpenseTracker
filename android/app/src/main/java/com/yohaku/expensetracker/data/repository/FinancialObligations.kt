@@ -8,19 +8,19 @@ fun BookSnapshot.appliedRepaymentAllocations(excludeEventId:String?=null):List<F
     val ids=repayments.filter{it.platformConfirmed&&it.eventId!=excludeEventId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
     return repaymentAllocations.filter{it.eventId in ids}
 }
-data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long,val paidPrincipalMinor:Long,val paidFeeMinor:Long,val paidPlatformFeeMinor:Long) {
-    val knownTotalMinor:Long?=totalMinor.takeUnless{bill.hasUnknownPredictedFee()}
-    val hasUnpaidObligation:Boolean get()=knownTotalMinor?.let{it>0}?:true
+data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long,val paidPrincipalMinor:Long,val paidFeeMinor:Long,val paidPlatformFeeMinor:Long,val feeUnknown:Boolean=bill.hasUnknownPredictedFee()) {
+    val knownTotalMinor:Long?=totalMinor.takeUnless{feeUnknown}
+    val hasUnpaidObligation:Boolean get()=knownTotalMinor?.let{it>0||!bill.confirmed&&(paidPrincipalMinor>0||paidFeeMinor>0)}?:true
     val settled:Boolean get()=!hasUnpaidObligation
 }
-fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?=null):FinancialBillOutstanding {
+fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?=null,feeUnknown:Boolean=bill.hasUnknownPredictedFee()):FinancialBillOutstanding {
     val payments=appliedRepaymentAllocations(excludeEventId).filter{it.billId==bill.id}
     val principal=payments.fold(0L){sum,p->addExact(sum,p.principalMinor!!)}
     val fee=payments.fold(0L){sum,p->addExact(sum,addExact(p.interestMinor!!,p.feeMinor!!))}
     val adjustments=billAdjustments.filter{it.billId==bill.id}
     val moved=adjustments.fold(0L){sum,a->addExact(sum,a.principalMinor)}
     val cancelled=adjustments.fold(0L){sum,a->addExact(sum,a.feeMinor)}
-    return FinancialBillOutstanding(bill,bill.principalMinor?.let{subtractExact(subtractExact(it,principal),moved)},bill.feeMinor?.let{subtractExact(subtractExact(it,fee),cancelled)},subtractExact(bill.totalMinor,addExact(addExact(principal,fee),addExact(moved,cancelled))),principal,fee,payments.sumOf{it.feeMinor!!})
+    return FinancialBillOutstanding(bill,bill.principalMinor?.let{subtractExact(subtractExact(it,principal),moved)},bill.feeMinor?.takeUnless{feeUnknown}?.let{subtractExact(subtractExact(it,fee),cancelled)},subtractExact(bill.totalMinor,addExact(addExact(principal,fee),addExact(moved,cancelled))),principal,fee,payments.sumOf{it.feeMinor!!},feeUnknown)
 }
 fun BookSnapshot.contractRemaining(contract:DebtContractEntity,excludeEventId:String?=null):Long =
     appliedRepaymentAllocations(excludeEventId).filter{it.contractId==contract.id}.fold(contract.principalMinor){left,p->subtractExact(left,p.principalMinor!!)}

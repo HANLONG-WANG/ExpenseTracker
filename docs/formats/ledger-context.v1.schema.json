@@ -39,7 +39,64 @@
             "type": "string"
           },
           "values": {
-            "type": "object"
+            "type": "object",
+            "description": "For a debt account, nextDebitDate and nextDebitBillIds refer to the first outstanding date on or after asOfDate. Financial bill amounts are in the plan currency. Optional fields may be absent in older exports.",
+            "properties": {
+              "nextDebitDate": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDebitBillIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cashRequiredMinor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "estimated": {
+                "type": "boolean"
+              },
+              "cashIssue": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lowerBoundMinor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "paidTowardEstimateMinor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "cashAccountId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Attributable debit account for the projection. Null when the payer is unresolved."
+              }
+            }
           }
         },
         "required": [

@@ -23,6 +23,18 @@ interface FinancialDao {
     @Query("SELECT * FROM financial_plan_revisions WHERE bookId=:bookId AND planId=:planId AND version=:version")
     suspend fun planRevision(bookId:String,planId:String,version:Int):FinancialPlanRevisionEntity?
 
+    // Only pre-upgrade deferred bills lack the saved comparable fee estimate.
+    @Query("""SELECT rev.* FROM financial_plan_revisions rev
+        JOIN financial_plans p ON p.bookId=rev.bookId AND p.id=rev.planId
+        JOIN events e ON e.bookId=p.bookId AND e.id=p.sourceEventId
+        WHERE rev.bookId=:bookId AND p.active AND p.mode='SINGLE' AND e.deletedAt IS NULL
+        AND e.cardPaymentChoice='DEFERRED' AND e.cardPaymentFeeMinor IS NULL
+        AND EXISTS (SELECT 1 FROM financial_bills b WHERE b.bookId=p.bookId AND b.planId=p.id
+            AND b.active AND b.confirmedAt IS NULL AND b.predictedFeeMinor IS NULL
+            AND instr(b.basisJson,'previousFeeInclusiveTotalMinor')=0)
+        ORDER BY rev.planId,rev.version DESC""")
+    suspend fun legacyDeferredRevisions(bookId:String):List<FinancialPlanRevisionEntity>
+
     @Upsert suspend fun putContract(contract:DebtContractEntity)
     @Query("SELECT * FROM debt_contracts WHERE bookId=:bookId AND fundingEventId=:eventId")
     suspend fun fundingContract(bookId:String,eventId:String):DebtContractEntity?

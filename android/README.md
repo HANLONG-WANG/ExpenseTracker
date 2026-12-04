@@ -922,3 +922,11 @@ adb shell settings put system font_scale 1.0
 小票明细只在有可比金额且差额不为零时提示（优先票面合计），不确定字段仅在领取后的保存前预览中以「?」标出；流水核对页只展开待处理行，已匹配收进「已匹配 N 笔」；任务卡片和领取预览不再显示服务端校验警告。云端流水/小票任务说明附带自由文本约定（`CloudRepository` 的 `STATEMENT_TASK_RULES`、`RECEIPT_TASK_RULES`），办理协议约束 message 只写预览看不出的结果与假设。
 
 验证：JVM `ReceiptArchivesTest`（差额口径）；仪器 `FileWorkflowStorageTest`，以及 S24 尺寸下 `looks=all visual=true` 的 `ReceiptItemsReviewUiTest`（截图 external-files `receipt-items-review/`）与 `StatementFileWorkflowTest`（`phase-d-statements-standard/`）。
+
+### 账户扣款核对与资金展望
+
+单期确认复用普通计划及余额池的计算与历史。核对跨日、真实变更、拆分待补及原有失效用 `FinancialPredictionTest`、`FinancialPoolTest`、`CreditCardOptionsStorageTest` 和 `EntryLifecycleStorageTest#everyFinancialModeKeepsConfirmedDebtAndIndependentPaymentWhenItsSourceIsPermanentlyRemoved`。云端试运行、USER_FACT 与整批撤销用 `CommandFinanceExecutionTest#ruleValidationAndAppliedArrangementReconciliation`。重新生成能力清单及方案 schema 后比对；同版本的上下文结构样例见 docs/formats。
+
+资金滚动与前缀下界用 JVM `FinancialPlanProgressTest`、`ExpectedIncomeProjectionTest`、`FinancialOutlookTest`。S24 基准上串行运行 `FinancialOutlookFlowTest#riskCalendarAndIncomeActionsUseTheSameAccountsInEveryThemeAndLanguage`（looks=all、visual=true），查看 external-files/phase-c-outlook 的 `*-first-gap-then-unknown.png`、`*-overdue-check.png`、`*-future-fee-estimate.png`、`*-confirm-total-only.png`，覆盖三主题中日文。
+
+多期改值确认沿用 `FinancialFlowTest#predictionFromPurchaseCreatesBillsAndConfirmsRulesInEveryThemeAndLanguage` 的三期消费分期。同样使用 S24 基准及 `looks=all visual=true`，查看 `external-files/phase-c-rules/{theme}-{language}-confirm-changed-impact.png` 中第二期保留、第三期重算的原因及前后金额。

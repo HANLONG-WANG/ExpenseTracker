@@ -24,7 +24,11 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.*
 
-@Composable internal fun outlookAmount(currency:String,value:Long?,estimated:Boolean=false)=value?.let{(if(estimated)"≈ "else"")+Money(Currency.valueOf(currency),it).display()}?:word("未知","不明")
+@Composable internal fun outlookAmount(currency:String,value:Long?,estimated:Boolean=false,sign:String="")=value?.let{(if(estimated)"≈ "else"")+sign+Money(Currency.valueOf(currency),it).display()}?:word("未知","不明")
+
+@Composable internal fun CashTimelineItem.signedAmount()=amountMinor?.let{
+    outlookAmount(currency,it,estimated,if(incoming)"+"else"−")
+}?:word("金额未知","金額不明")
 
 @Composable internal fun attentionLabel(reason:String)=when(reason) {
     "UNPLANNED_DEBT"->word("消费 / 借入或期初本金尚无完整付款安排","利用・借入・期首元金の支払予定が未補完")
@@ -42,16 +46,42 @@ import java.time.*
     })
 }
 
+@Composable internal fun RiskConclusion(risk:CashAccountRisk) {
+    val currency=risk.opening.account.currency
+    risk.firstRiskDate?.let{date->
+        val amount=outlookAmount(currency,risk.firstGapMinor,risk.firstGapEstimated)
+        YText(word("${date} 首次不足 $amount","${date} 初回の不足 $amount"),16,color=LocalYohaku.current.warm)
+        if(risk.firstGapEstimated&&risk.firstGapLowerBoundMinor!=null) {
+            val bound=outlookAmount(currency,risk.firstGapLowerBoundMinor)
+            YText(word("已知至少差 $bound","少なくとも $bound 不足"),12)
+        }
+    }
+    risk.incompleteDate?.let{YText(word("${it} 起余额未知","${it} 以降の残高は不明"),12)}
+}
+
+@Composable internal fun CashAccountRisk.baselineMaximumGapFact()=
+    word("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）") to
+        outlookAmount(opening.account.currency,maximumGapMinor,estimated)
+
+@Composable internal fun CashRiskCard(risk:CashAccountRisk,modifier:Modifier,action:@Composable ()->Unit={}) {
+    val a=risk.opening.account
+    Column(modifier.fillMaxWidth().riskFrame(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        YText(a.name+" · "+a.currency,if(LocalYohaku.current.id=="journal")16 else 14)
+        RiskConclusion(risk)
+        RecordFacts(listOf(
+            word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated),
+            risk.baselineMaximumGapFact(),
+            word("含预计收入情景最大缺口","収入見込みありの最大不足") to outlookAmount(a.currency,risk.includingIncomeGapMinor,risk.includingEstimated)
+        ),framed=true)
+        action()
+    }
+}
+
 @Composable internal fun CashRiskCards(ready:FinancialOutlookRead.Ready,onRisk:(String)->Unit,limit:Int=Int.MAX_VALUE) {
     val risks=ready.risks.filter{it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
     risks.take(limit).forEach{risk->
         val a=risk.opening.account
-        Column(Modifier.fillMaxWidth().testTag("cash-risk-${a.id}").riskFrame(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            YText(a.name+" · "+a.currency,if(LocalYohaku.current.id=="journal")16 else 14)
-            YText(when{risk.incompleteDate!=null->word("资金资料待补齐","資金情報を要補完");risk.currentGapMinor?.let{it>0}==true->word("当前备款尚不足","現在の準備資金が不足");else->word("未来安排存在缺口","将来の予定で不足")},13)
-            RecordFacts(listOf(word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor),word("基础最大缺口","基本・最大不足") to outlookAmount(a.currency,risk.maximumGapMinor,risk.estimated),word("含预计收入情景","収入見込みあり") to outlookAmount(a.currency,risk.includingIncomeGapMinor,risk.includingEstimated)),framed=true)
-            risk.firstRiskDate?.let{YText(word("基础首次不足：","基本シナリオの初回不足：")+it,11)}
-            risk.incompleteDate?.let{YText(word("从此日后无法确定完整余额：","この日以降の残高は未確定：")+it,11)}
+        CashRiskCard(risk,Modifier.testTag("cash-risk-${a.id}")) {
             YButton(word("核对并处理","確認・対応する"),{onRisk(a.id)},Modifier.testTag("cash-risk-open-${a.id}"),inline=true)
         }
     }
@@ -63,7 +93,7 @@ import java.time.*
     ThemeSection(word("需要先核对的资料","先に確認する情報"),"TO CHECK",afterFrame=true)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
         ready.attention.take(limit).forEach{item->
-            AttentionRow(s.accounts.firstOrNull{it.id==item.accountId}?.name.orEmpty(),attentionLabel(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===ready.attention.take(limit).last())
+            AttentionRow(listOfNotNull(s.accounts.firstOrNull{it.id==item.accountId}?.name,item.scheduledDate,item.name).joinToString(" · "),attentionLabel(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===ready.attention.take(limit).last())
         }
     }
 }
@@ -92,7 +122,7 @@ import java.time.*
         "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))}.padding(vertical=17.dp)
         else->Modifier.shadow(2.dp,RoundedCornerShape(14.dp)).background(Color(0xfffff8e8),RoundedCornerShape(14.dp)).border(1.dp,Color(0xffe3cda8),RoundedCornerShape(14.dp)).padding(11.dp,20.dp)
     }
-    val amount=if(item.amountMinor==null)word("金额未知","金額不明")else (if(item.incoming)"+"else"−")+outlookAmount(item.currency,item.amountMinor,item.referenceRate!=null)
+    val amount=item.paidTowardEstimateMinor?.let{word("已付 ","支払済み ")+outlookAmount(item.currency,it)}?:item.signedAmount()
     val account=s.accounts.firstOrNull{it.id==item.accountId}
     Column(Modifier.fillMaxWidth().testTag("outlook-item-${item.id}").clickable(role=Role.Button,onClick=onClick).then(frame),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp)) {
@@ -106,7 +136,7 @@ import java.time.*
             if(!narrow)YText(amount,if(item.amountMinor==null)13 else if(t.id=="magazine")19 else 17,number=item.amountMinor!=null,color=if(item.amountMinor==null)t.warm else t.ink)
         }
         if(item.scheduledDate<item.date)YText(word("原日期已过，请核对实际执行。","元の日付は経過しています。実際の処理を確認。"),11,color=t.warm)
-        item.issue?.let{YText(cashIssue(it),11,color=t.warm)}
+        CashItemEvidence(item)
     }
 }
 
@@ -124,7 +154,7 @@ import java.time.*
             if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
             FinancialAttentionList(s,value,onAttention,3)
             ThemeSection(word("接下来的付款","これからのお支払い"),"UP NEXT",word("日历","カレンダー"),onCalendar,pageGap=15)
-            val items=value.timeline.steps.filter{!it.item.incoming&&it.item.accountDeltaMinor!=0L}.take(3)
+            val items=value.timeline.steps.filter{!it.item.incoming&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}.take(3)
             if(items.isEmpty())YEmpty(word("还没有已知付款安排","既知の支払予定はありません"))
             items.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===items.last())}
             YLink(word("查看未来资金与预算风险","将来の資金・予算リスクを見る"),onForecast,Modifier.testTag("home-open-forecast"),arrow=true)
@@ -145,7 +175,7 @@ import java.time.*
         FinancialOutlookRead.Loading->YText(word("正在读取…","読込中…"),12)
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
         is FinancialOutlookRead.Ready->{
-            val rows=value.timeline.steps.filter{it.item.date.take(7)==month.toString()&&it.item.accountDeltaMinor!=0L}
+            val rows=value.timeline.steps.filter{it.item.date.take(7)==month.toString()&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}
             if(rows.isEmpty())YEmpty(word("本月没有已知安排","今月の既知の予定はありません"))
             rows.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===rows.last())}
         }
@@ -165,14 +195,14 @@ import java.time.*
                 if(risk==null){YText(word("账户资料已变化，请返回重新核对。","口座情報が変わりました。戻って確認してください。"),12);return@YSheet}
                 val a=risk.opening.account
                 YText(a.name+" · "+a.currency,18)
-                RecordFacts(listOf(word("今日实际资金","本日の実資金") to outlookAmount(a.currency,risk.opening.actualMinor),word("下次同日需备款","次回同日に必要な資金") to outlookAmount(a.currency,risk.nextNeedMinor),word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor)))
+                RecordFacts(listOf(word("今日实际资金","本日の実資金") to outlookAmount(a.currency,risk.opening.actualMinor),word("最近备款日所需（含逾期）","直近の必要資金（期日経過分を含む）") to outlookAmount(a.currency,risk.nextNeedMinor,risk.nextNeedEstimated),word("当前备款缺口","現在の準備不足") to outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated)))
                 YText(value.timeline.asOf+" → "+value.timeline.through,12)
                 YText(word("其他账户资金需实际转入；预计收入仅作情景。同日没有顺序时先扣后入，预留不等于已花。","他口座からは実際の振替が必要。収入予定は別シナリオ。同日の順序が不明なら出金を先に計算し、資金確保は支出済みではありません。"),11)
                 val other=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt&&it.id!=a.id}.sortedByDescending{it.currency==a.currency}.firstOrNull()
                 if(other!=null)YButton(word("记录转入 / 换汇","振替・両替を記録"),{onTransfer(other.id,a.id)},Modifier.testTag("risk-transfer-${a.id}"),primary=true,haptic=Haptic.Compose)
                 YButton(word("补记已实际到账收入","実入金の記録を補完"),{onActualIncome(a.id)},Modifier.testTag("risk-actual-income-${a.id}"),haptic=Haptic.Compose)
                 YButton(word("添加预计收入情景","収入予定のシナリオを追加"),{onIncome(a.id)},Modifier.testTag("risk-expected-income-${a.id}"))
-                value.timeline.steps.filter{it.item.accountId==a.id&&it.item.accountDeltaMinor!=0L}.let{steps->steps.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===steps.last())}}
+                value.timeline.steps.filter{it.item.accountId==a.id&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}.let{steps->steps.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===steps.last())}}
                 YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
             }
         }

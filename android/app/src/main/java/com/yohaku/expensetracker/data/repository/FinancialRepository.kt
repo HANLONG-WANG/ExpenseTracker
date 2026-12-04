@@ -149,8 +149,28 @@ suspend fun LedgerRepository.commitManualFinancialPlan(review:ManualFinancialPla
 }
 
 class BillConfirmationReview internal constructor(
-    internal val before:FinancialReviewState,val original:FinancialBillEntity,val bill:FinancialBillEntity
+    internal val before:FinancialReviewState,val original:FinancialBillEntity,val bill:FinancialBillEntity,
+    internal val updates:List<ConfirmationPlanUpdate>,val kind:String,val asOf:String
 ) {
+    val periods=updates.flatMap{it.periods}.distinctBy{it.billId}
+    val issues get()=updates.flatMap{it.issues}.distinct()
+    val retainedFacts=buildList<ConfirmationRetainedFact> {
+        val f=before.finance
+        val ids=periods.map{it.billId}.toSet()+bill.id
+        val payments=f.repaymentAllocations.filter{it.billId in ids}.map{it.eventId}.toSet()
+        for(e in before.ledger.visibleEvents.filter{it.id in payments}) {
+            val bank=before.ledger.accounts.first{it.id==e.accountId}
+            add(ConfirmationRetainedFact(e.id,"confirmation.paid",e.date,bank.name,e.amountMinor,e.currency))
+        }
+        for(id in updates.flatMap{it.arrangementIds}.distinct()) {
+            val change=f.currentArrangements.first{it.id==id}
+            val plan=f.plans.first{it.id==change.targetPlanId}
+            add(ConfirmationRetainedFact(id,"confirmation.arranged",change.effectiveDate,plan.name,change.principalMinor,plan.currency))
+        }
+        for(update in updates)for(change in poolInput(update.plan)?.paymentChanges.orEmpty()) {
+            add(ConfirmationRetainedFact(change.id,"confirmation.poolPayment",change.effectiveDate,update.plan.name,change.setting.paymentMinor,update.plan.currency))
+        }
+    }.sortedWith(compareBy<ConfirmationRetainedFact>{it.date}.thenBy{it.id})
     val totalDifferenceMinor:Long? get()=bill.predictedTotalMinor?.let{Math.subtractExact(bill.confirmedTotalMinor!!,it)}
     val dateChanged:Boolean? get()=bill.predictedDate?.let{it!=bill.confirmedDate}
 }
@@ -163,20 +183,40 @@ suspend fun LedgerRepository.previewFinancialBillConfirmation(bookId:String,bill
     validateKnownBill(input);requirePaymentAccount(bookId,input.paymentAccountId)
     val next=old.copy(paymentAccountId=input.paymentAccountId,confirmedDate=input.date,confirmedPrincipalMinor=input.principalMinor,
         confirmedFeeMinor=input.feeMinor,confirmedTotalMinor=input.totalMinor,confirmedAt=clock.millis(),revision=Math.addExact(old.revision,1))
-    BillConfirmationReview(state,old,next)
+    val unchanged=old.totalMinor==next.totalMinor&&old.principalMinor==next.principalMinor&&old.feeMinor==next.feeMinor&&
+        old.date==next.date&&old.paymentAccountId==next.paymentAccountId
+    val after=state.copy(finance=state.finance.copy(bills=state.finance.bills.map{if(it.id==old.id)next else it}))
+    val owner=state.finance.plans.first{it.id==old.planId}
+    val affected=listOf(owner)+state.finance.plans.filter{it.active&&it.origin=="POOL"&&it.accountId==owner.accountId&&it.mode==owner.mode&&owner.origin=="POOL_RETAINED"}
+    val updates=affected.map{confirmationUpdate(state,after,it,old,next,unchanged)}
+    val kind=when{next.principalMinor==null->"plan.confirmedPrincipal";unchanged->"confirmation.original";else->"confirmation.changed"}
+    BillConfirmationReview(state,old,next,updates,kind,LocalDate.now(clock).toString())
 }
 
 suspend fun LedgerRepository.commitFinancialBillConfirmation(review:BillConfirmationReview):Boolean=db.withTransaction {
-    if(financialReviewState(review.bill.bookId)!=review.before)return@withTransaction false
+    val state=review.before
+    if(LocalDate.now(clock).toString()!=review.asOf||financialReviewState(review.bill.bookId)!=state)return@withTransaction false
     val dao=db.financialDao()
-    val plan=review.before.finance.plans.first{it.id==review.bill.planId}
-    archiveExistingPlan(plan,review.before.finance.bills.filter{it.planId==plan.id},predictionFacts(review.before.ledger,review.before.finance,plan.id,plan.sourceEventId,LocalDate.now(clock).toString()))
+    val existing=state.finance.bills.associateBy{it.id}
+    for(update in review.updates) {
+        val old=state.finance.plans.first{it.id==update.plan.id}
+        archiveExistingPlan(old,existing.values.filter{it.planId==old.id},predictionFacts(state.ledger,state.finance,old.id,old.sourceEventId,review.asOf))
+    }
     dao.updateBill(review.bill)
-    val next=plan.copy(revision=Math.addExact(plan.revision,1))
-    dao.updatePlan(next)
-    val bills=dao.bills(next.bookId,next.id)
-    val updated=review.before.finance.copy(plans=review.before.finance.plans.filter{it.id!=next.id}+next,bills=review.before.finance.bills.filter{it.planId!=next.id}+bills)
-    archiveFinancialPlan(next,bills,"BILL_CONFIRMED",facts=predictionFacts(review.before.ledger,updated,next.id,next.sourceEventId,LocalDate.now(clock).toString()))
+    val updatedBills=existing.toMutableMap()
+    updatedBills[review.bill.id]=review.bill
+    for(update in review.updates) {
+        dao.updatePlan(update.plan)
+        for(b in update.bills) {
+            if(b.id in existing)dao.updateBill(b)else dao.insertBills(listOf(b))
+            updatedBills[b.id]=b
+        }
+    }
+    val updated=state.finance.copy(plans=state.finance.plans.map{p->review.updates.firstOrNull{it.plan.id==p.id}?.plan?:p},bills=updatedBills.values.toList())
+    for(update in review.updates) {
+        val p=update.plan
+        archiveFinancialPlan(p,updated.bills.filter{it.planId==p.id},"BILL_CONFIRMED",facts=predictionFacts(state.ledger,updated,p.id,p.sourceEventId,review.asOf))
+    }
     true
 }
 

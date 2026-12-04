@@ -164,11 +164,17 @@ internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
     financeAdapter("financialBill.confirm",FinanceBillConfirm.serializer(),mapOf("bill" to "bill"),
         "bill requires date and totalMinor; omitted/null breakdown stays unknown; paymentAccountId omitted/null clears assignment. No confirmation boolean is accepted.",
         "Active bill; known nonnegative total and compatible breakdown; payment account in this book. Existing allocations and source facts remain visible.",
-        "Record or correct the platform's actual bill, preserving the prediction for validation.","""{"billId":"bill-id","bill":{"date":"2026-12-10","totalMinor":1100,"principalMinor":1000,"feeMinor":100}}""",fact=true) {step,run,v->
+        "Confirm the original amounts or correct the platform bill. Comparable original values preserve later predictions; changes preview and rebuild eligible later periods. Protected or blocked periods are listed. A total without principal stays confirmed pending its breakdown. Earlier source or rule conflicts remain visible.","""{"billId":"bill-id","bill":{"date":"2026-12-10","totalMinor":1100,"principalMinor":1000,"feeMinor":100}}""",fact=true) {step,run,v->
         val before=run.state();val rows=financeRows(run);val review=run.ledger.previewFinancialBillConfirmation(run.bookId,v.billId,v.bill)
         check(run.ledger.commitFinancialBillConfirmation(review));run.output(step.id,"bill",v.billId,false)
         val account=before.finance.plans.single{it.id==review.bill.planId}.accountId
-        financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),account,v.bill.totalMinor,v.bill.date,"这是平台账单的实际日期和金额。","返済先の請求の実際の日付・金額です。")
+        val effect=financeEffect(step,run,before,rows)
+        val impact=buildJsonObject {
+            put("kind",review.kind);put("currency",before.ledger.accounts.first{it.id==account}.currency)
+            put("periods",encoded(review.periods));put("issues",encoded(review.issues));put("retained",encoded(review.retainedFacts))
+        }
+        val summary=ObjectEffect("billConfirmation",run.semantic(JsonPrimitive(v.billId)).jsonPrimitive.content,JsonNull,run.semantic(impact))
+        financeFact(step,run,effect.copy(objects=effect.objects+summary),encoded(v),account,v.bill.totalMinor,v.bill.date,"这是平台账单的实际日期和金额。","返済先の請求の実際の日付・金額です。")
     },
     financeAdapter("financialPool.save",FinancePoolSave.serializer(),mapOf("prediction" to "prediction"),
         "Required openingMinor/sourceDate/terms; no invented principal. planId omitted/null creates, adoptExisting=false, unallocatedShares/adoptedFees=[]; references supported in each share. Existing payment changes are retained.",

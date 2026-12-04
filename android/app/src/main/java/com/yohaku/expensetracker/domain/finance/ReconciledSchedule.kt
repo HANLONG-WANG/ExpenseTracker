@@ -19,7 +19,8 @@ import kotlinx.serialization.Serializable
  */
 fun reconciledSchedule(
     principalMinor:Long,mode:FinanceMode,terms:FinancialScheduleTerms,versions:List<EffectiveFinancialRule>,
-    retained:List<ConfirmedSchedulePeriod>,facts:List<SchedulePrincipalFact>,asOf:LocalDate,additions:List<SchedulePrincipalAddition> = emptyList()
+    retained:List<ConfirmedSchedulePeriod>,facts:List<SchedulePrincipalFact>,asOf:LocalDate,additions:List<SchedulePrincipalAddition> = emptyList(),
+    completedPeriods:MutableList<PredictedSchedulePeriod>?=null
 ):Calculation<List<PredictedSchedulePeriod>> {
     require(facts.all{it.principalMinor>=0}&&additions.all{it.principalMinor>=0})
     if(additions.isNotEmpty()&&mode !in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE))return Calculation.Unsupported("pool.fixedLoan")
@@ -58,7 +59,7 @@ fun reconciledSchedule(
     val rates=activeRates.map{InterestRateVersion(LocalDate.parse(it.rule.effectiveFrom),it.rule.revolving!!.interest,it.rule.id)}
     val planned=mutableListOf<PrincipalChange>()
     fun position(date:LocalDate,inclusive:Boolean)=(actual+planned).filter{if(inclusive)it.date<=date else it.date<date}.fold(principalMinor){sum,p->Math.addExact(sum,p.deltaMinor)}
-    val output=mutableListOf<PredictedSchedulePeriod>()
+    val output=completedPeriods?:mutableListOf<PredictedSchedulePeriod>()
     val overdue=retained.filter{it.date<asOf}
     if(overdue.any{it.principalMinor==null}&&terms.paymentDates.any{LocalDate.parse(it)>=asOf})return Calculation.Incomplete(listOf("plan.overduePrincipal"))
     var overdueReserved=overdue.fold(0L){sum,bill->

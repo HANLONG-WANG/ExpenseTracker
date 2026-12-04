@@ -43,7 +43,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 if(plan.active&&plan.origin=="POOL")YButton(word("调整共同月付款","共通月払いを変更"),{onPoolPayment(plan.id)},Modifier.testTag("finance-pool-payment-${plan.id}"),enabled=!busy)
                 if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(word("比较付款方案","支払プランを比較"),{onCompare(plan.id)},Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
             }
-            if(vm.repository.financialPredictionStale(s,finance,plan))YText(word("来源、清偿、账期或规则已变化；以下保留原预测，请核查并重算。","対象・返済・請求期間・条件が変わりました。以下は元の予測です。確認して再計算してください。"),12,Modifier.testTag("prediction-stale-${plan.id}"),color=LocalYohaku.current.warm)
+            vm.repository.predictionIssue(s,finance,plan)?.let{YText(confirmationReason(it),12,Modifier.testTag("prediction-stale-${plan.id}"),color=LocalYohaku.current.warm)}
             if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(if(plan.termsJson==null)word("用规则核对这份计划","条件でこのプランを検算")else word("重算未确认预测","未確定の予測を再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),enabled=!busy)
         finance.arrangements.filter{a->(a.targetPlanId==plan.id||a.originalPlanId==plan.id||finance.reconciliationPool(finance.plans.first{it.id==a.targetPlanId})?.id==plan.id)}.forEach{a->Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             val original=finance.plans.first{it.id==a.originalPlanId};val target=finance.plans.first{it.id==a.targetPlanId}
@@ -65,7 +65,8 @@ import com.yohaku.expensetracker.ui.theme.*
     Column(Modifier.testTag("finance-bill-${bill.id}"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 YText(plan.name,18)
                 FinancialBillFacts(bill,currency,showAmountStatus=false)
-                if(stale)YText(word("原预测需重算，当前仍保留原值。","元の予測は再計算が必要です。現在は元の値を保持しています。"),12,Modifier.testTag("period-stale-${bill.id}"),color=LocalYohaku.current.warm)
+                if(bill.confirmed&&bill.principalMinor==null)YText(financialIssueName("plan.confirmedPrincipal"),13)
+                vm.repository.predictionIssue(s,finance,plan)?.let{YText(confirmationReason(it),12,Modifier.testTag("period-stale-${bill.id}"),color=LocalYohaku.current.warm)}
                 val manualReview=plan.reconciliation()?.input?.principalMinor==0L
                 FinancialRemainingAfterBill(bill,currency,stale||manualReview)
                 val outstanding=s.billOutstanding(bill)
@@ -73,6 +74,11 @@ import com.yohaku.expensetracker.ui.theme.*
                 RecordFacts(listOf(word("实际清偿后待付","実返済後の請求残額") to financialAmount(currency,outstanding.knownTotalMinor)))
                 if(plan.reconciliation()?.input?.bills?.any{it.billId==bill.id}==true)RecordFacts(listOf(word("重核后待付本金 / 费用","再確認後の未払元金・手数料") to ((outstanding.principalMinor?.let{Money(currency,it).display()}?:word("未知","不明"))+" / "+(outstanding.feeMinor?.let{Money(currency,it).display()}?:word("未知","不明")))))
                 s.financialAccountSummary(finance,plan.accountId,java.time.LocalDate.now(vm.repository.clock).toString(),if(stale)setOf(plan.id)else emptySet()).rows.firstOrNull{it.bill.id==bill.id}?.let{row->
+                    if(row.outstanding.hasUnpaidObligation&&bill.date<java.time.LocalDate.now(vm.repository.clock).toString()) {
+                        var check by rememberSaveable(bill.id){mutableStateOf(false)}
+                        YButton(word("扣了吗？","引き落とされた？"),{check=true},Modifier.testTag("period-debit-check"))
+                        if(check)DebitCheckSheet(s,row,{check=false},onPay,onConfirm,onPayment)
+                    }
                     FinancialBillPayment(s,row,onPay,onPayment,"period")
                 }
                 current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}

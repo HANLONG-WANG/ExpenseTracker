@@ -56,7 +56,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }}
 }
 
-@Composable private fun planImpactIssue(issue:FinancialPlanImpactIssue)=when(issue) {
+@Composable internal fun planImpactIssue(issue:FinancialPlanImpactIssue)=when(issue) {
     FinancialPlanImpactIssue.POOL_OPENING_CHANGED->word("账户期初日期或金额已变化；本次记录可正常保存，保留原预测，请核对并重算循环还款计划。","口座の期首日・金額が変わっています。今回の記録は保存でき、元の予測を保持します。リボ・循環返済プランを確認・再計算してください。")
     FinancialPlanImpactIssue.RETAINED_POOL->word("原账单已纳入循环还款计划，保留原金额并通过循环还款计划更新未来预测。","元の請求はリボ・循環返済プランに統合済みです。元の金額を保持し、循環返済プランで将来の予測を更新します。")
     FinancialPlanImpactIssue.RETAINED_ARRANGEMENT->word("这是已办理变更后保留的义务，按原账单及实际分配核对。","手続き済み変更後に保持する債務です。元の請求・実充当で確認します。")

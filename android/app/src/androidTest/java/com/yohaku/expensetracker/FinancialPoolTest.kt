@@ -76,6 +76,29 @@ class FinancialPoolTest {
             assertFalse(r.financialPredictionStale(x.s(),x.f(),x.f().plans.first{it.id==plan}))
         }finally{db.close();context.deleteDatabase(file)}
     }
+    @Test fun confirmationAndMidnightPreservePoolBasisButMemberChangesRemainVisible()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val x=fixture(db);val r=x.r
+            val member=r.saveEntry(x.b,x.draft("10000","2026-10-16"))
+            val plan=r.commitFinancialPrediction(r.previewFinancialPool(x.b,x.input()))!!
+            val original=db.financialDao().bills(x.b,plan)
+            val bill=original.first()
+            val later=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-06T00:00:00Z"),clock.zone))
+            suspend fun stale(repo:LedgerRepository)=repo.financialPredictionStale(x.s(),x.f(),db.financialDao().plan(x.b,plan)!!)
+            assertFalse(stale(later))
+            val actual=KnownBillInput(bill.date,bill.totalMinor,bill.principalMinor,bill.feeMinor,x.bank)
+            assertTrue(r.commitFinancialBillConfirmation(r.previewFinancialBillConfirmation(x.b,bill.id,actual)))
+            assertFalse(stale(later));assertEquals(original.last(),db.financialDao().bills(x.b,plan).last())
+            val changed=actual.copy(principalMinor=actual.principalMinor!!+2000,totalMinor=actual.totalMinor+2000)
+            assertTrue(r.commitFinancialBillConfirmation(r.previewFinancialBillConfirmation(x.b,bill.id,changed)))
+            assertFalse(stale(r));assertTrue(db.financialDao().bills(x.b,plan).last().feeMinor!!<original.last().feeMinor!!)
+            r.deleteEntry(x.b,member)
+            val blocked=r.previewFinancialBillConfirmation(x.b,bill.id,changed)
+            assertTrue("plan.sourceChanged" in blocked.issues)
+            assertTrue(r.commitFinancialBillConfirmation(blocked));assertTrue(stale(r))
+        }finally{db.close()}
+    }
     @Test fun adoptingLegacySchedulesKeepsConfirmedBillsAndReplacesOnlyFuturePredictionsAtomically()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         try {

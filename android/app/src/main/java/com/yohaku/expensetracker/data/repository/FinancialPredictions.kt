@@ -12,7 +12,7 @@ import java.time.LocalDate
 @Serializable data class FinancialPredictionInput(
     val accountId:String,val name:String,val mode:FinanceMode,val terms:FinancialScheduleTerms,
     val sourceEventId:String?=null,val openingPrincipalMinor:Long?=null,val paymentAccountId:String?=null,val planId:String?=null,
-    val currentArrangementConfirmed:Boolean=false,val facts:FinancialPredictionFacts?=null,val projections:List<FinancialPeriodProjection> = emptyList(),val pool:FinancialPoolInput?=null,val additionalFeeUnknown:Boolean=false
+    val currentArrangementConfirmed:Boolean=false,val facts:FinancialPredictionFacts?=null,val projections:List<FinancialPeriodProjection> = emptyList(),val pool:FinancialPoolInput?=null,val additionalFeeUnknown:Boolean=false,val confirmationIssues:List<String> = emptyList(),val confirmationBlockedBills:List<String> = emptyList()
 )
 class FinancialPredictionReview internal constructor(
     internal val before:FinancialReviewState,val input:FinancialPredictionInput,val plan:FinancialPlanEntity,
@@ -40,33 +40,56 @@ internal fun FinancialPredictionInput.ruleWindow(bill:FinancialBillEntity,basis:
     return terms.accrualWindows[index]
 }
 
-fun LedgerRepository.financialPredictionStale(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity):Boolean {
-    if(plan.origin=="POOL_MEMBER")return arrangementBaselineIssue(s,finance,plan)!=null
-    if(plan.origin=="POOL_RETAINED")return arrangementBaselineIssue(s,finance,plan)!=null
-    if(plan.origin=="POOL")return financialPoolStale(s,finance,plan)
-    if(finance.arrangements.any{it.originalPlanId==plan.id})return false
-    if(arrangementBaselineIssue(s,finance,plan)!=null)return true
-    if(plan.reconciliation()?.input?.principalMinor==0L)return false
+fun LedgerRepository.financialPredictionStale(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity):Boolean = predictionIssue(s,finance,plan)!=null
+
+internal fun LedgerRepository.predictionIssue(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,includeConfirmation:Boolean=true):String? =
+    predictionEvidenceIssue(s,finance,plan,includeConfirmation)
+
+internal fun predictionEvidenceIssue(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,includeConfirmation:Boolean):String? {
+    if(plan.origin=="POOL_MEMBER")return arrangementEvidenceIssue(s,finance,plan)
+    if(plan.origin=="POOL_RETAINED")return arrangementEvidenceIssue(s,finance,plan)
+    if(plan.origin=="POOL")return poolPredictionIssue(s,finance,plan,includeConfirmation)
+    if(finance.arrangements.any{it.originalPlanId==plan.id})return null
+    arrangementEvidenceIssue(s,finance,plan)?.let{return it}
+    if(plan.reconciliation()?.input?.principalMinor==0L)return null
     val arranged=finance.arrangements.any{it.targetPlanId==plan.id}
-    if(!arranged&&plan.sourceEventId!=null){val source=s.visibleEvents.firstOrNull{it.id==plan.sourceEventId};if(source?.cardPaymentMode!=null&&source.cardPaymentMode!=plan.mode)return true;if(plan.origin=="CARD_ENTRY"&&plan.mode=="INSTALLMENT"&&source?.cardPaymentPeriods!=finance.bills.count{it.planId==plan.id&&it.active})return true}
-    val input=plan.termsJson?.let{json.decodeFromString<FinancialPredictionInput>(it)}?:return false
-    if(input.additionalFeeUnknown&&finance.bills.any{it.planId==plan.id&&it.active&&!it.confirmed})return true
-    val savedFacts=input.facts?:return true
-    if(predictionFacts(s,finance,plan.id,input.sourceEventId,savedFacts.asOf)!=savedFacts)return true
-    val today=LocalDate.now(clock).toString()
-    if(finance.bills.any{it.planId==plan.id&&it.active&&it.date>=savedFacts.asOf&&it.date<today&&s.billOutstanding(it).totalMinor>0})return true
+    if(!arranged&&plan.sourceEventId!=null) {
+        val source=s.visibleById[plan.sourceEventId]?:return "plan.sourceChanged"
+        if(source.cardPaymentMode!=null&&source.cardPaymentMode!=plan.mode)return "plan.sourceChanged"
+        if(plan.origin=="CARD_ENTRY"&&plan.mode=="INSTALLMENT"&&source.cardPaymentPeriods!=finance.bills.count{it.planId==plan.id&&it.active})return "plan.sourceChanged"
+    }
+    val input=plan.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}?:return null
+    val savedFacts=input.facts?:return "plan.missingBasis"
+    val current=predictionFacts(s,finance,plan.id,input.sourceEventId,savedFacts.asOf)
+    // Older plans created with already past dates captured retained rows before insertion.
+    // Only the very same generated projection can account for such an extra row.
+    val savedIds=savedFacts.retainedBills.map{it.id}.toSet()
+    val comparable=current.retainedBills.filterNot{row->row.id !in savedIds&&!row.confirmed&&row.date<savedFacts.asOf&&
+        input.projections.any{it.number==row.number&&it.date==row.date&&it.principalMinor==row.principalMinor&&it.feeMinor==row.feeMinor}}
+    if(current.copy(retainedBills=comparable)!=savedFacts)return "plan.factsChanged"
     input.sourceEventId?.takeUnless{arranged}?.let{id->
-        val source=s.visibleEvents.firstOrNull{it.id==id}?:return true
-        if(source.date!=input.terms.agreementDate||s.financialSourcePrincipal(id,plan.accountId)?.minor!=plan.principalMinor)return true
+        val source=s.visibleEvents.firstOrNull{it.id==id}?:return "plan.sourceChanged"
+        if(plan.origin=="CARD_ENTRY") {
+            if(source.cardPaymentMode!=plan.mode)return "plan.sourceChanged"
+            if(source.cardPaymentChoice=="DEFERRED"&&(source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.take(7)||
+                source.cardPaymentFeeMinor!=input.terms.additionalFees.singleOrNull()?.minor))return "plan.sourceChanged"
+        }
+        if(source.date!=input.terms.agreementDate||s.financialSourcePrincipal(id,plan.accountId)?.minor!=plan.principalMinor||source.accountId!=plan.accountId||source.historicalIncluded)return "plan.sourceChanged"
+    }
+    if(plan.origin=="OPENING"&&savedFacts.contract==null) {
+        val account=s.accounts.first{it.id==plan.accountId}
+        val other=finance.allocatedOpeningPrincipal(account.id,plan.id)
+        if(other==null||(plan.principalMinor?:0L)>account.openingMinor-other)return "OPENING_PRINCIPAL"
     }
     val rules=finance.rules.filter{it.accountId==plan.accountId&&it.mode==plan.mode}.groupBy{it.effectiveFrom}.values.map{it.maxBy{v->v.version}}
     fun at(date:String)=rules.filter{it.effectiveFrom<=date}.maxByOrNull{it.effectiveFrom}?.id
-    return finance.bills.filter{it.planId==plan.id&&it.active&&!it.confirmed&&it.basisJson!=null}.any{bill->
-        val basis=json.decodeFromString<FinancialCalculationBasis>(bill.basisJson!!)
+    val changedRule=finance.bills.filter{it.planId==plan.id&&it.active&&!it.confirmed&&it.basisJson!=null}.any{bill->
+        val basis=kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(bill.basisJson!!)
         val w=input.ruleWindow(bill,basis)
         val expected=(listOfNotNull(at(w.start))+rules.filter{it.effectiveFrom>w.start&&it.effectiveFrom<=w.end}.map{it.id}).toSet()
-        basis.ruleIds.toSet()!=expected||finance.rules.filter{it.id in basis.ruleIds}.any{json.decodeFromString<FinancialRuleVersion>(it.json).readiness()!=RuleReadiness.Complete}
+        basis.ruleIds.toSet()!=expected||finance.rules.filter{it.id in basis.ruleIds}.any{kotlinx.serialization.json.Json.decodeFromString<FinancialRuleVersion>(it.json).readiness()!=RuleReadiness.Complete}
     }
+    return if(changedRule)"interest.ruleVersion" else input.confirmationIssues.firstOrNull().takeIf{includeConfirmation&&input.confirmationBlockedBills.isNotEmpty()}
 }
 
 /** Uses account-currency obligations, never base-currency consumption statistics. */
@@ -98,8 +121,8 @@ suspend fun LedgerRepository.previewFinancialPrediction(bookId:String,input:Fina
     prepareFinancialPrediction(financialReviewState(bookId),input)
 }
 
-internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewState,requested:FinancialPredictionInput):FinancialPredictionReview {
-    if(requested.pool!=null)return prepareFinancialPool(state,requested)
+internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewState,requested:FinancialPredictionInput,keepBefore:String?=null,completedPeriods:MutableList<PredictedSchedulePeriod>?=null):FinancialPredictionReview {
+    if(requested.pool!=null)return prepareFinancialPool(state,requested,keepBefore=keepBefore,completedPeriods=completedPeriods)
     val cardSource=state.ledger.visibleEvents.firstOrNull{it.id==requested.sourceEventId&&it.cardPaymentChoice in listOf("BONUS","DEFERRED")}?.takeIf{requested.mode==FinanceMode.SINGLE&&state.finance.arrangements.none{a->a.targetPlanId==requested.planId}}
     val cardRule=cardSource?.let{state.finance.rules.cardRule(it.accountId,it.date,"SINGLE")}?.let{json.decodeFromString<FinancialRuleVersion>(it.json)}
     val cardIssue=when {
@@ -137,7 +160,9 @@ internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewSt
     require(confirmed.all{it.number<=input.terms.paymentDates.size}){"新范围必须保留已确认账期 / 新しい範囲に確定済みの回を含めてください"}
     val versions=state.finance.rules.filter{it.accountId==account.id}.map{EffectiveFinancialRule(it.version,json.decodeFromString<FinancialRuleVersion>(it.json))}
     val facts=predictionFacts(state.ledger,state.finance,old?.id,input.sourceEventId,LocalDate.now(clock).toString())
-    val retainedIds=facts.retainedBills.map{it.id}.toSet()
+    val earlier=existing.filter{it.active&&keepBefore!=null&&it.date<keepBefore&&facts.retainedBills.none{fact->fact.id==it.id}}
+    val retainedPeriods=facts.retainedPeriods()+earlier.map{ConfirmedSchedulePeriod(it.number,it.principalMinor,it.feeMinor,it.totalMinor,LocalDate.parse(it.date))}
+    val retainedIds=facts.retainedBills.map{it.id}.toSet()+earlier.map{it.id}
     require(facts.retainedBills.all{it.number<=input.terms.paymentDates.size}){"重算范围须保留已确认、有付款关联或已过期的账期 / 再計算の範囲には確定・支払関連・期日経過の請求を含めてください"}
     val gross=if(incoming!=null)incoming.principalMinor else if(input.sourceEventId!=null)state.ledger.accountMoney(state.ledger.visibleEvents.first{it.id==input.sourceEventId}).minor else principal
     val baselineIssue=old?.let{arrangementBaselineIssue(state.ledger,state.finance,it)}
@@ -147,11 +172,11 @@ internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewSt
         else if(principal<0)Calculation.Incomplete(listOf("plan.noPrincipal"))
         else if(gross<=0)Calculation.Incomplete(listOf("plan.noPrincipal"))
         else if(incoming==null&&input.sourceEventId==null&&input.mode==FinanceMode.INSTALLMENT&&input.terms.remainingFeeMinor==null&&input.terms.overrides.size!=input.terms.paymentDates.size)Calculation.Incomplete(listOf("plan.remainingFees"))
-        else reconciledSchedule(gross,input.mode,input.terms,versions,facts.retainedPeriods(),facts.principalFacts(),LocalDate.parse(facts.asOf))
-    val periods=(result as? Calculation.Ready)?.value.orEmpty()
+        else reconciledSchedule(gross,input.mode,input.terms,versions,retainedPeriods,facts.principalFacts(),LocalDate.parse(facts.asOf),completedPeriods=completedPeriods)
+    val periods=(result as? Calculation.Ready)?.value?:completedPeriods.orEmpty()
     val plan=FinancialPlanEntity(bookId,old?.id?:id(),account.id,input.name.trim(),input.mode.name,old?.origin?:if(input.sourceEventId==null)"OPENING"else"EVENT",
         input.sourceEventId,account.currency,principal,(!input.additionalFeeUnknown||existing.all{it.confirmed}&&existing.isNotEmpty())&&result is Calculation.Ready&&(periods.lastOrNull()?.period?.remainingPrincipalMinor?:Math.subtractExact(gross,facts.principalFacts().filter{it.date<=input.terms.paymentDates.last()}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}))==0L,old?.createdAt?:clock.millis(),
-        if(old==null)1 else Math.addExact(old.revision,1),true,json.encodeToString(input.copy(planId=old?.id,facts=facts,projections=periods.map{FinancialPeriodProjection(it.period.number,it.period.date.toString(),it.period.principalMinor,it.period.feeMinor,it.basis)})),reconciliationJson=old?.reconciliationJson)
+        if(old==null)1 else Math.addExact(old.revision,1),true,json.encodeToString(input.copy(planId=old?.id,confirmationIssues=emptyList(),confirmationBlockedBills=emptyList(),facts=facts,projections=periods.map{FinancialPeriodProjection(it.period.number,it.period.date.toString(),it.period.principalMinor,it.period.feeMinor,it.basis)})),reconciliationJson=old?.reconciliationJson)
     val bills=periods.map{p->
         val previous=existing.firstOrNull{it.number==p.period.number}
         if(previous?.id in retainedIds) {
@@ -161,7 +186,14 @@ internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewSt
                 basisJson=json.encodeToString(p.basis),revision=Math.addExact(kept.revision,1),active=true)
         }else FinancialBillEntity(bookId,previous?.id?:id(),plan.id,p.period.number,
             input.paymentAccountId?:versions.firstOrNull{it.rule.id==p.ruleId}?.rule?.billing?.paymentAccountId,
-            p.ruleId,p.period.date.toString(),p.period.principalMinor,if(input.additionalFeeUnknown)null else p.period.feeMinor,p.period.totalMinor,json.encodeToString(p.basis.copy(additionalFeeUnknown=input.additionalFeeUnknown)),
+            p.ruleId,p.period.date.toString(),p.period.principalMinor,if(input.additionalFeeUnknown)null else p.period.feeMinor,p.period.totalMinor,json.encodeToString(p.basis.copy(additionalFeeUnknown=input.additionalFeeUnknown,
+                previousFeeInclusiveTotalMinor=previous?.takeIf{input.additionalFeeUnknown&&old?.currency==account.currency&&
+                    old?.sourceEventId==input.sourceEventId&&it.predictedDate==p.period.date.toString()&&it.predictedPrincipalMinor==p.period.principalMinor}
+                    ?.let{prior->
+                        if(prior.predictedFeeMinor!=null)prior.predictedTotalMinor
+                        else prior.basisJson?.let{raw->json.decodeFromString<FinancialCalculationBasis>(raw).previousFeeInclusiveTotalMinor}
+                            ?:input.sourceEventId?.let{state.ledger.legacyDeferredFees[DeferredFeePeriod(it,prior.id,prior.date,p.period.principalMinor,account.currency)]}
+                    })),
             null,null,null,null,null,if(previous==null)1 else Math.addExact(previous.revision,1))
     }
     val withdrawn=existing.filter{result is Calculation.Ready&&it.active&&it.id !in retainedIds&&it.number !in bills.map{b->b.number}}.map{it.copy(active=false,revision=Math.addExact(it.revision,1))}

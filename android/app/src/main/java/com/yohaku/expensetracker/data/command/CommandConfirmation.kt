@@ -153,13 +153,24 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
         for(a in f.billAdjustments.filter{a->f.bills.any{it.id==a.billId&&it.planId in planIds}})add("billAdjustment",a.id,JsonObject(row(encoded(a))+("currency" to JsonPrimitive(f.plans.first{p->f.bills.any{it.id==a.billId&&it.planId==p.id}}.currency))))
         for(r in state.limits.recoveries.filter{it.accountId in accounts})add("creditLimitRecovery",r.id,JsonObject(row(encoded(r))+("currency" to JsonPrimitive(s.accounts.first{it.id==r.accountId}.currency))))
         for(o in state.limits.observations.filter{it.accountId in accounts||state.limits.members.any{m->m.accountId in accounts&&m.groupId==it.groupId}})add("creditLimitObservation",o.id,JsonObject(row(encoded(o))+("currency" to JsonPrimitive(s.accounts.firstOrNull{it.id==o.accountId}?.currency?:state.limits.groups.first{it.id==o.groupId}.currency))))
-        for(a in s.accounts.filter{it.id in allAccounts&&(!AccountType.valueOf(it.type).debt||cash.steps.any{row->row.item.kind=="CARD_RECURRENCE"&&row.item.sourceId==it.id&&row.item.accountId==null})}) {
-            // Timeline item IDs contain generated IDs; sourceId + kind + date are the business key.
-            val steps=cash.steps.filter{it.item.accountId==a.id||it.item.kind=="CARD_RECURRENCE"&&it.item.sourceId==a.id&&it.item.accountId==null}.map{step->
+        val risks=cash.accountRisks().associateBy{it.opening.account.id}
+        fun unassigned(item:CashTimelineItem)=item.kind in setOf("BILL","CARD_RECURRENCE")&&item.accountId==null
+        for(a in s.accounts.filter{it.id in allAccounts&&(!AccountType.valueOf(it.type).debt||cash.steps.any{row->unassigned(row.item)&&row.item.sourceId==it.id})}) {
+            // Preserve the bill reference separately so generated IDs can be normalized.
+            val steps=cash.steps.filter{it.item.accountId==a.id||unassigned(it.item)&&it.item.sourceId==a.id}.map{step->
                 val value=encoded(step).jsonObject
-                JsonObject(value+("item" to JsonObject(value.getValue("item").jsonObject.filterKeys{it!="id"}+("accountCurrency" to JsonPrimitive(a.currency)))))
+                val item=buildJsonObject {
+                    value.getValue("item").jsonObject.filterKeys{it!="id"}.forEach{(k,v)->put(k,v)}
+                    put("accountCurrency",a.currency)
+                    if(step.item.kind=="BILL")put("billId",step.item.id.removePrefix("bill:"))
+                }
+                JsonObject(value+("item" to item))
             }
-            add("cashForecast",a.id,buildJsonObject{put("accountCurrency",a.currency);put("periods",JsonArray(steps))})
+            add("cashForecast",a.id,buildJsonObject{put("accountCurrency",a.currency);put("periods",JsonArray(steps))
+                risks[a.id]?.let{risk->
+                    put("firstRiskDate",risk.firstRiskDate);put("firstGapMinor",risk.firstGapMinor);put("firstGapEstimated",risk.firstGapEstimated)
+                    put("firstGapLowerBoundMinor",risk.firstGapLowerBoundMinor);put("incompleteDate",risk.incompleteDate)
+                }})
         }
         val pace=s.budgetPace(LocalDate.parse(context.asOfDate),f,context.referenceRates)
         add("budgetForecast",context.asOfDate.take(7),buildJsonObject{put("currency",s.book.currency);put("pace",encoded(pace));put("projectedMinor",pace.projectedMinor);put("projectedOverMinor",pace.projectedOverMinor);put("lowConfidence",pace.lowConfidence)})

@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "78c69d71962d3f06b4631ca805fde04fb092dc650227fa1dcf102fadad359fa2",
+    "catalogDigest": "76eb4839788d8282071af276dab91fed0343eee868415a2af13e20432c1884d6",
     "commands": [
         {
             "comparisonFields": [
@@ -12959,7 +12959,7 @@
                 "USER_FACT"
             ],
             "defaults": "bill requires date and totalMinor; omitted/null breakdown stays unknown; paymentAccountId omitted/null clears assignment. No confirmation boolean is accepted.",
-            "description": "Record or correct the platform's actual bill, preserving the prediction for validation.",
+            "description": "Confirm the original amounts or correct the platform bill. Comparable original values preserve later predictions; changes preview and rebuild eligible later periods. Protected or blocked periods are listed. A total without principal stays confirmed pending its breakdown. Earlier source or rule conflicts remain visible.",
             "example": {
                 "bill": {
                     "date": "2026-12-10",

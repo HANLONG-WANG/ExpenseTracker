@@ -23,6 +23,23 @@ class ExpectedIncomeProjectionTest {
         val row=awaitingReceipt.financialAccountSummary(x.graph,x.card.id,"2026-10-15").rows.single()
         assertEquals(300L,row.pendingTotalMinor)
     }
+    @Test fun paymentCoveringOnlyAnEstimateKeepsActualRequestAndUnknownFeeOpen() {
+        val x=CashProjectionFixture()
+        val feeBasis=kotlinx.serialization.json.Json.encodeToString(FinancialCalculationBasis.serializer(),
+            FinancialCalculationBasis(emptyList(),0,emptyList(),additionalFeeUnknown=true))
+        val predicted=x.bill.copy(predictedDate=x.due,predictedPrincipalMinor=x.principal,predictedTotalMinor=x.principal,basisJson=feeBasis,
+            confirmedAt=null,confirmedTotalMinor=null,confirmedDate=null,confirmedPrincipalMinor=null,confirmedFeeMinor=null)
+        val pending=x.pending(x.snapshot(),x.principal)
+        val f=x.graph.copy(bills=listOf(predicted))
+        val row=pending.financialAccountSummary(f,x.card.id,"2026-10-15").rows.single()
+        assertNull(row.cashRequiredMinor);assertEquals(x.principal,row.paidTowardEstimateMinor)
+        val day=LocalDate.parse(x.due)
+        val item=pending.cashTimeline(f,day,day).steps.single().item
+        assertEquals("FEE_PENDING",item.issue);assertEquals(0L,item.accountDeltaMinor);assertTrue(item.estimated)
+        val actual=pending.cashTimeline(x.graph,day,day,setOf(x.plan.id)).steps.single().item
+        assertEquals(0L,actual.accountDeltaMinor);assertFalse(actual.estimated)
+    }
+
     @Test fun cashTimelineDeduplicatesFuturePostingsBillsReservesAndPendingClearing() {
         val fixture=CashProjectionFixture();val bank=fixture.bank.id;val bill=fixture.bill
         val recurrence=RecurrenceEntity("b","recurrence","固定費",bank,"cat","JPY",400,400,false,"MONTHLY","2026-10-18",null)

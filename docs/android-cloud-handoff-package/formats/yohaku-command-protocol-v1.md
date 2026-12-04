@@ -168,6 +168,11 @@
 
 ## 信用卡周期预测与余额池核对
 
+- 负债账户的 `nextDebitDate`、`nextDebitBillIds` 只引用任务 `asOfDate` 当日及之后仍需备款或待核的首个扣款日。到期未清的原约定日在 `financial_bill.date`；`cashAccountId` 指当前有据的备款账户，规则改换扣款银行而归属尚待核实时为 null。
+- `cashForecast.periods[].item` 的账单行用 `billId` 定位义务。逾期实需计入今天的备款，`scheduledDate` 保留原日。单纯跨日不会令普通计划或余额池失效。计划日只能用于核对，银行实扣日期取实际付款记录。
+- `amountMinor` 是原币滚动额，`accountDeltaMinor` 是付款账户币种的增减。来源、期次、范围和币种可比时，旧值以 `estimated=true`（≈）参与滚动，`PREVIOUS_ESTIMATE` 提示沿用旧值。`PENDING_CLEARING_AMOUNT`、`PAYMENT_ACCOUNT_REQUIRED`、`PAYMENT_ACCOUNT_INACTIVE`、`UNKNOWN_CONVERSION` 或不可比的 `STALE_PLAN` 表示相关金额或账户余额未知，null 不当零。确定请求已付足时仍需备款为 0。仅付足旧估值时，`paidTowardEstimateMinor` 是有据实付，显示“已付，等实际请求额”；此时滚动额可为预计 0，导出的 `cashRequiredMinor` 为 null。
+- 指定月一次付费用待核（`FEE_PENDING`）时，可比的上次含费总额优先，否则按尚欠本金预计。原币 `lowerBoundMinor` 单列有据本金下界，付完本金仍待核费用。待补前期本金拆分时，本期可比估值标 `PRINCIPAL_SPLIT_PENDING`。
+- 付款账户的 `firstRiskDate`、`firstGapMinor`（正数）、`firstGapEstimated` 包含期初即不足的情形。`incompleteDate` 单列余额首次未知的日期。`firstGapLowerBoundMinor` 仅在该日及此前的余额和义务能证明时给出；区间最大缺口不代表首次不足。
 - 手机的 `cashForecast.periods[].item.kind` 可为 `CARD_RECURRENCE`：`sourceId` 为信用卡账户，`name` 包含卡名与周期付款名，`accountId` 为银行等实际扣款账户，`date` / `scheduledDate` 为银行扣款日（逾期展示时 date 推进至 asOf，scheduledDate 保留原扣款日），`estimated=true`。一次付、奖金付与分期复用真实 CARD_ENTRY 的规则选取、日期和金额计算；多期逐期列出，范围外不列出。已记账的实例由实际 CARD_ENTRY 账单接替；未记账的リボ/自动リボ在消费安排行显示 REVOLVING_OCCURRENCE_UNCOVERED，日期为消费计划日，原消费金额保留，实际扣款账户与增量扣款额未知，非自动 ACCOUNT_RULE 按一次付。
 - 云端确认在尚无真实账单时也纳入这些周期预测的扣款账户；扣款账户尚未确定的条目归在来源卡的 cashForecast 下，余额为未知，不计作现金。跨币种沿用冻结的参考汇率及 `REFERENCE_CONVERSION` / `UNKNOWN_CONVERSION`。
 - 可操作 issue：`CARD_PAYMENT_CHOICE_REQUIRED`（编辑周期付款方式）、`CARD_AUTOMATIC_RULE_INCOMPLETE`、`CARD_SINGLE_RULE_INCOMPLETE`、`CARD_BONUS_RULE_INCOMPLETE`、`CARD_INSTALLMENT_RULE_INCOMPLETE`（补相应卡规则）、`CARD_INSTALLMENT_PERIODS_UNSUPPORTED`（核对回数）、`CARD_PAYMENT_ACCOUNT_REQUIRED`、`CARD_PAYMENT_ACCOUNT_INACTIVE`（核对扣款账户）、`CARD_ACCOUNT_INACTIVE`（核对卡账户）。这些为确认结果中的字符串值，不新增命令输入字段或枚举 schema。
@@ -264,6 +269,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 
 - `financialRule.addVersion` 覆盖全部信用卡/贷款模式与还款方法；`financialRule.validate` 根据同一期预测和实际确认账单生成核验结果，不接受云端指定“核验通过”。
 - `financialManualPlan.save` 记录完整或部分已知逐期安排；`financialPrediction.save` 新建/重算规则预测。二者输出 `prediction`。新建的手工安排和规则预测需手机事实声明。`financialBill.resolve` 输入 planId（可前步 prediction 引用）及 number，输出 `bill`；`financialBill.confirm` 保存实际账单并要求用户核对，仍输出 bill；核验命令输出 validation。
+- `financialBill.confirm` 只录一张平台账单。原金额、组成、日期及付款银行一致时保留其他期的数值并同步确认依据。有变化时，手机试运行列出可重算的后续未确认期、保留的已确认期、已关联付款、逾期或已办理项及逐项受阻原因。仅有总额也可确认，本金拆分留空。原先已经变化的来源、规则、池成员或既有清偿仍须核对。确认页的 `billConfirmation` 影响与账单、预测、历史同属本次手机 USER_FACT 核对范围。已办理事实、银行实际分录按各自记录保留。
 - `financialPool.save` 建立、采纳已有安排、对账或重算余额池，输出 prediction。明确 openingMinor、sourceDate 和 terms；不猜期初范围，未分配还款按 `unallocatedShares:[{eventId,minor}]` 指定（eventId 支持类型引用）；adoptedFees 明确采纳安排的费用归属。旧池付款变更历史自动保留，不能借重算抹除。
 - `financialArrangement.record` 的 `input` 使用完整安排业务字段，支持分期/循环、手工逐期、池转出、并池、原费用处理、清偿分配迁移和贷款额度影响；外层 `appliedAt` 是用户提供的实际办理时刻。输出 prediction、arrangement。`financialArrangement.reconcile` 重核来源、退款、清偿、原保留账期及池证据，输出 prediction；poolUnallocatedShares 是已有付款 ID 到整数的映射。资料缺失或冲突整批失败。
 - `financialPool.changePayment` 使用 `{input:{planId,effectiveDate,setting,feeMinor,...},appliedAt}`，记录已办理的共同月付款变更，输出 prediction。

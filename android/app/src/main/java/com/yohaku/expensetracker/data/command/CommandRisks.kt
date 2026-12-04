@@ -37,11 +37,17 @@ internal fun commandRisks(objects:List<ObjectEffect>):List<CommandRisk> = buildL
             "cashForecast"->{
                 val unit=after?.get("accountCurrency")?.jsonPrimitive?.contentOrNull
                 val periods=after?.get("periods")?.jsonArray.orEmpty()
-                val shortage=periods.firstOrNull{(it.jsonObject["baselineAfterMinor"]?.jsonPrimitive?.longOrNull?:0L)<0}?.jsonObject
-                if(shortage!=null)add(CommandRisk("CASH_SHORTAGE",effect.key,unit,shortage.getValue("baselineAfterMinor").jsonPrimitive.long,
-                    shortage.getValue("item").jsonObject.getValue("date").jsonPrimitive.content))
+                val legacy=if(after!=null&&"firstRiskDate" !in after)periods.map{it.jsonObject}.firstOrNull{
+                    (it["baselineAfterMinor"]?.jsonPrimitive?.longOrNull?:0L)<0
+                }else null
+                val negative=after?.get("firstGapMinor")?.jsonPrimitive?.longOrNull?.let{Math.negateExact(it)}?:legacy?.get("baselineAfterMinor")?.jsonPrimitive?.longOrNull
+                if(negative!=null) {
+                    val date=after?.get("firstRiskDate")?.jsonPrimitive?.contentOrNull?:legacy?.get("item")?.jsonObject?.get("date")?.jsonPrimitive?.contentOrNull
+                    val estimated=after?.get("firstGapEstimated")==JsonPrimitive(true)||legacy?.get("baselineEstimated")==JsonPrimitive(true)
+                    add(CommandRisk("CASH_SHORTAGE",effect.key,unit,negative,date,detail=if(estimated)"ESTIMATED"else null))
+                }
                 periods.mapNotNull{it.jsonObject["item"] as? JsonObject}.forEach{item->
-                    item["issue"]?.jsonPrimitive?.contentOrNull?.let{add(CommandRisk("CASH_ISSUE",effect.key,date=item["date"]?.jsonPrimitive?.contentOrNull,detail=it))}
+                    item["issue"]?.jsonPrimitive?.contentOrNull?.let{add(CommandRisk("CASH_ISSUE",item["billId"]?.jsonPrimitive?.contentOrNull?:effect.key,date=item["date"]?.jsonPrimitive?.contentOrNull,detail=it))}
                 }
             }
             "unknownRuleFields"->effect.after.jsonArray.forEach{add(CommandRisk("RULE_INCOMPLETE",effect.key,detail=it.jsonPrimitive.content))}

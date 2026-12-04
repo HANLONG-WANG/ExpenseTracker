@@ -17,6 +17,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val cleared=row.outstanding.paidPrincipalMinor+row.outstanding.paidFeeMinor
     YText(if(bill.confirmed)word("金额已确认","金額確定")else word("金额未确认 · 规则预测","金額未確定・条件による予測"),12,Modifier.testTag("$prefix-amount-status-${bill.id}"),color=LocalYohaku.current.muted)
     YText(when {
+        row.paidTowardEstimateMinor!=null->listOf(row).cashLabel(Currency.valueOf(row.plan.currency))
         row.outstanding.knownTotalMinor?.let{it<0}==true->word("已付超过账单，请核对","請求額を超える支払・要確認")
         row.outstanding.settled->word("已结清","精算済み")
         pending&&row.cashRequiredMinor==0L->word("已付款，待平台确认","支払済み・返済先の確認待ち")
@@ -25,14 +26,34 @@ import com.yohaku.expensetracker.ui.theme.*
         cleared>0->word("部分清偿","一部返済済み")
         else->word("未付款","未払い")
     },13,Modifier.testTag("$prefix-payment-status-${bill.id}"),color=LocalYohaku.current.accent)
-    if(pending) {
+    if(row.outstanding.feeUnknown)YText(cashIssue("FEE_PENDING"),12)
+    if(pending&&row.paidTowardEstimateMinor==null) {
         val currency=Currency.valueOf(row.plan.currency)
         val unknown=word("未知，请先核对已有付款","不明・先に既存支払を確認")
         fun value(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
-        YText(word("已付待确认：","支払済み・確認待ち：")+value(row.pendingTotalMinor)+word("；仍需付款：","・今後の支払：")+value(row.cashRequiredMinor),11)
+        YText(word("已付待确认：","支払済み・確認待ち：")+value(row.pendingTotalMinor)+word("；仍需付款：","・今後の支払：")+listOf(row).cashLabel(currency),11)
     }
     payments.forEach{e->YButton(word("查看付款","支払を見る")+" · "+e.date,{onPayment(e)},Modifier.testTag("$prefix-payment-${bill.id}-${e.id}"),inline=true)}
     if(row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L)YButton(
         if(pending&&row.cashRequiredMinor==null)word("核对后记录其他还款","確認して別の返済を記録")else word("记录还款","返済を記録"),
         {onPay(bill.id)},Modifier.testTag(if(prefix=="statement")"statement-repay-${bill.id}"else"finance-pay-bill-${bill.id}"),primary=true)
+}
+
+@Composable internal fun DebitCheckSheet(s:BookSnapshot,row:FinancialStatementRow,onClose:()->Unit,onRepay:(String)->Unit,onBillAmount:(String)->Unit,onRecord:(EventEntity)->Unit) {
+    YSheet(word("扣了吗？","引き落とされた？"),onClose) {
+        YText(row.plan.name,16)
+        YText(word("原约定日 ${row.bill.date} 已过","${row.bill.date} の引落予定日は過ぎています"),12,color=LocalYohaku.current.warm)
+        val bank=s.accounts.firstOrNull{it.id==row.cashAccountId}
+        RecordFacts(listOf(
+            word("本期应扣金额","当期の引落予定額") to listOf(row).cashLabel(Currency.valueOf(row.plan.currency)),
+            word("扣款账户","引落口座") to (bank?.name?:word("尚未确定","未定"))
+        ))
+        row.cashIssue?.let{YText(cashIssue(it),12)}
+        val ids=s.repaymentAllocations.filter{it.billId==row.bill.id}.map{it.eventId}.toSet()
+        val payments=s.visibleEvents.filter{it.id in ids}
+        if(payments.isEmpty())YButton(word("已扣，记录实际付款","引落済み・実支払を記録"),{onClose();onRepay(row.bill.id)},primary=true)
+        else payments.forEach{e->YButton(word("已扣，查看原付款","引落済み・元の支払を見る")+" · "+e.date,{onClose();onRecord(e)},primary=true)}
+        YButton(word("金额不同，核对实数","金額が異なる・実額を確認"),{onClose();onBillAmount(row.bill.id)})
+        YButton(word("还没扣，保留待办","まだ・確認待ちに残す"),onClose)
+    }
 }

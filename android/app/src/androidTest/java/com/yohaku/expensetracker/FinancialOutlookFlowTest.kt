@@ -159,6 +159,50 @@ class FinancialOutlookFlowTest {
             assertEquals(0L,risk.currentGapMinor);assertEquals(0L,risk.maximumGapMinor);assertEquals(0L,risk.includingIncomeGapMinor)
             ui.onNodeWithTag("page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
             shot("$theme-$language-risk-resolved")
+
+            val (overdue,deferred)=runBlocking {
+                val card=ids[3]
+                val cat=repo.saveCategory(book,"通信",EntryKind.EXPENSE,null)
+                val latePlan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,
+                    ManualFinancialPlanInput(card,"引落確認",FinanceMode.SINGLE,listOf(KnownBillInput("2026-10-24",620,620,0,bank)))))!!
+                repo.commitFinancialRule(repo.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,
+                    "2026-10-01","Asia/Tokyo",BillingRule(31,true,1,10,bank))))
+                val source=repo.saveEntry(book,EntryDraft(accountId=card,categoryId=cat,date="2026-10-20",amount="1100",
+                    merchant="月指定",cardPaymentChoice="DEFERRED",cardPaymentMonth="2026-11"))
+                repo.saveRecurrence(book,RecurrenceInput("未定の請求",bank,cat,null,null,true,RecurrenceFrequency.MONTHLY,"2026-11-24"))
+                val f=db.financialDao().graph(book).first()!!
+                f.bills.single{it.planId==latePlan}.id to f.bills.single{b->f.plans.any{it.id==b.planId&&it.sourceEventId==source}}.id
+            }
+            ui.runOnIdle{vm.navigate("home")}
+            ui.waitUntil(10000){ui.onAllNodesWithText(text("2026-11-24 起余额未知","2026-11-24 以降の残高は不明")).fetchSemanticsNodes().isNotEmpty()}
+            val riskCard=ui.onNodeWithTag("cash-risk-$bank").performScrollTo()
+            riskCard.assert(hasAnyDescendant(hasText(text("2026-10-25 首次不足 ¥120","2026-10-25 初回の不足 ¥120"))))
+            riskCard.assert(hasAnyDescendant(hasText(text("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）")) and
+                hasAnySibling(hasText(text("未知","不明")))))
+            ui.onNodeWithText(text("已知至少差 ¥120","少なくとも ¥120 不足")).assertDoesNotExist()
+            shot("$theme-$language-first-gap-then-unknown")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
+            tapTag("outlook-item-bill:$overdue");tapTag("period-debit-check")
+            val check=ui.onNodeWithTag("sheet-body-content")
+            check.assert(hasAnyDescendant(hasText("¥620")) and hasAnyDescendant(hasText("引落銀行")))
+            check.assert(hasAnyDescendant(hasText(text("原约定日 2026-10-24 已过","2026-10-24 の引落予定日は過ぎています"))))
+            shot("$theme-$language-overdue-check")
+            ui.onNodeWithText(text("还没扣，保留待办","まだ・確認待ちに残す")).performScrollTo().performClick()
+            tapTag("period-debit-check")
+            ui.onNodeWithText(text("金额不同，核对实数","金額が異なる・実額を確認")).performScrollTo().performClick()
+            textField(text("已知合计","既知の合計")).performScrollTo().performTextReplacement("630")
+            textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("")
+            textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("")
+            tapTag("finance-bill-preview")
+            ui.onNodeWithText(text("待补本金拆分","元金内訳の補完待ち")).performScrollTo()
+            shot("$theme-$language-confirm-total-only")
+            tapTag("finance-bill-confirm")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-bill:$deferred").fetchSemanticsNodes().isNotEmpty()}
+            val feeRow=ui.onNodeWithTag("outlook-item-bill:$deferred").performScrollTo()
+            feeRow.assert(hasText("≈ −¥1,100") or hasAnyDescendant(hasText("≈ −¥1,100")))
+            feeRow.assert(hasText(text("费用待核对","手数料を要確認"),substring=true) or hasAnyDescendant(hasText(text("费用待核对","手数料を要確認"),substring=true)))
+            shot("$theme-$language-future-fee-estimate")
             assertNull(vm.error.value)
         }
     }

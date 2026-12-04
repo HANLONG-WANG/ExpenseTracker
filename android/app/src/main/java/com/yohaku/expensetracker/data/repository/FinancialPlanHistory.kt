@@ -16,3 +16,19 @@ internal suspend fun LedgerRepository.archiveFinancialPlan(plan:FinancialPlanEnt
 internal suspend fun LedgerRepository.archiveExistingPlan(plan:FinancialPlanEntity,bills:List<FinancialBillEntity>,facts:FinancialPredictionFacts?=null) {
     if(db.financialDao().planRevision(plan.bookId,plan.id,plan.revision)==null)archiveFinancialPlan(plan,bills,"EXISTING",facts=facts)
 }
+
+data class DeferredFeePeriod(val sourceId:String,val billId:String,val date:String,val principalMinor:Long,val currency:String)
+
+internal fun legacyDeferredEstimates(revisions:List<FinancialPlanRevisionEntity>):Map<DeferredFeePeriod,Long> = buildMap {
+    for(revision in revisions) {
+        val archive=kotlinx.serialization.json.Json.decodeFromString<FinancialPlanArchive>(revision.json)
+        val plan=archive.plan
+        val source=plan.sourceEventId?:continue
+        if(plan.mode!="SINGLE")continue
+        for(b in archive.bills) {
+            if(!b.active||b.predictedFeeMinor==null||b.hasUnknownPredictedFee())continue
+            val key=DeferredFeePeriod(source,b.id,b.predictedDate?:continue,b.predictedPrincipalMinor?:continue,plan.currency)
+            putIfAbsent(key,b.predictedTotalMinor?:continue)
+        }
+    }
+}

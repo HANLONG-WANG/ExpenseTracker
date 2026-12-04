@@ -30,6 +30,13 @@ class FinancialOutlookTest {
         val risk=timeline.accountRisks().single()
         val reminder=requireNotNull(CashProjectionFixture().snapshot().fundsReminder(risk))
         assertFalse(reminder.estimated);assertEquals(150L,reminder.amountMinor);assertEquals("2026-11-05",reminder.date)
+        assertEquals(150L,risk.firstGapLowerBoundMinor)
+        val first=timeline.steps.first()
+        fun estimate(lower:Long?):CashAccountRisk = timeline.copy(steps=listOf(first.copy(item=first.item.copy(estimated=true,lowerBoundMinor=lower),baselineEstimated=true),timeline.steps.last())).accountRisks().single()
+        assertTrue(estimate(null).firstGapEstimated);assertNull(estimate(null).firstGapLowerBoundMinor)
+        assertEquals(100L,estimate(200).firstGapLowerBoundMinor)
+        val negativeOpening=timeline.copy(openings=listOf(CashAccountOpening(bank,-20))).accountRisks().single()
+        assertEquals(timeline.asOf,negativeOpening.firstRiskDate);assertEquals(20L,negativeOpening.firstGapLowerBoundMinor)
         assertEquals(150L,risk.currentGapMinor);assertNull(risk.maximumGapMinor)
         assertEquals("2026-11-05",risk.firstRiskDate);assertEquals("2026-11-20",risk.incompleteDate)
     }

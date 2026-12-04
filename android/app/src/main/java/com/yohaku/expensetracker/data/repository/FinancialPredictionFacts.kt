@@ -48,7 +48,8 @@ internal fun predictionFacts(s:BookSnapshot,f:FinancialGraph,planId:String?,sour
     }.sortedBy{it.eventId}
     val referenced=payments.flatMap{it.allocations}.mapNotNull{it.billId}.toSet()
     val reviewed=plan?.reconciliation()?.input?.bills.orEmpty().map{it.billId}.toSet()
-    val retained=bills.filter{it.confirmed||it.id in referenced||it.id in reviewed||it.active&&it.date<asOf}.sortedBy{it.number}.map{
+    val adjusted=f.billAdjustments.map{it.billId}.toSet()
+    val retained=bills.filter{it.confirmed||it.id in referenced||it.id in reviewed||it.id in adjusted||it.active&&it.date<asOf}.sortedBy{it.number}.map{
         val adjustments=s.billAdjustments.filter{a->a.billId==it.id}
         val principal=adjustments.fold(0L){n,a->Math.addExact(n,a.principalMinor)};val fee=adjustments.fold(0L){n,a->Math.addExact(n,a.feeMinor)}
         PredictionBillFact(it.id,it.number,it.date,it.principalMinor?.let{p->Math.subtractExact(p,principal)},it.feeMinor?.let{p->Math.subtractExact(p,fee)},Math.subtractExact(it.totalMinor,Math.addExact(principal,fee)),it.confirmed,it.paymentAccountId)

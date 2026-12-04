@@ -19,7 +19,7 @@ fun BookSnapshot.financialPlanProgress(f:FinancialGraph,plan:FinancialPlanEntity
         return sum
     }
     return FinancialPlanProgress(rows.size,unpaid.size,unpaid.count{it.bill.date<asOf},
-        total{it.outstanding.principalMinor},total{it.outstanding.feeMinor},total{it.outstanding.knownTotalMinor},
+        total{r->r.outstanding.principalMinor.takeIf{r.comparableAmount}},total{r->r.outstanding.feeMinor.takeIf{r.comparableAmount}},total{r->r.outstanding.knownTotalMinor.takeIf{r.comparableAmount}},
         total{it.pendingTotalMinor},total{it.cashRequiredMinor},unpaid.maxOfOrNull{it.bill.date},
-        unpaid.count{it.bill.confirmed},unpaid.count{!it.bill.confirmed},plan.complete,stale,reconcile,rows.nextCashPayment())
+        unpaid.count{it.bill.confirmed},unpaid.count{!it.bill.confirmed},plan.complete,stale,reconcile,rows.nextCashPayment(asOf))
 }

@@ -50,7 +50,10 @@ internal fun FinancialGraph.currentArrangement(row:FinancialArrangementEntity):F
 }
 internal val FinancialGraph.currentArrangements:List<FinancialArrangementEntity> get()=arrangements.map(::currentArrangement)
 
-internal fun LedgerRepository.reconciliationSource(s:BookSnapshot,f:FinancialGraph,a:FinancialArrangementEntity):ReconciliationSourceProof {
+internal fun LedgerRepository.reconciliationSource(s:BookSnapshot,f:FinancialGraph,a:FinancialArrangementEntity):ReconciliationSourceProof =
+    reconciliationSourceProof(s,f,a)
+
+internal fun reconciliationSourceProof(s:BookSnapshot,f:FinancialGraph,a:FinancialArrangementEntity):ReconciliationSourceProof {
     val old=f.plans.first{it.id==a.originalPlanId};val account=s.accounts.first{it.id==old.accountId}
     val source=old.sourceEventId?.let{id->s.visibleEvents.firstOrNull{it.id==id&&it.accountId==old.accountId}}
     if(old.origin=="POOL") {
@@ -63,9 +66,9 @@ internal fun LedgerRepository.reconciliationSource(s:BookSnapshot,f:FinancialGra
         if(old.sourceEventId!=null)source?.let{s.accountMoney(it).minor}?:0 else old.principalMinor?:0,source?.date?:account.openingDate,account.openingMinor,contract?.principalMinor,contract?.mode)
 }
 
-internal fun LedgerRepository.physicalArrangementRefunds(s:BookSnapshot,f:FinancialGraph,a:FinancialArrangementEntity):List<PredictionRefundFact> {
+internal fun physicalArrangementRefunds(s:BookSnapshot,f:FinancialGraph,a:FinancialArrangementEntity):List<PredictionRefundFact> {
     val old=f.plans.first{it.id==a.originalPlanId}
-    if(old.origin=="POOL")return poolPhysicalRefunds(s,f,old)
+    if(old.origin=="POOL")return poolRefundFacts(s,f,old)
     val source=old.sourceEventId?:return emptyList()
     val account=f.plans.first{it.id==a.targetPlanId}.accountId
     return s.settlements.filter{it.originalEventId==source&&it.confirmed&&s.visibleEvents.any{e->e.id==it.eventId}}.mapNotNull{r->
@@ -74,11 +77,11 @@ internal fun LedgerRepository.physicalArrangementRefunds(s:BookSnapshot,f:Financ
     }.sortedBy{it.eventId}
 }
 
-internal fun LedgerRepository.reconciliationIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,r:ArrangementReconciliation):String? {
+internal fun reconciliationIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,r:ArrangementReconciliation):String? {
     val a=f.currentArrangements.first{it.id==r.arrangementId}
-    if(reconciliationSource(s,f,a)!=r.source)return "arrangement.sourceChanged"
+    if(reconciliationSourceProof(s,f,a)!=r.source)return "arrangement.sourceChanged"
     if(physicalArrangementRefunds(s,f,a)!=r.physicalRefunds)return "arrangement.baselineChanged"
-    if(r.verifiedBills.any{bill->f.bills.firstOrNull{it.id==bill.id}!=bill})return "arrangement.baselineChanged"
+    if(r.verifiedBills.any{bill->!bill.sameObligation(f.bills.firstOrNull{it.id==bill.id})})return "arrangement.baselineChanged"
     r.baseline.pool?.let{proof->
         if(reconciliationPoolEvidence(s,f,f.plans.first{it.id==proof.poolId},r.input.effectiveDate)!=proof)return "arrangement.baselineChanged"
         return null
@@ -88,7 +91,7 @@ internal fun LedgerRepository.reconciliationIssue(s:BookSnapshot,f:FinancialGrap
     val parent=f.arrangements.firstOrNull{it.targetPlanId==a.originalPlanId}
     if(parent!=null) {
         val p=f.plans.first{it.id==parent.targetPlanId}
-        if(p.reconciliation()?.id!=r.parentReviewId||arrangementBaselineIssue(s,f,p)!=null)return "arrangement.parentReview"
+        if(p.reconciliation()?.id!=r.parentReviewId||arrangementEvidenceIssue(s,f,p)!=null)return "arrangement.parentReview"
     }
     return null
 }

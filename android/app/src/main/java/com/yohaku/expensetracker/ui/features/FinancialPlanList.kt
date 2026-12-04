@@ -19,7 +19,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val currency=Currency.valueOf(plan.currency)
     val unknown=word("未知","不明")
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
-    FinancialPlanRow(plan.name,financeLabel(plan.mode),if(next.isEmpty())word("暂无下次付款","次の支払予定なし")else (if(stale)word("原预测 · ","元予測・")else "")+amount(next.map{it.cashRequiredMinor}.knownTotal()),
+    FinancialPlanRow(plan.name,financeLabel(plan.mode),if(next.isEmpty())word("暂无下次付款","次の支払予定なし")else next.cashLabel(currency),
         word("下次付款：","次の支払：")+(nextDate?:"—")+
             (plan.sourceEventId?.let{id->s.events.firstOrNull{it.id==id}}?.let{event->"\n"+word("来源：","対象：")+event.date+" · "+event.merchant.ifBlank{event.note}}?:""),
         word("已列未清 ${p.unpaidPeriods}/${p.listedPeriods} 期","記載分の未払 ${p.unpaidPeriods}/${p.listedPeriods} 回")+" · "+(if(p.complete)word("完整安排","全期間")else word("部分安排","一部予定"))+"\n"+

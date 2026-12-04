@@ -16,14 +16,18 @@ import java.lang.Math.subtractExact
 @Serializable data class PoolBillFact(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long)
 @Serializable data class PoolPaymentFact(val eventId:String,val revision:Int,val date:String,val principalMinor:Long?,val allocations:List<FinancialRepaymentAllocationEntity>,val explicitMinor:Long?,val unallocatedMinor:Long)
 @Serializable data class PoolArrangementFeeFact(val arrangementId:String,val date:String,val minor:Long,val includedInRetained:Boolean)
-@Serializable data class FinancialPoolFacts(val openingDate:String,val accountOpeningMinor:Long,val sources:List<PoolSourceFact>,val payments:List<PoolPaymentFact>,val retained:List<PoolBillFact>,val rules:List<FinancialRuleEntity>,val issues:List<String>,val arrangementFees:List<PoolArrangementFeeFact> = emptyList())
+@Serializable data class FinancialPoolFacts(val openingDate:String,val accountOpeningMinor:Long,val sources:List<PoolSourceFact>,val payments:List<PoolPaymentFact>,val retained:List<PoolBillFact>,val rules:List<FinancialRuleEntity>,val issues:List<String>,val arrangementFees:List<PoolArrangementFeeFact> = emptyList(),val asOf:String?=null)
 
 internal fun poolMode(s:BookSnapshot,f:FinancialGraph,accountId:String,eventId:String):String? = s.contracts.firstOrNull{it.accountId==accountId&&it.fundingEventId==eventId}?.mode
     ?:s.visibleEvents.firstOrNull{it.id==eventId}?.cardPaymentMode
     ?:f.plans.filter{it.accountId==accountId&&it.sourceEventId==eventId&&(it.active||it.origin=="POOL_RETAINED"||f.arrangements.any{a->a.originalPlanId==it.id})&&f.arrangements.none{a->a.targetPlanId==it.id}}.map{it.mode}.distinct().singleOrNull()
 internal fun poolInput(plan:FinancialPlanEntity)=plan.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}?.pool
 
-internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPredictionInput,validateArrangements:Boolean=true):FinancialPoolFacts {
+internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPredictionInput,validateArrangements:Boolean=true,overdueAt:String=LocalDate.now(clock).toString()):FinancialPoolFacts =
+    currentPoolFacts(s,f,input,overdueAt){if(validateArrangements)arrangementBaselineIssue(s,f,it) else null}
+
+internal fun currentPoolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPredictionInput,overdueAt:String,
+    arrangementIssue:(FinancialPlanEntity)->String?):FinancialPoolFacts {
     val pool=requireNotNull(input.pool);val a=s.accounts.first{it.id==input.accountId};val mode=input.mode.name
     val issues=mutableListOf<String>();val sources=mutableListOf<PoolSourceFact>()
     val live=s.visibleEvents.associateBy{it.id}
@@ -46,9 +50,9 @@ internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:Fi
         val direction=(if(target.mode==mode)1 else 0)-(if(old.mode==mode)1 else 0)
         if(direction!=0)sources+=PoolSourceFact("arrangement:${change.id}",old.sourceEventId,change.effectiveDate,Math.multiplyExact(change.principalMinor,direction.toLong()),1,"TRANSFER")
         if(direction!=0) {
-            if(validateArrangements)arrangementBaselineIssue(s,f,target)?.let{issues+=it}
+            arrangementIssue(target)?.let{issues+=it}
             val refunds=target.reconciliation()?.refunds
-                ?:predictionFacts(s,f,target.id,target.sourceEventId,LocalDate.now(clock).toString()).refunds.map{ScopedArrangementRefund(it,it.principalMinor,emptyList())}
+                ?:predictionFacts(s,f,target.id,target.sourceEventId,overdueAt).refunds.map{ScopedArrangementRefund(it,it.principalMinor,emptyList())}
             refunds.filter{it.fact.date>change.effectiveDate&&it.targetMinor>0}.forEach{refund->
                 sources+=PoolSourceFact("refund-allocation:${change.id}:${refund.fact.eventId}",refund.fact.eventId,refund.fact.date,Math.multiplyExact(refund.targetMinor,-direction.toLong()),1,"REFUND_ALLOCATION")
             }
@@ -66,7 +70,7 @@ internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:Fi
     val billIds=f.bills.filter{it.planId in memberPlans}.map{it.id}.toSet()
     val adjusted=f.billAdjustments.map{it.billId}.toSet()
     val referenced=f.repaymentAllocations.filter{it.billId in billIds&&it.eventId in live}.mapNotNull{it.billId}.toSet()
-    val retained=f.bills.filter{it.active&&it.planId in memberPlans&&(it.confirmed||it.id in referenced||it.id in adjusted||it.date<LocalDate.now(clock).toString())}.map{b->
+    val retained=f.bills.filter{it.active&&it.planId in memberPlans&&(it.confirmed||it.id in referenced||it.id in adjusted||it.date<overdueAt)}.map{b->
         val moved=s.billAdjustments.filter{it.billId==b.id}
         val principal=moved.fold(0L){n,x->addExact(n,x.principalMinor)};val fee=moved.fold(0L){n,x->addExact(n,x.feeMinor)}
         PoolBillFact(b,b.principalMinor?.let{subtractExact(it,principal)},b.feeMinor?.let{subtractExact(it,fee)},subtractExact(b.totalMinor,addExact(principal,fee)))
@@ -107,11 +111,11 @@ internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:Fi
         }
     }
     for(change in f.currentArrangements.filter{f.plans.any{p->p.id==it.targetPlanId&&p.origin=="POOL_MEMBER"}}) {
-        val merge=json.decodeFromString<FinancialArrangementInput>(change.inputJson)
+        val merge=kotlinx.serialization.json.Json.decodeFromString<FinancialArrangementInput>(change.inputJson)
         if(merge.mergePoolId!=poolId)continue
         val member=f.plans.first{it.id==change.targetPlanId}
-        if(validateArrangements)arrangementBaselineIssue(s,f,member)?.let{issues+=it}
-        val baseline=json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson)
+        arrangementIssue(member)?.let{issues+=it}
+        val baseline=kotlinx.serialization.json.Json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson)
         if(baseline.contractId!=null&&s.appliedRepaymentAllocations().any{it.billId==null&&it.contractId==baseline.contractId&&baseline.clearings.none{p->p.eventId==it.eventId}})issues+="arrangement.allocateClearing"
         if(change.changeFeeMinor>0) {
             val date=merge.mergeFeeDate
@@ -124,8 +128,8 @@ internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:Fi
     if(pool.adoptedFees.map{it.arrangementId}.distinct().size!=pool.adoptedFees.size||pool.adoptedFees.any{fee->requiredAdoptedFees.none{it.id==fee.arrangementId}})issues+="pool.adoptedFeeChoice"
     for(change in adopted) {
         val target=f.plans.first{it.id==change.targetPlanId}
-        if(validateArrangements)arrangementBaselineIssue(s,f,target)?.let{issues+=it}
-        val baseline=json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson)
+        arrangementIssue(target)?.let{issues+=it}
+        val baseline=kotlinx.serialization.json.Json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson)
         if(baseline.contractId!=null&&s.appliedRepaymentAllocations().any{it.billId==null&&it.contractId==baseline.contractId&&baseline.clearings.none{p->p.eventId==it.eventId}})issues+="arrangement.allocateClearing"
         if(change.changeFeeMinor>0) {
             val placement=pool.adoptedFees.singleOrNull{it.arrangementId==change.id}
@@ -150,11 +154,30 @@ internal fun LedgerRepository.poolFacts(s:BookSnapshot,f:FinancialGraph,input:Fi
         if(known==null||known<required||fees.any{!it.includedInRetained&&it !in prior})issues+="pool.mergeFeeConfirmation"
     }
     val rules=f.rules.filter{it.accountId==a.id&&it.mode==mode&&it.effectiveFrom<=input.terms.accrualWindows.lastOrNull()?.end.orEmpty()}.sortedBy{it.id}
-    return FinancialPoolFacts(a.openingDate,a.openingMinor,sources.sortedBy{it.id},payments.sortedBy{it.eventId},retained,rules,issues.distinct(),arrangementFees.sortedBy{it.arrangementId})
+    return FinancialPoolFacts(a.openingDate,a.openingMinor,sources.sortedBy{it.id},payments.sortedBy{it.eventId},retained,rules,issues.distinct(),arrangementFees.sortedBy{it.arrangementId},overdueAt)
 }
-internal fun LedgerRepository.financialPoolStale(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):Boolean {
-    val input=plan.termsJson?.let{json.decodeFromString<FinancialPredictionInput>(it)}?:return true
-    return input.pool?.facts!=poolFacts(s,f,input)
+internal fun LedgerRepository.financialPoolStale(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):Boolean =
+    poolPredictionIssue(s,f,plan,true)!=null
+
+internal fun poolPredictionIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,includeConfirmation:Boolean):String? {
+    val input=plan.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}?:return "plan.missingBasis"
+    val saved=input.pool?.facts?:return "plan.missingBasis"
+    val asOf=saved.asOf?:input.projections.firstNotNullOfOrNull{it.basis.forecastFrom}?:return "plan.missingBasis"
+    val observed=currentPoolFacts(s,f,input,asOf){arrangementEvidenceIssue(s,f,it)}
+    val savedIds=saved.retained.map{it.bill.id}.toSet()
+    val referenced=f.repaymentAllocations.filter{it.eventId in s.visibleById}.mapNotNull{it.billId}.toSet()+f.billAdjustments.map{it.billId}
+    val current=observed.copy(retained=observed.retained.filterNot{row->
+        val bill=row.bill
+        bill.id !in savedIds&&bill.id !in referenced&&bill.planId==plan.id&&!bill.confirmed&&bill.date<asOf&&
+            input.projections.any{it.number==bill.number&&it.date==bill.date&&it.principalMinor==bill.principalMinor&&it.feeMinor==bill.feeMinor}
+    })
+    return when {
+        current.issues.isNotEmpty()->current.issues.first()
+        current.sources!=saved.sources->"plan.sourceChanged"
+        current.rules!=saved.rules->"interest.ruleVersion"
+        current!=saved.copy(asOf=asOf)->"plan.factsChanged"
+        else->input.confirmationIssues.firstOrNull().takeIf{includeConfirmation&&input.confirmationBlockedBills.isNotEmpty()}
+    }
 }
 
 internal fun FinancialPredictionInput.poolOpeningChanged(account:AccountEntity):Boolean =
@@ -162,7 +185,7 @@ internal fun FinancialPredictionInput.poolOpeningChanged(account:AccountEntity):
 
 internal const val POOL_OPENING_CHANGED_MESSAGE="账户期初日期或金额已变化，请先核对并重算账户余额池 / 口座の期首日・金額が変わっています。口座プールを先に確認・再計算してください"
 
-internal fun LedgerRepository.prepareFinancialPool(state:FinancialReviewState,input:FinancialPredictionInput,allowPaymentChange:Boolean=false):FinancialPredictionReview {
+internal fun LedgerRepository.prepareFinancialPool(state:FinancialReviewState,input:FinancialPredictionInput,allowPaymentChange:Boolean=false,keepBefore:String?=null,completedPeriods:MutableList<PredictedSchedulePeriod>?=null):FinancialPredictionReview {
     val s=state.ledger;val f=state.finance;val a=s.accounts.first{it.id==input.accountId};val pool=requireNotNull(input.pool){"请补齐余额池定义 / 残高プールの定義を補完してください"}
     require(a.active&&input.mode==if(a.type==AccountType.CREDIT.name)FinanceMode.REVOLVING else FinanceMode.CREDIT_LINE){"请选择启用的循环债务账户 / 有効な循環債務口座を選択してください"}
     require(AccountType.valueOf(a.type).debt&&input.name.isNotBlank()&&input.sourceEventId==null){"余额池须指定债务账户和名称，不可指定单笔来源 / プールには債務口座と名前を指定し、個別の記録は指定しないでください"}
@@ -177,23 +200,25 @@ internal fun LedgerRepository.prepareFinancialPool(state:FinancialReviewState,in
     require(members.isEmpty()||pool.adoptExisting){"请确认归并已有循环计划，保留已确认/有付款关联/逾期账单 / 既存の循環予定を統合し、確定・支払関連・期限経過の請求を保持することを確認してください"}
     val facts=poolFacts(s,f,input)
     val dates=input.terms.paymentDates
-    val retained=facts.retained.groupBy{it.bill.date}.map{(date,rows)->ConfirmedSchedulePeriod(dates.indexOf(date)+1,rows.map{it.principalMinor}.knownTotal(),rows.map{it.feeMinor}.knownTotal(),rows.fold(0L){n,r->addExact(n,r.totalMinor)},LocalDate.parse(date))}
+    val earlier=f.bills.filter{it.planId==old?.id&&it.active&&keepBefore!=null&&it.date<keepBefore&&facts.retained.none{r->r.bill.id==it.id}}
+    val protected=facts.retained+earlier.map{PoolBillFact(it,it.principalMinor,it.feeMinor,it.totalMinor)}
+    val retained=protected.groupBy{it.bill.date}.map{(date,rows)->ConfirmedSchedulePeriod(dates.indexOf(date)+1,rows.map{it.principalMinor}.knownTotal(),rows.map{it.feeMinor}.knownTotal(),rows.fold(0L){n,r->addExact(n,r.totalMinor)},LocalDate.parse(date))}
     val missing=facts.retained.any{it.bill.date !in dates}
     val principalFacts=facts.payments.flatMap{p->p.allocations.map{r->SchedulePrincipalFact(p.eventId,p.date,r.principalMinor!!,r.billId?.let{id->facts.retained.firstOrNull{it.bill.id==id}?.bill?.date?.let{dates.indexOf(it)+1}})}+listOfNotNull(p.explicitMinor?.takeIf{it>0}?.let{SchedulePrincipalFact(p.eventId,p.date,it)})}+
         facts.sources.filter{it.principalMinor<0}.map{SchedulePrincipalFact(it.id,it.date,Math.negateExact(it.principalMinor),kind=it.kind)}
     val additions=facts.sources.filter{it.principalMinor>0}.map{SchedulePrincipalAddition(it.id,it.date,it.principalMinor)}
     val versions=f.rules.filter{it.accountId==a.id}.map{EffectiveFinancialRule(it.version,json.decodeFromString<FinancialRuleVersion>(it.json))}
     val result=if(facts.issues.isNotEmpty()||missing)Calculation.Incomplete(facts.issues+if(missing)listOf("pool.retainedDates")else emptyList())
-        else reconciledSchedule(pool.openingMinor,input.mode,input.terms.copy(additionalFees=input.terms.additionalFees+facts.arrangementFees.filter{it.minor>0}.map{AdditionalPeriodFee(dates.indexOf(it.date)+1,it.minor)},paymentSettings=pool.paymentChanges.map{it.setting}),versions,retained,principalFacts,LocalDate.now(clock),additions)
-    val periods=(result as? Calculation.Ready)?.value.orEmpty()
-    val existing=f.bills.filter{it.planId==old?.id};val ownRetained=facts.retained.filter{it.bill.planId==old?.id}.map{it.bill}
+        else reconciledSchedule(pool.openingMinor,input.mode,input.terms.copy(additionalFees=input.terms.additionalFees+facts.arrangementFees.filter{it.minor>0}.map{AdditionalPeriodFee(dates.indexOf(it.date)+1,it.minor)},paymentSettings=pool.paymentChanges.map{it.setting}),versions,retained,principalFacts,LocalDate.now(clock),additions,completedPeriods)
+    val periods=(result as? Calculation.Ready)?.value?:completedPeriods.orEmpty()
+    val existing=f.bills.filter{it.planId==old?.id};val ownRetained=protected.filter{it.bill.planId==old?.id}.map{it.bill}
     val externalDates=facts.retained.filter{it.bill.planId!=old?.id}.map{it.bill.date}.toSet()
     val planId=old?.id?:id();var maxNumber=existing.maxOfOrNull{it.number}?:0
     val bills=ownRetained+periods.filter{it.period.date.toString() !in externalDates&&ownRetained.none{b->b.date==it.period.date.toString()}}.map{p->
         val previous=existing.firstOrNull{it.date==p.period.date.toString()&&it !in ownRetained}
         FinancialBillEntity(s.book.id,previous?.id?:id(),planId,previous?.number?:++maxNumber,input.paymentAccountId?:versions.firstOrNull{it.rule.id==p.ruleId}?.rule?.billing?.paymentAccountId,p.ruleId,p.period.date.toString(),p.period.principalMinor,p.period.feeMinor,p.period.totalMinor,json.encodeToString(p.basis),null,null,null,null,null,if(previous==null)1 else previous.revision+1)
     }
-    val encoded=input.copy(planId=planId,pool=pool.copy(facts=facts),projections=periods.mapNotNull{p->bills.firstOrNull{it.date==p.period.date.toString()}?.let{FinancialPeriodProjection(it.number,it.date,p.period.principalMinor,p.period.feeMinor,p.basis)}})
+    val encoded=input.copy(planId=planId,confirmationIssues=emptyList(),confirmationBlockedBills=emptyList(),pool=pool.copy(facts=facts),projections=periods.mapNotNull{p->bills.firstOrNull{it.date==p.period.date.toString()}?.let{FinancialPeriodProjection(it.number,it.date,p.period.principalMinor,p.period.feeMinor,p.basis)}})
     val gross=additions.fold(pool.openingMinor){n,p->addExact(n,p.principalMinor)}
     val plan=FinancialPlanEntity(s.book.id,planId,a.id,input.name,input.mode.name,"POOL",null,a.currency,gross,result is Calculation.Ready&&(periods.lastOrNull()?.period?.remainingPrincipalMinor?:0L)==0L&&additions.none{it.date>dates.last()},old?.createdAt?:clock.millis(),(old?.revision?:0)+1,true,json.encodeToString(encoded))
     val paymentFacts=facts.payments.map{p->val r=s.repayments.firstOrNull{it.eventId==p.eventId};r?.let{PredictionRepaymentFact(p.eventId,p.revision,s.visibleEvents.first{e->e.id==p.eventId}.date,it,p.allocations)}}.filterNotNull()
