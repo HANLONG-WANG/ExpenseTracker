@@ -141,12 +141,14 @@ import java.time.YearMonth
             if (changedSourceTime) {
                 YText(word("截至时点与原件不同。另录手动凭据后，请核实平台金额与状态。",
                     "基準日時が原本と異なります。手入力の証憑に切り替え、請求額と状態を確認してください。"), 13)
-                YLink(word("恢复原件时点","原本の基準日時に戻す"), { v=v.copy(asOf=printedAsOf); timeReset++ })
-                YLink(word("改用手动凭据","手入力の証憑に切り替える"), {
-                    manual=true
-                    v=v.copy(sourceBatchId=null, status="unspecified", confirmBillIds=emptyList(), adjustmentIndices=emptyList(),
-                        dateSource=if(v.dateSource=="platform") "manual" else v.dateSource)
-                })
+                YActionRow {
+                    YLink(word("恢复原件时点","原本の基準日時に戻す"), { v=v.copy(asOf=printedAsOf); timeReset++ })
+                    YLink(word("改用手动凭据","手入力の証憑に切り替える"), {
+                        manual=true
+                        v=v.copy(sourceBatchId=null, status="unspecified", confirmBillIds=emptyList(), adjustmentIndices=emptyList(),
+                            dateSource=if(v.dateSource=="platform") "manual" else v.dateSource)
+                    })
+                }
             }
             YSelect(word("覆盖范围","対象範囲"),v.coverage,listOf("unknown","period","selected").map{it to requestTerm(it)},{v=v.copy(coverage=it,billIds=emptyList(),reflected=emptyList(),confirmBillIds=emptyList(),adjustmentIndices=emptyList())})
             if(v.coverage=="selected")composition.bills.forEach{r->YToggle(r.plan.name+" · #"+r.bill.number,r.bill.id in v.billIds,{on->
@@ -199,8 +201,9 @@ import java.time.YearMonth
                 }
             }
             YButton(word("核对本期实际扣款","この期間の実出金を確認"),{paying=true},Modifier.fillMaxWidth().testTag("request-repay"),primary=true)
-            YButton(word("核对或修订本期","この請求期間を確認・改訂"),{editing=true},Modifier.fillMaxWidth().testTag("request-edit"))
-            UndoLocalReview(vm,s.book.id,"request:"+id)
+            UndoLocalReview(vm,s.book.id,"request:"+id) {
+                YButton(word("核对或修订本期","この請求期間を確認・改訂"),{editing=true},Modifier.testTag("request-edit"))
+            }
             ReviewGroup(1,word("组成与依据","内訳と根拠"),composition.bills.size)
             composition.bills.forEach{r->
                 val b=r.bill

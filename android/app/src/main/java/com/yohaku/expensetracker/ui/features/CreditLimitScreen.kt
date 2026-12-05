@@ -98,11 +98,17 @@ import kotlinx.serialization.json.*
         s.visibleById[m.sourceId]?.let{e->YLink(word("查看原记录","元の記録を見る"),{onRecord(e)})}
         YButton(word("核实这笔补记","この記録を確認"),{target=m.id;editor="late"},Modifier.testTag("limit-check-late"),primary=true)
     }}
-    YButton(word("记录平台可用值","返済先の確認値を記録"),{target=null;editor="observation"},Modifier.testTag("limit-observe"),enabled=!busy)
     if(group!=null&&value.total.availableMinor!=null&&value.effectiveTotalMinor!=value.total.availableMinor)
         YText(group.name+" · "+word("共享组限制后可用","共通枠適用後")+" "+limitMoney(c,value.effectiveTotalMinor),13)
     var advanced by rememberSaveable(a.id){mutableStateOf(false)}
-    YButton(word("更多 · 额度高级设置","その他・利用枠の詳細"),{advanced=!advanced},Modifier.testTag("limit-advanced"))
+    val historyButton:@Composable ()->Unit={
+        YButton(word("配置版本历史","設定の履歴")+if(history)" −"else" +",{history=!history},Modifier.testTag("limit-history"))
+    }
+    YActionRow {
+        YButton(word("记录平台可用值","返済先の確認値を記録"),{target=null;editor="observation"},Modifier.testTag("limit-observe"),enabled=!busy)
+        YButton(word("更多 · 额度高级设置","その他・利用枠の詳細"),{advanced=!advanced},Modifier.testTag("limit-advanced"))
+        if(!advanced)historyButton()
+    }
     if(advanced){
     ThemeSection(word("跨账户共享额度","口座間の共通枠"),"SHARED CAPACITY")
     if(group!=null) {
@@ -112,8 +118,10 @@ import kotlinx.serialization.json.*
             YText(l.members.filter{it.groupId==group.id}.joinToString(" · "){m->s.accounts.first{it.id==m.accountId}.name},12)
             RecordFacts(listOf(word("本账户受共享额度组限制后 ≈ 可用","共通枠適用後の当口座 ≈ 利用可能額") to limitMoney(c,value.effectiveTotalMinor)))
             estimate.issues.forEach{YText(limitLabel(it),12,color=LocalYohaku.current.warm)}
-            YButton(word("编辑共享额度与成员","共通枠・所属口座を編集"),{target=group.id;editor="group"},Modifier.testTag("limit-group-edit"),enabled=!busy)
-            YButton(word("记录共享额度组平台可用值","共通枠の確認値を記録"),{target=group.id;editor="group-observation"},enabled=!busy)
+            YActionRow {
+                YButton(word("编辑共享额度与成员","共通枠・所属口座を編集"),{target=group.id;editor="group"},Modifier.testTag("limit-group-edit"),enabled=!busy)
+                YButton(word("记录共享额度组平台可用值","共通枠の確認値を記録"),{target=group.id;editor="group-observation"},enabled=!busy)
+            }
             LimitObservations(s,f,l,vm,null,group.id,c){obs->target=obs.id;editor="group-adopt"}
         }
     }else YButton(word("建立共享额度组","共通枠を作成"),{target=null;editor="group"},Modifier.testTag("limit-group-add"),enabled=!busy)
@@ -128,11 +136,13 @@ import kotlinx.serialization.json.*
     l.recoveries.filter{it.accountId==a.id}.sortedByDescending{it.createdAt}.forEach{r->Panel {
         YText(r.date+" · "+Money(c,r.principalMinor).display(),14)
         YText(when{r.voidedAt!=null->word("已作废 · 保留原始记录","無効・元の記録を保持");payments.none{it.eventId==r.eventId&&it.proof==r.sourceProof}->word("付款根据信息已变，需核对并作废后重录","支払根拠が変更されています。確認して無効化後に再記録してください");else->word("已确认实际恢复","実回復を確認済み")},12,color=LocalYohaku.current.warm)
-        s.visibleById[r.eventId]?.let{e->YLink(word("查看原付款","元の支払を見る"),{onRecord(e)})}
-        if(r.voidedAt==null)YButton(word("作废这次恢复确认","この回復確認を無効にする"),{voidId=r.id},enabled=!busy)
+        if(r.eventId in s.visibleById||r.voidedAt==null)YActionRow {
+            s.visibleById[r.eventId]?.let{e->YLink(word("查看原付款","元の支払を見る"),{onRecord(e)})}
+            if(r.voidedAt==null)YButton(word("作废这次恢复确认","この回復確認を無効にする"),{voidId=r.id},enabled=!busy)
+        }
     }}
     }
-    YButton(word("配置版本历史","設定の履歴")+if(history)" −"else" +",{history=!history},Modifier.testTag("limit-history"))
+    if(advanced)historyButton()
     if(history) {
         l.configs.filter{it.accountId==a.id}.sortedByDescending{it.version}.forEach{Panel{BasisCheckFacts(it,l);FinancialLimitRelationship(it,c);LimitConfigFacts(it);LimitAmountFacts(word("当时配置与占用基准","当時の設定と使用額基準"),LimitAmount(it.totalMinor,it.usedTotalMinor,null,null),c,showCapacity=it.sharing !in listOf("TOTAL_ONLY","SEPARATE_CAPS","SHARED_SUBPOOL"))}}
         group?.let{g->val rows by remember(g.id){vm.repository.db.creditLimitDao().groupRevisions(s.book.id,g.id)}.collectAsStateWithLifecycle(emptyList())

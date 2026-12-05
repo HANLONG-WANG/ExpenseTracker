@@ -326,14 +326,16 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 YField(word("分配费用","充当手数料"),a.fee,{row(i,a.copy(fee=it))},numeric=true)
                 YButton(word("移除此分配","この充当を削除"),{update(d.copy(rows=d.rows.filterIndexed{n,_->n!=i}))},enabled=!busy)
             }}
-            if(d.singleTarget!=true && d.rows.isNotEmpty()){
-                val components=d.rows.map{a->listOf(a.principal,a.interest,a.fee).map{v->runCatching{money(account.currency,v)?.minor}.getOrNull()}}
-                if(components.all{parts->parts.all{it!=null}})YButton(word("使用各目标的组成合计","各対象の内訳合計を使用"),{
-                    fun sum(i:Int)=amount(account.currency,components.sumOf{it[i]!!})
-                    update(d.copy(principal=sum(0),interest=sum(1),fee=sum(2),interestManual=true,enteredComponents=setOf("principal","interest","fee")))
-                },Modifier.fillMaxWidth())
+            YActionRow {
+                if(d.singleTarget!=true && d.rows.isNotEmpty()){
+                    val components=d.rows.map{a->listOf(a.principal,a.interest,a.fee).map{v->runCatching{money(account.currency,v)?.minor}.getOrNull()}}
+                    if(components.all{parts->parts.all{it!=null}})YButton(word("使用各目标的组成合计","各対象の内訳合計を使用"),{
+                        fun sum(i:Int)=amount(account.currency,components.sumOf{it[i]!!})
+                        update(d.copy(principal=sum(0),interest=sum(1),fee=sum(2),interestManual=true,enteredComponents=setOf("principal","interest","fee")))
+                    })
+                }
+                YButton(word("＋ 添加清偿目标","＋ 充当先を追加"),{update(d.copy(singleTarget=false,rows=d.rows+AllocationDraft()))},Modifier.testTag("finance-repay-add-allocation"),enabled=!busy)
             }
-            YButton(word("＋ 添加清偿目标","＋ 充当先を追加"),{update(d.copy(singleTarget=false,rows=d.rows+AllocationDraft()))},Modifier.testTag("finance-repay-add-allocation"),enabled=!busy)
         }
         if(other) {
             YSelect(word("还款类型","返済種別"),d.type,RepaymentType.entries.map{it.name to repaymentTypeLabel(it)},{update(d.copy(type=it))})

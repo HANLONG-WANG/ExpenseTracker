@@ -640,6 +640,8 @@ S24 视觉问题修正（2026-11-15，待视觉复验）：共用 `YText` 对非
 
 UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去掉“明细不完整”、币种不同与“保存不修改记账金额”等说明，只在有可比金额且差额不为零时显示「与记账金额相差」（优先票面合计）与「商品合计与票面合计相差」；`ReceiptItemRows(markUncertain)` 仅在领取后的保存前预览中把填了值但不确定的字段以警示色加「?」标出，详情页不标。领取预览、任务卡片不再显示服务端 validation warnings 与扩展字段清单。`StatementsScreen` 只展开待处理流水，已匹配/已确认差异收进复用周期账单样式的 `RecurringProcessedHeader`（`statement-matched-toggle`），状态标签改为短语；导入预览、差异与补记弹层删去复述规则的说明，差异确认按钮与上方事实表之间补16dp。验证：`ReceiptItemsReviewUiTest`、`StatementFileWorkflowTest`（`looks=all visual=true`，S24 尺寸）。
 
+账户、账单、流水核对与云端方案预览的同级次操作使用 `YActionRow`，按各主题的间距自然换行。「核对资金安排」有明细时将完整时间线入口放在明细末尾，无明细时与两个收入操作同组。「补记真实交易」的交易类型按可选项数等分一行。
+
 账户易用性阶段 1。总览与期次页的“扣了吗？”共用主题弹层，展示原约定日已过、本期应扣金额及扣款账户。日历与时间线保留原日期、费用待核及金额方向，估值符号置前（如 ≈ −¥1,100）。首页、账户、展望和重要事项的风险卡先列首次不足，再列余额未知的起日；首次不足为估值且有可证下界时补充最低不足额。明细分别给出当前备款缺口、基础及含预计收入情景的期间最大缺口。视觉入口为 `FinancialOutlookFlowTest#riskCalendarAndIncomeActionsUseTheSameAccountsInEveryThemeAndLanguage`，实际账单确认预览的逐期保留与重算见 `FinancialFlowTest#predictionFromPurchaseCreatesBillsAndConfirmsRulesInEveryThemeAndLanguage`。
 
 账户总览的未排期待办从原因进入来源编辑、规则或具体账单。信用卡账户编辑可设置录入默认方式，记账表单的“尚未确认”列在末项。金融规则保存与云端方案共用逐期影响和历史消费回填预览。每个阻断原因完整列一次，受影响的期次标为待补资料。批量一次付可从预览返回调整所选消费。等出账分组收起后，仍可从账户总览展开并处理。银行入账补借入和账户内借入共用表单，预览按钮随正文滚动，确认保存固定在预览底部。保存后回原批次和流水行，只有流水与分录双向唯一才自动匹配。

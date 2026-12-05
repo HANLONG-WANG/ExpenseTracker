@@ -170,10 +170,13 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String){
+@Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String,action:(@Composable ()->Unit)?=null){
     val token by remember(bookId,scope){vm.repository.db.fileWorkflowDao().localUndoToken(bookId,scope)}.collectAsState(initial=null)
     var selected by remember(bookId,scope){mutableStateOf<String?>(null)}
-    token?.let{current->YLink(word("撤销上次本地核对","直前の端末照合を取り消す"),{selected=current})}
+    val undoLink:@Composable ()->Unit={
+        token?.let{current->YLink(word("撤销上次本地核对","直前の端末照合を取り消す"),{selected=current})}
+    }
+    if(action!=null)YActionRow { action();undoLink() } else undoLink()
     selected?.let{current->YSheet(word("撤销上次核对","直前の照合を取り消す"),{selected=null}){
         YText(word("恢复该次变更前的账目和关联。原始流水可继续查看。","直前の変更前の記録と関連に戻します。元明細は引き続き参照できます。"),13)
         YButton(word("确认撤销","取消を確定"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},primary=true)

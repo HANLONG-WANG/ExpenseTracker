@@ -308,8 +308,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 target?.let{t->RecordFacts(listOfNotNull(t.month?.let{word("请求月份","依頼月") to it},
                     t.from?.let{word("待核期间","照合期間") to "$it — ${t.to}"},t.paymentDate?.let{word("扣款日","引落日") to it},
                     word("待查问题","確認したい点") to t.note))}
-                StatementEvidenceLink(vm,p.evidenceTarget(word("补充本期截图","この期間の画像を追加")))
-                YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
+                YActionRow {
+                    StatementEvidenceLink(vm,p.evidenceTarget(word("补充本期截图","この期間の画像を追加")))
+                    YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
+                }
                 if(!account.active)YText(word("此账户已停用。补记前请先启用账户。","この口座は停止中です。追加記録するには口座を有効にしてください。"),12,color=LocalYohaku.current.warm)
                 file.issues.forEach{YText(it,11,color=LocalYohaku.current.warm)}
                 if(overlaps.isNotEmpty())YText(word("与 ${overlaps.size} 份已导入流水的区间重叠。","取込済みの明細 ${overlaps.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)
@@ -372,8 +374,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         YButton(word("核对本期应付","この期間の支払額を照合"),{requestOpen=true},Modifier.fillMaxWidth().testTag("statement-open-request"),primary=true,enabled=graph!=null)
                     }else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
-                YButton(word("导出识别结果 JSON","認識結果を JSON で保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
-                YLink(word("删除此核对资料","この照合資料を削除"),{deleting=true},Modifier.testTag("statement-delete"))
+                YActionRow {
+                    YButton(word("导出识别结果 JSON","認識結果を JSON で保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
+                    YLink(word("删除此核对资料","この照合資料を削除"),{deleting=true},Modifier.testTag("statement-delete"))
+                }
             }}
         }
         item{StatementItem{

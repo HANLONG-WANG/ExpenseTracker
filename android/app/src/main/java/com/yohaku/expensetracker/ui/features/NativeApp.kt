@@ -290,7 +290,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 }
                 else if(baseRoute=="statements")key(book.id){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},Modifier.weight(1f),chrome)}
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},Modifier.weight(1f),chrome)}
-                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed},balanceContent={AccountBalanceEvidence(a,vm)})}
+                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,financialInitialTab,{openRecord(it)},financialInitialMonth,
                         requestId=financialRequestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=chrome.head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
@@ -963,18 +963,19 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     if(accountSheet&&s!=null)AccountEditor(s,vm,{accountSheet=false},originalAccountId,debtOnly=if(step==4)null else step==3)
 }
 
-@Composable internal fun AccountDetail(s:BookSnapshot,a:AccountEntity,onEdit:()->Unit,onEvent:(EventEntity)->Unit,onTransfer:()->Unit={},today:LocalDate=LocalDate.now(),onRisk:(()->Unit)?=null,onManage:(()->Unit)?=null,modifier:Modifier=Modifier,chrome:PageChrome=PageChrome(),onEvidence:((StatementImportSeed)->Unit)?=null,balanceContent:@Composable ()->Unit={}) {
+@Composable internal fun AccountDetail(s:BookSnapshot,a:AccountEntity,onEdit:()->Unit,onEvent:(EventEntity)->Unit,onTransfer:()->Unit={},today:LocalDate=LocalDate.now(),onRisk:(()->Unit)?=null,onManage:(()->Unit)?=null,modifier:Modifier=Modifier,chrome:PageChrome=PageChrome(),onEvidence:((StatementImportSeed)->Unit)?=null,balanceContent:@Composable (@Composable ()->Unit)->Unit={actions->actions()}) {
     val entries=remember(s,a.id){s.visibleEvents.filter{e->e.accountId==a.id||s.storedPostingsByEvent[e.id].orEmpty().any{it.accountId==a.id}}}
     val rows=rememberTransactionRows(s,entries,a.id,byDay=false)
     LazyPage(chrome,s.book.id to a.id,modifier,top={
         val debt=AccountType.valueOf(a.type).debt
         val amount=Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display()
         YLead(a.name,a.currency+" · "+if(AccountType.valueOf(a.type).debt)word("账户原币欠款","口座の元通貨借入残高") else word("账户原币余额","口座の元通貨残高"),"AVAILABLE BALANCE",amount,word("本位币参考","基準通貨参考")+" "+if(a.currency==s.book.currency)amount else "—",pageFlow=true,supportingText=if(debt)pendingRepaymentLabel(s,a.id,today.toString()).orEmpty()else "")
-        if(onEvidence!=null && a.id !in balanceGapAccounts() && a.type in listOf("BANK","CREDIT","LOAN")) {
-            val question=word("核对账户余额","口座残高の照合")+" · "+amount
-            YLink(word("用截图核对余额","画像で残高を照合"),{onEvidence(StatementImportSeed(s.book.id,a.id,question,month=today.toString().take(7)))},Modifier.testTag("account-evidence"))
+        balanceContent {
+            if(onEvidence!=null && a.id !in balanceGapAccounts() && a.type in listOf("BANK","CREDIT","LOAN")) {
+                val question=word("核对账户余额","口座残高の照合")+" · "+amount
+                YLink(word("用截图核对余额","画像で残高を照合"),{onEvidence(StatementImportSeed(s.book.id,a.id,question,month=today.toString().take(7)))},Modifier.testTag("account-evidence"))
+            }
         }
-        balanceContent()
         if(a.type!=AccountType.LOAN.name&&a.active)AccountTransferShortcut(onTransfer)
         if(!debt&&onRisk!=null)YButton(word("核对未来资金安排","将来の資金予定を確認"),onRisk,Modifier.testTag("account-cash-risk"))
         if(!debt)YText(today.toString()+" · "+word("仅含截至今日已确认流水。未来已记流水在时间线中另列。","本日までの確定記録のみ。将来日付の記録は予定に別掲。"),11)

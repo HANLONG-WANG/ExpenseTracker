@@ -542,12 +542,17 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
         }
         YField(word("待查问题","確認したい点"),note,{note=it},Modifier.testTag("statement-target-question"),multiline=true)
         CloudPickedFiles(files,{files=ArrayList(files-it)})
-        YButton(word("选择截图或原件","画像・原本を選ぶ"),{picker.launch(arrayOf("*/*"))},Modifier.fillMaxWidth().testTag("statement-target-files"),enabled=!busy)
-        if(ready)YButton(word("提交流水转换","明細変換を依頼"),{
-            vm.execute(onSuccess={close();vm.navigate("cloud")}) {
-                requireNotNull(vm.cloud).prepareStatementTask(s.book.id,account.id,files,title.take(150),note,seed.copy(note=note,batchId=parent))
-            }
-        },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty())
-        else YButton(word("连接云端分析台","クラウド分析デスクに接続"),{connecting=true;vm.navigate("cloud")},Modifier.testTag("statement-target-connect"))
+        val pick:@Composable ()->Unit={YButton(word("选择截图或原件","画像・原本を選ぶ"),{picker.launch(arrayOf("*/*"))},Modifier.testTag("statement-target-files"),enabled=!busy)}
+        if(ready){
+            pick()
+            YButton(word("提交流水转换","明細変換を依頼"),{
+                vm.execute(onSuccess={close();vm.navigate("cloud")}) {
+                    requireNotNull(vm.cloud).prepareStatementTask(s.book.id,account.id,files,title.take(150),note,seed.copy(note=note,batchId=parent))
+                }
+            },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty())
+        }else YActionRow {
+            pick()
+            YButton(word("连接云端分析台","クラウド分析デスクに接続"),{connecting=true;vm.navigate("cloud")},Modifier.testTag("statement-target-connect"))
+        }
     }
 }

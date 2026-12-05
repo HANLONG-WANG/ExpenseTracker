@@ -152,7 +152,9 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                 YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
             }
         }
-        if(kind in setOf("EXPENSE","INCOME")) {
+        val ordinaryEntry=kind in setOf("EXPENSE","INCOME")
+        var deferredSeed:StatementSupplementSeed?=null
+        if(ordinaryEntry) {
             val entryKind=EntryKind.valueOf(requireNotNull(kind))
             val suggestion=s.statementCategorySuggestion(row,entryKind)
             var category by rememberSaveable(row.row_id,kind){mutableStateOf(suggestion)}
@@ -176,8 +178,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             YButton(word("预览补记","追加記録を確認"),{onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull()))},
                 Modifier.fillMaxWidth().testTag("review-add"),primary=true,enabled=dateConfirmed&&category!=null&&(!baseRequired||baseAmount.isNotBlank())&&
                     method!="DEFERRED"&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0))
-            if(method=="DEFERRED")YLink(word("打开原表单填写指定月和费用","通常フォームで指定月と手数料を入力"),{onStart(seed)})
-            YLink(word("暂留这行","この行を保留"),onClose)
+            if(method=="DEFERRED")deferredSeed=seed
         }else if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
             YSelect(word("债务账户","債務口座"),debtAccount,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(kind!=EntryKind.BORROWING.name||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},columns=2)
             YButton(word("打开正式金融表单","正式な金融フォームを開く"),{onFinancial(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted),debtAccount!!)},Modifier.testTag("statement-start-supplement"),primary=true,enabled=debtAccount!=null&&dateConfirmed)
@@ -185,7 +186,11 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             if(kind==EntryKind.REFUND.name)YSelect(word("关联原消费","元の支出と関連付け"),original,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it})
             YButton(word("打开普通记账表单","通常の記録フォームを開く"),{onStart(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted,original))},Modifier.testTag("statement-start-supplement"),primary=true,enabled=dateConfirmed&&(kind!=EntryKind.REFUND.name||original!=null))
         }
-        onFindExisting?.let{YLink(word("查找已有记账","既存の記録を探す"),it)}
+        if(ordinaryEntry||onFindExisting!=null)YActionRow {
+            deferredSeed?.let{seed->YLink(word("打开原表单填写指定月和费用","通常フォームで指定月と手数料を入力"),{onStart(seed)})}
+            if(ordinaryEntry)YLink(word("暂留这行","この行を保留"),onClose)
+            onFindExisting?.let{YLink(word("查找已有记账","既存の記録を探す"),it)}
+        }
     }
 }
 

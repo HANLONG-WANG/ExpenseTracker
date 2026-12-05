@@ -165,7 +165,8 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")
             if(a.active)YLink(word("转账","振替"),onTransfer,Modifier.weight(1f).testTag("account-detail-transfer"),haptic=Haptic.Compose)
             YLink(word("编辑账户","口座を編集"),onEdit,Modifier.weight(1f).testTag("account-detail-edit"))
         }
-        AccountBalanceEvidence(a,vm)
-        YLink(word("账户状态与停用","口座の状態・停止"),onManage,Modifier.testTag("account-manage"))
+        AccountBalanceEvidence(a,vm) {
+            YLink(word("账户状态与停用","口座の状態・停止"),onManage,Modifier.testTag("account-manage"))
+        }
     }){}
 }

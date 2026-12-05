@@ -162,7 +162,9 @@ import java.time.*
     var period by remember(month){mutableStateOf<String?>(null)}
     val requests=summary.requests.filter{it.request.paymentDate.startsWith(month)}
     val originalPeriods=(rows.mapNotNull{s.originalMonth(f,it.plan,it.bill)?.toString()}+receipts.filter{it.paymentDate.startsWith(month)}.map{it.originalPeriod}).distinct().ifEmpty{listOf(month)}
-    originalPeriods.forEach{original->YButton(word("核对原账期","元の請求期間を照合")+" · "+original,{period=original},Modifier.fillMaxWidth().testTag("finance-period-"+original))}
+    YActionRow {
+        originalPeriods.forEach{original->YButton(word("核对原账期","元の請求期間を照合")+" · "+original,{period=original},Modifier.testTag("finance-period-"+original))}
+    }
     period?.let{FinancialRequestSheet(s,f,vm,a,it,null,{period=null},{bill->period=null;onPeriod(bill)})}
     val covered=summary.requests.flatMap{it.covered}.toSet()
     val separate=s.periodCashRows(f,summary.rows,s.periodRefunds(f,summary.rows)).filter{it.bill.date.startsWith(month)&&it.bill.id !in covered}
@@ -174,15 +176,15 @@ import java.time.*
         if(rows.isNotEmpty())RecordFacts(listOf(word("待清偿本金","未返済元金") to financialAmount(c,total.principalMinor),word("待清偿费用","未返済手数料") to financialAmount(c,total.feeMinor),word("已确认 / 预测期数","確定・予測の回数") to "${total.confirmed} / ${total.predicted}",word("仍需备款","今後必要な資金") to outlookAmount(c.name,monthNeed,separate.any{!it.bill.confirmed}||requests.any{it.estimated})))
         else if(requests.isEmpty())YText(word("该月没有已保存账单；不代表没有尚未安排的债务。","この月に保存済みの請求はありません。予定未補完の債務がないことは意味しません。"),12)
     }
-    StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单组成","支払月の請求内訳を照合"),month=month,
-        paymentDate=rows.map{it.bill.date}.distinct().singleOrNull()))
     val dates=rows.map{it.bill.date}.distinct().sorted().filter{vm.repository.batchRevolvingCandidates(s,f,a.id,it).isNotEmpty()}
-    if(dates.isNotEmpty()) {
-        var more by androidx.compose.runtime.saveable.rememberSaveable(month){mutableStateOf(false)}
-        YButton(word("更多","その他"),{more=true},Modifier.testTag("statement-more"))
-        if(more)YSheet(word("本月账单","今月の請求"),{more=false}){
-            dates.forEach{date->YButton(date+" · "+word("批量转为循环还款","まとめてリボ"),{more=false;onBatchRevolving(date)},Modifier.testTag("statement-batch-revolving-$date"))}
-        }
+    var more by androidx.compose.runtime.saveable.rememberSaveable(month,dates.isNotEmpty()){mutableStateOf(false)}
+    YActionRow {
+        StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单组成","支払月の請求内訳を照合"),month=month,
+            paymentDate=rows.map{it.bill.date}.distinct().singleOrNull()))
+        if(dates.isNotEmpty())YButton(word("更多","その他"),{more=true},Modifier.testTag("statement-more"))
+    }
+    if(dates.isNotEmpty()&&more)YSheet(word("本月账单","今月の請求"),{more=false}){
+        dates.forEach{date->YButton(date+" · "+word("批量转为循环还款","まとめてリボ"),{more=false;onBatchRevolving(date)},Modifier.testTag("statement-batch-revolving-$date"))}
     }
     rows.groupBy{it.bill.date}.toSortedMap().forEach{(date,bills)->
         val totals=bills.statementTotals()

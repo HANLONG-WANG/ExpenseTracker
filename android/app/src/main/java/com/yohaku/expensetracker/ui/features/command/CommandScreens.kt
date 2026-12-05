@@ -330,9 +330,11 @@ import java.time.format.DateTimeFormatter
         }
     }
     if(row.status in listOf("PENDING","FAILED")) {
-        if(row.excludedStepsJson!="[]")YLink(word("恢复全部原步骤并重算","元の手順をすべて戻して再試算"),{checks=emptySet();if(!busy)vm.execute{commands.restoreFactSelection(row.planId)}})
-        YButton(word("重新试运行","再び試算"),{checks=emptySet();vm.execute{commands.preview(row.planId)}},Modifier.testTag("command-repreview"),enabled=!busy)
-        YLink(word("拒绝此方案","このプランを拒否"),{if(!busy)vm.execute{commands.reject(row.planId);vm.haptic(Haptic.Removed)}},Modifier.testTag("command-reject"))
+        YActionRow {
+            if(row.excludedStepsJson!="[]")YLink(word("恢复全部原步骤并重算","元の手順をすべて戻して再試算"),{checks=emptySet();if(!busy)vm.execute{commands.restoreFactSelection(row.planId)}})
+            YButton(word("重新试运行","再び試算"),{checks=emptySet();vm.execute{commands.preview(row.planId)}},Modifier.testTag("command-repreview"),enabled=!busy)
+            YLink(word("拒绝此方案","このプランを拒否"),{if(!busy)vm.execute{commands.reject(row.planId);vm.haptic(Haptic.Removed)}},Modifier.testTag("command-reject"))
+        }
     }
     details?.let{effects->CommandEffectsSheet(effects,s,model!!){details=null}}
 }

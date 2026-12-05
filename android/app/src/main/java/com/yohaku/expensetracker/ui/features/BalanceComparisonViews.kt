@@ -123,9 +123,11 @@ private fun BigInteger.amount(a:AccountEntity):String {
         YText(question,16,bold=true,color=LocalYohaku.current.warm)
         val moment=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{word("扣款日 ","引落日 ")+it}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
         YText(r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
-        YLink(word("截图核对差额","画像で差を照合"),{open(target)},Modifier.testTag("balance-gap-image"))
-        if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
-        if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
+        YActionRow {
+            YLink(word("截图核对差额","画像で差を照合"),{open(target)},Modifier.testTag("balance-gap-image"))
+            if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
+            if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
+        }
     }
     if(choose)YSheet(word("补记真实交易","実際の取引を追加"),{choose=false}){
         val kinds=when(a.type){
@@ -133,24 +135,31 @@ private fun BigInteger.amount(a:AccountEntity):String {
             "CREDIT"->listOf(EntryKind.EXPENSE,EntryKind.REPAYMENT)
             else->listOf(EntryKind.EXPENSE,EntryKind.INCOME,EntryKind.TRANSFER)
         }
-        kinds.forEach{kind->YButton(entryKindName(kind),{choose=false;add(a,kind)},Modifier.fillMaxWidth())}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            kinds.forEach{kind->YButton(entryKindName(kind),{choose=false;add(a,kind)},Modifier.weight(1f))}
+        }
     }
 }
 
-@Composable internal fun AccountBalanceEvidence(a:AccountEntity,vm:AppViewModel) {
+@Composable internal fun AccountBalanceEvidence(a:AccountEntity,vm:AppViewModel,otherActions:@Composable ()->Unit={}) {
     val account=LocalEvidence.current.accounts[a.id]
     BalanceGapActions(a)
     var history by rememberSaveable(a.id){mutableStateOf(false)}
     var edit by rememberSaveable(a.id){mutableStateOf(false)}
     var removeId by rememberSaveable(a.id){mutableStateOf<String?>(null)}
-    YLink(word("手输余额与观察记录","残高の手入力・観察記録"),{history=true},Modifier.testTag("balance-observations"))
+    YActionRow {
+        YLink(word("手输余额与观察记录","残高の手入力・観察記録"),{history=true},Modifier.testTag("balance-observations"))
+        otherActions()
+    }
     if(history&&!edit)YSheet(word("余额观察","残高の観察記録"),{history=false}){
         account?.observations.orEmpty().asReversed().forEach{(note,r)->
             BalanceRow(a,r,manual=true)
             if(r.ledger==null)YText(word("此时点或请款口径尚无可比账面数。","この時点・請求範囲と比較できる帳簿額は未確定です。"),12)
             if(removeId==note.id){
-                YButton(word("确认移除此观察","この観察記録を削除する"),{vm.execute(onSuccess={removeId=null}){vm.repository.db.fileWorkflowDao().deleteObservation(a.bookId,note.id)}})
-                YLink(word("保留","残す"),{removeId=null})
+                YActionRow {
+                    YButton(word("确认移除此观察","この観察記録を削除する"),{vm.execute(onSuccess={removeId=null}){vm.repository.db.fileWorkflowDao().deleteObservation(a.bookId,note.id)}})
+                    YButton(word("保留","残す"),{removeId=null})
+                }
             }else YLink(word("移除此观察","この観察記録を削除"),{removeId=note.id})
         }
         YButton(word("记录一次观察","観察値を記録"),{edit=true},Modifier.fillMaxWidth().testTag("balance-observation-new"),primary=true)

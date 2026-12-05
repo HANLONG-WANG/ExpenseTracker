@@ -58,8 +58,10 @@ import com.yohaku.expensetracker.ui.theme.*
         if(payments.isEmpty()&&checked!=null)YText(word("请核对银行实扣日、金额及有无付款端费用。与上列金额和日期相符且没有付款端费用时，可按已确认的账单组成清偿。","銀行の出金日・金額・出金側手数料を確認してください。表示どおりの日付・金額で手数料がなければ、確定した請求内訳で返済できます。"),12)
         if(payments.isEmpty()&&checked!=null)YButton(word("按所示日期及金额扣款，无付款端费用","表示どおりに引落済み・出金側手数料なし"),{onClose();onRepay(checked)},primary=true)
         else payments.forEach{e->YButton(word("已扣，查看原付款","引落済み・元の支払を見る")+" · "+e.date,{onClose();onRecord(e)},primary=true)}
-        if(payments.isEmpty())YButton(if(checked!=null)word("填写其他实际扣款","別の実出金を入力")else word("已扣，记录实际付款","引落済み・実支払を記録"),{onClose();onActual(row.bill.id)})
-        YButton(word("金额不同，核对实数","金額が異なる・実額を確認"),{onClose();onBillAmount(row.bill.id)})
-        YButton(word("还没扣，保留待办","まだ・確認待ちに残す"),onClose)
+        YActionRow {
+            if(payments.isEmpty())YButton(if(checked!=null)word("填写其他实际扣款","別の実出金を入力")else word("已扣，记录实际付款","引落済み・実支払を記録"),{onClose();onActual(row.bill.id)})
+            YButton(word("金额不同，核对实数","金額が異なる・実額を確認"),{onClose();onBillAmount(row.bill.id)})
+            YButton(word("还没扣，保留待办","まだ・確認待ちに残す"),onClose)
+        }
     }
 }

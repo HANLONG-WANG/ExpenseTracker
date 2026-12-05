@@ -37,26 +37,38 @@ import com.yohaku.expensetracker.ui.theme.*
                 "finance-plan-period-${bill.id}",{onPeriod(bill.id)})
         }
         }
-        if(plan.active&&plan.origin=="POOL")YButton(word("调整共同月付款","共通月払いを変更"),{onPoolPayment(plan.id)},Modifier.testTag("finance-pool-payment-${plan.id}"),enabled=!busy)
+        val canChangePlan=plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})
+        val issue=vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}
+        val recalculate:@Composable ()->Unit={
+            YButton(if(plan.termsJson==null)word("用规则核对这份计划","条件でこのプランを検算")else word("重算未确认预测","未確定の予測を再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),enabled=!busy)
+        }
         var more by rememberSaveable(plan.id){mutableStateOf(false)}
-        YButton(word("更多","その他"),{more=!more},Modifier.testTag("plan-more"))
+        YActionRow {
+            if(plan.active&&plan.origin=="POOL")YButton(word("调整共同月付款","共通月払いを変更"),{onPoolPayment(plan.id)},Modifier.testTag("finance-pool-payment-${plan.id}"),enabled=!busy)
+            YButton(word("更多","その他"),{more=!more},Modifier.testTag("plan-more"))
+            if(canChangePlan&&issue==null)recalculate()
+        }
         if(more){
             YActionRow {
                 YButton(word("计划版本与变化","予定の履歴と変化"),{onHistory(plan.id)},Modifier.testTag("finance-plan-history-${plan.id}"),enabled=!busy)
-                if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(word("更改付款方式","支払方法を変更"),{onCompare(plan.id)},Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
+                if(canChangePlan)YButton(word("更改付款方式","支払方法を変更"),{onCompare(plan.id)},Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
             }
         finance.arrangements.filter{a->(a.targetPlanId==plan.id||a.originalPlanId==plan.id||finance.reconciliationPool(finance.plans.first{it.id==a.targetPlanId})?.id==plan.id)}.forEach{a->Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             val original=finance.plans.first{it.id==a.originalPlanId};val target=finance.plans.first{it.id==a.targetPlanId}
             YText(word("已办理变更","手続き済み変更")+" · "+a.effectiveDate,16)
             YText(financeLabel(original.mode)+" → "+financeLabel(target.mode),12)
             if(vm.repository.arrangementBaselineIssue(s,finance,target)!=null)YText(word("来源、退款或清偿已变化，请重核当前安排。","元データ・返金・返済に変更があります。現在の予定を再確認してください。"),12,color=LocalYohaku.current.warm)
-            if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)YButton(word("重核来源 / 退款 / 清偿","元データ・返金・返済を再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),enabled=!busy)
-            YButton(word("查看原安排版本","元の予定の履歴を見る"),{onHistory(original.id)},enabled=!busy)
-            YButton(if(target.origin=="POOL_MEMBER")word("查看并入记录","統合の記録を見る")else word("查看新安排版本","新しい予定の履歴を見る"),{onHistory(target.id)},Modifier.testTag("finance-arrangement-history-${a.id}"),enabled=!busy)
+            YActionRow {
+                YButton(word("查看原安排版本","元の予定の履歴を見る"),{onHistory(original.id)},enabled=!busy)
+                YButton(if(target.origin=="POOL_MEMBER")word("查看并入记录","統合の記録を見る")else word("查看新安排版本","新しい予定の履歴を見る"),{onHistory(target.id)},Modifier.testTag("finance-arrangement-history-${a.id}"),enabled=!busy)
+                if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)YButton(word("重核来源 / 退款 / 清偿","元データ・返金・返済を再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),enabled=!busy)
+            }
         }}
         }
-            vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}?.let{YText(confirmationReason(it),12,Modifier.testTag("prediction-stale-${plan.id}"),color=LocalYohaku.current.warm)}
-            if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(if(plan.termsJson==null)word("用规则核对这份计划","条件でこのプランを検算")else word("重算未确认预测","未確定の予測を再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),enabled=!busy)
+        if(issue!=null){
+            YText(confirmationReason(issue),12,Modifier.testTag("prediction-stale-${plan.id}"),color=LocalYohaku.current.warm)
+            if(canChangePlan)recalculate()
+        }
     }
 }
 
@@ -114,8 +126,10 @@ import com.yohaku.expensetracker.ui.theme.*
                 var more by rememberSaveable(bill.id){mutableStateOf(false)}
                 YButton(word("更多","その他"),{more=!more},Modifier.testTag("plan-more"))
                 if(more){
-                    if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(word("更改付款方式","支払方法を変更"),onCompare,Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
-                    YButton(word("计划版本与变化","予定の履歴と変化"),onHistory,Modifier.testTag("finance-plan-history-${plan.id}"),enabled=!busy)
+                    YActionRow {
+                        if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(word("更改付款方式","支払方法を変更"),onCompare,Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
+                        YButton(word("计划版本与变化","予定の履歴と変化"),onHistory,Modifier.testTag("finance-plan-history-${plan.id}"),enabled=!busy)
+                    }
                 }
     }
 }

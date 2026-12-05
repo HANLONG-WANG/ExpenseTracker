@@ -62,12 +62,15 @@ import com.yohaku.expensetracker.ui.theme.*
                 YText(listOfNotNull(item.event?.date?:item.bill?.date,(item.principal?:item.bill?.totalMinor)?.let{financialAmount(currency,it)}).joinToString(" · "),13)
                 if(reason=="CARD_PAYMENT_CHOICE_REQUIRED"&&item.event!=null)YToggle(word("纳入一次付预览","一括払いの確認対象"),item.event.id !in excluded,
                     {include->excluded=if(include)excluded-item.event.id else excluded+item.event.id})
-                item.event?.let{e->if(e.cardPaymentChoice!=null)YText(recordedPaymentLabel(s,e),12);YLink(word("核对原记录","元の記録を確認"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))}
-                when {
-                    item.bill!=null->YButton(word("核对该期付款账户","この回の引落口座を確認"),{onBill(item.bill.id)})
-                    item.planId!=null->YButton(word("打开对应计划","対象の予定を開く"),{onPlan(item.planId)})
-                    reason=="UNASSIGNED_OPENING"->YButton(word("填写已知期初账单","既知の期首請求を入力"),{onPlan(null)})
-                    item.event!=null&&reason !in setOf("CARD_PAYMENT_CHOICE_REQUIRED","UNSCHEDULED_BORROWING")->YButton(word("核对对应付款规则","該当する支払条件を確認"),{onRule(item.mode?:"REVOLVING",item.event.date)},Modifier.testTag("debt-rule-${item.event.id}"))
+                item.event?.let{e->if(e.cardPaymentChoice!=null)YText(recordedPaymentLabel(s,e),12)}
+                YActionRow {
+                    item.event?.let{e->YLink(word("核对原记录","元の記録を確認"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))}
+                    when {
+                        item.bill!=null->YButton(word("核对该期付款账户","この回の引落口座を確認"),{onBill(item.bill.id)})
+                        item.planId!=null->YButton(word("打开对应计划","対象の予定を開く"),{onPlan(item.planId)})
+                        reason=="UNASSIGNED_OPENING"->YButton(word("填写已知期初账单","既知の期首請求を入力"),{onPlan(null)})
+                        item.event!=null&&reason !in setOf("CARD_PAYMENT_CHOICE_REQUIRED","UNSCHEDULED_BORROWING")->YButton(word("核对对应付款规则","該当する支払条件を確認"),{onRule(item.mode?:"REVOLVING",item.event.date)},Modifier.testTag("debt-rule-${item.event.id}"))
+                    }
                 }
             }
             if(reason=="CARD_PAYMENT_CHOICE_REQUIRED"&&items.isNotEmpty()&&a.active)YButton(word("预览所选消费设为一次付","選択した利用分を一括払いにする内容を確認"),{

@@ -262,11 +262,13 @@ import kotlinx.serialization.encodeToString
             val original=finance.plans.first{it.id==change.originalPlanId}
             ThemeAuditPanel(original.name+" → "+target.name){
                 vm.repository.arrangementBaselineIssue(s,finance,target)?.let{YText(confirmationReason(it),12)}
-                original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}
-                YLink(word("原安排版本","元の予定の履歴"),{planHistory=original.id})
-                YLink(word("办理后版本","手続き後の履歴"),{planHistory=target.id})
-                if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)
-                    YButton(word("重核来源与清偿","元データ・返済を再確認"),{reconciliationPlan=target.id},Modifier.testTag("finance-reconcile-${target.id}"))
+                YActionRow {
+                    original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}
+                    YLink(word("原安排版本","元の予定の履歴"),{planHistory=original.id})
+                    YLink(word("办理后版本","手続き後の履歴"),{planHistory=target.id})
+                    if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)
+                        YButton(word("重核来源与清偿","元データ・返済を再確認"),{reconciliationPlan=target.id},Modifier.testTag("finance-reconcile-${target.id}"))
+                }
             }
         }
         FinancialBatchHistoryList(s.book.id,account.id,vm,{id->navigate("plans");selectedPlan=id;planReturn="manage/history"})

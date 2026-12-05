@@ -213,10 +213,16 @@ import java.time.*
                 FinancialExplanation(word("扣后余额怎么算","引落後残高の計算"),word("其他账户资金需实际转入；预计收入仅作情景。同日没有顺序时先扣后入，预留不等于已花。","他口座からは実際の振替が必要。収入予定は別シナリオ。同日の順序が不明なら出金を先に計算し、資金確保は支出済みではありません。"))
                 val other=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt&&it.id!=a.id}.sortedByDescending{it.currency==a.currency}.firstOrNull()
                 if(other!=null)YButton(word("记录转入 / 换汇","振替・両替を記録"),{onTransfer(other.id,a.id)},Modifier.testTag("risk-transfer-${a.id}"),primary=true,haptic=Haptic.Compose)
-                YButton(word("补记已实际到账收入","実入金の記録を補完"),{onActualIncome(a.id)},Modifier.testTag("risk-actual-income-${a.id}"),haptic=Haptic.Compose)
-                YButton(word("添加预计收入情景","収入予定のシナリオを追加"),{onIncome(a.id)},Modifier.testTag("risk-expected-income-${a.id}"))
-                value.timeline.steps.filter{it.item.accountId==a.id&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}.let{steps->steps.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===steps.last())}}
-                YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
+                val steps=value.timeline.steps.filter{it.item.accountId==a.id&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}
+                YActionRow {
+                    YButton(word("补记已实际到账收入","実入金の記録を補完"),{onActualIncome(a.id)},Modifier.testTag("risk-actual-income-${a.id}"),haptic=Haptic.Compose)
+                    YButton(word("添加预计收入情景","収入予定のシナリオを追加"),{onIncome(a.id)},Modifier.testTag("risk-expected-income-${a.id}"))
+                    if(steps.isEmpty())YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
+                }
+                if(steps.isNotEmpty()){
+                    steps.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===steps.last())}
+                    YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
+                }
             }
         }
     }
