@@ -223,6 +223,7 @@ import java.time.YearMonth
     val o=s.occurrences.first{it.id==c.occurrenceId}
     val d=c.draft
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val today by vm.today.collectAsStateWithLifecycle()
     val account=s.accounts.first{it.id==d.accountId}
     if(c.confirmingNegative&&c.review!=null) {
         NegativeBalanceSheet(c.review.negativeBalanceChanges(),busy,{vm.confirmOccurrence(negativeAccepted=true)},{vm.dismissOccurrenceNegative()})
@@ -240,7 +241,7 @@ import java.time.YearMonth
         if(o.estimated||o.amountMinor==null)YField(word("本次金额","今回の金額")+" · "+account.currency,d.amount,vm::changeOccurrenceAmount,Modifier.testTag("occurrence-confirm-amount"),numeric=true)
         if(c.refreshed)YText(word("资料已变化，请确认重新计算结果。","情報が変わりました。再計算した結果を確認してください。"),12,Modifier.testTag("occurrence-confirm-refreshed"),color=LocalYohaku.current.warm)
         c.issue?.let{YText(localizedRepositoryMessage(it),12,Modifier.testTag("occurrence-confirm-issue"),color=LocalYohaku.current.warm)}
-        c.review?.let{review->review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(vm.today.value).toString())}}
+        c.review?.let{review->review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(today).toString())}}
         if(c.review==null&&c.issue==null)YText(word("正在计算影响…","影響を計算中…"),12)
         YButton(word("确认记账","記録を確定"),{vm.confirmOccurrence()},Modifier.testTag("occurrence-confirm-save"),primary=true,enabled=!busy&&c.review!=null)
         YLink(word("修改后再记","編集して記録"),onEdit,Modifier.testTag("occurrence-confirm-edit"))

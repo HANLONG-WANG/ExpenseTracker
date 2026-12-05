@@ -105,11 +105,11 @@ import java.time.LocalDate
 @Composable private fun ManualFinancialPlanReviewActions(r:ManualFinancialPlanReview,vm:AppViewModel,onSaved:(String)->Unit) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
-            YButton(word("确认保存已知计划","既知の予定を保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved(r.plan.id)}) {
-                saved=commitFinancialDraft(draftSession){vm.repository.commitManualFinancialPlan(r)}!=null
-                if(saved)vm.manualFinancialPlanReview.value=null else {
-                    val input=ManualFinancialPlanInput(r.plan.accountId,r.plan.name,FinanceMode.valueOf(r.plan.mode),r.bills.map{KnownBillInput(it.date,it.totalMinor,it.principalMinor,it.feeMinor,it.paymentAccountId)},r.plan.principalMinor,r.plan.complete,r.plan.origin=="OPENING",r.plan.sourceEventId)
-                    vm.manualFinancialPlanReview.value=vm.repository.previewManualFinancialPlan(r.plan.bookId,input);vm.financialReviewRefreshed.value=true
-                }
-            }},Modifier.testTag("finance-plan-confirm"),primary=true,enabled=!busy)
+    YButton(word("确认保存已知计划","既知の予定を保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved(r.plan.id)}) {
+        saved=commitFinancialDraft(draftSession){vm.repository.commitManualFinancialPlan(r)}!=null
+        if(saved)vm.manualFinancialPlanReview.value=null else {
+            val input=ManualFinancialPlanInput(r.plan.accountId,r.plan.name,FinanceMode.valueOf(r.plan.mode),r.bills.map{KnownBillInput(it.date,it.totalMinor,it.principalMinor,it.feeMinor,it.paymentAccountId)},r.plan.principalMinor,r.plan.complete,r.plan.origin=="OPENING",r.plan.sourceEventId)
+            vm.manualFinancialPlanReview.value=vm.repository.previewManualFinancialPlan(r.plan.bookId,input);vm.financialReviewRefreshed.value=true
+        }
+    }},Modifier.testTag("finance-plan-confirm"),primary=true,enabled=!busy)
 }

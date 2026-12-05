@@ -293,7 +293,7 @@ internal fun BookSnapshot.compareBalances(projections:List<StatementReviewProjec
                 } && manual.filter{it.second.basis!=BalanceBasis.DUE}.all{it.second.difference==shift} &&
                 storedPostings.none{it.accountId==a.id&&!it.confirmed&&it.eventId in visibleById&&it.date<=p.file.to}
         }
-        val proposed=eligible?.let{runCatching{(a.openingMinor.toBigInteger()+requireNotNull(shift)).longValueExact()}.getOrNull()}
+        val proposed=eligible?.let{(a.openingMinor.toBigInteger()+requireNotNull(shift)).takeIf{it.bitLength()<Long.SIZE_BITS}?.toLong()}
         // Prefer an account-balance discrepancy over a bill discrepancy. Neither offsets the other.
         val latest=gaps.asReversed().maxWithOrNull(compareBy<BalanceGap>{it.reading.basis!=BalanceBasis.DUE}
             .thenBy{it.reading.date}.thenBy{it.reading.point==ReadingPoint.CLOSE}.thenBy{it.reading.point!=ReadingPoint.OPEN}.thenBy{it.reading.time.orEmpty()})

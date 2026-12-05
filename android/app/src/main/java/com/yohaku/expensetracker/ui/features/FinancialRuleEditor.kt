@@ -266,40 +266,40 @@ import java.time.LocalDate
 @Composable internal fun ModeBusinessFields(mode:FinanceMode,draft:FinancialRuleDraft,currency:Currency,onChange:(String,String)->Unit) {
     val revolving=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)
     val interestMode=revolving || mode==FinanceMode.FIXED_LOAN && draft["loanMethod"]!=LoanMethod.MANUAL.name
-        if(mode==FinanceMode.INSTALLMENT)FinanceFormSection(word("分期手续费","分割手数料")) {
-            RuleText(draft,"periods",word("支持期数，逗号分隔","対応回数・カンマ区切り"),onChange)
-            RuleChoice(draft,"feeMethod",word("分期计算方式","分割計算方式"),InstallmentFeeMethod.entries.map{it.name},onChange)
-            when(draft["feeMethod"]) {
-                "TOTAL_AMOUNT"->RuleText(draft,"totalFee",word("总费用","総手数料")+" · "+currency.name,onChange,numeric=true)
-                "TOTAL_RATE"->RuleText(draft,"totalRate",word("适用总费率（%）","適用総料率（%）"),onChange,numeric=true)
-                "PER_HUNDRED_TABLE"->RuleText(draft,"feeTable",word("期数:每100单位费用，逗号分隔","回数:100通貨単位当たり手数料、カンマ区切り"),onChange)
-            }
-            YText(word("各期数的数值由用户填写，不根据循环还款年率推定。","各回数の値は手入力です。リボ年率から推定しません。"),11,color=LocalYohaku.current.muted)
+    if(mode==FinanceMode.INSTALLMENT)FinanceFormSection(word("分期手续费","分割手数料")) {
+        RuleText(draft,"periods",word("支持期数，逗号分隔","対応回数・カンマ区切り"),onChange)
+        RuleChoice(draft,"feeMethod",word("分期计算方式","分割計算方式"),InstallmentFeeMethod.entries.map{it.name},onChange)
+        when(draft["feeMethod"]) {
+            "TOTAL_AMOUNT"->RuleText(draft,"totalFee",word("总费用","総手数料")+" · "+currency.name,onChange,numeric=true)
+            "TOTAL_RATE"->RuleText(draft,"totalRate",word("适用总费率（%）","適用総料率（%）"),onChange,numeric=true)
+            "PER_HUNDRED_TABLE"->RuleText(draft,"feeTable",word("期数:每100单位费用，逗号分隔","回数:100通貨単位当たり手数料、カンマ区切り"),onChange)
         }
-        if(mode==FinanceMode.FIXED_LOAN)FinanceFormSection(word("借款计算方式","借入の計算方式")) {
-            RuleChoice(draft,"loanMethod",word("还款计算方式","返済計算方式"),LoanMethod.entries.map{it.name},onChange)
+        YText(word("各期数的数值由用户填写，不根据循环还款年率推定。","各回数の値は手入力です。リボ年率から推定しません。"),11,color=LocalYohaku.current.muted)
+    }
+    if(mode==FinanceMode.FIXED_LOAN)FinanceFormSection(word("借款计算方式","借入の計算方式")) {
+        RuleChoice(draft,"loanMethod",word("还款计算方式","返済計算方式"),LoanMethod.entries.map{it.name},onChange)
+    }
+    if(interestMode)FinanceFormSection(word("利息与还款","利息と返済")) {
+        RuleText(draft,"apr",word("年手续费率 / 利率（%）","年手数料率・利率（%）"),onChange,numeric=true)
+        RuleChoice(draft,"frequency",word("计费方式","計算方式"),ChargeFrequency.entries.map{it.name},onChange)
+        if(revolving) {
+            RuleChoice(draft,"paymentMethod",word("每月还款方式","毎月の支払方式"),PaymentMethod.entries.map{it.name},onChange)
+            if(draft["paymentMethod"]==PaymentMethod.BALANCE_TIERS.name) {
+                if(mode==FinanceMode.CREDIT_LINE)YToggle(word("按余额比例计算含息月还","残高に対する割合で元利月額を計算"),draft["tierType"]=="PERCENT",{onChange("tierType",if(it)"PERCENT" else "")})
+                val percent=draft["tierType"]=="PERCENT"
+                PaymentTierFields(draft,percent,onChange)
+                if(percent){
+                    RuleText(draft,"roundUnit",word("取整单位","丸め単位")+" · "+currency.name,onChange,numeric=true)
+                    RuleChoice(draft,"paymentRound",word("月还取整","月額の端数処理"),listOf("UP","DOWN","HALF_UP"),onChange)
+                    RuleText(draft,"allowedDays",word("可选付款日（逗号分隔，31 表示月末）","選択可能な返済日（カンマ区切り、31 は月末）"),onChange)
+                    RuleChoice(draft,"ruleSource",word("月还规则来源","月額条件の根拠"),RuleEvidence.entries.map{it.name},onChange)
+                }
+                YSelect(word("阶梯金额按哪个时点的余额","残高別コースの判定時点"),draft["tierBalanceDate"],listOf("" to word("未填写","未入力"),"LAST_BORROWING" to financeLabel("LAST_BORROWING"),"BILL_CLOSING" to word("本期计费截止余额","当期計算終了時点の残高"),"PAYMENT_DATE" to word("付款日还本前余额","支払日の元金返済前残高")),{onChange("tierBalanceDate",it)})
+                if(!percent)RuleBoolean(draft,"tiersIncludeFees",word("阶梯金额包含费用","コースの月額に手数料を含む"),onChange)
+            }else RuleText(draft,"payment",word("月还款设定金额","月々の設定額")+" · "+currency.name,onChange,numeric=true)
+            if(mode==FinanceMode.REVOLVING)RuleBoolean(draft,"automatic",word("自动循环还款","自動リボ"),onChange)
         }
-        if(interestMode)FinanceFormSection(word("利息与还款","利息と返済")) {
-            RuleText(draft,"apr",word("年手续费率 / 利率（%）","年手数料率・利率（%）"),onChange,numeric=true)
-            RuleChoice(draft,"frequency",word("计费方式","計算方式"),ChargeFrequency.entries.map{it.name},onChange)
-            if(revolving) {
-                RuleChoice(draft,"paymentMethod",word("每月还款方式","毎月の支払方式"),PaymentMethod.entries.map{it.name},onChange)
-                if(draft["paymentMethod"]==PaymentMethod.BALANCE_TIERS.name) {
-                    if(mode==FinanceMode.CREDIT_LINE)YToggle(word("按余额比例计算含息月还","残高に対する割合で元利月額を計算"),draft["tierType"]=="PERCENT",{onChange("tierType",if(it)"PERCENT" else "")})
-                    val percent=draft["tierType"]=="PERCENT"
-                    PaymentTierFields(draft,percent,onChange)
-                    if(percent){
-                        RuleText(draft,"roundUnit",word("取整单位","丸め単位")+" · "+currency.name,onChange,numeric=true)
-                        RuleChoice(draft,"paymentRound",word("月还取整","月額の端数処理"),listOf("UP","DOWN","HALF_UP"),onChange)
-                        RuleText(draft,"allowedDays",word("可选付款日（逗号分隔，31 表示月末）","選択可能な返済日（カンマ区切り、31 は月末）"),onChange)
-                        RuleChoice(draft,"ruleSource",word("月还规则来源","月額条件の根拠"),RuleEvidence.entries.map{it.name},onChange)
-                    }
-                    YSelect(word("阶梯金额按哪个时点的余额","残高別コースの判定時点"),draft["tierBalanceDate"],listOf("" to word("未填写","未入力"),"LAST_BORROWING" to financeLabel("LAST_BORROWING"),"BILL_CLOSING" to word("本期计费截止余额","当期計算終了時点の残高"),"PAYMENT_DATE" to word("付款日还本前余额","支払日の元金返済前残高")),{onChange("tierBalanceDate",it)})
-                    if(!percent)RuleBoolean(draft,"tiersIncludeFees",word("阶梯金额包含费用","コースの月額に手数料を含む"),onChange)
-                }else RuleText(draft,"payment",word("月还款设定金额","月々の設定額")+" · "+currency.name,onChange,numeric=true)
-                if(mode==FinanceMode.REVOLVING)RuleBoolean(draft,"automatic",word("自动循环还款","自動リボ"),onChange)
-            }
-        }
+    }
 }
 
 @Composable internal fun PaymentTierFields(draft:FinancialRuleDraft,percent:Boolean,onChange:(String,String)->Unit){

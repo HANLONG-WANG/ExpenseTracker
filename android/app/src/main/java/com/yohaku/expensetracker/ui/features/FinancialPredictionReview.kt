@@ -55,10 +55,10 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun FinancialPredictionReviewActions(r:FinancialPredictionReview,vm:AppViewModel,onSaved:()->Unit,onStale:()->Unit) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
-            YButton(word("确认保存预测计划","予測プランを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()else onStale()}) {
-                saved=commitFinancialDraft(draftSession){vm.repository.commitFinancialPrediction(r)}!=null
-                if(saved)vm.financialPredictionReview.value=null
-            }},Modifier.testTag("prediction-confirm"),primary=true,enabled=!busy&&r.calculation is Calculation.Ready)
+    YButton(word("确认保存预测计划","予測プランを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()else onStale()}) {
+        saved=commitFinancialDraft(draftSession){vm.repository.commitFinancialPrediction(r)}!=null
+        if(saved)vm.financialPredictionReview.value=null
+    }},Modifier.testTag("prediction-confirm"),primary=true,enabled=!busy&&r.calculation is Calculation.Ready)
 }
 
 @Composable internal fun FinancialPredictionBasis(bill:FinancialBillEntity,finance:FinancialGraph,currency:Currency,vm:AppViewModel,snapshot:BookSnapshot,historical:Boolean=false) {
