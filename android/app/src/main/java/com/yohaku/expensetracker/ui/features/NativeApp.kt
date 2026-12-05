@@ -304,7 +304,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                             if(item.kind in setOf("REQUEST","BILL")){
                                 selectedAccountId=item.sourceId;repaymentItem=item.id;sheet="upcoming-repayment"
                             }else openTimelineItem(item)
-                        },{openAttention(it)},{vm.navigate("reminders")})})
+                        },{item->openFinancial(item.sourceId,item.scheduledDate.take(7))},{openAttention(it)},{vm.navigate("reminders")})})
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
                         "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"})
                         "accounts"->{

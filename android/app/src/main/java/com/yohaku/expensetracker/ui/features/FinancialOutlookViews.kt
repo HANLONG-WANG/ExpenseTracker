@@ -152,7 +152,7 @@ import java.time.*
     }
 }
 
-@Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
+@Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(CashTimelineItem)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle();var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
     ThemeSection(word("重要事项","大事な予定"),"IMPORTANT",word("全部事项","すべて"),onImportant,pageGap=15,linkTag="home-important",afterFrame=true)
@@ -166,9 +166,21 @@ import java.time.*
             if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
             FinancialAttentionList(s,value,onAttention,3)
             ThemeSection(word("接下来的付款","これからのお支払い"),"UP NEXT",word("日历","カレンダー"),onCalendar,pageGap=15)
-            val items=value.timeline.steps.filter{!it.item.incoming&&(it.item.accountDeltaMinor!=0L||it.item.paidTowardEstimateMinor!=null||it.item.issue=="FEE_PENDING")}.take(3)
-            if(items.isEmpty())YEmpty(word("还没有已知付款安排","既知の支払予定はありません"))
-            items.forEach{ScheduledCashRow(it.item,s,{onItem(it.item)},it===items.last())}
+            // Only debt repayments and fixed payments; card purchases debited together share one row.
+            val groups=value.payments.upcomingPaymentGroups().take(3)
+            if(groups.isEmpty())YEmpty(word("未来 90 天暂无已知付款安排","今後90日間、既知の支払予定はありません"))
+            groups.forEach{g->
+                val first=g.item;val single=g.count==1
+                val debt=s.accounts.firstOrNull{it.id==first.sourceId}?.name
+                val name=when {
+                    first.kind=="RECURRENCE"||single&&first.kind!="BILL"||debt==null->first.name
+                    single->debt+" · "+first.name
+                    else->debt+word(" · ${g.count}笔"," · ${g.count}件")
+                }
+                val row=first.copy(name=name,amountMinor=g.cashRequiredMinor,estimated=g.payments.any{it.item.estimated},
+                    issue=if(single)first.issue else g.issues.firstOrNull(),lowerBoundMinor=if(single)first.lowerBoundMinor else null)
+                ScheduledCashRow(row,s,{if(single)onItem(first)else onGroup(first)},g===groups.last())
+            }
             YLink(word("查看未来资金与预算风险","将来の資金・予算リスクを見る"),onForecast,Modifier.testTag("home-open-forecast"),arrow=true)
         }
     }

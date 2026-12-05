@@ -206,6 +206,39 @@ class FinancialOutlookFlowTest {
             assertNull(vm.error.value)
         }
     }
+    @Test fun homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut() {
+        for((theme,language) in testLooks(this@FinancialOutlookFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val book=runBlocking {
+                val b=repo.createBook("付款一覧 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val bank=repo.saveAccount(b,"引落銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,200000),"2026-10-01")
+                val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val cat=repo.saveCategory(b,"買物",EntryKind.EXPENSE,null)
+                repo.commitFinancialRule(repo.previewFinancialRule(b,card,FinancialRuleVersion("",b,card,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank))))
+                listOf("スーパー" to "1000","レストラン" to "2000","薬局" to "3000").forEach{(m,a)->
+                    repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,amount=a,date="2026-10-20",merchant=m,cardPaymentChoice="SINGLE"))}
+                // A bank expense dated in the future is a ledger entry, not a payment to prepare.
+                repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,amount="500",date="2026-10-28",merchant="予約の買物"))
+                repo.saveRecurrence(b,RecurrenceInput("家賃",bank,cat,Money(Currency.JPY,80000),null,false,RecurrenceFrequency.MONTHLY,"2026-11-01"))
+                vm.preferences.select(b);b
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("home")}
+            val cardRow=hasText(text("カード · 3笔","カード · 3件"))
+            ui.waitUntil(10000){ui.onAllNodes(cardRow).fetchSemanticsNodes().isNotEmpty()}
+            fun rows(prefix:String)=ui.onAllNodes(SemanticsMatcher("outlook $prefix"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("outlook-item-$prefix")})
+            rows("bill:").assertCountEquals(1);rows("posting:").assertCountEquals(0);rows("occurrence:").assertCountEquals(2)
+            ui.onNode(cardRow).performScrollTo()
+            ui.onAllNodesWithText("−¥6,000",substring=true).onFirst().assertExists()
+            shot("$theme-$language-home-next-payments")
+            ui.onNode(cardRow).performClick()
+            ui.waitUntil(10000){vm.route.value=="rules"&&ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText("2026-11"))).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
+            assertNull(vm.error.value)
+        }
+    }
+
     @Test fun cardRecurringPaymentsForecastBankDebitsAndNameMissingRulesInEveryThemeAndLanguage() {
         for((theme,language) in testLooks(this@FinancialOutlookFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh

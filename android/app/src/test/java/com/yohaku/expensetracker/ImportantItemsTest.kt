@@ -30,6 +30,28 @@ class ImportantItemsTest {
         assertTrue(listOf(first.copy(item=first.item.copy(kind="CARD_RECURRENCE"))).billGroups().isEmpty())
     }
 
+    @Test fun upcomingPaymentsMergeOneCardDebitAndKeepOnlyCashStillNeeded() {
+        val fixture=CashProjectionFixture(1000)
+        val s=fixture.snapshot()
+        val bill=s.importantPayments(fixture.graph,s.cashTimeline(fixture.graph,
+            LocalDate.parse("2026-10-15"),LocalDate.parse("2026-11-30"))).single()
+        fun p(id:String,kind:String="BILL",date:String=bill.item.scheduledDate,amount:Long?=300,payer:String?=bill.item.accountId,estimated:Boolean=false,
+            paid:Long?=null,issue:String?=null)=bill.copy(item=bill.item.copy(id=id,kind=kind,sourceId=if(kind=="RECURRENCE")"occurrence:$id" else bill.item.sourceId,
+            scheduledDate=date,amountMinor=amount,accountId=payer,estimated=estimated,paidTowardEstimateMinor=paid,issue=issue))
+        val groups=listOf(
+            p("bill:a"),p("bill:b",amount=200),p("cardOccurrence:sub:1",kind="CARD_RECURRENCE",estimated=true),
+            p("bill:paid",paid=500),p("bill:clearing",amount=0,issue="PENDING_CLEARING"),
+            p("cardOccurrence:unknown:1",kind="CARD_RECURRENCE",payer=null,issue="CARD_PAYMENT_CHOICE_REQUIRED"),
+            p("occurrence:rent",kind="RECURRENCE"),p("occurrence:water",kind="RECURRENCE",amount=null,date="2026-10-01"),
+            p("bill:fee",amount=0,issue="FEE_PENDING",date="2026-11-20")).upcomingPaymentGroups()
+        // Overdue first; on the same day a known rent precedes the estimated card debit.
+        assertEquals(listOf("occurrence:water","occurrence:rent","bill:a","bill:fee"),groups.map{it.item.id})
+        val card=groups[2]
+        assertEquals(listOf("bill:a","bill:b","cardOccurrence:sub:1"),card.payments.map{it.item.id})
+        assertEquals(800L,card.cashRequiredMinor)
+        assertNull(groups[0].cashRequiredMinor)
+    }
+
     @Test fun effectiveDeadlinesAndPendingClearingDisappearOnlyWhenTheirObligationsAreResolved() {
         val fixture=CashProjectionFixture(1000,"2026-10-26",bankOpening=100,payerOpening=10000)
         val b="b";val card=fixture.card.id;val payer=fixture.payer.id;val bill=fixture.bill

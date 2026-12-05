@@ -29,6 +29,17 @@ fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.ite
     .groupBy{val i=it.item;ImportantBillGroupKey(i.sourceId,i.scheduledDate,i.accountId,i.currency)}
     .map{(key,payments)->ImportantBillGroup(key,payments)}
 
+/**
+ * Home "next payments": obligations that still need cash, one row per debt debit (card purchases share a row).
+ * Paid-awaiting-clearing stays in important items; card recurrences without a resolved debit date stay with recurring/checks.
+ */
+fun List<ImportantPayment>.upcomingPaymentGroups():List<ImportantBillGroup> = filter{p->val i=p.item
+        i.paidTowardEstimateMinor==null&&(i.amountMinor!=0L||i.issue=="FEE_PENDING")&&(i.kind!="CARD_RECURRENCE"||i.accountId!=null)}
+    .groupBy{val i=it.item;if(i.kind=="RECURRENCE")ImportantBillGroupKey(i.id,i.scheduledDate,i.accountId,i.currency)
+        else ImportantBillGroupKey(i.sourceId,i.scheduledDate,i.accountId,i.currency)}
+    .map{(key,payments)->ImportantBillGroup(key,payments)}
+    .sortedWith(compareBy<ImportantBillGroup>{it.key.scheduledDate}.thenBy{it.estimated}.thenBy{it.key.stableKey})
+
 data class FinancialDeadline(val accountId:String,val accountName:String,val currency:String,val planName:String,
     val billDate:String,val outstandingMinor:Long,val deadline:ChangeDeadline)
 

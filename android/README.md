@@ -489,10 +489,17 @@ curl -X POST --data-binary @result.json 'http://127.0.0.1:8787/admin/tasks/<task
 
 云端办理文档使用新的本机路径，不新增金融对象跳转。`StatementFileWorkflowTest` 的文件交接仍直达账单编辑器。进程边界专项按 `FinancialDraftFlowTest#processBoundaryPreservesOnlyDraftFields` 的编排前提执行；全屏编辑与通用变化摘要见上文；办理历史、额度关系与时间文案已在阶段 5 收口。
 
+### 首页接下来的付款（2026-12-05）
+
+- 首页「接下来的付款」只列仍需备款的债务还款与周期付款：信用卡/贷款整期扣款请求、未被请求覆盖的账单、银行或现金支付的周期账单，以及已算出还卡日的信用卡周期预测。普通消费（含未来日期或未确认结算）、转账、预留和预计收入不再列入，仍在付款日历和资金预测中。
+- 同一债务账户、同一原扣款日、同一付款账户、同币种的账单/请求/卡周期预测合为一行，标题为「账户名 · N笔」，金额为仍需备款合计（任一未知则显示金额未知）；单笔账单显示「账户名 · 计划名」。已付待实际请求额、已付足待清偿的项目只留在重要事项。顺序按原扣款日（过期在前），同日已确认先于预计，取前三行；空状态为「未来 90 天暂无已知付款安排」。
+- 单笔行仍打开实际还款预览；合并行打开该债务账户对应月份的账单页。底层现金时间线与日历、预测、备款、云端命令口径不变。
+- 回归：JVM `ImportantItemsTest#upcomingPaymentsMergeOneCardDebitAndKeepOnlyCashStillNeeded`；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，截图 `phase-c-outlook/*-home-next-payments.png` 已查看。
+
 ### 金融预测修正（2026-11-04）
 
 - 未分配清偿提醒扣除有效余额池登记份额；池失效时恢复提示，编辑器原始份额口径不变。
-- 信用卡周期付款按与真实 CARD_ENTRY 相同的规则预测银行扣款，一次付/奖金付/分期逐期列出，未记账的リボ（含自动循环）按消费计划日显示未覆盖的还款风险，记账后再按循环池推算；首页、重要事项、备款和云端确认共用时间线。缺规则/账户时显示具体处理原因，点击按原因进入周期付款或卡规则。提醒仍在刷卡日提醒记账，银行扣款预测本身不发提醒（记账后由 CARD_ENTRY 账单提醒还款）。
+- 信用卡周期付款按与真实 CARD_ENTRY 相同的规则预测银行扣款，一次付/奖金付/分期逐期列出，未记账的リボ（含自动循环）按消费计划日显示未覆盖的还款风险，记账后再按循环池推算；首页、重要事项、备款和云端确认共用时间线（首页只列已算出扣款日的预测，见下文「首页接下来的付款」）。缺规则/账户时显示具体处理原因，点击按原因进入周期付款或卡规则。提醒仍在刷卡日提醒记账，银行扣款预测本身不发提醒（记账后由 CARD_ENTRY 账单提醒还款）。
 - 修改债务期初日期或金额后，借还与消费仍可保存；余额池保留原预测并等待显式核对/重算。
 - JVM 回归：`FinancialOutlookTest`、`CardRecurrenceForecastTest`、`FinancialPoolOpeningTest`。设备回归（已运行通过）：`FinancialPoolTest`、`CardPaymentTest`（含刷卡日提醒）、`CommandPlanningExecutionTest` 及相关金融/提醒数据测试；视觉：`FinancialOutlookFlowTest.cardRecurringPaymentsForecastBankDebitsAndNameMissingRulesInEveryThemeAndLanguage`（`looks=all visual=true`，截图 `phase-c-outlook/*-card-recurring-*.png`，已查看）。
 
