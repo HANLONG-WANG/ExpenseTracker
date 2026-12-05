@@ -209,10 +209,10 @@ class FinancialOutlookFlowTest {
     @Test fun homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut() {
         for((theme,language) in testLooks(this@FinancialOutlookFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
-            val book=runBlocking {
+            val (book,bank,groups)=runBlocking {
                 val b=repo.createBook("付款一覧 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
                 repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
-                val bank=repo.saveAccount(b,"引落銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,200000),"2026-10-01")
+                val bank=repo.saveAccount(b,"引落銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),"2026-10-01")
                 val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
                 val cat=repo.saveCategory(b,"買物",EntryKind.EXPENSE,null)
                 repo.commitFinancialRule(repo.previewFinancialRule(b,card,FinancialRuleVersion("",b,card,FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank))))
@@ -221,20 +221,61 @@ class FinancialOutlookFlowTest {
                 // A bank expense dated in the future is a ledger entry, not a payment to prepare.
                 repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,amount="500",date="2026-10-28",merchant="予約の買物"))
                 repo.saveRecurrence(b,RecurrenceInput("家賃",bank,cat,Money(Currency.JPY,80000),null,false,RecurrenceFrequency.MONTHLY,"2026-11-01"))
-                vm.preferences.select(b);b
+                val mixed=listOf("今月未払","今月確認待ち").map{name->
+                    val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,name,FinanceMode.SINGLE,
+                        listOf(KnownBillInput("2026-10-29",100,100,0,bank)))))!!
+                    db.financialDao().bills(b,plan).single().id
+                }
+                val yen=Money(Currency.JPY,100)
+                repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,card,yen,"2026-10-25",received=yen,principal=yen,interest=Money(Currency.JPY,0),fee=Money(Currency.JPY,0),
+                    allocations=listOf(RepaymentAllocationInput(mixed.last(),principalMinor=100,interestMinor=0,feeMinor=0)))))
+                val ledger=repo.snapshot(repo.dao.book(b)!!).first()
+                val timeline=ledger.cashTimeline(db.financialDao().graph(b).first()!!,LocalDate.parse("2026-10-25"),LocalDate.parse("2026-11-30"))
+                vm.preferences.select(b);Triple(b,bank,timeline.upcomingPaymentGroups())
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
             val cardRow=hasText(text("カード · 3笔","カード · 3件"))
             ui.waitUntil(10000){ui.onAllNodes(cardRow).fetchSemanticsNodes().isNotEmpty()}
             fun rows(prefix:String)=ui.onAllNodes(SemanticsMatcher("outlook $prefix"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("outlook-item-$prefix")})
-            rows("bill:").assertCountEquals(1);rows("posting:").assertCountEquals(0);rows("occurrence:").assertCountEquals(2)
+            rows("bill:").assertCountEquals(1);rows("posting:").assertCountEquals(0);rows("occurrence:").assertCountEquals(1)
             ui.onNode(cardRow).performScrollTo()
             ui.onAllNodesWithText("−¥6,000",substring=true).onFirst().assertExists()
             shot("$theme-$language-home-next-payments")
             ui.onNode(cardRow).performClick()
             ui.waitUntil(10000){vm.route.value=="rules"&&ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText("2026-11"))).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
+            val debit=groups.single{it.funding.size==3}
+            val groupTag="outlook-group-${debit.key.stableKey}"
+            val bill=debit.members.first().id
+            val mixed=groups.single{it.paid.isNotEmpty()}
+            val mixedTag="outlook-group-${mixed.key.stableKey}"
+            ui.runOnIdle{vm.back()}
+            tapTag("outlook-item-${mixed.funding.single().id}")
+            ui.onNodeWithTag("finance-repay-preview").assertExists();tapTag("finance-flow-close")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
+            tapTag(mixedTag)
+            ui.onNodeWithTag("outlook-item-${mixed.funding.single().id}").assertExists()
+            ui.onNodeWithTag("outlook-item-${mixed.paid.single().id}").assertExists()
+            tapTag("payment-calendar-next")
+            ui.waitUntil(10000){ui.onAllNodesWithTag(groupTag).fetchSemanticsNodes().isNotEmpty()}
+            val summary=ui.onNodeWithTag(groupTag).performScrollTo()
+            summary.assert(hasText("−¥6,000",substring=true))
+            ui.onNodeWithTag("outlook-item-$bill").assertDoesNotExist()
+            shot("$theme-$language-calendar-group-collapsed")
+            tapTag(groupTag);debit.members.forEach{ui.onNodeWithTag("outlook-item-${it.id}").assertExists()}
+            ui.onNodeWithTag("outlook-item-${debit.members.last().id}").performScrollTo()
+            shot("$theme-$language-calendar-group-expanded")
+            tapTag("outlook-item-$bill")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-bill-"+bill.substringAfter(':')).fetchSemanticsNodes().isNotEmpty()}
+            ui.runOnIdle{vm.back()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-$bill").fetchSemanticsNodes().isNotEmpty()}
+            ui.runOnIdle{vm.navigate("home")};tapTag("cash-risk-open-$bank")
+            tapTag(groupTag,"sheet-body-content")
+            ui.onNodeWithTag("outlook-item-${debit.members.last().id}").performScrollTo()
+            shot("$theme-$language-risk-group-expanded")
+            ui.onNode(hasText(text("查看完整资金时间线","資金予定の全体を見る")) and hasClickAction()).performScrollTo().assertIsDisplayed()
+            tapTag("sheet-close")
             assertNull(vm.error.value)
         }
     }

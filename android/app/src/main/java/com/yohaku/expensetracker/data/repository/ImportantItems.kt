@@ -15,7 +15,8 @@ data class ImportantBillGroup(val key:ImportantBillGroupKey,val payments:List<Im
     val predictedCount=count-confirmedCount
     val hasUnconfirmed=predictedCount>0
     val outstandingMinor=payments.map{it.outstandingMinor}.knownTotal()
-    val cashRequiredMinor=payments.map{p->p.item.amountMinor.takeIf{p.item.paidTowardEstimateMinor==null}}.knownTotal()
+    val cashRequiredMinor=payments.map{it.item}.filter{it.needsFunding}.map{it.amountMinor}.knownTotal()
+    val cashEstimated=payments.any{it.item.needsFunding&&it.item.estimated}
     val issues=payments.mapNotNull{it.item.issue}.distinct()
     val estimated=payments.any{it.item.estimated}||issues.isNotEmpty()
 }
@@ -26,19 +27,53 @@ private fun List<Long?>.knownTotal():Long? = fold(0L as Long?){total,amount->
 
 /** Presentation/reminder groups only; the underlying obligations and cash timeline stay per bill. */
 fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.item.kind in setOf("BILL","REQUEST")}
-    .groupBy{val i=it.item;ImportantBillGroupKey(i.sourceId,i.scheduledDate,i.accountId,i.currency)}
+    .groupBy{it.item.debitKey()}
     .map{(key,payments)->ImportantBillGroup(key,payments)}
 
-/**
- * Home "next payments": obligations that still need cash, one row per debt debit (card purchases share a row).
- * Paid-awaiting-clearing stays in important items; card recurrences without a resolved debit date stay with recurring/checks.
- */
-fun List<ImportantPayment>.upcomingPaymentGroups():List<ImportantBillGroup> = filter{p->val i=p.item
-        i.paidTowardEstimateMinor==null&&(i.amountMinor!=0L||i.issue=="FEE_PENDING")&&(i.kind!="CARD_RECURRENCE"||i.accountId!=null)}
-    .groupBy{val i=it.item;if(i.kind=="RECURRENCE")ImportantBillGroupKey(i.id,i.scheduledDate,i.accountId,i.currency)
-        else ImportantBillGroupKey(i.sourceId,i.scheduledDate,i.accountId,i.currency)}
-    .map{(key,payments)->ImportantBillGroup(key,payments)}
-    .sortedWith(compareBy<ImportantBillGroup>{it.key.scheduledDate}.thenBy{it.estimated}.thenBy{it.key.stableKey})
+private val CashTimelineItem.awaitingConfirmation get()=paidTowardEstimateMinor!=null||amountMinor==0L&&issue=="PENDING_CLEARING"
+private val CashTimelineItem.needsFunding get()=!awaitingConfirmation&&(amountMinor!=0L||issue=="FEE_PENDING")
+private fun CashTimelineItem.debitKey()=ImportantBillGroupKey(if(kind=="RECURRENCE")id else sourceId,scheduledDate,accountId,currency)
+private fun CashTimelineItem.paymentKey()=when(kind) {
+    "BILL","REQUEST","RECURRENCE"->debitKey()
+    "CARD_RECURRENCE"->if(accountId!=null)debitKey()else null
+    else->null
+}
+
+sealed interface OutlookRow {
+    data class Single(val item:CashTimelineItem):OutlookRow
+    data class Group(val key:ImportantBillGroupKey,val members:List<CashTimelineItem>):OutlookRow {
+        val funding=members.filter{it.needsFunding}
+        val paid=members.filter{it.awaitingConfirmation}
+        val cashRequiredMinor=funding.map{it.amountMinor}.knownTotal()
+        val accountDeltaMinor=funding.map{it.accountDeltaMinor}.knownTotal()
+        val cashEstimated=funding.any{it.estimated}
+    }
+}
+
+fun List<CashTimelineItem>.outlookRows():List<OutlookRow> {
+    val groups=filter{it.needsFunding||it.awaitingConfirmation}.groupBy{it.paymentKey()}
+    val emitted=mutableSetOf<ImportantBillGroupKey>()
+    return mapNotNull{item->
+        val key=item.paymentKey()
+        when {
+            key!=null&&(item.needsFunding||item.awaitingConfirmation)->
+                if(emitted.add(key))OutlookRow.Group(key,groups.getValue(key))else null
+            item.accountDeltaMinor!=0L||item.kind=="REQUEST"||item.issue=="PENDING_POSTING"->OutlookRow.Single(item)
+            else->null
+        }
+    }
+}
+
+fun CashTimeline.upcomingPaymentGroups()=steps.map{it.item}.outlookRows().filterIsInstance<OutlookRow.Group>()
+    .filter{it.funding.isNotEmpty()}
+    .sortedWith(compareBy<OutlookRow.Group>{it.key.scheduledDate}.thenBy{g->g.funding.any{it.estimated||it.issue!=null}}.thenBy{it.key.stableKey})
+    .take(3)
+
+internal fun BookSnapshot.pendingPostingKind(item:CashTimelineItem,asOf:String)=
+    if(item.kind=="ACTUAL"&&item.issue=="PENDING_POSTING"&&item.scheduledDate<=asOf)visibleById[item.sourceId]?.kind else null
+
+internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String)=timeline.steps.map{it.item}
+    .filter{it.date.startsWith(month)&&pendingPostingKind(it,timeline.asOf) !in listOf("INCOME","EXPENSE")}.outlookRows()
 
 data class FinancialDeadline(val accountId:String,val accountName:String,val currency:String,val planName:String,
     val billDate:String,val outstandingMinor:Long,val deadline:ChangeDeadline)

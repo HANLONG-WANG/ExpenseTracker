@@ -58,7 +58,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     val item=group.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
                     val obligation=outlookAmount(item.currency,group.outstandingMinor,group.hasUnconfirmed)
-                    val cash=outlookAmount(item.currency,group.cashRequiredMinor,group.hasUnconfirmed)
+                    val cash=outlookAmount(item.currency,group.cashRequiredMinor,group.cashEstimated)
                     val status=when {
                         !group.hasUnconfirmed->word("已确认待清偿","確定未返済額")
                         group.confirmedCount==0->word("本地预测待付","ローカル未払予測")
@@ -67,7 +67,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     val name=s.accounts.first{it.id==item.sourceId}.name+
                         if(group.count>1)word(" · ${group.count}笔"," · ${group.count}件")else""
                     ImportantEvent(item.scheduledDate+" · "+name,bank+" · "+item.currency,
-                        obligation,status+word(" / 仍需备款：","・今後必要な資金：")+obligation+" / "+cash+
+                        obligation,status+word(" / 仍需备款：","・今後必要な資金：")+cash+
                             if(group.count>1)word(" · 已确认 / 预测笔数：","・確定 / 予測の件数：")+"${group.confirmedCount} / ${group.predictedCount}"else"",
                         "important-payment-bill:${group.key.stableKey}",{onItem(item)},
                         warning=group.issues.isNotEmpty()||item.scheduledDate<value.timeline.asOf,last=group===payments.last())

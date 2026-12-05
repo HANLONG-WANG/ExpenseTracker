@@ -38,18 +38,47 @@ class ImportantItemsTest {
         fun p(id:String,kind:String="BILL",date:String=bill.item.scheduledDate,amount:Long?=300,payer:String?=bill.item.accountId,estimated:Boolean=false,
             paid:Long?=null,issue:String?=null)=bill.copy(item=bill.item.copy(id=id,kind=kind,sourceId=if(kind=="RECURRENCE")"occurrence:$id" else bill.item.sourceId,
             scheduledDate=date,amountMinor=amount,accountId=payer,estimated=estimated,paidTowardEstimateMinor=paid,issue=issue))
-        val groups=listOf(
-            p("bill:a"),p("bill:b",amount=200),p("cardOccurrence:sub:1",kind="CARD_RECURRENCE",estimated=true),
-            p("bill:paid",paid=500),p("bill:clearing",amount=0,issue="PENDING_CLEARING"),
-            p("cardOccurrence:unknown:1",kind="CARD_RECURRENCE",payer=null,issue="CARD_PAYMENT_CHOICE_REQUIRED"),
+        val payments=listOf(
+            p("bill:a",amount=1000),p("bill:b",amount=2000),p("cardOccurrence:sub:1",kind="CARD_RECURRENCE",amount=3000,estimated=true),
+            p("bill:paid",amount=null,estimated=true,paid=500),p("bill:clearing",amount=0,issue="PENDING_CLEARING"),
+            p("bill:other",amount=null,payer="payer"),p("cardOccurrence:unknown:1",kind="CARD_RECURRENCE",payer=null),
             p("occurrence:rent",kind="RECURRENCE"),p("occurrence:water",kind="RECURRENCE",amount=null,date="2026-10-01"),
-            p("bill:fee",amount=0,issue="FEE_PENDING",date="2026-11-20")).upcomingPaymentGroups()
-        // Overdue first; on the same day a known rent precedes the estimated card debit.
-        assertEquals(listOf("occurrence:water","occurrence:rent","bill:a","bill:fee"),groups.map{it.item.id})
-        val card=groups[2]
-        assertEquals(listOf("bill:a","bill:b","cardOccurrence:sub:1"),card.payments.map{it.item.id})
-        assertEquals(800L,card.cashRequiredMinor)
-        assertNull(groups[0].cashRequiredMinor)
+            p("bill:fee",amount=0,issue="FEE_PENDING",date="2026-11-20"))
+        val timeline=CashTimeline("2026-10-15","2026-11-30",emptyList(),payments.map{CashTimelineStep(it.item,null,null)})
+        val calendar=s.calendarRows(timeline,"2026-10").filterIsInstance<OutlookRow.Group>()
+        val card=calendar.first()
+        assertEquals(3,card.funding.size);assertEquals(2,card.paid.size);assertEquals(6000L,card.cashRequiredMinor)
+        assertNull(calendar.single{it.key.accountId=="payer"}.cashRequiredMinor)
+        val home=timeline.upcomingPaymentGroups()
+        assertEquals(listOf("occurrence:water","bill:other","occurrence:rent"),home.map{it.funding.first().id})
+        val cardOnly=timeline.copy(steps=timeline.steps.take(5)).upcomingPaymentGroups().single()
+        assertEquals(card,cardOnly)
+        val important=payments.take(5).billGroups().single()
+        assertEquals(3000L,important.cashRequiredMinor);assertFalse(important.cashEstimated)
+        assertTrue(important.hasUnconfirmed||important.estimated)
+        val reminder=s.paymentReminders(payments.take(5)).single()
+        assertEquals("repayment:"+important.key.stableKey,reminder.key)
+        assertEquals(important.outstandingMinor,reminder.amountMinor)
+        assertEquals(if(s.book.language=="ja")"請求4件"else "4笔账单",reminder.title)
+        val fee=timeline.copy(steps=timeline.steps.takeLast(1)).upcomingPaymentGroups().single()
+        assertEquals(0L,fee.cashRequiredMinor)
+    }
+
+    @Test fun calendarKeepsPendingRefundsTransfersFutureEntriesAndOriginalOverdueDates() {
+        val fixture=CashProjectionFixture(due="2026-09-28")
+        val events=listOf("EXPENSE","INCOME","REFUND","TRANSFER","EXPENSE").mapIndexed{i,kind->
+            EventEntity("b","e$i",kind,"bank",null,100,"JPY",100,if(i==4)"2026-10-02"else "2026-09-30","","")
+        }
+        val s=fixture.snapshot().copy(events=events)
+        val timeline=s.cashTimeline(fixture.graph,LocalDate.parse("2026-10-01"),LocalDate.parse("2026-10-31"))
+        val steps=events.map{e->CashTimelineStep(CashTimelineItem(e.id,if(e.kind=="TRANSFER")"TRANSFER"else "ACTUAL",e.id,
+            maxOf(timeline.asOf,e.date),e.kind,"bank","JPY",100,true,100,issue="PENDING_POSTING",scheduledDate=e.date),null,null)}
+        val rows=s.calendarRows(timeline.copy(steps=steps+timeline.steps),"2026-10")
+        assertEquals(listOf("e2","e3","e4"),rows.filterIsInstance<OutlookRow.Single>().map{it.item.id})
+        assertEquals("2026-09-28",rows.filterIsInstance<OutlookRow.Group>().single().key.scheduledDate)
+        assertEquals(listOf("EXPENSE","INCOME","REFUND",null,null),steps.map{s.pendingPostingKind(it.item,timeline.asOf)})
+        val request=timeline.steps.single().item.copy(kind="REQUEST",amountMinor=0,accountDeltaMinor=0,pendingRequestDetails=true)
+        assertEquals(OutlookRow.Single(request),listOf(request).outlookRows().single())
     }
 
     @Test fun effectiveDeadlinesAndPendingClearingDisappearOnlyWhenTheirObligationsAreResolved() {

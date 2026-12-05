@@ -491,10 +491,14 @@ curl -X POST --data-binary @result.json 'http://127.0.0.1:8787/admin/tasks/<task
 
 ### 首页接下来的付款（2026-12-05）
 
-- 首页「接下来的付款」只列仍需备款的债务还款与周期付款：信用卡/贷款整期扣款请求、未被请求覆盖的账单、银行或现金支付的周期账单，以及已算出还卡日的信用卡周期预测。普通消费（含未来日期或未确认结算）、转账、预留和预计收入不再列入，仍在付款日历和资金预测中。
-- 同一债务账户、同一原扣款日、同一付款账户、同币种的账单/请求/卡周期预测合为一行，标题为「账户名 · N笔」，金额为仍需备款合计（任一未知则显示金额未知）；单笔账单显示「账户名 · 计划名」。已付待实际请求额、已付足待清偿的项目只留在重要事项。顺序按原扣款日（过期在前），同日已确认先于预计，取前三行；空状态为「未来 90 天暂无已知付款安排」。
-- 单笔行仍打开实际还款预览；合并行打开该债务账户对应月份的账单页。底层现金时间线与日历、预测、备款、云端命令口径不变。
-- 回归：JVM `ImportantItemsTest#upcomingPaymentsMergeOneCardDebitAndKeepOnlyCashStillNeeded`；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，截图 `phase-c-outlook/*-home-next-payments.png` 已查看。
+- 首页「接下来的付款」只列仍需备款的债务还款与周期付款：信用卡/贷款整期扣款请求、未被请求覆盖的账单、银行或现金支付的周期账单，以及已算出还卡日的信用卡周期预测。普通消费（含未来日期或未确认结算）、转账、预留和预计收入不再列入，完整资金预测逐笔保留。
+- 同一债务账户、同一原扣款日、同一付款账户、同币种的账单/请求/卡周期预测合为一行，标题为「账户名 · N笔」，金额为仍需备款合计（任一未知则显示金额未知）；单笔账单显示「账户名 · 计划名」。已付待实际请求额、已付足待清偿的项目不计入首页笔数与金额。顺序按原扣款日（过期在前），同日已确认先于预计，取前三行；空状态为「未来 90 天暂无已知付款安排」。
+- 单笔行仍打开实际还款预览；合并行打开该债务账户对应月份的账单页。付款日历和风险弹层按同一扣款键合并，点开多笔组就地查看每笔原币、状态与处理入口。混合组另注已付待确认笔数，全组已付时备款为零。
+- 日历按有效日期选月，逾期安排显示原日期。已记支出、收入的待核分录移出日历；待到账退款、在途转账与未来普通分录保留。风险弹层仍逐笔解释当前账户的待核收支，跨币扣款另列账户影响。
+- 「全部事项」的仍需备款合计和 ≈ 只取待备款成员，待清偿合计与确认状态仍按整组计算。单笔还款提醒标题目前沿用账单名称（可能是商户名），标题调整登记为遗留项。
+- 组摘要与单笔行同一几何（日期列、标题、右对齐金额），在标题下以「展开 N 笔明细 ▾／收起明细 ▴」切换；明细缩进到标题列、不重复日期，magazine 用细实线、journal 用虚线、objects 在同一张卡内用轻分隔线。
+- 日历/风险弹层验证（2026-12-05）：JVM 全量通过（含 `ImportantItemsTest` 混合组、日历去留与提醒不变断言）；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest`、`FinancialProductionOverviewTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，`phase-c-outlook/*-{home-next-payments,calendar-group-collapsed,calendar-group-expanded,risk-group-expanded}.png` 已查看。
+- 首页初版验证记录：JVM `ImportantItemsTest#upcomingPaymentsMergeOneCardDebitAndKeepOnlyCashStillNeeded`；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，截图 `phase-c-outlook/*-home-next-payments.png` 已查看。
 
 ### 金融预测修正（2026-11-04）
 
