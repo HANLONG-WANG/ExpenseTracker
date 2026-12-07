@@ -22,6 +22,31 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version50AddsNoActivityAlongsideExistingSkips()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="no-activity-v50.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val repo=LedgerRepository(current)
+        val book=repo.createBook("照合",Currency.JPY)
+        val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        val skip=StatementReviewSkipEntity(book,bank,"2026-10-31",1)
+        current.fileWorkflowDao().putReviewSkips(listOf(skip))
+        current.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use {
+            restoreFixtureDatabase(it,50,"com.yohaku.expensetracker.data.db.YohakuDatabase/50.json")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            val dao=db.fileWorkflowDao()
+            assertEquals(listOf(skip),dao.reviewSkips(book).first())
+            assertTrue(dao.noActivity(book).first().isEmpty())
+            val row=StatementNoActivityEntity(book,bank,"2026-11-01","2026-11-01",2)
+            dao.putNoActivity(row)
+            assertEquals(listOf(row),dao.noActivity(book).first())
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version49UndoRestoresOriginalAllocationAndDetectsNewEvidence()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="repayment-v49.db"

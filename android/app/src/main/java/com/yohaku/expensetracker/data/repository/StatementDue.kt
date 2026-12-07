@@ -4,6 +4,9 @@ import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.AccountType
 import kotlinx.serialization.json.Json
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.first
+import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -11,16 +14,39 @@ import java.time.YearMonth
 data class StatementDuePeriod(val accountId:String,val start:LocalDate,val end:LocalDate,val card:Boolean,
     val paymentDate:LocalDate?,val missing:List<Pair<LocalDate,LocalDate>>)
 
+/** Bank statements normally use posting dates, card statements use purchase dates. */
+fun ReconcilePosting.noActivityDate() = if(credit) occurredDate else postedDate
+
+fun List<ReconcilePosting>.inStatementGap(accountId:String,from:String,to:String) =
+    filter { it.accountId==accountId && it.noActivityDate() in from..to }
+
+data class NoActivityStatus(val row:StatementNoActivityEntity,val postingCount:Int)
+
+fun StatementNoActivityEntity.status(postings:List<ReconcilePosting>) =
+    NoActivityStatus(this,postings.inStatementGap(accountId,from,to).size)
+
+suspend fun LedgerRepository.confirmNoActivity(bookId:String,accountId:String,from:String,to:String) = db.withTransaction {
+    val s=snapshot(requireNotNull(dao.book(bookId))).first()
+    require(s.accounts.any{it.id==accountId} && LocalDate.parse(from)<=LocalDate.parse(to)) {
+        "账户或日期区间无效 / 口座または期間が無効です"
+    }
+    require(s.reconciliationPostings().inStatementGap(accountId,from,to).isEmpty()) {
+        "这几天有记账，需要补充资料 / この期間には記録があります。資料を追加してください"
+    }
+    db.fileWorkflowDao().putNoActivity(StatementNoActivityEntity(bookId,accountId,from,to,clock.millis()))
+}
+
 const val STATEMENT_DUE_DELAY_DAYS=2L
 
 fun statementDuePeriods(accounts:List<AccountEntity>,rules:List<FinancialRuleEntity>,coverage:Map<String,List<Pair<LocalDate,LocalDate>>>,
-    skipped:Set<Pair<String,String>>,today:LocalDate):List<StatementDuePeriod> = accounts
+    skipped:Set<Pair<String,String>>,today:LocalDate, confirmations:List<NoActivityStatus> = emptyList()):List<StatementDuePeriod> = accounts
     .filter{it.active&&it.statementReminderEnabled&&it.type in setOf(AccountType.BANK.name,AccountType.CREDIT.name)}
     .flatMap{account->
         val card=account.type==AccountType.CREDIT.name
         var start=LocalDate.parse(account.openingDate)
         val periods=mutableListOf<StatementDuePeriod>()
-        val ranges=coverage[account.id].orEmpty()
+        val ranges=coverage[account.id].orEmpty()+confirmations.filter{it.row.accountId==account.id && it.postingCount==0}
+            .map{LocalDate.parse(it.row.from) to LocalDate.parse(it.row.to)}
         while(start<=today) {
             val billing=if(card)cardBilling(rules,account.id,start) else null
             val dates=billing?.let{billingDates(start,it)}

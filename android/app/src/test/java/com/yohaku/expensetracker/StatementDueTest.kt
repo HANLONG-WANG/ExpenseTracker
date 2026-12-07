@@ -2,6 +2,9 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.db.AccountEntity
 import com.yohaku.expensetracker.data.db.FinancialRuleEntity
+import com.yohaku.expensetracker.data.db.StatementNoActivityEntity
+import com.yohaku.expensetracker.data.repository.status
+import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
 import com.yohaku.expensetracker.data.repository.statementDuePeriods
 import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.encodeToString
@@ -32,6 +35,18 @@ class StatementDueTest {
         val excluded=closing15.copy(json=closing15.json.replace("\"closingDayInCurrentBill\":true","\"closingDayInCurrentBill\":false"))
         assertEquals(listOf("card 2026-10-15..2026-11-14","card 2026-09-20..2026-10-14"),due("2026-11-16",listOf(card),listOf(excluded)))
         assertEquals(listOf("card 2026-10-01..2026-10-31","card 2026-09-20..2026-09-30"),due("2026-11-13",listOf(card),emptyList()))
+    }
+
+    @Test fun noActivityCoversGapUntilABankPostingAppears() {
+        val day="2026-11-01"
+        val confirmation=StatementNoActivityEntity("b","bank",day,day,1)
+        val source=mapOf("bank" to listOf(d("2026-11-02") to d("2026-11-30")))
+        fun periods(posts:List<ReconcilePosting>)=statementDuePeriods(listOf(bank.copy(openingDate=day)),emptyList(),
+            source,emptySet(),d("2026-12-02"),listOf(confirmation.status(posts)))
+        assertTrue(periods(emptyList()).isEmpty())
+        val posting=ReconcilePosting("b","bank","p","e","JPY",java.math.BigDecimal.TEN,"out",day,"2026-10-31")
+        assertEquals(listOf(d(day) to d(day)),periods(listOf(posting)).single().missing)
+        assertEquals(1,confirmation.status(listOf(posting)).postingCount)
     }
 
     @Test fun onlyFullyCoveredOrSkippedPeriodsDisappear() {

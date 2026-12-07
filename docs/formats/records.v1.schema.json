@@ -610,7 +610,7 @@
       }
     },
     "workflows": {
-      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds. credit_limit_backfill carries previousConfigId, basisDate, accountId and one exact movement for a source in the selected records.",
+      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds. credit_limit_backfill carries previousConfigId, basisDate, accountId and one exact movement for a source in the selected records. statement_no_activity is a read-only user confirmation, included only when its entire inclusive date range is in scope. valid reflects whether the account has zero reconciliation postings in that range at export time.",
       "type": "array",
       "items": {
         "type": "object",
@@ -634,7 +634,49 @@
           "kind",
           "name",
           "values"
-        ]
+        ],
+        "if": {
+          "properties": {
+            "kind": {
+              "const": "statement_no_activity"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "values": {
+              "type": "object",
+              "properties": {
+                "accountId": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "to": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "confirmedAt": {
+                  "type": "integer",
+                  "description": "Unix time in milliseconds."
+                },
+                "valid": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "accountId",
+                "from",
+                "to",
+                "confirmedAt",
+                "valid"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
       }
     }
   },

@@ -24,7 +24,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 ## 银行/信用卡转换
 
 1. 从任务附带的标识说明中，将 `book_id`、`account_id`、`account_currency` 原样填入。不要按账户名称猜ID，不需要完整卡号。
-2. 填写 `file_id`、`from`/`to`（包含首尾）、`source`、`complete`、`issues`。缺页/筛选/缺行时 `complete:false`。`issues` 只写看了页面也看不出、需要用户处理的具体问题（某行看不清、缺页等），每条一句并指明哪一行，没有就留空；不写规则说明、免责声明或“无法核对”类的话，匹配和差额由应用计算。
+2. 填写 `file_id`、`from`/`to`（包含首尾；表示原件能证明已完整列出交易的日期范围，不是首末笔交易日。原件印有查询/对象期间时照填；能看到边界外相邻交易时可延伸到该交易的次日/前一日，该行不入 rows；都没有时按首末笔交易日填，不用请求范围补足）、`source`、`complete`、`issues`。缺页/筛选/缺行时 `complete:false`。`issues` 只写看了页面也看不出、需要用户处理的具体问题（某行看不清、缺页等），每条一句并指明哪一行，没有就留空；不写规则说明、免责声明或“无法核对”类的话，匹配和差额由应用计算。
 3. 明确 `date_basis`：`posted_date` 表示实际入账日，`occurred_date` 表示交易发生日。每行 `date` 必须采用该语义；若对应可选日期也提供，两者必须相同。银行账户通常用入账日，信用卡通常用明细列出的利用日；按资料格式判断，只有资料本身确实看不出时才向用户核对。收支方向按金额栏或正负号判断。
 4. 每行填写唯一 `row_id`、`date`、`direction`、`settlement`、`summary`；银行原流水号/页行号放 `source_ref`。同日同额真实多笔必须保留各行。摘要原文保留，转换辅助解释另放 `note`。
 5. `settlement` 是此账户的实际入账金额（币种必须与账户一致），流入in、流出out。信用卡消费out、还款退款in。银行付款out、收款in。可选 `original`、`occurred_date`、`posted_date`、`fees`、`exchange_rate` 只填已知事实；`event_hint` 可为expense/income/transfer/repayment/refund/borrowing，仅辅助查找。

@@ -108,7 +108,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     preferences?.commandValues(bookId)?.forEach{(key,value)->add(key,"preference",key){put("value",value)}}
     db.csvImportDao().batches(bookId).first().forEach{batch->add(batch.id,"csv_batch",batch.fileName){put("rowCount",batch.rowCount);put("importedCount",batch.importedCount);put("accountId",batch.accountId);put("trashed",batch.undoGroupId!=null)}}
     db.monthlyDao().plan(bookId)?.let{plan->add(bookId,"monthly_plan","月度计划 / 月の計画"){put("text",plan.text)}}
-    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement coverage, source versions, component/bill links, row associations and candidates, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
+    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement coverage, user-confirmed no-activity ranges, source versions, component/bill links, row associations and candidates, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
     val generated=instant.toString()
     val export=LedgerContextExport(book_id=bookId,generatedAt=generated,coverage=coverage,items=items.sortedWith(compareBy<ContextItem>{it.kind}.thenBy{it.id}),contextDigest="",asOfDate=asOf,zoneId=clock.zone.id)
     val context=export.copy(contextDigest=digest(encoded(export).jsonObject.let{JsonObject(it.filterKeys{k->k!="contextDigest"})}))
@@ -147,6 +147,15 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 put("sourceBatchId",r.sourceBatchId);put("sourceRows",encoded(includedRows.map{it.row_id}));put("sourceVersion",original?.batch?.fingerprint)
                 put("billIds",encoded(facts.billIds));put("reflected",encoded(facts.reflected.filter{it.eventId in selectedIds}))
                 put("adjustmentIndices",encoded(facts.adjustments.map{it.index}));put("reflectedComplete",facts.reflectedKnown&&facts.reflected.all{it.eventId in selectedIds})
+            })
+        }
+        db.fileWorkflowDao().noActivity(bookId).first().filter { row ->
+            (scope.mode!="account" || row.accountId==scope.account) &&
+                (scope.from==null || row.from>=scope.from) && (scope.through==null || row.to<=scope.through)
+        }.forEach { row ->
+            workflows+=ContextItem("${row.accountId}:${row.from}","statement_no_activity","${row.from} — ${row.to}",buildJsonObject {
+                put("accountId",row.accountId);put("from",row.from);put("to",row.to)
+                put("confirmedAt",row.confirmedAt);put("valid",row.status(s.reconciliationPostings()).postingCount==0)
             })
         }
         val allowedPostings=s.storedPostings.filter{it.eventId in selectedIds}.map{it.id}.toSet()

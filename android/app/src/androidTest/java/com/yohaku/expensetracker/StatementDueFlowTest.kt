@@ -28,10 +28,10 @@ class StatementDueFlowTest {
     private lateinit var repo:LedgerRepository
     private lateinit var vm:AppViewModel
     private val mounted=androidx.compose.runtime.mutableStateOf(true)
-    @Before fun setup() {
+    private fun setup(instant:String) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
-        repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-13T03:00:00Z"),ZoneOffset.UTC))
+        repo=LedgerRepository(db,Clock.fixed(Instant.parse(instant),ZoneOffset.UTC))
         val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{if(mounted.value)NativeApp(vm,haptics=RecordingHapticOutput())}
     }
     @After fun close(){
@@ -48,7 +48,67 @@ class StatementDueFlowTest {
     }
     private fun dueLine()=ui.onAllNodesWithTag("home-statement-due").fetchSemanticsNodes()
 
+    @Test fun confirmAndRevokeMissingDayAcrossLooks() {
+        setup("2026-12-03T03:00:00Z")
+        for((theme,language) in testLooks(this@StatementDueFlowTest)) {
+            val day="2026-11-01"
+            val (book,bank,batch)=runBlocking {
+                val book=repo.createBook("生活",Currency.JPY,theme,language,startDate=day)
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+                val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,1000),day)
+                val balance=FileMoney("JPY","1000")
+                val file=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY","2026-11-02","2026-11-30","posted_date",true,"test",emptyList(),emptyList(),
+                    opening_balance=StatementBalance("2026-11-02",balance))
+                val previous=file.copy(file_id=repo.id(),from="2026-10-31",to="2026-10-31",opening_balance=null,
+                    closing_balance=StatementBalance("2026-10-31",balance))
+                for(statement in listOf(previous,file)) {
+                    db.fileWorkflowDao().insertStatement(StatementBatchEntity(book,statement.file_id,bank,statement.file_id,FileProtocols.json.encodeToString(statement),0))
+                }
+                vm.preferences.select(book)
+                Triple(book,bank,file.file_id)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("home")}
+            fun tap(tag:String)=ui.onNodeWithTag(tag).performScrollTo().performClick()
+            val gap="no-activity-gap-$bank-$day"
+            ui.waitUntil(10000){dueLine().isNotEmpty()}
+            tap("home-statement-due")
+            ui.onNodeWithTag(gap).performScrollTo();shot("$theme-$language-gap-card")
+            tap(gap)
+            ui.onNodeWithText(if(language=="ja")"前後の残高が一致" else "余额前后衔接",substring=true).assertExists()
+            shot("$theme-$language-gap-confirm")
+            tap("no-activity-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-due-history").fetchSemanticsNodes().isNotEmpty() &&
+                ui.onAllNodesWithTag(gap).fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
+            tap("sheet-close")
+            ui.runOnIdle{vm.selectedStatementBatch.value=batch;vm.navigate("statements")}
+            ui.revealOnPage("statement-summary")
+            ui.onNodeWithText(if(language=="ja")"取引なしを確認済み" else "已确认无交易",substring=true).assertExists()
+            shot("$theme-$language-gap-statement")
+            ui.runOnIdle{vm.navigate("home")}
+            tap("home-statement-due")
+            val revoke="no-activity-revoke-$bank-$day"
+            ui.onNodeWithTag(revoke).assertExists()
+            shot("$theme-$language-gap-history")
+            tap(revoke)
+            ui.waitUntil(10000){ui.onAllNodesWithTag(revoke).fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
+            tap("sheet-close")
+            ui.onNodeWithTag(gap).assertExists()
+            runBlocking {
+                val category=repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)
+                repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="100",date=day,note="早餐"))
+            }
+            tap(gap)
+            ui.waitUntil(10000){ui.onAllNodesWithTag("no-activity-conflicts").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("no-activity-confirm").assertDoesNotExist()
+            shot("$theme-$language-gap-conflicts")
+            tap("sheet-close")
+            tap("sheet-close")
+        }
+    }
+
     @Test fun closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped() {
+        setup("2026-11-13T03:00:00Z")
         for((theme,language) in testLooks(this@StatementDueFlowTest)) {
             val (book,bank,card)=runBlocking {
                 val b=repo.createBook("生活",Currency.JPY,theme,language);repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))

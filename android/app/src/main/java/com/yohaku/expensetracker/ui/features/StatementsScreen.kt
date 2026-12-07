@@ -32,6 +32,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val busy by vm.busy.collectAsStateWithLifecycle()
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
+    val confirmations by remember(s.book.id){vm.repository.db.fileWorkflowDao().noActivity(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val projections=balanceReviewProjections()
     val batches=remember(projections){projections.map{it.batch}}
     val active=projections.find{it.batch.id==selected}?:projections.lastOrNull()
@@ -298,6 +299,11 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             ThemeAuditPanel(account.name,Modifier.testTag("statement-summary")) {
                 ReviewCounts(settledRows.size,reviewRows.pending,p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
+                val adjacentFrom=java.time.LocalDate.parse(file.from).minusDays(1).toString()
+                val adjacentTo=java.time.LocalDate.parse(file.to).plusDays(1).toString()
+                confirmations.filter{it.accountId==account.id && it.to>=adjacentFrom && it.from<=adjacentTo}.forEach {
+                    YText(noActivityLabel(it.status(postings.values.toList())),12)
+                }
                 val target=origins.firstNotNullOfOrNull{it.target}
                 RecordFacts(listOfNotNull(word("文件区间","明細期間") to "${file.from} — ${file.to}",
                     word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日"),

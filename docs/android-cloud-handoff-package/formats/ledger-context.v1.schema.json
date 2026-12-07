@@ -18,6 +18,7 @@
       "type": "string"
     },
     "coverage": {
+      "description": "User-confirmed no-activity ranges are exported only in the workflows of separately selected records.",
       "type": "array",
       "items": {
         "type": "string"

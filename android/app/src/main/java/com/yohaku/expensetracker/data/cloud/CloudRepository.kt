@@ -38,6 +38,7 @@ import java.util.zip.ZipFile
 internal const val STATEMENT_TASK_RULES="""- 日期：银行账户用流水上的入账日（date_basis=posted_date）；信用卡用明细上列出的日期，通常是利用日（occurred_date）。收支方向按金额栏（支出/入金、正负号）判断。按资料格式判断即可，只有资料本身确实看不出时才要求补充。
 - request_amount_basis=true 时，原件明确写有抵付前总额或还款后剩余时填 statement_info.amount_basis=gross/remaining，原件的截至时点（含时区）填 amount_as_of。缺依据留空。
 - 本任务声明 $STATEMENT_EVIDENCE_PROFILE（context.statement_output）。complete 只表示 from–to 的交易覆盖，rows 仅放按 date_basis 落在区间内的真实收支。
+- from/to 是原件能证明已完整列出交易的日期范围，不是第一笔、最后一笔交易的日期。原件印有查询期间或对象期间时照填；截图在边界外还能看到相邻交易（列表连续未断）时，from 可填到该交易的次日、to 可填到该交易的前一日，边界外的行不放入 rows；两者都没有时按首末笔交易日填写，不用 statement_target 的范围补足。
 - 按原件提取 statement_info 的 original_period（账期月）及原件所列 period_from/period_to、closing_date、payment_date、本金、费用、合计；scope 区分 whole_period / single_installment / unspecified；status 为 provisional / confirmed / unspecified。未说明不能推为暂定或确定。
 - components_complete 单独表示本期应付组成是否齐全。components 列当期份额、息费或往期结转，引用本批 row_id 或原利用日、原期及来源。payment 可写 method、installment_number、installment_count；行的当期份额填 current_share。
 - 余额核对需保留原件可见的行后余额、页行和明确发生时刻（occurred_at 含偏移）。发生时刻不代表银行入账先后；不要用截图上传顺序、数组位置或自拟时间补足同日顺序。

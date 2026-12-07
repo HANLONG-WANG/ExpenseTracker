@@ -19,6 +19,11 @@ data class StatementBatchEntity(val bookId: String, val id: String, val accountI
 ])
 data class StatementReviewSkipEntity(val bookId: String, val accountId: String, val periodEnd: String, val skippedAt: Long)
 
+@Entity(tableName = "statement_no_activity", primaryKeys = ["bookId", "accountId", "from"], foreignKeys = [
+    ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"])
+])
+data class StatementNoActivityEntity(val bookId:String, val accountId:String, val from:String, val to:String, val confirmedAt:Long)
+
 @Entity(tableName = "receipt_exports", primaryKeys = ["bookId", "bundleId", "part"], foreignKeys = [
     ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"])
 ], indices = [Index("bookId")])
@@ -77,6 +82,13 @@ interface FileWorkflowDao {
     @Upsert suspend fun putReviewSkips(skips: List<StatementReviewSkipEntity>)
     @Query("DELETE FROM statement_review_skips WHERE bookId=:bookId AND accountId=:accountId")
     suspend fun clearReviewSkips(bookId: String, accountId: String)
+    @Query("SELECT * FROM statement_no_activity WHERE bookId=:bookId ORDER BY confirmedAt DESC")
+    fun noActivity(bookId:String):Flow<List<StatementNoActivityEntity>>
+    @Upsert suspend fun putNoActivity(row:StatementNoActivityEntity)
+    @Query("DELETE FROM statement_no_activity WHERE bookId=:bookId AND accountId=:accountId AND `from`=:from")
+    suspend fun deleteNoActivity(bookId:String,accountId:String,from:String)
+    @Query("DELETE FROM statement_no_activity WHERE bookId=:bookId AND accountId=:accountId")
+    suspend fun clearNoActivity(bookId:String,accountId:String)
     @Insert suspend fun insertExport(export: ReceiptExportEntity)
     @Query("SELECT * FROM receipt_exports WHERE bookId=:bookId AND bundleId=:bundleId AND part=:part")
     suspend fun exportPart(bookId:String,bundleId:String,part:Int):ReceiptExportEntity?
