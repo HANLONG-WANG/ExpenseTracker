@@ -308,6 +308,7 @@ class StatementFileWorkflowTest {
                 repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
                 val account=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
                 val category=repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)
+                repo.saveCategory(b,"日用品",EntryKind.EXPENSE,category)
                 for(amount in listOf("990","1010","1200"))repo.saveEntry(b,EntryDraft(accountId=account,categoryId=category,amount=amount,date="2026-10-14",merchant="店"))
                 vm.preferences.select(b);b
             }
@@ -365,8 +366,11 @@ class StatementFileWorkflowTest {
             ui.revealOnPage("statement-status-${diff.row_id}").assertTextEquals(text("已确认差异","差異確認済み"))
             val missing=source.rows[3]
             pageClick("statement-supplement-${missing.row_id}");click("statement-supplement-kind")
-            click("select-option-"+text("补记类型","記録の種類")+"-1");click("review-category")
-            click("select-option-"+text("记账分类","記録のカテゴリ")+"-1");click("review-add")
+            click("select-option-"+text("补记类型","記録の種類")+"-1");click("select-trigger-"+text("记账分类","記録のカテゴリ"))
+            shot("$theme-$language-supplement-category")
+            val child=state().categories.single{it.name=="日用品"&&it.parentId!=null}
+            click("category-select-option-${child.id}")
+            click("review-add")
             assertEquals(3,state().events.size)
             click("review-confirm")
             ui.waitUntil(10000){!vm.busy.value&&state().events.size==4}

@@ -172,8 +172,10 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             }
             if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+row.event_hint,11)
             suggestion?.let{id->YText(word("历史同名商户建议","同名店舗の履歴による提案")+" · "+s.categories.first{it.id==id}.name,11)}
-            YSelect(word("记账分类","記録のカテゴリ"),category,listOf(null to word("暂留待选","保留・未選択"))+
-                s.categories.filter{it.kind==kind&&s.categoryEnabled(it.id)}.map{it.id as String? to it.name},{category=it},Modifier.testTag("review-category"))
+            val categories=s.categories.filter{it.kind==entryKind.name}
+            CategorySelectField(word("记账分类","記録のカテゴリ"),categories,categories.filter{s.categoryEnabled(it.id)},
+                category,{category=it},Modifier.testTag("review-category"))
+            if(category!=null)YLink(word("清除分类选择","カテゴリの選択を解除"),{category=null})
             if(baseRequired)YField(word("本位币金额","基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},numeric=true)
             YButton(word("预览补记","追加記録を確認"),{onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull()))},
                 Modifier.fillMaxWidth().testTag("review-add"),primary=true,enabled=dateConfirmed&&category!=null&&(!baseRequired||baseAmount.isNotBlank())&&
