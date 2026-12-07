@@ -93,6 +93,17 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
+@Composable internal fun <T> CategoryChildGrid(children: List<T>, cell: @Composable (T) -> Unit) {
+    for (pair in children.chunked(2)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (child in pair) {
+                Box(Modifier.weight(1f)) { cell(child) }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
 @Composable internal fun CategoryManageGroup(id:String,name:String,favorite:Boolean,children:List<Pair<String,String>>,onParent:()->Unit,onChild:(String)->Unit,onAdd:()->Unit,first:Boolean=false,icon:String=DEFAULT_CATEGORY_ICON,iconOf:(String)->String={DEFAULT_CATEGORY_ICON},inherits:(String)->Boolean={false}) {
     val t=LocalYohaku.current
     val frame=when(t.id){
@@ -115,12 +126,14 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         val inset=if(t.id=="magazine")Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=18.dp,end=16.dp,bottom=12.dp) else Modifier.padding(start=if(t.id=="objects")16.dp else 35.dp,end=16.dp,bottom=12.dp)
         Column(Modifier.fillMaxWidth().padding(start=if(t.id=="magazine")22.dp else 0.dp,top=if(t.id=="objects"&&children.isNotEmpty())7.dp else 0.dp).testTag("category-manage-children-$id").then(inset)){
-            children.forEach{(id,label)->
+            CategoryChildGrid(children) { (id,label) ->
                 Column(Modifier.fillMaxWidth().padding(bottom=if(t.id=="objects")7.dp else 0.dp).testTag("category-manage-child-$id").clickable(role=Role.Button){onChild(id)}){
-                    Row(Modifier.fillMaxWidth().then(if(t.id=="objects")Modifier.background(Color(0xfffff7e8),RoundedCornerShape(9.dp)) else Modifier).padding(horizontal=if(t.id=="objects")12.dp else 0.dp,vertical=if(t.id=="objects")13.dp else 14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                    Row(Modifier.fillMaxWidth().then(if(t.id=="objects")Modifier.background(Color(0xfffff7e8),RoundedCornerShape(9.dp)) else Modifier).padding(horizontal=if(t.id=="objects")12.dp else 0.dp,vertical=if(t.id=="objects")13.dp else 14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         CategoryIconBadge(iconOf(id),CategoryBadge.SMALL)
-                        YText(label,if(t.id=="journal")17 else 12,Modifier.weight(1f),lineHeightMultiplier=if(t.id=="journal")25f/17 else 17f/12,cssLineBox=true)
-                        if(inherits(id))YText(word("沿用一级","親と同じ"),if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f)
+                        Column(Modifier.weight(1f)) {
+                            YText(label,if(t.id=="journal")17 else 12,lineHeightMultiplier=if(t.id=="journal")25f/17 else 17f/12,cssLineBox=true)
+                            if(inherits(id))YText(word("沿用一级","親と同じ"),if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f)
+                        }
                         YText("↗",12,color=t.muted,number=true,lineHeightMultiplier=17f/12,cssLineBox=true)
                     }
                     if(t.id=="journal")CategoryRule(t.line,true)

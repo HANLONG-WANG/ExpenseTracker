@@ -317,7 +317,7 @@ class SetupPresentationTest {
         }
         assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun categoryManagementRowsMatchSourceForOneAndTwoChildren(){
+    @Test fun categoryManagementChildrenUseTwoColumns(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val count=mutableIntStateOf(1);var chosen=""
         val i=InstrumentationRegistry.getInstrumentation()
@@ -325,9 +325,10 @@ class SetupPresentationTest {
         val folder=File(i.targetContext.filesDir,"verification/category-manage-rows$suffix").also{it.mkdirs()}
         val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,count,tag,top,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
-            CategoryManageGroup("food","餐饮",false,(0 until count.intValue).map{"child$it" to "咖啡"},{chosen="parent"},{chosen=it},{chosen="add"},first=true)
+            val names=if(language.value=="ja")listOf("コーヒー","ランチ","おやつ") else listOf("咖啡","午餐","点心")
+            CategoryManageGroup("food",if(language.value=="ja")"食事" else "餐饮",false,names.take(count.intValue).mapIndexed{index,name->"child$index" to name},{chosen="parent"},{chosen=it},{chosen="add"},first=true)
         }}}
-        for((t,l) in testLooks(this@SetupPresentationTest))for(n in 1..2){
+        for((t,l) in testLooks(this@SetupPresentationTest))for(n in listOf(1,3)){
             ui.runOnIdle{theme.value=t;language.value=l;count.intValue=n}
             ui.onNodeWithTag("category-manage-group-food").performScrollTo()
             val origin=ui.onNodeWithTag("category-manage-group-food").getUnclippedBoundsInRoot().top
@@ -337,9 +338,19 @@ class SetupPresentationTest {
             val childHeight=when(t){"journal"->56f;"objects"->53f;else->46f}
             val childStep=childHeight+if(t=="objects")7f else 0f
             val addHeight=if(t=="journal")49f else 44f
-            val expected=mutableListOf(Triple("category-manage-group-food",0f,childTop+n*childStep+addHeight+12+if(t=="journal")1f else 0f),Triple("category-manage-parent-food",parentTop,parentHeight),Triple("category-manage-children-food",childTop,n*childStep+addHeight+12))
-            for(k in 0 until n)expected+=Triple("category-manage-child-child$k",childTop+k*childStep,childHeight)
-            expected+=Triple("category-manage-add-food",childTop+n*childStep,addHeight)
+            val rows=(n+1)/2
+            val expected=mutableListOf(Triple("category-manage-group-food",0f,childTop+rows*childStep+addHeight+12+if(t=="journal")1f else 0f),Triple("category-manage-parent-food",parentTop,parentHeight),Triple("category-manage-children-food",childTop,rows*childStep+addHeight+12))
+            for(k in 0 until n)expected+=Triple("category-manage-child-child$k",childTop+(k/2)*childStep,childHeight)
+            expected+=Triple("category-manage-add-food",childTop+rows*childStep,addHeight)
+            if(n==3){
+                val cells=(0 until n).map{ui.onNodeWithTag("category-manage-child-child$it").getUnclippedBoundsInRoot()}
+                assertEquals(cells[0].top,cells[1].top)
+                assertTrue(cells[0].right<cells[1].left)
+                assertEquals(cells[0].left,cells[2].left)
+                assertTrue(cells[2].top>=cells[0].bottom)
+                ui.onNodeWithTag("category-manage-child-child1").performClick()
+                ui.runOnIdle{assertEquals("child1",chosen)}
+            }
             for((tag,top,height) in expected){
                 val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot();csv.appendText("$t,$l,$n,$tag,${(r.top-origin).value},${(r.bottom-r.top).value}\n")
                 if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){

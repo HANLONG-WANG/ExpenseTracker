@@ -64,7 +64,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     ArchivedCategoryRow(c,if(c.parentId==null)c.name else s.path(c.id),
                         if(c.parentId!=null)word("二级分类 · 一级仍在使用","子カテゴリ・親は使用中") else if(children.isEmpty())word("一级分类","親カテゴリ") else word("一级分类 · 连同 ${children.size} 个子分类","親カテゴリ・子 ${children.size} 件を含む"),
                         resolveCategoryIcon(c.id,s.categories),{onEdit(c)},{onRestore(c)})
-                    children.forEach{child->ArchivedChildRow(child,resolveCategoryIcon(child.id,s.categories)){onEdit(child)}}
+                    CategoryChildGrid(children) { child -> ArchivedChildRow(child,resolveCategoryIcon(child.id,s.categories)){onEdit(child)}}
                 }
             }
         }
@@ -98,10 +98,12 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable private fun ArchivedChildRow(c:CategoryEntity,icon:String,onOpen:()->Unit) {
     val t=LocalYohaku.current
-    Row(Modifier.fillMaxWidth().testTag("category-archived-child-${c.id}").clickable(role=Role.Button,onClick=onOpen).padding(start=if(t.id=="objects")24.dp else 36.dp,top=9.dp,bottom=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Row(Modifier.fillMaxWidth().testTag("category-archived-child-${c.id}").clickable(role=Role.Button,onClick=onOpen).padding(start=6.dp,top=9.dp,bottom=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         YText(if(t.id=="journal")"↳" else "└",if(t.id=="journal")13 else 10,color=t.line,lineHeightMultiplier=1.5f)
         CategoryIconBadge(icon,CategoryBadge.SMALL,Modifier.alpha(.45f))
-        YText(c.name,if(t.id=="journal")15 else 11,Modifier.weight(1f),color=t.muted,lineHeightMultiplier=1.6f,cssLineBox=true)
-        if(!c.active)YText(word("单独归档","個別にアーカイブ"),if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f)
+        Column(Modifier.weight(1f)) {
+            YText(c.name,if(t.id=="journal")15 else 11,color=t.muted,lineHeightMultiplier=1.6f,cssLineBox=true)
+            if(!c.active)YText(word("单独归档","個別にアーカイブ"),if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f)
+        }
     }
 }
