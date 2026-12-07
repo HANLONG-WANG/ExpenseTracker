@@ -97,7 +97,7 @@ interface YohakuDao {
     @Upsert suspend fun putFriend(friend:FriendEntity)
     @Query("SELECT * FROM friends WHERE bookId=:bookId AND id=:id") suspend fun friend(bookId:String,id:String):FriendEntity?
     @Upsert suspend fun putParticipant(participant:ActivityParticipantEntity)
-    @Query("SELECT * FROM activity_participants WHERE bookId=:bookId AND activityId=:activityId ORDER BY position") suspend fun participants(bookId:String,activityId:String):List<ActivityParticipantEntity>
+    @Query("SELECT * FROM activity_participants WHERE bookId=:bookId AND activityId=:activityId ORDER BY position, friendId") suspend fun participants(bookId:String,activityId:String):List<ActivityParticipantEntity>
     @Upsert suspend fun putTreat(treat:TreatEntity)
     @Query("SELECT * FROM treats WHERE bookId=:bookId AND id=:id") suspend fun treat(bookId:String,id:String):TreatEntity?
     @Query("SELECT * FROM treats WHERE bookId=:bookId AND eventId=:eventId") suspend fun eventTreat(bookId:String,eventId:String):TreatEntity?

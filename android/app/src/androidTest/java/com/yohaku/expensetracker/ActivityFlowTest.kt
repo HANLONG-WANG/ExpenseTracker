@@ -139,7 +139,21 @@ class ActivityFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.reserves?.size==1&&!vm.busy.value}
             tap(text("别人付款 · 记录互请","友達の支払・ごちそうを記録"))
             ui.onNodeWithTag("field-"+text("这次是什么","何の支払？")).performScrollTo().performTextReplacement("午餐")
-            ui.onNodeWithTag("field-"+text("整单金额","全体額")).performScrollTo().performTextReplacement("3000")
+            fun tagTap(tag:String){ui.onNodeWithTag(tag).performScrollTo().performClick()}
+            val splitLabel=text("份额分配","取り分の分け方")
+            tagTap("select-trigger-$splitLabel")
+            tap(text("指定金额","金額指定"))
+            val originalLabel=text("原始币种","元の通貨")
+            tagTap("select-trigger-$originalLabel")
+            tap("USD")
+            ui.onNodeWithTag("field-"+text("整单金额","全体額")).performScrollTo().performTextReplacement("20")
+            ui.onNodeWithTag("field-"+text("本位币折算","基準通貨への換算")+" · JPY").performScrollTo().performTextReplacement("3000")
+            ui.onNodeWithTag("field-"+text("本人份额 · 原币 USD","自分の取り分 · 元通貨 USD")).performScrollTo().performTextReplacement("10")
+            val friendAmount=ui.onNodeWithTag("field-"+text("朋友A份额 · 原币 USD","朋友Aの取り分 · 元通貨 USD"))
+            friendAmount.performScrollTo().performTextReplacement("10")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            clearHeader(friendAmount)
+            shot("$theme-$language-treat-amounts",true,reset=false)
             tap(text("预览份额","取り分を確認"));shot("$theme-$language-portions",true)
             confirmStale(text("确认互请记录","ごちそう記録を確定"),"treat")
             assertEquals("午餐",runBlocking{repo.snapshot(repo.dao.book(book)!!).first().treats.single{it.eventId==null}.name})
@@ -173,6 +187,31 @@ class ActivityFlowTest {
             ui.runOnIdle{vm.navigate("life")}
             tap(text("退出记录模式","記録モードを終了"))
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.features?.activeActivityId==null&&!vm.busy.value}
+            ui.runOnIdle{vm.openActivity.value=activity}
+            val treatId=edited.treats.single{it.eventId==null}.id
+            val restoreTag="restore-treat-$treatId"
+            tap(text("删除这次互请","このごちそうを削除"))
+            ui.onNodeWithText(text("将撤去朋友A替你承担的 ¥1,500","朋友Aがあなたの分として負担した ¥1,500 を往来から除きます。")).assertExists()
+            shot("$theme-$language-treat-remove",true)
+            tagTap("treat-remove-confirm-$treatId")
+            ui.waitUntil(10000){ui.onAllNodesWithTag(restoreTag).fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+            ui.onNodeWithTag(restoreTag).performScrollTo()
+            ui.onNodeWithText(text("已删除的互请","削除したごちそう"),substring=true).assertExists()
+            shot("$theme-$language-treat-deleted",false,reset=false)
+
+            val modeLabel=text("本账本活动功能","この帳簿のシーン機能")
+            tap(modeLabel)
+            val readOnly=text("开启活动功能后可修正、删除或恢复互请","シーン機能を有効にすると、ごちそうの修正・削除・復元ができます")
+            ui.waitUntil(10000){ui.onAllNodesWithText(readOnly).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText(readOnly).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag(restoreTag).assertDoesNotExist()
+            shot("$theme-$language-treat-readonly",false,reset=false)
+            tap(modeLabel)
+            ui.waitUntil(10000){ui.onAllNodesWithTag(restoreTag).fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+            tagTap(restoreTag)
+            ui.waitUntil(10000){ui.onAllNodesWithTag(restoreTag).fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
+            ui.onNodeWithText(text("修正份额","取り分を修正")).performScrollTo().assertIsDisplayed()
+            assertEquals(1500L,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().friendBalances(activity).single().difference})
         }
     }
     @Test fun crossMonthReserveAndEndedActivityRuleInEveryThemeAndLanguage() {

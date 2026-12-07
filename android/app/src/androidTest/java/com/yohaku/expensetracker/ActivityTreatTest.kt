@@ -49,6 +49,34 @@ class ActivityTreatTest {
         repo.deleteEntry(book,id);assertEquals(-1500L,snapshot().friendBalances(activity).first{it.friend.id==a}.difference)
         repo.restoreEntry(book,id);assertEquals(1500L,snapshot().friendBalances(activity).first{it.friend.id==a}.difference)
     }
+    @Test fun ownTreatStopsCountingWhenConfirmedRefundsCoverTheOriginalCurrency()=runBlocking {
+        val expense=repo.saveEntry(book,draft("100").copy(originalCurrency=Currency.USD,accountAmount="15000",
+            settlementConfirmed=true,treatEnabled=true,treatFriends=listOf(a)))
+        suspend fun iGive()=snapshot().friendBalances(activity).first{it.friend.id==a}.iGive
+        assertEquals(7500L,iGive())
+        val partial=RefundInput(expense,Money(Currency.USD,4000),account,Money(Currency.JPY,5920),Money(Currency.JPY,5920),"2026-10-15",true)
+        repo.saveRefund(book,partial)
+        assertEquals(7500L,iGive())
+        val rest=partial.copy(originalAmount=Money(Currency.USD,6000),accountAmount=Money(Currency.JPY,8880),baseAmount=Money(Currency.JPY,8880),confirmed=false)
+        val pending=repo.saveRefund(book,rest)
+        assertEquals(7500L,iGive())
+        repo.saveRefund(book,rest.copy(id=pending,confirmed=true))
+        assertEquals(200L,snapshot().activitySpent(activity))
+        assertEquals(0L,iGive())
+    }
+    @Test fun otherTreatRequiresActivityModeForRemovalAndRestorationBeforeEdit()=runBlocking {
+        val input=OtherTreatInput(activity,a,Money(Currency.JPY,3000),Money(Currency.JPY,3000),"2026-10-15","午饭",listOf(a))
+        val review=repo.previewOtherTreat(book,input)
+        assertTrue(repo.commitOtherTreat(review))
+        val id=review.change.treat.id
+        repo.setActivityMode(book,false)
+        assertThrows(IllegalArgumentException::class.java){runBlocking{repo.removeOtherTreat(book,id)}}
+        repo.setActivityMode(book,true)
+        repo.removeOtherTreat(book,id)
+        assertThrows(IllegalArgumentException::class.java){runBlocking{repo.previewOtherTreat(book,input.copy(id=id))}}
+        repo.restoreOtherTreat(book,id)
+        assertEquals(id,repo.previewOtherTreat(book,input.copy(id=id)).change.treat.id)
+    }
     @Test fun stoppedMerchantRemainsLinkableWhileStoppedFriendCannotJoinNewActivity()=runBlocking {
         val merchant=repo.saveMerchant(book,"喫茶 原名")
         repo.saveMerchantLocation(book,merchant,"保存地点",35.0,139.0)
@@ -91,7 +119,13 @@ class ActivityTreatTest {
     }
     @Test fun percentagesUseActualSharesAndRejectActivityOutsideBook()=runBlocking {
         repo.saveEntry(book,draft("10000").copy(treatEnabled=true,treatFriends=listOf(a),treatMode=TreatSplitMode.PERCENT,treatWeights=mapOf("ME" to "70",a to "30")))
-        val r=repo.previewOtherTreat(book,OtherTreatInput(activity,a,Money(Currency.JPY,6000),Money(Currency.JPY,6000),"2026-10-15","晚餐",listOf(a),TreatSplitMode.PERCENT,mapOf("ME" to "50",a to "50")))
+        val input=OtherTreatInput(activity,a,Money(Currency.JPY,6001),Money(Currency.JPY,6001),"2026-10-15","晚餐",
+            listOf(a,b),TreatSplitMode.PERCENT,mapOf("ME" to "50",a to "25",b to "25"))
+        val r=repo.previewOtherTreat(book,input)
+        val expected=mapOf("ME" to 3000L,a to 1500L,b to 1501L)
+        assertEquals(expected,r.change.allocations.associate{it.participant to it.amountMinor})
+        val reversed=repo.previewOtherTreat(book,input.copy(friendIds=listOf(b,a)))
+        assertEquals(expected,reversed.change.allocations.associate{it.participant to it.amountMinor})
         assertTrue(repo.commitOtherTreat(r));assertEquals(0L,snapshot().friendBalances(activity).first{it.friend.id==a}.difference)
         try{repo.saveEntry(book,draft("100").copy(activityId=null,treatEnabled=true,treatFriends=listOf(a)));fail("Activity-free treat accepted")}catch(_:IllegalStateException){}
         val second=repo.createBook("別",Currency.JPY);repo.setActivityMode(second,true)

@@ -670,7 +670,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     if(d.reserveId!=null)YField(word("使用金额 / 留空按本次支出","使用額・空欄なら今回の支出額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true)
                 }
                 YToggle(word("本人付款 · 活动内互请","自分の支払・シーンのごちそう"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))})
-                if(d.treatEnabled)TreatSplitFields(s,activityId,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
+                if(d.treatEnabled)TreatSplitFields(s,activityId,d.originalCurrency?:Currency.valueOf(currency),d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
             }
         }
         if(d.kind==EntryKind.EXPENSE)locationContent()

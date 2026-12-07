@@ -7,6 +7,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
@@ -29,6 +31,7 @@ import java.time.LocalDate
     var editingPicker by rememberSaveable(s.book.id){mutableStateOf(false)}
     var reserveFor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var treatFor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
+    var removingTreat by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var treatId by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var treatFriend by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var friendDetail by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
@@ -144,15 +147,33 @@ import java.time.LocalDate
             YText(date,13)
             events.forEach{e->YLink(e.merchant.ifBlank{s.categories.find{it.id==e.categoryId}?.name.orEmpty()}+" · "+money(s.netExpense(e)),{onRecord(e)})}
         }}
-        s.liveTreats(activity.id).filter{it.eventId==null}.forEach{t->Panel {
+        val activityMode=s.features?.activityMode==true
+        val live=s.liveTreats(activity.id).filter{it.eventId==null}
+        live.forEach{t->Panel {
             YText((s.friends.find{it.id==t.payerFriendId}?.name.orEmpty())+word("付款","の支払"),17)
             YText(t.date+" · "+s.treatDisplayName(t)+" · "+Money(Currency.valueOf(t.currency),t.amountMinor).display(),12)
             YText(word("仅互请份额；不记本人消费或账户扣款。","ごちそうの取り分のみ。自分の支出・口座引落は記録しません。"),10,color=LocalYohaku.current.muted)
-            YActionRow {
+            if(activityMode)YActionRow {
                 YButton(word("修正份额","取り分を修正"),{treatFriend=null;treatId=t.id;treatFor=activity.id})
-                YLink(word("删除这次互请","このごちそうを削除"),{vm.execute{vm.repository.removeOtherTreat(s.book.id,t.id);vm.haptic(Haptic.Removed)}})
+                YLink(word("删除这次互请","このごちそうを削除"),{removingTreat=t.id})
             }
         }}
+        val deleted=s.treats.filter{it.activityId==activity.id&&it.eventId==null&&it.deletedAt!=null}.sortedByDescending{it.deletedAt}
+        if(deleted.isNotEmpty()) {
+            ThemeSection(word("已删除的互请","削除したごちそう"),"DELETED TREATS")
+            deleted.forEach{t->Panel {
+                val payer=s.friends.first{it.id==t.payerFriendId}.name
+                YText(payer+word("付款","の支払"),14,color=LocalYohaku.current.muted)
+                YText(t.date+" · "+s.treatDisplayName(t)+" · "+Money(Currency.valueOf(t.currency),t.amountMinor).display(),12,color=LocalYohaku.current.muted)
+                if(activityMode)YButton(word("恢复","復元"),{
+                    vm.execute{vm.repository.restoreOtherTreat(s.book.id,t.id);vm.haptic(Haptic.Restored)}
+                },Modifier.testTag("restore-treat-${t.id}"),enabled=!busy,inline=true)
+            }}
+        }
+        if(!activityMode&&(live.isNotEmpty()||deleted.isNotEmpty())) {
+            YText(word("开启活动功能后可修正、删除或恢复互请","シーン機能を有効にすると、ごちそうの修正・削除・復元ができます"),12,color=LocalYohaku.current.muted)
+        }
+        removingTreat?.let{id->live.find{it.id==id}?.let{t->TreatRemovalSheet(s,t,vm){removingTreat=null}}}
     }
     friendDetail?.let{friendId->activity?.let{a->YSheet(s.friends.first{it.id==friendId}.name,{friendDetail=null}) {
         val pair=s.friendBalances(a.id).first{it.friend.id==friendId}
@@ -169,7 +190,7 @@ import java.time.LocalDate
             else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){paymentButtons(Modifier.weight(1f),Modifier.weight(1f))}
         }
         ThemeSection(word("本活动往来明细","このシーンのごちそう"),"ACTUAL CONTRIBUTIONS")
-        s.liveTreats(a.id).filter{t->t.payerFriendId==friendId||t.payerFriendId==null&&s.allocations.any{it.treatId==t.id&&it.friendId==friendId}}.forEach{t->
+        s.balanceTreats(a.id).filter{t->t.payerFriendId==friendId||t.payerFriendId==null&&s.allocations.any{it.treatId==t.id&&it.friendId==friendId}}.forEach{t->
             val portion=s.allocations.first{it.treatId==t.id&&if(t.payerFriendId==null)it.friendId==friendId else it.participant=="ME"}
             val original=t.eventId?.let{id->s.visibleEvents.find{it.id==id}}
             PairHistoryRow(t.date,s.treatDisplayName(t),t.payerFriendId==null,Money(Currency.valueOf(t.currency),t.amountMinor).display(),money(portion.baseMinor),original?.let{e->{friendDetail=null;onRecord(e)}})
@@ -180,6 +201,27 @@ import java.time.LocalDate
     editing?.let{id->ActivityEditor(s,s.activities.find{it.id==id},vm,{editing=null;editingCategory=null;editingPicker=false},editingCategory,editingPicker)}
     reserveFor?.let{id->ReserveEditor(s,id,vm,{reserveFor=null})}
     treatFor?.let{id->OtherTreatEditor(s,id,treatId,vm,treatFriend,{treatFor=null;treatId=null;treatFriend=null})}
+}
+
+@Composable private fun TreatRemovalSheet(s:BookSnapshot,t:TreatEntity,vm:AppViewModel,onDismiss:()->Unit) {
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val payer=s.friends.first{it.id==t.payerFriendId}.name
+    val myShare=s.allocations.first{it.treatId==t.id&&it.participant=="ME"}
+    val impact=Money(Currency.valueOf(s.book.currency),myShare.baseMinor).display()
+    YSheet(word("删除这次互请","このごちそうを削除"),{if(!busy)onDismiss()}) {
+        RecordFacts(listOf(
+            word("付款朋友","支払った友達") to payer,
+            word("发生日期","記録日") to t.date,
+            word("名称","名前") to s.treatDisplayName(t).ifBlank{"—"},
+            word("整单金额","全体額") to Money(Currency.valueOf(t.currency),t.amountMinor).display()
+        ),audit=true)
+        YText(word("将撤去${payer}替你承担的 $impact","${payer}があなたの分として負担した $impact を往来から除きます。"),14)
+        YText(word("删除后可在本活动「已删除的互请」中恢复，不影响账户和消费。","削除後はこのシーンの「削除したごちそう」から復元できます。口座や支出への影響はありません。"),12)
+        YButton(word("确认删除","削除を確定"),{
+            vm.execute(onSuccess=onDismiss){vm.repository.removeOtherTreat(s.book.id,t.id);vm.haptic(Haptic.Removed)}
+        },Modifier.testTag("treat-remove-confirm-${t.id}"),primary=true,enabled=!busy)
+        YLink(word("返回","戻る"),{if(!busy)onDismiss()})
+    }
 }
 
 @Composable private fun ActivityEditor(s:BookSnapshot,old:ActivityEntity?,vm:AppViewModel,onDismiss:()->Unit,initialCategory:String?=null,initialPicker:Boolean=false) {
@@ -278,12 +320,12 @@ import java.time.LocalDate
     YDateFields(listOf(YDateField("date",label,date)),owner,{owner=it},{_,value->onDate(value)})
 }
 
-@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit) {
+@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,currency:Currency,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit) {
     val friends=s.participants.filter{it.activityId==activityId}.mapNotNull{p->s.friends.find{it.id==p.friendId}}
     friends.forEach{f->YToggle(f.name,f.id in selected,{included->onFriends(if(included)selected+f.id else selected-f.id);if(!included&&weights["__tail"]==f.id)onWeights(weights-"__tail")})}
     YSelect(word("份额分配","取り分の分け方"),mode.name,TreatSplitMode.entries.map{it.name to when(it){TreatSplitMode.EQUAL->word("均分","均等");TreatSplitMode.AMOUNTS->word("指定金额","金額指定");TreatSplitMode.PERCENT->word("指定比例","割合指定")}}, {value->onMode(TreatSplitMode.valueOf(value))})
     if(mode!=TreatSplitMode.EQUAL)(listOf("ME" to word("本人","自分"))+friends.filter{it.id in selected}.map{it.id to it.name}).forEach{(id,name)->
-        YField(name+if(mode==TreatSplitMode.PERCENT)" %" else word("份额","の取り分"),weights[id].orEmpty(),{onWeights(weights+(id to it))},numeric=true)
+        YField(name+if(mode==TreatSplitMode.PERCENT)" %" else word("份额 · 原币","の取り分 · 元通貨")+" "+currency.name,weights[id].orEmpty(),{onWeights(weights+(id to it))},numeric=true)
     }
     if(mode==TreatSplitMode.PERCENT) {
         val choices=listOf("ME" to word("本人","自分"))+friends.filter{it.id in selected}.map{it.id to it.name}
@@ -301,9 +343,14 @@ import java.time.LocalDate
     var currency by rememberSaveable{mutableStateOf(old?.currency?:s.book.currency)}
     var amount by rememberSaveable{mutableStateOf(old?.let{Money(Currency.valueOf(it.currency),it.amountMinor).decimal.toPlainString()}.orEmpty())}
     var base by rememberSaveable{mutableStateOf(old?.let{Money(Currency.valueOf(s.book.currency),it.baseMinor).decimal.toPlainString()}.orEmpty())}
-    var selected by remember{mutableStateOf(if(old==null)listOf(payer)else s.allocations.filter{it.treatId==old.id}.mapNotNull{it.friendId})}
+    val selectedSaver=Saver<List<String>,ArrayList<String>>(save={ArrayList(it)},restore={it})
+    var selected by rememberSaveable(stateSaver=selectedSaver){mutableStateOf(if(old==null)listOf(payer)else s.allocations.filter{it.treatId==old.id}.mapNotNull{it.friendId})}
     var mode by rememberSaveable{mutableStateOf(old?.mode?:TreatSplitMode.EQUAL.name)}
-    var weights by remember{mutableStateOf(old?.let{vm.repository.json.decodeFromString<Map<String,String>>(it.weightsJson)}?:emptyMap())}
+    val weightsSaver=listSaver<Map<String,String>,String>(
+        save={weights->weights.flatMap{(key,value)->listOf(key,value)}},
+        restore={values->values.chunked(2).associate{(key,value)->key to value}}
+    )
+    var weights by rememberSaveable(stateSaver=weightsSaver){mutableStateOf(old?.let{vm.repository.json.decodeFromString<Map<String,String>>(it.weightsJson)}?:emptyMap())}
     var review by remember{mutableStateOf<TreatReview?>(null)}
     var refreshed by remember{mutableStateOf(false)}
     suspend fun preview():TreatReview {
@@ -318,7 +365,7 @@ import java.time.LocalDate
             YSelect(word("原始币种","元の通貨"),currency,Currency.entries.map{it.name to it.name},{currency=it})
             YField(word("整单金额","全体額"),amount,{amount=it},numeric=true)
             if(currency!=s.book.currency)YField(word("本位币折算","基準通貨への換算")+" · "+s.book.currency,base,{base=it},numeric=true)
-            TreatSplitFields(s,activityId,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it})
+            TreatSplitFields(s,activityId,Currency.valueOf(currency),selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it})
             YButton(word("预览份额","取り分を確認"),{vm.execute {
                 review=preview();refreshed=false
             }},primary=true,enabled=!busy)

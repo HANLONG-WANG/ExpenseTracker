@@ -500,6 +500,11 @@ curl -X POST --data-binary @result.json 'http://127.0.0.1:8787/admin/tasks/<task
 - 日历/风险弹层验证（2026-12-05）：JVM 全量通过（含 `ImportantItemsTest` 混合组、日历去留与提醒不变断言）；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest`、`FinancialProductionOverviewTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，`phase-c-outlook/*-{home-next-payments,calendar-group-collapsed,calendar-group-expanded,risk-group-expanded}.png` 已查看。
 - 首页初版验证记录：JVM `ImportantItemsTest#upcomingPaymentsMergeOneCardDebitAndKeepOnlyCashStillNeeded`；仪器 `FinancialOutlookFlowTest`、`FinancialRepaymentFlowTest` 默认参数通过；视觉 `FinancialOutlookFlowTest#homeNextPaymentsMergeOneCardDebitAndLeaveOrdinaryEntriesOut` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，截图 `phase-c-outlook/*-home-next-payments.png` 已查看。
 
+### 活动互请修正（2026-12-08）
+
+- 本人付款的原消费按原币全额退款（已确认）后，其互请不再计入朋友往来合计与明细；部分退款仍按原份额。普通保存（手机/云端 `activityTreat.save`）拒绝已删除的朋友付款，恢复只走显式恢复。手机删除朋友付款先弹确认，活动详情列出「已删除的互请」可恢复。关闭活动功能时修正/删除/恢复都不可用并提示。参与人顺序统一按活动 position，比例默认尾差归最后一位被选中的朋友（云端省略 tail 同此）。朋友付款表单的勾选和份额可跨重建保存；指定金额输入框标注原币。
+- JVM 全量通过；仪器默认参数 `ActivityTreatTest`、`CommandPlanningExecutionTest#activityReserveTreatEndingAndVisibility` 通过；视觉 `ActivityFlowTest#activitiesModeReserveAndOtherPayerInEveryThemeAndLanguage` 以 S24 Ultra 尺寸 `looks=all visual=true` 通过，`phase-b-p11/*-treat-{amounts,remove,deleted,readonly}.png` 已查看（`captureToImage` 对弹层会透出底层页面，系统截图不透，属截图方式所致）。
+
 ### 金融预测修正（2026-11-04）
 
 - 未分配清偿提醒扣除有效余额池登记份额；池失效时恢复提示，编辑器原始份额口径不变。

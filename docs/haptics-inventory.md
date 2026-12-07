@@ -1,6 +1,6 @@
 # 触感对应表 · 附录：逐个交互点
 
-配合 [触感设计](haptics.md) 阅读。本表是实现前的设计对应；实现时按源码实际语义调整的条目见 [实现偏差](haptics.md#10-实现偏差以源码实际语义为准)，以那里为准。本表列出 `android/app/src/main` 中 1282 个交互调用点（路径前缀 `android/app/src/main/java/com/yohaku/expensetracker/`），行号以提交 `3524ad1` 为准。
+配合 [触感设计](haptics.md) 阅读。本表是实现前的设计对应；实现时按源码实际语义调整的条目见 [实现偏差](haptics.md#10-实现偏差以源码实际语义为准)，以那里为准。原表列出 `android/app/src/main` 中 1282 个交互调用点（路径前缀 `android/app/src/main/java/com/yohaku/expensetracker/`），活动与朋友互请一节已按本次实现更新并补列两个结果触感，其余行号以提交 `3524ad1` 为准。
 
 - **按下**：手指触发时立即播放的触感；`none` 表示按下时不震。
 - **结果**：异步操作真正完成时播放的触感，见 [结果层事件](haptics.md#5-结果层事件)。失败一律为 `Error`，审阅过时一律为 `Warning`，表中不再重复。
@@ -507,81 +507,83 @@
 | HISTORY-TRASH-003 | `ui/features/TrashScreen.kt:39` | 永久删除 | `{selected=e.id;operation=EntryLifecycleOperation.PURGE}` | none | — | 打开删除审阅 |
 | HISTORY-TRASH-004 | `ui/features/TrashScreen.kt:43` | 清空回收站 | `{selected="";operation=EntryLifecycleOperation.EMPTY}` | none | — | 打开删除审阅 |
 
-## 活动与朋友互请（71）
+## 活动与朋友互请（73）
 
 | ID | 位置 | 元素 | 回调 | 按下 | 结果 | 说明 |
 |---|---|---|---|---|---|---|
-| ACTIVITY-001 | `ui/features/ActivityScreens.kt:38` | 本账本活动功能 | `{enabled->vm.execute{vm.repository.setActivityMode(s.book.id` | ToggleOn/ToggleOff | — | 组件内置 |
-| ACTIVITY-002 | `ui/features/ActivityScreens.kt:42` | 退出记录模式 | `{vm.execute{vm.repository.setActivityMode(s.book.id,true)}}` | ToggleOff | — | 退出记录模式 |
-| ACTIVITY-003 | `ui/features/ActivityScreens.kt:48` | ActivityCard | `{selected=a.id}` | none | — | 导航/打开 |
-| ACTIVITY-004 | `ui/features/ActivityScreens.kt:51` | ＋ 创建活动 | `{editing=""}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-005 | `ui/features/ActivityScreens.kt:55` | a.name | `{selected=a.id}` | none | — | 导航/打开 |
-| ACTIVITY-006 | `ui/features/ActivityScreens.kt:56` | 恢复 | `{vm.execute{vm.repository.restoreActivity(s.book.id,a.id)}}` | none | Restored |  |
-| ACTIVITY-007 | `ui/features/ActivityScreens.kt:60` | 返回全部活动 | `{selected=null}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-008 | `ui/features/ActivityScreens.kt:68` |  ·  | `{onRecord(e)}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-009 | `ui/features/ActivityScreens.kt:74` | 返回全部活动 | `{selected=null}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-010 | `ui/features/ActivityScreens.kt:85` | 编辑活动与预算 | `{editing=activity.id}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-011 | `ui/features/ActivityScreens.kt:86` | 进入记录模式 | `{vm.execute{vm.repository.setActivityMode(s.book.id,true,act` | ToggleOn | — | 进入记录模式 |
-| ACTIVITY-012 | `ui/features/ActivityScreens.kt:89` | 查看删除影响 | `{deleting=activity.id}` | none | — | 打开删除审阅 |
-| ACTIVITY-013 | `ui/features/ActivityScreens.kt:90` | 补录期间的支出 | `{ onExpense(activity.id,null) }` | none | — | 导航/打开 |
-| ACTIVITY-014 | `ui/features/ActivityScreens.kt:102` | 调整预留 | `{reserveFor="edit:"+r.id}` | none | — | 导航/打开 |
-| ACTIVITY-015 | `ui/features/ActivityScreens.kt:103` | 释放剩余预留 | `{reserveFor="release:"+r.id}` | none | — | 导航/打开 |
-| ACTIVITY-016 | `ui/features/ActivityScreens.kt:106` | ＋ 预留资金 | `{reserveFor=activity.id}` | none | — | 导航/打开 |
-| ACTIVITY-017 | `ui/features/ActivityScreens.kt:112` | FriendBalanceCard | `{friendDetail=b.friend.id}` | none | — | 导航/打开 |
-| ACTIVITY-018 | `ui/features/ActivityScreens.kt:118` | 加入： | `{vm.execute{vm.repository.addParticipant(s.book.id,activity.` | none | Done | 加入参与者 |
-| ACTIVITY-019 | `ui/features/ActivityScreens.kt:119` | 新朋友名称 | `{friendName=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-020 | `ui/features/ActivityScreens.kt:120` | 添加朋友 | `{vm.execute(onSuccess={friendName=""}){val id=vm.repository.` | none | Done |  |
-| ACTIVITY-021 | `ui/features/ActivityScreens.kt:124` | 补录期间的朋友付款 | `{treatFriend=null;treatId=null;treatFor=activity.id}` | none | — | 导航/打开 |
-| ACTIVITY-022 | `ui/features/ActivityScreens.kt:128` |  ·  | `{onRecord(e)}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-023 | `ui/features/ActivityScreens.kt:135` | 修正份额 | `{treatFriend=null;treatId=t.id;treatFor=activity.id}` | none | — | 导航/打开 |
-| ACTIVITY-024 | `ui/features/ActivityScreens.kt:136` | 删除这次互请 | `{vm.execute{vm.repository.removeOtherTreat(s.book.id,t.id)}}` | none | Removed |  |
-| ACTIVITY-025 | `ui/features/ActivityScreens.kt:140` | s.friends.first{it.id==friendId}.name | `{friendDetail=null}` | none | — | 关闭/返回不加触感 |
-| ACTIVITY-026 | `ui/features/ActivityScreens.kt:147` | 补录期间的我付款 | `{friendDetail=null;onExpense(a.id,friendId)}` | none | — | 导航/打开 |
-| ACTIVITY-027 | `ui/features/ActivityScreens.kt:148` | 补录期间的对方付款 | `{friendDetail=null;treatFriend=friendId;treatId=null;treatFo` | none | — | 导航/打开 |
-| ACTIVITY-028 | `ui/features/ActivityScreens.kt:158` | PairHistoryRow | `original?.let{e->{friendDetail=null;onRecord(e)}}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-029 | `ui/features/ActivityScreens.kt:179` | 活动与预算 | `onDismiss` | none | — | 关闭/返回不加触感 |
-| ACTIVITY-030 | `ui/features/ActivityScreens.kt:181` | 活动名称 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-031 | `ui/features/ActivityScreens.kt:182` | 开始日期 | `{start=it}` | Select | — |  |
-| ACTIVITY-032 | `ui/features/ActivityScreens.kt:182` | 结束日期 | `{end=it}` | Select | — |  |
-| ACTIVITY-033 | `ui/features/ActivityScreens.kt:183` | 总预算 / 可留空 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-034 | `ui/features/ActivityScreens.kt:184` | 预算 / 可留空 | `{categoryValues=categoryValues+(c.id to it)}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-035 | `ui/features/ActivityScreens.kt:185` | 从月预算排除 | `{excluded=it}` | ToggleOn/ToggleOff | — | 组件内置 |
-| ACTIVITY-036 | `ui/features/ActivityScreens.kt:186` | 结束活动并释放预留 | `{if(old?.ended!=true)ended=it}` | ToggleOn/ToggleOff | — | 组件内置 |
-| ACTIVITY-037 | `ui/features/ActivityScreens.kt:187` | 预览影响 | `{vm.execute{review=vm.repository.previewActivity(s.book.id,A` | none | — | 打开预览/查看 |
-| ACTIVITY-038 | `ui/features/ActivityScreens.kt:193` | 确认保存 | `{val r=review!!;vm.execute(onSuccess=onDismiss){check(vm.rep` | none | Done |  |
-| ACTIVITY-039 | `ui/features/ActivityScreens.kt:194` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-040 | `ui/features/ActivityScreens.kt:213` | 释放预留 | `onDismiss` | none | — | 关闭/返回不加触感 |
-| ACTIVITY-041 | `ui/features/ActivityScreens.kt:216` | 预留名称 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-042 | `ui/features/ActivityScreens.kt:216` | 使用月份日期 | `{date=it}` | Select | — |  |
-| ACTIVITY-043 | `ui/features/ActivityScreens.kt:217` | 来源账户 / 可选 | `{accountId=it;accountAmount=""}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-044 | `ui/features/ActivityScreens.kt:218` | 账户币种预留金额 | `{accountAmount=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-045 | `ui/features/ActivityScreens.kt:219` | 关联固定账单 / 可选 | `{occurrenceId=it}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-046 | `ui/features/ActivityScreens.kt:221` | 本位币金额 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-047 | `ui/features/ActivityScreens.kt:222` | 预览影响 | `{vm.execute{review=if(releasing)vm.repository.previewRelease` | none | — | 打开预览/查看 |
-| ACTIVITY-048 | `ui/features/ActivityScreens.kt:230` | 确认 | `{vm.execute(onSuccess=onDismiss){check(vm.repository.commitR` | none | Done |  |
-| ACTIVITY-049 | `ui/features/ActivityScreens.kt:231` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-050 | `ui/features/ActivityScreens.kt:239` | YDateFields | `{owner=it}` | Select | — | 组件内置：选日期=Select，换月=Step |
-| ACTIVITY-051 | `ui/features/ActivityScreens.kt:239` | YDateFields | `{_,value->onDate(value)}` | Select | — | 组件内置：选日期=Select，换月=Step |
-| ACTIVITY-052 | `ui/features/ActivityScreens.kt:244` | f.name | `{included->onFriends(if(included)selected+f.id else selected` | ToggleOn/ToggleOff | — | 组件内置 |
-| ACTIVITY-053 | `ui/features/ActivityScreens.kt:245` | 份额分配 | `{value->onMode(TreatSplitMode.valueOf(value))}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-054 | `ui/features/ActivityScreens.kt:247` | 份额 | `{onWeights(weights+(id to it))}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-055 | `ui/features/ActivityScreens.kt:251` | 尾差归属 | `{onWeights(weights+("__tail" to it))}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-056 | `ui/features/ActivityScreens.kt:270` | 别人付款 · 活动内互请 | `onDismiss` | none | — | 关闭/返回不加触感 |
-| ACTIVITY-057 | `ui/features/ActivityScreens.kt:272` | 这次是什么 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-058 | `ui/features/ActivityScreens.kt:272` | 发生日期 | `{date=it}` | Select | — |  |
-| ACTIVITY-059 | `ui/features/ActivityScreens.kt:273` | 付款朋友 | `{payer=it;if(it !in selected)selected=selected+it}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-060 | `ui/features/ActivityScreens.kt:274` | 原始币种 | `{currency=it}` | Select | — | 组件内置：选中菜单项 |
-| ACTIVITY-061 | `ui/features/ActivityScreens.kt:275` | 整单金额 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-062 | `ui/features/ActivityScreens.kt:276` | 本位币折算 | `{base=it}` | none | — | 系统输入法负责逐键反馈 |
-| ACTIVITY-063 | `ui/features/ActivityScreens.kt:277` | TreatSplitFields | `{selected=it}` | Select | — |  |
-| ACTIVITY-064 | `ui/features/ActivityScreens.kt:277` | TreatSplitFields | `{mode=it.name}` | Select | — |  |
-| ACTIVITY-065 | `ui/features/ActivityScreens.kt:277` | TreatSplitFields | `{weights=it}` | none | — | 份额数值输入 |
-| ACTIVITY-066 | `ui/features/ActivityScreens.kt:278` | 预览份额 | `{vm.execute { val total=Money.parse(amount,Currency.valueOf(` | none | — | 打开预览/查看 |
-| ACTIVITY-067 | `ui/features/ActivityScreens.kt:288` | 确认互请记录 | `{vm.execute(onSuccess=onDismiss){check(vm.repository.commitO` | none | Done |  |
-| ACTIVITY-068 | `ui/features/ActivityScreens.kt:289` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
-| ACTIVITY-069 | `ui/features/ActivityDeletionSheet.kt:19` | 删除活动的影响 | `{if(!busy)onClose()}` | none | — | 关闭/返回不加触感 |
-| ACTIVITY-070 | `ui/features/ActivityDeletionSheet.kt:34` | 分类预算变化（${value.categoryBudgets.size}项） | `{showCategories=!showCategories}` | none | — | 展开/收起 |
-| ACTIVITY-071 | `ui/features/ActivityDeletionSheet.kt:41` | 确认删除活动 | `{ var saved=false vm.execute(onSuccess={if(saved)onDeleted()` | none | Removed |  |
+| ACTIVITY-001 | `ui/features/ActivityScreens.kt:46` | 本账本活动功能 | `{enabled->vm.execute{vm.repository.setActivityMode(s.book.id` | ToggleOn/ToggleOff | — | 组件内置 |
+| ACTIVITY-002 | `ui/features/ActivityScreens.kt:50` | 退出记录模式 | `{vm.execute{vm.repository.setActivityMode(s.book.id,true)}}` | ToggleOff | — | 退出记录模式 |
+| ACTIVITY-003 | `ui/features/ActivityScreens.kt:56` | ActivityCard | `{selected=a.id}` | none | — | 导航/打开 |
+| ACTIVITY-004 | `ui/features/ActivityScreens.kt:59` | ＋ 创建活动 | `{editing=""}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-005 | `ui/features/ActivityScreens.kt:63` | a.name | `{selected=a.id}` | none | — | 导航/打开 |
+| ACTIVITY-006 | `ui/features/ActivityScreens.kt:64` | 恢复 | `{vm.execute{vm.repository.restoreActivity(s.book.id,a.id)}}` | none | Restored |  |
+| ACTIVITY-007 | `ui/features/ActivityScreens.kt:68` | 返回全部活动 | `{selected=null}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-008 | `ui/features/ActivityScreens.kt:76` |  ·  | `{onRecord(e)}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-009 | `ui/features/ActivityScreens.kt:82` | 返回全部活动 | `{selected=null}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-010 | `ui/features/ActivityScreens.kt:92` | 编辑活动与预算 | `{editing=activity.id}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-011 | `ui/features/ActivityScreens.kt:93` | 进入记录模式 | `{vm.execute{vm.repository.setActivityMode(s.book.id,true,act` | ToggleOn | — | 进入记录模式 |
+| ACTIVITY-012 | `ui/features/ActivityScreens.kt:96` | 查看删除影响 | `{deleting=activity.id}` | none | — | 打开删除审阅 |
+| ACTIVITY-013 | `ui/features/ActivityScreens.kt:97` | 补录期间的支出 | `{ onExpense(activity.id,null) }` | none | — | 导航/打开 |
+| ACTIVITY-014 | `ui/features/ActivityScreens.kt:122` | 调整预留 | `{reserveFor="edit:"+r.id}` | none | — | 导航/打开 |
+| ACTIVITY-015 | `ui/features/ActivityScreens.kt:123` | 释放剩余预留 | `{reserveFor="release:"+r.id}` | none | — | 导航/打开 |
+| ACTIVITY-016 | `ui/features/ActivityScreens.kt:126` | ＋ 预留资金 | `{reserveFor=activity.id}` | none | — | 导航/打开 |
+| ACTIVITY-017 | `ui/features/ActivityScreens.kt:132` | FriendBalanceCard | `{friendDetail=b.friend.id}` | none | — | 导航/打开 |
+| ACTIVITY-018 | `ui/features/ActivityScreens.kt:138` | 加入： | `{vm.execute{vm.repository.addParticipant(s.book.id,activity.` | none | Done | 加入参与者 |
+| ACTIVITY-019 | `ui/features/ActivityScreens.kt:139` | 新朋友名称 | `{friendName=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-020 | `ui/features/ActivityScreens.kt:140` | 添加朋友 | `{vm.execute(onSuccess={friendName=""}){val id=vm.repository.` | none | Done |  |
+| ACTIVITY-021 | `ui/features/ActivityScreens.kt:144` | 补录期间的朋友付款 | `{treatFriend=null;treatId=null;treatFor=activity.id}` | none | — | 导航/打开 |
+| ACTIVITY-022 | `ui/features/ActivityScreens.kt:148` |  ·  | `{onRecord(e)}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-023 | `ui/features/ActivityScreens.kt:157` | 修正份额 | `{treatFriend=null;treatId=t.id;treatFor=activity.id}` | none | — | 导航/打开 |
+| ACTIVITY-024 | `ui/features/ActivityScreens.kt:158` | 删除这次互请 | `{removingTreat=t.id}` | none | — | 打开确认弹层 |
+| ACTIVITY-025 | `ui/features/ActivityScreens.kt:178` | s.friends.first{it.id==friendId}.name | `{friendDetail=null}` | none | — | 关闭/返回不加触感 |
+| ACTIVITY-026 | `ui/features/ActivityScreens.kt:185` | 补录期间的我付款 | `{friendDetail=null;onExpense(a.id,friendId)}` | none | — | 导航/打开 |
+| ACTIVITY-027 | `ui/features/ActivityScreens.kt:186` | 补录期间的对方付款 | `{friendDetail=null;treatFriend=friendId;treatId=null;treatFo` | none | — | 导航/打开 |
+| ACTIVITY-028 | `ui/features/ActivityScreens.kt:196` | PairHistoryRow | `original?.let{e->{friendDetail=null;onRecord(e)}}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-029 | `ui/features/ActivityScreens.kt:242` | 活动与预算 | `onDismiss` | none | — | 关闭/返回不加触感 |
+| ACTIVITY-030 | `ui/features/ActivityScreens.kt:244` | 活动名称 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-031 | `ui/features/ActivityScreens.kt:245` | 开始日期 | `{start=it}` | Select | — |  |
+| ACTIVITY-032 | `ui/features/ActivityScreens.kt:245` | 结束日期 | `{end=it}` | Select | — |  |
+| ACTIVITY-033 | `ui/features/ActivityScreens.kt:246` | 总预算 / 可留空 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-034 | `ui/features/ActivityCategoryBudgetEditor.kt:121` | 预算 / 可留空 | `onValue` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-035 | `ui/features/ActivityScreens.kt:248` | 从月预算排除 | `{excluded=it}` | ToggleOn/ToggleOff | — | 组件内置 |
+| ACTIVITY-036 | `ui/features/ActivityScreens.kt:249` | 结束活动并释放预留 | `{if(old?.ended!=true)ended=it}` | ToggleOn/ToggleOff | — | 组件内置 |
+| ACTIVITY-037 | `ui/features/ActivityScreens.kt:250` | 预览影响 | `{vm.execute{review=vm.repository.previewActivity(s.book.id,A` | none | — | 打开预览/查看 |
+| ACTIVITY-038 | `ui/features/ActivityScreens.kt:261` | 确认保存 | `{val r=review!!;vm.execute(onSuccess=onDismiss){check(vm.rep` | none | Done |  |
+| ACTIVITY-039 | `ui/features/ActivityScreens.kt:262` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-040 | `ui/features/ActivityScreens.kt:289` | 释放预留 | `onDismiss` | none | — | 关闭/返回不加触感 |
+| ACTIVITY-041 | `ui/features/ActivityScreens.kt:292` | 预留名称 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-042 | `ui/features/ActivityScreens.kt:292` | 使用月份日期 | `{date=it}` | Select | — |  |
+| ACTIVITY-043 | `ui/features/ActivityScreens.kt:293` | 来源账户 / 可选 | `{accountId=it;accountAmount=""}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-044 | `ui/features/ActivityScreens.kt:294` | 账户币种预留金额 | `{accountAmount=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-045 | `ui/features/ActivityScreens.kt:295` | 关联固定账单 / 可选 | `{occurrenceId=it}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-046 | `ui/features/ActivityScreens.kt:297` | 本位币金额 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-047 | `ui/features/ActivityScreens.kt:298` | 预览影响 | `{vm.execute{review=if(releasing)vm.repository.previewRelease` | none | — | 打开预览/查看 |
+| ACTIVITY-048 | `ui/features/ActivityScreens.kt:311` | 确认 | `{vm.execute(onSuccess=onDismiss){check(vm.repository.commitR` | none | Done |  |
+| ACTIVITY-049 | `ui/features/ActivityScreens.kt:312` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-050 | `ui/features/ActivityScreens.kt:320` | YDateFields | `{owner=it}` | Select | — | 组件内置：选日期=Select，换月=Step |
+| ACTIVITY-051 | `ui/features/ActivityScreens.kt:320` | YDateFields | `{_,value->onDate(value)}` | Select | — | 组件内置：选日期=Select，换月=Step |
+| ACTIVITY-052 | `ui/features/ActivityScreens.kt:325` | f.name | `{included->onFriends(if(included)selected+f.id else selected` | ToggleOn/ToggleOff | — | 组件内置 |
+| ACTIVITY-053 | `ui/features/ActivityScreens.kt:326` | 份额分配 | `{value->onMode(TreatSplitMode.valueOf(value))}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-054 | `ui/features/ActivityScreens.kt:328` | 份额 | `{onWeights(weights+(id to it))}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-055 | `ui/features/ActivityScreens.kt:332` | 尾差归属 | `{onWeights(weights+("__tail" to it))}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-056 | `ui/features/ActivityScreens.kt:361` | 别人付款 · 活动内互请 | `onDismiss` | none | — | 关闭/返回不加触感 |
+| ACTIVITY-057 | `ui/features/ActivityScreens.kt:363` | 这次是什么 | `{name=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-058 | `ui/features/ActivityScreens.kt:363` | 发生日期 | `{date=it}` | Select | — |  |
+| ACTIVITY-059 | `ui/features/ActivityScreens.kt:364` | 付款朋友 | `{payer=it;if(it !in selected)selected=selected+it}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-060 | `ui/features/ActivityScreens.kt:365` | 原始币种 | `{currency=it}` | Select | — | 组件内置：选中菜单项 |
+| ACTIVITY-061 | `ui/features/ActivityScreens.kt:366` | 整单金额 | `{amount=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-062 | `ui/features/ActivityScreens.kt:367` | 本位币折算 | `{base=it}` | none | — | 系统输入法负责逐键反馈 |
+| ACTIVITY-063 | `ui/features/ActivityScreens.kt:368` | TreatSplitFields | `{selected=it}` | Select | — |  |
+| ACTIVITY-064 | `ui/features/ActivityScreens.kt:368` | TreatSplitFields | `{mode=it.name}` | Select | — |  |
+| ACTIVITY-065 | `ui/features/ActivityScreens.kt:368` | TreatSplitFields | `{weights=it}` | none | — | 份额数值输入 |
+| ACTIVITY-066 | `ui/features/ActivityScreens.kt:369` | 预览份额 | `{vm.execute { val total=Money.parse(amount,Currency.valueOf(` | none | — | 打开预览/查看 |
+| ACTIVITY-067 | `ui/features/ActivityScreens.kt:379` | 确认互请记录 | `{vm.execute(onSuccess=onDismiss){check(vm.repository.commitO` | none | Done |  |
+| ACTIVITY-068 | `ui/features/ActivityScreens.kt:380` | 返回修改 | `{review=null}` | none | — | 导航/打开/关闭 |
+| ACTIVITY-069 | `ui/features/ActivityDeletionSheet.kt:20` | 删除活动的影响 | `{if(!busy)onClose()}` | none | — | 关闭/返回不加触感 |
+| ACTIVITY-070 | `ui/features/ActivityDeletionSheet.kt:35` | 分类预算变化（${value.categoryBudgets.size}项） | `{showCategories=!showCategories}` | none | — | 展开/收起 |
+| ACTIVITY-071 | `ui/features/ActivityDeletionSheet.kt:42` | 确认删除活动 | `{ var saved=false vm.execute(onSuccess={if(saved)onDeleted()` | none | Removed |  |
+| ACTIVITY-072 | `ui/features/ActivityScreens.kt:220` | 确认删除互请 | `removeOtherTreat` | none | Removed | 删除成功 |
+| ACTIVITY-073 | `ui/features/ActivityScreens.kt:168` | 恢复互请 | `restoreOtherTreat` | none | Restored | 恢复成功 |
 
 ## 备份与恢复（6）
 

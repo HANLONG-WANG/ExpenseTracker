@@ -22,9 +22,14 @@ fun BookSnapshot.reserveAccountRemaining(reserve:ActivityReserveEntity):Money? {
 }
 fun BookSnapshot.activityHeld(activityId:String)=reserves.filter{it.activityId==activityId}.fold(0L){sum,r->Math.addExact(sum,reserveRemaining(r))}
 fun BookSnapshot.liveTreats(activityId:String)=treats.filter{t->t.activityId==activityId&&t.deletedAt==null&&(t.eventId==null||visibleEvents.any{it.id==t.eventId})}
+/** 部分退款按原份额计（规则未定）；原币已全额退回的消费不再计入往来。 */
+fun BookSnapshot.balanceTreats(activityId:String)=liveTreats(activityId).filter { treat ->
+    val eventId=treat.eventId
+    eventId == null || confirmedRefunds[eventId].orEmpty().sumOf { it.amountMinor } < eventById.getValue(eventId).amountMinor
+}
 data class FriendBalance(val friend:FriendEntity,val iGive:Long,val theyGive:Long) {val difference get()=Math.subtractExact(iGive,theyGive)}
 fun BookSnapshot.friendBalances(activityId:String):List<FriendBalance> {
-    val live=liveTreats(activityId)
+    val live=balanceTreats(activityId)
     val ids=(participants.filter{it.activityId==activityId}.map{it.friendId}+live.mapNotNull{it.payerFriendId}+allocations.filter{a->live.any{it.id==a.treatId}}.mapNotNull{it.friendId}).distinct()
     return ids.map{id->
         val mine=live.filter{it.payerFriendId==null}.map{it.id}.toSet()

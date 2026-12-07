@@ -94,6 +94,12 @@ class CommandPlanningExecutionTest {
             assertEquals(s.treats.single().id,selected.activityTreats.single().id)
             val reserved=m.steps.single{it.stepId=="reserve"}.objects.single{it.type=="activityBalance"}
             assertEquals(50000L,reserved.before.jsonObject.getValue("availableMinor").jsonPrimitive.long);assertEquals(38000L,reserved.after.jsonObject.getValue("availableMinor").jsonPrimitive.long)
+            val treat=s.treats.single()
+            val invalid=receive(b,listOf(
+                step("trashTreat","activityTreat.lifecycle","""{"treat":"${treat.id}","operation":"TRASH"}"""),
+                step("editTreat","activityTreat.save","""{"treat":"${treat.id}","activity":"${a.id}","payer":"${treat.payerFriendId}","name":"午餐","date":"2026-11-02","total":{"currency":"JPY","minor":6000},"base":{"currency":"JPY","minor":6000},"shares":[{"friend":null},{"friend":"${treat.payerFriendId}"}]}""")))
+            val error=assertThrows(IllegalArgumentException::class.java){runBlocking{commands.preview(invalid.planId)}}
+            assertTrue(error.message.orEmpty().contains("这次互请已删除"))
         }
     }
     @Test fun recurrencePaymentCancellationAndBatchLinkConsumeOnlyMatchingDraft()=runBlocking<Unit> {
