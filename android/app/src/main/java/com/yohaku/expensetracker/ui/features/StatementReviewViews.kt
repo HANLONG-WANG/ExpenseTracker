@@ -43,7 +43,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false,sourceLabel:String?=null,ledgerLabel:String?=null) {
+@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false,sourceLabel:String?=null,ledgerLabel:String?=null,actionPanel:Boolean=true) {
     val t=LocalYohaku.current
     val line=t.line
     val space=Arrangement.spacedBy(6.dp)
@@ -71,7 +71,9 @@ import com.yohaku.expensetracker.ui.theme.*
             YText((if(ledgerOnly)word("账本记录","帳簿の記録")else sourceLabel?:word("流水","明細"))+"   "+date,11,color=t.muted);source();evidence()
             YText("⇣  "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本记录","帳簿の記録"),11,color=t.muted)
             Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=space){ledger()}
-            Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
+            // Statement rows keep their actions on the card itself; a second inset panel made them read as a separate block.
+            if(actionPanel)Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
+            else actions()
         }
     }
 }

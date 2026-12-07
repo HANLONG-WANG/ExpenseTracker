@@ -21,22 +21,22 @@ class StatementDueTest {
         coverage:Map<String,List<Pair<LocalDate,LocalDate>>> =emptyMap(),skipped:Set<Pair<String,String>> =emptySet())=
         statementDuePeriods(accounts,rules,coverage,skipped,d(today)).map{"${it.accountId} ${it.start}..${it.end}"}
 
-    @Test fun latestEligiblePeriodAppearsAfterTheDelay() {
-        assertEquals(listOf("bank 2026-10-01..2026-10-31","card 2026-09-20..2026-10-15"),due("2026-11-02"))
+    @Test fun allEligiblePeriodsAppearAfterTheDelay() {
+        assertEquals(listOf("bank 2026-10-01..2026-10-31","card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-02"))
         // One day after month end the bank's October is not yet due; cash never is.
-        assertEquals(listOf("bank 2026-09-10..2026-09-30","card 2026-09-20..2026-10-15"),due("2026-11-01"))
+        assertEquals(listOf("card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-01"))
         assertEquals(emptyList<String>(),due("2026-10-01"))
     }
 
     @Test fun closingDayOutsideCurrentBillEndsTheDayBeforeAndMissingRuleUsesMonths() {
         val excluded=closing15.copy(json=closing15.json.replace("\"closingDayInCurrentBill\":true","\"closingDayInCurrentBill\":false"))
-        assertEquals(listOf("card 2026-10-15..2026-11-14"),due("2026-11-16",listOf(card),listOf(excluded)))
-        assertEquals(listOf("card 2026-10-01..2026-10-31"),due("2026-11-13",listOf(card),emptyList()))
+        assertEquals(listOf("card 2026-10-15..2026-11-14","card 2026-09-20..2026-10-14"),due("2026-11-16",listOf(card),listOf(excluded)))
+        assertEquals(listOf("card 2026-10-01..2026-10-31","card 2026-09-20..2026-09-30"),due("2026-11-13",listOf(card),emptyList()))
     }
 
     @Test fun onlyFullyCoveredOrSkippedPeriodsDisappear() {
         val october=mapOf("bank" to listOf(d("2026-10-01") to d("2026-10-31")))
-        assertTrue(due("2026-11-13",listOf(bank),coverage=october).isEmpty())
+        assertEquals(listOf("bank 2026-09-10..2026-09-30"),due("2026-11-13",listOf(bank),coverage=october))
         assertTrue(due("2026-11-13",listOf(bank.copy(statementReminderEnabled=false))).isEmpty())
         val coverage=mapOf("bank" to listOf(d("2026-09-16") to d("2026-10-05"),d("2026-09-01") to d("2026-09-15")))
         assertEquals(listOf("bank 2026-10-01..2026-10-31"),due("2026-11-13",listOf(bank),coverage=coverage))

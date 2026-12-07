@@ -183,6 +183,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             row.row_id in differences->word("待确认差异","差異の確認待ち")
             else->word("没有对应的记账","対応する記録なし")
         }
+        val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
+        val repay=row.direction=="out" && activeAccount?.type==AccountType.BANK.name &&
+            (manual==null||manual.active) && (linked?.kind in setOf("EXPENSE","REPAYMENT") || linked==null&&group==1)
         ReviewRowFrame(row.date,"statement-row-${row.row_id}",source={
             YText((if(row.direction=="in")"+" else "−")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),18,number=true)
             if(group in 3..4&&available.size<=1&&manual==null)
@@ -196,18 +199,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         },ledger={
             YText(status,12,Modifier.testTag("statement-status-${row.row_id}"),color=LocalYohaku.current.warm)
-            val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
             if(manual!=null&&!manual.active){
                 val old=manual.original
                 YText(word("原确认","前回の確認")+" · "+old.occurredDate+" / "+old.postedDate+" · "+old.currency+" "+old.amount,12)
                 manual.current?.let{post->YText(word("当前记账","現在の記録")+" · "+post.occurredDate+" / "+post.postedDate+" · "+post.currency+" "+post.amount,12)}
             }
             if(linked!=null)YLink(word("对应记账","対応記録")+" · "+linked.merchant.ifBlank{linked.date},{onRecord(linked)},Modifier.testTag("statement-open-record-${row.row_id}"))
-            if(row.direction=="out" && activeAccount?.type==AccountType.BANK.name &&
-                (manual==null||manual.active) && (linked?.kind in setOf("EXPENSE","REPAYMENT") || linked==null&&group==1)){
-                YButton(word("核对实际还款","実際の返済を確認"),{repaymentRow=row.row_id},
-                    Modifier.fillMaxWidth().testTag("statement-repay-"+row.row_id))
-            }
             if(manual?.active!=true&&tied)YText(word("同日同额，需选择","同日・同額のため選択"),12,bold=true)
             var limit by rememberSaveable(batchId,row.row_id){mutableIntStateOf(5)}
             if(manual?.active!=true)for(post in candidates.take(limit)){
@@ -239,6 +236,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 ReviewMethodDifference(selectedPost,statedMethod,statedCount)
             }
         },actions={
+            @Composable fun RepayButton()=YButton(word("核对实际还款","実際の返済を確認"),{repaymentRow=row.row_id},
+                Modifier.testTag("statement-repay-"+row.row_id))
             if(group==5){
                 periodIndices.filter{components[it].row_id==row.row_id}.forEach{index->ComponentFields(index)}
                 if(row !in settledRows)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
@@ -252,7 +251,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         YField(word("手续费（未知留空）","手数料（不明なら空欄）"),fee,{fee=it},numeric=true)
                     }
                 }
-                when {
+                // The primary fix and the repayment check share one row; links follow underneath.
+                YActionRow{when {
                     group==1&&activeAccount?.active==true->YButton(word("补记","追加記録"),{supplement=row.row_id},
                         Modifier.testTag("statement-supplement-${row.row_id}"),primary=true,compact=true,enabled=!busy)
                     correction->YButton(word("更正付款方式","支払方法を訂正"),{
@@ -264,6 +264,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         stage(StatementAction.Associate(row.row_id,requireNotNull(selectedPost).postingId))
                     },Modifier.testTag("review-link-${row.row_id}"),primary=true,compact=true,enabled=!busy&&selectedPost!=null)
                 }
+                if(repay)RepayButton()}
                 YActionRow {
                     if(group==1)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
                     if(!correction&&selectedPost!=null&&selectedPost.amount.compareTo(sourceAmount)!=0&&
@@ -278,8 +279,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         pending.postings.isNotEmpty()||pending.repayments.isNotEmpty()->YLink(word("核实待入账记录","未計上の記録を確認"),{rowId=row.row_id},Modifier.testTag("statement-actual-${row.row_id}"))
                     }
                 }
-            }
-        })
+            }else if(repay)RepayButton()
+        },actionPanel=false)
     }
     LazyPage(chrome,s.book.id,modifier,top={
         YTitle(word("核对，心里更有数。","照合して、確かめる。"),"CHECK, DON’T DUPLICATE",word("流水独立保存，手动账目始终为准。","明細は別に保存。手動記録が基準です。"),pageFlow=true)
@@ -297,17 +298,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             ThemeAuditPanel(account.name,Modifier.testTag("statement-summary")) {
                 ReviewCounts(settledRows.size,reviewRows.pending,p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
-                RecordFacts(listOf(word("文件区间","明細期間") to "${file.from} — ${file.to}",
-                    word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))
+                val target=origins.firstNotNullOfOrNull{it.target}
+                RecordFacts(listOfNotNull(word("文件区间","明細期間") to "${file.from} — ${file.to}",
+                    word("匹配日期语义","照合する日付") to if(file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日"),
+                    target?.month?.let{word("请求月份","依頼月") to it},
+                    target?.from?.let{word("待核期间","照合期間") to "$it — ${target.to}"},target?.paymentDate?.let{word("扣款日","引落日") to it},
+                    target?.let{word("待查问题","確認したい点") to it.note}))
                 listOfNotNull(file.opening_balance?.let{word("原件期初余额","原本の期首残高") to it},
                     file.closing_balance?.let{word("原件期末余额","原本の期末残高") to it}).forEach{(label,endpoint)->
                     YText(label+" · "+endpoint.date+" · "+receiptCurrencyText(endpoint.balance.amount,endpoint.balance.currency),12)
                     StatementLocationLinks(endpoint.locations,origins){originalPage=it}
                 }
-                val target=origins.firstNotNullOfOrNull{it.target}
-                target?.let{t->RecordFacts(listOfNotNull(t.month?.let{word("请求月份","依頼月") to it},
-                    t.from?.let{word("待核期间","照合期間") to "$it — ${t.to}"},t.paymentDate?.let{word("扣款日","引落日") to it},
-                    word("待查问题","確認したい点") to t.note))}
                 YActionRow {
                     StatementEvidenceLink(vm,p.evidenceTarget(word("补充本期截图","この期間の画像を追加")))
                     YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
@@ -349,7 +350,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         YButton(word("查看原记录","元の記録を見る"),{onRecord(event)},primary=true,compact=true)
                         s.statementMoveTarget(file,post)?.let{next->YLink(word("移至下期","次期に移す")+" · "+next,
                             {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))}
-                    },ledgerOnly=true)
+                    },ledgerOnly=true,actionPanel=false)
                 }}
                 if(index==2&&(!file.complete||file.issues.isNotEmpty()))item{StatementItem{
                     val target=p.evidenceTarget(word("补充交易区间","取引期間の画像を追加"))

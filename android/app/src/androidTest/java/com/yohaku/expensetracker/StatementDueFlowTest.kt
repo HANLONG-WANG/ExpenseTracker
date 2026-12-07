@@ -10,7 +10,8 @@ import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.features.*
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -26,13 +27,19 @@ class StatementDueFlowTest {
     private lateinit var db:YohakuDatabase
     private lateinit var repo:LedgerRepository
     private lateinit var vm:AppViewModel
+    private val mounted=androidx.compose.runtime.mutableStateOf(true)
     @Before fun setup() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-13T03:00:00Z"),ZoneOffset.UTC))
-        val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{if(mounted.value)NativeApp(vm,haptics=RecordingHapticOutput())}
     }
-    @After fun close(){vm.viewModelScope.cancel();db.close()}
+    @After fun close(){
+        ui.runOnIdle { mounted.value=false }
+        ui.waitForIdle()
+        runBlocking { vm.viewModelScope.coroutineContext[Job]!!.cancelAndJoin() }
+        db.close()
+    }
     private fun shot(name:String) {
         if(!visualEnabled())return
         val i=InstrumentationRegistry.getInstrumentation();ui.waitForIdle();i.uiAutomation.waitForIdle(350,5000)
@@ -54,7 +61,7 @@ class StatementDueFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
-            // Each account shows its most recent eligible period, including a partial first month.
+            // The summary previews the newest two periods across accounts.
             ui.waitUntil(10000){dueLine().isNotEmpty()}
             val ja=language=="ja"
             ui.onNodeWithTag("home-statement-due").assertTextContains(if(ja)"銀行 10月明細" else "銀行 10月流水",substring=true)
@@ -69,29 +76,44 @@ class StatementDueFlowTest {
             importBank("2026-10-31",false)
             importBank("2026-10-31",true,listOf("缺页"))
             ui.onNodeWithTag("home-statement-due").performClick()
-            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("statement-due-missing-$bank") and hasText("2026-10-16 — 2026-10-31",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("statement-due-missing-$bank-2026-10-31") and hasText("2026-10-16 — 2026-10-31",substring=true)).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("sheet-close").performClick()
             importBank("2026-10-31",true) // September still has no evidence.
-            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("home-statement-due") and hasText("銀行",substring=true)).fetchSemanticsNodes().isEmpty()}
-            ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
-            ui.onNodeWithTag("statement-due-$card").assertExists();ui.onAllNodesWithTag("statement-due-$bank").assertCountEquals(0)
+            fun tap(tag:String)=ui.onNodeWithTag(tag).performScrollTo().performClick()
+            val september="$bank-2026-09-30"
+            val october="$card-2026-10-31"
+            tap("home-statement-due")
+            ui.onNodeWithTag("statement-due-$september").assertExists()
             shot("$theme-$language-sheet")
-            ui.onNodeWithTag("statement-due-import-$card").performScrollTo().performClick()
+            tap("statement-due-import-$september")
             ui.onNodeWithTag("statement-target").assertExists()
             val target=requireNotNull(vm.statementImportSeed.value)
-            assertEquals(card,target.accountId);assertEquals("2026-10-20",target.from);assertEquals("2026-10-31",target.to)
-            ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
-            ui.onNodeWithTag("statement-due-disable-$card").performScrollTo().performClick()
-            ui.waitUntil(10000){dueLine().isEmpty()&&!vm.busy.value}
-            assertFalse(runBlocking{repo.dao.account(book,card)!!}.statementReminderEnabled)
-            runBlocking{repo.dao.setStatementReminder(book,card,true)}
-            ui.waitUntil(10000){dueLine().isNotEmpty()}
-            ui.onNodeWithTag("home-statement-due").performScrollTo().performClick()
-            ui.onNodeWithTag("statement-due-skip-$card").performScrollTo().performClick()
-            ui.waitUntil(10000){dueLine().isEmpty()&&!vm.busy.value}
+            assertEquals(bank,target.accountId);assertEquals("2026-09-10",target.from);assertEquals("2026-09-30",target.to)
+            tap("sheet-close")
+            tap("home-statement-due")
+            tap("statement-due-disable-$september")
+            shot("$theme-$language-disable")
+            tap("statement-due-cancel")
+            assertTrue(runBlocking{repo.dao.account(book,bank)!!}.statementReminderEnabled)
+            tap("statement-due-disable-$september")
+            tap("statement-due-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-due-$september").fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
+            tap("statement-due-skip-$october")
+            shot("$theme-$language-skip")
+            tap("statement-due-cancel")
             fun skips()=db.query("SELECT periodEnd FROM statement_review_skips WHERE bookId=?",arrayOf(book)).use{c->buildList{while(c.moveToNext())add(c.getString(0))}}
+            assertTrue(skips().isEmpty())
+            tap("statement-due-skip-$october")
+            tap("statement-due-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-due-history").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
             assertEquals(listOf("2026-10-31"),skips())
+            tap("statement-due-history")
+            ui.onNodeWithText("2026-10-31").assertExists()
+            shot("$theme-$language-history")
+            tap("sheet-close")
+            tap("home-statement-due")
+            ui.onNodeWithText("2026-10-31").assertExists()
+            tap("sheet-close")
             // A skip is not account usage: the unused card still deletes, taking its skips with it.
             runBlocking{assertTrue(repo.commitAccountOperation(repo.previewAccountOperation(book,card,AccountOperation.DELETE)))}
             assertEquals(emptyList<String>(),skips())
