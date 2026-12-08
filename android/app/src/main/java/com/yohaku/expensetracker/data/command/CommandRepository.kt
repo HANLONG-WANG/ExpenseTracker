@@ -19,10 +19,10 @@ private class StatementStepBlocked(val step:CommandStep,cause:Exception):Illegal
 private class TrialRollback(val normalized:NormalizedPlan,val confirmation:ConfirmationModel):RuntimeException(null,null,false,false)
 class CommandRepreviewRequired(val differencePath:String?=null):IllegalStateException("相关资料或日期已变化，请重新预览并勾选 / 関連情報または日付が変わりました。再確認してチェックしてください")
 
-/** No network/file work inside the media lock/transaction. Cloud receipt recovery uses cloud_acks. */
+/** Network operations stay outside the ledger transaction. Uploaded grant files are verified locally. Cloud receipt recovery uses cloud_acks. */
 class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry=CommandRegistry(),
     private val referenceSnapshot:suspend (CommandPlan)->List<ReferenceRateSnapshot> = {emptyList()},private val enqueueAcks:()->Unit={},
-    internal val preferences:AppPreferences?=null,sourceRoot:java.io.File?=null,
+    internal val preferences:AppPreferences?=null,private val sourceRoot:java.io.File?=null,
     private val applicationContext:android.content.Context?=null,afterEffectWrite:(suspend (CommandEffectEntity)->Unit)?=null) {
     private val db=ledger.db
     private val dao=db.commandDao()
@@ -277,7 +277,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
                     if(ledger.clock.zone.id!=preview.context.zoneId)throw CommandRepreviewRequired("$.context.zoneId")
                     val (_,actual,execution)=try{run(parsed,normalized,preview.context,row.undoOf)}
                     catch(e:CancellationException){throw e}
-                    catch(e:Exception){if(preview.batches.isEmpty())throw e else throw CommandRepreviewRequired("statementSourceOrTarget").also{it.initCause(e)}}
+                    catch(e:Exception){if(preview.batches.isEmpty() && parsed.steps.none{it.command=="statement.confirmNoActivity"})throw e else throw CommandRepreviewRequired("statementSourceOrTarget").also{it.initCause(e)}}
                     CommandConfirmationComparator.firstDifference(preview,actual)?.let{throw CommandRepreviewRequired(it)}
                     if(LocalDate.now(ledger.clock).toString()!=preview.context.asOfDate)throw CommandRepreviewRequired("$.context.asOfDate")
                     if(ledger.clock.zone.id!=preview.context.zoneId)throw CommandRepreviewRequired("$.context.zoneId")
@@ -304,7 +304,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
                     dao.update(current.copy(selectionRevision=current.selectionRevision+1,confirmationJson=null,normalizedJson=null,
                         executionContextJson=null,checksJson="[]",error=e.message))
             }
-            if(preview.batches.isNotEmpty()&&plan(id).let{it.status=="PENDING"&&it.confirmationJson==null}){
+            if((preview.batches.isNotEmpty() || parsed.steps.any{it.command=="statement.confirmNoActivity"})&&plan(id).let{it.status=="PENDING"&&it.confirmationJson==null}){
                 val fresh=preview(id)
                 db.withTransaction {
                     val pending=plan(id)
@@ -328,12 +328,12 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             }
         }
         val source=this.plan(plan.plan_id)
-        val run=CommandRun(ledger,plan.book_id,context,record,plan.plan_id,source.localId,preferences?.commandValues(plan.book_id).orEmpty(),grantedPermissions());val steps=mutableListOf<CommandStep>();val effects=mutableListOf<StepEffect>()
+        val run=CommandRun(ledger,plan.book_id,context,record,plan.plan_id,source.localId,preferences?.commandValues(plan.book_id).orEmpty(),grantedPermissions(),sourceRoot);val steps=mutableListOf<CommandStep>();val effects=mutableListOf<StepEffect>()
         val inverses=mutableListOf<UndoPreparation>()
         if(record!=null) {
             val conflicts=run.undoConflicts(record)
             if(conflicts.isNotEmpty())return Triple(NormalizedPlan(plan.steps),ConfirmationModel(context,emptyList(),
-                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","financialRequestRevision","requestPeriod","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","repaymentFunding","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
+                record.effects.filter{it.type in setOf("monthlyPlan","preference","analysisPreference","statementNoActivity","statementAssociation","statementComponents","statementRow","receiptProducts","attachment","csvBatch","drafts","entryDraft","book","account","category","merchant","merchantLocation","friend","template","entry","rule","prediction","bill","activity","reserve","recurrence","occurrence","expectedIncome","treat","budgetSetting","financialRequestRevision","requestPeriod","ruleValidation","contract","contractBalance","repayment","repaymentAllocation","repaymentFunding","contractPlan","arrangement","arrangementReconciliation","poolPaymentChange","billAdjustment","creditLimitConfig","creditLimitGroup","creditLimitGroupSetting","creditLimitMember","creditLimitRecovery","creditLimitObservation","financialDraft")&&it.before!=it.after}.map{it.copy(before=it.after,after=it.before)},
                 conflicts=conflicts,removals=record.removals),run.executionRecord())
         }
         val files=ledger.db.fileWorkflowDao()

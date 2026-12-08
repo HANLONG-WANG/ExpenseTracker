@@ -15,7 +15,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         "financial_drafts","credit_limit_observations","credit_limit_recoveries","credit_limit_group_revisions","credit_limit_group_members","credit_limit_groups",
         "financial_rule_validations","financial_plan_revisions","financial_bill_adjustments","financial_repayment_allocations","financial_contract_plans","financial_arrangements",
         "financial_repayments","debt_contracts","financial_bills","financial_plans","financial_rules","credit_limit_configs",
-        "statement_decisions","statement_batches","expected_incomes","activity_reserves","occurrences","treats","expense_components","transfers","settlements","postings","events",
+        "statement_no_activity","statement_decisions","statement_batches","expected_incomes","activity_reserves","occurrences","treats","expense_components","transfers","settlements","postings","events",
         "entry_templates","activity_budgets","activity_participants","book_features","recurrences","activities","merchant_locations","merchants","friends","budgets","categories","accounts","books")
     private val merchantHistoryTables=setOf("merchant_operations","merchant_operation_impacts")
     private data class Table(val name:String,val columns:List<String>,val primary:List<String>)
@@ -80,6 +80,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     }
     private fun name(row:JsonObject,names:Map<String,String>):String {
         fun text(key:String)=row[key]?.jsonPrimitive?.contentOrNull?.takeIf{it.isNotBlank()}
+        if("confirmedAt" in row && "from" in row && "to" in row)return listOfNotNull(names[text("accountId")],text("from")+" — "+text("to")).joinToString(" · ")
         if("requestId" in row)return listOfNotNull(names[text("accountId")],text("originalPeriod"),"v"+text("version")).joinToString(" · ")
         if("text" in row)return "月度计划 / 月の計画"
         if(text("modulesJson")!=null)return "分析设置 / 分析設定 · "+names[text("bookId")].orEmpty()
@@ -392,6 +393,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         check(record.version in 2..3)
         val rows=record.rows
         for(change in rows) {
+            if(change.table=="statement_no_activity")check(change.before==null || key(change.table,change.before)==change.key)
             if(change.table=="statement_batches")check(change.before!=null&&!change.removed&&
                 change.before-"componentLinksJson"==change.after-"componentLinksJson")
             check(change.table in deleteOrder&&change.key==key(change.table,change.after)&&(change.table=="books"||change.after["bookId"]==JsonPrimitive(bookId)||change.table=="budgets"&&rows.any{it.table=="books"&&it.before==null&&it.after["id"]==change.after["bookId"]}))

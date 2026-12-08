@@ -57,8 +57,9 @@ async function resultValidation(owner:string,t:any,data:any){
   const f:any=await sql("SELECT objectKey FROM files WHERE owner=? AND taskId=? AND role='input' AND name=? ORDER BY createdAt LIMIT 1",owner,t.id,name).first();
   const o=f&&await bucket().get(f.objectKey);return o?JSON.parse(await o.text()):null;
  };
- const [catalog,records]=await Promise.all([attachment('yohaku-capabilities-v1.json'),attachment('yohaku-records-v1.json')]);
- return commandResultReview(data,context,catalog,records);
+ const needsAccounts=Array.isArray(data?.steps)&&data.steps.some((s:any)=>s?.command==='statement.confirmNoActivity');
+ const [catalog,records,ledger]=await Promise.all([attachment('yohaku-capabilities-v1.json'),attachment('yohaku-records-v1.json'),needsAccounts?attachment('yohaku-ledger-context-v1.json'):null]);
+ return commandResultReview(data,context,catalog,records,ledger);
 }
 export async function changeStatus(owner:string,t:any,status:string,note:string){
  const allowed:Record<string,string[]>={uploading:['queued','archived'],queued:['analyzing','needs_info','archived'],analyzing:['needs_info','queued','archived'],needs_info:['queued','archived'],review:['analyzing','needs_info','archived'],ready:['analyzing','needs_info','archived'],archived:['queued']};assert(allowed[t.status]?.includes(status),'此状态不能直接切换',409);

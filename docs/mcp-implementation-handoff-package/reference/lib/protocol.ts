@@ -105,8 +105,9 @@ function statementEvidenceErrors(data:any,context:any):string[] {
 export const commandBatchRules = '额度观察带日期；只在本机能力支持 basisCheck / adoption 时提议主动采纳或逐笔核实。未知是否已含时保留旧基准，等待手机核对。按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交整期凭据。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。当手机能力声明 allocations[].credited 时，有目标归属凭据才填该目标的 credited 与 creditEvidence。已有实际出账传 eventId，补证时完整保存原分配；linkedTransferEventId 仅指先前转入付款账户的换汇。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。能力支持 billingBaseOnly 时，单存账期使用该标记；启用方式时按业务日期引用 billingBaseId。只建户可跳过规则。保留技术参数值、来源与版本及平台实际日期。手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。结果旁按任务语言用一句话说明缺项、影响金额和下一步。例如：费用未确认，备款为估值，请核对账单费用。付款账户未定，扣后余额未知，请指定实际付款账户。缺少币种折算，账户变动额未知，请核对实际到账或扣款金额。日文例：手数料が未確定のため必要額は見込みです。明細の手数料を確認してください。';
 
 const rowCommands = new Set(['statement.accept','statement.unlink','statement.supplement','statement.confirmActual']);
-export function commandResultReview(plan:any,context:any,catalog:any,records:any) {
+export function commandResultReview(plan:any,context:any,catalog:any,records:any,ledger:any=null) {
  const errors:string[]=[];
+ const declarations:{stepId:string;accountName:string;previousTo?:string}[]=[];
  const batches=new Map<string,{source:string;account:string;version:string;facts:Map<string,{label:string;steps:string[]}>}>();
  const fail=(message:string)=>errors.push(message);
  const modern=catalog?.statementFactReview==='batch-selection-v1';
@@ -141,6 +142,38 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
    }else Object.values(v).forEach(refs);
   }
   refs(step.input);earlier.set(step.id,capability);
+  if(step.command==='statement.confirmNoActivity'){
+   const {account,from,to}=step.input;
+   const scope=records?.scope;
+   const target=ledger?.items?.find((item:any)=>item.kind==='account'&&item.id===account);
+   const inWindow=(date:any)=>typeof date==='string'&&from<=date&&date<=to;
+   if(context.purpose!=='command'||records?.format!=='yohaku.records'||records.version!==1||records.book_id!==context.book_id||
+      !Array.isArray(records.records)||!scope||!['dates','account'].includes(scope.mode)||
+      (scope.mode==='dates'&&(!scope.from||!scope.through))||(scope.mode==='account'&&scope.account!==account)||
+      (scope.from!=null&&from<scope.from)||(scope.through!=null&&to>scope.through)){
+    fail(path+'：新声明的账户及整个区间须在本次记录附件授权内');continue;
+   }
+   if(ledger?.book_id!==context.book_id||ledger.contextDigest!==context.context_digest||
+      typeof account!=='string'||!['BANK','CREDIT'].includes(target?.values.type)||
+      !target.values.openingDate||!ledger.asOfDate||from>to||from<target.values.openingDate||to>ledger.asOfDate){
+    fail(path+'：请核对已有银行或信用卡账户、开户日及截至日');continue;
+   }
+   const hasPosting=records.records.some((r:any)=>r.postings?.some((p:any)=>p.account===account&&inWindow(target.values.type==='CREDIT'?r.date:p.date)));
+   const hasSource=workflows.some((w:any)=>{
+    const v=w.values;
+    if(v.accountId!==account)return false;
+    if(w.kind==='statement_row')return inWindow(v.date);
+    if(w.kind!=='statement_batch')return false;
+    const overlaps=v.from<=to&&v.through>=from;
+    if(overlaps&&v.issues?.length)return true;
+    return v.components?.some(({source}:any)=>source?.row_id==null&&
+     (source?.original_date?inWindow(source.original_date):source?.original_period==null&&overlaps));
+   });
+   if(hasPosting||hasSource){fail(path+'：区间内已有本户分录、原件明细或疑点');continue;}
+   const old=workflows.find((w:any)=>w.kind==='statement_no_activity'&&w.values.accountId===account&&w.values.from===from&&typeof w.values.valid==='boolean');
+   const prior=(plan.steps as any[]).slice(0,i).reverse().find(s=>s?.command===step.command&&s.input?.account===account&&s.input?.from===from);
+   declarations.push({stepId:step.id,accountName:target.name,previousTo:prior?.input.to??old?.values.to});
+  }
   if(step.command==='financialBill.confirm'&&step.input.bill?.principalMinor==null){
    warnings.push(step.id+' · '+(context.language==='ja'?'元金内訳が未確定で返済後元金は要確認です。当期の元金を入力してください。':'本金拆分未确认，后续本金余额待核，请补本期本金。'));
   }
@@ -183,7 +216,7 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
   const label=[row?.name??part?.source.kind,row?.values.date,amount&&amount.amount+' '+amount.currency,rowId??'#'+step.input.index].filter(Boolean).join(' · ');
   const fact=group.facts.get(identity)??{label,steps:[]};fact.steps.push(step.id);group.facts.set(identity,fact);
  }
- return {errors,warnings,batches:[...batches].map(([batch,g])=>({batch,source:g.source,account:g.account,version:g.version,facts:[...g.facts.values()]}))};
+ return {errors,warnings,declarations,batches:[...batches].map(([batch,g])=>({batch,source:g.source,account:g.account,version:g.version,facts:[...g.facts.values()]}))};
 }
 
 export function validateResult(type:string,data:any,context:any){

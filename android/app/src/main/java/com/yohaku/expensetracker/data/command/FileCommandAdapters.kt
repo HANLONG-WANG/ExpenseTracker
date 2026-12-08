@@ -180,4 +180,4 @@ internal class DraftCategoryAdapter:LedgerAdapter() {
         run.state(refresh=true);return StepEffect(step.id,step.command,emptyList(),emptyList())
     }
 }
-internal fun fileCommandAdapters():List<CommandAdapter> = listOf(StatementAdapter("accept"),StatementAdapter("unlink"),StatementAdapter("supplement"),StatementAdapter("confirmActual"),StatementComponentAdapter(),CsvUndoAdapter(),AnalysisAdapter(),ReceiptProductsAdapter(),DraftCategoryAdapter())
+internal fun fileCommandAdapters():List<CommandAdapter> = listOf(NoActivityAdapter(),StatementAdapter("accept"),StatementAdapter("unlink"),StatementAdapter("supplement"),StatementAdapter("confirmActual"),StatementComponentAdapter(),CsvUndoAdapter(),AnalysisAdapter(),ReceiptProductsAdapter(),DraftCategoryAdapter())

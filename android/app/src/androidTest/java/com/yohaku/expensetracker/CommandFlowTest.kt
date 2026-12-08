@@ -677,6 +677,38 @@ class CommandFlowTest {
         ui.waitForIdle()
     }
 
+    @Test fun noActivityReplacementAndUndoAcrossLooks() {
+        for((theme,language) in testLooks(this)) {
+            val plan=runBlocking {
+                val book=r.createBook("流水核对・明細照合",Currency.JPY,theme,language,startDate="2026-11-01")
+                r.updateBook(r.dao.book(book)!!.copy(initialized=true))
+                val bank=r.saveAccount(book,"青空銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+                r.confirmNoActivity(book,bank,"2026-11-01","2026-11-01")
+                vm.preferences.select(book)
+                val directory=File(context.filesDir,"cloud/"+r.id());taskDirectories+=directory
+                val source=uploadCommandRecords(r,directory,book,RecordScope("account",account=bank))
+                val step=CommandStep("empty","statement.confirmNoActivity",1,buildJsonObject{
+                    put("account",bank);put("from","2026-11-01");put("to","2026-11-02")
+                })
+                val input=CommandPlan("yohaku.command-plan",1,r.id(),book,cloud.commands.registry.catalogDigest,"a".repeat(64),steps=listOf(step))
+                cloud.commands.receive(commandClaim(input,localId=source.localId),"https://example.test",input.context_digest).also{cloud.commands.preview(it.planId)}
+            }
+            ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==plan.bookId&&!vm.busy.value}
+            ui.runOnIdle{vm.openCommandPlan(plan.planId)}
+            ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-empty").fetchSemanticsNodes().isNotEmpty()}
+            alignCommandSection("command-declaration-summary")
+            shot("$theme-$language-no-activity-replace")
+            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            tap("command-check-0");shot("$theme-$language-no-activity-check")
+            tap("command-confirm");tap("command-undo-"+plan.planId)
+            ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag("command-step-restore_objects").fetchSemanticsNodes().isNotEmpty()}
+            alignCommandSection("command-declaration-summary")
+            shot("$theme-$language-no-activity-undo")
+            tap("command-confirm")
+            ui.waitUntil(15000){runBlocking{cloud.commands.plan(plan.planId).status=="UNDONE"}}
+        }
+    }
+
     @Test fun followupPreviewAndStatusAcrossLooks() {
         for((theme,language) in testLooks(this)) {
             val row=runBlocking {

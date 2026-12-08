@@ -95,3 +95,5 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。
 
 办理结果按 yohaku.command-plan 的 steps 顺序显示动作、对象、输入摘要和前步引用，未知命令保留标识；可展开下载文件的完整原文。脱敏对照样例 fixtures/command-plan.ledger.valid.json 依次建账户、分类、记账并编辑备注。手机试运行、USER_FACT 与发布授权沿用现有流程。
+
+本任务能力清单列出 statement.confirmNoActivity 时，可在已上传 records 的账户、日期范围内提出严格零笔声明。工作台核对账本结构、日期、分录与原件行。手机核实整个请求及同起日旧区间均获授权后，用户勾选提交，可整批撤销。范围导出按窗裁剪和汇总声明，部分账期的 status 为 null。清单含交易时须在手机逐笔核实。

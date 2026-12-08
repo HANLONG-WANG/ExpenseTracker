@@ -21,6 +21,7 @@ import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.AppViewModel
+import com.yohaku.expensetracker.ui.features.ThemeAuditPanel
 import com.yohaku.expensetracker.ui.features.RecordFacts
 import com.yohaku.expensetracker.ui.features.receiptCurrencyText
 import com.yohaku.expensetracker.ui.theme.*
@@ -120,8 +121,9 @@ import kotlinx.serialization.json.*
     }
 }
 
-internal val workflowTypes=setOf("preference","analysisPreference","statementAssociation","statementComponents","statementRow","receiptProducts","receiptSource","receipt","receiptImage","attachment","csvBatch","csvEntry","drafts","entryDraft","followup")
+internal val workflowTypes=setOf("preference","analysisPreference","statementNoActivity","statementAssociation","statementComponents","statementRow","receiptProducts","receiptSource","receipt","receiptImage","attachment","csvBatch","csvEntry","drafts","entryDraft","followup")
 internal val workflowFieldLabels=mapOf(
+    "from" to ("起日" to "開始日"),"to" to ("止日" to "終了日"),"confirmedAt" to ("确认时间" to "確認日時"),
     "componentLinksJson" to ("组成与期次关联" to "内訳と請求回の関連"),"suppliedAmount" to ("补录的组成金额" to "補記した内訳額"),
     "scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"scanAutoProcess" to ("小票自动处理" to "レシートの自動処理"),
     "activeBook" to ("当前账本" to "現在の帳簿"),"automaticRates" to ("自动汇率" to "自動レート取得"),"photoOriginal" to ("照片保存方式" to "写真の保存方法"),"haptics" to ("触感反馈" to "触覚フィードバック"),"location" to ("记账时定位" to "記録時の位置情報"),"reminders" to ("提醒" to "通知"),
@@ -132,7 +134,24 @@ internal val workflowFieldLabels=mapOf(
 
 @Composable internal fun WorkflowSummary(e:ObjectEffect,s:BookSnapshot,model:ConfirmationModel) {
     val a=e.before as? JsonObject;val b=e.after as? JsonObject
-    if(e.type=="preference") {
+    if(e.type=="statementNoActivity") {
+        val row=requireNotNull(b ?: a)
+        val account=resolveName(row.getValue("accountId").jsonPrimitive.content,s,model)
+        fun interval(value:JsonObject)=value.getValue("from").jsonPrimitive.content+" — "+value.getValue("to").jsonPrimitive.content
+        val title=when {
+            b==null -> word("撤回本次声明","今回の確認を取り消す")
+            model.steps.any{it.command=="local.restoreExecution"} -> word("恢复原区间声明","元の期間確認を復元")
+            a==null -> word("新增无交易声明","取引なしの確認を追加")
+            else -> word("替换同起日声明","同じ開始日の確認を置き換える")
+        }
+        ThemeAuditPanel(title,Modifier.testTag("command-declaration-summary")) {
+            RecordFacts(buildList {
+                add(word("账户","口座") to account)
+                a?.let{add(word("原区间","変更前の期間") to interval(it))}
+                b?.let{add(word("变更后区间","変更後の期間") to interval(it))}
+            })
+        }
+    }else if(e.type=="preference") {
         val key=e.key
         YText(fieldName(key)+"："+fieldValue((a?.get(key)?:JsonNull) to null,key,s.book.currency,s,model)+" → "+fieldValue((b?.get(key)?:JsonNull) to null,key,s.book.currency,s,model),13)
     }else if(e.type in setOf("drafts","entryDraft")) {
@@ -161,6 +180,7 @@ internal fun workflowDisplayFacts(type:String,value:JsonElement):JsonElement {
     return when(type) {
         "drafts","entryDraft"->JsonObject(((value["json"] as? JsonObject)?:value).filterKeys{it !in setOf("id","bookId","mediaSession","merchantSyncVersion","mediaInitialized")})
         "statementComponents"->JsonObject(value.filterKeys{it in setOf("accountId","componentLinksJson")})
+        "statementNoActivity"->JsonObject(value.filterKeys{it in setOf("accountId","from","to")})
         "statementAssociation"->JsonObject(value.filterKeys{it in setOf("sourceDate","sourceSummary","postingJson","note","invalidatedAt")})
         "attachment"->JsonObject(value.filterKeys{it in setOf("entryId","eventId","name","fileId","size","mime")})
         "csvBatch"->JsonObject(value.filterKeys{it in setOf("fileName","accountId","rowCount","importedCount","skippedCount")})

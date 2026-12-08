@@ -211,6 +211,39 @@ await test('command batch proposals bind scoped originals and earlier dependenci
  const wrongType={...patch,input:{...patch.input,set:{category:{ref:'A',output:'entry'}}}};
  assert.ok(commandResultReview({...plan,steps:[steps[0],wrongType]},context,modern,records).errors.length);
 });
+await test('zero-activity proposals require scoped uploaded records, eligible account dates and no local evidence',async()=>{
+ const {commandResultReview}=await import(protocol);
+ const catalog=JSON.parse(readFileSync('../../formats/examples/capabilities.valid.json','utf8'));
+ const name='statement.confirmNoActivity';
+ const capability=catalog.commands.find(c=>c.name===name)??{name,version:1,inputSchema:{type:'object',properties:{account:{type:'string'},from:{type:'string',format:'date'},to:{type:'string',format:'date'}},required:['account','from','to'],additionalProperties:false}};
+ const current={...catalog,commands:[...catalog.commands.filter(c=>c.name!==name),capability]};
+ const context={book_id:'book',context_digest:'a'.repeat(64),purpose:'command',yohaku_protocol:'yohaku.command-task'};
+ const ledger={book_id:'book',contextDigest:context.context_digest,asOfDate:'2026-11-20',items:[
+  {kind:'account',id:'bank',name:'青空銀行',values:{type:'BANK',openingDate:'2026-11-01'}}]};
+ const records={format:'yohaku.records',version:1,book_id:'book',scope:{mode:'account',account:'bank',from:'2026-11-05',through:'2026-11-15'},
+  records:[],workflows:[{kind:'statement_no_activity',values:{accountId:'bank',from:'2026-11-05',to:'2026-11-12',valid:true}}]};
+ const step={id:'zero',command:name,command_version:1,input:{account:'bank',from:'2026-11-05',to:'2026-11-10'}};
+ const plan={format:'yohaku.command-plan',version:1,book_id:'book',plan_id:crypto.randomUUID(),context_digest:context.context_digest,catalog_digest:catalog.catalogDigest,steps:[step]};
+ const review=(input=step.input,source=records,cap=current,structure=ledger)=>commandResultReview({...plan,steps:[{...step,input}]},context,cap,source,structure);
+ assert.deepEqual(review().errors,[]);
+ assert.deepEqual(review().declarations,[{stepId:'zero',accountName:'青空銀行',previousTo:'2026-11-12'}]);
+ assert(review(step.input,null).errors.length);
+ assert(review(step.input,records,{...catalog,commands:catalog.commands.filter(c=>c.name!==name)}).errors.length);
+ for(const input of [{...step.input,account:'other'},{...step.input,to:'2026-11-16'},{...step.input,to:'2026-11-04'}])assert(review(input).errors.length);
+ assert(review(step.input,{...records,records:[{date:'2026-11-01',postings:[{account:'bank',date:'2026-11-05'}]}]}).errors.length);
+ assert(review(step.input,{...records,workflows:[{kind:'statement_row',values:{accountId:'bank',date:'2026-11-10'}}]}).errors.length);
+ assert(review(step.input,records,current,{...ledger,asOfDate:'2026-11-09'}).errors.length);
+ const task=await svc.createTask('alice',{type:'general',title:'Zero transactions',context},'command-zero');
+ for(const [name,doc] of [['yohaku-capabilities-v1.json',current],['yohaku-records-v1.json',records],['yohaku-ledger-context-v1.json',ledger]]){
+  const bytes=Buffer.from(JSON.stringify(doc));
+  await svc.upload('alice',task,new Request('https://desk.example/files?name='+name,{method:'POST',body:bytes,headers:{'content-length':String(bytes.length),'x-content-sha256':await sha(bytes)}}));
+ }
+ await svc.changeStatus('alice',await svc.task('alice',task.id),'queued','');
+ await svc.changeStatus('alice',await svc.task('alice',task.id),'analyzing','');
+ const draft=value(await tool('submit_analysis_result',{taskId:task.id,inputRevision:3,content:JSON.stringify(plan),summary:'確認期間',name:'plan.json'})).results[0];
+ assert.deepEqual(draft.validation.errors,[]);assert.equal(draft.validation.batches.length,0);
+ value(await tool('publish_analysis_result',{taskId:task.id,resultId:draft.id}));
+});
 await test('invalid JSON and total request size fail outside tool envelope',async()=>{
  let r=await rpc('tools/list',{}, {raw:'{'});assert.equal(r.status,400);assert.equal(r.body.error.code,-32000);
  r=await rpc('tools/list',{}, {raw:' '.repeat(2500001)});assert.equal(r.status,413);

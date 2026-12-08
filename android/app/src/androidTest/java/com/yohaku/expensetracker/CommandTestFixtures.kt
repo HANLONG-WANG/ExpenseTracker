@@ -26,6 +26,20 @@ internal fun commandClaim(plan:CommandPlan,resultId:String="result-1",version:In
     val text=commandJson.encodeToString(plan)
     return CloudClaim(localId,plan.book_id,"general","task-1",resultId,version,sha256(text),File("unused-test-claim"),text,null,emptyList(),"command")
 }
+/** Device-side copy of the generated records attachment, with the same transfer identity as a real upload. */
+internal suspend fun uploadCommandRecords(repo:com.yohaku.expensetracker.data.repository.LedgerRepository,
+    directory:File,book:String,scope:RecordScope):CloudTransferEntity {
+    val local=directory.name
+    directory.mkdirs()
+    val file=File(directory,"yohaku-records-v1.json")
+    file.writeText(commandJson.encodeToString(requireNotNull(repo.commandExports(book,scope).records)))
+    val dao=repo.db.cloudDao()
+    dao.insertTask(CloudTaskEntity(local,book,"general","流水核对",null,null,"https://example.test",local,"{}",
+        taskId="task-1",createdAt=0,updatedAt=0,purpose="command"))
+    return CloudTransferEntity(local,0,file.name,file.path,file.length(),com.yohaku.expensetracker.data.cloud.sha256(file),
+        "application/json",fileId="records-file",uploadedAt=1L).also{dao.insertTransfers(listOf(it))}
+}
+
 internal fun commandChecks(model:ConfirmationModel)=model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.map{it.key}.toSet()
 
 /** Undo restores draft contents but advances its synchronization generation to reject queued stale saves. */

@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "7272dfcd7e7fc92a50c77569593650a30222912bf438b8c4517d26ebdf415ac1",
+    "catalogDigest": "591c0f0b247519d122cff266cb67eaf9f190cb4eb7b2feccf5db5d7f904d5819",
     "commands": [
         {
             "comparisonFields": [
@@ -18261,6 +18261,58 @@
             "prerequisites": "Existing EXPECTED financial drafts; active INCOME destination category in this book. Confirm never expands the frozen draft set; changed source category rejects.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "full before/after business fields and typed relationships",
+                "fixed targets and identifying facts",
+                "absolute balances, budgets, credit limits and per-period forecasts",
+                "save/default ordering; every intermediate effect",
+                "generated IDs mapped by step/output/business key; audit timestamps ignored; recovery deadlines rechecked"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK",
+                "USER_FACT"
+            ],
+            "defaults": "account, from and to required. Literal existing account ID and inclusive ISO dates.",
+            "description": "Ask the user to confirm zero transactions for this interval on the phone. A declaration with the same start date is replaced. The whole batch can be undone.",
+            "example": {
+                "account": "bank-id",
+                "from": "2026-11-01",
+                "to": "2026-11-15"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "account": {
+                        "type": "string"
+                    },
+                    "from": {
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    },
+                    "to": {
+                        "format": "date",
+                        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "account",
+                    "from",
+                    "to"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "statement.confirmNoActivity",
+            "outputs": {},
+            "prerequisites": "Uploaded records must authorize the account and the complete new and replaced intervals. Bank or credit account, from opening through the review date. No source rows, components, issues or ledger postings.",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
         },
         {

@@ -610,7 +610,7 @@
       }
     },
     "workflows": {
-      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds. credit_limit_backfill carries previousConfigId, basisDate, accountId and one exact movement for a source in the selected records. statement_no_activity is a read-only user confirmation, included only when its entire inclusive date range is in scope. valid reflects the current statement, component and posting evidence and whether new source evidence requires reconfirmation. Valid declarations may include reconciled transactions.",
+      "description": "Scoped statement_batch/statement_row items identify sourceVersion, originalPeriod and locations. Batch coverage includes componentsComplete, scoped ledgerOnlyPostingIds and component candidates (bill, revision). Rows carry associationKind, scoped reservedPostingId, postingId and eligible candidatePostingIds. credit_limit_backfill carries previousConfigId, basisDate, accountId and one exact movement for a source in the selected records. Declaration and statement period dates are inclusive intersections with the authorized scope. One declaration summary per account and clipped interval. Only a fully authorized declaration contributes its confirmation time, current validity and reconciled-row indicator. A partially authorized period has null status.",
       "type": "array",
       "items": {
         "type": "object",
@@ -664,16 +664,74 @@
                 },
                 "valid": {
                   "type": "boolean"
+                },
+                "hasReconciledRows": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "accountId",
                 "from",
-                "to",
-                "confirmedAt",
-                "valid"
+                "to"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "dependentRequired": {
+                "confirmedAt": [
+                  "valid"
+                ],
+                "valid": [
+                  "confirmedAt"
+                ],
+                "hasReconciledRows": [
+                  "valid",
+                  "confirmedAt"
+                ]
+              }
+            }
+          }
+        },
+        "else": {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "statement_period"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "values": {
+                "type": "object",
+                "properties": {
+                  "accountId": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "status": {
+                    "enum": [
+                      "SKIPPED",
+                      "PENDING",
+                      "MISSING",
+                      "COMPLETE",
+                      null
+                    ]
+                  }
+                },
+                "required": [
+                  "accountId",
+                  "from",
+                  "to",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
             }
           }
         }

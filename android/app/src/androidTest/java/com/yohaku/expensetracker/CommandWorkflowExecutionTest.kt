@@ -69,6 +69,102 @@ class CommandWorkflowExecutionTest {
         commands.confirm(original.planId,commandChecks(model));assertEquals("UNDONE",commands.plan(row.planId).status)
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
     }
+    private fun noActivity(account:String,from:String,to:String)=step("empty","statement.confirmNoActivity",
+        """{"account":"$account","from":"$from","to":"$to"}""")
+    private suspend fun grant(book:String,scope:RecordScope)=uploadCommandRecords(r,File(root,"cloud/"+r.id()),book,scope)
+
+    @Test fun noActivityRequiresUploadedScopeAndRefusesOriginalRows()=runBlocking<Unit> {
+        val (book,bank,_)=setup()
+        val day="2026-11-01"
+        val next="2026-11-02"
+        val command=noActivity(bank,day,day)
+        suspend fun rejected(local:String,step:CommandStep=command) {
+            val plan=receive(book,listOf(step),local)
+            assertTrue(runCatching{commands.preview(plan.planId)}.isFailure)
+        }
+        rejected(r.id())
+        val upload=grant(book,RecordScope("account",day,day,bank))
+        db.cloudDao().updateTransfer(upload.copy(uploadedAt=null))
+        rejected(upload.localId)
+        db.cloudDao().updateTransfer(upload.copy(sha256="0".repeat(64)))
+        rejected(upload.localId)
+        db.cloudDao().updateTransfer(upload)
+        rejected(upload.localId,noActivity(bank,day,next))
+        val other=r.saveAccount(book,"別口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),day)
+        rejected(upload.localId,noActivity(other,day,day))
+        r.confirmNoActivity(book,bank,day,next)
+        rejected(upload.localId) // Shortening this same-start declaration would change an unauthorized day.
+        db.fileWorkflowDao().deleteNoActivity(book,bank,day)
+        val file=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY",day,day,"posted_date",false,"通帳",emptyList(),
+            listOf(StatementRow(r.id(),day,"out",FileMoney("JPY","100"),"日用品")))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(file)))
+        rejected(upload.localId)
+        assertTrue(db.fileWorkflowDao().noActivity(book).first().isEmpty())
+    }
+
+    @Test fun noActivityBindsReviewedVersionAndUndoesCreationAndReplacement()=runBlocking<Unit> {
+        val (book,bank,_)=setup()
+        val day="2026-11-01";val next="2026-11-02"
+        val local=grant(book,RecordScope("dates",day,next)).localId
+        suspend fun plan(to:String)=receive(book,listOf(noActivity(bank,day,to)),local)
+        suspend fun current()=db.fileWorkflowDao().noActivity(book).first().singleOrNull()
+        val create=plan(next)
+        val preview=commands.preview(create.planId)
+        assertTrue(preview.batches.isEmpty())
+        assertEquals(1,preview.requirements.count{it.kind==ConfirmationKind.USER_FACT})
+        assertTrue(runCatching{commands.confirm(create.planId,emptySet())}.isFailure)
+        now=now.plusSeconds(10)
+        commands.confirm(create.planId,commandChecks(preview))
+        assertEquals(next,current()?.to)
+        undo(create);assertNull(current())
+
+        r.confirmNoActivity(book,bank,day,next)
+        val replace=plan(day)
+        val seen=commands.preview(replace.planId)
+        r.confirmNoActivity(book,bank,day,next) // Same dates, newly confirmed by the user.
+        val previous=current()
+        assertTrue(runCatching{commands.confirm(replace.planId,commandChecks(seen))}.exceptionOrNull() is CommandRepreviewRequired)
+        assertEquals(previous,current())
+        val fresh=requireNotNull(commands.confirmation(commands.plan(replace.planId)))
+        assertNotEquals(commandChecks(seen),commandChecks(fresh))
+        now=now.plusSeconds(10)
+        commands.confirm(replace.planId,commandChecks(fresh));assertEquals(day,current()?.to)
+        undo(replace);assertEquals(previous,current())
+
+        val conflict=receive(book,listOf(noActivity(bank,day,day),noActivity(bank,day,next).copy(id="extend"),
+            noActivity(bank,next,next).copy(id="second")),local)
+        execute(conflict)
+        r.confirmNoActivity(book,bank,day,day)
+        val inverse=commands.prepareUndo(conflict.planId)
+        val blocked=commands.preview(inverse.planId)
+        assertFalse(blocked.executable)
+        assertTrue(blocked.conflicts.any{it.type=="statement_no_activity"})
+        assertEquals(2,db.fileWorkflowDao().noActivity(book).first().size)
+    }
+
+    @Test fun clippedDeclarationsAndPeriodsRevealOnlyTheirWindow()=runBlocking<Unit> {
+        val (book,bank,_)=setup()
+        now=Instant.parse("2026-12-05T03:00:00Z")
+        val start="2026-11-01";val end="2026-11-30"
+        r.confirmNoActivity(book,bank,start,end)
+        r.confirmNoActivity(book,bank,"2026-11-05","2026-11-25")
+        suspend fun workflows(from:String,to:String)=r.commandExports(book,RecordScope("account",from,to,bank)).records!!.workflows
+            .filter{it.kind in setOf("statement_no_activity","statement_period")}
+        assertEquals(JsonPrimitive("COMPLETE"),workflows(start,end).single{it.kind=="statement_period"}.values["status"])
+        val clipped=workflows("2026-11-10","2026-11-15")
+        assertEquals(2,clipped.size);assertEquals(2,clipped.distinctBy{it.id}.size)
+        assertEquals(setOf("accountId","from","to"),clipped.single{it.kind=="statement_no_activity"}.values.keys)
+        assertEquals(JsonNull,clipped.single{it.kind=="statement_period"}.values["status"])
+        val changed=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY",end,end,"posted_date",false,"後着",emptyList(),
+            listOf(StatementRow(r.id(),end,"out",FileMoney("JPY","200"),"書店")))
+        now=now.plusSeconds(5)
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(changed)))
+        assertEquals(clipped,workflows("2026-11-10","2026-11-15"))
+        val full=workflows(start,end)
+        assertEquals(setOf(JsonPrimitive(true),JsonPrimitive(false)),full.filter{it.kind=="statement_no_activity"}.map{it.values["valid"]}.toSet())
+        assertEquals(JsonPrimitive("PENDING"),full.single{it.kind=="statement_period"}.values["status"])
+    }
+
     @Test fun actualCardMonthPatchPreviewsExecutesExportsAndUndoes()=runBlocking<Unit> {
         val (book,bank,category)=setup()
         val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")

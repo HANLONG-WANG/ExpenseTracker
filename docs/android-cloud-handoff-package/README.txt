@@ -95,3 +95,5 @@ UI 外壳账户身份补充（2026-11-15）：
 手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。
 
 额度结构导出区分观察、旧基准与主动采纳，选定记录可导出待核补记。使用当前任务能力的 basisCheck / adoption，并保留手机事实核对。P2-11 的本地 CSV 转流水行级预览暂缓；已有 CSV 仍可作为云端任务来源。
+
+本任务能力清单列出 statement.confirmNoActivity 时，可在已上传 records 的账户、日期范围内提出严格零笔声明。工作台核对账本结构、日期、分录与原件行。手机核实整个请求及同起日旧区间均获授权后，用户勾选提交，可整批撤销。范围导出按窗裁剪和汇总声明，部分账期的 status 为 null。清单含交易时须在手机逐笔核实。

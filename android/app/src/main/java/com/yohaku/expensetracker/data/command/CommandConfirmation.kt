@@ -52,7 +52,11 @@ internal fun commandObjectFacts(value:JsonElement,ignore:Set<String> = emptySet(
 /** FinancialRuleEntity stores its definition in lowercase `json`, unlike termsJson/basisJson. */
 internal fun commandRuleFacts(value:JsonElement)=commandObjectFacts(value,setOf("createdAt"),setOf("json"))
 
-internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val context:ExecutionContext,val undoRecord:UndoRecord?=null,val planId:String="",val localId:String="",preferences:Map<String,JsonElement> = emptyMap(),val grantedPermissions:Set<String> = emptySet()) {
+internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val context:ExecutionContext,val undoRecord:UndoRecord?=null,val planId:String="",val localId:String="",preferences:Map<String,JsonElement> = emptyMap(),val grantedPermissions:Set<String> = emptySet(),val sourceRoot:java.io.File?=null) {
+    // A later step can replace a declaration created earlier in this same trial.
+    val declarationVersions=mutableMapOf<Triple<String,String,Long>,String>()
+    private var recordsGrant:RecordScope?=null
+    suspend fun recordsScope():RecordScope=recordsGrant ?: readUploadedRecordsScope().also{recordsGrant=it}
     val preferenceValues=preferences.toMutableMap()
     val followups=mutableListOf<CommandFollowup>()
     private val outputs=mutableMapOf<Pair<String,String>,String>()

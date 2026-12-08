@@ -209,7 +209,11 @@ import java.time.format.DateTimeFormatter
         if(model.conflicts.isNotEmpty())CommandCard(null,word("整批撤销已阻止","一括取消を停止しました"),"command-undo-conflicts") {
             YText(word("以下对象与执行后状态不一致；没有进行任何撤销。请核对后重新预览。","次の対象が実行直後の状態と一致しません。取消は一切行っていません。確認してから再プレビューしてください。"),13)
             model.conflicts.forEach{conflict->
-                val label=model.removals.firstOrNull{it.key==conflict.key}?.name?:when(conflict.type){"monthly_plans","monthlyPlan"->word("月度计划","月の計画");"account","accounts","accountUsage"->s.accounts.firstOrNull{it.id==conflict.key}?.name;"entry","entryDetails"->s.events.firstOrNull{it.id==conflict.key}?.let{"${it.date} · ${it.merchant}"};else->null}
+                val label=model.removals.firstOrNull{it.key==conflict.key}?.name?:when(conflict.type){"statement_no_activity"->{
+                    val effect=model.net.find{it.type=="statementNoActivity" && "statement_no_activity:"+it.key==conflict.key}
+                    val declaration=(effect?.before as? JsonObject) ?: (effect?.after as? JsonObject)
+                    declaration?.let{resolveName(it.getValue("accountId").jsonPrimitive.content,s,model)+" · "+it.getValue("from").jsonPrimitive.content+" — "+it.getValue("to").jsonPrimitive.content}
+                };"monthly_plans","monthlyPlan"->word("月度计划","月の計画");"account","accounts","accountUsage"->s.accounts.firstOrNull{it.id==conflict.key}?.name;"entry","entryDetails"->s.events.firstOrNull{it.id==conflict.key}?.let{"${it.date} · ${it.merchant}"};else->null}
                 YText(label?:conflict.reference?.targetName?:resolveName(conflict.key,s,model),12)
                 if(conflict.reference!=null) {
                     val ref=conflict.reference
@@ -359,6 +363,7 @@ import java.time.format.DateTimeFormatter
 }
 @Composable private fun undoObjectType(table:String)=when(table) {
     "financial_requests"->word("整期凭据修订","請求期間の証憑改訂")
+    "statement_no_activity"->word("流水区间声明","明細の期間確認")
     "statement_batches"->word("流水批次与组成关联","明細バッチと内訳の関連")
     "balance_observations"->word("账户余额观察","口座残高の観察記録")
     "receipt_item_documents"->word("本方案新增的商品文档","このプランで追加した商品文書");"analysis_preferences"->word("本方案设置的分析偏好","このプランで設定した分析項目");"attachment_links"->word("本方案建立的记录附件关系","このプランで作成した記録の添付関係");"receipts"->word("本方案建立的小票归属","このプランで作成したレシートの帰属");"receipt_images"->word("本方案建立的小票图片关系","このプランで作成したレシート画像の関連");
@@ -374,6 +379,7 @@ import java.time.format.DateTimeFormatter
     if(value !is JsonPrimitive)return word("关联内容已变化","関連する内容が変わりました")
     val currency=s.accounts.firstOrNull{it.id==conflict.key}?.currency?:s.events.firstOrNull{it.id==conflict.key}?.currency?:(model.net.firstOrNull{it.key==conflict.key}?.let{(it.before as? JsonObject)?:it.after as? JsonObject})?.get("currency")?.jsonPrimitive?.contentOrNull?:s.book.currency
     val key=if(conflict.type=="preference")conflict.key else conflict.field.substringAfterLast('.')
+    if(conflict.type=="statement_no_activity" && key=="confirmedAt")value.longOrNull?.let{return commandTime(it)}
     val unit=if(key=="baseMinor"||key.endsWith("BaseMinor"))s.book.currency else currency
     return fieldValue(value to unit,key,currency,s,model)
 }

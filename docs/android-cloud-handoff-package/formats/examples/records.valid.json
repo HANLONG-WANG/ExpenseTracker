@@ -198,6 +198,51 @@
         "reservedPostingId": null,
         "candidatePostingIds": []
       }
+    },
+    {
+      "id": "declaration:bank-1:2026-10-01:2026-10-05",
+      "kind": "statement_no_activity",
+      "name": "2026-10-01 — 2026-10-05",
+      "values": {
+        "accountId": "bank-1",
+        "from": "2026-10-01",
+        "to": "2026-10-05"
+      }
+    },
+    {
+      "id": "declaration:bank-1:2026-10-10:2026-10-12",
+      "kind": "statement_no_activity",
+      "name": "2026-10-10 — 2026-10-12",
+      "values": {
+        "accountId": "bank-1",
+        "from": "2026-10-10",
+        "to": "2026-10-12",
+        "confirmedAt": 1791849600000,
+        "valid": true,
+        "hasReconciledRows": false
+      }
+    },
+    {
+      "id": "period:bank-1:2026-10-01:2026-10-31",
+      "kind": "statement_period",
+      "name": "2026-10-01 — 2026-10-31",
+      "values": {
+        "accountId": "bank-1",
+        "from": "2026-10-01",
+        "to": "2026-10-31",
+        "status": "COMPLETE"
+      }
+    },
+    {
+      "id": "period:card-1:2026-10-01:2026-10-15",
+      "kind": "statement_period",
+      "name": "2026-10-01 — 2026-10-15",
+      "values": {
+        "accountId": "card-1",
+        "from": "2026-10-01",
+        "to": "2026-10-15",
+        "status": null
+      }
     }
   ]
 }

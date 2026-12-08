@@ -51,6 +51,13 @@ class CommandProtocolTest {
         reject(plan(listOf(update.copy(depends_on=emptyList(),evidence=update.evidence!!.copy(sourceVersion="old")))))
     }
 
+    @Test fun noActivityRequiresLiteralAccountAndPhoneConfirmation() {
+        val zero=CommandStep("zero","statement.confirmNoActivity",1,input("""{"account":"bank","from":"2026-11-01","to":"2026-11-10"}"""))
+        assertNull(parse(plan(listOf(zero))).steps.single().statementBatch())
+        reject(plan(listOf(card,zero.copy(input=JsonObject(zero.input+("account" to input("""{"ref":"card","output":"account"}""")))))))
+        reject(plan(listOf(zero.copy(input=JsonObject(zero.input+("confirmed" to JsonPrimitive(true)))))))
+    }
+
     @Test fun unknownCommandRejectsWholePlan(){
         reject(plan(listOf(card,rule.copy(command="sql.execute"))))
         reject(plan(listOf(card.copy(command="local.restoreExecution",input=buildJsonObject{}))))

@@ -16528,6 +16528,30 @@
             ],
             "type": "object"
         },
+        "statement.confirmNoActivity": {
+            "additionalProperties": false,
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "from": {
+                    "format": "date",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                },
+                "to": {
+                    "format": "date",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "account",
+                "from",
+                "to"
+            ],
+            "type": "object"
+        },
         "statement.exportOriginal": {
             "additionalProperties": false,
             "properties": {
@@ -21552,6 +21576,42 @@
                             },
                             "input": {
                                 "$ref": "#/$defs/financialDraft.reclassify"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "statement.confirmNoActivity"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/statement.confirmNoActivity"
                             }
                         },
                         "required": [

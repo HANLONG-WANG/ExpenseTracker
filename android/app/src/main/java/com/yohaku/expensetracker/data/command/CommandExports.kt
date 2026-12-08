@@ -108,7 +108,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
     preferences?.commandValues(bookId)?.forEach{(key,value)->add(key,"preference",key){put("value",value)}}
     db.csvImportDao().batches(bookId).first().forEach{batch->add(batch.id,"csv_batch",batch.fileName){put("rowCount",batch.rowCount);put("importedCount",batch.importedCount);put("accountId",batch.accountId);put("trashed",batch.undoGroupId!=null)}}
     db.monthlyDao().plan(bookId)?.let{plan->add(bookId,"monthly_plan","月度计划 / 月の計画"){put("text",plan.text)}}
-    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement coverage, user-confirmed no-activity ranges, source versions, component/bill links, row associations and candidates, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
+    val coverage=listOf("Book structure and user planning fields; no transaction records unless separately selected.","Analysis/settings and CSV batch metadata are included. Statement coverage, scoped manual declarations and closed-period review status, source versions, component/bill links, row associations and candidates, receipt product documents/image metadata and CSV record links are included ONLY in the selected records scope; image bytes and paths are excluded.","The current natural-language monthly plan is included; monthly review history is excluded. Merchant operation history is read-only trace information and is excluded from editable business context. Book initialized/setupStep are exported for command prerequisites.","A date-range records export filters each record by its own date, without adding out-of-range original expenses/refunds or all expense components. Do not equate the selected records sum with final monthly net spending; use the monthly-review summary for that accounting basis.","Drafts, media bytes, credentials, internal file paths and deleted transaction records excluded. Other-paid activity treats are actual records: included only in the separately selected date-range records export, never automatically in structure or account-only scope.")
     val generated=instant.toString()
     val export=LedgerContextExport(book_id=bookId,generatedAt=generated,coverage=coverage,items=items.sortedWith(compareBy<ContextItem>{it.kind}.thenBy{it.id}),contextDigest="",asOfDate=asOf,zoneId=clock.zone.id)
     val context=export.copy(contextDigest=digest(encoded(export).jsonObject.let{JsonObject(it.filterKeys{k->k!="contextDigest"})}))
@@ -149,16 +149,35 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 put("adjustmentIndices",encoded(facts.adjustments.map{it.index}));put("reflectedComplete",facts.reflectedKnown&&facts.reflected.all{it.eventId in selectedIds})
             })
         }
-        val declarations=db.fileWorkflowDao().noActivity(bookId).first()
-        StatementEvidence(s,projections,f,declarations).statuses.filter { status ->
+        val files=db.fileWorkflowDao()
+        val evidence=StatementEvidence(s,projections,f,files.noActivity(bookId).first())
+        fun window(account:String,from:String,to:String):Pair<String,String>? {
+            if(scope.mode=="account" && scope.account!=account)return null
+            val start=maxOf(from,scope.from ?: from)
+            val end=minOf(to,scope.through ?: to)
+            return if(start<=end)start to end else null
+        }
+        val summaries=evidence.statuses.mapNotNull { status ->
             val row=status.row
-            (scope.mode!="account" || row.accountId==scope.account) &&
-                (scope.from==null || row.from>=scope.from) && (scope.through==null || row.to<=scope.through)
-        }.forEach { status ->
-            val row=status.row
-            workflows+=ContextItem("${row.accountId}:${row.from}","statement_no_activity","${row.from} — ${row.to}",buildJsonObject {
-                put("accountId",row.accountId);put("from",row.from);put("to",row.to)
-                put("confirmedAt",row.confirmedAt);put("valid",status.valid)
+            window(row.accountId,row.from,row.to)?.let{(from,to)->Triple(row.accountId,from,to) to status}
+        }.groupBy({it.first},{it.second})
+        for((key,sources) in summaries) {
+            val (account,from,to)=key
+            workflows+=ContextItem("declaration:$account:$from:$to","statement_no_activity","$from — $to",buildJsonObject {
+                put("accountId",account);put("from",from);put("to",to)
+                sources.singleOrNull{it.row.from==from && it.row.to==to}?.let{whole->
+                    put("confirmedAt",whole.row.confirmedAt);put("valid",whole.valid)
+                    put("hasReconciledRows",whole.evaluation.rows.any{it.resolved})
+                }
+            })
+        }
+        // Coverage uses every original source; clipped summaries are only an outbound representation.
+        for(period in evidence.statementPeriods(java.time.LocalDate.parse(asOf),files.reviewSkips(bookId).first())) {
+            val start=period.start.toString();val end=period.end.toString()
+            val (from,to)=window(period.accountId,start,end) ?: continue
+            workflows+=ContextItem("period:${period.accountId}:$from:$to","statement_period","$from — $to",buildJsonObject {
+                put("accountId",period.accountId);put("from",from);put("to",to)
+                put("status",period.status.name.takeIf{from==start && to==end})
             })
         }
         val allowedPostings=s.storedPostings.filter{it.eventId in selectedIds}.map{it.id}.toSet()

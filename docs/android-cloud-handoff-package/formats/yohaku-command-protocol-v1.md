@@ -96,8 +96,10 @@
 
 能力附件声明 `statementFactReview="batch-selection-v1"` 时，手机按本次请求、账户、原批次和来源版本汇总 USER_FACT。一条来源事实若被多个步骤使用，只列一次；不同事实逐条列出。每批仅一个开关，初始关闭。风险及其他无流水来源的事实仍按原步骤确认。结果 JSON 中只提交提案，所有勾选由用户在手机完成。
 
-- `records.workflows` 的 `statement_no_activity` 是用户在手机上确认的区间覆盖，可包含已逐笔核实的交易。仅在账户符合所选范围且整个区间落在所选日期内时导出。
-  `values.accountId/from/to` 标识账户与含首尾的日期，`confirmedAt` 是 Unix 毫秒。仅 `valid=true` 可作为该段的人工覆盖依据。手机按当前全部相交原件、组成关联和本户分录复核；后到局部资料、未核行或组成、文件疑点、未确认或未被解释的分录均可使其为 false。该标志不能推断交易笔数。原件自身的覆盖范围仍按原件填写。云端只读，创建和撤销均在手机操作。
+- 本次能力列有 `statement.confirmNoActivity` 且用户已上传范围记录时，可提议 `{"account":"已有账户ID","from":"2026-11-01","to":"2026-11-15"}`。仅用于用户要确认无交易的银行或信用卡闭区间，日期限于开户日至截至日。核对账户及 records.scope，银行按分录入账日、信用卡按利用日检查；原件交易、独立组成、文件疑点或本户分录均阻止零笔声明。缺少资料时在 questions 请求用户核实。已有明细的清单齐全确认由用户在手机流水核对页操作。
+- 手机试算和执行均校验本次已上传 records 的身份、摘要和范围。同起日替换须同时获授权覆盖原区间。用户在手机核对账户、起止日及原区间并勾选；相关证据或原值变化后重新试算。后续可在执行历史整批撤销，恢复原声明或移除本次新增声明；声明后来被修改会阻止撤销。
+- `records.workflows` 中的 `statement_no_activity` 表示人工确认过的覆盖，可能含逐笔核实的交易。按授权账户和日期交集导出，以类型、账户及裁剪后的起止日构造 ID，同一裁剪区间汇总。仅当存在完整落在范围内且与该项区间一致的声明时提供其 `confirmedAt`（Unix 毫秒）、`valid` 与 `hasReconciledRows`。valid 按原件、组成、分录及后到证据重新判定。部分区间只提供 accountId/from/to，无法据此判断原声明有效性或是否零笔。
+- `statement_period` 提供已封账期与授权窗的交集。整期在范围内时，status 为 SKIPPED（已跳过）、PENDING（待处理）、MISSING（缺资料）或 COMPLETE（已完成）；仅授权部分区间时为 null。整期覆盖由全部有效声明及完整原件共同计算。
 - 在范围记录的 `workflows` 中找 `statement_batch` 和 `statement_row`。同一行须同时匹配批次、账户及行 ID。用 `complete/issues` 判断交易区间覆盖，用 `componentsComplete` 判断组成覆盖。核对 `originalPeriod`、原件页行、`associationKind`、已占用分录与可用候选；`stale` 仅为保留的旧关联。目标、金额或覆盖不足时，在 questions 中说明。
 - 一步 `statement.supplement/confirmActual/accept/unlink` 只写一行，其 input 自带 batch 和 row。消费付款方式与分期次数通过 `entry.update.set` 修改，结账月通过单独的 `set.cardBillingMonth` 修正。按流水修正时固定单个目标，在步骤顶层附 `"evidence":{"batch":"批次ID","row":"行ID","sourceVersion":"范围导出的64位sourceVersion"}`。一笔金融实付或清偿仍用其专用命令，保留独立的事实确认。
 - 后续步骤引用前序输出照常用 `{"ref":"步骤ID","output":"已声明的输出名"}`。后续金额、分类、关联等依据前序事实但未引用输出时，在步骤顶层写 `"depends_on":["前序步骤ID"]`。跨行聚合依赖列全；若发生剔除，依赖合计的步骤也移出，禁止继续使用旧总额。

@@ -4,6 +4,7 @@ const labels:Record<string,[string,string]>={
   "entryDraft.reclassify":["迁移草稿分类","下書きのカテゴリを移行"],
   "statement.exportOriginal":["导出流水原件","元明細を書き出す"],
   "command.exportResult":["另存本方案结果","このプランの結果を保存"],
+  "statement.confirmNoActivity":["确认区间无交易","期間内の取引なしを確認"],
   "statement.componentLink":["核对原件组成与账单","原本の内訳と請求回を照合"],
   "statement.accept":["接受流水差异关联","明細の差異を確認して関連付け"],
   "statement.unlink":["解除流水差异关联","明細の差異関連を解除"],
@@ -115,20 +116,27 @@ function fields(value:unknown,path:string,rows:[string,string][],refs:string[]) 
   rows.push([path,typeof value==='string'?value:JSON.stringify(value)]);
 }
 
-export function CommandPlanPreview({steps,language,raw}:{steps:Step[];language:string;raw:string}) {
+export function CommandPlanPreview({steps,language,raw,declarations=[]}:{steps:Step[];language:string;raw:string;declarations?:{stepId:string;accountName:string;previousTo?:string}[]}) {
   const ja=language.startsWith('ja');
   return <div>{steps.map((step,index)=>{
     const rows:[string,string][]=[];
     const refs:string[]=Array.isArray(step.depends_on)?step.depends_on.filter(id=>typeof id==='string'):[];
     fields(step.input,'',rows,refs);
     const target=rows.filter(([path])=>/(^|\.)(targets?|ids?|account(Id)?|groupId|eventId|billId|planId|name)(\.|$)/i.test(path));
+    const declaration=declarations.find(d=>d.stepId===step.id);
     return <section className="preview-section" key={step.id} style={{overflowWrap:'anywhere'}}>
       <h3>{index+1}. {labels[step.command]?.[ja?1:0]??step.command}</h3>
       <small>{step.id} · {step.command} v{step.command_version}</small>
+      {step.command==='statement.confirmNoActivity'?<>
+        <p><strong>{declaration?.accountName??String(step.input.account)}</strong><br/>{String(step.input.from)} — {String(step.input.to)}</p>
+        {declaration?.previousTo?<p>{ja?'置き換える確認期間':'将替换的声明区间'}<br/>{String(step.input.from)} — {declaration.previousTo}</p>:
+         <p>{ja?'同じ開始日の確認があれば端末で置き換える期間を確認します。':'如有同起日声明，手机将核对被替换区间。'}</p>}
+      </>:<>
       <p><strong>{ja?'対象':'目标'}</strong>　{target.length?target.map(([k,v])=>k+' = '+v).join(' · '):ja?'入力を参照':'见输入'}</p>
       <p><strong>{ja?'入力の概要':'输入摘要'}</strong></p>
       <ul>{rows.slice(0,8).map(([k,v])=><li key={k}>{k} = {v}</li>)}</ul>
       {rows.length>8&&<small>{ja?'残りの項目は原文を参照':'其余字段见完整原文'}</small>}
+      </>}
       {!!refs.length&&<p>{ja?'前の手順の参照':'前步引用'}　{Array.from(new Set(refs)).join(' · ')}</p>}
     </section>;
   })}<details><summary>{ja?'原文をすべて表示':'查看完整原文'}</summary><pre className="json-preview">{raw}</pre></details></div>;
