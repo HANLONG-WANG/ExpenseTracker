@@ -137,7 +137,7 @@ import com.yohaku.expensetracker.ui.theme.*
         else->Modifier.border(1.dp,t.line).padding(10.dp)
     }
     Column(Modifier.fillMaxWidth().testTag("statement-impact").then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        YText(when(t.id){"magazine"->"IMPACT";"journal"->word("这样改之后","変更後の見込み");else->word("影响预览","変更の影響")},14,bold=true)
+        YText(when(t.id){"magazine"->word("变更影响","変更の影響");"journal"->word("这样改之后","変更後の見込み");else->word("影响预览","変更の影響")},14,bold=true)
         @Composable fun cell(label:String,change:ReviewChange,mod:Modifier=Modifier){
             val before=amount(change.before)
             val same=change.before==change.after

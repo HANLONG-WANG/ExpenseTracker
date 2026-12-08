@@ -46,7 +46,21 @@ export async function sourceContext(owner:string,t:any,context=JSON.parse(t.cont
   if(data?.kind==='yohaku.receipt-bundle')manifests.push(data);if(data?.kind==='yohaku.import-identifiers'){context.identifiers=data;sourceIds.delete(f.id);}
  }
  if(context.manifest)manifests.push(context.manifest);if(manifests.length){const m=manifests[0];assert(manifests.every(x=>x.book_id===m.book_id&&x.bundle_id===m.bundle_id),'任务包含不同小票批次，请分别创建任务');const records=manifests.flatMap(x=>x.records||[]);context.manifest={...m,records:[...new Map(records.map(r=>[r.receipt_id,r])).values()]};}
- if(t.type==='statement')context.source_file_ids=[...sourceIds];
+ if(t.type==='statement'){
+  const target=context.statement_target,ref=target?.previousResult;
+  if(target?.batchId && ref){
+   const file=await sql("SELECT f.objectKey FROM results r JOIN files f ON f.id=r.fileId WHERE r.owner=? AND r.taskId=? AND r.id=? AND r.version=? AND f.mime='application/json' AND json_array_length(r.validation,'$.errors')=0",owner,ref.taskId,ref.resultId,ref.version).first<{objectKey:string}>();
+   const previous=file&&await bucket().get(file.objectKey);
+   if(previous){
+    const old=JSON.parse(await previous.text());
+    if(old?.kind==='yohaku.statement' && old.book_id===context.book_id && old.account_id===context.account_id){
+     for(const item of [...old.rows,old.statement_info,...(old.statement_info?.components??[]),old.opening_balance,old.closing_balance])
+      for(const location of item?.locations??[])sourceIds.add(location.file_id);
+    }
+   }
+  }
+  context.source_file_ids=[...sourceIds];
+ }
  return context;
 }
 async function resultValidation(owner:string,t:any,data:any){

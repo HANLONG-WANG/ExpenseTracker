@@ -63,6 +63,7 @@ interface FileWorkflowDao {
     suspend fun localUndo(bookId:String,scope:String):StatementLocalUndoEntity?
     @Query("DELETE FROM statement_local_undo WHERE bookId=:bookId AND scope=:scope")
     suspend fun clearLocalUndo(bookId:String,scope:String)
+    @Delete suspend fun deleteDecisions(decisions:List<StatementDecisionEntity>)
     @Upsert suspend fun putDecision(decision:StatementDecisionEntity)
     @Query("SELECT * FROM statement_decisions WHERE bookId=:bookId ORDER BY updatedAt,batchId,rowId")
     fun decisions(bookId:String):Flow<List<StatementDecisionEntity>>
@@ -70,6 +71,7 @@ interface FileWorkflowDao {
     suspend fun clearDecision(bookId:String,batchId:String,rowId:String)
     @Query("UPDATE statement_batches SET componentLinksJson=:links WHERE bookId=:bookId AND id=:id")
     suspend fun updateComponentLinks(bookId:String,id:String,links:String?)
+    @Update suspend fun updateStatement(batch: StatementBatchEntity)
     @Insert suspend fun insertStatement(batch: StatementBatchEntity)
     @Query("SELECT * FROM statement_batches WHERE bookId=:bookId ORDER BY rowid")
     fun statements(bookId: String): Flow<List<StatementBatchEntity>>

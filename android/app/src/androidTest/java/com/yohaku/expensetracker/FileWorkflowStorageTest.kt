@@ -69,6 +69,24 @@ class FileWorkflowStorageTest {
         assertEquals(1, snapshot().events.size)
         assertEquals(8900L, snapshot().balance(snapshot().accounts.single()))
     }
+    @Test fun targetedSupplementReplacesItsBatchAndKeepsDecisionsOnlyForUnchangedRows() = runBlocking {
+        val first = statement().copy(rows = statement().rows + StatementRow(repo.id(), "2026-10-20", "out", FileMoney("JPY", "500"), "二行目"))
+        repo.saveStatement(book, repo.previewStatement(book, FileProtocols.json.encodeToString(first)))
+        val files = db.fileWorkflowDao()
+        for (row in first.rows) files.putDecision(StatementDecisionEntity(book, first.file_id, row.row_id, repo.id(), "{}", "", 1L))
+        val (kept, changed) = first.rows
+        // The cloud returns a merged version under its own file_id; the task target decides what it replaces.
+        val merged = first.copy(file_id = repo.id(), rows = listOf(kept, changed.copy(settlement = FileMoney("JPY", "550")),
+            StatementRow(repo.id(), "2026-10-25", "out", FileMoney("JPY", "300"), "追加")))
+        val preview = repo.previewStatement(book, FileProtocols.json.encodeToString(merged), targetBatchId = first.file_id)
+        assertTrue(preview.overlappingBatchIds.isEmpty())
+        assertEquals(first.file_id, repo.saveStatement(book, preview))
+        val batch = files.statements(book).first().single()
+        assertEquals(first.file_id, batch.id)
+        assertEquals(first.file_id, FileProtocols.statement(batch.originalJson).file_id)
+        assertEquals(3, FileProtocols.statement(batch.originalJson).rows.size)
+        assertEquals(listOf(kept.row_id), files.decisions(book).first().map { it.rowId })
+    }
     @Test fun historicalFingerprintAndLinkedSupplementSurviveRegeneratedIds() = runBlocking {
         val oldBook = "00000000-0000-4000-8000-000000000002"
         val oldAccount = "00000000-0000-4000-8000-000000000003"

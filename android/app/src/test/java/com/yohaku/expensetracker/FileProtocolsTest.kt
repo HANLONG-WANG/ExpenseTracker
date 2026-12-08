@@ -2,8 +2,10 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.domain.reconcile.*
+import com.yohaku.expensetracker.data.db.StatementDecisionEntity
 import com.yohaku.expensetracker.data.repository.singleBillEvidence
 import com.yohaku.expensetracker.data.repository.statementFingerprint
+import com.yohaku.expensetracker.data.repository.statementImportPreview
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.math.BigDecimal
@@ -20,6 +22,32 @@ class FileProtocolsTest {
         val items = FileProtocols.receiptItems(sample("receipt-items.valid"))
         assertEquals(bundle.bundle_id, items.bundle_id)
         assertEquals(bundle.records.single().images.single().image_id, items.records.single().image_ids.single())
+    }
+    @Test fun supplementUpdatesTargetAndRetainsOnlyUnchangedReviewedRows() {
+        val original = sample("statement.valid")
+        val file = FileProtocols.statement(original)
+        val saved = listOf(statementImportPreview(file, original, emptyList()).batch(1))
+        val updated = original.replace("スーパー", "訂正")
+        val anotherId = "00000000-0000-4000-8000-000000000099"
+        val other = updated.replace(file.file_id, anotherId)
+        val local = statementImportPreview(FileProtocols.statement(updated), updated, saved)
+        val targeted = statementImportPreview(FileProtocols.statement(other), other, saved, targetBatchId=file.file_id)
+        val decisions = file.rows.map { StatementDecisionEntity(file.book_id,file.file_id,it.row_id,"posting","{}","",1) }
+        for (preview in listOf(local, targeted)) {
+            assertNull(preview.duplicateBatchId)
+            assertTrue(preview.overlappingBatchIds.isEmpty())
+            val after = preview.projectedBatches(saved, 2)
+            val batch = after.single()
+            assertEquals(file.file_id, batch.id)
+            assertEquals(file.file_id, FileProtocols.statement(batch.originalJson).file_id)
+            assertEquals("訂正", FileProtocols.statement(batch.originalJson).rows.first().summary)
+            assertEquals(listOf(decisions.last()), decisions.filterNot(preview::invalidates))
+            assertEquals(batch.id, statementImportPreview(preview.file, preview.originalJson, after).duplicateBatchId)
+        }
+        val independent = statementImportPreview(FileProtocols.statement(other), other, saved)
+        assertNull(independent.replacedFile)
+        assertEquals(listOf(file.file_id), independent.overlappingBatchIds)
+        assertEquals(listOf(file.file_id, anotherId), independent.projectedBatches(saved, 2).map { it.id })
     }
     @Test fun invalidStatementReportsSemanticPathsTogetherAndRejectsWrongVersion() {
         val error = assertThrows(FileValidationException::class.java) { FileProtocols.statement(sample("statement.invalid")) }

@@ -184,7 +184,7 @@ class StatementDueFlowTest {
             tap("statement-period-review")
             ui.onNode(hasText("ロピア") and hasAnyAncestor(hasTestTag("statement-declaration-sheet"))).performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("no-activity-confirm")
-                .assertTextContains(if(language=="ja")"この期間はこの 1 件のみと確認" else "确认，本期只有这 1 笔")
+                .assertTextContains(if(language=="ja")"この期間の照合を完了" else "完成本期核对")
                 .assertIsEnabled()
             shot("$theme-$language-mufg-checklist")
             tap("no-activity-confirm")
@@ -269,8 +269,8 @@ class StatementDueFlowTest {
             val october="$card-2026-10-31"
             home(book)
             ui.waitUntil(10000){dueLine().isNotEmpty()}
-            ui.onNodeWithTag("home-statement-due").assertTextContains(if(ja)"銀行 10月明細" else "銀行 10月流水",substring=true)
-                .assertTextContains(if(ja)"カード 10月請求分" else "カード 10月账单",substring=true)
+            ui.onNodeWithTag("home-statement-due").assertTextContains("銀行",substring=true).assertTextContains("カード",substring=true)
+                .assertTextContains(if(ja)"未照合 3 期" else "3 期待核",substring=true)
             workspace()
             val accountLabel=if(ja)"照合口座" else "核对账户"
             val periodLabel=if(ja)"照合期間" else "选择账期"
@@ -292,7 +292,7 @@ class StatementDueFlowTest {
             }
             importBank("2026-10-15",true);importBank("2026-10-31",false);importBank("2026-10-31",true,listOf("缺页"))
             tap("select-trigger-$periodLabel");tap("select-option-$periodLabel-0")
-            ui.onNodeWithText("2026-10-16 — 2026-10-31").assertExists()
+            ui.onNodeWithTag("no-activity-gap-$bank-2026-10-16").assertHasClickAction()
             importBank("2026-10-31",true)
             tap("statement-period-review")
             ui.onNode(hasText("缺页") and hasAnyAncestor(hasTestTag("statement-declaration-sheet"))).assertExists()

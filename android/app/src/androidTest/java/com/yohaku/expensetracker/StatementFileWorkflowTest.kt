@@ -349,7 +349,9 @@ class StatementFileWorkflowTest {
                 ui.waitUntil(10000){ui.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()}
                 shot("$theme-$language-difference-picker")
             }finally{resolver.delete(uri,null,null)}
-            click("statement-target-batch-$batch")
+            // Opened from this batch, the sheet does not link back to it.
+            ui.onAllNodesWithTag("statement-target-batch-$batch").assertCountEquals(0)
+            click("sheet-close")
             assertEquals(batch,vm.selectedStatementBatch.value)
             shot("$theme-$language-original-period")
             pageClick("statement-details-${diff.row_id}");click("statement-posting-candidate")

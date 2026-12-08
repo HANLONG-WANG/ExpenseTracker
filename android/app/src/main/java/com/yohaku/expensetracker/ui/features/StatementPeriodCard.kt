@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,10 +30,10 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
 @Composable private fun StatementDeclarationEvaluation.confirmLabel(whole:Boolean):String {
     val n=rows.size
     return when {
-        n>0 && whole->word("确认，本期只有这 ${n} 笔","この期間はこの ${n} 件のみと確認")
+        whole && mode()==StatementDeclarationMode.ALL_LISTED->word("完成本期核对","この期間の照合を完了")
         n>0->word("确认，这几天只有这 ${n} 笔","この日付範囲はこの ${n} 件のみと確認")
         components.isNotEmpty()->word("确认，只有所列组成","記載の内訳ですべてと確認")
-        whole->word("确认本期无交易","この期間は取引なしと確認")
+        whole->word("确认无交易并完成","取引なしで照合を完了")
         else->word("确认这几天无交易","この日付範囲は取引なしと確認")
     }
 }
@@ -40,10 +42,17 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
 @Composable private fun PeriodFact(date:String,description:String,amount:String?=null) {
     val t=LocalYohaku.current
     when(t.id) {
-        "journal"->Row(Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
-            .padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            YText(date,11,Modifier.width(75.dp),color=t.accent)
-            Column(Modifier.weight(1f)){YText(description,14);amount?.let{YText(it,15,number=true)}}
+        "journal"->{
+            val line=Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
+                .padding(vertical=8.dp)
+            if(" — " in date)Column(line) {
+                YText(date,11,color=t.accent)
+                YText(description,14)
+                amount?.let{YText(it,15,number=true)}
+            }else Row(line,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                YText(date,11,Modifier.widthIn(min=48.dp),color=t.accent)
+                Column(Modifier.weight(1f)){YText(description,14);amount?.let{YText(it,15,number=true)}}
+            }
         }
         "objects"->Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(13.dp)).padding(12.dp),
             verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -59,44 +68,55 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
 }
 
 /** Dates as a heading: the year only when it is not the current one, the month only once inside one month. */
-internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
+internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     fun day(d:LocalDate,y:Boolean,m:Boolean)=(if(y)"${d.year}年" else "")+(if(m)"${d.monthValue}月" else "")+"${d.dayOfMonth}日"
     val years=from.year!=to.year
     if(from==to)return day(from,from.year!=year,true)
     return day(from,years || from.year!=year,true)+" — "+day(to,years,years || from.monthValue!=to.monthValue)
 }
 
-/** One status sentence; a gap that spans the whole period is said here instead of listed below. */
-@Composable private fun StatementDuePeriod.summary(whole:StatementGap?):String {
-    val n=todos.rows.size+todos.components.size+todos.postings.size+todos.issues.size
-    val pending=if(n>0)word("还有 $n 项待核","未照合 $n 件") else null
-    val missing=when {
-        whole?.reason==StatementGapReason.NO_FILE->word("还没有这段时间的流水资料","この期間の明細資料がまだありません")
-        whole?.reason==StatementGapReason.PARTIAL->word("只收到部分明细","一部の明細のみ受領")
-        whole?.reason==StatementGapReason.ISSUES->word("资料有疑点","資料に要確認箇所あり")
-        gaps.isNotEmpty()->word("${gaps.size} 段资料待补","資料待ちの範囲 ${gaps.size} か所")
-        else->null
+@Composable private fun StatementDuePeriod.summary(year:Int,showCompletion:Boolean):String {
+    if(status==StatementPeriodStatus.SKIPPED)return word("已跳过本期","この期間はスキップ済み")
+    val pending=todos.rows.size+todos.components.size+todos.postings.size+todos.issues.size
+    val rowCount=evaluation.rows.size
+    if(showCompletion) {
+        return if(rowCount>0)word("${rowCount} 笔都已对上，确认后本期完成","${rowCount} 件すべて照合済み。確認で完了")
+            else if(evaluation.components.isNotEmpty())word("组成已核清，确认后本期完成","内訳は照合済み。確認で完了")
+            else word("资料中没有交易，确认后本期完成","資料に取引はありません。確認で完了")
     }
-    return listOfNotNull(pending,missing).joinToString(" · ").ifEmpty{status.label()}
+    val missing=when(gaps.size) {
+        0->null
+        1->{
+            val gap=gaps.single()
+            val range=shortRange(gap.from,gap.to,year)
+            when(gap.reason) {
+                StatementGapReason.NO_FILE->{
+                    val blocked=evaluation.conflicts.any{it.date in gap.from.toString()..gap.to.toString()}
+                    when {
+                        gap.from==start && gap.to==end->if(blocked)word("本期还没有资料，请补截图","この期間の資料がありません。画像を追加してください")
+                            else word("本期还没有资料：补截图或确认无交易","この期間の資料がありません。画像を追加するか取引なしを確認")
+                        blocked->word("还差 $range 的截图","$range の画像が必要")
+                        else->word("还差 $range：补截图或确认无交易","$range の資料待ち。画像を追加するか取引なしを確認")
+                    }
+                }
+                StatementGapReason.PARTIAL->word("$range 只有部分明细，需补全或确认","$range は一部の明細のみ。追加または確認が必要")
+                StatementGapReason.ISSUES->word("$range 的资料有疑点","$range の資料に要確認箇所あり")
+            }
+        }
+        else->word("还差 ${gaps.size} 段","${gaps.size} 区間の資料待ち")
+    }
+    return listOfNotNull(if(pending>0)word("还有 $pending 项待核","未照合 $pending 件")else null,missing).joinToString(" · ")
 }
 
 @Composable private fun StatementGap.reasonText()=when(reason) {
     StatementGapReason.NO_FILE->word("尚无资料","資料未提出")
-    StatementGapReason.PARTIAL->word("已收到局部明细","一部の明細を受領")
+    StatementGapReason.PARTIAL->word("这段只有部分明细，需补全或确认","この区間は一部の明細のみ。追加または確認が必要")
     StatementGapReason.ISSUES->word("资料有疑点","資料に要確認箇所あり")
-}
-
-/** A fact with its action at the trailing edge, so per-item actions never stack as separate rows. */
-@Composable private fun FactWithAction(date:String,description:String,action:String,onClick:()->Unit,modifier:Modifier) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.weight(1f)){PeriodFact(date,description)}
-        YButton(action,onClick,modifier,inline=true)
-    }
 }
 
 @Composable internal fun StatementPeriodCard(account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,year:Int,showAccount:Boolean,
     onReview:(String,String)->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
-    onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDisable:(()->Unit)?,onDone:()->Unit) {
+    onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDisable:(()->Unit)?,onDone:()->Unit,onHistory:(()->Unit)?=null) {
     val facts=p.evaluation
     val from=facts.from
     val to=facts.to
@@ -104,23 +124,43 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
     val t=LocalYohaku.current
     val complete=p.status==StatementPeriodStatus.COMPLETE
     val dates=periodTitle(p.start,p.end,year)
-    val title=if(complete && t.id=="objects")word("已归档","照合済み")+" · "+dates else dates
+    val title=if(complete && t.id=="objects")word("已核对","照合済み")+" · "+dates else dates
+    @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(statementUploadLabel(),{
+        onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
+            batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
+    },modifier.testTag("statement-due-import-$id"),primary=primary)
     ThemeAuditPanel(title,Modifier.testTag("statement-due-$id")) {
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
-            val whole=p.gaps.singleOrNull()?.takeIf{it.from==p.start && it.to==p.end}
-            val summary=if(complete)null else p.summary(whole)
-            if(showAccount || summary!=null)YText(listOfNotNull(if(showAccount)account.name else null,summary).joinToString(" · "),13,
-                Modifier.testTag("statement-period-status"),color=t.muted)
+            val ready=facts.eligible(facts.mode())
+            val showCompletion=p.todos.empty && ready && p.batches.isNotEmpty() &&
+                (facts.mode()==StatementDeclarationMode.ALL_LISTED || p.gaps.none{it.reason==StatementGapReason.NO_FILE})
+            val summary=if(complete)null else p.summary(year,showCompletion)
+            val singleGap=p.gaps.singleOrNull()
+            val statusGap=singleGap?.takeIf{
+                p.unfinished && !showCompletion &&
+                    (it.from!=p.start || it.to!=p.end || it.reason==StatementGapReason.PARTIAL)
+            }
+            if(showAccount || summary!=null) {
+                val text=listOfNotNull(if(showAccount)account.name else null,summary).joinToString(" · ")
+                if(statusGap==null)YText(text,13,Modifier.testTag("statement-period-status"),color=t.muted)
+                else Row(Modifier.fillMaxWidth().testTag("no-activity-gap-${account.id}-${statusGap.from}")
+                    .clickable(role=Role.Button){onReview(statusGap.from.toString(),statusGap.to.toString())},
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    YText(text,13,Modifier.weight(1f).testTag("statement-period-status"),color=t.muted)
+                    YText("›",16,color=t.accent)
+                }
+            }
             if(complete) {
                 val n=facts.rows.count{it.resolved}
                 YText(word("已核 $n 笔","照合済み $n 件"),19,Modifier.testTag("statement-complete-$id"))
-                YText(word("覆盖来源","期間を裏付ける資料"),14,bold=true)
-                p.batches.filter{it.file.complete && it.file.issues.isEmpty() && it.file.from<=to && it.file.to>=from}.forEach{
-                    PeriodFact(rangeText(maxOf(from,it.file.from),minOf(to,it.file.to)),it.file.source)
+                val sources=p.batches.filter{it.file.complete && it.file.issues.isEmpty() && it.file.from<=to && it.file.to>=from}
+                if(sources.isNotEmpty())YText(word("覆盖来源","期間を裏付ける資料"),14,bold=true)
+                sources.forEach{
+                    PeriodFact(shortRange(LocalDate.parse(maxOf(from,it.file.from)),LocalDate.parse(minOf(to,it.file.to)),year),it.file.source)
                 }
-                p.history.filter{it.valid}.forEach{YText(statementDeclarationLabel(it),13)}
+                p.history.filter{it.valid}.forEach{YText(statementDeclarationLabel(it,includeDates=it.row.from!=from || it.row.to!=to),13)}
                 YButton(if(hasNext)word("下一期","次の期間")else word("返回","戻る"),onDone,Modifier.testTag("statement-period-done"),primary=true)
             }else if(p.status==StatementPeriodStatus.SKIPPED) {
                 YButton(word("恢复本期核对","この期間の照合を再開"),onRestore,primary=true)
@@ -130,19 +170,14 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
                 val post=p.todos.postings.firstOrNull()
                 val issue=p.todos.issues.firstOrNull()
                 // Even when blocked the checklist explains why and takes the user to the source.
-                val ready=facts.eligible(facts.mode())
-                val note=word("核对本期流水","この期間の明細を照合")
                 @Composable fun review(primary:Boolean,modifier:Modifier=Modifier)=YButton(
-                    if(ready)facts.confirmLabel(true)else word("查看本期清单","照合リストを見る"),
+                    if(ready && facts.mode()==StatementDeclarationMode.NO_ACTIVITY)word("确认本期无交易","当期の取引なしを確認")
+                    else if(ready)facts.confirmLabel(true)else word("查看本期清单","照合リストを見る"),
                     {onReview(from,to)},modifier.testTag("statement-period-review"),primary=primary)
-                @Composable fun import(primary:Boolean,modifier:Modifier=Modifier)=YButton(word("选截图核对","画像を選んで照合"),{
-                    onImport(StatementImportSeed(facts.bookId,account.id,note,from=from,to=to,paymentDate=p.paymentDate?.toString(),
-                        batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
-                },modifier.testTag("statement-due-import-$id"),primary=primary)
                 // One primary for the next step: open todos, then a ready confirmation, then missing material.
                 val lead=when {
                     !p.todos.empty->"todo"
-                    ready->"review"
+                    showCompletion->"review"
                     p.gaps.isNotEmpty()->"import"
                     else->"review"
                 }
@@ -156,12 +191,17 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
                         }
                     },Modifier.testTag("statement-period-todo"),primary=true)
                     "review"->review(true)
-                    else->import(true)
+                    else->upload(true)
                 }
-                if(whole==null)for(gap in p.gaps) {
-                    val range=rangeText(gap.from.toString(),gap.to.toString())
-                    FactWithAction(range,gap.reasonText(),word("核实这一段","この範囲を確認"),{onReview(gap.from.toString(),gap.to.toString())},
-                        Modifier.testTag("no-activity-gap-${account.id}-${gap.from}"))
+                // A ready "only these rows" confirmation covers the gaps, so they are not listed as work.
+                if(!showCompletion)for(gap in p.gaps) {
+                    if(gap==statusGap || gap.from==p.start && gap.to==p.end && gap.reason!=StatementGapReason.PARTIAL)continue
+                    Row(Modifier.fillMaxWidth().testTag("no-activity-gap-${account.id}-${gap.from}")
+                        .clickable(role=Role.Button){onReview(gap.from.toString(),gap.to.toString())},
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)){PeriodFact(shortRange(gap.from,gap.to,year),gap.reasonText())}
+                        YText("›",16,color=t.accent)
+                    }
                 }
                 for((batch,issues) in facts.issues.groupBy{it.batchId}) {
                     val file=p.batches.first{it.batch.id==batch}.file
@@ -177,17 +217,31 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
                         YButton(word("重新核实","再確認"),{onReview(status.row.from,status.row.to)},inline=true)
                     }
                 }
-                // The remaining main actions share one line at equal width.
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    val fill=Modifier.weight(1f).fillMaxHeight()
-                    if(lead!="review")review(false,fill)
-                    if(lead!="import")import(false,fill)
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(20.dp,Alignment.CenterHorizontally)) {
-                    YLink(word("本期不核对","今回は照合しない"),onSkip,Modifier.testTag("statement-due-skip-$id"))
-                    onDisable?.let{YLink(word("关闭此户提醒","この口座の通知をオフ"),it,Modifier.testTag("statement-due-disable-$id"))}
+                if(lead=="todo") {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        // Allow room for the longer Japanese labels at the current font scale.
+                        val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        val minButton=26.dp+(if(t.id=="journal")13.dp else 12.dp)*statementUploadLabel().length*scale
+                        if(maxWidth>=minButton*2+10.dp) {
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                val fill=Modifier.weight(1f).fillMaxHeight()
+                                review(false,fill)
+                                upload(false,fill)
+                            }
+                        }else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            review(false,Modifier.fillMaxWidth())
+                            upload(false,Modifier.fillMaxWidth())
+                        }
+                    }
+                }else if(lead=="review")upload(false,Modifier.fillMaxWidth())
+                else review(false,Modifier.fillMaxWidth())
+                YActionRow {
+                    YLink(word("本期不核对","今期はスキップ"),onSkip,Modifier.testTag("statement-due-skip-$id"))
+                    onDisable?.let{YLink(word("关闭此户提醒","口座通知をオフ"),it,Modifier.testTag("statement-due-disable-$id"))}
+                    onHistory?.let{YLink(word("核对历史","照合履歴"),it,Modifier.testTag("statement-due-history"))}
                 }
             }
+            if(complete)onHistory?.let{YLink(word("核对历史","照合履歴"),it,Modifier.testTag("statement-due-history"))}
             if(p.balanceDifferences.isNotEmpty())YText(word("余额差","残高差"),14,bold=true)
             p.balanceDifferences.forEach{BalanceRow(account,it.reading)}
             if(p.cardDues.isNotEmpty() || p.cardRequest!=null)YText(word("本期应付","当期の請求額"),14,bold=true)
@@ -213,17 +267,20 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
     YSheet(word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
         ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet")) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                YText(rangeText(from,to),16,bold=true)
+                YText(periodTitle(LocalDate.parse(from),LocalDate.parse(to),LocalDate.now(vm.repository.clock).year),16,bold=true)
                 facts.previous?.let{old->YText(word("这次确认将替换同一起日的区间","今回の確認で同じ開始日の確認を置き換えます")+
                     " · "+rangeText(old.from,old.to),13,color=LocalYohaku.current.warm)}
                 if(changed)YText(word("资料已变化，请再核对以下清单。","資料が変わりました。以下の明細を再確認してください。"),13,color=LocalYohaku.current.warm)
+                val sources=facts.sourceTimes.keys.mapNotNull(files::get).distinct()
+                sources.singleOrNull()?.let{YText(it,13,color=LocalYohaku.current.muted)}
                 val checked=facts.rows.count{it.resolved}
                 YText(word("已核明细 $checked 笔","照合済み明細 $checked 件"),15,bold=true)
                 facts.rows.sortedBy{it.source.date}.forEach{item->
                     val row=item.source
                     val amount=(if(row.direction=="out")"−" else "+")+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
                     PeriodFact(row.date,row.summary,amount)
-                    YText(listOfNotNull(files[item.key.batchId],row.source_ref).joinToString(" · "),12,color=LocalYohaku.current.muted)
+                    val reference=listOfNotNull(files[item.key.batchId]?.takeIf{sources.size>1},row.source_ref).joinToString(" · ")
+                    if(reference.isNotBlank())YText(reference,12,color=LocalYohaku.current.muted)
                     item.posting?.let{post->
                         val date=if(account.type=="CREDIT")post.occurredDate else post.postedDate
                         if(date!=row.date || post.amount.toBigDecimal().compareTo(row.settlement.amount.toBigDecimal())!=0)
@@ -236,7 +293,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int):String {
                     PeriodFact(rangeText(part.dates.start,part.dates.endInclusive),componentLabel(part.source.kind)+
                         part.source.source_ref?.let{" · "+it}.orEmpty(),amount?.let{receiptCurrencyText(it.amount,it.currency)})
                     val parent=facts.rows.find{it.key.batchId==part.batchId && it.key.rowId==part.source.row_id}
-                    YText(listOfNotNull(files[part.batchId],parent?.source?.summary).joinToString(" · "),12,color=LocalYohaku.current.muted)
+                    val reference=listOfNotNull(files[part.batchId]?.takeIf{sources.size>1},parent?.source?.summary).joinToString(" · ")
+                    if(reference.isNotBlank())YText(reference,12,color=LocalYohaku.current.muted)
                     if(!part.resolved)YButton(word("核实这项组成","この内訳を確認"),{onBatch(part.batchId,null,part.index)})
                 }
                 facts.conflicts.forEach{post->

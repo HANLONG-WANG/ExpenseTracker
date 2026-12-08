@@ -168,6 +168,14 @@ await test('new and legacy statement tasks separate draft, authorized publicatio
   const ready=value(await tool('publish_analysis_result',{taskId:d.id,resultId:d.results[0].id}));
   assert.equal(ready.status,'ready');
   const result=ready.results.find(r=>r.state==='ready');assert.equal(await (await svc.download('alice',result.fileId)).text(),content);
+  if(extended){
+   const batch=JSON.parse(content);
+   const previousResult={taskId:d.id,resultId:result.id,version:result.version};
+   const followup=await svc.createTask('alice',{...task,context:{...task.context,
+    statement_target:{...task.context.statement_target,batchId:batch.file_id,previousResult}}},'statement-supplement');
+   const inherited=await svc.sourceContext('alice',await svc.task('alice',followup.id));
+   assert.deepEqual(inherited.source_file_ids.sort(),detail.context.source_file_ids);
+  }
  }
 });
 await test('command batch proposals bind scoped originals and earlier dependencies before authorized publication',async()=>{

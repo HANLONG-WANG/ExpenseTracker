@@ -53,8 +53,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             row.exchange_rate?.let{YText(word("文件汇率（辅助）：","明細レート（補足）：")+it,11,color=LocalYohaku.current.muted)}
             row.note?.let{YText(it,11,color=LocalYohaku.current.muted)}
             row.event_hint?.let{hint->
-                val label=when(hint){"expense"->word("消费","支出");"income"->word("收入","収入");"transfer"->word("转账","振替");"repayment"->word("还款","返済");"refund"->word("退款","返金");else->word("借入","借入")}
-                YText(word("转换辅助类型：","変換の補助種別：")+label,11,color=LocalYohaku.current.muted)
+                YText(word("转换辅助类型：","変換の補助種別：")+eventHintLabel(hint),11,color=LocalYohaku.current.muted)
             }
         }
         val question=word("核对这行差额","この明細行の差額を照合")+" · "+row.date+" · "+row.summary+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
@@ -170,7 +169,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                     listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
                 if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
             }
-            if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+row.event_hint,11)
+            if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+eventHintLabel(row.event_hint),11)
             suggestion?.let{id->YText(word("历史同名商户建议","同名店舗の履歴による提案")+" · "+s.categories.first{it.id==id}.name,11)}
             val categories=s.categories.filter{it.kind==entryKind.name}
             CategorySelectField(word("记账分类","記録のカテゴリ"),categories,categories.filter{s.categoryEnabled(it.id)},
@@ -219,3 +218,5 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         if(AccountType.valueOf(account.type).debt)YLink(word("打开金融账户管理","金融口座の管理を開く"),onManage)
     }
 }
+
+@Composable private fun eventHintLabel(hint:String)=when(hint){"expense"->word("消费","支出");"income"->word("收入","収入");"transfer"->word("转账","振替");"repayment"->word("还款","返済");"refund"->word("退款","返金");else->word("借入","借入")}

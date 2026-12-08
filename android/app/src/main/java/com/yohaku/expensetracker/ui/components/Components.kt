@@ -55,10 +55,12 @@ import java.time.YearMonth
     Text(text,modifier.then(lineBox).then(tracking),maxLines=maxLines,overflow=overflow,style=if(balanced)androidx.compose.material3.LocalTextStyle.current.copy(lineBreak=androidx.compose.ui.text.style.LineBreak.Heading,localeList=androidx.compose.ui.text.intl.LocaleList(LocalLanguage.current))else androidx.compose.material3.LocalTextStyle.current,color=color,fontSize=size.sp,fontFamily=if(number)t.number else t.body,fontWeight=weight,fontStyle=fontStyle,lineHeight=(size*lineHeightMultiplier).sp,letterSpacing=letterSpacing.sp,textAlign=textAlign,onTextLayout={lines?.intValue=it.lineCount;onTextLayout(it)})
 }
 /** pageFlow accounts for the parent page's 15dp gap and collapsed title margins. */
-@Composable fun YTitle(title:String,eyebrow:String="",description:String="",icon:String="leaf",pageFlow:Boolean=false) {
+@Composable fun YTitle(title:String,eyebrow:String="",description:String="",icon:String="leaf",pageFlow:Boolean=false,compact:Boolean=false) {
     val t=LocalYohaku.current
     val width=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val narrow=width<=360
+    val titleLines=if(compact)1 else Int.MAX_VALUE
+    val overflow=if(compact)androidx.compose.ui.text.style.TextOverflow.Ellipsis else androidx.compose.ui.text.style.TextOverflow.Clip
     val leading=if(pageFlow)0.dp else 5.dp
     val trailing=(if(t.id=="objects")17 else 22)-(if(pageFlow)15 else 0)
     when(t.id) {
@@ -66,7 +68,7 @@ import java.time.YearMonth
             if(eyebrow.isNotEmpty())Box(Modifier.fillMaxWidth().heightIn(min=19.dp)){
                 YText(eyebrow,8,Modifier.padding(top=6.dp),color=t.muted,letterSpacing=2f,lineHeightMultiplier=11f/8,cssLineBox=true)
             }
-            YText(title,if(narrow)29 else 33,Modifier.padding(top=9.dp).testTag("page-title-heading"),letterSpacing=-1f,lineHeightMultiplier=1.55f)
+            YText(title,if(compact)24 else if(narrow)29 else 33,Modifier.padding(top=9.dp).testTag("page-title-heading"),maxLines=titleLines,overflow=overflow,letterSpacing=-1f,lineHeightMultiplier=1.55f)
             if(description.isNotEmpty())YText(description,11,Modifier.padding(top=11.dp),color=t.muted,lineHeightMultiplier=1.9f)
             Box(Modifier.padding(top=11.dp).size(37.dp,2.dp).background(t.accent))
         }
@@ -74,7 +76,7 @@ import java.time.YearMonth
             if(eyebrow.isNotEmpty())Box(Modifier.fillMaxWidth().heightIn(min=22.dp)){
                 YText(eyebrow,8,Modifier.padding(top=3.dp).rotate(-2f).background(Color(0xffd9dfd3)).padding(start=8.dp,end=12.dp,top=4.dp,bottom=4.dp),color=t.muted,letterSpacing=1f,lineHeightMultiplier=11f/8,cssLineBox=true)
             }
-            YText(title,29,Modifier.padding(top=9.dp).testTag("page-title-heading"),lineHeightMultiplier=1.7f)
+            YText(title,if(compact)23 else 29,Modifier.padding(top=9.dp).testTag("page-title-heading"),maxLines=titleLines,overflow=overflow,lineHeightMultiplier=1.7f)
             if(description.isNotEmpty())YText(description,12,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.9f)
             Canvas(Modifier.padding(top=8.dp).size(95.dp,7.dp).rotate(-1.5f)){
                 drawLine(t.accent,Offset.Zero,Offset(size.width,0f),2.dp.toPx())
@@ -91,7 +93,7 @@ import java.time.YearMonth
                 if(eyebrow.isNotEmpty())Box(Modifier.fillMaxWidth().heightIn(min=19.dp)){
                     YText(eyebrow,7,Modifier.padding(top=8.dp),color=t.muted,letterSpacing=1f,lineHeightMultiplier=10f/7)
                 }
-                YText(title,if(narrow)23 else 27,Modifier.padding(top=6.dp).testTag("page-title-heading"),weight=FontWeight.Medium,lineHeightMultiplier=1.5f,letterSpacing=-.6f)
+                YText(title,if(compact)21 else if(narrow)23 else 27,Modifier.padding(top=6.dp).testTag("page-title-heading"),maxLines=titleLines,overflow=overflow,weight=FontWeight.Medium,lineHeightMultiplier=1.5f,letterSpacing=-.6f)
                 if(description.isNotEmpty())YText(description,10,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.9f)
             }
         }
@@ -221,7 +223,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
     Column(Modifier.testTag("select-trigger-"+label).fillMaxWidth().semantics{stateDescription=stateLabel}.clickable(role=Role.Button){if(!open){dismissCalendar();focus.clearFocus();keyboard?.hide()};onToggle()}) {
         Row(Modifier.fillMaxWidth().then(trigger),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
             value()
-            if(objectTheme)Box(Modifier.size(20.dp).background(Color(0xffdfc4a0),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(if(open)"−" else "＋",14,color=Color(0xffa1784d),lineHeightMultiplier=20f/14,cssLineBox=true)}
+            if(objectTheme)Box(Modifier.size(20.dp).background(Color(0xffdfc4a0),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(if(open)"▴" else "▾",14,color=Color(0xffa1784d),lineHeightMultiplier=20f/14,cssLineBox=true)}
             else YText(if(t.id=="journal")if(open)"↑" else "↓" else if(open)"⌃" else "⌄",if(t.id=="journal")18 else 13,color=if(t.id=="journal")t.warm else t.ink,lineHeightMultiplier=if(t.id=="journal")26f/18 else 19f/13,cssLineBox=true)
         }
         if(!objectTheme)Box(Modifier.fillMaxWidth().height(1.dp).background(if(t.id=="journal")t.accent else t.ink))

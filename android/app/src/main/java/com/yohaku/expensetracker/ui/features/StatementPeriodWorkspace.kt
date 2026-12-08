@@ -111,41 +111,44 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val modal=history || declarationAccount!=null || action!=null
     val year=LocalDate.now(vm.repository.clock).year
     if(!home || !modal)container {
-        if(!home)YTitle(word("流水核对","明細の照合"),"STATEMENT REVIEW",pageFlow=true)
-        if(!home)YActionRow {
-            YButton(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),inline=true)
-            YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.openStatementConversion(chosen?.let{
-                StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
-            })},Modifier.testTag("statement-import-entry"),inline=true)
-        }
         if(account!=null) {
             val pickAccount=accounts.size>1 || !home
-            StatementPickers(listOfNotNull(
-                if(pickAccount)StatementPicker(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},account.name,"statement-account"){id->
-                    onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
-                } else null,
-                if(period!=null && (periods.size>1 || !home))StatementPicker(word("选择账期","照合期間"),period.end.toString(),periods.map{
-                    it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
-                },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
-                else null))
-            if(period!=null) {
-                StatementPeriodCard(account,period,next!=null,year,showAccount=!pickAccount,
-                    onReview={start,end->onSelect(period.target());review(account.id,start,end)},
-                    onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
-                    onImport={seed->if(home)onClose();vm.statementImportSeed.value=seed},
-                    onSkip={onSelect(period.target());action="skip"},
-                    onRestore={onSelect(period.target());action="restore"},
-                    onDisable=if(home)({onSelect(period.target());action="disable"})else null,
-                    onDone={if(next!=null)onSelect(next.target())else onClose()})
-            }else YEmpty(if(account.type=="LOAN")word("借款账户按导入批次核对。","借入口座は取込資料ごとに照合します。")
-                else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
-            if(!home && files.isNotEmpty())YButton(word("查看账户的全部批次","口座の全取込資料を見る")+" (${files.size})",
-                {browse=true},Modifier.testTag("statement-workspace-batch"))
+            Column {
+                StatementPickers(listOfNotNull(
+                    if(pickAccount)StatementPicker(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},account.name,"statement-account"){id->
+                        onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
+                    } else null,
+                    if(period!=null && periods.size>1)StatementPicker(word("选择账期","照合期間"),period.end.toString(),periods.map{
+                        it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
+                    },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
+                    else null))
+                if(period!=null) {
+                    StatementPeriodCard(account,period,next!=null,year,showAccount=!pickAccount,
+                        onReview={start,end->onSelect(period.target());review(account.id,start,end)},
+                        onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
+                        onImport={seed->if(home)onClose();vm.statementImportSeed.value=seed},
+                        onSkip={onSelect(period.target());action="skip"},
+                        onRestore={onSelect(period.target());action="restore"},
+                        onDisable=if(home)({onSelect(period.target());action="disable"})else null,
+                        onDone={if(next!=null)onSelect(next.target())else onClose()},
+                        onHistory=if(home)({history=true})else null)
+                }else YEmpty(if(account.type=="LOAN")word("借款账户按导入批次核对。","借入口座は取込資料ごとに照合します。")
+                    else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
+            }
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
-        if(!home)YButton(word("查看转账 / 还款两端关联","振替・返済の両側の関連を見る"),{sides=true},Modifier.testTag("statement-sides"))
-        else YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),arrow=true)
+        if(!home) {
+            if(period==null)YButton(statementUploadLabel(),{vm.openStatementConversion(chosen?.let{
+                StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
+            })},Modifier.testTag("statement-import-entry"),primary=true)
+            YActionRow {
+                YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
+                if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
+                YLink(word("两端关联","両側の関連"),{sides=true},Modifier.testTag("statement-sides"))
+            }
+        }
     }
-    if(browse && account!=null)YSheet(account.name+" · "+word("原件批次","取込資料"),{browse=false}){
+    if(browse && account!=null)YSheet(word("原件批次","取込資料"),{browse=false}){
+        YText(account.name,15,bold=true)
         files.forEach{p->YButton(p.file.source+" · "+rangeText(p.file.from,p.file.to),{browse=false;openBatch(p.batch.id,null,null)},
             Modifier.fillMaxWidth().testTag("statement-file-${p.batch.id}"))}
     }
@@ -188,7 +191,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                     }
                 }
             },Modifier.testTag("statement-due-confirm"),primary=true,enabled=!busy)
-            YButton(word("取消","キャンセル"),{action=null},Modifier.testTag("statement-due-cancel"))
+            YLink(word("取消","キャンセル"),{if(!busy)action=null},Modifier.testTag("statement-due-cancel"))
         }
     }
 }
@@ -208,8 +211,8 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                     YText(word("确认时间","確認日時")+" · "+Instant.ofEpochMilli(row.confirmedAt).atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),12)
                     if(!status.valid)YButton(word("重新核实此区间","この期間を再確認"),{onReview(row.accountId,row.from,row.to)},primary=true)
-                    YButton(word("撤销确认","確認を取り消す"),{vm.execute{dao.deleteNoActivity(row.bookId,row.accountId,row.from)}},
-                        Modifier.testTag("no-activity-revoke-${row.accountId}-${row.from}"),enabled=!busy)
+                    if(!busy)YLink(word("撤销确认","確認を取り消す"),{vm.execute{dao.deleteNoActivity(row.bookId,row.accountId,row.from)}},
+                        Modifier.testTag("no-activity-revoke-${row.accountId}-${row.from}"))
                 }
             }
         }

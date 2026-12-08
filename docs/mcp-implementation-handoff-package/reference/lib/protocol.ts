@@ -37,7 +37,7 @@ export function statementOutputRules(context:any):string {
  const coverageRules='只有原件明确期间且明示零笔时才可返回 rows=[]、complete=true。空白、缺页或无法判断实际期间时设 needs_info 请求补资料，不借用目标日期。单笔详情或局部截图按可见范围填 from/to，设 complete=false；范围有限本身不写 issues，真实辨识疑点逐条照录。';
  if (context.statement_output !== STATEMENT_EVIDENCE_PROFILE)
   return coverageRules+'旧任务只收 v1 交易行及交易区间 complete。省略 statement_info、余额、支付与组成等扩展。若原件的整期或覆盖事实因此丢失，设 needs_info 并提示：'+upgrade;
- return coverageRules+(context.request_amount_basis===true?'原件注明抵付前总额或还款后余额时填 amount_basis=gross/remaining。amount_as_of 仅取原件截至时间，含时区。':'省略 amount_basis 和 amount_as_of。')+'可返回 v1 账期证据。rows 仅含区间内真实交易。分别填写 complete 与 statement_info.components_complete；整期/单期、暂定/确定/原件未说明分别用 scope/status 表示。往期份额、息费与结转放 components；locations 使用输入原件文件 ID 和从 1 起的页行。以原件日期填账面余额：银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负。按截图确认 from/to 与原账期；context.statement_target 是请求线索，不能证明已覆盖。';
+ return coverageRules+(context.request_amount_basis===true?'原件注明抵付前总额或还款后余额时填 amount_basis=gross/remaining。amount_as_of 仅取原件截至时间，含时区。':'省略 amount_basis 和 amount_as_of。')+'可返回 v1 账期证据。rows 仅含区间内真实交易。分别填写 complete 与 statement_info.components_complete；整期/单期、暂定/确定/原件未说明分别用 scope/status 表示。往期份额、息费与结转放 components；locations 使用输入原件文件 ID 和从 1 起的页行。statement_target 含 batchId 时合并原资料与新增截图，提交替换原批次的完整结果，可沿用 file_id，并保留未改明细的 row_id 和原资料已有的页行。无法取得原资料时请求补充。以原件日期填账面余额：银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负。按截图确认 from/to 与原账期；context.statement_target 是请求线索，不能证明已覆盖。';
 }
 
 // Used both by the download package and by the MCP detail response.

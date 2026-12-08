@@ -291,7 +291,7 @@ import kotlinx.serialization.encodeToString
         } else finance.plans.firstOrNull{it.id==selectedPlan}?.let{plan->
             val bill=finance.bills.firstOrNull{it.id==selectedPeriod&&it.planId==plan.id}
             if(bill!=null)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,account.id,
-                plan.name+" · "+word("核对第 ${bill.number} 期","第 ${bill.number} 回を照合"),month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
+                "",month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
             if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
                 {if(plan.origin=="POOL")poolTarget=it else prediction=it},{reconciliationParents=emptyList();reconciliationPlan=it})

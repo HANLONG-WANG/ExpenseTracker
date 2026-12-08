@@ -2,12 +2,8 @@ package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.*
@@ -21,19 +17,6 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
-
-@Composable internal fun StatementImportScreen(s:BookSnapshot,vm:AppViewModel) {
-    YTitle(word("先转换，再核对。","変換して、照合。"),"STATEMENT IMPORT",pageFlow=true)
-    StatementSteps()
-    StatementUploadPanel {
-        Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(15.dp)) {
-        if(LocalYohaku.current.id=="objects")Box(Modifier.size(46.dp).background(Color(0xffd5dbbf),RoundedCornerShape(14.dp)).padding(10.dp)){YIcon("wallet",Modifier.fillMaxSize())}
-        else YIcon("wallet",Modifier.size(38.dp))
-        YText(word("交给云端转换流水","クラウドで明細を変換"),20,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-        CloudStatementHandoff(s,vm)
-        }
-    }
-}
 
 /** Some request seeds locate a row or a bill. Only an actual account cycle is a whole-period target. */
 private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImportSeed?):StatementPeriodTarget? {
@@ -51,7 +34,6 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
     save:suspend (Boolean)->String={overlap->vm.repository.saveStatement(s.book.id,p,overlap)},
     allowArchive:Boolean=false) {
     LaunchedEffect(p){if(p.duplicateBatchId!=null||p.overlappingBatchIds.isNotEmpty())vm.haptic(Haptic.Warning)}
-    val account=s.accounts.first{it.id==p.file.account_id}
     val period=remember(s.accounts,s.cardRules,p,seed){p.guidedPeriod(s,seed)}
     val trial=period?.let{target->key(p,target){
         remember(s,p,target){vm.repository.previewDeclaration(s,p,requireNotNull(target.from),requireNotNull(target.to))}
@@ -62,7 +44,7 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
     var saving by remember(p){mutableStateOf(false)}
     val canGuide=trial!=null && trial.issues.isEmpty() && p.file.issues.isEmpty()
     val guided=selected && canGuide
-    val canSave=!saving && !busy && (p.duplicateBatchId!=null || p.overlappingBatchIds.isEmpty() || overlap)
+    val canSave=!saving && !busy && (p.duplicateBatchId!=null || p.replacedFile!=null || p.overlappingBatchIds.isEmpty() || overlap)
     fun submit(open:Boolean) {
         if(saving)return
         saving=true
@@ -75,8 +57,7 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
         },onComplete={saving=false}){id=save(overlap)}
     }
     Panel(Modifier.testTag("statement-preview")) {
-        YText(word("导入预览","取込プレビュー"),19)
-        RecordFacts(listOf(word("账本","帳簿") to s.book.name,word("账户","口座") to account.name,
+        RecordFacts(listOf(
             word("原件实际范围","原本の対象期間") to "${p.file.from} — ${p.file.to}",word("笔数","件数") to p.file.rows.size.toString(),
             word("转出合计","出金合計") to receiptCurrencyText(p.outgoing.toPlainString(),p.file.account_currency),
             word("转入合计","入金合計") to receiptCurrencyText(p.incoming.toPlainString(),p.file.account_currency)))
@@ -85,9 +66,13 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
         val line=LocalYohaku.current.line
         Column(Modifier.fillMaxWidth().drawBehind{drawLine(line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=7.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
             p.file.rows.take(3).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                YText(row.date+" · "+row.summary,9,Modifier.weight(1f),color=LocalYohaku.current.muted)
-                YText(receiptCurrencyText(row.settlement.amount,row.settlement.currency),9,number=true)
+                YText(row.date+" · "+row.summary,13,Modifier.weight(1f),color=LocalYohaku.current.muted)
+                YText(receiptCurrencyText(row.settlement.amount,row.settlement.currency),13,number=true)
             }}
+        }
+        p.replacedFile?.let { old->
+            val source=old.source+" · "+rangeText(old.from,old.to)
+            YText(word("将替换原资料（$source），已核对且未变化的明细会保留。","元の資料（$source）を更新します。内容が変わらない明細の照合結果は引き継がれます。"),13)
         }
         if(p.duplicateBatchId!=null) {
             YText(word("这份流水已经导入过。","この明細は取込済みです。"),12,color=LocalYohaku.current.warm)
@@ -95,25 +80,30 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
         }
         if(p.overlappingBatchIds.isNotEmpty()&&p.duplicateBatchId==null) {
             YText(word("与已导入的 ${p.overlappingBatchIds.size} 份流水区间重叠。","取込済みの明細 ${p.overlappingBatchIds.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)
-            YToggle(word("仍然单独导入这一份","この明細も別に取り込む"),overlap,{overlap=it},Modifier.testTag("statement-accept-overlap"))
+            if(p.replacedFile==null)YToggle(word("仍然单独导入这一份","この明細も別に取り込む"),overlap,{overlap=it},Modifier.testTag("statement-accept-overlap"))
         }
-        if(period!=null)StatementImportGuideOption(period,trial,guided,canGuide && !busy && !saving,{selected=it})
-        YActionRow {
-            YButton(word("确认导入，开始核对","確認して照合開始"),{submit(true)},Modifier.testTag("statement-confirm-import"),primary=true,enabled=canSave)
-            if(allowArchive)YButton(word("仅归档","資料を保存"),{submit(false)},Modifier.testTag("statement-archive-only"),enabled=canSave && !guided)
-            YButton(word("放弃预览","プレビューを破棄"),onCancel,Modifier.testTag("statement-cancel-preview"),enabled=!busy)
+        if(period!=null){
+            if(period.from!=p.file.from || period.to!=p.file.to)YText(word("目标账期","対象期間")+" · "+rangeText(requireNotNull(period.from),requireNotNull(period.to)),12,color=LocalYohaku.current.muted)
+            StatementImportGuideOption(trial,guided,canGuide && !busy && !saving,{selected=it})
         }
     }
     ThemeAuditPanel(word("转换说明","変換メモ"),Modifier.testTag("statement-conversion-issues")) {
-        RecordFacts(listOf(word("完整程度","完全性") to if(p.file.complete)word("标记完整","完全と指定")else word("部分资料","部分資料"),
-            word("匹配日期语义","照合する日付") to if(p.file.date_basis=="posted_date")word("实际入账日","実計上日")else word("发生日","利用日")))
+        RecordFacts(listOf(word("资料覆盖","資料の範囲") to if(p.file.complete)word("完整","全件")else word("部分","一部"),
+            word("核对方式","照合方法") to if(p.file.date_basis=="posted_date")word("按入账日对账","計上日で照合")else word("按利用日对账","利用日で照合")))
         YText(word("来源：","出典：")+p.file.source,11)
         p.file.issues.forEach{YText(it,12,color=LocalYohaku.current.warm)}
         p.file.statement_info?.let{StatementInfoFacts(it)}
     }
+    YButton(word("确认导入，开始核对","確認して照合開始"),{submit(true)},Modifier.fillMaxWidth().testTag("statement-confirm-import"),primary=true,enabled=canSave)
+    if(allowArchive) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YButton(word("仅归档","保存のみ"),{submit(false)},Modifier.weight(1f).testTag("statement-archive-only"),compact=true,enabled=canSave && !guided)
+            if(!busy && !saving)YLink(word("稍后再领取","あとで受け取る"),onCancel,Modifier.weight(1f).testTag("cloud-claim-later"))
+        }
+    }else YButton(word("放弃预览","確認を中止"),onCancel,Modifier.fillMaxWidth().testTag("statement-cancel-preview"),compact=true,enabled=!busy && !saving)
 }
 
-@Composable private fun StatementImportGuideOption(period:StatementPeriodTarget,trial:StatementDeclarationEvaluation?,
+@Composable private fun StatementImportGuideOption(trial:StatementDeclarationEvaluation?,
     selected:Boolean,enabled:Boolean,onChange:(Boolean)->Unit) {
     val t=LocalYohaku.current
     val frame=when(t.id){
@@ -127,7 +117,6 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
         }
     }
     Column(Modifier.fillMaxWidth().then(frame).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        YText(word("目标账期","対象期間")+" · "+rangeText(requireNotNull(period.from),requireNotNull(period.to)),12,color=t.muted)
         YToggle(word("导入，这就是本期全部","この期間はこれですべてとして取り込む"),selected,onChange,
             Modifier.testTag("statement-guide-toggle"),enabled=enabled)
         YText(when {
@@ -139,26 +128,6 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
     }
 }
 
-@Composable private fun StatementUploadPanel(content:@Composable ColumnScope.()->Unit) {
-    val t=LocalYohaku.current
-    val frame=when(t.id) {
-        "magazine"->Modifier.border(1.dp,t.ink)
-        "journal"->Modifier.background(Color(0xfffff7e3)).drawBehind{drawRect(t.warm,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))}
-        else->Modifier.background(Color(0xffe8e9dc),RoundedCornerShape(25.dp))
-    }
-    Column(Modifier.fillMaxWidth().then(frame).padding(horizontal=20.dp,vertical=if(t.id=="magazine")30.dp else 28.dp),content=content)
-}
-@Composable internal fun StatementSteps() {
-    val t=LocalYohaku.current
-    val titles=listOf(word("交给云端转换","クラウドで変換"),word("领取转换结果","結果を受け取る"),word("预览并确认","確認して照合"))
-    if(t.id=="objects")Column(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-        titles.forEachIndexed{i,title->YText("0${i+1} $title",11,Modifier.fillMaxWidth().background(Color(0xffefe1c9),RoundedCornerShape(12.dp)).padding(horizontal=15.dp,vertical=13.dp),color=t.muted)}
-    }else Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=10.dp).then(if(t.id=="journal")Modifier.rotate(-1f)else Modifier).drawBehind{
-        drawLine(if(t.id=="magazine")t.ink else t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx(),pathEffect=if(t.id=="journal")PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))else null)
-    }.padding(start=12.dp),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")18.dp else 17.dp)) {
-        titles.forEachIndexed{i,title->YText("0${i+1} $title",if(t.id=="magazine")10 else 13,color=t.muted)}
-    }
-}
 @Composable internal fun StatementInfoFacts(info:StatementInfo) {
     YText(word("独立账单补充资料","独立した請求補足資料"),14)
     fun money(value:FileMoney?)=value?.let{receiptCurrencyText(it.amount,it.currency)}

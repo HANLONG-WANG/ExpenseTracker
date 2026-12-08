@@ -129,7 +129,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val moment=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{word("扣款日 ","引落日 ")+it}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
         YText(r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
         YActionRow {
-            YLink(word("截图核对差额","画像で差を照合"),{open(target)},Modifier.testTag("balance-gap-image"))
+            YLink(statementUploadLabel(),{open(target)},Modifier.testTag("balance-gap-image"))
             if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
             if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
         }

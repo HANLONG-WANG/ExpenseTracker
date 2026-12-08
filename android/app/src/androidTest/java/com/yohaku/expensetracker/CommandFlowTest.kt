@@ -157,12 +157,20 @@ class CommandFlowTest {
             assertTrue(failure is FileValidationException)
             dao.updateTask(task)
         }
+        // Completed tasks are collapsed on the desk.
+        fun openArchived(id:String){
+            if(ui.onAllNodesWithTag("cloud-open-batch-$id").fetchSemanticsNodes().isEmpty())tap("cloud-completed-toggle")
+            tap("cloud-open-batch-$id")
+        }
         fun claim(){ui.runOnIdle{vm.navigate("cloud")};tap("cloud-claim-$local");ui.waitUntil(10000){ui.onAllNodesWithTag("statement-preview").fetchSemanticsNodes().isNotEmpty()}}
         claim()
         ui.waitUntil(10000){ui.onAllNodes(hasTestTag("statement-guide-toggle") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("statement-guide-toggle").assertIsOff().performScrollTo()
         shot("$theme-$language-claim-guide",sheet=true)
-        tap("statement-archive-only");tap("cloud-open-batch-${monthly.file_id}")
+        tap("statement-archive-only")
+        // The archive notice must show without opening the collapsed completed section by hand.
+        ui.onNodeWithTag("cloud-notice").assertExists()
+        openArchived(monthly.file_id)
         ui.revealOnPage("statement-summary")
         shot("$theme-$language-received-period")
         ui.revealOnPage("statement-open-request")
@@ -198,7 +206,7 @@ class CommandFlowTest {
         assertTrue(runBlocking{db.fileWorkflowDao().noActivity(book).first()}.isEmpty())
         ui.runOnIdle{vm.navigate("cloud")}
         assertNull(vm.statementGuide.value)
-        tap("cloud-open-batch-${single.file_id}")
+        openArchived(single.file_id)
         ui.revealOnPage("statement-confirm-bill-info")
         openPage(single.rows.single().locations!!.single(),first.name)
         openPage(single.statement_info!!.components!!.single().locations!!.single(),second.name)

@@ -43,8 +43,9 @@ internal const val STATEMENT_TASK_RULES="""- 日期：银行账户用流水上�
 - 按原件提取 statement_info 的 original_period（账期月）及原件所列 period_from/period_to、closing_date、payment_date、本金、费用、合计；scope 区分 whole_period / single_installment / unspecified；status 为 provisional / confirmed / unspecified。未说明不能推为暂定或确定。
 - components_complete 单独表示本期应付组成是否齐全。components 列当期份额、息费或往期结转，引用本批 row_id 或原利用日、原期及来源。payment 可写 method、installment_number、installment_count；行的当期份额填 current_share。
 - 余额核对需保留原件可见的行后余额、页行和明确发生时刻（occurred_at 含偏移）。发生时刻不代表银行入账先后；不要用截图上传顺序、数组位置或自拟时间补足同日顺序。
-- 从任务输入复制 locations[].file_id，page / line 从 1 起，保留已有 source_ref。opening_balance / closing_balance 须带原件日期，balance_after 按行的 date；银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负（out 增加欠款）。仅有本期应付总额时不可当作账户余额，收支金额仍非负。
+- 从任务输入复制 locations[].file_id，补图可保留原资料已有的页行引用，page / line 从 1 起，保留已有 source_ref。opening_balance / closing_balance 须带原件日期，balance_after 按行的 date；银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负（out 增加欠款）。仅有本期应付总额时不可当作账户余额，收支金额仍非负。
 - statement_target 是手机正在核查的目标（month 是当前页面月份，paymentDate 是扣款日，batchId/rowId 是补图原批行）。按截图实际范围填结果，不把请求范围当作已覆盖事实。仅转换为可归档资料，不生成账务操作。
+- 补图时（statement_target 含 batchId）合并原资料与新增截图，返回完整的一份结果以替换原批次。file_id 可沿用，未变化的行保留 row_id。原资料无法取得时请求补充资料。
 - issues 只写看了页面也看不出、需要用户处理的具体问题（例如某行摘要看不清），每条一句并指明哪一行；没有就留空数组。不要写规则说明或免责声明，不要写“无法核对/无法验证”类的话；匹配和差额由手机计算。
 - 分析说明一两句话：结果和需要用户看的点。"""
 internal const val RECEIPT_TASK_RULES="""- 看不清的名称、数量、单价、金额留空（null），不要猜。uncertain_fields 只列填了值但不确定的字段，留空的字段不要列。
@@ -415,11 +416,22 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
     }
     private suspend fun statementOutput(task: CloudTaskEntity): FileProtocols.StatementTask {
         val context=cloudJson.parseToJsonElement(task.requestJson).jsonObject["context"]?.jsonObject
-        return FileProtocols.StatementTask.fromContext(context,statementSources(task).map{it.id}.toSet())
+        val sourceIds=statementSources(task).mapTo(mutableSetOf()){it.id}
+        task.statementTarget()?.batchId?.let { id->
+            val batch=db.fileWorkflowDao().statement(task.bookId,id)
+            if(batch!=null && batch.accountId==task.accountId){
+                val old=FileProtocols.statement(batch.originalJson)
+                val evidence=old.rows.flatMap{it.locations.orEmpty()} + old.statement_info?.locations.orEmpty() +
+                    old.statement_info?.components.orEmpty().flatMap{it.locations.orEmpty()} +
+                    old.opening_balance?.locations.orEmpty() + old.closing_balance?.locations.orEmpty()
+                evidence.mapTo(sourceIds){it.file_id}
+            }
+        }
+        return FileProtocols.StatementTask.fromContext(context,sourceIds)
     }
     suspend fun previewClaimedStatement(claim: CloudClaim): StatementImportPreview {
         val task=validateClaim(claim,"statement")
-        return ledger.previewStatement(task.bookId,claim.text,statementOutput(task)).also{
+        return ledger.previewStatement(task.bookId,claim.text,statementOutput(task),task.statementTarget()?.batchId).also{
             require(it.file.account_id==task.accountId){"流水账户与任务不同 / 明細の口座が依頼と異なります"}
         }
     }
@@ -445,7 +457,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val saved=db.withTransaction {
             val task=validateClaim(claim,"statement")
             require(preview.originalJson==claim.text && preview.file.account_id==task.accountId) { "流水账户或预览内容不一致 / 明細の口座またはプレビュー内容が一致しません" }
-            val batchId=ledger.saveStatement(task.bookId,preview,acceptOverlap,statementOutput(task),reuseIdentical=true)
+            val batchId=ledger.saveStatement(task.bookId,preview,acceptOverlap,statementOutput(task),reuseIdentical=true,targetBatchId=task.statementTarget()?.batchId)
             recordImport(task,claim,batchId); batchId
         }
         scheduleAcknowledgements(); saved

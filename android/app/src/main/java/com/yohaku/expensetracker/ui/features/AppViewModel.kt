@@ -53,12 +53,10 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     internal val statementPeriod=MutableStateFlow<StatementPeriodTarget?>(null)
 
     internal val statementGuide=MutableStateFlow<StatementImportGuide?>(null)
-    internal var conversionTarget:StatementImportSeed?=null
-        private set
+    internal val chooseStatementFiles=MutableStateFlow(false)
 
     internal fun openStatementConversion(target:StatementImportSeed?) {
-        conversionTarget=target
-        navigate("statement-import")
+        if(target==null)chooseStatementFiles.value=true else statementImportSeed.value=target
     }
 
     internal fun selectStatementPeriod(target:StatementPeriodTarget?) {
@@ -139,7 +137,6 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         val inStatementFlow=page=="statements" || page=="detail" ||
             page in setOf("category-picker","entry") && entryReturnRoute.value in setOf("statements","detail")
         if(!inStatementFlow)statementGuide.value=null
-        if(page!="statement-import" && "statement-import" !in backStack)conversionTarget=null
         route.value=page
     }
     fun navigate(page:String) {

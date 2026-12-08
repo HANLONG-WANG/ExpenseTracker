@@ -115,8 +115,7 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")
             YButton(word("去对正","明細を照合"),{vm.openStatementBatch(review.batch.id)},Modifier.testTag("account-review"))
         }
         else->{
-            val question=word("截图核对账户","画像で口座を照合")
-            YButton(question,{vm.statementImportSeed.value=StatementImportSeed(s.book.id,a.id,question,month=today.toString().take(7))},
+            YButton(statementUploadLabel(),{vm.statementImportSeed.value=StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7))},
                 Modifier.testTag("account-evidence"))
         }
     }

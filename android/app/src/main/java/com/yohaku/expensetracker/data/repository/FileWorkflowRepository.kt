@@ -79,7 +79,36 @@ fun StatementFile.singleBillEvidence():Boolean {
 
 data class StatementImportPreview(val file: StatementFile, val originalJson: String,
     val fingerprint: String, val duplicateBatchId: String?, val overlappingBatchIds: List<String>,
-    val incoming: BigDecimal, val outgoing: BigDecimal)
+    val incoming: BigDecimal, val outgoing: BigDecimal, val replacedFile: StatementFile? = null) {
+    private val unchangedRowIds: Set<String> = replacedFile?.let { previous ->
+        val rows = file.rows.associateBy { it.row_id }
+        previous.rows.filter { old ->
+            val row = rows[old.row_id]
+            row != null && row.date == old.date && row.direction == old.direction && row.summary == old.summary &&
+                row.settlement.currency == old.settlement.currency &&
+                row.settlement.amount.toBigDecimal().compareTo(old.settlement.amount.toBigDecimal()) == 0
+        }.map { it.row_id }.toSet()
+    }.orEmpty()
+
+    internal fun invalidates(decision: StatementDecisionEntity) =
+        decision.batchId == replacedFile?.file_id && decision.rowId !in unchangedRowIds
+
+    internal fun projectedBatches(saved: List<StatementBatchEntity>, createdAt: Long): List<StatementBatchEntity> {
+        if(duplicateBatchId!=null)return saved
+        if(replacedFile==null)return if(saved.any { it.id==file.file_id || it.fingerprint==fingerprint })saved else saved+batch(createdAt)
+        return saved.map { if(it.id==replacedFile.file_id)batch(createdAt,it) else it }
+    }
+
+    internal fun batch(createdAt: Long, previous: StatementBatchEntity? = null): StatementBatchEntity {
+        val id = replacedFile?.file_id ?: file.file_id
+        val json = if (id == file.file_id) originalJson else {
+            val fields = FileProtocols.json.parseToJsonElement(originalJson).jsonObject
+            JsonObject(fields + ("file_id" to JsonPrimitive(id))).toString()
+        }
+        val links = previous?.componentLinksJson?.takeIf { replacedFile?.statement_info?.components == file.statement_info?.components }
+        return StatementBatchEntity(file.book_id, id, file.account_id, fingerprint, json, createdAt, links)
+    }
+}
 
 suspend fun LedgerRepository.importIdentifiers(bookId: String): ImportIdentifiers {
     val book = dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
@@ -87,51 +116,75 @@ suspend fun LedgerRepository.importIdentifiers(bookId: String): ImportIdentifier
         accounts = dao.accounts(bookId).first().map { ImportAccountIdentifier(it.id, it.name, it.currency) })
 }
 suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: String,
-    task: FileProtocols.StatementTask? = null): StatementImportPreview {
+    task: FileProtocols.StatementTask? = null, targetBatchId: String? = null): StatementImportPreview {
     val file = FileProtocols.statement(originalJson, task)
     require(file.book_id == bookId) { "账本不一致 / 帳簿が一致しません" }
     val account = dao.account(bookId, file.account_id) ?: error("账户不存在 / 口座がありません")
     require(account.currency == file.account_currency) { "账户币种不一致 / 口座通貨が一致しません" }
+    return statementImportPreview(file, originalJson, db.fileWorkflowDao().statements(bookId).first(), targetBatchId)
+}
+
+internal fun statementImportPreview(file: StatementFile, originalJson: String, existing: List<StatementBatchEntity>,
+    targetBatchId: String? = null): StatementImportPreview {
     val fingerprint = statementFingerprint(file)
-    val existing = db.fileWorkflowDao().statements(bookId).first()
-    val duplicate = existing.find { it.id == file.file_id } ?: existing.find { it.fingerprint == fingerprint }
-    val overlaps = existing.filter { it.accountId == file.account_id }.filter { batch ->
+    val duplicate = existing.find { it.fingerprint == fingerprint }
+    val target = existing.find { it.id == (targetBatchId ?: file.file_id) }
+    require(targetBatchId == null || target != null) { "补图的原资料已删除 / 追加先の元資料は削除済みです" }
+    require(target == null || target.accountId == file.account_id) { "原资料的账户不同 / 元資料の口座が異なります" }
+    require(targetBatchId == null || duplicate == null || targetBatchId == duplicate.id) {
+        "该内容已归档到另一份资料 / 同じ内容が別の資料に保存されています"
+    }
+    val replaced = target?.takeIf { duplicate == null }?.let { FileProtocols.statement(it.originalJson) }
+    val overlaps = existing.filter { it.accountId == file.account_id && it.id != target?.id }.filter { batch ->
         val other = FileProtocols.statement(batch.originalJson)
         other.from <= file.to && other.to >= file.from
     }.map { it.id }
     fun sum(direction: String) = file.rows.filter { it.direction == direction }.fold(BigDecimal.ZERO) { a, row -> a + row.settlement.amount.toBigDecimal() }
-    return StatementImportPreview(file, originalJson, fingerprint, duplicate?.id, overlaps, sum("in"), sum("out"))
+    return StatementImportPreview(file, originalJson, fingerprint, duplicate?.id, overlaps, sum("in"), sum("out"), replaced)
 }
-/** Project the candidate last, in the same order the archive DAO uses after insertion. */
+/** Keep the archive DAO order when projecting an update or an insert. */
 internal fun LedgerRepository.previewDeclaration(snapshot:BookSnapshot,preview:StatementImportPreview,from:String,to:String):
     kotlinx.coroutines.flow.Flow<StatementDeclarationEvaluation> {
     val bookId=snapshot.book.id
     val dao=db.fileWorkflowDao()
     val file=preview.file
-    val candidate=StatementBatchEntity(bookId,file.file_id,file.account_id,preview.fingerprint,preview.originalJson,clock.millis())
+    val createdAt=clock.millis()
     return combine(dao.statements(bookId),dao.decisions(bookId),db.financialDao().graph(bookId),dao.noActivity(bookId)){saved,decisions,graph,declarations->
-        val batches=if(saved.any{it.id==candidate.id || it.fingerprint==candidate.fingerprint})saved else saved+candidate
-        StatementEvidence(snapshot,snapshot.reviewStatements(batches,decisions),graph,declarations)
+        val batches=preview.projectedBatches(saved,createdAt)
+        val retained=decisions.filterNot(preview::invalidates)
+        StatementEvidence(snapshot,snapshot.reviewStatements(batches,retained),graph,declarations)
             .evaluateStatementDeclaration(file.account_id,from,to)
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 }
 
 /** Archive the original without changing ledger entries. Duplicate retrieval precedes declaration invalidation. */
 suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImportPreview,
-    acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false): String = db.withTransaction {
-    val fresh = previewStatement(bookId, preview.originalJson, task)
+    acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false,
+    targetBatchId:String?=preview.replacedFile?.file_id): String = db.withTransaction {
+    val fresh = previewStatement(bookId, preview.originalJson, task, targetBatchId)
     fresh.duplicateBatchId?.let{id->
         require(reuseIdentical){"文件已导入 / ファイルは取込済みです"}
-        val existing=requireNotNull(db.fileWorkflowDao().statement(bookId,id))
-        require(existing.fingerprint==fresh.fingerprint){"相同文件 ID 的内容已变化，请用新 ID 保存补图 / 同じファイル ID の内容が異なります。追加資料には新しい ID が必要です"}
         return@withTransaction id
     }
-    require(fresh.overlappingBatchIds.isEmpty() || acceptOverlap) { "核对区间重叠，请确认保留独立批次 / 照合期間が重複しています。別バッチで保存することを確認してください" }
+    require(preview.replacedFile==fresh.replacedFile) { "原资料已变化，请重新预览 / 元資料が変わりました。再度確認してください" }
+    require(fresh.replacedFile!=null || fresh.overlappingBatchIds.isEmpty() || acceptOverlap) { "核对区间重叠，请确认保留独立批次 / 照合期間が重複しています。別バッチで保存することを確認してください" }
     val createdAt=clock.millis()
-    revokeDeclarationsForSource(fresh.file,createdAt,deleting=false)
-    db.fileWorkflowDao().insertStatement(StatementBatchEntity(bookId, fresh.file.file_id,
-        fresh.file.account_id, fresh.fingerprint, fresh.originalJson, createdAt))
-    fresh.file.file_id
+    val files=db.fileWorkflowDao()
+    val old=fresh.replacedFile
+    if(old==null) {
+        revokeDeclarationsForSource(fresh.file,createdAt,deleting=false)
+        files.insertStatement(fresh.batch(createdAt))
+        fresh.file.file_id
+    } else {
+        val previous=requireNotNull(files.statement(bookId,old.file_id))
+        revokeDeclarationsForSource(old,previous.createdAt,deleting=true)
+        revokeDeclarationsForSource(fresh.file,previous.createdAt,deleting=false)
+        val obsolete=files.decisions(bookId).first().filter(fresh::invalidates)
+        files.deleteDecisions(obsolete)
+        files.clearLocalUndo(bookId,"batch:${previous.id}")
+        files.updateStatement(fresh.batch(createdAt,previous))
+        previous.id
+    }
 }
 
 /** Derived once per immutable snapshot, shared by review matching and the row views. */
