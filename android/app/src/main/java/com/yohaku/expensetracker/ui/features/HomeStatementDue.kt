@@ -21,11 +21,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.StatementReviewSkipEntity
 import com.yohaku.expensetracker.data.files.StatementFile
-import com.yohaku.expensetracker.data.files.FileProtocols
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import com.yohaku.expensetracker.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.Instant
@@ -34,22 +38,16 @@ import java.time.format.DateTimeFormatter
 
 /** Home line for closed bank/card periods still waiting for a statement and access to skip and no-activity history. */
 @Composable internal fun HomeStatementDue(s:BookSnapshot,vm:AppViewModel,today:LocalDate) {
-    val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(null)
-    val skips by remember(s.book.id){vm.repository.db.fileWorkflowDao().reviewSkips(s.book.id)}.collectAsStateWithLifecycle(null)
-    val confirmations by remember(s.book.id){vm.repository.db.fileWorkflowDao().noActivity(s.book.id)}.collectAsStateWithLifecycle(null)
-    val statuses=remember(s,confirmations){confirmations.orEmpty().map{it.status(s.reconciliationPostings())}}
-    val rules=s.cardRules
-    val files=remember(batches){batches.orEmpty().map{it to FileProtocols.statement(it.originalJson)}}
-    val due=remember(s.accounts,files,skips,rules,today,statuses,confirmations) {
-        if(batches==null||skips==null||confirmations==null)emptyList()
-        else statementDuePeriods(s.accounts,rules,
-            files.map{it.second}.filter{it.complete&&it.issues.isEmpty()}
-                .groupBy({it.account_id},{LocalDate.parse(it.from) to LocalDate.parse(it.to)}),
-            skips!!.map{it.accountId to it.periodEnd}.toSet(),today,statuses)
-    }
+    val current=statementEvidence() ?: return
+    val reminders by remember(current,today){
+        vm.repository.db.fileWorkflowDao().reviewSkips(s.book.id)
+            .map{skips->Triple(current,skips,current.homeStatementPeriods(today,skips))}.flowOn(Dispatchers.Default)
+    }.collectAsStateWithLifecycle(null)
+    val (evidence,skips,due)=reminders ?: return
+    val statuses=evidence.statuses
     var open by rememberSaveable(s.book.id){mutableStateOf(false)}
-    val accounts=s.accounts.associateBy { it.id }
-    val history=remember(skips,s.accounts){skips.orEmpty().filter { it.accountId in accounts }.sortedByDescending { it.periodEnd }}
+    val accounts=evidence.snapshot.accounts.associateBy { it.id }
+    val history=remember(skips,accounts){skips.filter { it.accountId in accounts }.sortedByDescending { it.periodEnd }}
     if(due.isEmpty() && history.isEmpty() && statuses.isEmpty()) {
         LaunchedEffect(Unit){open=false}
         return
@@ -82,11 +80,11 @@ import java.time.format.DateTimeFormatter
                     RecordFacts(listOf(word("账期截止日","期間終了日") to item.periodEnd),audit=true)
                 }
             }
-            if(statuses.isNotEmpty())YText(word("无交易确认","取引なしの確認"),14)
+            if(statuses.isNotEmpty())YText(word("区间确认","期間の確認"),14)
             statuses.forEach { status ->
                 val row=status.row
                 ThemeAuditPanel(accounts[row.accountId]?.name?:row.accountId) {
-                    YText(noActivityLabel(status),14)
+                    YText(statementDeclarationLabel(status),14)
                     RecordFacts(listOf(word("确认时间","確認日時") to Instant.ofEpochMilli(row.confirmedAt)
                         .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))),audit=true)
                     YLink(word("撤销确认","確認を取り消す"),{
@@ -97,28 +95,32 @@ import java.time.format.DateTimeFormatter
             if(history.isEmpty()&&statuses.isEmpty())YText(word("暂无历史记录。","履歴はありません。"),14)
         }
     } else if(action=="gap" && selected!=null) {
-        val gap=selected.missing.find{it.first.toString()==gapStart}
+        val gap=selected.gaps.find{it.from.toString()==gapStart}
         if(gap==null) LaunchedEffect(Unit){action=null}
         else {
             val (from,to)=gap
-            val conflicts=s.reconciliationPostings().inStatementGap(selected.accountId,from.toString(),to.toString())
+            val facts=evidence.evaluateStatementDeclaration(selected.accountId,from.toString(),to.toString())
+            val eligible=facts.eligible(StatementDeclarationMode.NO_ACTIVITY)
             YSheet(word("确认这几天无交易？","この期間に取引はありませんか？"),{if(!busy)action=null}) {
                 ThemeAuditPanel(name(selected.accountId)) {
                     RecordFacts(listOf(word("日期范围","対象期間") to rangeText(from.toString(),to.toString())),audit=true)
-                    GapBalanceEvidence(files.map{it.second}.filter{it.account_id==selected.accountId},from,to)
-                    if(conflicts.isNotEmpty())YText(word("这几天有记账，需要补充资料","この期間には記録があります。資料を追加してください"),14,Modifier.testTag("no-activity-conflicts"))
-                    conflicts.forEach { post ->
-                        val event=s.visibleById.getValue(post.eventId)
+                    GapBalanceEvidence(evidence.reviews.map{it.file}.filter{it.account_id==selected.accountId},from,to)
+                    if(!eligible)YText(word("这几天有记账或流水证据需要核对","この期間の記録または明細を照合してください"),14,Modifier.testTag("no-activity-conflicts"))
+                    facts.postings.forEach { fact ->
+                        val post=fact.posting
+                        val event=evidence.snapshot.visibleById.getValue(post.eventId)
                         val summary=listOf(event.merchant,event.note).filter{it.isNotBlank()}.joinToString(" · ")
                             .ifEmpty{entryKindName(com.yohaku.expensetracker.domain.model.EntryKind.valueOf(event.kind))}
-                        val amount=receiptCurrencyText(post.amount.toPlainString(),post.currency)
-                        YText("${post.noActivityDate()} · $summary · "+(if(post.direction=="out")"−" else "+")+amount,12)
+                        val amount=receiptCurrencyText(Money(Currency.valueOf(post.currency),post.deltaMinor).decimal.abs().toPlainString(),post.currency)
+                        YText("${fact.date} · $summary · "+(if((post.deltaMinor>0)==selected.card)"−" else "+")+amount,12)
                     }
                 }
                 YActionRow {
-                    if(conflicts.isEmpty())YButton(word("确认无交易","取引なしと確認"),{
+                    if(eligible)YButton(word("确认无交易","取引なしと確認"),{
                         vm.execute(onSuccess={vm.haptic(Haptic.Done);action=null}) {
-                            vm.repository.confirmNoActivity(s.book.id,selected.accountId,from.toString(),to.toString())
+                            require(vm.repository.confirmNoActivity(s.book.id,selected.accountId,from.toString(),to.toString(),facts) is StatementDeclarationResult.Saved){
+                                "区间证据已变化，请重新核对 / 期間の根拠が変わりました。再確認してください"
+                            }
                         }
                     },Modifier.testTag("no-activity-confirm"),primary=true,enabled=!busy)
                     YLink(word("取消","キャンセル"),{action=null})
@@ -150,26 +152,23 @@ import java.time.format.DateTimeFormatter
         due.take(periodLimit).forEach{p->
             val id=p.accountId
             val periodKey="$id-${p.end}"
-            val relevant=files.filter{(_,f)->f.account_id==id&&f.from<=p.end.toString()&&f.to>=p.start.toString()}
-            val prior=relevant.maxByOrNull{it.first.createdAt}
-            val gaps=p.missing.joinToString("、"){"${it.first} — ${it.second}"}
-            val accountStatuses=statuses.filter{it.row.accountId==id}
-            val confirmed=accountStatuses.filter{it.postingCount==0}.map{LocalDate.parse(it.row.from) to LocalDate.parse(it.row.to)}
-            val withoutFiles=uncoveredDays(p.start,p.end,relevant.map{(_,f)->LocalDate.parse(f.from) to LocalDate.parse(f.to)}+confirmed)
-            val absent=withoutFiles.joinToString("、"){"${it.first} — ${it.second}"}
-            val question=if(prior==null)word("核对本期流水","この期間の明細を照合")else listOfNotNull(
+            val relevant=p.batches
+            val prior=relevant.maxByOrNull{it.batch.createdAt}
+            val gaps=p.gaps.joinToString("、"){"${it.from} — ${it.to}"}
+            val absent=p.gaps.filter{it.reason==StatementGapReason.NO_FILE}.joinToString("、"){"${it.from} — ${it.to}"}
+            val question=if(prior==null || gaps.isEmpty())word("核对本期流水","この期間の明細を照合")else listOfNotNull(
                 if(absent.isNotEmpty()&&absent!=gaps)word("尚无资料：","資料未提出：")+absent else null,
                 word("待补区间：","補完が必要な期間：")+gaps).joinToString("\n")
             ThemeAuditPanel(name(id),Modifier.testTag("statement-due-$periodKey")) {
                 RecordFacts(listOf(label(p) to "${p.start} — ${p.end}"),audit=true)
-                prior?.second?.let{file->YText(word("已提供资料","届いている資料")+" · ${file.from} — ${file.to}",12)}
+                prior?.file?.let{file->YText(word("已提供资料","届いている資料")+" · ${file.from} — ${file.to}",12)}
                 if(prior!=null)YText(question,12,Modifier.testTag("statement-due-missing-$periodKey"))
-                accountStatuses.filter{it.postingCount>0 && it.row.from<=p.end.toString() && it.row.to>=p.start.toString()}.forEach {
-                    YText(noActivityLabel(it),12)
+                p.history.filterNot{it.valid}.forEach {
+                    YText(statementDeclarationLabel(it),12)
                 }
                 // Only a complete, issue-free statement beside the gap makes "no activity" a narrow claim;
                 // an incomplete file still needs its missing pages.
-                if(relevant.any{(_,f)->f.complete&&f.issues.isEmpty()})p.missing.forEach { (from,to) ->
+                if(relevant.any{it.file.complete&&it.file.issues.isEmpty()})p.gaps.forEach { (from,to) ->
                     YLink(rangeText(from.toString(),to.toString())+" · "+word("确认这几天无交易","この期間の取引なしを確認"),{
                         selectedKey=periodKey;gapStart=from.toString();action="gap"
                     },Modifier.testTag("no-activity-gap-$id-$from"))
@@ -178,7 +177,7 @@ import java.time.format.DateTimeFormatter
                 YButton(word("选截图核对","画像を選んで照合"),{
                     open=false
                     vm.statementImportSeed.value=StatementImportSeed(s.book.id,id,question,from=p.start.toString(),to=p.end.toString(),
-                        paymentDate=p.paymentDate?.toString(),batchId=prior?.first?.id)
+                        paymentDate=p.paymentDate?.toString(),batchId=prior?.batch?.id)
                 },Modifier.fillMaxWidth().padding(vertical=12.dp).testTag("statement-due-import-$periodKey"),primary=true)
                 YActionRow {
                     YLink(word("本期不核对","今回は照合しない"),{
@@ -196,11 +195,14 @@ import java.time.format.DateTimeFormatter
 
 private fun rangeText(from:String,to:String)=if(from==to)from else "$from — $to"
 
-@Composable internal fun noActivityLabel(status:NoActivityStatus):String {
+@Composable internal fun statementDeclarationLabel(status:StatementDeclarationStatus):String {
     val dates=rangeText(status.row.from,status.row.to)
-    val n=status.postingCount
-    return if(n==0)word("$dates 已确认无交易","$dates 取引なしを確認済み")
-        else word("$dates 曾确认无交易，现在有 ${n} 笔记账","$dates 取引なしと確認後、現在は ${n} 件の記録があります")
+    val n=status.evaluation.rows.size
+    return when {
+        !status.valid -> word("$dates 确认证据已变化，需重新核对","$dates 確認の根拠が変わりました。要再照合")
+        n>0 || status.evaluation.components.isNotEmpty() -> word("$dates 已确认所列明细齐全","$dates 記載明細が揃っていることを確認済み")
+        else -> word("$dates 已确认无交易","$dates 取引なしを確認済み")
+    }
 }
 
 @Composable private fun GapBalanceEvidence(files:List<StatementFile>,from:LocalDate,to:LocalDate) {

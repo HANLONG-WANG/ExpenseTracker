@@ -100,7 +100,7 @@ suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: Stri
     fun sum(direction: String) = file.rows.filter { it.direction == direction }.fold(BigDecimal.ZERO) { a, row -> a + row.settlement.amount.toBigDecimal() }
     return StatementImportPreview(file, originalJson, fingerprint, duplicate?.id, overlaps, sum("in"), sum("out"))
 }
-/** No event/posting DAO is called. Rechecks identity, currency and duplicates in one transaction. */
+/** Archive the original without changing ledger entries. Duplicate retrieval precedes declaration invalidation. */
 suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImportPreview,
     acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false): String = db.withTransaction {
     val fresh = previewStatement(bookId, preview.originalJson, task)
@@ -111,8 +111,10 @@ suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImp
         return@withTransaction id
     }
     require(fresh.overlappingBatchIds.isEmpty() || acceptOverlap) { "核对区间重叠，请确认保留独立批次 / 照合期間が重複しています。別バッチで保存することを確認してください" }
+    val createdAt=clock.millis()
+    revokeDeclarationsForSource(fresh.file,createdAt,deleting=false)
     db.fileWorkflowDao().insertStatement(StatementBatchEntity(bookId, fresh.file.file_id,
-        fresh.file.account_id, fresh.fingerprint, fresh.originalJson, clock.millis()))
+        fresh.file.account_id, fresh.fingerprint, fresh.originalJson, createdAt))
     fresh.file.file_id
 }
 
@@ -123,7 +125,7 @@ internal fun BookSnapshot.buildReconciliationPostings(): List<ReconcilePosting> 
     return postings.mapNotNull { p ->
         if(p.deltaMinor==0L)return@mapNotNull null
         val event = visibleById[p.eventId] ?: return@mapNotNull null
-        val account = accountsById.getValue(p.accountId)
+        val account = accountsById[p.accountId] ?: return@mapNotNull null
         val debt = AccountType.valueOf(account.type).debt
         val out = if (debt) p.deltaMinor > 0 else p.deltaMinor < 0
         ReconcilePosting(book.id, account.id, p.id, event.id, p.currency,

@@ -149,13 +149,16 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 put("adjustmentIndices",encoded(facts.adjustments.map{it.index}));put("reflectedComplete",facts.reflectedKnown&&facts.reflected.all{it.eventId in selectedIds})
             })
         }
-        db.fileWorkflowDao().noActivity(bookId).first().filter { row ->
+        val declarations=db.fileWorkflowDao().noActivity(bookId).first()
+        StatementEvidence(s,projections,f,declarations).statuses.filter { status ->
+            val row=status.row
             (scope.mode!="account" || row.accountId==scope.account) &&
                 (scope.from==null || row.from>=scope.from) && (scope.through==null || row.to<=scope.through)
-        }.forEach { row ->
+        }.forEach { status ->
+            val row=status.row
             workflows+=ContextItem("${row.accountId}:${row.from}","statement_no_activity","${row.from} — ${row.to}",buildJsonObject {
                 put("accountId",row.accountId);put("from",row.from);put("to",row.to)
-                put("confirmedAt",row.confirmedAt);put("valid",row.status(s.reconciliationPostings()).postingCount==0)
+                put("confirmedAt",row.confirmedAt);put("valid",status.valid)
             })
         }
         val allowedPostings=s.storedPostings.filter{it.eventId in selectedIds}.map{it.id}.toSet()

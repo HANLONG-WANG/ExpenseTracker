@@ -2,81 +2,136 @@ package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.finance.*
-import com.yohaku.expensetracker.domain.model.AccountType
 import kotlinx.serialization.json.Json
-import androidx.room.withTransaction
-import kotlinx.coroutines.flow.first
-import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** A closed period eligible for a reminder, and days not covered by reliable transaction evidence. */
-data class StatementDuePeriod(val accountId:String,val start:LocalDate,val end:LocalDate,val card:Boolean,
-    val paymentDate:LocalDate?,val missing:List<Pair<LocalDate,LocalDate>>)
-
-/** Bank statements normally use posting dates, card statements use purchase dates. */
-fun ReconcilePosting.noActivityDate() = if(credit) occurredDate else postedDate
-
-fun List<ReconcilePosting>.inStatementGap(accountId:String,from:String,to:String) =
-    filter { it.accountId==accountId && it.noActivityDate() in from..to }
-
-data class NoActivityStatus(val row:StatementNoActivityEntity,val postingCount:Int)
-
-fun StatementNoActivityEntity.status(postings:List<ReconcilePosting>) =
-    NoActivityStatus(this,postings.inStatementGap(accountId,from,to).size)
-
-suspend fun LedgerRepository.confirmNoActivity(bookId:String,accountId:String,from:String,to:String) = db.withTransaction {
-    val s=snapshot(requireNotNull(dao.book(bookId))).first()
-    require(s.accounts.any{it.id==accountId} && LocalDate.parse(from)<=LocalDate.parse(to)) {
-        "账户或日期区间无效 / 口座または期間が無効です"
-    }
-    require(s.reconciliationPostings().inStatementGap(accountId,from,to).isEmpty()) {
-        "这几天有记账，需要补充资料 / この期間には記録があります。資料を追加してください"
-    }
-    db.fileWorkflowDao().putNoActivity(StatementNoActivityEntity(bookId,accountId,from,to,clock.millis()))
-}
-
 const val STATEMENT_DUE_DELAY_DAYS=2L
 
-fun statementDuePeriods(accounts:List<AccountEntity>,rules:List<FinancialRuleEntity>,coverage:Map<String,List<Pair<LocalDate,LocalDate>>>,
-    skipped:Set<Pair<String,String>>,today:LocalDate, confirmations:List<NoActivityStatus> = emptyList()):List<StatementDuePeriod> = accounts
-    .filter{it.active&&it.statementReminderEnabled&&it.type in setOf(AccountType.BANK.name,AccountType.CREDIT.name)}
-    .flatMap{account->
-        val card=account.type==AccountType.CREDIT.name
-        var start=LocalDate.parse(account.openingDate)
-        val periods=mutableListOf<StatementDuePeriod>()
-        val ranges=coverage[account.id].orEmpty()+confirmations.filter{it.row.accountId==account.id && it.postingCount==0}
-            .map{LocalDate.parse(it.row.from) to LocalDate.parse(it.row.to)}
-        while(start<=today) {
-            val billing=if(card)cardBilling(rules,account.id,start) else null
-            val dates=billing?.let{billingDates(start,it)}
-            val end=when {
-                dates==null->YearMonth.from(start).atEndOfMonth()
-                billing.closingDayInCurrentBill==true->dates.closingDate
-                else->dates.closingDate.minusDays(1)
-            }
-            if(today<end.plusDays(STATEMENT_DUE_DELAY_DAYS))break
-            if ((account.id to end.toString()) !in skipped) {
-                val missing=uncoveredDays(start,end,ranges)
-                if(missing.isNotEmpty()) periods.add(StatementDuePeriod(account.id,start,end,card,dates?.paymentDate,missing))
-            }
-            start=end.plusDays(1)
+internal data class StatementCycle(val start:LocalDate,val end:LocalDate,val closingMonth:YearMonth,val paymentDate:LocalDate?)
+internal fun statementCycles(account:AccountEntity,rules:List<FinancialRuleEntity>)=sequence {
+    var start=LocalDate.parse(account.openingDate)
+    while(true) {
+        val billing=if(account.type=="CREDIT")cardBilling(rules,account.id,start) else null
+        val dates=billing?.let{billingDates(start,it)}
+        val end=when {
+            dates==null -> YearMonth.from(start).atEndOfMonth()
+            billing.closingDayInCurrentBill==true -> dates.closingDate
+            else -> dates.closingDate.minusDays(1)
         }
-        periods
-    }.sortedByDescending { it.end }
+        yield(StatementCycle(start,end,YearMonth.from(dates?.closingDate ?: end),dates?.paymentDate))
+        start=end.plusDays(1)
+    }
+}
 
 private fun cardBilling(rules:List<FinancialRuleEntity>,accountId:String,start:LocalDate)=
     rules.billingBase(accountId,start.toString())?.definition()?.billing ?: listOf(FinanceMode.SINGLE,FinanceMode.REVOLVING,FinanceMode.INSTALLMENT).firstNotNullOfOrNull{mode->
         rules.cardRule(accountId,start.toString(),mode.name)?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).billing}?.takeIf{it.issues().isEmpty()}
     }
 
-internal fun uncoveredDays(start:LocalDate,end:LocalDate,ranges:List<Pair<LocalDate,LocalDate>>)=buildList {
-    var next=start
-    for((from,to) in ranges.sortedBy{it.first}) {
-        if(from>end || next>end)break
-        if(to<next)continue
-        if(from>next)add(next to from.minusDays(1))
-        next=to.plusDays(1)
+internal enum class StatementPeriodStatus { SKIPPED, PENDING, MISSING, COMPLETE }
+internal enum class StatementGapReason { NO_FILE, PARTIAL, ISSUES }
+internal data class StatementGap(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason)
+internal data class StatementTodos(val rows:List<StatementRowKey>,val components:List<DeclarationComponent>,
+    val postings:List<DeclarationPosting>,val issues:List<StatementIssue>) {
+    val empty get()=rows.isEmpty() && components.isEmpty() && postings.isEmpty() && issues.isEmpty()
+}
+internal data class StatementDuePeriod(val accountId:String,val start:LocalDate,val end:LocalDate,val card:Boolean,
+    val paymentDate:LocalDate?,val status:StatementPeriodStatus,val gaps:List<StatementGap>,val todos:StatementTodos,
+    val evaluation:StatementDeclarationEvaluation,val batches:List<StatementReviewProjection>,val history:List<StatementDeclarationStatus>,
+    val skip:StatementReviewSkipEntity?,val balanceDifferences:List<BalanceGap>,val cardDues:List<BalanceGap>,
+    val cardRequest:FinancialRequestEntity?)
+
+private data class Coverage(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason?)
+
+/** Boundaries, not individual days. Reliable coverage wins even if another document has an issue there. */
+private fun statementGaps(start:LocalDate,end:LocalDate,coverage:List<Coverage>):List<StatementGap> {
+    val boundaries=sortedSetOf(start,end.plusDays(1))
+    for(source in coverage) {
+        boundaries+=maxOf(source.from,start)
+        boundaries+=minOf(source.to,end).plusDays(1)
     }
-    if(next<=end)add(next to end)
+    val gaps=mutableListOf<StatementGap>()
+    for((from,until) in boundaries.zipWithNext()) {
+        val sources=coverage.filter{from in it.from..it.to}
+        if(sources.any{it.reason==null})continue
+        val reason=when {
+            sources.any{it.reason==StatementGapReason.ISSUES} -> StatementGapReason.ISSUES
+            sources.isNotEmpty() -> StatementGapReason.PARTIAL
+            else -> StatementGapReason.NO_FILE
+        }
+        val to=until.minusDays(1)
+        val last=gaps.lastOrNull()
+        if(last?.reason==reason && last.to.plusDays(1)==from)gaps[gaps.lastIndex]=last.copy(to=to)
+        else gaps+=StatementGap(from,to,reason)
+    }
+    return gaps
+}
+
+/** Historical cycles are available independently of reminder settings. */
+internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>):List<StatementDuePeriod> {
+    val skipByEnd=skips.associateBy{it.accountId to it.periodEnd}
+    val files=reviews.groupBy{it.file.account_id}
+    val history=statuses.groupBy{it.row.accountId}
+    return snapshot.accounts.filter{it.active && it.type in setOf("BANK","CREDIT")}.flatMap{account->
+        statementCycles(account,snapshot.cardRules).takeWhile{it.end.plusDays(STATEMENT_DUE_DELAY_DAYS)<=today}.map{cycle->
+            val from=cycle.start.toString()
+            val to=cycle.end.toString()
+            val facts=evaluateStatementDeclaration(account.id,from,to)
+            val accountFiles=files[account.id].orEmpty()
+            val windows=accountFiles.filter{it.file.from<=to && it.file.to>=from}
+            val declarations=history[account.id].orEmpty().filter{it.row.from<=to && it.row.to>=from}
+            val coverage=windows.map{p->
+                val file=p.file
+                val reason=when {
+                    file.issues.isNotEmpty() -> StatementGapReason.ISSUES
+                    !file.complete -> StatementGapReason.PARTIAL
+                    else -> null
+                }
+                Coverage(LocalDate.parse(file.from),LocalDate.parse(file.to),reason)
+            }+declarations.filter{it.valid}.map{Coverage(LocalDate.parse(it.row.from),LocalDate.parse(it.row.to),null)}
+            // A dated standalone component can refer to an earlier cycle than its enclosing file.
+            val independent=facts.components.filter{it.source.row_id==null}
+            val componentWindows=independent.map{Coverage(LocalDate.parse(it.dates.start),LocalDate.parse(it.dates.endInclusive),StatementGapReason.PARTIAL)}
+            val gaps=statementGaps(cycle.start,cycle.end,coverage+componentWindows)
+            val componentBatchIds=independent.map{it.batchId}.toSet()
+            val sources=(windows+accountFiles.filter{it.batch.id in componentBatchIds}).distinctBy{it.batch.id}
+            // In an uncovered window an unexplained posting is a declaration conflict, not a missing original row.
+            val pendingPosts=facts.conflicts.filter { p->
+                val date=LocalDate.parse(p.date)
+                (!p.posting.confirmed || p.explainedBy==null) && coverage.any{it.reason==null && date in it.from..it.to}
+            }
+            val todos=StatementTodos(facts.rows.filterNot{it.resolved}.map{it.key},facts.components.filterNot{it.resolved},
+                pendingPosts,facts.issues)
+            val skip=skipByEnd[account.id to to]
+            val status=when {
+                skip!=null -> StatementPeriodStatus.SKIPPED
+                !todos.empty -> StatementPeriodStatus.PENDING
+                gaps.isNotEmpty() -> StatementPeriodStatus.MISSING
+                else -> StatementPeriodStatus.COMPLETE
+            }
+            val readings=balances[account.id]
+            val batchReadings=accountFiles.flatMap{p->
+                val info=p.file.statement_info
+                val originalPeriod=info?.original_period ?: info?.closing_date?.take(7)
+                readings?.batches?.get(p.batch.id)?.readings.orEmpty().filter{r->
+                    if(r.basis==BalanceBasis.DUE && originalPeriod!=null)originalPeriod==cycle.closingMonth.toString()
+                    else r.date in from..to
+                }
+                    .map{BalanceGap(it,p.batch.id,p.file.source)}
+            }
+            val notes=readings?.observations.orEmpty().filter{it.second.date in from..to}.map{(note,r)->BalanceGap(r,null,note.source)}
+            val (due,balancesInPeriod)=(batchReadings+notes).partition{it.reading.basis==BalanceBasis.DUE}
+            val differences=balancesInPeriod.filter{it.reading.difference?.signum()?.let{n->n!=0}==true}
+            StatementDuePeriod(account.id,cycle.start,cycle.end,account.type=="CREDIT",cycle.paymentDate,status,gaps,todos,
+                facts,sources,declarations,skip,differences,due,
+                currentRequests[account.id to cycle.closingMonth.toString()])
+        }.toList()
+    }.sortedByDescending{it.end}
+}
+
+internal fun StatementEvidence.homeStatementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>):List<StatementDuePeriod> {
+    val reminders=snapshot.accounts.filter{it.statementReminderEnabled}.map{it.id}.toSet()
+    return statementPeriods(today,skips).filter{it.accountId in reminders &&
+        it.status in setOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.PENDING)}
 }

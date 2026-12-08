@@ -1,60 +1,167 @@
 package com.yohaku.expensetracker
 
-import com.yohaku.expensetracker.data.db.AccountEntity
-import com.yohaku.expensetracker.data.db.FinancialRuleEntity
-import com.yohaku.expensetracker.data.db.StatementNoActivityEntity
-import com.yohaku.expensetracker.data.repository.status
-import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
-import com.yohaku.expensetracker.data.repository.statementDuePeriods
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
+import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
+import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
 
 class StatementDueTest {
+    private fun id()=UUID.randomUUID().toString()
     private fun d(s:String)=LocalDate.parse(s)
-    private val bank=AccountEntity("b","bank","銀行","BANK","JPY",0,"2026-09-10")
-    private val card=AccountEntity("b","card","カード","CREDIT","JPY",0,"2026-09-20")
-    private val cash=AccountEntity("b","cash","現金","CASH","JPY",0,"2026-01-01")
-    private val closing15=FinancialRuleEntity("b","r1","card","SINGLE",1,"2026-01-01",Json.encodeToString(
-        FinancialRuleVersion("r1","b","card",FinanceMode.SINGLE,"2026-01-01","Asia/Tokyo",billing=BillingRule(15,true,1,27,"bank"))),0)
-    private fun due(today:String,accounts:List<AccountEntity> =listOf(bank,card,cash),rules:List<FinancialRuleEntity> =listOf(closing15),
-        coverage:Map<String,List<Pair<LocalDate,LocalDate>>> =emptyMap(),skipped:Set<Pair<String,String>> =emptySet())=
-        statementDuePeriods(accounts,rules,coverage,skipped,d(today)).map{"${it.accountId} ${it.start}..${it.end}"}
+    private val book=BookEntity(id(),"test","JPY","2026-09-01")
+    private val bank=AccountEntity(book.id,id(),"bank","BANK","JPY",0,"2026-09-10")
+    private val card=AccountEntity(book.id,id(),"card","CREDIT","JPY",0,"2026-09-20")
+    private val cash=AccountEntity(book.id,id(),"cash","CASH","JPY",0,"2026-01-01")
+    private val closing15=FinancialRuleEntity(book.id,"r1",card.id,"SINGLE",1,"2026-01-01",Json.encodeToString(
+        FinancialRuleVersion("r1",book.id,card.id,FinanceMode.SINGLE,"2026-01-01","Asia/Tokyo",billing=BillingRule(15,true,1,27,bank.id))),0)
+    private fun snapshot(accounts:List<AccountEntity> =listOf(bank,card,cash),rules:List<FinancialRuleEntity> =listOf(closing15))=
+        BookSnapshot(book,accounts,emptyList(),emptyList(),emptyList(),null,cardRules=rules)
+    private fun file(account:AccountEntity,from:String,to:String,complete:Boolean=true)=StatementFile(
+        "yohaku.statement",1,id(),book.id,account.id,"JPY",from,to,"posted_date",complete,"test",emptyList(),emptyList())
+    private fun evidence(s:BookSnapshot,files:List<StatementFile> =emptyList(),history:List<StatementNoActivityEntity> =emptyList()):StatementEvidence {
+        val batches=files.map{StatementBatchEntity(book.id,it.file_id,it.account_id,it.file_id,FileProtocols.json.encodeToString(it),0L)}
+        val reviews=s.reviewStatements(batches,emptyList())
+        return StatementEvidence(s,reviews,null,history,s.compareBalances(reviews,emptyList()))
+    }
+    private fun due(today:String,s:BookSnapshot=snapshot(),files:List<StatementFile> =emptyList(),skips:List<StatementReviewSkipEntity> =emptyList())=
+        evidence(s,files).homeStatementPeriods(d(today),skips).map{p->"${s.accounts.single{it.id==p.accountId}.name} ${p.start}..${p.end}"}
 
     @Test fun allEligiblePeriodsAppearAfterTheDelay() {
         assertEquals(listOf("bank 2026-10-01..2026-10-31","card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-02"))
-        // One day after month end the bank's October is not yet due; cash never is.
         assertEquals(listOf("card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-01"))
-        assertEquals(emptyList<String>(),due("2026-10-01"))
+        assertTrue(due("2026-10-01").isEmpty())
     }
 
     @Test fun closingDayOutsideCurrentBillEndsTheDayBeforeAndMissingRuleUsesMonths() {
         val excluded=closing15.copy(json=closing15.json.replace("\"closingDayInCurrentBill\":true","\"closingDayInCurrentBill\":false"))
-        assertEquals(listOf("card 2026-10-15..2026-11-14","card 2026-09-20..2026-10-14"),due("2026-11-16",listOf(card),listOf(excluded)))
-        assertEquals(listOf("card 2026-10-01..2026-10-31","card 2026-09-20..2026-09-30"),due("2026-11-13",listOf(card),emptyList()))
+        assertEquals(listOf("card 2026-10-15..2026-11-14","card 2026-09-20..2026-10-14"),due("2026-11-16",snapshot(listOf(card),listOf(excluded))))
+        assertEquals(listOf("card 2026-10-01..2026-10-31","card 2026-09-20..2026-09-30"),due("2026-11-13",snapshot(listOf(card),emptyList())))
     }
 
-    @Test fun noActivityCoversGapUntilABankPostingAppears() {
+    @Test fun onlyFullyCoveredOrSkippedPeriodsDisappearFromReminders() {
+        val s=snapshot(listOf(bank))
+        val october=file(bank,"2026-10-01","2026-10-31")
+        val skip=StatementReviewSkipEntity(book.id,bank.id,"2026-09-30",1)
+        assertEquals(listOf("bank 2026-09-10..2026-09-30"),due("2026-11-13",s,listOf(october)))
+        assertTrue(due("2026-11-13",s,listOf(october),listOf(skip)).isEmpty())
+        val muted=snapshot(listOf(bank.copy(statementReminderEnabled=false)))
+        assertTrue(due("2026-11-13",muted).isEmpty())
+        val coverage=listOf(file(bank,"2026-09-16","2026-10-05"),file(bank,"2026-09-01","2026-09-15"))
+        val periods=evidence(muted,coverage).statementPeriods(d("2026-11-13"),listOf(skip))
+        assertEquals(listOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.SKIPPED),periods.map{it.status})
+        assertEquals(d("2026-10-06"),periods.first().gaps.single().from)
+    }
+
+    @Test fun noActivityCoversGapUntilAnUnconfirmedBankPostingAppears() {
         val day="2026-11-01"
-        val confirmation=StatementNoActivityEntity("b","bank",day,day,1)
-        val source=mapOf("bank" to listOf(d("2026-11-02") to d("2026-11-30")))
-        fun periods(posts:List<ReconcilePosting>)=statementDuePeriods(listOf(bank.copy(openingDate=day)),emptyList(),
-            source,emptySet(),d("2026-12-02"),listOf(confirmation.status(posts)))
-        assertTrue(periods(emptyList()).isEmpty())
-        val posting=ReconcilePosting("b","bank","p","e","JPY",java.math.BigDecimal.TEN,"out",day,"2026-10-31")
-        assertEquals(listOf(d(day) to d(day)),periods(listOf(posting)).single().missing)
-        assertEquals(1,confirmation.status(listOf(posting)).postingCount)
+        val s=snapshot(listOf(bank.copy(openingDate=day)))
+        val declaration=StatementNoActivityEntity(book.id,bank.id,day,day,1)
+        val files=listOf(file(bank,"2026-11-02","2026-11-30"))
+        val event=EventEntity(book.id,id(),"EXPENSE",bank.id,null,10,"JPY",10,"2026-10-31","","")
+        val post=PostingEntity(book.id,id(),event.id,bank.id,-10,"JPY",day,false)
+        fun result(events:List<EventEntity>)=evidence(s.copy(events=events,storedPostings=listOf(post)),files,listOf(declaration))
+        assertTrue(result(listOf(event.copy(deletedAt=2L))).homeStatementPeriods(d("2026-12-02"),emptyList()).isEmpty())
+        val current=result(listOf(event))
+        assertEquals(post,current.statuses.single().evaluation.conflicts.single().posting)
+        val period=current.homeStatementPeriods(d("2026-12-02"),emptyList()).single()
+        assertEquals(StatementGap(d(day),d(day),StatementGapReason.NO_FILE),period.gaps.single())
+        assertTrue(period.todos.empty)
     }
 
-    @Test fun onlyFullyCoveredOrSkippedPeriodsDisappear() {
-        val october=mapOf("bank" to listOf(d("2026-10-01") to d("2026-10-31")))
-        assertEquals(listOf("bank 2026-09-10..2026-09-30"),due("2026-11-13",listOf(bank),coverage=october))
-        assertTrue(due("2026-11-13",listOf(bank.copy(statementReminderEnabled=false))).isEmpty())
-        val coverage=mapOf("bank" to listOf(d("2026-09-16") to d("2026-10-05"),d("2026-09-01") to d("2026-09-15")))
-        assertEquals(listOf("bank 2026-10-01..2026-10-31"),due("2026-11-13",listOf(bank),coverage=coverage))
-        assertEquals(emptyList<String>(),due("2026-11-13",listOf(bank),coverage=coverage,skipped=setOf("bank" to "2026-10-31")))
+    @Test fun evidenceFollowsTheAccountsInEachSnapshotAndKeepsTheAvailableTransferSide() {
+        val day="2026-10-14"
+        val event=EventEntity(book.id,id(),"TRANSFER",bank.id,null,100,"JPY",100,day,"","")
+        val debit=PostingEntity(book.id,id(),event.id,bank.id,-100,"JPY",day)
+        val destination=bank.copy(id=id(),active=false)
+        val credit=debit.copy(id=id(),accountId=destination.id,deltaMinor=100)
+        val files=listOf(file(bank,day,day),file(destination,day,day))
+        val history=listOf(StatementNoActivityEntity(book.id,destination.id,day,day,1))
+        fun read(accounts:List<AccountEntity>):StatementEvidence {
+            val postings=listOf(debit,credit)
+            return evidence(snapshot(accounts).copy(events=listOf(event),postings=postings,storedPostings=postings),files,history)
+        }
+        val before=read(listOf(bank))
+        assertEquals(listOf(bank.id),before.reviews.map{it.batch.accountId})
+        assertEquals(debit,before.evaluateStatementDeclaration(bank.id,day,day).postings.single().posting)
+        assertTrue(before.statuses.isEmpty())
+        val after=read(listOf(bank,destination))
+        assertEquals(2,after.reviews.size)
+        assertEquals(credit,after.statuses.single().evaluation.conflicts.single().posting)
+    }
+
+    @Test fun crossCycleComponentsFollowTheirRowOrOwnDateAndUnknownOnesKeepTheirSource() {
+        val s=snapshot(listOf(card))
+        val before="2026-10-15"
+        val after="2026-10-16"
+        val row=StatementRow(id(),before,"out",FileMoney("JPY","5330"),"ロピア")
+        val original=file(card,before,after,false).copy(rows=listOf(row),date_basis="occurred_date",
+            statement_info=StatementInfo(components=listOf(
+                StatementComponent("purchase",row.settlement,row.row_id,original_date=after),
+                StatementComponent("fee",FileMoney("JPY","10"),original_date=after),
+                StatementComponent("interest"),StatementComponent("carryover",original_period="2026-11"),
+                StatementComponent("fee",FileMoney("JPY","20"),row.row_id))))
+        val event=EventEntity(book.id,id(),"EXPENSE",card.id,null,5330,"JPY",5330,before,"ロピア","")
+        val post=PostingEntity(book.id,id(),event.id,card.id,5330,"JPY",after)
+        val source=evidence(s.copy(events=listOf(event),postings=listOf(post),storedPostings=listOf(post)),
+            listOf(original,file(card,after,after,false)))
+        val first=source.evaluateStatementDeclaration(card.id,before,before)
+        assertEquals(post.id,first.rows.single().posting?.postingId)
+        assertEquals(listOf(0,2,4),first.components.map{it.index})
+        assertEquals(listOf(true,false,false),first.components.map{it.resolved})
+        assertFalse(first.eligible(StatementDeclarationMode.ALL_LISTED))
+        val second=source.evaluateStatementDeclaration(card.id,after,after)
+        assertTrue(second.postings.isEmpty())
+        assertEquals(listOf(1,2,3),second.components.map{it.index})
+        assertEquals(2,second.sourceTimes.size)
+    }
+
+    @Test fun matchedRowHasOneBatchTaskUntilItsFeeLinksToThisAccountsBill() {
+        val day="2026-10-14"
+        val row=StatementRow(id(),day,"out",FileMoney("JPY","500"),"store")
+        val parts=listOf(StatementComponent("purchase",row.settlement,row.row_id),
+            StatementComponent("fee",FileMoney("JPY","10"),row.row_id),StatementComponent("other",original_date=day))
+        val source=file(card,day,day).copy(rows=listOf(row),statement_info=StatementInfo(components=parts))
+        val event=EventEntity(book.id,id(),"EXPENSE",card.id,null,500,"JPY",500,day,"","")
+        val post=PostingEntity(book.id,id(),event.id,card.id,500,"JPY",day)
+        val evidence=evidence(snapshot().copy(events=listOf(event),postings=listOf(post),storedPostings=listOf(post)),listOf(source))
+        val review=evidence.reviews.single()
+        assertEquals(1,review.result.exact.size)
+        assertEquals(1,StatementReviewRows(review,null).pending)
+        val plan=FinancialPlanEntity(book.id,id(),card.id,"card payment","SINGLE","OPENING",null,"JPY",500,true,0)
+        val bill=FinancialBillEntity(book.id,id(),plan.id,1,bank.id,null,null,null,null,null,null,day,500,10,510,0)
+        val graph=FinancialGraph(book,emptyList(),listOf(plan),listOf(bill),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
+        val links=FileProtocols.json.encodeToString(mapOf("1" to StatementComponentLink(bill.id,bill.revision)))
+        val linked=review.copy(batch=review.batch.copy(componentLinksJson=links))
+        assertEquals(1,StatementReviewRows(linked,graph.copy(plans=listOf(plan.copy(accountId=bank.id)))).pending)
+        assertEquals(0,StatementReviewRows(linked,graph).pending)
+        val declaration=StatementEvidence(evidence.snapshot,listOf(linked),graph,emptyList()).evaluateStatementDeclaration(card.id,day,day)
+        assertEquals(listOf("other"),declaration.components.filterNot{it.resolved}.map{it.source.kind})
+        assertFalse(declaration.eligible(StatementDeclarationMode.ALL_LISTED))
+    }
+
+    @Test fun independentCompleteCoverageKeepsIssuesPendingAndFinancialReadingsSeparate() {
+        val s=snapshot(listOf(card.copy(openingDate="2026-10-01")),emptyList())
+        val total=FileMoney("JPY","500")
+        val full=file(card,"2026-10-01","2026-10-31").copy(closing_balance=StatementBalance("2026-10-31",total),
+            statement_info=StatementInfo(total=total,payment_date="2026-11-27"))
+        val problem=file(card,"2026-10-14","2026-10-14",false).copy(issues=listOf("金额模糊"))
+        fun period(files:List<StatementFile>)=evidence(s,files).statementPeriods(d("2026-11-02"),emptyList()).single()
+        val pending=period(listOf(full,problem))
+        assertTrue(pending.gaps.isEmpty())
+        assertEquals(StatementPeriodStatus.PENDING,pending.status)
+        assertEquals(StatementIssue(problem.file_id,"金额模糊"),pending.todos.issues.single())
+        val complete=period(listOf(full))
+        assertEquals(StatementPeriodStatus.COMPLETE,complete.status)
+        assertEquals(500.toBigInteger(),complete.balanceDifferences.single().reading.difference)
+        assertEquals(500.toBigInteger(),complete.cardDues.single().reading.source)
+        val partial=file(card,"2026-10-12","2026-10-16",false)
+        assertEquals(listOf(StatementGapReason.NO_FILE,StatementGapReason.PARTIAL,StatementGapReason.ISSUES,
+            StatementGapReason.PARTIAL,StatementGapReason.NO_FILE),period(listOf(partial,problem)).gaps.map{it.reason})
     }
 }

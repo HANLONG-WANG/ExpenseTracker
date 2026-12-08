@@ -80,6 +80,8 @@ interface FileWorkflowDao {
     @Query("SELECT * FROM statement_review_skips WHERE bookId=:bookId")
     fun reviewSkips(bookId: String): Flow<List<StatementReviewSkipEntity>>
     @Upsert suspend fun putReviewSkips(skips: List<StatementReviewSkipEntity>)
+    @Query("DELETE FROM statement_review_skips WHERE bookId=:bookId AND accountId=:accountId AND periodEnd=:periodEnd")
+    suspend fun deleteReviewSkip(bookId:String,accountId:String,periodEnd:String)
     @Query("DELETE FROM statement_review_skips WHERE bookId=:bookId AND accountId=:accountId")
     suspend fun clearReviewSkips(bookId: String, accountId: String)
     @Query("SELECT * FROM statement_no_activity WHERE bookId=:bookId ORDER BY confirmedAt DESC")

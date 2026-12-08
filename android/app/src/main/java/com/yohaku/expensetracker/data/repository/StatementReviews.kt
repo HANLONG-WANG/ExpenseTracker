@@ -21,14 +21,29 @@ data class StatementReviewProjection(val batch:StatementBatchEntity,val file:Sta
 internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
     val components=review?.file?.componentEvidence().orEmpty()
     val periodIndices=components.indices.filter{components[it].needsPeriodLink()}
-    private val bills=graph?.bills.orEmpty().filter{it.active}.associateBy{it.id}
-    val verified=review?.batch?.componentLinks().orEmpty().filterValues{bills[it.billId]?.revision==it.revision}.keys.map{it.toInt()}.toSet()
-    private val resolved=(review?.result?.exact.orEmpty().map{it.rowId}+review?.decisions.orEmpty().filter{it.active}.map{it.saved.rowId}).toSet()
-    val rows=review?.file?.rows.orEmpty().partition{row->
-        val parts=periodIndices.filter{components[it].row_id==row.row_id}
-        row.row_id in resolved||review?.file?.periodComponent(row)==true&&parts.isNotEmpty()&&parts.all{it in verified}
+    private val plans=graph?.plans.orEmpty().filter{it.active && it.accountId==review?.batch?.accountId}.map{it.id}.toSet()
+    private val bills=graph?.bills.orEmpty().filter{it.active && it.planId in plans}.associateBy{it.id}
+    val links=review?.batch?.componentLinks().orEmpty()
+    val postingByRow=review?.result?.exact.orEmpty().associate{it.rowId to it.postingId}+
+        review?.decisions.orEmpty().filter{it.active}.associate{it.saved.rowId to it.saved.postingId}
+    val verified=periodIndices.filterTo(mutableSetOf()){index->
+        val link=links[index.toString()]
+        link!=null && bills[link.billId]?.revision==link.revision &&
+            (components[index].amount!=null || link.suppliedAmount!=null)
     }
-    val pending=rows.second.size+review?.result?.ledgerOnly.orEmpty().size+periodIndices.count{it !in verified&&components[it].row_id==null}
+    fun componentResolved(index:Int):Boolean {
+        val part=components[index]
+        return if(part.needsPeriodLink())index in verified else part.row_id in postingByRow
+    }
+    private val partsByRow=components.indices.groupBy{components[it].row_id}
+    val rows=review?.file?.rows.orEmpty().partition{row->
+        val parts=partsByRow[row.row_id].orEmpty()
+        row.row_id in postingByRow || review?.file?.periodComponent(row)==true &&
+            parts.isNotEmpty() && parts.all(::componentResolved)
+    }
+    // The batch page handles open rows and period links. The declaration checks all component evidence separately.
+    val pending=rows.second.size+review?.result?.ledgerOnly.orEmpty().size+
+        periodIndices.count{it !in verified && (components[it].row_id==null || components[it].row_id in postingByRow)}
 }
 
 /** Manual differences reserve their own posting, but are never promoted to exact matches.
@@ -137,10 +152,11 @@ suspend fun LedgerRepository.clearStatementDecision(bookId:String,batchId:String
 
 /** Local-only permanent removal; deliberately not exposed by the command registry. */
 suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.withTransaction {
-    requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
+    val batch=requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
     require(db.financialDao().graph(bookId).first()?.requests.orEmpty().none{it.sourceBatchId==batchId}){
         "整期凭据引用了此原件，请保留核对资料 / 期間の証憑が参照しているため、この原本は保持してください"
     }
+    revokeDeclarationsForSource(FileProtocols.statement(batch.originalJson),batch.createdAt,deleting=true)
     db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")
     db.fileWorkflowDao().deleteStatement(bookId,batchId)
 }

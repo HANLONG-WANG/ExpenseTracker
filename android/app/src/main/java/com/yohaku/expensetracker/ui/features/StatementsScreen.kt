@@ -32,7 +32,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val busy by vm.busy.collectAsStateWithLifecycle()
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
-    val confirmations by remember(s.book.id){vm.repository.db.fileWorkflowDao().noActivity(s.book.id)}.collectAsStateWithLifecycle(emptyList())
+    val confirmations=statementEvidence()?.statuses.orEmpty()
     val projections=balanceReviewProjections()
     val batches=remember(projections){projections.map{it.batch}}
     val active=projections.find{it.batch.id==selected}?:projections.lastOrNull()
@@ -120,7 +120,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         YText(listOfNotNull(componentLabel(c.kind),c.original_period,c.original_date,
             c.amount?.let{receiptCurrencyText(it.amount,it.currency)},c.source_ref?:source?.source_ref).joinToString(" · "),13)
         StatementLocationLinks(c.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
-        if(link!=null)YText(if(index in verified)word("已关联期次","請求回に関連済み")else word("期次已变化，需重核","請求回が変更されました。要再確認"),12)
+        if(link!=null)YText(if(index in verified)word("已关联期次","請求回に関連済み")else word("需核实期次或组成金额","請求回または内訳金額を要確認"),12)
         YSelect(word("选择期次","請求回を選択"),bill,listOf(null to word("请选择","選んでください"))+bills.map{b->
             b.id as String? to (graph!!.plans.first{it.id==b.planId}.name+" · "+b.date+" · #"+b.number)
         },{bill=it})
@@ -301,8 +301,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("资料不全，补图后再判断","資料不足・画像追加後に判定"),12)
                 val adjacentFrom=java.time.LocalDate.parse(file.from).minusDays(1).toString()
                 val adjacentTo=java.time.LocalDate.parse(file.to).plusDays(1).toString()
-                confirmations.filter{it.accountId==account.id && it.to>=adjacentFrom && it.from<=adjacentTo}.forEach {
-                    YText(noActivityLabel(it.status(postings.values.toList())),12)
+                confirmations.filter{it.row.accountId==account.id && it.row.to>=adjacentFrom && it.row.from<=adjacentTo}.forEach {
+                    YText(statementDeclarationLabel(it),12)
                 }
                 val target=origins.firstNotNullOfOrNull{it.target}
                 RecordFacts(listOfNotNull(word("文件区间","明細期間") to "${file.from} — ${file.to}",
@@ -493,7 +493,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         }
         if(deleting)YSheet(word("删除核对资料","照合資料を削除"),{deleting=false}) {
-            YText(word("只移除本批原文件和核对关联，不删除或修改手动账目。","このバッチの元ファイルと照合関連だけを削除し、手動記録は削除・変更しません。"),13)
+            YText(word("删除本批原件与核对关联，并撤回依赖其明细的区间确认。手动账目保留。","このバッチの原本と照合関連を削除し、明細に基づく期間確認を取り消します。手動記録は保持されます。"),13)
             YButton(word("确认删除资料","資料の削除を確認"),{vm.execute(onSuccess={deleting=false}){vm.repository.deleteStatement(s.book.id,p.batch.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("statement-delete-confirm"),primary=true,enabled=!busy)
         }
         if(showSources&&originalPage==null)YSheet(word("来源与原件","出典と原本"),{showSources=false}){

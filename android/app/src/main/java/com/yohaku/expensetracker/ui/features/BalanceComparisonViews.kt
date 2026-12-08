@@ -26,29 +26,34 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-private data class BalanceEvidence(val accounts:Map<String,AccountBalances>,val reviews:List<StatementReviewProjection>)
-private val LocalEvidence=compositionLocalOf { BalanceEvidence(emptyMap(),emptyList()) }
+private data class BalanceEvidence(val accounts:Map<String,AccountBalances> = emptyMap(),val statements:StatementEvidence?=null) {
+    val reviews get()=statements?.reviews.orEmpty()
+}
+private val LocalEvidence=compositionLocalOf { BalanceEvidence() }
 private val LocalReview=compositionLocalOf<(String)->Unit> { {} }
 private val LocalAddRecord=compositionLocalOf<(AccountEntity,EntryKind)->Unit> { {_,_->} }
 private val LocalOpenEvidence=compositionLocalOf<(StatementImportSeed)->Unit> { {} }
 
 @Composable internal fun BalanceEvidenceHost(s:BookSnapshot,vm:AppViewModel,enabled:Boolean,onAdd:(AccountEntity,EntryKind)->Unit,
     onEvidence:(StatementImportSeed)->Unit,onReview:(String)->Unit,content:@Composable ()->Unit) {
-    val evidence=if(enabled) key(s.book.id){
+    val accountIds=remember(s.accounts){s.accounts.map{it.id}.toSet()}
+    val evidence=if(enabled) key(s.book.id,accountIds){
         val dao=vm.repository.db.fileWorkflowDao()
         val finance by vm.financialState.collectAsStateWithLifecycle()
         val graph=finance?.takeIf{it.book.id==s.book.id}
         val flow=remember(s,graph){
-            combine(dao.statements(s.book.id),dao.decisions(s.book.id),dao.observations(s.book.id)){b,d,o->
+            combine(dao.statements(s.book.id),dao.decisions(s.book.id),dao.observations(s.book.id),dao.noActivity(s.book.id)){b,d,o,declarations->
                 val reviews=if(b.isEmpty())emptyList() else s.reviewStatements(b,d)
-                BalanceEvidence(s.compareBalances(reviews,o,graph),reviews)
+                val balances=s.compareBalances(reviews,o,graph)
+                BalanceEvidence(balances,StatementEvidence(s,reviews,graph,declarations,balances))
             }.flowOn(Dispatchers.Default)
         }
-        flow.collectAsStateWithLifecycle(BalanceEvidence(emptyMap(),emptyList())).value
-    }else BalanceEvidence(emptyMap(),emptyList())
+        flow.collectAsStateWithLifecycle(BalanceEvidence()).value
+    }else BalanceEvidence()
     CompositionLocalProvider(LocalEvidence provides evidence,LocalAddRecord provides onAdd,LocalOpenEvidence provides onEvidence,LocalReview provides onReview,content=content)
 }
 
+@Composable internal fun statementEvidence()=LocalEvidence.current.statements
 @Composable internal fun balanceReviewProjections()=LocalEvidence.current.reviews
 @Composable internal fun balanceGapLabel(a:AccountEntity)=LocalEvidence.current.accounts[a.id]?.gap?.let{
     it.reading.basis.label()+" · "+comparisonDirection(requireNotNull(it.reading.difference),a)

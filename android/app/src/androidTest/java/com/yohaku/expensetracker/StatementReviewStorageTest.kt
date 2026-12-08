@@ -4,6 +4,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yohaku.expensetracker.data.command.RecordScope
+import com.yohaku.expensetracker.data.command.commandExports
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
@@ -11,6 +13,8 @@ import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 import org.junit.*
 import org.junit.Assert.*
@@ -31,7 +35,7 @@ class StatementReviewStorageTest {
         category=repo.saveCategory(book,"生活",EntryKind.EXPENSE,null)
     }
     @After fun close(){db.close()}
-    private fun draft(id:String?=null,amount:String="1000")=EntryDraft(id=id,accountId=account,categoryId=category,amount=amount,date="2026-10-14")
+    private fun draft(id:String?=null,amount:String="1000",date:String="2026-10-14")=EntryDraft(id=id,accountId=account,categoryId=category,amount=amount,date=date)
     private fun file(amount:String)=StatementFile("yohaku.statement",1,repo.id(),book,account,"JPY","2026-10-01","2026-10-31","posted_date",true,"銀行",emptyList(),listOf(StatementRow(repo.id(),"2026-10-14","out",FileMoney("JPY",amount),"原文")))
     private suspend fun save(file:StatementFile,overlap:Boolean=false)=repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(file)),overlap)
     private suspend fun state()=repo.snapshot(repo.dao.book(book)!!).first()
@@ -120,6 +124,99 @@ class StatementReviewStorageTest {
         assertTrue(state().events.isEmpty())
         assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
         assertEquals(source,FileProtocols.statement(db.fileWorkflowDao().statement(book,source.file_id)!!.originalJson))
+    }
+
+    @Test fun listedDeclarationRequiresResigningAfterAnAutomaticallyMatchedImportAndIsRevokedWithItsSource()=runBlocking {
+        repo=LedgerRepository(db,java.time.Clock.fixed(java.time.Instant.parse("2026-12-02T00:00:00Z"),java.time.ZoneOffset.UTC))
+        val from="2026-10-28"
+        val to="2026-11-15"
+        suspend fun facts()=repo.evaluateStatementDeclaration(book,account,from,to)
+        suspend fun confirm(seen:StatementDeclarationEvaluation)=repo.confirmStatementDeclaration(book,account,from,to,
+            StatementDeclarationMode.ALL_LISTED,seen)
+        suspend fun homeAndExportValid():Pair<Boolean,Boolean> {
+            val files=db.fileWorkflowDao()
+            val s=state()
+            val reviews=s.reviewStatements(files.statements(book).first(),files.decisions(book).first())
+            val evidence=StatementEvidence(s,reviews,null,files.noActivity(book).first())
+            val november=evidence.homeStatementPeriods(java.time.LocalDate.parse("2026-12-02"),emptyList()).first()
+            val covered=november.gaps.none{java.time.LocalDate.parse("2026-11-07") in it.from..it.to}
+            val exported=repo.commandExports(book,RecordScope("account",from,to,account)).records!!.workflows
+                .single{it.kind=="statement_no_activity"}.values.getValue("valid").jsonPrimitive.boolean
+            return covered to exported
+        }
+        fun detail(day:String,amount:String)=file(amount).let{f->f.copy(from=day,to=day,complete=false,
+            rows=listOf(f.rows.single().copy(date=day,summary="ロピア")))}
+        val first=detail("2026-11-07","5330")
+        repo.saveEntry(book,draft(amount="5330",date=first.from));save(first)
+        val seen=facts()
+        assertEquals(first.rows.single(),seen.rows.single().source)
+        assertEquals(seen.postings.single().posting.id,seen.rows.single().posting?.postingId)
+        assertTrue(repo.confirmNoActivity(book,account,from,to,seen) is StatementDeclarationResult.Review)
+        assertTrue(confirm(seen) is StatementDeclarationResult.Saved)
+        val same=repo.previewStatement(book,FileProtocols.json.encodeToString(first))
+        assertEquals(first.file_id,repo.saveStatement(book,same,reuseIdentical=true))
+        assertEquals(true to true,homeAndExportValid())
+
+        val previous=facts()
+        repo=LedgerRepository(db,java.time.Clock.offset(repo.clock,java.time.Duration.ofSeconds(1)))
+        val later=detail("2026-11-08","200")
+        repo.saveEntry(book,draft(amount="200",date=later.from));save(later)
+        val refreshed=(confirm(previous) as StatementDeclarationResult.Review).current
+        assertEquals(2,refreshed.rows.count{it.posting!=null})
+        assertTrue(refreshed.conflicts.isEmpty())
+        assertEquals(false to false,homeAndExportValid())
+        assertTrue(confirm(refreshed) is StatementDeclarationResult.Saved)
+        assertEquals(true to true,homeAndExportValid())
+        repo.deleteStatement(book,first.file_id)
+        assertTrue(db.fileWorkflowDao().noActivity(book).first().isEmpty())
+        assertEquals(2,state().postings.size)
+    }
+
+    @Test fun replacementChecksPreviousAbsenceEndAndTimeAndOnlyRevokesTheSelectedDeclaration()=runBlocking {
+        val from="2026-10-01"
+        val end="2026-10-18"
+        val short="2026-10-13"
+        suspend fun preview(to:String)=repo.evaluateStatementDeclaration(book,account,from,to)
+        suspend fun commit(seen:StatementDeclarationEvaluation)=repo.confirmNoActivity(book,account,from,seen.to,seen)
+        val replace=preview(short)
+        assertTrue(commit(preview(end)) is StatementDeclarationResult.Saved)
+        val changed=(commit(replace) as StatementDeclarationResult.Review).current
+        assertEquals(end,changed.previous!!.to)
+        repo.confirmNoActivity(book,account,"2026-10-12","2026-10-19")
+        val updated=(commit(changed) as StatementDeclarationResult.Saved).declaration
+        assertEquals(short,updated.to)
+        val beforeRenewal=preview(end)
+        assertTrue(commit(preview(short)) is StatementDeclarationResult.Saved)
+        val renewed=(commit(beforeRenewal) as StatementDeclarationResult.Review).current
+        assertTrue(renewed.previous!!.confirmedAt>updated.confirmedAt)
+        val files=db.fileWorkflowDao()
+        files.deleteNoActivity(book,account,from)
+        assertEquals("2026-10-12",files.noActivity(book).first().single().from)
+        val skips=listOf("2026-09-30","2026-10-31").map{StatementReviewSkipEntity(book,account,it,1)}
+        files.putReviewSkips(skips)
+        files.deleteReviewSkip(book,account,"2026-10-31")
+        assertEquals(listOf(skips.first()),files.reviewSkips(book).first())
+    }
+
+    @Test fun sameMillisecondImportWithdrawsOnlyIntersectingDeclarationsAndSameCountCannotReusePreview()=runBlocking {
+        val day="2026-10-14"
+        repo.confirmNoActivity(book,account,day,day)
+        repo.confirmNoActivity(book,account,"2026-10-13","2026-10-13")
+        val event=repo.saveEntry(book,draft())
+        val source=file("1000").copy(from=day,to=day,complete=false)
+        save(source)
+        val remaining=db.fileWorkflowDao().noActivity(book).first().single()
+        assertEquals("2026-10-13",remaining.from)
+        val before=repo.evaluateStatementDeclaration(book,account,day,day)
+        repo.deleteStatement(book,source.file_id)
+        repo.saveEntry(book,draft(event,"950"))
+        val replacement=file("950").copy(from=day,to=day,complete=false)
+        save(replacement)
+        val reviewed=repo.confirmStatementDeclaration(book,account,day,day,StatementDeclarationMode.ALL_LISTED,before)
+        val fresh=(reviewed as StatementDeclarationResult.Review).current
+        assertEquals(replacement.rows.single(),fresh.rows.single().source)
+        assertTrue(fresh.eligible(StatementDeclarationMode.ALL_LISTED))
+        assertEquals(listOf(remaining),db.fileWorkflowDao().noActivity(book).first())
     }
 
     @Test fun version24MigrationRetainsSourceAndManualReviewPersistsWithoutLedgerMutation()=runBlocking {

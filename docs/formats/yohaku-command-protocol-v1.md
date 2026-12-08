@@ -96,8 +96,8 @@
 
 能力附件声明 `statementFactReview="batch-selection-v1"` 时，手机按本次请求、账户、原批次和来源版本汇总 USER_FACT。一条来源事实若被多个步骤使用，只列一次；不同事实逐条列出。每批仅一个开关，初始关闭。风险及其他无流水来源的事实仍按原步骤确认。结果 JSON 中只提交提案，所有勾选由用户在手机完成。
 
-- `records.workflows` 的 `statement_no_activity` 是用户在手机上确认的无交易区间。仅在账户符合所选范围且整个区间落在所选日期内时导出。
-  `values.accountId/from/to` 标识账户与含首尾的日期，`confirmedAt` 是 Unix 毫秒。仅 `valid=true` 可作为该段的覆盖依据；`false` 表示区间内现有本地分录，需要资料核对。原件自身的覆盖范围仍按原件填写。云端只读，创建和撤销均在手机操作。
+- `records.workflows` 的 `statement_no_activity` 是用户在手机上确认的区间覆盖，可包含已逐笔核实的交易。仅在账户符合所选范围且整个区间落在所选日期内时导出。
+  `values.accountId/from/to` 标识账户与含首尾的日期，`confirmedAt` 是 Unix 毫秒。仅 `valid=true` 可作为该段的人工覆盖依据。手机按当前全部相交原件、组成关联和本户分录复核；后到局部资料、未核行或组成、文件疑点、未确认或未被解释的分录均可使其为 false。该标志不能推断交易笔数。原件自身的覆盖范围仍按原件填写。云端只读，创建和撤销均在手机操作。
 - 在范围记录的 `workflows` 中找 `statement_batch` 和 `statement_row`。同一行须同时匹配批次、账户及行 ID。用 `complete/issues` 判断交易区间覆盖，用 `componentsComplete` 判断组成覆盖。核对 `originalPeriod`、原件页行、`associationKind`、已占用分录与可用候选；`stale` 仅为保留的旧关联。目标、金额或覆盖不足时，在 questions 中说明。
 - 一步 `statement.supplement/confirmActual/accept/unlink` 只写一行，其 input 自带 batch 和 row。消费付款方式与分期次数通过 `entry.update.set` 修改，结账月通过单独的 `set.cardBillingMonth` 修正。按流水修正时固定单个目标，在步骤顶层附 `"evidence":{"batch":"批次ID","row":"行ID","sourceVersion":"范围导出的64位sourceVersion"}`。一笔金融实付或清偿仍用其专用命令，保留独立的事实确认。
 - 后续步骤引用前序输出照常用 `{"ref":"步骤ID","output":"已声明的输出名"}`。后续金额、分类、关联等依据前序事实但未引用输出时，在步骤顶层写 `"depends_on":["前序步骤ID"]`。跨行聚合依赖列全；若发生剔除，依赖合计的步骤也移出，禁止继续使用旧总额。
