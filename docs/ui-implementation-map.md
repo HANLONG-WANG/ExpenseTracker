@@ -622,7 +622,9 @@ CommandAssistantRoundTripTest使用磁盘测试库、真实任务准备/advance�
 - UI30：云端确认及明细显示来源→目标、操作、非零分类与位置待整理说明，常规双列、窄屏大字单列，完整 effect 字段保留。测试 `CommandFlowTest#merchantOriginalNamePreviewAcrossLooks`、`#ledgerCombinationPreviewAcrossLooks`。
 - 端到端入口 `MerchantFlowTest#merchantUpgradeEndToEndAcrossLooks`；历史／来源链／分页／记录入口由 `#historyPagesProfilesMergeSourcesAndRecordEntrancesAcrossLooks` 覆盖，空状态与重名由 `#emptyMerchantHistoryAcrossLooks`、`#ambiguousOriginalNamesRemainVisibleWithoutInferredOwnership` 覆盖。S24 Ultra 与 320dp/fontScale 1.3 三主题×中日文截图、实际回归结果和行为表覆盖统一见 [Android 商户最终验收](../android/README.md#商户改造最终验收2026-11-10)。
 
-UI01／UI21首页核对提示（2026-11-13）：`HomeStatementDue.kt` 在日均面板下方按 `homeStatementPeriods` 显示一行合并提示，仅有跳过或确认历史时仍显示历史入口；点开为期间弹层（`ThemeAuditPanel`+`RecordFacts`），阶段 3 更新后，「选截图核对」携账户、期间及已知扣款日在原处打开资料弹层，「本期不核对」写入跳过记录。有完整无疑点的部分流水时，每段缺口均可打开无交易确认弹层，查看账户、日期和可用余额佐证；若有分录，则列出日期、摘要、金额。历史弹层可撤销确认。账期卡和流水核对页按同一份证据显示确认是否需要重核；云端按范围只读导出有效状态。杂志为上下发丝线与 RECONCILE 刊头小字，手账为红笔「核对」斜章与虚线，小物为浅底圆角收纳条与彩色圆点。测试 `StatementDueTest`（最近到期、首个半期、拼接覆盖、按户关闭、跳过）、`StatementDueFlowTest#closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped` 与 `#confirmAndRevokeMissingDayAcrossLooks`（确认、核对页留痕、撤销、有分录时拒绝；三主题中日文，含截图）。
+UI01／UI21 账期核对。首页 `HomeStatementDue` 汇总开启提醒的账户，只在有待核期时显示。设置中的 `StatementsScreen` 同时提供账户、账期、历史和全部原件批次入口。开户当月与贷款账户可从详情直达最近批次；有封账期时显示最近一期与待核期数。`StatementPeriodWorkspace` 承载两处共用的 `StatementPeriodCard` 和 `StatementDeclarationConfirmSheet`。按段展示缺资料、局部明细或疑点原文；待办可定位原件行、组成、批次或账目。整期和单段均可打开清单。完成卡列覆盖依据、笔数与独立的余额差和应付。历史可恢复跳过、重核失效清单和逐条撤销。
+
+手账采用日期栏、逐笔横线与完成章，小物采用分层资料托盘、圆角操作块与归档卡，杂志采用期号标题、分栏金额与实色主按钮。入口、弹层、选择菜单和空态沿用各主题组件。设备用例 `StatementDueFlowTest#mufgSingleRowConfirmCompleteAndRevokeAcrossLooks` 截取首页、账期、确认、完成与历史，`#confirmAndRevokeMissingDayAcrossLooks` 检查单段余额佐证和阻碍，`#closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped` 检查无批次选期、疑点、关闭提醒及跳过恢复。采用 `looks=all` 与 `visual=true`，截图在应用内部 `files/verification/statement-due/`。
 
 ### 2026-11-13 周期账单 / 月分类预算 / 金额算式
 

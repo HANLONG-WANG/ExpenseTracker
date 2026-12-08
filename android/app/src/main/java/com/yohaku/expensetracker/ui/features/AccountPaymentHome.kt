@@ -94,18 +94,31 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")
     YLink(word("全部流水","すべての記録"),onAll,Modifier.testTag("account-all-records"),arrow=true)
 }
 
-@Composable internal fun AccountRecentEvidence(s:BookSnapshot,a:AccountEntity,f:FinancialGraph?,vm:AppViewModel,today:String){
-    val review=balanceReviewProjections().filter{it.batch.accountId==a.id}.maxByOrNull{it.batch.createdAt}
+@Composable internal fun AccountRecentEvidence(s:BookSnapshot,a:AccountEntity,f:FinancialGraph?,vm:AppViewModel,today:LocalDate){
+    val book=statementPeriodBook(vm,today) ?: return
+    val periods=book.periods.filter{it.accountId==a.id}
+    val latest=periods.firstOrNull()
+    val review=book.evidence.reviews.filter{it.batch.accountId==a.id}.maxByOrNull{it.batch.createdAt}
     ThemeSection(word("最近对账","直近の照合"),"RECONCILE")
-    if(review==null){
-        val question=word("截图核对账户","画像で口座を照合")
-        YLink(question,{vm.statementImportSeed.value=StatementImportSeed(s.book.id,a.id,question,month=today.take(7))},Modifier.testTag("account-evidence"))
-    }else{
-        val file=review.file
-        val pending=remember(review,f){StatementReviewRows(review,f).pending}
-        YText(file.from+" — "+file.to+" · "+(if(file.complete&&file.issues.isEmpty())word("完整","全期間")else word("资料不全","資料不足"))+
-            " · "+word("待处理 $pending","要確認 $pending 件"),13)
-        YLink(word("去对正","明細を照合"),{vm.selectedStatementBatch.value=review.batch.id;vm.navigate("statements")},Modifier.testTag("account-review"))
+    when {
+        latest!=null->{
+            val n=periods.count{it.unfinished}
+            YText(rangeText(latest.start.toString(),latest.end.toString())+" · "+latest.status.label(),15,Modifier.testTag("account-review-period"))
+            YText(word("还有 ${n} 期未完成","未照合の期間は ${n} 件"),13)
+            YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(latest.target())},Modifier.testTag("account-review"))
+        }
+        review!=null->{
+            val file=review.file
+            val pending=remember(review,f){StatementReviewRows(review,f).pending}
+            YText(rangeText(file.from,file.to)+" · "+(if(file.complete&&file.issues.isEmpty())word("完整","全期間")else word("资料不全","資料不足"))+
+                " · "+word("待处理 $pending","要確認 $pending 件"),13)
+            YButton(word("去对正","明細を照合"),{vm.openStatementBatch(review.batch.id)},Modifier.testTag("account-review"))
+        }
+        else->{
+            val question=word("截图核对账户","画像で口座を照合")
+            YButton(question,{vm.statementImportSeed.value=StatementImportSeed(s.book.id,a.id,question,month=today.toString().take(7))},
+                Modifier.testTag("account-evidence"))
+        }
     }
 }
 
@@ -157,7 +170,7 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")
                 if(days.size>3)YLink(if(expanded)word("收起扣款日","引落日を折りたたむ")else word("全部扣款日（${days.size}）","すべての引落日（${days.size}）"),{expanded=!expanded})
             }
         }
-        AccountRecentEvidence(s,a,graph,vm,today.toString())
+        AccountRecentEvidence(s,a,graph,vm,today)
         AccountRecentRows(s,a,onRecord,onAll)
         if(a.active)YButton(word("记一笔","記録する"),onEntry,Modifier.fillMaxWidth().testTag("bank-entry"),primary=true)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){

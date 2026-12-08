@@ -82,9 +82,11 @@ class FinancialProductionOverviewTest {
             val evidence=StatementFile("yohaku.statement",1,repo.id(),b,card,"JPY","2026-10-01","2026-10-14","posted_date",
                 false,"利用明細",emptyList(),listOf(StatementRow(repo.id(),"2026-10-10","out",FileMoney("JPY","800"),"書店")))
             repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(evidence)))
+            val loanSource=evidence.copy(file_id=repo.id(),account_id=loan,source="教育ローン返済明細")
+            repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(loanSource)))
             repo.saveBalanceObservation(requireNotNull(repo.dao.account(b,bank)),"2026-10-14",ReadingPoint.CLOSE,null,
                 com.yohaku.expensetracker.data.repository.BalanceBasis.FUNDS,yen(400),"通帳")
-            listOf(b,bank,other,card,repo.db.financialDao().bills(b,overdue).single().id)
+            listOf(b,bank,other,card,repo.db.financialDao().bills(b,overdue).single().id,loan)
         }
         val (b,bank,other,card,late)=ids
         for((theme,language) in testLooks(this)){
@@ -118,7 +120,9 @@ class FinancialProductionOverviewTest {
                 shot("$prefix-debt")
                 ui.onNodeWithTag("finance-funding-amount-$bank").assertTextEquals("¥12,000")
                 ui.onNodeWithTag("finance-funding-amount-$other").assertTextEquals("¥3,200")
-                ui.onNodeWithTag("account-review").assertExists()
+                tap("account-review")
+                ui.revealOnPage("statement-summary").assert(hasAnyDescendant(hasText("ショッピング専用カード")))
+                tap("nav-accounts");tap("account-$card")
                 val row=ui.onNodeWithTag("finance-overdue-$late")
                 row.performScrollTo();val before=row.getUnclippedBoundsInRoot().top
                 tap("finance-overdue-$late");shot("$prefix-overdue")
@@ -131,6 +135,9 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("教育ローン")))
                 shot("$prefix-bank")
                 ui.onNodeWithTag("bank-day-2026-10-26").performScrollTo();shot("$prefix-bank-day")
+                tap("account-evidence");ui.onNodeWithTag("statement-target").assertExists();tap("sheet-close")
+                tap("nav-accounts");tap("account-${ids[5]}");tap("account-review")
+                ui.revealOnPage("statement-summary").assert(hasAnyDescendant(hasText("教育ローン")))
             }
         }
     }

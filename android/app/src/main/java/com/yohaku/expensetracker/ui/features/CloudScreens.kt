@@ -76,7 +76,7 @@ import kotlinx.coroutines.CancellationException
             onDiscard={vm.execute{cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)}})
         if(view.task.type=="statement")view.imports.sortedByDescending{it.resultVersion}.distinctBy{it.localRef}.forEach{saved->
             YLink(word("查看已归档资料","保存した資料を見る")+" · v"+saved.resultVersion,{
-                vm.execute(onSuccess={vm.selectedStatementBatch.value=saved.localRef;vm.navigate("statements")}){
+                vm.execute(onSuccess={vm.openStatementBatch(saved.localRef)}){
                     check(vm.repository.db.fileWorkflowDao().statement(s.book.id,saved.localRef)!=null){"此批次已移除 / この資料は削除済みです"}
                 }
             },Modifier.testTag("cloud-open-batch-${saved.localRef}"))
@@ -383,7 +383,7 @@ private fun CloudPhase.step()=when(this) {
         statement?.let{p->
             fun archive(open:Boolean){
                 var id:String?=null
-                vm.execute(onSuccess={vm.haptic(Haptic.Done);vm.selectedStatementBatch.value=id;onDone("资料已归档 / 資料を保存しました");if(open)vm.navigate("statements")}) {
+                vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("资料已归档 / 資料を保存しました");if(open)vm.openStatementBatch(requireNotNull(id))}) {
                     id=try{cloud.saveClaimedStatement(claim,p,overlap)}catch(e:Exception){cloud.reportFailed(claim);throw e}
                 }
             }
@@ -528,7 +528,7 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
             matching.forEach{b->
                 val f=FileProtocols.statement(b.originalJson)
                 YLink(word("查看已存资料","保存資料を見る")+" · "+f.from+" — "+f.to,{
-                    close();vm.selectedStatementBatch.value=b.id;vm.navigate("statements")
+                    close();vm.openStatementBatch(b.id,seed.from?.let{StatementPeriodTarget(s.book.id,account.id,it,seed.to)})
                 },Modifier.testTag("statement-target-batch-${b.id}"))
             }
         }

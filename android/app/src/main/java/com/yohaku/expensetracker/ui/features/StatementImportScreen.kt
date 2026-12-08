@@ -52,7 +52,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
         if(p.duplicateBatchId!=null) {
             YText(word("这份流水已经导入过。","この明細は取込済みです。"),12,color=LocalYohaku.current.warm)
-            YButton(word("查看已有核对资料","既存の照合資料を見る"),{vm.selectedStatementBatch.value=p.duplicateBatchId;vm.navigate("statements")},Modifier.testTag("statement-open-duplicate"))
+            YButton(word("查看已有核对资料","既存の照合資料を見る"),{vm.openStatementBatch(p.duplicateBatchId)},Modifier.testTag("statement-open-duplicate"))
         }
         if(p.overlappingBatchIds.isNotEmpty()&&p.duplicateBatchId==null) {
             YText(word("与已导入的 ${p.overlappingBatchIds.size} 份流水区间重叠。","取込済みの明細 ${p.overlappingBatchIds.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)

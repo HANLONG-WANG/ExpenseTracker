@@ -113,7 +113,7 @@ import java.time.*
         }
         summary.overdue.firstOrNull{it.bill.id==selected}?.let{DebitCheckSheet(s,it,{selected=null},onObserved,onBillAmount,onPayment,onActual)}
     }
-    AccountRecentEvidence(s,a,f,vm,today)
+    AccountRecentEvidence(s,a,f,vm,date)
     BalanceGapActions(a)
     AccountRecentRows(s,a,onRecord,onAll)
     YButton(word("记录还款","返済を記録"),{onRepayDate(due)},Modifier.fillMaxWidth().testTag("finance-overview-repay"),primary=true)

@@ -4,9 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -28,59 +25,82 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 
 @Composable internal fun StatementsScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,
     onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,modifier:Modifier,chrome:PageChrome) {
+    val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
+    val target by vm.statementPeriod.collectAsStateWithLifecycle()
+    val evidence=statementEvidence() ?: return
+    val batch=evidence.reviews.firstOrNull{it.batch.id==selected}
+    if(batch==null) {
+        val today by vm.today.collectAsStateWithLifecycle()
+        val book=statementPeriodBook(vm,today) ?: return
+        StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},{vm.statementPeriod.value=it},onRecord,
+            home=false,onClose=vm::back) { body->
+            LazyPage(chrome,s.book.id,modifier,top=body){}
+        }
+        return
+    }
+    StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,chrome)
+}
+
+@Composable private fun StatementBatchScreen(s:BookSnapshot,vm:AppViewModel,active:StatementReviewProjection,onRecord:(EventEntity)->Unit,
+    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,
+    modifier:Modifier,chrome:PageChrome) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
     val confirmations=statementEvidence()?.statuses.orEmpty()
     val projections=balanceReviewProjections()
     val batches=remember(projections){projections.map{it.batch}}
-    val active=projections.find{it.batch.id==selected}?:projections.lastOrNull()
-    val batchId=active?.batch?.id
-    val sourceTasks by remember(s.book.id,active?.batch?.accountId){vm.repository.db.cloudDao().savedStatementTasks(s.book.id,active?.batch?.accountId.orEmpty())}.collectAsStateWithLifecycle(emptyList())
-    val origins=remember(sourceTasks,batchId){sourceTasks.flatMap{it.statementOrigins(batchId.orEmpty())}.sortedBy{it.receipt.importedAt}}
+    val batchId=active.batch.id
+    val sourceTasks by remember(s.book.id,active.batch.accountId){vm.repository.db.cloudDao().savedStatementTasks(s.book.id,active.batch.accountId)}.collectAsStateWithLifecycle(emptyList())
+    val origins=remember(sourceTasks,batchId){sourceTasks.flatMap{it.statementOrigins(batchId)}.sortedBy{it.receipt.importedAt}}
     val related=remember(sourceTasks,batchId,origins){
         (origins.flatMap{it.relatedBatches}+sourceTasks.filter{it.task.statementTarget()?.batchId==batchId}.flatMap{t->t.imports.map{it.localRef}})
             .distinct().filter{it!=batchId}
     }
     var originalPage by remember(batchId){mutableStateOf<OriginalPage?>(null)}
     var showSources by rememberSaveable(batchId){mutableStateOf(false)}
-    var rowId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var rowId by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var focusRow by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var editComponent by rememberSaveable(batchId){mutableStateOf(false)}
     var sourceComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
     val commandRow by vm.commandStatementSource.collectAsStateWithLifecycle()
     LaunchedEffect(batchId,commandRow){
         commandRow?.takeIf{it.batch==batchId}?.let{source->
-            if(source.component!=null)sourceComponent=source.component else rowId=source.row
+            when {
+                source.component!=null->{editComponent=source.focusReview;sourceComponent=source.component}
+                source.focusReview->focusRow=source.row
+                else->rowId=source.row
+            }
             vm.commandStatementSource.value=null
         }
     }
-    var supplement by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
-    var deleting by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
+    var supplement by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var deleting by rememberSaveable(batchId){mutableStateOf(false)}
     var showSides by rememberSaveable(s.book.id){mutableStateOf(false)}
-    var matchedOpen by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
+    var matchedOpen by rememberSaveable(batchId){mutableStateOf(false)}
     var chosenPeriod by rememberSaveable(batchId){mutableStateOf("")}
     var requestOpen by rememberSaveable(batchId){mutableStateOf(false)}
-    var billChooser by rememberSaveable(active?.batch?.id){mutableStateOf(false)}
-    var billId by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
-    var financialSeedJson by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var billChooser by rememberSaveable(batchId){mutableStateOf(false)}
+    var billId by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var financialSeedJson by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     var repaymentRow by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     val seed=financialSeedJson?.let{vm.repository.json.decodeFromString<StatementSupplementSeed>(it)}
     val route by vm.route.collectAsStateWithLifecycle()
     val returned by vm.statementReturn.collectAsStateWithLifecycle()
-    var financialKind by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
-    var financialAccount by rememberSaveable(active?.batch?.id){mutableStateOf<String?>(null)}
+    var financialKind by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var financialAccount by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     val finance by vm.financialState.collectAsStateWithLifecycle()
     val graph=finance?.takeIf{it.book.id==s.book.id}
     val export=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
-        val batch=active?.batch
-        if(uri!=null&&batch!=null)vm.execute {
+        val batch=active.batch
+        if(uri!=null)vm.execute {
             writeNewTreeDocument(context,uri,"yohaku-statement-${batch.id}.json","application/json"){it.write(batch.originalJson.toByteArray(Charsets.UTF_8))}
         }
     }
-    val activeAccount=s.accounts.firstOrNull{it.id==active?.file?.account_id}
-    val exactByRow=remember(active){active?.result?.exact.orEmpty().associateBy{it.rowId}}
-    val decisionsByRow=remember(active){active?.decisions.orEmpty().associateBy{it.saved.rowId}}
-    val differences=remember(active){active?.result?.differences.orEmpty().map{it.rowId}.toSet()}
+    val activeAccount=s.accounts.first{it.id==active.file.account_id}
+    val exactByRow=remember(active){active.result.exact.associateBy{it.rowId}}
+    val decisionsByRow=remember(active){active.decisions.associateBy{it.saved.rowId}}
+    val differences=remember(active){active.result.differences.map{it.rowId}.toSet()}
     val reviewRows=remember(active,graph){StatementReviewRows(active,graph)}
     val components=reviewRows.components
     val periodIndices=reviewRows.periodIndices
@@ -91,9 +111,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var choosingMore by remember(batchId){mutableStateOf(false)}
     var stale by remember(batchId){mutableStateOf(false)}
     fun preview(next:List<StatementAction>) {
-        if(batchId!=null)vm.repository.dropLocalReview(s.book.id,"batch:$batchId")
+        vm.repository.dropLocalReview(s.book.id,"batch:$batchId")
         trial=null;actions=next;stale=false;choosingMore=false
-        if(next.isNotEmpty()&&batchId!=null)vm.execute{trial=vm.repository.previewStatementActions(s.book.id,batchId,next)}
+        if(next.isNotEmpty())vm.execute{trial=vm.repository.previewStatementActions(s.book.id,batchId,next)}
     }
     fun stage(action:StatementAction) {
         val rest=if(action is StatementAction.Add)actions.filterIsInstance<StatementAction.Add>().filter{it.rowId!=action.rowId}else emptyList()
@@ -110,7 +130,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         vm.navigate("command-submit")
     }
     @Composable fun ComponentFields(index:Int) {
-        val p=active?:return
+        val p=active
         val c=components[index]
         val source=p.file.rows.find{it.row_id==c.row_id}
         val link=p.batch.componentLinks()[index.toString()]
@@ -126,11 +146,11 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         },{bill=it})
         if(c.amount==null)YField(word("原件上的组成金额（可暂留）","原本の内訳金額（保留可）")+" · "+p.file.account_currency,
             supplied,{supplied=it},numeric=true)
-        YButton(word("关联到期次","請求回に関連付け"),{stage(StatementAction.Component(index,bill,c.row_id,supplied))},
+        YButton(word("关联到期次","請求回に関連付け"),{sourceComponent=null;stage(StatementAction.Component(index,bill,c.row_id,supplied))},
             Modifier.testTag("review-component-$index"),primary=true,compact=true,enabled=bills.any{it.id==bill}&&!busy)
-        if(link!=null)YLink(word("解除期次关联","請求回との関連を解除"),{stage(StatementAction.Component(index,null,c.row_id))})
+        if(link!=null)YLink(word("解除期次关联","請求回との関連を解除"),{sourceComponent=null;stage(StatementAction.Component(index,null,c.row_id))})
     }
-    val suggestions=remember(active){active?.result?.differences.orEmpty().associate{it.rowId to it.candidatePostingIds}}
+    val suggestions=remember(active){active.result.differences.associate{it.rowId to it.candidatePostingIds}}
     fun methodConflict(file:StatementFile,row:StatementRow,post:ReconcilePosting)=post.credit&&post.direction=="out"&&
         post.kind in setOf("expense","transfer")&&s.visibleById[post.eventId]?.accountId==post.accountId&&file.paymentConflict(row,post)
     fun rowGroup(file:StatementFile,row:StatementRow):Int {
@@ -143,7 +163,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
     }
     @Composable fun StatementRowView(row:StatementRow) {
-        val p=active?:return
+        val p=active
         val file=p.file
         val exact=exactByRow[row.row_id]
         val manual=decisionsByRow[row.row_id]
@@ -185,7 +205,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             else->word("没有对应的记账","対応する記録なし")
         }
         val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
-        val repay=row.direction=="out" && activeAccount?.type==AccountType.BANK.name &&
+        val repay=row.direction=="out" && activeAccount.type==AccountType.BANK.name &&
             (manual==null||manual.active) && (linked?.kind in setOf("EXPENSE","REPAYMENT") || linked==null&&group==1)
         ReviewRowFrame(row.date,"statement-row-${row.row_id}",source={
             YText((if(row.direction=="in")"+" else "−")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),18,number=true)
@@ -254,7 +274,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 }
                 // The primary fix and the repayment check share one row; links follow underneath.
                 YActionRow{when {
-                    group==1&&activeAccount?.active==true->YButton(word("补记","追加記録"),{supplement=row.row_id},
+                    group==1&&activeAccount.active->YButton(word("补记","追加記録"),{supplement=row.row_id},
                         Modifier.testTag("statement-supplement-${row.row_id}"),primary=true,compact=true,enabled=!busy)
                     correction->YButton(word("更正付款方式","支払方法を訂正"),{
                         stage(StatementAction.Method(row.row_id,requireNotNull(selectedPost).postingId,requireNotNull(method),periods.toIntOrNull(),paymentMonth,fee))
@@ -283,15 +303,26 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }else if(repay)RepayButton()
         },actionPanel=false)
     }
-    LazyPage(chrome,s.book.id,modifier,top={
+    val focused=openRows.find{it.row_id==focusRow}
+    LazyPage(chrome,batchId,modifier,top={
         YTitle(word("核对，心里更有数。","照合して、確かめる。"),"CHECK, DON’T DUPLICATE",word("流水独立保存，手动账目始终为准。","明細は別に保存。手動記録が基準です。"),pageFlow=true)
-        Box(Modifier.heightIn(min=44.dp).testTag("statement-import-entry").clickable(enabled=!busy){vm.navigate("statement-import")},contentAlignment=androidx.compose.ui.Alignment.CenterStart) {
-            YText(word("＋ 交给云端转换流水","＋ クラウドで明細を変換"),10,Modifier.border(1.dp,LocalYohaku.current.line,RoundedCornerShape(20.dp)).padding(horizontal=12.dp,vertical=8.dp),color=LocalYohaku.current.muted)
+        YActionRow {
+            YButton(word("查看账期","照合期間を見る"),{
+                vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
+                    ?: StatementPeriodTarget(s.book.id,active.file.account_id))
+            },Modifier.testTag("statement-batch-period"),inline=true)
+            YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.navigate("statement-import")},
+                Modifier.testTag("statement-import-entry"),inline=true,enabled=!busy)
         }
-        if(projections.isEmpty())YEmpty(word("还没有核对资料。把原始流水交给云端转换，结果确认后会出现在这里。","照合資料はまだありません。元明細をクラウドで変換し、確認した結果がここに並びます。"))
-        if(projections.size>1)YSelect(word("核对批次","照合バッチ"),active?.batch?.id,projections.map{it.batch.id as String? to ((s.accounts.find{a->a.id==it.batch.accountId}?.name?:"")+" · "+it.file.from+" / "+it.file.rows.size)},{vm.selectedStatementBatch.value=it},Modifier.testTag("statement-batch"))
+        if(focused!=null) {
+            ThemeSection(word("本期待核明细","この期間の未照合明細"),"REVIEW")
+            StatementRowView(focused)
+        }
+        if(projections.size>1)YSelect(word("核对批次","照合バッチ"),active.batch.id,projections.map{
+            it.batch.id to ((s.accounts.find{a->a.id==it.batch.accountId}?.name?:"")+" · "+it.file.from+" / "+it.file.rows.size)
+        },{vm.openStatementBatch(it)},Modifier.testTag("statement-batch"))
         if(choosingMore&&actions.isNotEmpty())YButton(word("预览所选补记","選択した追加記録を確認")+" · "+actions.size,{preview(actions)})
-        active?.let { p->
+        active.let { p->
             val file=p.file
             val account=s.accounts.first{it.id==file.account_id}
             UndoLocalReview(vm,s.book.id,"batch:${p.batch.id}")
@@ -325,10 +356,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         }
     }) {
-        active?.let{p->
+        active.let{p->
             val file=p.file
-            activeAccount?.takeIf{file.opening_balance!=null || file.closing_balance!=null || file.rows.any{it.balance_after!=null} || file.statement_info?.total!=null}?.let{account->item("balance-comparison"){StatementItem{StatementBalances(s,account,p,vm){rowId=it}}}}
-            val groups=openRows.groupBy{rowGroup(file,it)}
+            activeAccount.takeIf{file.opening_balance!=null || file.closing_balance!=null || file.rows.any{it.balance_after!=null} || file.statement_info?.total!=null}?.let{account->item("balance-comparison"){StatementItem{StatementBalances(s,account,p,vm){rowId=it}}}}
+            val groups=openRows.filterNot{it==focused}.groupBy{rowGroup(file,it)}
             val standalone=periodIndices.filter{i->
                 (i !in verified||matchedOpen)&&file.rows.none{it.row_id==components[i].row_id&&file.periodComponent(it)}
             }
@@ -376,8 +407,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     StatementInfoFacts(info)
                     StatementLocationLinks(info.locations,origins){originalPage=it}
                     if(verified.isNotEmpty()&&!matchedOpen)YLink(word("查看已核组成","照合済み内訳を見る")+" · "+verified.size,{matchedOpen=true})
-                    if(file.singleBillEvidence()&&activeAccount?.type in listOf("CREDIT","LOAN"))YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
-                    else if(info.scope=="whole_period"&&activeAccount?.type in listOf("CREDIT","LOAN")){
+                    if(file.singleBillEvidence()&&activeAccount.type in listOf("CREDIT","LOAN"))YButton(word("选择正式账单并预览确认","正式な請求を選び確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
+                    else if(info.scope=="whole_period"&&activeAccount.type in listOf("CREDIT","LOAN")){
                         YButton(word("核对本期应付","この期間の支払額を照合"),{requestOpen=true},Modifier.fillMaxWidth().testTag("statement-open-request"),primary=true,enabled=graph!=null)
                     }else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
@@ -393,15 +424,22 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         }}
     }
-    active?.let{p->
+    active.let{p->
         val file=p.file
-        val account=requireNotNull(activeAccount)
+        val account=activeAccount
         sourceComponent?.let{index->components.getOrNull(index)?.let{component->
             if(originalPage==null)YSheet(word("原件组成","原本の内訳"),{sourceComponent=null}){
                 val source=file.rows.find{it.row_id==component.row_id}
-                YText(listOfNotNull(componentLabel(component.kind),component.original_period?:file.statement_info?.original_period,
-                    component.amount?.let{receiptCurrencyText(it.amount,it.currency)},source?.summary,component.source_ref?:source?.source_ref).joinToString(" · "),15)
-                StatementLocationLinks(component.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
+                if(editComponent && index in periodIndices)ComponentFields(index)
+                else {
+                    YText(listOfNotNull(componentLabel(component.kind),component.original_period?:file.statement_info?.original_period,
+                        component.amount?.let{receiptCurrencyText(it.amount,it.currency)},source?.summary,component.source_ref?:source?.source_ref).joinToString(" · "),15)
+                    StatementLocationLinks(component.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
+                    if(editComponent){
+                        if(source!=null)YButton(word("核对所属明细","対応する明細を照合"),{sourceComponent=null;focusRow=source.row_id})
+                        else StatementEvidenceLink(vm,p.evidenceTarget(word("补齐原件组成","原本の内訳を補完")),onOpen={sourceComponent=null})
+                    }
+                }
             }
         }}
         rowId?.let{id->file.rows.find{it.row_id==id}?.let { row-> StatementDifferenceSheet(s,p,projections,row,vm,{rowId=null},{eventId,postedDate,postingId->rowId=null;onActual(eventId,file.account_id,row,postedDate,postingId,p.batch.id)},{event->rowId=null;onRecord(event)},
@@ -510,7 +548,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
             related.mapNotNull{id->batches.find{it.id==id}}.forEach{other->
                 val f=FileProtocols.statement(other.originalJson)
-                YLink(word("查看关联批次","関連資料を見る")+" · "+f.source+" · "+f.from,{showSources=false;vm.selectedStatementBatch.value=other.id})
+                YLink(word("查看关联批次","関連資料を見る")+" · "+f.source+" · "+f.from,{showSources=false;vm.openStatementBatch(other.id)})
             }
         }
         originalPage?.let{StatementSourceSheet(it,vm){originalPage=null}}
@@ -532,11 +570,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 initial=KnownBillDraft(info?.payment_date?:bill.date,value(info?.total),value(info?.principal),value(info?.fees),bill.paymentAccountId))
         } }
     }
-    if(showSides)YSheet(word("同一交易，两端各核对","同じ取引の両側を照合"),{showSides=false}) {
-        val events=s.visibleEvents.filter{it.kind in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name)}
-        if(events.isEmpty())YEmpty(word("尚无转账或还款记录。","振替・返済記録はありません。"))
-        events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date}){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{showSides=false;onRecord(event)})}}
-    }
+    if(showSides)StatementSidesSheet(s,projections,{showSides=false},onRecord)
     val debt=s.accounts.find{it.id==financialAccount}
     fun returnToRow(){vm.statementReturn.value=seed;financialSeedJson=null;financialKind=null;financialAccount=null}
     if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,::returnToRow,eventId=seed?.reviewedPostingId?.let{postings[it]?.eventId},statementSeed=seed)

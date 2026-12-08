@@ -81,7 +81,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     ReadingPoint.AFTER->word("行后","取引後")
 }
 
-@Composable private fun BalanceRow(a:AccountEntity,r:BalanceReading,highlight:Boolean=false,manual:Boolean=false) {
+@Composable internal fun BalanceRow(a:AccountEntity,r:BalanceReading,highlight:Boolean=false,manual:Boolean=false) {
     val t=LocalYohaku.current
     val title=if(highlight)word("首个可证不一致行","最初に差を確認できる明細") else r.basis.label()
     val frame=when(t.id){

@@ -27,7 +27,8 @@ data class MediaImportProgress(val session:String,val current:Int,val total:Int)
 typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRequestTarget
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
 data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
-internal data class CommandStatementSource(val batch:String,val row:String?,val component:Int?)
+internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null)
+internal data class CommandStatementSource(val batch:String,val row:String?,val component:Int?,val focusReview:Boolean=false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(val repository:LedgerRepository,val preferences:AppPreferences,val referenceRates:ReferenceRates=ReferenceRates(preferences,clock=repository.clock),val reminders:com.yohaku.expensetracker.platform.ReminderCoordinator?=null,val locationSource:com.yohaku.expensetracker.platform.CurrentLocationSource?=null,val cloud:com.yohaku.expensetracker.data.cloud.CloudRepository?=null):ViewModel() {
@@ -46,6 +47,23 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val commands by lazy{cloud?.commands?:com.yohaku.expensetracker.data.command.CommandRepository(repository,preferences=preferences)}
     internal val commandStatementSource=MutableStateFlow<CommandStatementSource?>(null)
     val selectedStatementBatch=MutableStateFlow<String?>(null)
+    internal val statementPeriod=MutableStateFlow<StatementPeriodTarget?>(null)
+
+    internal fun openStatementPeriod(target:StatementPeriodTarget?=null) {
+        statementPeriod.value=target
+        selectedStatementBatch.value=null
+        commandStatementSource.value=null
+        statementReturn.value=null
+        navigate("statements")
+    }
+
+    internal fun openStatementBatch(batch:String,period:StatementPeriodTarget?=null,source:CommandStatementSource?=null) {
+        statementPeriod.value=period
+        selectedStatementBatch.value=batch
+        commandStatementSource.value=source
+        statementReturn.value=null
+        navigate("statements")
+    }
     /** Target stays attached to the local picker until submitted or dismissed. */
     val statementCommandSeed=MutableStateFlow<StatementImportSeed?>(null)
     val statementImportSeed=MutableStateFlow<StatementImportSeed?>(null)
@@ -114,7 +132,11 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     }
     var reviewSession:String?=null
         private set
-    fun back(){route.value=if(backStack.isEmpty())"home" else backStack.removeAt(backStack.lastIndex)}
+    fun back(){
+        if(route.value=="statements" && selectedStatementBatch.value!=null && statementPeriod.value!=null)
+            openStatementPeriod(statementPeriod.value)
+        else route.value=if(backStack.isEmpty())"home" else backStack.removeAt(backStack.lastIndex)
+    }
     // Loading appears only initially and for an explicit retry. A subscription restarted after the app returns
     // from the background (camera, another app) keeps the last state, so open sheets and page positions stay composed.
     private var merchantSnapshot:BookSnapshot?=null
@@ -482,7 +504,9 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     }
     private fun entrySaved(bookId:String,d:EntryDraft) {
         haptic(Haptic.Saved)
-        clearEntrySession();backStack.clear();route.value=entryReturnRoute.value.takeIf{it in setOf("statements","rules") }?:"ledger"
+        clearEntrySession()
+        if(entryReturnRoute.value=="statements")returnToRoute("statements")
+        else {backStack.clear();route.value=if(entryReturnRoute.value=="rules")"rules" else "ledger"}
         execute{repository.collectUnusedMedia()}
         notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"记录已保存" else "修改已保存到原条目",if(d.id==null)"記録を保存しました" else "元の記録に変更を保存")
     }
@@ -491,7 +515,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val monthlyReviewMonth=MutableStateFlow<String?>(null)
     fun openMonthlyReview(month:String){monthlyReviewMonth.value=month;navigate("monthly-submit")}
     internal fun openCommandStatement(bookId:String,source:CommandStatementSource)=execute(onSuccess={
-        selectedStatementBatch.value=source.batch;commandStatementSource.value=source;navigate("statements")
+        openStatementBatch(source.batch,source=source)
     }){
         requireNotNull(repository.db.fileWorkflowDao().statement(bookId,source.batch)){"原批次已移除 / 元の明細バッチは削除されています"}
     }

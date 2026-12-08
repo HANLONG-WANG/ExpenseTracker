@@ -1,0 +1,185 @@
+package com.yohaku.expensetracker.ui.features
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.haptics.Haptic
+import com.yohaku.expensetracker.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+internal data class StatementPeriodBook(val evidence:StatementEvidence,val periods:List<StatementDuePeriod>,
+    val skips:List<StatementReviewSkipEntity>) {
+    val reminders=evidence.homeStatementPeriods(periods)
+}
+
+@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate):StatementPeriodBook? {
+    val evidence=statementEvidence() ?: return null
+    return key(evidence.snapshot.book.id) {
+        remember(evidence,today) {
+            vm.repository.db.fileWorkflowDao().reviewSkips(evidence.snapshot.book.id).map { skips->
+                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips),skips)
+            }.flowOn(Dispatchers.Default)
+        }.collectAsStateWithLifecycle(null).value
+    }
+}
+
+internal fun StatementDuePeriod.target()=StatementPeriodTarget(evaluation.bookId,accountId,start.toString(),end.toString())
+internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.MISSING || status==StatementPeriodStatus.PENDING
+
+@Composable internal fun StatementPeriodStatus.label()=when(this){
+    StatementPeriodStatus.MISSING->word("待补资料","資料待ち")
+    StatementPeriodStatus.PENDING->word("待处理","要照合")
+    StatementPeriodStatus.COMPLETE->word("已完成","照合済み")
+    StatementPeriodStatus.SKIPPED->word("已跳过","スキップ済み")
+}
+
+@Composable internal fun StatementPeriodWorkspace(book:StatementPeriodBook,vm:AppViewModel,target:StatementPeriodTarget?,
+    onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,home:Boolean,onClose:()->Unit,
+    container:@Composable (@Composable ()->Unit)->Unit) {
+    val evidence=book.evidence
+    val s=evidence.snapshot
+    val accounts=if(home)s.accounts.filter{a->book.reminders.any{it.accountId==a.id}||a.id==target?.accountId}
+        else s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id}}
+    val account=accounts.find{it.id==target?.accountId} ?: accounts.find{a->book.periods.any{it.accountId==a.id && it.unfinished}} ?: accounts.firstOrNull()
+    val periods=book.periods.filter{p->p.accountId==account?.id && (!home || p.unfinished && account?.statementReminderEnabled==true || p.target()==target)}
+    val period=periods.find{it.start.toString()==target?.from && it.end.toString()==target?.to} ?: periods.firstOrNull{it.unfinished} ?: periods.firstOrNull()
+    val chosen=period?.target() ?: account?.let{StatementPeriodTarget(s.book.id,it.id)}
+    val files=evidence.reviews.filter{it.batch.accountId==account?.id}.sortedByDescending{it.batch.createdAt}
+    var browse by rememberSaveable(account?.id){mutableStateOf(false)}
+    var sides by rememberSaveable{mutableStateOf(false)}
+    var history by rememberSaveable{mutableStateOf(false)}
+    var action by rememberSaveable{mutableStateOf<String?>(null)}
+    var declarationAccount by rememberSaveable{mutableStateOf<String?>(null)}
+    var from by rememberSaveable{mutableStateOf("")}
+    var to by rememberSaveable{mutableStateOf("")}
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    fun review(id:String,start:String,end:String) { declarationAccount=id;from=start;to=end }
+    fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
+        if(home)onClose()
+        vm.openStatementBatch(id,origin,if(row!=null || component!=null)CommandStatementSource(id,row,component,focusReview=true) else null)
+    }
+    fun record(event:EventEntity) {
+        if(home)onClose()
+        onRecord(event)
+    }
+    val next=(if(home)book.reminders else book.periods).firstOrNull{it.unfinished && it.target()!=chosen}
+    val modal=history || declarationAccount!=null || action!=null
+    if(!home || !modal)container {
+        if(!home)YTitle(word("流水核对","明細の照合"),"STATEMENT REVIEW",pageFlow=true)
+        YActionRow {
+            YButton(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),inline=true)
+            if(!home)YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.navigate("statement-import")},Modifier.testTag("statement-import-entry"),inline=true)
+        }
+        if(account!=null) {
+            if(accounts.size>1 || !home)YSelect(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},{id->
+                onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
+            },Modifier.testTag("statement-account"))
+            if(period!=null) {
+                if(periods.size>1 || !home)YSelect(word("选择账期","照合期間"),period.end.toString(),periods.map{
+                    it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
+                },{end->onSelect(periods.first{it.end.toString()==end}.target())},Modifier.testTag("statement-period"))
+                StatementPeriodCard(account,period,next!=null,
+                    onReview={start,end->onSelect(period.target());review(account.id,start,end)},
+                    onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
+                    onImport={seed->if(home)onClose();vm.statementImportSeed.value=seed},
+                    onSkip={onSelect(period.target());action="skip"},
+                    onRestore={onSelect(period.target());action="restore"},
+                    onDisable=if(home)({onSelect(period.target());action="disable"})else null,
+                    onDone={if(next!=null)onSelect(next.target())else onClose()})
+            }else YEmpty(if(account.type=="LOAN")word("借款账户按导入批次核对。","借入口座は取込資料ごとに照合します。")
+                else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
+            if(!home && files.isNotEmpty())YButton(word("查看账户的全部批次","口座の全取込資料を見る")+" (${files.size})",
+                {browse=true},Modifier.testTag("statement-workspace-batch"))
+        }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
+        if(!home)YButton(word("查看转账 / 还款两端关联","振替・返済の両側の関連を見る"),{sides=true},Modifier.testTag("statement-sides"))
+    }
+    if(browse && account!=null)YSheet(account.name+" · "+word("原件批次","取込資料"),{browse=false}){
+        files.forEach{p->YButton(p.file.source+" · "+rangeText(p.file.from,p.file.to),{browse=false;openBatch(p.batch.id,null,null)},
+            Modifier.fillMaxWidth().testTag("statement-file-${p.batch.id}"))}
+    }
+    if(sides)StatementSidesSheet(s,evidence.reviews,{sides=false},onRecord)
+    val reviewed=declarationAccount
+    if(reviewed!=null) {
+        StatementDeclarationConfirmSheet(evidence,vm,reviewed,from,to,{declarationAccount=null},
+            onBatch={id,row,part->
+                val origin=if(!history)chosen else book.periods.firstOrNull{
+                    it.accountId==reviewed && it.evaluation.from<=to && it.evaluation.to>=from
+                }?.target() ?: StatementPeriodTarget(s.book.id,reviewed)
+                declarationAccount=null
+                openBatch(id,row,part,origin)
+            },
+            onPosting={declarationAccount=null;record(s.visibleById.getValue(it.posting.eventId))},
+            whole=period?.let{it.accountId==reviewed && it.evaluation.from==from && it.evaluation.to==to}==true)
+    }else if(history)StatementPeriodHistory(book,vm,{history=false},::review)
+    else if(action!=null && period!=null && account!=null) {
+        val skip=action=="skip"
+        val restore=action=="restore"
+        val title=when{
+            skip->word("跳过本期核对？","この期間をスキップしますか？")
+            restore->word("恢复本期核对？","この期間の照合を再開しますか？")
+            else->word("关闭此户提醒？","この口座の通知をオフにしますか？")
+        }
+        YSheet(title,{if(!busy)action=null}) {
+            ThemeAuditPanel(account.name) {
+                YText(rangeText(period.start.toString(),period.end.toString()),15)
+                YText(if(skip)word("可从核对历史恢复本期。","照合履歴からこの期間を再開できます。")
+                    else if(restore)word("将按现有资料重新显示本期状态。","現在の資料に基づいて照合状態を表示します。")
+                    else word("可在账户编辑中重新开启提醒。","口座の編集で通知を再開できます。"),13)
+            }
+            YButton(if(skip)word("确认跳过","スキップする")else if(restore)word("恢复核对","照合を再開")else word("确认关闭","通知をオフにする"),{
+                vm.execute(onSuccess={vm.haptic(Haptic.Done);action=null}){
+                    val dao=vm.repository.db.fileWorkflowDao()
+                    when {
+                        skip->dao.putReviewSkips(listOf(StatementReviewSkipEntity(s.book.id,account.id,period.end.toString(),vm.repository.clock.millis())))
+                        restore->dao.deleteReviewSkip(s.book.id,account.id,period.end.toString())
+                        else->vm.repository.dao.setStatementReminder(s.book.id,account.id,false)
+                    }
+                }
+            },Modifier.testTag("statement-due-confirm"),primary=true,enabled=!busy)
+            YButton(word("取消","キャンセル"),{action=null},Modifier.testTag("statement-due-cancel"))
+        }
+    }
+}
+
+@Composable private fun StatementPeriodHistory(book:StatementPeriodBook,vm:AppViewModel,onClose:()->Unit,onReview:(String,String,String)->Unit) {
+    val evidence=book.evidence
+    val accounts=evidence.snapshot.accounts.associateBy{it.id}
+    val dao=vm.repository.db.fileWorkflowDao()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    YSheet(word("核对历史","照合履歴"),onClose) {
+        if(book.skips.isEmpty() && evidence.statuses.isEmpty())YEmpty(word("暂无跳过或确认记录。","スキップ・確認の履歴はまだありません。"))
+        for(status in evidence.statuses.sortedByDescending{it.row.confirmedAt}) {
+            val row=status.row
+            ThemeAuditPanel(accounts.getValue(row.accountId).name) {
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    YText(statementDeclarationLabel(status),15)
+                    YText(word("确认时间","確認日時")+" · "+Instant.ofEpochMilli(row.confirmedAt).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),12)
+                    if(!status.valid)YButton(word("重新核实此区间","この期間を再確認"),{onReview(row.accountId,row.from,row.to)},primary=true)
+                    YButton(word("撤销确认","確認を取り消す"),{vm.execute{dao.deleteNoActivity(row.bookId,row.accountId,row.from)}},
+                        Modifier.testTag("no-activity-revoke-${row.accountId}-${row.from}"),enabled=!busy)
+                }
+            }
+        }
+        for(skip in book.skips.sortedByDescending{it.periodEnd}) {
+            ThemeAuditPanel(accounts[skip.accountId]?.name ?: skip.accountId) {
+                YText(word("已跳过 · 截至 ","スキップ済み · 締め日 ")+skip.periodEnd,15)
+                YButton(word("恢复本期核对","この期間の照合を再開"),{vm.execute{dao.deleteReviewSkip(skip.bookId,skip.accountId,skip.periodEnd)}},
+                    Modifier.padding(top=8.dp).testTag("statement-restore-${skip.accountId}-${skip.periodEnd}"),enabled=!busy)
+            }
+        }
+    }
+}

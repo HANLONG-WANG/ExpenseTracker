@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.data.db.EventEntity
+import com.yohaku.expensetracker.domain.model.EntryKind
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
@@ -183,4 +185,12 @@ import com.yohaku.expensetracker.ui.theme.*
         YText(word("恢复该次变更前的账目和关联。原始流水可继续查看。","直前の変更前の記録と関連に戻します。元明細は引き続き参照できます。"),13)
         YButton(word("确认撤销","取消を確定"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},primary=true)
     }}
+}
+
+@Composable internal fun StatementSidesSheet(s:BookSnapshot,projections:List<StatementReviewProjection>,onClose:()->Unit,onRecord:(EventEntity)->Unit) {
+    YSheet(word("同一交易，两端各核对","同じ取引の両側を照合"),onClose) {
+        val events=s.visibleEvents.filter{it.kind in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name)}
+        if(events.isEmpty())YEmpty(word("尚无转账或还款记录。","振替・返済記録はありません。"))
+        events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date}){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{onClose();onRecord(event)})}}
+    }
 }

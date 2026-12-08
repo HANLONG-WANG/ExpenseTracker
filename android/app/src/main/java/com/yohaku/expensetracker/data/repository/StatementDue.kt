@@ -131,7 +131,11 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
 }
 
 internal fun StatementEvidence.homeStatementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>):List<StatementDuePeriod> {
+    return homeStatementPeriods(statementPeriods(today,skips))
+}
+
+internal fun StatementEvidence.homeStatementPeriods(periods:List<StatementDuePeriod>):List<StatementDuePeriod> {
     val reminders=snapshot.accounts.filter{it.statementReminderEnabled}.map{it.id}.toSet()
-    return statementPeriods(today,skips).filter{it.accountId in reminders &&
+    return periods.filter{it.accountId in reminders &&
         it.status in setOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.PENDING)}
 }
