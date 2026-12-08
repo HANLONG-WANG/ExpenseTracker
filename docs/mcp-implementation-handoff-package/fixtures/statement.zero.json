@@ -1,0 +1,15 @@
+{
+  "kind": "yohaku.statement",
+  "version": 1,
+  "file_id": "00000000-0000-4000-8000-000000000021",
+  "book_id": "00000000-0000-4000-8000-000000000002",
+  "account_id": "00000000-0000-4000-8000-000000000003",
+  "account_currency": "JPY",
+  "from": "2026-10-01",
+  "to": "2026-10-31",
+  "date_basis": "posted_date",
+  "complete": true,
+  "source": "銀行利用明細 2026-10-01 ～ 2026-10-31 取引件数 0 件",
+  "issues": [],
+  "rows": []
+}

@@ -28,17 +28,64 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val target by vm.statementPeriod.collectAsStateWithLifecycle()
     val evidence=statementEvidence() ?: return
+    val guide by vm.statementGuide.collectAsStateWithLifecycle()
+    val route by vm.route.collectAsStateWithLifecycle()
+    val currentGuide=guide?.takeIf{it.period==target && it.period.bookId==s.book.id && route=="statements"}
+    if(currentGuide!=null && evidence.reviews.any{it.batch.id==currentGuide.batchId}) {
+        GuidedStatementReview(evidence,vm,currentGuide,selected,onRecord)
+    }
     val batch=evidence.reviews.firstOrNull{it.batch.id==selected}
     if(batch==null) {
         val today by vm.today.collectAsStateWithLifecycle()
-        val book=statementPeriodBook(vm,today) ?: return
-        StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},{vm.statementPeriod.value=it},onRecord,
+        val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id}) ?: return
+        StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,
             home=false,onClose=vm::back) { body->
             LazyPage(chrome,s.book.id,modifier,top=body){}
         }
         return
     }
     StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,chrome)
+}
+
+/** Wait for the saved batch in the live projection before choosing a destination. */
+@Composable private fun GuidedStatementReview(evidence:StatementEvidence,vm:AppViewModel,guide:StatementImportGuide,
+    selected:String?,onRecord:(EventEntity)->Unit) {
+    val period=guide.period
+    val from=requireNotNull(period.from)
+    val to=requireNotNull(period.to)
+    val facts=remember(evidence,period){evidence.evaluateStatementDeclaration(period.accountId,from,to)}
+    val row=facts.rows.firstOrNull{!it.resolved}
+    val part=facts.components.firstOrNull{!it.resolved}
+    val blocker=when {
+        row!=null->CommandStatementSource(row.key.batchId,row.key.rowId,null,focusReview=true)
+        part!=null->CommandStatementSource(part.batchId,null,part.index,focusReview=true)
+        facts.issues.isNotEmpty()->CommandStatementSource(facts.issues.first().batchId,null,null,focusReview=true)
+        else->null
+    }
+    val conflict=facts.conflicts.firstOrNull()
+    // A manual return to the period should not bounce back to the same unfinished row.
+    LaunchedEffect(guide,blocker,conflict,selected) {
+        if(guide.reviewing)return@LaunchedEffect
+        if(blocker!=null && guide.located!=blocker) {
+            vm.statementGuide.value=guide.copy(located=blocker,locatedPosting=null)
+            vm.openStatementBatch(blocker.batch,period,blocker)
+        }else if(blocker==null && conflict!=null && conflict.posting.id!=guide.locatedPosting){
+            vm.statementGuide.value=guide.copy(located=null,locatedPosting=conflict.posting.id)
+            if(selected!=null)vm.openStatementPeriod(period)
+            onRecord(evidence.snapshot.visibleById.getValue(conflict.posting.eventId))
+        }else if(facts.eligible(StatementDeclarationMode.ALL_LISTED)){
+            if(selected!=null)vm.openStatementPeriod(period)
+            vm.statementGuide.value=guide.copy(reviewing=true)
+        }
+    }
+    if(guide.reviewing && selected==null)StatementDeclarationConfirmSheet(evidence,vm,period.accountId,from,to,
+        onClose={vm.statementGuide.value=null},
+        onBatch={id,r,i->
+            val source=CommandStatementSource(id,r,i,focusReview=true)
+            vm.statementGuide.value=guide.copy(located=source,reviewing=false)
+            vm.openStatementBatch(id,period,source)
+        },
+        onPosting={onRecord(evidence.snapshot.visibleById.getValue(it.posting.eventId))})
 }
 
 @Composable private fun StatementBatchScreen(s:BookSnapshot,vm:AppViewModel,active:StatementReviewProjection,onRecord:(EventEntity)->Unit,
@@ -311,7 +358,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
                     ?: StatementPeriodTarget(s.book.id,active.file.account_id))
             },Modifier.testTag("statement-batch-period"),inline=true)
-            YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.navigate("statement-import")},
+            YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.openStatementConversion(StatementImportSeed(s.book.id,active.file.account_id,"",
+                from=vm.statementPeriod.value?.from,to=vm.statementPeriod.value?.to,batchId=active.batch.id))},
                 Modifier.testTag("statement-import-entry"),inline=true,enabled=!busy)
         }
         if(focused!=null) {

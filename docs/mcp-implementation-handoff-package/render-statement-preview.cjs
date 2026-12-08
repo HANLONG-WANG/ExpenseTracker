@@ -9,7 +9,7 @@ const compiled = buildSync({entryPoints:[source], jsx:'automatic', format:'cjs',
 const component = {exports:{}};
 new Function('require','module','exports',compiled)(require,component,component.exports);
 const cases = process.argv.slice(2);
-const pages = (cases.length ? cases : ['statement.period','statement.partial']).map(name=>{
+const pages = (cases.length ? cases : ['statement.period','statement.partial','statement.zero']).map(name=>{
  const data=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures',name+'.json'),'utf8'));
  return renderToStaticMarkup(React.createElement(component.exports.StatementPreview,{data,language:'zh'}));
 });

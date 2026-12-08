@@ -24,7 +24,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 ## 银行/信用卡转换
 
 1. 从任务附带的标识说明中，将 `book_id`、`account_id`、`account_currency` 原样填入。不要按账户名称猜ID，不需要完整卡号。
-2. 填写 `file_id`、`from`/`to`（包含首尾；表示原件能证明已完整列出交易的日期范围，不是首末笔交易日。原件印有查询/对象期间时照填；能看到边界外相邻交易时可延伸到该交易的次日/前一日，该行不入 rows；都没有时按首末笔交易日填，不用请求范围补足）、`source`、`complete`、`issues`。缺页/筛选/缺行时 `complete:false`。`issues` 只写看了页面也看不出、需要用户处理的具体问题（某行看不清、缺页等），每条一句并指明哪一行，没有就留空；不写规则说明、免责声明或“无法核对”类的话，匹配和差额由应用计算。
+2. 填写 `file_id`、`source` 和原件实际列示的闭区间 `from/to`。优先读取查询期间抬头。连续列表若能看见边界外相邻交易，可取该交易的次日或前一日作边界，排除边界外交易。单笔详情或局部截图使用可见交易日期，并填 `complete:false`。仅因范围有限，`issues` 留空。真实辨识疑点逐条保留行号与原文。只有原件明确列出期间且明示零笔时，才填 `rows:[]` 和 `complete:true`。空白、缺页或无法判断实际期间时设 `needs_info`，请求带期间抬头的明细或缺少的页。请求中的目标日期只用于手机定位。
 3. 明确 `date_basis`：`posted_date` 表示实际入账日，`occurred_date` 表示交易发生日。每行 `date` 必须采用该语义；若对应可选日期也提供，两者必须相同。银行账户通常用入账日，信用卡通常用明细列出的利用日；按资料格式判断，只有资料本身确实看不出时才向用户核对。收支方向按金额栏或正负号判断。
 4. 每行填写唯一 `row_id`、`date`、`direction`、`settlement`、`summary`；银行原流水号/页行号放 `source_ref`。同日同额真实多笔必须保留各行。摘要原文保留，转换辅助解释另放 `note`。
 5. `settlement` 是此账户的实际入账金额（币种必须与账户一致），流入in、流出out。信用卡消费out、还款退款in。银行付款out、收款in。可选 `original`、`occurred_date`、`posted_date`、`fees`、`exchange_rate` 只填已知事实；`event_hint` 可为expense/income/transfer/repayment/refund/borrowing，仅辅助查找。
@@ -44,7 +44,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 
 换生成的文件／行 ID 或行顺序后，内容指纹仍能找到原批次；引用本批行的组成跟随行一起比较。补页形成新证据版本时分配新 file_id，原批次及原 JSON 保留。JSON 中可恢复来源身份；云端上传暂存图片不随整库附件离线备份。
 
-从账户或差额处发起时，创建上下文可有 `account_type` 和 `statement_target`。目标含 bookId/accountId、所选 month 或 from/to、已知 paymentDate、问题 note；补图可有 batchId/rowId；已有领取记录时 previousResult 固定创建补图任务时的 taskId、resultId 和 version。具体期次可有 billId。它们用于手机回到同一问题。覆盖、余额与期次仍须取自原件；账单扣款月份可以不同于交易区间。明细未声明完整顺序和余额是否含所有分录，校验器只核对单个余额的格式、币种、日期和范围。
+从账户或差额处发起时，创建上下文可有 `account_type` 和 `statement_target`。目标含 bookId/accountId、所选 month 或 from/to、已知 paymentDate、问题 note；补图可有 batchId/rowId；已有领取记录时 previousResult 固定创建补图任务时的 taskId、resultId 和 version。具体期次可有 billId。手机在领取预览中分别显示原件范围、笔数和目标账期。局部原件可选择「导入，这就是本期全部」，经本地试匹配、处理待核项目、逐笔确认整期清单后取得人工覆盖。覆盖、余额与期次仍须取自原件；账单扣款月份可以不同于交易区间。明细未声明完整顺序和余额是否含所有分录，校验器只核对单个余额的格式、币种、日期和范围。
 
 领取经预览保存为本地资料。整期、暂定、状态或期别未证实的头只作待对正资料。只有 confirmed + single_installment、原币种一致、扣款日与合计及已知拆分符合账单规则，才开放单期确认预览。原件按输入 ID 与 SHA-256 打开；同一任务各结果版本保留当时的来源。完整备份可在新设备恢复识别 JSON 和来源身份；离线缺图可从同一站点取回原件或补图。
 

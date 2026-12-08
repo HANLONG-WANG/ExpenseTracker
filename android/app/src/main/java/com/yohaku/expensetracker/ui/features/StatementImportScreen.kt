@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -33,16 +35,53 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }
 }
 
-/** Shared by verified cloud results; saving stays with the caller. */
-@Composable internal fun StatementPreviewContent(s:BookSnapshot,vm:AppViewModel,p:StatementImportPreview,overlap:Boolean,onOverlap:(Boolean)->Unit,busy:Boolean,onConfirm:()->Unit,onCancel:()->Unit,onArchive:(()->Unit)?=null) {
+/** Some request seeds locate a row or a bill. Only an actual account cycle is a whole-period target. */
+private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImportSeed?):StatementPeriodTarget? {
+    val from=seed?.from ?: return null
+    val to=seed.to ?: return null
+    if(seed.bookId!=s.book.id || file.account_id!=seed.accountId || duplicateBatchId!=null)return null
+    if(file.from>to || file.to<from || file.complete && file.issues.isEmpty() && file.from<=from && file.to>=to)return null
+    val account=s.accounts.firstOrNull{it.id==seed.accountId && it.active && it.type in setOf("BANK","CREDIT")} ?: return null
+    val cycle=statementCycles(account,s.cardRules).takeWhile{it.start.toString()<=from}.lastOrNull() ?: return null
+    return if(cycle.start.toString()==from && cycle.end.toString()==to)StatementPeriodTarget(seed.bookId,seed.accountId,from,to) else null
+}
+
+@Composable internal fun StatementPreviewContent(s:BookSnapshot,vm:AppViewModel,p:StatementImportPreview,
+    seed:StatementImportSeed?,busy:Boolean,onCancel:()->Unit,onSaved:()->Unit,
+    save:suspend (Boolean)->String={overlap->vm.repository.saveStatement(s.book.id,p,overlap)},
+    allowArchive:Boolean=false) {
     LaunchedEffect(p){if(p.duplicateBatchId!=null||p.overlappingBatchIds.isNotEmpty())vm.haptic(Haptic.Warning)}
     val account=s.accounts.first{it.id==p.file.account_id}
+    val period=remember(s.accounts,s.cardRules,p,seed){p.guidedPeriod(s,seed)}
+    val trial=period?.let{target->key(p,target){
+        remember(s,p,target){vm.repository.previewDeclaration(s,p,requireNotNull(target.from),requireNotNull(target.to))}
+            .collectAsStateWithLifecycle(null).value
+    }}
+    var selected by rememberSaveable(p.fingerprint,period){mutableStateOf(false)}
+    var overlap by rememberSaveable(p.fingerprint){mutableStateOf(false)}
+    var saving by remember(p){mutableStateOf(false)}
+    val canGuide=trial!=null && trial.issues.isEmpty() && p.file.issues.isEmpty()
+    val guided=selected && canGuide
+    val canSave=!saving && !busy && (p.duplicateBatchId!=null || p.overlappingBatchIds.isEmpty() || overlap)
+    fun submit(open:Boolean) {
+        if(saving)return
+        saving=true
+        val destination=period.takeIf{guided}
+        var id:String?=null
+        vm.execute(onSuccess={
+            vm.haptic(Haptic.Done)
+            onSaved()
+            if(open)vm.reviewImportedStatement(requireNotNull(id),destination)
+        },onComplete={saving=false}){id=save(overlap)}
+    }
     Panel(Modifier.testTag("statement-preview")) {
         YText(word("导入预览","取込プレビュー"),19)
         RecordFacts(listOf(word("账本","帳簿") to s.book.name,word("账户","口座") to account.name,
-            word("日期范围","期間") to "${p.file.from} — ${p.file.to}",word("笔数","件数") to p.file.rows.size.toString(),
+            word("原件实际范围","原本の対象期間") to "${p.file.from} — ${p.file.to}",word("笔数","件数") to p.file.rows.size.toString(),
             word("转出合计","出金合計") to receiptCurrencyText(p.outgoing.toPlainString(),p.file.account_currency),
             word("转入合计","入金合計") to receiptCurrencyText(p.incoming.toPlainString(),p.file.account_currency)))
+        if(p.file.complete && p.file.rows.isEmpty() && p.file.issues.isEmpty())
+            YText(word("原件列示 0 笔","原本の記載は 0 件"),14,Modifier.testTag("statement-explicit-zero"))
         val line=LocalYohaku.current.line
         Column(Modifier.fillMaxWidth().drawBehind{drawLine(line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=7.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
             p.file.rows.take(3).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -56,11 +95,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
         if(p.overlappingBatchIds.isNotEmpty()&&p.duplicateBatchId==null) {
             YText(word("与已导入的 ${p.overlappingBatchIds.size} 份流水区间重叠。","取込済みの明細 ${p.overlappingBatchIds.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)
-            YToggle(word("仍然单独导入这一份","この明細も別に取り込む"),overlap,onOverlap,Modifier.testTag("statement-accept-overlap"))
+            YToggle(word("仍然单独导入这一份","この明細も別に取り込む"),overlap,{overlap=it},Modifier.testTag("statement-accept-overlap"))
         }
+        if(period!=null)StatementImportGuideOption(period,trial,guided,canGuide && !busy && !saving,{selected=it})
         YActionRow {
-            YButton(word("确认导入，开始核对","確認して照合開始"),onConfirm,Modifier.testTag("statement-confirm-import"),primary=true,enabled=!busy&&(p.duplicateBatchId!=null||p.overlappingBatchIds.isEmpty()||overlap))
-            onArchive?.let{YButton(word("仅归档","資料を保存"),it,Modifier.testTag("statement-archive-only"),enabled=!busy&&(p.duplicateBatchId!=null||p.overlappingBatchIds.isEmpty()||overlap))}
+            YButton(word("确认导入，开始核对","確認して照合開始"),{submit(true)},Modifier.testTag("statement-confirm-import"),primary=true,enabled=canSave)
+            if(allowArchive)YButton(word("仅归档","資料を保存"),{submit(false)},Modifier.testTag("statement-archive-only"),enabled=canSave && !guided)
             YButton(word("放弃预览","プレビューを破棄"),onCancel,Modifier.testTag("statement-cancel-preview"),enabled=!busy)
         }
     }
@@ -70,6 +110,32 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         YText(word("来源：","出典：")+p.file.source,11)
         p.file.issues.forEach{YText(it,12,color=LocalYohaku.current.warm)}
         p.file.statement_info?.let{StatementInfoFacts(it)}
+    }
+}
+
+@Composable private fun StatementImportGuideOption(period:StatementPeriodTarget,trial:StatementDeclarationEvaluation?,
+    selected:Boolean,enabled:Boolean,onChange:(Boolean)->Unit) {
+    val t=LocalYohaku.current
+    val frame=when(t.id){
+        "journal"->Modifier.background(Color(0xfffff7e3)).drawBehind{
+            drawLine(t.warm,Offset(4.dp.toPx(),0f),Offset(4.dp.toPx(),size.height),1.dp.toPx())
+        }
+        "objects"->Modifier.background(Color(0xffe8e9dc),RoundedCornerShape(16.dp))
+        else->Modifier.drawBehind{
+            drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx())
+            drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())
+        }
+    }
+    Column(Modifier.fillMaxWidth().then(frame).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        YText(word("目标账期","対象期間")+" · "+rangeText(requireNotNull(period.from),requireNotNull(period.to)),12,color=t.muted)
+        YToggle(word("导入，这就是本期全部","この期間はこれですべてとして取り込む"),selected,onChange,
+            Modifier.testTag("statement-guide-toggle"),enabled=enabled)
+        YText(when {
+            trial==null->word("正在试核对…","照合中…")
+            trial.blockerCount==0->word("导入后可直接核实整期清单","取込後に期間全体の明細を確認できます")
+            else->word("需先处理 ${trial.blockerCount} 项","${trial.blockerCount} 件の確認が先に必要です")
+        },13,Modifier.testTag("statement-guide-estimate"),color=t.accent)
+        trial?.issues?.map{it.text}?.distinct()?.forEach{YText(it,12,color=t.warm)}
     }
 }
 

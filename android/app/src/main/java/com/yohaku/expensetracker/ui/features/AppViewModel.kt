@@ -28,6 +28,9 @@ typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRe
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
 data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
 internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null)
+internal data class StatementImportGuide(val period:StatementPeriodTarget,val batchId:String,
+    val located:CommandStatementSource?=null,val locatedPosting:String?=null,val reviewing:Boolean=false)
+
 internal data class CommandStatementSource(val batch:String,val row:String?,val component:Int?,val focusReview:Boolean=false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -49,8 +52,28 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val selectedStatementBatch=MutableStateFlow<String?>(null)
     internal val statementPeriod=MutableStateFlow<StatementPeriodTarget?>(null)
 
-    internal fun openStatementPeriod(target:StatementPeriodTarget?=null) {
+    internal val statementGuide=MutableStateFlow<StatementImportGuide?>(null)
+    internal var conversionTarget:StatementImportSeed?=null
+        private set
+
+    internal fun openStatementConversion(target:StatementImportSeed?) {
+        conversionTarget=target
+        navigate("statement-import")
+    }
+
+    internal fun selectStatementPeriod(target:StatementPeriodTarget?) {
+        if(statementGuide.value?.period!=target)statementGuide.value=null
         statementPeriod.value=target
+    }
+
+    internal fun reviewImportedStatement(batchId:String,period:StatementPeriodTarget?) {
+        if(period==null){openStatementBatch(batchId);return}
+        statementGuide.value=StatementImportGuide(period,batchId)
+        openStatementPeriod(period)
+    }
+
+    internal fun openStatementPeriod(target:StatementPeriodTarget?=null) {
+        selectStatementPeriod(target)
         selectedStatementBatch.value=null
         commandStatementSource.value=null
         statementReturn.value=null
@@ -58,7 +81,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     }
 
     internal fun openStatementBatch(batch:String,period:StatementPeriodTarget?=null,source:CommandStatementSource?=null) {
-        statementPeriod.value=period
+        selectStatementPeriod(period)
         selectedStatementBatch.value=batch
         commandStatementSource.value=source
         statementReturn.value=null
@@ -112,15 +135,22 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun markEntryBaseline(){entryBaseline=entry.value}
     private fun openDraft(bookId:String){persistDraft(bookId);markEntryBaseline()}
     private val backStack=mutableListOf<String>()
+    private fun setRoute(page:String) {
+        val inStatementFlow=page=="statements" || page=="detail" ||
+            page in setOf("category-picker","entry") && entryReturnRoute.value in setOf("statements","detail")
+        if(!inStatementFlow)statementGuide.value=null
+        if(page!="statement-import" && "statement-import" !in backStack)conversionTarget=null
+        route.value=page
+    }
     fun navigate(page:String) {
         if(page==route.value)return
         if(page in listOf("home","analysis","life","accounts"))backStack.clear() else backStack.add(route.value)
-        route.value=page
+        setRoute(page)
     }
     fun returnToRoute(page:String){
         val index=backStack.indexOfLast{it==page}
         if(index>=0)backStack.subList(index,backStack.size).clear() else backStack.clear()
-        route.value=page
+        setRoute(page)
     }
     private fun clearEntrySession(){
         entry.value=null
@@ -135,7 +165,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun back(){
         if(route.value=="statements" && selectedStatementBatch.value!=null && statementPeriod.value!=null)
             openStatementPeriod(statementPeriod.value)
-        else route.value=if(backStack.isEmpty())"home" else backStack.removeAt(backStack.lastIndex)
+        else setRoute(if(backStack.isEmpty())"home" else backStack.removeAt(backStack.lastIndex))
     }
     // Loading appears only initially and for an explicit retry. A subscription restarted after the app returns
     // from the background (camera, another app) keeps the last state, so open sheets and page positions stay composed.
@@ -150,6 +180,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         .onEach{value->
             retryPending=false
             (value as? AppState.Ready)?.snapshot?.let{s->
+                if(statementGuide.value?.period?.bookId!=s.book.id)statementGuide.value=null
                 val previous=merchantSnapshot?.takeIf{it.book.id==s.book.id}
                 if(previous!=null)syncOpenMerchant(previous,s)
                 merchantSnapshot=s
@@ -226,7 +257,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         val review=bookOperationReview.value?:return
         var saved=false
         execute(onSuccess={
-            if(saved){haptic(when(review.operation){BookOperation.TRASH,BookOperation.PURGE->Haptic.Removed;BookOperation.RESTORE,BookOperation.UNARCHIVE->Haptic.Restored;BookOperation.ARCHIVE->Haptic.Done});bookOperationReview.value=null;clearEntrySession();backStack.clear();route.value="book-management"}
+            if(saved){haptic(when(review.operation){BookOperation.TRASH,BookOperation.PURGE->Haptic.Removed;BookOperation.RESTORE,BookOperation.UNARCHIVE->Haptic.Restored;BookOperation.ARCHIVE->Haptic.Done});bookOperationReview.value=null;clearEntrySession();backStack.clear();setRoute("book-management")}
         }) {
             saved=repository.commitBookOperation(review)
             if(!saved) {
@@ -260,6 +291,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         }
     }
     fun startEntry(snapshot:BookSnapshot,kind:EntryKind=EntryKind.EXPENSE,activityId:String?=null,treatFriendId:String?=null,merchantId:String?=null,accountId:String?=null):Boolean {
+        statementGuide.value=null
         if(kind==EntryKind.TRANSFER){startTransfer(snapshot,accountId);return true}
         val next=try { snapshot.newEntryDraft(kind,LocalDate.now(repository.clock).toString(),activityId,treatFriendId,merchantId,accountId) }
         catch(e:IllegalArgumentException){error.value=e.message;haptic(Haptic.Error);return false}
@@ -307,7 +339,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         // Defaults of the new kind are clean; retained user content must stay outside that baseline.
         entryBaseline=next.copy(date=entryBaseline?.date?:current.date,mediaSession=current.mediaSession,mediaInitialized=current.mediaInitialized)
         entry.value=next.copy(note=current.note,mediaSession=current.mediaSession,mediaInitialized=current.mediaInitialized,attachmentIds=current.attachmentIds,receiptFileIds=current.receiptFileIds)
-        route.value=if(kind==EntryKind.TRANSFER)"entry"else"category-picker";persistDraft(snapshot.book.id)
+        setRoute(if(kind==EntryKind.TRANSFER)"entry"else"category-picker");persistDraft(snapshot.book.id)
     }
     fun persistDraft(bookId:String) {
         val original=entry.value?:return
@@ -347,7 +379,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         var saved=false
         execute(onSuccess={if(saved){
             haptic(Haptic.Done);occurrenceLinkReview.value=null
-            if(paymentDraft!=null){entry.value=null;backStack.clear();route.value=entryReturnRoute.value;execute{repository.collectUnusedMedia()}}
+            if(paymentDraft!=null){entry.value=null;backStack.clear();setRoute(entryReturnRoute.value);execute{repository.collectUnusedMedia()}}
             onDone()
         }}) {
             saved=repository.commitOccurrenceLink(review,discardPaymentDraft=paymentDraft!=null)
@@ -505,8 +537,8 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     private fun entrySaved(bookId:String,d:EntryDraft) {
         haptic(Haptic.Saved)
         clearEntrySession()
-        if(entryReturnRoute.value=="statements")returnToRoute("statements")
-        else {backStack.clear();route.value=if(entryReturnRoute.value=="rules")"rules" else "ledger"}
+        if(entryReturnRoute.value=="statements" || entryReturnRoute.value=="detail" && statementGuide.value!=null)returnToRoute("statements")
+        else {backStack.clear();setRoute(if(entryReturnRoute.value=="rules")"rules" else "ledger")}
         execute{repository.collectUnusedMedia()}
         notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"记录已保存" else "修改已保存到原条目",if(d.id==null)"記録を保存しました" else "元の記録に変更を保存")
     }

@@ -347,7 +347,6 @@ private fun CloudPhase.step()=when(this) {
     var statement by remember(claim.resultId){mutableStateOf<StatementImportPreview?>(null)}
     var receipt by remember(claim.resultId){mutableStateOf<ReceiptBackfillPreview?>(null)}
     var previewError by remember(claim.resultId){mutableStateOf<String?>(null)}
-    var overlap by rememberSaveable(claim.resultId){mutableStateOf(false)}
     LaunchedEffect(claim.resultId) {
         if(claim.type=="general")return@LaunchedEffect
         try {
@@ -381,19 +380,17 @@ private fun CloudPhase.step()=when(this) {
             YButton(word("报告无法导入","取込不可を報告"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("已报告导入失败 / 取込失敗を報告しました")}){cloud.reportFailed(claim)}},Modifier.testTag("cloud-report-failed"),enabled=!busy)
         }
         statement?.let{p->
-            fun archive(open:Boolean){
-                var id:String?=null
-                vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("资料已归档 / 資料を保存しました");if(open)vm.openStatementBatch(requireNotNull(id))}) {
-                    id=try{cloud.saveClaimedStatement(claim,p,overlap)}catch(e:Exception){cloud.reportFailed(claim);throw e}
-                }
-            }
-            StatementPreviewContent(s,vm,p,overlap,{overlap=it},busy,onConfirm={archive(true)},onCancel=onClose,onArchive={archive(false)})
+            StatementPreviewContent(s,vm,p,claim.statementTarget,busy,onClose,
+                onSaved={onDone("资料已归档 / 資料を保存しました")},allowArchive=true,
+                save={overlap->try{cloud.saveClaimedStatement(claim,p,overlap)}
+                    catch(e:CancellationException){throw e}
+                    catch(e:Exception){cloud.reportFailed(claim);throw e}})
         }
         if(claim.type=="general") {
             ReceiptPaper{YText(claim.text.take(4000),11)}
             YButton(word("选择文件夹保存结果","フォルダを選んで保存"),{directory.launch(null)},Modifier.fillMaxWidth().testTag("cloud-general-save"),primary=true,enabled=!busy)
         }
-        YLink(word("稍后再领取","あとで受け取る"),onClose,Modifier.testTag("cloud-claim-later"))
+        if(!busy)YLink(word("稍后再领取","あとで受け取る"),onClose,Modifier.testTag("cloud-claim-later"))
     }
 }
 
@@ -451,13 +448,19 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
+@Composable private fun StatementImageHint() {
+    YText(word("优先截取带期间抬头的明细列表。","対象期間の見出しが入るように明細一覧を撮影してください。"),
+        13,Modifier.testTag("statement-image-hint"),color=LocalYohaku.current.muted)
+}
+
 /** Bank files travel with an identifiers file; the target account is fixed when the task is created. The caller frames the entry. */
 @Composable internal fun CloudStatementHandoff(s:BookSnapshot,vm:AppViewModel) {
     val cloud=vm.cloud?:return
     val busy by vm.busy.collectAsStateWithLifecycle()
     val ready=cloudReady(vm)
+    val seed=vm.conversionTarget?.takeIf{it.bookId==s.book.id}
     var open by rememberSaveable(s.book.id){mutableStateOf(false)}
-    var account by rememberSaveable(s.book.id){mutableStateOf(s.accounts.firstOrNull()?.id.orEmpty())}
+    var account by rememberSaveable(s.book.id){mutableStateOf(seed?.accountId ?: s.accounts.firstOrNull()?.id.orEmpty())}
     var title by rememberSaveable(s.book.id){mutableStateOf("")}
     var note by rememberSaveable(s.book.id){mutableStateOf("")}
     var files by remember(s.book.id){mutableStateOf(listOf<Uri>())}
@@ -468,12 +471,15 @@ private fun CloudPhase.step()=when(this) {
     else YButton(word("连接云端分析台","クラウド分析デスクに接続"),{vm.navigate("cloud")},Modifier.fillMaxWidth().testTag("statement-cloud-connect"),primary=true)
     if(open)YSheet(word("交给云端转换流水","明細の変換を依頼"),{if(!busy)open=false}) {
         YSelect(word("目标账户","対象口座"),account,s.accounts.map{it.id to "${it.name} · ${it.currency}"},{account=it},columns=2)
+        val target=seed?.takeIf{it.accountId==account}
+        if(target?.from!=null && target.to!=null)YText(word("目标账期","対象期間")+" · "+rangeText(target.from,target.to),13)
         YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("statement-cloud-title"))
         YField(word("资料来源与日期范围（可选）","資料の出典と期間（任意）"),note,{note=it},Modifier.testTag("statement-cloud-note"),multiline=true)
+        StatementImageHint()
         CloudPickedFiles(files,{files=files-it})
         YButton(word("添加银行资料","銀行資料を追加"),{picker.launch(arrayOf("*/*"))},Modifier.fillMaxWidth().testTag("statement-cloud-files"),enabled=!busy)
         YText(word("每份文件须小于 100 MB，一个任务对应一个账户。","各ファイルは100 MB未満、1タスク1口座です。"),10,color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f)
-        YButton(word("上传并提交","アップロードして提出"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;files=emptyList();note="";vm.navigate("cloud")}){cloud.prepareStatementTask(s.book.id,account,files,title,note)}},Modifier.fillMaxWidth().testTag("statement-cloud-confirm"),primary=true,enabled=!busy&&title.isNotBlank()&&files.isNotEmpty()&&account.isNotEmpty())
+        YButton(word("上传并提交","アップロードして提出"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;files=emptyList();note="";vm.navigate("cloud")}){cloud.prepareStatementTask(s.book.id,account,files,title,note,target?.copy(note=note))}},Modifier.fillMaxWidth().testTag("statement-cloud-confirm"),primary=true,enabled=!busy&&title.isNotBlank()&&files.isNotEmpty()&&account.isNotEmpty())
     }
 }
 
@@ -542,6 +548,7 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
         }
         YField(word("待查问题","確認したい点"),note,{note=it},Modifier.testTag("statement-target-question"),multiline=true)
         CloudPickedFiles(files,{files=ArrayList(files-it)})
+        StatementImageHint()
         val pick:@Composable ()->Unit={YButton(word("选择截图或原件","画像・原本を選ぶ"),{picker.launch(arrayOf("*/*"))},Modifier.testTag("statement-target-files"),enabled=!busy)}
         if(ready){
             pick()

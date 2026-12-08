@@ -329,6 +329,8 @@ class StatementFileWorkflowTest {
             pageClick("statement-details-${diff.row_id}")
             click("statement-evidence-${diff.row_id}")
             ui.onNodeWithTag("statement-target").assert(hasAnyDescendant(hasText("2026-10-01 — 2026-10-31")))
+            ui.onNodeWithTag("statement-image-hint").performScrollTo().assertIsDisplayed()
+            shot("$theme-$language-statement-image-hint")
             val screenshot=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
             val resolver=instrumentation.targetContext.contentResolver
             val name="page-$theme-$language.png"

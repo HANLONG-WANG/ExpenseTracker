@@ -108,7 +108,7 @@ const {validateResult,STATEMENT_EVIDENCE_PROFILE}=await import(protocol);
 await test('statement fixtures keep transaction dates, source links, independent coverage and signed minor units',async()=>{
  const context={identifiers,statement_output:STATEMENT_EVIDENCE_PROFILE,source_file_ids:fixtureSources};
  const errors=data=>validateResult('statement',data,context).errors;
- for(const name of ['statement.valid','statement.period','statement.partial'])assert.deepEqual(errors(fixture(name)),[]);
+ for(const name of ['statement.valid','statement.period','statement.partial','statement.zero'])assert.deepEqual(errors(fixture(name)),[]);
  const after=BigInt(statementFixture.opening_balance.balance.amount)+BigInt(statementFixture.rows[0].settlement.amount);
  assert.equal(statementFixture.rows[0].balance_after.amount,String(after));
  assert.equal(statementFixture.closing_balance.balance.amount,String(after));
@@ -147,6 +147,8 @@ await test('new and legacy statement tasks separate draft, authorized publicatio
   await svc.changeStatus('alice',await svc.task('alice',created.id),'analyzing','');
   const detail=value(await tool('get_analysis_task',{taskId:created.id}));
   assert(detail.outputRules.includes(extended?'components':'重建'));
+  for(const rule of ['明示零笔','rows=[]','needs_info','不借用目标日期','complete=false','范围有限本身不写 issues'])
+   assert(detail.outputRules.includes(rule),rule);
   assert.deepEqual(detail.context.source_file_ids.sort(),detail.files.filter(f=>f.id!==idFile.fileId).map(f=>f.id).sort());
   const submit=async content=>value(await tool('submit_analysis_result',{taskId:created.id,inputRevision:detail.inputRevision,content,summary:'Synthetic scan'}));
   let d=await submit(content);assert.equal(d.results[0].state,'draft');

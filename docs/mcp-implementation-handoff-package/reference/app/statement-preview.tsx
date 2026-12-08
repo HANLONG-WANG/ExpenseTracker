@@ -28,6 +28,7 @@ export function StatementPreview({data,language='zh'}:{data:Statement;language?:
  const endpoints:[string,Endpoint|undefined][]=[
   [word('期初余额','期首残高'),data.opening_balance],[word('期末余额','期末残高'),data.closing_balance]
  ];
+ const explicitZero=data.complete&&data.issues.length===0&&data.rows.length===0;
  const hasBalance=data.rows.some(r=>r.balance_after);
  const byRow=new Map(data.rows.map(r=>[r.row_id,r]));
  return <div>
@@ -51,14 +52,15 @@ export function StatementPreview({data,language='zh'}:{data:Statement;language?:
     <td>{format(c.amount)}</td></tr>)}</tbody></table></div>}
   </section>}
   <section className="preview-section"><h3>{word('区间交易','期間内の取引')} · {coverage(data.complete)}</h3>
-   <p className="muted">{data.from} — {data.to} · {data.account_currency} · {data.date_basis==='posted_date'?word('入账日','記帳日'):word('发生日','利用日')}</p>
+   <p>{explicitZero?word('原件列示 0 笔','原本の記載は 0 件'):word('笔数','件数')+' · '+data.rows.length}</p>
+   <p className="muted">{word('原件实际范围','原本の対象期間')} · {data.from} — {data.to} · {data.account_currency} · {data.date_basis==='posted_date'?word('入账日','記帳日'):word('发生日','利用日')}</p>
    <p className="muted">{word('原件','原本')} · {data.source}</p>
    {endpoints.map(([label,b])=>b&&<p key={label}>{label} · {b.date} · <strong>{format(b.balance)}</strong></p>)}
-   <div className="preview-table"><table><thead><tr><th>{word('日期','日付')}</th><th>{word('摘要','摘要')}</th>
+   {data.rows.length>0&&<div className="preview-table"><table><thead><tr><th>{word('日期','日付')}</th><th>{word('摘要','摘要')}</th>
     <th>{word('方向','入出金')}</th><th>{word('入账金额','記帳額')}</th>{hasBalance&&<th>{word('行后余额','取引後残高')}</th>}
    </tr></thead><tbody>{data.rows.map(r=><tr key={r.row_id}><td>{r.date}</td><td>{r.summary}</td>
     <td>{r.direction==='in'?word('流入','入金'):word('流出','出金')}</td><td>{r.settlement.amount}</td>
-    {hasBalance&&<td>{r.balance_after?.amount??'—'}</td>}</tr>)}</tbody></table></div>
+    {hasBalance&&<td>{r.balance_after?.amount??'—'}</td>}</tr>)}</tbody></table></div>}
    {data.issues.map((issue,i)=><p className="warning-text" key={i}>{issue}</p>)}
   </section>
  </div>;

@@ -71,9 +71,9 @@ Android 命令补充（2026-11-15）：流水确认/差异接受通过 postingId
 
 离线核看 Web 结果组件（完整网站的 react、react-dom、esbuild 依赖已安装时）
   NODE_PATH=/实际网站/node_modules node render-statement-preview.cjs > /tmp/statement-preview.html
-用浏览器打开该 HTML 即可。默认依次渲染含贷方余额及往期分期的账单、缺页暂定账单；参数可指定 fixtures 中的文件名（省略 .json）。独立 HTML 使用阅读用样式；部署页面沿用工作台的 modal、preview-section 与 preview-table 样式。
+用浏览器打开该 HTML 即可。默认依次渲染含贷方余额及往期分期的账单、缺页暂定账单和明确零笔原件；参数可指定 fixtures 中的文件名（省略 .json）。独立 HTML 使用阅读用样式；部署页面沿用工作台的 modal、preview-section 与 preview-table 样式。
 
-从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。转换按原件的真实覆盖范围输出。助手先提交结果，再经授权发布。手机预览可仅归档，整期头可打开原账期核对，暂定金额保留原件状态。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
+从账户、扣款差额或提醒创建的 statement 任务带 account_type 和可选 statement_target，保存手机所选期间、扣款日、问题和补图原批次。原件明确期间且明示零笔可交付 rows=[]、complete=true。空白、缺页或期间不明时请求补资料。单笔详情和局部截图按实际日期交付 complete=false，issues 仅列真实疑点。助手先提交结果，再经授权发布。手机预览显示笔数与实际范围。用户可仅归档，也可在局部资料预览中选「导入，这就是本期全部」，核清整期各批次后在手机确认清单。整期头可打开原账期核对，暂定金额保留原件状态。领取记录保留该版本的原件 ID 和 SHA-256，设备恢复后可在原站点仍可用时取回对应文件。
 
 从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。
 

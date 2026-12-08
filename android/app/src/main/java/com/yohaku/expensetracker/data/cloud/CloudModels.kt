@@ -63,7 +63,7 @@ data class StatementRequestTarget(val bookId:String,val accountId:String,val not
 
 data class CloudClaim(val localId:String, val bookId:String, val type:String, val taskId:String,
     val resultId:String, val resultVersion:Int, val sha256:String, val file:File, val text:String,
-    val summary:String?, val warnings:List<String>,val purpose:String="analysis")
+    val summary:String?, val warnings:List<String>,val purpose:String="analysis",val statementTarget:StatementRequestTarget?=null)
 
 enum class CloudPhase { PREPARING, UPLOADING, SUBMITTED, QUEUED, ANALYZING, NEEDS_INFO, REVIEW, READY, IMPORTED, ARCHIVED, BLOCKED }
 

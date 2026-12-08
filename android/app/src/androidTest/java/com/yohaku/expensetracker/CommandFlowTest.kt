@@ -82,12 +82,14 @@ class CommandFlowTest {
     }
     @After fun close(){vm.viewModelScope.cancel();db.close();taskDirectories.forEach{it.deleteRecursively()}}
     private fun tap(tag:String){ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag(tag).performScrollTo().performClick();ui.waitForIdle()}
-    private fun shot(name:String) {
+    private fun shot(name:String,sheet:Boolean=false) {
         if(!visualEnabled())return
         ui.waitForIdle();InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix").orEmpty()
         val file=File(context.getExternalFilesDir(null),"cloud-command-stage-1/$name$suffix.png");file.parentFile!!.mkdirs()
-        file.outputStream().use{ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG,100,it)}
+        val image=if(sheet)InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() else ui.onRoot().captureToImage().asAndroidBitmap()
+        file.outputStream().use{image.compress(Bitmap.CompressFormat.PNG,100,it)}
+        if(sheet)image.recycle()
     }
     private fun alignCommandStep(tag:String) {
         val step=ui.onNodeWithTag(tag)
@@ -107,7 +109,7 @@ class CommandFlowTest {
         fun uri(file:File)=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".files",file)
         val first=File(root,"original.png")
         first.outputStream().use{Bitmap.createBitmap(10,10,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,it)}
-        val target=StatementRequestTarget(book,account,"照合",month="2026-10",paymentDate="2026-11-27")
+        val target=StatementRequestTarget(book,account,"照合",month="2026-10",from="2026-10-01",to="2026-10-31",paymentDate="2026-11-27")
         val local=runBlocking{cloud.prepareStatementTask(book,account,listOf(uri(first)),"10月","照合",target)}
         taskDirectories+=File(context.filesDir,"cloud/$local")
         val taskId=r.id()
@@ -156,7 +158,11 @@ class CommandFlowTest {
             dao.updateTask(task)
         }
         fun claim(){ui.runOnIdle{vm.navigate("cloud")};tap("cloud-claim-$local");ui.waitUntil(10000){ui.onAllNodesWithTag("statement-preview").fetchSemanticsNodes().isNotEmpty()}}
-        claim();tap("statement-archive-only");tap("cloud-open-batch-${monthly.file_id}")
+        claim()
+        ui.waitUntil(10000){ui.onAllNodes(hasTestTag("statement-guide-toggle") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("statement-guide-toggle").assertIsOff().performScrollTo()
+        shot("$theme-$language-claim-guide",sheet=true)
+        tap("statement-archive-only");tap("cloud-open-batch-${monthly.file_id}")
         ui.revealOnPage("statement-summary")
         shot("$theme-$language-received-period")
         ui.revealOnPage("statement-open-request")
@@ -187,7 +193,12 @@ class CommandFlowTest {
         }
         val single=publish(2){ids->monthly.copy(file_id=r.id(),statement_info=monthly.statement_info!!.copy(scope="single_installment",
             components=listOf(StatementComponent("installment",FileMoney("JPY","1000"),locations=listOf(StatementLocation(ids.last(),2,4))))))}
-        claim();tap("statement-accept-overlap");tap("statement-confirm-import")
+        claim();tap("statement-accept-overlap");tap("statement-guide-toggle");tap("statement-confirm-import")
+        ui.waitUntil(10000){vm.statementGuide.value!=null && vm.selectedStatementBatch.value==monthly.file_id}
+        assertTrue(runBlocking{db.fileWorkflowDao().noActivity(book).first()}.isEmpty())
+        ui.runOnIdle{vm.navigate("cloud")}
+        assertNull(vm.statementGuide.value)
+        tap("cloud-open-batch-${single.file_id}")
         ui.revealOnPage("statement-confirm-bill-info")
         openPage(single.rows.single().locations!!.single(),first.name)
         openPage(single.statement_info!!.components!!.single().locations!!.single(),second.name)

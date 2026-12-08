@@ -5,6 +5,8 @@ import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.reconcile.*
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
@@ -100,6 +102,20 @@ suspend fun LedgerRepository.previewStatement(bookId: String, originalJson: Stri
     fun sum(direction: String) = file.rows.filter { it.direction == direction }.fold(BigDecimal.ZERO) { a, row -> a + row.settlement.amount.toBigDecimal() }
     return StatementImportPreview(file, originalJson, fingerprint, duplicate?.id, overlaps, sum("in"), sum("out"))
 }
+/** Project the candidate last, in the same order the archive DAO uses after insertion. */
+internal fun LedgerRepository.previewDeclaration(snapshot:BookSnapshot,preview:StatementImportPreview,from:String,to:String):
+    kotlinx.coroutines.flow.Flow<StatementDeclarationEvaluation> {
+    val bookId=snapshot.book.id
+    val dao=db.fileWorkflowDao()
+    val file=preview.file
+    val candidate=StatementBatchEntity(bookId,file.file_id,file.account_id,preview.fingerprint,preview.originalJson,clock.millis())
+    return combine(dao.statements(bookId),dao.decisions(bookId),db.financialDao().graph(bookId),dao.noActivity(bookId)){saved,decisions,graph,declarations->
+        val batches=if(saved.any{it.id==candidate.id || it.fingerprint==candidate.fingerprint})saved else saved+candidate
+        StatementEvidence(snapshot,snapshot.reviewStatements(batches,decisions),graph,declarations)
+            .evaluateStatementDeclaration(file.account_id,from,to)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+}
+
 /** Archive the original without changing ledger entries. Duplicate retrieval precedes declaration invalidation. */
 suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImportPreview,
     acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false): String = db.withTransaction {

@@ -156,8 +156,9 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
     var changed by remember(accountId,from,to){mutableStateOf(false)}
     // If the open checklist changes, show the new facts before the next submission.
     LaunchedEffect(current){if(current!=facts){facts=current;changed=true}}
+    var submitting by remember(accountId,from,to){mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YSheet(word("核实区间清单","期間の明細を確認"),{if(!busy)onClose()}) {
+    YSheet(word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
         ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet")) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 YText(rangeText(from,to),16,bold=true)
@@ -206,6 +207,8 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
         val mode=facts.mode()
         if(!facts.eligible(mode))YText(word("请先处理上述未核项目。","上記の未解決項目を先に確認してください。"),14,Modifier.testTag("no-activity-conflicts"))
         YButton(facts.confirmLabel(whole),{
+            if(submitting)return@YButton
+            submitting=true
             val seen=facts
             var result:StatementDeclarationResult?=null
             vm.execute(onSuccess={
@@ -213,7 +216,7 @@ private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && component
                     is StatementDeclarationResult.Saved->{vm.haptic(Haptic.Done);onClose()}
                     is StatementDeclarationResult.Review->{facts=saved.current;changed=true}
                 }
-            }){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen)}
-        },Modifier.testTag("no-activity-confirm"),primary=true,enabled=!busy && facts.eligible(mode))
+            },onComplete={submitting=false}){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen)}
+        },Modifier.testTag("no-activity-confirm"),primary=true,enabled=!submitting && !busy && facts.eligible(mode))
     }
 }

@@ -1,5 +1,10 @@
 package com.yohaku.expensetracker
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.ui.components.YSheet
+import com.yohaku.expensetracker.ui.theme.YohakuTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -31,11 +36,11 @@ class StatementDueFlowTest {
     private lateinit var repo:LedgerRepository
     private lateinit var vm:AppViewModel
     private val mounted=androidx.compose.runtime.mutableStateOf(true)
-    private fun setup(instant:String) {
+    private fun setup(instant:String,overlay:@Composable ()->Unit={}) {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         repo=LedgerRepository(db,Clock.fixed(Instant.parse(instant),ZoneOffset.UTC))
-        val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{if(mounted.value)NativeApp(vm,haptics=RecordingHapticOutput())}
+        val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{if(mounted.value){NativeApp(vm,haptics=RecordingHapticOutput());overlay()}}
     }
     @After fun close(){
         ui.runOnIdle { mounted.value=false }
@@ -62,6 +67,93 @@ class StatementDueFlowTest {
     }
     private suspend fun save(file:StatementFile) {
         repo.saveStatement(file.book_id,repo.previewStatement(file.book_id,FileProtocols.json.encodeToString(file)))
+    }
+
+    @Test fun mufgTargetedImportReviewsAllBatchesOnlyAfterReconciliation() {
+        val preview=mutableStateOf<StatementImportPreview?>(null)
+        val start="2026-10-28"
+        val end="2026-11-15"
+        val day="2026-11-07"
+        setup("2026-11-18T03:00:00Z"){
+            preview.value?.let{p->
+                val snapshot=(vm.state.collectAsStateWithLifecycle().value as? AppState.Ready)?.snapshot
+                if(snapshot!=null && snapshot.book.id==p.file.book_id)YohakuTheme(snapshot.book.theme,snapshot.book.language){
+                    YSheet(if(snapshot.book.language=="ja")"取込プレビュー" else "导入预览",{preview.value=null}){
+                        StatementPreviewContent(snapshot,vm,p,StatementImportSeed(p.file.book_id,p.file.account_id,"",from=start,to=end),
+                            vm.busy.collectAsStateWithLifecycle().value,{preview.value=null},{preview.value=null})
+                    }
+                }
+            }
+        }
+        for((theme,language) in testLooks(this))for(alreadyMatched in listOf(true,false)) {
+            val book=runBlocking{repo.createBook("生活",Currency.JPY,theme,language,startDate=start)}
+            val (card,category)=runBlocking{
+                val bank=repo.saveAccount(book,"引落口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),start,statementReminderEnabled=false)
+                val card=repo.saveAccount(book,"MUFG",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),start)
+                repo.commitFinancialRule(repo.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,start,"Asia/Tokyo",
+                    BillingRule(15,true,1,10,bank))))
+                val category=repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)
+                suspend fun purchase(date:String,merchant:String,amount:String){
+                    repo.saveEntry(book,EntryDraft(accountId=card,categoryId=category,date=date,amount=amount,merchant=merchant,cardPaymentChoice="SINGLE"))
+                }
+                val prior="2026-11-02"
+                purchase(prior,"喫茶店","820")
+                save(StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY",prior,prior,"occurred_date",false,"MUFG",emptyList(),
+                    listOf(StatementRow(repo.id(),prior,"out",FileMoney("JPY","820"),"喫茶店",payment=StatementPayment("single")))))
+                if(alreadyMatched)purchase(day,"ロピア","5330")
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)
+                card to category
+            }
+            home(book)
+            val row=StatementRow(repo.id(),day,"out",FileMoney("JPY","5330"),"ロピア",posted_date=day,
+                event_hint="expense",payment=StatementPayment("single"))
+            val partial=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY",day,day,"occurred_date",false,"MUFG",emptyList(),listOf(row))
+            fun show(file:StatementFile) {
+                val next=runBlocking{repo.previewStatement(book,FileProtocols.json.encodeToString(file))}
+                ui.runOnIdle{preview.value=next}
+            }
+            if(alreadyMatched) {
+                show(partial.copy(from=start,to=end,complete=true,rows=emptyList(),source="対象期間 取引 0 件"))
+                ui.onNodeWithTag("statement-explicit-zero").assertExists()
+                ui.onNodeWithTag("statement-guide-toggle").assertDoesNotExist()
+                show(partial.copy(issues=listOf("取引摘要が不鮮明")))
+                ui.onNodeWithTag("statement-guide-toggle").assertIsNotEnabled()
+                ui.onNodeWithTag("statement-confirm-import").assertIsEnabled()
+                ui.onNodeWithTag("statement-conversion-issues").assert(hasAnyDescendant(hasText("取引摘要が不鮮明")))
+            }
+            show(partial)
+            val estimate=if(alreadyMatched){
+                if(language=="ja")"取込後に期間全体の明細を確認できます" else "导入后可直接核实整期清单"
+            }else if(language=="ja")"1 件の確認が先に必要です" else "需先处理 1 项"
+            ui.waitUntil(10000){ui.onAllNodesWithText(estimate).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("statement-guide-toggle").assertIsOff().performScrollTo()
+            if(alreadyMatched)shot("$theme-$language-import-guide")
+            tap("statement-guide-toggle");tap("statement-confirm-import")
+            if(!alreadyMatched) {
+                tap("statement-supplement-${row.row_id}")
+                assertNotNull(vm.statementGuide.value)
+                tap("select-trigger-"+if(language=="ja")"記録のカテゴリ" else "记账分类")
+                tap("category-select-option-$category")
+                tap("review-add");tap("review-confirm")
+            }
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-declaration-sheet").fetchSemanticsNodes().isNotEmpty()}
+            for(name in listOf("喫茶店","ロピア"))ui.onNode(hasText(name) and hasAnyAncestor(hasTestTag("statement-declaration-sheet"))).assertExists()
+            val dao=db.fileWorkflowDao()
+            assertTrue(runBlocking{dao.noActivity(book).first()}.isEmpty())
+            val batches=runBlocking{dao.statements(book).first()}
+            assertEquals(2,batches.size)
+            assertEquals(partial,FileProtocols.statement(batches.single{it.id==partial.file_id}.originalJson))
+            if(alreadyMatched) {
+                tap("sheet-close")
+                assertNull(vm.statementGuide.value)
+                ui.onNodeWithTag("statement-declaration-sheet").assertDoesNotExist()
+                tap("statement-period-review")
+            }
+            tap("no-activity-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-complete-$card-$end").fetchSemanticsNodes().isNotEmpty()}
+            val declaration=runBlocking{dao.noActivity(book).first().single()}
+            assertEquals(start,declaration.from);assertEquals(end,declaration.to);assertNull(vm.statementGuide.value)
+        }
     }
 
     @Test fun mufgSingleRowConfirmCompleteAndRevokeAcrossLooks() {

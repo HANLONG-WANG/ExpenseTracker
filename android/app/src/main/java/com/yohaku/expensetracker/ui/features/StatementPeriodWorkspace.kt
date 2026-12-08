@@ -25,12 +25,14 @@ internal data class StatementPeriodBook(val evidence:StatementEvidence,val perio
     val reminders=evidence.homeStatementPeriods(periods)
 }
 
-@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate):StatementPeriodBook? {
+@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate)=statementPeriodBook(vm,today,null)
+
+@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate,target:StatementPeriodTarget?):StatementPeriodBook? {
     val evidence=statementEvidence() ?: return null
     return key(evidence.snapshot.book.id) {
-        remember(evidence,today) {
+        remember(evidence,today,target) {
             vm.repository.db.fileWorkflowDao().reviewSkips(evidence.snapshot.book.id).map { skips->
-                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips),skips)
+                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips,target?.accountId,target?.to),skips)
             }.flowOn(Dispatchers.Default)
         }.collectAsStateWithLifecycle(null).value
     }
@@ -66,7 +68,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     var from by rememberSaveable{mutableStateOf("")}
     var to by rememberSaveable{mutableStateOf("")}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    fun review(id:String,start:String,end:String) { declarationAccount=id;from=start;to=end }
+    fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;declarationAccount=id;from=start;to=end }
     fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
         if(home)onClose()
         vm.openStatementBatch(id,origin,if(row!=null || component!=null)CommandStatementSource(id,row,component,focusReview=true) else null)
@@ -81,7 +83,9 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
         if(!home)YTitle(word("流水核对","明細の照合"),"STATEMENT REVIEW",pageFlow=true)
         YActionRow {
             YButton(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),inline=true)
-            if(!home)YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.navigate("statement-import")},Modifier.testTag("statement-import-entry"),inline=true)
+            if(!home)YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.openStatementConversion(chosen?.let{
+                StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
+            })},Modifier.testTag("statement-import-entry"),inline=true)
         }
         if(account!=null) {
             if(accounts.size>1 || !home)YSelect(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},{id->

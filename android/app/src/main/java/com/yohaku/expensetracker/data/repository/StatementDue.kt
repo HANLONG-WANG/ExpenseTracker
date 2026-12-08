@@ -69,12 +69,19 @@ private fun statementGaps(start:LocalDate,end:LocalDate,coverage:List<Coverage>)
 }
 
 /** Historical cycles are available independently of reminder settings. */
-internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>):List<StatementDuePeriod> {
+internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>)=
+    statementPeriods(today,skips,null,null)
+
+internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>,
+    requestedAccount:String?,requestedEnd:String?):List<StatementDuePeriod> {
     val skipByEnd=skips.associateBy{it.accountId to it.periodEnd}
     val files=reviews.groupBy{it.file.account_id}
     val history=statuses.groupBy{it.row.accountId}
     return snapshot.accounts.filter{it.active && it.type in setOf("BANK","CREDIT")}.flatMap{account->
-        statementCycles(account,snapshot.cardRules).takeWhile{it.end.plusDays(STATEMENT_DUE_DELAY_DAYS)<=today}.map{cycle->
+        val closedThrough=today.minusDays(STATEMENT_DUE_DELAY_DAYS)
+        val requested=requestedEnd?.takeIf{account.id==requestedAccount}?.let(LocalDate::parse)
+        statementCycles(account,snapshot.cardRules).takeWhile{it.end<=maxOf(closedThrough,requested ?: closedThrough)}
+            .filter{it.end<=closedThrough || it.end==requested}.map{cycle->
             val from=cycle.start.toString()
             val to=cycle.end.toString()
             val facts=evaluateStatementDeclaration(account.id,from,to)
