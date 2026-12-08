@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -39,6 +41,34 @@ internal data class StatementPeriodBook(val evidence:StatementEvidence,val perio
 }
 
 internal fun StatementDuePeriod.target()=StatementPeriodTarget(evaluation.bookId,accountId,start.toString(),end.toString())
+/** Period without the current year, for a picker sharing its line with the account picker. */
+internal fun shortRange(from:LocalDate,to:LocalDate,year:Int)=if(from.year==year && to.year==year)
+    rangeText("%02d-%02d".format(from.monthValue,from.dayOfMonth),"%02d-%02d".format(to.monthValue,to.dayOfMonth))
+    else rangeText(from.toString(),to.toString())
+
+internal class StatementPicker(val label:String,val selected:String,val options:List<Pair<String,String>>,val shown:String,
+    val tag:String,val onSelect:(String)->Unit)
+
+/** Account and period pickers share one line; the open menu spans the full width below them. */
+@Composable private fun StatementPickers(pickers:List<StatementPicker>) {
+    if(pickers.isEmpty())return
+    val t=LocalYohaku.current
+    var open by rememberSaveable{mutableStateOf<String?>(null)}
+    val menu=pickers.find{it.label==open}
+    val requester=remember{BringIntoViewRequester()}
+    LaunchedEffect(open){if(open!=null){withFrameNanos{};requester.bringIntoView()}}
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            pickers.forEach{p->Column(Modifier.weight(1f).testTag(p.tag)) {
+                YSelectTrigger(p.label,open==p.label,{open=if(open==p.label)null else p.label}) {
+                    YText(p.shown,if(t.id=="journal")14 else 12,Modifier.weight(1f),lineHeightMultiplier=if(t.id=="journal")20f/14 else 17f/12,cssLineBox=true)
+                }
+            }}
+        }
+        menu?.let{p->ThemedSelectMenu(p.label,p.selected,p.options,{p.onSelect(it);open=null},Modifier.bringIntoViewRequester(requester))}
+    }
+}
+
 internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.MISSING || status==StatementPeriodStatus.PENDING
 
 @Composable internal fun StatementPeriodStatus.label()=when(this){
@@ -79,23 +109,27 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     }
     val next=(if(home)book.reminders else book.periods).firstOrNull{it.unfinished && it.target()!=chosen}
     val modal=history || declarationAccount!=null || action!=null
+    val year=LocalDate.now(vm.repository.clock).year
     if(!home || !modal)container {
         if(!home)YTitle(word("流水核对","明細の照合"),"STATEMENT REVIEW",pageFlow=true)
-        YActionRow {
+        if(!home)YActionRow {
             YButton(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),inline=true)
-            if(!home)YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.openStatementConversion(chosen?.let{
+            YButton(word("交给云端转换流水","クラウドで明細を変換"),{vm.openStatementConversion(chosen?.let{
                 StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
             })},Modifier.testTag("statement-import-entry"),inline=true)
         }
         if(account!=null) {
-            if(accounts.size>1 || !home)YSelect(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},{id->
-                onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
-            },Modifier.testTag("statement-account"))
-            if(period!=null) {
-                if(periods.size>1 || !home)YSelect(word("选择账期","照合期間"),period.end.toString(),periods.map{
+            val pickAccount=accounts.size>1 || !home
+            StatementPickers(listOfNotNull(
+                if(pickAccount)StatementPicker(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},account.name,"statement-account"){id->
+                    onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
+                } else null,
+                if(period!=null && (periods.size>1 || !home))StatementPicker(word("选择账期","照合期間"),period.end.toString(),periods.map{
                     it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
-                },{end->onSelect(periods.first{it.end.toString()==end}.target())},Modifier.testTag("statement-period"))
-                StatementPeriodCard(account,period,next!=null,
+                },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
+                else null))
+            if(period!=null) {
+                StatementPeriodCard(account,period,next!=null,year,showAccount=!pickAccount,
                     onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                     onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
                     onImport={seed->if(home)onClose();vm.statementImportSeed.value=seed},
@@ -109,6 +143,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                 {browse=true},Modifier.testTag("statement-workspace-batch"))
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
         if(!home)YButton(word("查看转账 / 还款两端关联","振替・返済の両側の関連を見る"),{sides=true},Modifier.testTag("statement-sides"))
+        else YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"),arrow=true)
     }
     if(browse && account!=null)YSheet(account.name+" · "+word("原件批次","取込資料"),{browse=false}){
         files.forEach{p->YButton(p.file.source+" · "+rangeText(p.file.from,p.file.to),{browse=false;openBatch(p.batch.id,null,null)},
