@@ -12,6 +12,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.cloud.*
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.yohaku.expensetracker.data.db.*
@@ -40,14 +41,19 @@ class StatementFileWorkflowTest {
     private val recorder=RecordingHapticOutput()
     private lateinit var vm:AppViewModel
     private val folders=mutableListOf<String>()
+    @get:Rule val testName=org.junit.rules.TestName()
+    private var cloud:CloudRepository?=null
+    private val uploaded=mutableListOf<File>()
     @Before fun open() {
         val service=instrumentation.uiAutomation.serviceInfo;service.flags=service.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;instrumentation.uiAutomation.serviceInfo=service
         val context=instrumentation.targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-10-16T00:00:00Z"),ZoneOffset.UTC))
-        vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock));runBlocking{vm.preferences.setHapticsEnabled(true)};ui.setContent{NativeApp(vm,haptics=recorder)}
+        if(testName.methodName=="statementUploadsStayAtSourceAndIncludeLoans")
+            cloud=CloudRepository(context,repo,CommandFlowTest.Credentials(),scheduleTransfer={},scheduleAcknowledgements={})
+        vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock),cloud=cloud);runBlocking{vm.preferences.setHapticsEnabled(true)};ui.setContent{NativeApp(vm,haptics=recorder)}
     }
-    @After fun close(){vm.viewModelScope.cancel();db.close();folders.forEach{shell("rm -r /sdcard/Download/$it")}}
+    @After fun close(){vm.viewModelScope.cancel();db.close();uploaded.forEach{it.deleteRecursively()};folders.forEach{shell("rm -r /sdcard/Download/$it")}}
     private fun shell(command:String):ByteArray=ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use{it.readBytes()}
     private fun nodes(node:AccessibilityNodeInfo?):List<AccessibilityNodeInfo> = if(node==null)emptyList()else listOf(node)+(0 until node.childCount).flatMap{nodes(node.getChild(it))}
     private fun systemNodes()=nodes(instrumentation.uiAutomation.rootInActiveWindow)
@@ -102,6 +108,80 @@ class StatementFileWorkflowTest {
         val bitmap=instrumentation.uiAutomation.takeScreenshot()
         val file=File(instrumentation.targetContext.getExternalFilesDir(null),"phase-d-statements-${if(instrumentation.targetContext.resources.configuration.screenWidthDp<=360)"narrow"else"standard"}/$name.png").apply{parentFile!!.mkdirs()}
         file.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
+    }
+
+    @Test fun statementUploadsStayAtSourceAndIncludeLoans(){
+        for((theme,language) in testLooks(this)){
+            val book=runBlocking{repo.createBook("明細",Currency.JPY,theme,language,"2026-09-01")}
+            val bank=runBlocking{repo.saveAccount(book,"青空銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,5000),"2026-09-01")}
+            val loan=runBlocking{repo.saveAccount(book,"教育ローン",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,1000),"2026-09-01")}
+            val period=StatementPeriodTarget(book,bank,"2026-09-01","2026-09-30")
+            runBlocking{repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)}
+            ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            val resolver=instrumentation.targetContext.contentResolver
+            val name="yohaku-$theme-$language.png"
+            val folder="stage5-"+repo.id()
+            folders+=folder
+            val uri=requireNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,android.content.ContentValues().apply{
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"image/png")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"Download/$folder")
+            }))
+            fun submit(inline:Boolean){
+                click("statement-target-files")
+                ui.waitUntil(15000){systemNodes().any{it.packageName?.toString()?.contains("documentsui")==true}}
+                instrumentation.uiAutomation.waitForIdle(350,5000)
+                if(systemNodes().none{it.text?.toString()==name})openFolder(folder)
+                systemClick(name)
+                click("statement-target-submit")
+                if(!inline)ui.waitUntil(10000){ui.onAllNodesWithTag("statement-submitted").fetchSemanticsNodes().isNotEmpty()}
+            }
+            try {
+                requireNotNull(resolver.openOutputStream(uri)).use{Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,it)}
+                ui.runOnIdle{vm.openStatementPeriod(period)}
+                click("statement-due-import-$bank-2026-09-30")
+                ui.onNodeWithTag("statement-upload-account").assertDoesNotExist()
+                shot("$theme-$language-stage5-period-upload")
+                submit(inline=true)
+                val local=runBlocking{requireNotNull(cloud).tasks(book).first{it.isNotEmpty()}.single().task.localId}
+                ui.waitUntil(10000){ui.onAllNodesWithTag("statement-view-$local").fetchSemanticsNodes().isNotEmpty()}
+                assertEquals("statements",vm.route.value);assertEquals(period,vm.statementPeriod.value)
+                shot("$theme-$language-stage5-submitted")
+                click("statement-view-$local")
+                assertEquals("cloud",vm.route.value)
+                click("statement-cloud-start");click("select-trigger-"+if(language=="ja")"対象口座" else "目标账户")
+                val option=ui.onNode(hasText("教育ローン · JPY") and isSelectable())
+                option.performScrollTo()
+                shot("$theme-$language-stage5-loan-picker")
+                option.performClick();submit(inline=false)
+                val views=runBlocking{requireNotNull(cloud).tasks(book).first()}
+                assertNull(views.single{it.task.accountId==loan}.task.statementTarget())
+                val targeted=views.single{it.task.accountId==bank}.task
+                assertEquals(period.from,targeted.statementTarget()!!.from)
+                views.forEach{uploaded+=File(instrumentation.targetContext.filesDir,"cloud/"+it.task.localId)}
+                // Local cached states reproduce a restored device before any connection is available.
+                runBlocking{
+                    fun cached(id:String,status:String)=cloudJson.encodeToString(CloudTask(id,"statement",status,1,emptyList(),emptyList(),emptyList()))
+                    val dao=db.cloudDao()
+                    dao.updateTask(targeted.copy(stage="SUBMITTED",remoteJson=cached("queued","queued")))
+                    val extra=targeted.copy(localId=repo.id(),title="9月補足",stage="SUBMITTED",remoteJson=cached("needs","needs_info"))
+                    dao.insertTask(extra)
+                    val cross=StatementRequestTarget(book,bank,"",from="2026-09-25",to="2026-10-04")
+                    val body=kotlinx.serialization.json.buildJsonObject{put("context",kotlinx.serialization.json.buildJsonObject{put("statement_target",cloudJson.encodeToJsonElement(StatementRequestTarget.serializer(),cross))})}
+                    dao.insertTask(extra.copy(localId=repo.id(),title="9–10月明細",requestJson=body.toString()))
+                }
+                ui.runOnIdle{vm.openStatementPeriod(period)}
+                ui.onNodeWithTag("statement-account-tasks").performScrollTo().assert(hasAnyDescendant(hasText("2026-09-25 — 2026-10-04",substring=true)))
+                shot("$theme-$language-stage5-account-range")
+                ui.onNodeWithText("9月補足",substring=true).performScrollTo()
+                shot("$theme-$language-stage5-working-info")
+                click("select-trigger-"+if(language=="ja")"照合口座" else "核对账户")
+                ui.onNode(hasText("教育ローン",substring=true) and isSelectable()).performScrollTo().performClick()
+                ui.onNodeWithTag("statement-account-tasks").performScrollTo()
+                    .assert(hasAnyDescendant(hasText("教育ローン",substring=true)))
+                shot("$theme-$language-stage5-account-only")
+            }finally{resolver.delete(uri,null,null)}
+        }
     }
 
     @Test fun balanceTraceOpeningPreviewAndAccountRiskAcrossLooks() {

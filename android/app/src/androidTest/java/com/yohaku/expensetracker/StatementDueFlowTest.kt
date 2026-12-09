@@ -153,6 +153,7 @@ class StatementDueFlowTest {
             shot("$theme-$language-entry-impact");tap("entry-review-confirm")
             ui.waitUntil(10000){vm.route.value=="statements" && ui.onAllNodesWithTag(complete).fetchSemanticsNodes().isEmpty()}
             ui.onNodeWithText(if(language=="ja")"内容変更のため再照合が必要" else "已失效，需重新核对",substring=true).performScrollTo()
+            ui.onNodeWithTag("manual-change-reason").performScrollTo().assertTextContains("喫茶店",substring=true).assertTextContains("¥880 → ¥850",substring=true)
             shot("$theme-$language-manual-invalid")
         }
     }
@@ -442,7 +443,7 @@ class StatementDueFlowTest {
             shot("$theme-$language-workspace-no-batch")
             tap("statement-due-import-$september")
             ui.onNodeWithTag("statement-target").assertExists()
-            val target=requireNotNull(vm.statementImportSeed.value)
+            val target=requireNotNull(vm.statementUpload.value?.target)
             assertEquals(bank,target.accountId);assertEquals("2026-09-10",target.from);assertEquals("2026-09-30",target.to)
             tap("sheet-close")
             // The October account view shows an independent issue even after another file covers the whole period.

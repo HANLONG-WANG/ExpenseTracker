@@ -40,9 +40,13 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val batch=evidence.reviews.firstOrNull{it.batch.id==selected}
     if(batch==null) {
         val today by vm.today.collectAsStateWithLifecycle()
-        val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id}) ?: return
+        val taskState=key(s.book.id){remember(vm.cloud,s.book.id){vm.cloud?.tasks(s.book.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())}
+            .collectAsStateWithLifecycle(null)}
+        val tasks=taskState.value ?: return
+        val locations=remember(tasks,s.accounts,s.cardRules){tasks.mapNotNull{view->view.task.statementLocation(s)?.let{view to it}}}
+        val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id},locations.map{it.second.account}) ?: return
         StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,onEdit,onAdd,
-            onClose=vm::back,modifier=modifier,chrome=chrome)
+            onClose=vm::back,modifier=modifier,chrome=chrome,cloudTasks=locations)
         return
     }
     StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,chrome)
@@ -406,15 +410,6 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     LazyPage(chrome,batchId,modifier,listState,top={
         YTitle(active.file.source,pageFlow=true,compact=true)
         if(focusedMatched)StatementRowView(requireNotNull(focused))
-        YButton(statementUploadLabel(),{
-            val period=vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
-            val seed=active.evidenceTarget("")
-            vm.openStatementConversion(seed.copy(from=period?.from ?: seed.from,to=period?.to ?: seed.to))
-        },Modifier.testTag("statement-import-entry"),primary=true,enabled=!busy)
-        YLink(word("查看账期","照合期間を見る"),{
-            vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
-                ?: StatementPeriodTarget(s.book.id,active.file.account_id))
-        },Modifier.testTag("statement-batch-period"))
         if(focused!=null && !focusedMatched && (periodFacts==null || nextRow!=null)) {
             ThemeSection(if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"),"REVIEW")
             StatementRowView(focused)
@@ -438,6 +433,29 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 }
             }
         }
+        if(periodFacts==null && focused==null && (reviewRows.pending>0 || active.file.issues.isNotEmpty())){
+            YButton(word("处理待核项目","未照合の項目を確認"),{
+                val component=periodIndices.firstOrNull{it !in verified}
+                when {
+                    openRows.isNotEmpty()->focusRow=openRows.first().row_id
+                    component!=null->{editComponent=true;sourceComponent=component}
+                    active.result.ledgerOnly.isNotEmpty()->onRecord(s.visibleById.getValue(postings.getValue(active.result.ledgerOnly.first()).eventId))
+                    else->showSources=true
+                }
+            },Modifier.testTag("statement-batch-review"),primary=true)
+        }
+        val upload={
+            val period=vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
+            val seed=active.evidenceTarget("")
+            vm.openStatementConversion(seed.copy(from=period?.from ?: seed.from,to=period?.to ?: seed.to))
+        }
+        if(reviewRows.pending>0 || nextPart!=null || otherRow!=null || active.file.issues.isNotEmpty())
+            YLink(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"))
+        else YButton(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"),primary=true,enabled=!busy)
+        YLink(word("查看账期","照合期間を見る"),{
+            vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
+                ?: StatementPeriodTarget(s.book.id,active.file.account_id))
+        },Modifier.testTag("statement-batch-period"))
         if(projections.size>1)YSelect(word("核对批次","照合バッチ"),active.batch.id,projections.map{
             it.batch.id to ((s.accounts.find{a->a.id==it.batch.accountId}?.name?:"")+" · "+it.file.from+" · "+word("${it.file.rows.size} 笔","${it.file.rows.size} 件"))
         },{vm.openStatementBatch(it)},Modifier.testTag("statement-batch"))

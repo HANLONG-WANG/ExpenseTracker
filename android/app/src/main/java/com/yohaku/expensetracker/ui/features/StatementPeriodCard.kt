@@ -83,7 +83,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     return day(from,years || from.year!=year,true)+" — "+day(to,years,years || from.monthValue!=to.monthValue)
 }
 
-@Composable private fun StatementDuePeriod.summary(year:Int,showCompletion:Boolean):String {
+@Composable private fun StatementDuePeriod.summary(year:Int,showCompletion:Boolean,hasCloudTask:Boolean):String {
     if(status==StatementPeriodStatus.SKIPPED)return word("已跳过本期","この期間はスキップ済み")
     val pending=todos.rows.size+todos.components.size+todos.postings.size+todos.issues.size
     val rowCount=evaluation.rows.size
@@ -101,6 +101,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 StatementGapReason.NO_FILE->{
                     val blocked=evaluation.conflicts.any{it.date in gap.from.toString()..gap.to.toString()}
                     when {
+                        hasCloudTask->word("本机尚无这段明细","この期間の明細は端末に未保存です")
                         gap.from==start && gap.to==end->if(blocked)word("可对照银行 App 逐笔核对，或上传银行明细","銀行アプリで一件ずつ照合するか、明細をアップロードしてください")
                             else word("本期还没有资料：补截图或确认无交易","この期間の資料がありません。画像を追加するか取引なしを確認")
                         blocked->word("还差 $range 的截图","$range の画像が必要")
@@ -122,9 +123,9 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     StatementGapReason.ISSUES->word("资料有疑点","資料に要確認箇所あり")
 }
 
-@Composable internal fun StatementPeriodCard(account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,nextAccount:String?,year:Int,
+@Composable internal fun StatementPeriodCard(s:BookSnapshot,account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,nextAccount:String?,year:Int,
     onReview:(String,String)->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
-    onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDone:()->Unit) {
+    cloudContent:@Composable ()->Unit,hasCloudTask:Boolean,onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDone:()->Unit) {
     val facts=p.evaluation
     val from=facts.from
     val to=facts.to
@@ -141,10 +142,11 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
+            cloudContent()
             val ready=facts.eligible(facts.mode())
             val showCompletion=facts.mode()!=StatementDeclarationMode.MANUAL && p.todos.empty && ready && p.batches.isNotEmpty() &&
                 (facts.mode()==StatementDeclarationMode.ALL_LISTED || p.gaps.none{it.reason==StatementGapReason.NO_FILE})
-            val summary=if(complete)null else p.summary(year,showCompletion)
+            val summary=if(complete)null else p.summary(year,showCompletion,hasCloudTask)
             if(p.unfinished && !showCompletion && facts.rows.isNotEmpty()) {
                 val checked=facts.rows.count{it.resolved}
                 YText(word("本期所列明细已对上 $checked / ${facts.rows.size} 笔","この期間の記載明細 · 照合済み $checked / ${facts.rows.size} 件"),13,color=t.muted)
@@ -163,6 +165,12 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     YText(text,13,Modifier.weight(1f).testTag("statement-period-status"),color=t.muted)
                     YText("›",16,color=t.accent)
                 }
+            }
+            p.history.filterNot{it.valid}.forEach{status->
+                val samePeriod=status.row.from==from && status.row.to==to
+                YText(statementDeclarationLabel(status,includeDates=!samePeriod),14,color=t.warm)
+                ManualChangeReason(status,s)
+                if(!samePeriod)YLink(word("重新核实这段时间","この日付範囲を再確認"),{onReview(status.row.from,status.row.to)})
             }
             if(complete) {
                 val manualIds=p.history.filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
@@ -198,11 +206,6 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     p.gaps.isNotEmpty()->"import"
                     else->"review"
                 }
-                p.history.filterNot{it.valid}.forEach{status->
-                    val samePeriod=status.row.from==from && status.row.to==to
-                    YText(statementDeclarationLabel(status,includeDates=!samePeriod),14,color=t.warm)
-                    if(!samePeriod)YLink(word("重新核实这段时间","この日付範囲を再確認"),{onReview(status.row.from,status.row.to)})
-                }
                 when(lead) {
                     "todo"->YButton(word("处理待核项目","未照合の項目を確認"),{
                         when {
@@ -213,7 +216,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                         }
                     },Modifier.testTag("statement-period-todo"),primary=true)
                     "review"->review(true)
-                    else->upload(true)
+                    else->upload(!hasCloudTask)
                 }
                 // A ready "only these rows" confirmation covers the gaps, so they are not listed as work.
                 if(!showCompletion)for(gap in p.gaps) {
@@ -262,6 +265,34 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             p.cardRequest?.let{PeriodFact(it.paymentDate,word("还款请求","支払請求"),financialAmount(Currency.valueOf(it.currency),it.amountMinor))}
         }
     }
+}
+
+@Composable private fun ManualChangeReason(status:StatementDeclarationStatus,s:BookSnapshot) {
+    val previous=status.manualSnapshot?.members?.associateBy{it.postingId} ?: return
+    val posts=status.evaluation.postings
+    val current=posts.associate{it.posting.id to it.member()}
+    val added=(current.keys-previous.keys).size
+    val removed=(previous.keys-current.keys).size
+    val changed=current.values.filter{it.postingId in previous && previous[it.postingId]!=it}
+    val reasons=mutableListOf<String>()
+    if(added>0)reasons+=word("新增 ${added} 笔","追加 ${added} 件")
+    if(removed>0)reasons+=word("移出 ${removed} 笔","期間外・削除 ${removed} 件")
+    if(changed.size==1 && added+removed==0){
+        val now=changed.single()
+        val old=previous.getValue(now.postingId)
+        val post=posts.first{it.posting.id==now.postingId}
+        val event=s.visibleById[post.posting.eventId]
+        val name=event?.merchant?.ifBlank{event.note}.orEmpty()
+        val changes=mutableListOf<String>()
+        if(old.amountMinor!=now.amountMinor || old.currency!=now.currency)
+            changes+=word("金额","金額")+" "+financialAmount(Currency.valueOf(old.currency),old.amountMinor)+" → "+financialAmount(Currency.valueOf(now.currency),now.amountMinor)
+        if(old.periodDate!=now.periodDate)changes+=old.periodDate+" → "+now.periodDate
+        if(old.direction!=now.direction)changes+=if(now.direction=="in")word("改为转入","入金に変更")else word("改为转出","出金に変更")
+        if(old.confirmed!=now.confirmed)changes+=if(now.confirmed)word("已确认入账","計上が確定")else word("改为待入账","未確定に変更")
+        reasons+=listOf(now.periodDate.takeLast(5),name,changes.joinToString(" · ")).filter{it.isNotBlank()}.joinToString(" ")
+    }else if(changed.isNotEmpty())reasons+=word("变更 ${changed.size} 笔","変更 ${changed.size} 件")
+    if(reasons.isEmpty())reasons+=word("导入资料已变化，请核实明细","取込資料が変わりました。明細を確認してください")
+    YText(reasons.joinToString(" · "),13,Modifier.testTag("manual-change-reason"),color=LocalYohaku.current.warm)
 }
 
 @Composable internal fun StatementDeclarationConfirmSheet(evidence:StatementEvidence,vm:AppViewModel,accountId:String,

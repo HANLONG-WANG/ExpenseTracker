@@ -120,7 +120,7 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST",
             YButton(word("去对正","明細を照合"),{vm.openStatementBatch(review.batch.id)},Modifier.testTag("account-review"))
         }
         else->{
-            YButton(statementUploadLabel(),{vm.statementImportSeed.value=StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7))},
+            YButton(statementUploadLabel(),{vm.openStatementConversion(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},
                 Modifier.testTag("account-evidence"))
         }
     }

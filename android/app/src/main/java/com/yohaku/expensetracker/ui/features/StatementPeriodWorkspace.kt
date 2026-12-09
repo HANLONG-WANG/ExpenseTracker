@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
@@ -29,12 +30,13 @@ internal data class StatementPeriodBook(val evidence:StatementEvidence,val perio
 
 @Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate)=statementPeriodBook(vm,today,null)
 
-@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate,target:StatementPeriodTarget?):StatementPeriodBook? {
+@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate,target:StatementPeriodTarget?,taskTargets:List<StatementPeriodTarget> = emptyList()):StatementPeriodBook? {
     val evidence=statementEvidence() ?: return null
     return key(evidence.snapshot.book.id) {
-        remember(evidence,today,target) {
+        remember(evidence,today,target,taskTargets) {
+            val ends=taskTargets.filter{it.to!=null}.groupBy{it.accountId}.mapValues{(_,targets)->targets.map{requireNotNull(it.to)}.toSet()}
             vm.repository.db.fileWorkflowDao().reviewSkips(evidence.snapshot.book.id).map { skips->
-                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips,target?.accountId,target?.to),skips)
+                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips,target?.accountId,target?.to,ends),skips)
             }.flowOn(Dispatchers.Default)
         }.collectAsStateWithLifecycle(null).value
     }
@@ -83,10 +85,10 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
 @Composable internal fun StatementPeriodWorkspace(book:StatementPeriodBook,vm:AppViewModel,target:StatementPeriodTarget?,
     onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,onEdit:(EventEntity)->Unit,
     onAdd:(com.yohaku.expensetracker.domain.model.EntryKind,String,String)->Unit,onClose:()->Unit,
-    modifier:Modifier,chrome:PageChrome) {
+    modifier:Modifier,chrome:PageChrome,cloudTasks:List<Pair<CloudTaskView,StatementTaskLocation>>) {
     val evidence=book.evidence
     val s=evidence.snapshot
-    val accounts=s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id}}
+    val accounts=s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id} || cloudTasks.any{it.second.account.accountId==a.id}}
     val counts=book.periods.filter{it.unfinished}.groupingBy{it.accountId}.eachCount()
     val account=accounts.find{it.id==target?.accountId} ?: accounts.firstOrNull{it.id in counts} ?: accounts.firstOrNull()
     val periods=book.periods.filter{it.accountId==account?.id}
@@ -104,6 +106,27 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     var to by rememberSaveable{mutableStateOf("")}
     var checked by rememberSaveable(chosen,from,to){mutableStateOf(arrayListOf<String>())}
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val cloud=vm.cloud
+    val connection=cloud?.connection?.collectAsStateWithLifecycle()?.value
+    val connected=connection?.bound==true && !connection.needsReconnect
+    if(cloud!=null)RefreshCloudTasks(cloud,s.book.id,connected,cloudTasks.map{it.first},statementOnly=true)
+    var claim by remember(s.book.id){mutableStateOf<CloudReview?>(null)}
+    var connecting by rememberSaveable{mutableStateOf(false)}
+    val tasksHere=cloudTasks.filter{it.second.account.accountId==account?.id}
+    val accountTasks=tasksHere.filter{it.second.account.from==null}
+    val periodTasks=tasksHere.filter{it.second.account.from!=null && it.second.account==chosen}
+    @Composable fun taskLine(view:CloudTaskView,location:StatementTaskLocation){
+        StatementTaskLine(view,location.coverage.takeIf{location.account.from==null},connected && connection?.origin==view.task.origin,busy,
+            onClaim={var result:CloudReview?=null
+                vm.execute(onSuccess={claim=result}){
+                    val service=requireNotNull(cloud)
+                    result=service.prepareReview(vm,s.book.id,service.claim(view.task.localId))
+                }},onConnect={connecting=true},onView={vm.openCloudTask(view.task.localId)})
+    }
+    if(connecting && cloud!=null)CloudConnectSheet(vm,cloud,{connecting=false},{connecting=false})
+    claim?.let{c->CloudClaimReview(s,vm,requireNotNull(cloud),c,{claim=null},{msg->
+        claim=null;vm.desktopNotice(s.book.id,msg.substringBefore(" / "),msg.substringAfter(" / "),NoticeTone.SUCCESS)
+    })}
     fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;declarationAccount=id;from=start;to=end }
     fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
         chosen?.let(onSelect)
@@ -132,11 +155,15 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                         it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
                     },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
                     else null),pendingOnly){pendingOnly=it}
+                if(accountTasks.isNotEmpty())ThemeAuditPanel(word("账户的云端任务","口座のクラウドタスク"),Modifier.testTag("statement-account-tasks")){
+                    Column(verticalArrangement=Arrangement.spacedBy(10.dp)){accountTasks.forEach{(view,location)->taskLine(view,location)}}
+                }
                 if(period!=null) {
-                    StatementPeriodCard(account,period,next!=null,nextAccount,year,
+                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,
+                        cloudContent={periodTasks.forEach{(view,location)->taskLine(view,location)}},hasCloudTask=periodTasks.any{it.first.phase !in setOf(CloudPhase.ARCHIVED,CloudPhase.IMPORTED)},
                         onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                         onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
-                        onImport={seed->chosen?.let(onSelect);vm.statementImportSeed.value=seed},
+                        onImport={seed->chosen?.let(onSelect);vm.openStatementConversion(seed)},
                         onSkip={onSelect(period.target());action="skip"},
                         onRestore={onSelect(period.target());action="restore"},
                         onDone={if(next!=null)onSelect(next.target())else onClose()})
@@ -144,9 +171,9 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                     else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
             }
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
-        if(period==null)YButton(statementUploadLabel(),{vm.openStatementConversion(chosen?.let{
-            StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
-        })},Modifier.testTag("statement-import-entry"),primary=true)
+        if(period==null && account!=null && account.type in setOf("BANK","CREDIT"))YButton(statementUploadLabel(),{
+            vm.openStatementConversion(StatementImportSeed(s.book.id,account.id,""))
+        },Modifier.testTag("statement-import-entry"),primary=true)
         YActionRow {
             if(account?.statementReminderEnabled==true && account.type in setOf("BANK","CREDIT")) {
                 YLink(word("关闭此户首页提醒","この口座のホーム表示をオフ"),{chosen?.let(onSelect);action="disable"},

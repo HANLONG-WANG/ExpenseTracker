@@ -28,7 +28,8 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
-import kotlinx.coroutines.delay
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import kotlinx.coroutines.CancellationException
 
 /** Cloud handoff desk. The server only moves files; every ledger write still goes through local preview. */
@@ -42,20 +43,15 @@ import kotlinx.coroutines.CancellationException
     var unbind by rememberSaveable{mutableStateOf(false)}
     var general by rememberSaveable(s.book.id){mutableStateOf(false)}
     var supplementFor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    var claim by remember(s.book.id){mutableStateOf<CloudClaim?>(null)}
+    var claim by remember(s.book.id){mutableStateOf<CloudReview?>(null)}
     var notice by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var noticeTask by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var showCompleted by rememberSaveable(s.book.id){mutableStateOf(false)}
     val connected=connection?.let{it.bound&&!it.needsReconnect}==true
     var connectionDetails by rememberSaveable(connected){mutableStateOf(false)}
     fun report(taskId:String?,message:String){noticeTask=taskId;notice=message}
-    val active=tasks.any{it.phase in listOf(CloudPhase.SUBMITTED,CloudPhase.QUEUED,CloudPhase.ANALYZING,CloudPhase.REVIEW)}
-    // Foreground polling only: no push exists, and per-task failures are stored on the task instead of raising dialogs.
-    LaunchedEffect(s.book.id,connection?.bound,active) {
-        if(connection?.bound!=true)return@LaunchedEffect
-        cloud.refreshActive(s.book.id)
-        while(active){delay(30_000);cloud.refreshActive(s.book.id)}
-    }
+    val focus by vm.cloudTaskFocus.collectAsStateWithLifecycle()
+    RefreshCloudTasks(cloud,s.book.id,connected,tasks)
     val supplement=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         val id=supplementFor
         if(id!=null&&uris.isNotEmpty())vm.execute(onSuccess={vm.haptic(Haptic.Done);supplementFor=null;report(id,"已补充资料，正在重新提交 / 資料を追加しました。再提出しています")}){cloud.addSupplement(id,uris)}
@@ -64,32 +60,26 @@ import kotlinx.coroutines.CancellationException
     val (pending,ongoing)=remaining.partition{it.phase in setOf(CloudPhase.READY,CloudPhase.NEEDS_INFO,CloudPhase.BLOCKED,CloudPhase.PREPARING,CloudPhase.UPLOADING)}
     val completedNotice=noticeTask?.takeIf { id->completed.any { it.task.localId==id } }
     LaunchedEffect(completedNotice){if(completedNotice!=null)showCompleted=true}
+    LaunchedEffect(focus,completed){if(completed.any{it.task.localId==focus})showCompleted=true}
     val taskCard:@Composable (Int,CloudTaskView,Boolean)->Unit={index,view,compact->
         key(view.task.localId){
-            CloudTaskCard(view,index,busy,connected,compact=compact,notice=notice.takeIf{noticeTask==view.task.localId},
+            val location=remember(view.task,s.accounts,s.cardRules){view.task.statementLocation(s)}
+            val canConnect=connected && connection?.origin==view.task.origin
+            CloudTaskCard(view,index,busy,canConnect,focused=view.task.localId==focus,
+                onFocused={vm.cloudTaskFocus.value=null},onConnect={connect=true},
+                location=location,onOpenPeriod={vm.openStatementPeriod(it)},compact=compact,notice=notice.takeIf{noticeTask==view.task.localId},
                 onRetry={vm.execute(onSuccess={vm.haptic(Haptic.Done);report(view.task.localId,"已重新排队上传 / 再アップロードを予約しました")}){cloud.enqueue(view.task.localId)}},
                 onRefresh={vm.execute{cloud.refresh(view.task.localId)}},
-                onClaim={var result:CloudClaim?=null;var commandId:String?=null
+                onClaim={var result:CloudReview?=null;var commandId:String?=null
                     vm.execute(onSuccess={commandId?.let{vm.openCommandPlan(it)}?:run{claim=result}}){
                         val received=cloud.claim(view.task.localId)
-                        if(received.purpose in setOf("command","monthly-review"))commandId=cloud.receiveCommand(received).planId else result=received
+                        if(received.purpose in setOf("command","monthly-review"))commandId=cloud.receiveCommand(received).planId else result=cloud.prepareReview(vm,s.book.id,received)
                     }},
                 onSupplement={supplementFor=view.task.localId;supplement.launch(arrayOf("*/*"))},
                 onDiscard={vm.execute{cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)}},
-                onOpenBatch={batchId,continuePeriod->
-                    var target:StatementPeriodTarget?=null
-                    vm.execute(onSuccess={
-                        val period=target
-                        if(continuePeriod && period!=null)vm.openStatementPeriod(period) else vm.openStatementBatch(batchId,period)
-                    }){
-                        val batch=checkNotNull(vm.repository.db.fileWorkflowDao().statement(s.book.id,batchId)){"此批次已移除 / この資料は削除済みです"}
-                        val account=s.accounts.first{it.id==batch.accountId}
-                        if(account.type in setOf("BANK","CREDIT")){
-                            val file=FileProtocols.statement(batch.originalJson)
-                            val date=view.task.statementTarget()?.from ?: file.statement_info?.period_from ?: file.to
-                            val cycle=statementCycles(account,s.cardRules).takeWhile{it.start.toString()<=date}.lastOrNull()
-                            target=cycle?.let{StatementPeriodTarget(s.book.id,account.id,it.start.toString(),it.end.toString())}
-                        }
+                onOpenBatch={batchId->
+                    vm.execute(onSuccess={vm.openStatementBatch(batchId,location?.account)}){
+                        checkNotNull(vm.repository.db.fileWorkflowDao().statement(s.book.id,batchId)){"此批次已移除 / この資料は削除済みです"}
                     }
                 })
         }
@@ -110,7 +100,7 @@ import kotlinx.coroutines.CancellationException
     ThemeAuditPanel(word("新建","新規作成")) {
         val gap=when(LocalYohaku.current.id){"journal"->10.dp;"objects"->12.dp;else->8.dp}
         Column(Modifier.fillMaxWidth().testTag("command-entry"),verticalArrangement=Arrangement.spacedBy(gap)){
-            YButton(statementUploadLabel(),{vm.openStatementConversion(null)},Modifier.fillMaxWidth().testTag("statement-cloud-start"),enabled=!busy&&s.accounts.isNotEmpty())
+            YButton(statementUploadLabel(),{vm.openStatementConversion(s.book.id)},Modifier.fillMaxWidth().testTag("statement-cloud-start"),enabled=!busy&&s.accounts.any{it.type in statementUploadTypes})
             YButton(word("云端办理","クラウド手続き"),{vm.navigate("command-submit")},Modifier.fillMaxWidth().testTag("command-new"),enabled=!busy&&connected)
             YButton(word("通用分析","汎用分析"),{general=true},Modifier.fillMaxWidth().testTag("cloud-new-general"),enabled=!busy&&connected)
             YActionRow {
@@ -136,7 +126,7 @@ import kotlinx.coroutines.CancellationException
         }
     }
     if(general)CloudGeneralSheet(s,vm,cloud,{general=false},{id->general=false;report(id,"任务已排队上传 / タスクのアップロードを予約しました")})
-    claim?.let{c->CloudClaimReview(s,vm,cloud,c,{claim=null},{message->claim=null;report(c.localId,message)})}
+    claim?.let{c->CloudClaimReview(s,vm,cloud,c,{claim=null},{message->claim=null;report(c.claim.localId,message)})}
 }
 
 /** Notices set from callbacks keep both languages and are split on display, like repository errors. */@Composable private fun localized(text:String)=if(LocalLanguage.current=="ja")text.substringAfter(" / ",text)else text.substringBefore(" / ")
@@ -223,7 +213,7 @@ private fun CloudPhase.step()=when(this) {
     // Past the last stop: every step is done, none is current.
     CloudPhase.IMPORTED->5
 }
-@Composable private fun CloudPhase.label()=when(this) {
+@Composable internal fun CloudPhase.label()=when(this) {
     CloudPhase.PREPARING->word("准备资料","資料を準備")
     CloudPhase.UPLOADING->word("上传中","アップロード中")
     CloudPhase.SUBMITTED->word("已提交","提出済み")
@@ -261,11 +251,13 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,notice:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,onOpenBatch:(String,Boolean)->Unit) {
+@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,notice:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,focused:Boolean,onFocused:()->Unit,onConnect:()->Unit,location:StatementTaskLocation?,onOpenPeriod:(StatementPeriodTarget)->Unit,onOpenBatch:(String)->Unit) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val task=view.task;val phase=view.phase
     val warn=phase in listOf(CloudPhase.BLOCKED,CloudPhase.NEEDS_INFO)
     var expanded by rememberSaveable(task.localId){mutableStateOf(false)}
+    val focusRequester=remember{BringIntoViewRequester()}
+    LaunchedEffect(focused){if(focused){expanded=true;withFrameNanos{};focusRequester.bringIntoView();onFocused()}}
     val shape=RoundedCornerShape(19.dp,19.dp,10.dp,10.dp)
     val frame=when(t.id) {
         "magazine"->Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=17.dp,bottom=4.dp)
@@ -276,7 +268,7 @@ private fun CloudPhase.step()=when(this) {
         if(journal)Box(Modifier.align(Alignment.TopStart).offset(x=(-4).dp,y=(-27).dp).size(54.dp,14.dp).rotate(-6f).background(Color(0x66b3bba7)))
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             val status=if(phase==CloudPhase.IMPORTED && task.purpose=="monthly-review")word("月评已保存","月次レビュー保存済み")else phase.label()
-            Row(Modifier.fillMaxWidth().then(if(compact)Modifier.clickable{expanded=!expanded}.testTag("cloud-expand-${task.localId}")else Modifier),
+            Row(Modifier.fillMaxWidth().bringIntoViewRequester(focusRequester).then(if(compact)Modifier.clickable{expanded=!expanded}.testTag("cloud-expand-${task.localId}")else Modifier),
                 horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                 YText(task.title,if(compact)14 else if(journal)21 else 17,Modifier.weight(1f),maxLines=if(compact&&!expanded)1 else Int.MAX_VALUE,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 YText(status,11,Modifier.testTag("cloud-phase-${task.localId}"),color=if(warn)t.warm else t.accent)
@@ -295,27 +287,35 @@ private fun CloudPhase.step()=when(this) {
                 r.summary?.takeIf{it.isNotBlank()}?.let{YText(it,12)}
             }
             view.ackWarnings.forEach{YText(localized(it),10,color=t.warm)}
-            if(view.savedAckPending)YText(if(task.purpose=="monthly-review")word("月评已保存，回执待发送。","月次レビューを保存しました。受領通知は送信待ちです。")
+            if(view.savedAckPending)YText(if(task.type=="statement"){
+                val versions=view.imports.filter{item->view.pendingAcks.any{it.resultId==item.resultId && it.status=="imported"}}
+                    .map{it.resultVersion}.distinct().sorted().joinToString("、"){"v$it"}
+                word("资料 $versions 已导入，回执待发送。","資料 $versions は取込済みです。受領通知は送信待ちです。")
+            }else if(task.purpose=="monthly-review")word("月评已保存，回执待发送。","月次レビューを保存しました。受領通知は送信待ちです。")
                 else word("本地已导入，回执待发送。","端末に取り込みました。受領通知は送信待ちです。"),10,color=t.muted)
             if(view.failedAckPending)YText(word("导入失败回执待发送。","取込失敗の通知は送信待ちです。"),10,color=t.warm)
             if(view.pendingAcks.isEmpty())view.latestSentAck?.let { ack ->
                 YText(if(ack.status=="failed")word("导入失败回执已发送。","取込失敗の通知を送信しました。")
                     else word("保存回执已发送。","保存の通知を送信しました。"),10,color=t.muted)
             }
-            when(phase) {
-                CloudPhase.READY->YButton(word("领取结果并预览","結果を受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("cloud-claim-${task.localId}"),primary=true,enabled=!busy&&connected)
+            if(view.claimable!=null && phase!=CloudPhase.IMPORTED){
+                YButton(word("领取结果并预览","結果を受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("cloud-claim-${task.localId}"),primary=true,enabled=!busy&&connected)
+                if(!connected)ReconnectCloudLink(onConnect)
+            }else when(phase) {
                 CloudPhase.BLOCKED,CloudPhase.PREPARING,CloudPhase.UPLOADING->if(!task.connectionBlocked)YButton(word("继续上传","アップロードを再開"),onRetry,Modifier.fillMaxWidth().testTag("cloud-retry-${task.localId}"),primary=true,enabled=!busy&&connected)
                 CloudPhase.NEEDS_INFO->YButton(word("补充资料","資料を追加"),onSupplement,Modifier.fillMaxWidth().testTag("cloud-supplement-${task.localId}"),primary=true,enabled=!busy)
                 else->{}
             }
             val saved=if(task.type=="statement")view.imports.sortedByDescending{it.resultVersion}.distinctBy{it.localRef} else emptyList()
-            if(phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED))saved.firstOrNull()?.let{
-                YButton(word("继续核对本期","この期間の照合を続ける"),{onOpenBatch(it.localRef,true)},Modifier.fillMaxWidth().testTag("cloud-continue-period-${task.localId}"),primary=true,enabled=!busy)
+            location?.let{where->
+                where.coverage?.let{YText(word("资料范围","資料の対象期間")+" · "+it,12,color=t.muted)}
+                YLink(if(where.account.from!=null)word("查看对应账期","対象の照合期間を見る") else word("查看核对账户","照合口座を見る"),
+                    {onOpenPeriod(where.account)},Modifier.testTag("cloud-continue-period-${task.localId}"))
             }
             FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 if(!busy && task.taskId!=null && phase!=CloudPhase.IMPORTED)YLink(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"))
                 if(!busy && task.taskId==null)YLink(word("放弃","破棄"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"))
-                saved.forEach{item->YLink(word("资料","資料")+" v"+item.resultVersion,{onOpenBatch(item.localRef,false)},Modifier.testTag("cloud-open-batch-${item.localRef}"))}
+                saved.forEach{item->YLink(word("资料","資料")+" v"+item.resultVersion,{onOpenBatch(item.localRef)},Modifier.testTag("cloud-open-batch-${item.localRef}"))}
             }
         }
     }
@@ -382,21 +382,27 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-/** Downloaded, verified result goes into the same local preview used for manual files. */
-@Composable private fun CloudClaimReview(s:BookSnapshot,vm:AppViewModel,cloud:CloudRepository,claim:CloudClaim,onClose:()->Unit,onDone:(String)->Unit) {
+internal data class CloudReview(val claim:CloudClaim,val statement:StatementImportPreview?=null,
+    val receipt:ReceiptBackfillPreview?=null,val error:String?=null)
+
+internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String,claim:CloudClaim):CloudReview {
+    return try {
+        require(claim.bookId==bookId){"结果属于其他账本，请切换后再领取 / 結果は別の帳簿のものです。切り替えてから受け取ってください"}
+        when(claim.type){
+            "statement"->CloudReview(claim,statement=previewClaimedStatement(claim))
+            "receipt"->CloudReview(claim,receipt=vm.repository.previewReceiptItems(bookId,claim.text))
+            else->CloudReview(claim)
+        }
+    }catch(e:CancellationException){throw e}
+    catch(e:Exception){CloudReview(claim,error=e.message ?: "预览失败 / プレビューできません")}
+}
+
+/** The claim and its verified local preview are delivered together to the sheet. */
+@Composable internal fun CloudClaimReview(s:BookSnapshot,vm:AppViewModel,cloud:CloudRepository,review:CloudReview,onClose:()->Unit,onDone:(String)->Unit) {
+    val claim=review.claim
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
-    var statement by remember(claim.resultId){mutableStateOf<StatementImportPreview?>(null)}
-    var receipt by remember(claim.resultId){mutableStateOf<ReceiptBackfillPreview?>(null)}
-    var previewError by remember(claim.resultId){mutableStateOf<String?>(null)}
-    LaunchedEffect(claim.resultId) {
-        if(claim.type=="general")return@LaunchedEffect
-        try {
-            require(claim.bookId==s.book.id){"结果属于其他账本，请切换后再领取 / 結果は別の帳簿のものです。切り替えてから受け取ってください"}
-            if(claim.type=="statement")statement=cloud.previewClaimedStatement(claim)
-            else receipt=vm.repository.previewReceiptItems(claim.bookId,claim.text)
-        }catch(e:CancellationException){throw e}catch(e:Exception){previewError=e.message?:"预览失败 / プレビューできません";vm.haptic(Haptic.Error)}
-    }
+    LaunchedEffect(review){if(review.error!=null)vm.haptic(Haptic.Error)}
     val directory=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->if(uri!=null){
         val name="yohaku-cloud-${claim.taskId.take(8)}-v${claim.resultVersion}.txt"
         vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("结果已保存 / 結果を保存しました")}) {
@@ -404,7 +410,7 @@ private fun CloudPhase.step()=when(this) {
             cloud.recordGeneralSaved(claim,name)
         }
     }}
-    val r=receipt
+    val r=review.receipt
     if(r!=null) {
         ReceiptBackfillSheet(s,r,busy,onClose={if(!busy)onClose()},onReselect={if(!busy)onClose()},onSave={stale,replacement->
             vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("商品明细已保存，回执已排队 / 商品明細を保存し、受領通知を予約しました")}) {
@@ -415,14 +421,14 @@ private fun CloudPhase.step()=when(this) {
     }
     YSheet(word("云端结果预览","クラウド結果の確認"),{if(!busy)onClose()}) {
         claim.summary?.takeIf{it.isNotBlank()}?.let{YText(it,12)}
-        previewError?.let {
+        review.error?.let {
             YText(localized(it),12,color=LocalYohaku.current.warm)
             YText(word("结果保留在云端，可以修正本地资料后再次领取；确认无法导入时可向分析台报告。","結果はクラウドに残ります。端末の資料を直して再度受け取るか、取り込めない場合は分析デスクへ報告できます。"),11,color=LocalYohaku.current.muted)
             YButton(word("报告无法导入","取込不可を報告"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("已报告导入失败 / 取込失敗を報告しました")}){cloud.reportFailed(claim)}},Modifier.testTag("cloud-report-failed"),enabled=!busy)
         }
-        statement?.let{p->
+        review.statement?.let{p->
             StatementPreviewContent(s,vm,p,claim.statementTarget,busy,onClose,
-                onSaved={onDone("资料已归档 / 資料を保存しました")},allowArchive=true,
+                onSaved={onDone("资料 v${claim.resultVersion} 已归档 / 資料 v${claim.resultVersion} を保存しました")},allowArchive=true,
                 save={overlap->try{cloud.saveClaimedStatement(claim,p,overlap)}
                     catch(e:CancellationException){throw e}
                     catch(e:Exception){cloud.reportFailed(claim);throw e}})
@@ -431,7 +437,7 @@ private fun CloudPhase.step()=when(this) {
             ReceiptPaper{YText(claim.text.take(4000),11)}
             YButton(word("选择文件夹保存结果","フォルダを選んで保存"),{directory.launch(null)},Modifier.fillMaxWidth().testTag("cloud-general-save"),primary=true,enabled=!busy)
         }
-        if(statement==null&&!busy)YLink(word("稍后再领取","あとで受け取る"),onClose,Modifier.testTag("cloud-claim-later"))
+        if(review.statement==null&&!busy)YLink(word("稍后再领取","あとで受け取る"),onClose,Modifier.testTag("cloud-claim-later"))
     }
 }
 
@@ -496,34 +502,6 @@ private fun CloudPhase.step()=when(this) {
 
 @Composable internal fun statementUploadLabel()=word("上传截图转换","画像をアップして変換")
 
-@Composable internal fun CloudStatementHandoff(s:BookSnapshot,vm:AppViewModel,onClose:()->Unit) {
-    val cloud=vm.cloud?:return
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    val ready=cloudReady(vm)
-    var connecting by rememberSaveable{mutableStateOf(false)}
-    var account by rememberSaveable{mutableStateOf(s.accounts.firstOrNull()?.id.orEmpty())}
-    val defaultTitle=word("${java.time.LocalDate.now()} 流水转换","${java.time.LocalDate.now()} 明細の変換")
-    var title by rememberSaveable{mutableStateOf(defaultTitle)}
-    var note by rememberSaveable{mutableStateOf("")}
-    var files by rememberSaveable{mutableStateOf(arrayListOf<Uri>())}
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->files=ArrayList((files+uris).distinct())}
-    if(connecting){
-        CloudConnectSheet(vm,cloud,{connecting=false},{connecting=false})
-        return
-    }
-    YSheet(statementUploadLabel(),{if(!busy)onClose()}) {
-        YSelect(word("目标账户","対象口座"),account,s.accounts.map{it.id to "${it.name} · ${it.currency}"},{account=it},columns=2)
-        YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("statement-cloud-title"))
-        YField(word("资料来源与日期范围（可选）","資料の出典と期間（任意）"),note,{note=it},Modifier.testTag("statement-cloud-note"),multiline=true)
-        StatementImageHint()
-        CloudPickedFiles(files,{files=ArrayList(files-it)})
-        if(!ready)YButton(word("连接云端分析台","クラウド分析デスクに接続"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-cloud-connect"),primary=true)
-        YButton(word("添加银行资料","銀行資料を追加"),{picker.launch(arrayOf("*/*"))},Modifier.fillMaxWidth().testTag("statement-cloud-files"),enabled=!busy)
-        YText(word("每份文件须小于 100 MB，一个任务对应一个账户。","各ファイルは100 MB未満、1タスク1口座です。"),10,color=LocalYohaku.current.muted)
-        if(ready)YButton(word("上传并提交","アップロードして提出"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onClose();vm.navigate("cloud")}){cloud.prepareStatementTask(s.book.id,account,files,title,note)}},Modifier.fillMaxWidth().testTag("statement-cloud-confirm"),primary=true,enabled=!busy&&title.isNotBlank()&&files.isNotEmpty()&&account.isNotEmpty())
-    }
-}
-
 internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:String?=null)=StatementImportSeed(
     batch.bookId,batch.accountId,question,file.statement_info?.original_period,
     file.statement_info?.period_from?:file.from,file.statement_info?.period_to?:file.to,
@@ -532,14 +510,20 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
 @Composable internal fun StatementEvidenceLink(vm:AppViewModel,target:StatementImportSeed,onOpen:()->Unit={}) {
     YLink(statementUploadLabel(),{
         val period=vm.statementPeriod.value?.takeIf{target.batchId!=null && it.bookId==target.bookId && it.accountId==target.accountId && it.from!=null && it.to!=null}
-        onOpen();vm.statementImportSeed.value=if(period==null)target else target.copy(from=period.from,to=period.to)
+        onOpen();vm.openStatementConversion(if(period==null)target else target.copy(from=period.from,to=period.to))
     },Modifier.testTag("statement-evidence-${target.rowId?:target.billId?:target.accountId}"))
 }
 
-@Composable internal fun StatementTargetHandoff(s:BookSnapshot,vm:AppViewModel) {
-    val requested by vm.statementImportSeed.collectAsStateWithLifecycle()
-    val seed=requested?.takeIf{it.bookId==s.book.id}?:return
-    val account=s.accounts.find{it.id==seed.accountId}?:return
+internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
+
+@Composable internal fun StatementTargetHandoff(s:BookSnapshot,vm:AppViewModel,onSubmitted:(String)->Unit) {
+    val requested by vm.statementUpload.collectAsStateWithLifecycle()
+    val request=requested?.takeIf{it.bookId==s.book.id} ?: return
+    val target=request.target
+    val accounts=s.accounts.filter{it.type in statementUploadTypes}
+    var selected by rememberSaveable(s.book.id,target){mutableStateOf(target?.accountId ?: accounts.firstOrNull()?.id)}
+    val account=accounts.find{it.id==selected} ?: return
+    val seed=target ?: StatementImportSeed(s.book.id,account.id,"")
     val busy by vm.busy.collectAsStateWithLifecycle()
     val ready=cloudReady(vm)
     var connecting by rememberSaveable(seed){mutableStateOf(false)}
@@ -563,15 +547,19 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
     var files by rememberSaveable(seed){mutableStateOf(arrayListOf<Uri>())}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->files=ArrayList((files+uris).distinct())}
     var parent by rememberSaveable(seed){mutableStateOf(seed.batchId)}
-    val title=account.name+" · "+word("流水核对","明細照合")
+    val defaultTitle=account.name+" · "+word("流水核对","明細照合")
+    var title by rememberSaveable(seed){mutableStateOf(defaultTitle)}
     var note by rememberSaveable(seed){mutableStateOf("")}
-    fun close(){vm.statementImportSeed.value=null}
+    fun close(){vm.statementUpload.value=null}
     if(connecting){
         vm.cloud?.let{CloudConnectSheet(vm,it,{connecting=false},{connecting=false})}
         return
     }
     YSheet(statementUploadLabel(),{if(!busy)close()}) {
-        ThemeAuditPanel(account.name,Modifier.testTag("statement-target")) {
+        if(target==null){
+            YSelect(word("目标账户","対象口座"),account.id,accounts.map{it.id to "${it.name} · ${it.currency}"},{selected=it},Modifier.testTag("statement-upload-account"))
+            YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("statement-cloud-title"))
+        }else ThemeAuditPanel(account.name,Modifier.testTag("statement-target")) {
             RecordFacts(listOfNotNull(seed.month?.takeIf{seed.from==null}?.let{word("所选月份","選択月") to it},
                 seed.from?.let{word("待核期间","照合期間") to "$it — ${seed.to}"},
                 seed.paymentDate?.let{word("扣款日","引落日") to it}))
@@ -583,7 +571,7 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
                 },Modifier.testTag("statement-target-batch-${b.id}"))
             }
         }
-        if(seed.batchId==null&&matching.isNotEmpty()){
+        if(target!=null && seed.batchId==null&&matching.isNotEmpty()){
             val independent=word("独立保存","単独で保存")
             val options=listOf(null as String? to independent)+matching.map{b->
                 val f=FileProtocols.statement(b.originalJson)
@@ -600,11 +588,12 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
         if(ready){
             pick()
             YButton(word("提交流水转换","明細変換を依頼"),{
-                vm.execute(onSuccess={close();vm.navigate("cloud")}) {
-                    requireNotNull(vm.cloud).prepareStatementTask(s.book.id,account.id,files,title.take(150),
-                        listOf(seed.note,note).filter{it.isNotBlank()}.joinToString("\n"),seed.copy(batchId=parent))
+                var id=""
+                vm.execute(onSuccess={vm.haptic(Haptic.Done);close();onSubmitted(id)}) {
+                    id=requireNotNull(vm.cloud).prepareStatementTask(s.book.id,account.id,files,title.take(150),
+                        listOf(seed.note,note).filter{it.isNotBlank()}.joinToString("\n"),target?.copy(batchId=parent))
                 }
-            },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty())
+            },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty()&&title.isNotBlank())
         }else {
             YButton(word("连接云端分析台","クラウド分析デスクに接続"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-target-connect"),primary=true)
             pick()

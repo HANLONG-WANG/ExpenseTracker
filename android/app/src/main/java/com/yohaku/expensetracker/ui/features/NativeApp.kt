@@ -293,6 +293,9 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             val entryScroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
             var entryScrollDraft by rememberSaveable{mutableStateOf<String?>(null)}
             SideEffect{draft?.mediaSession?.takeIf{it!=entryScrollDraft}?.let{entryScrollDraft=it;entryScroll.dispatchRawDelta(-entryScroll.value.toFloat())}}
+            val statementBatch by vm.selectedStatementBatch.collectAsStateWithLifecycle()
+            val statementPeriod by vm.statementPeriod.collectAsStateWithLifecycle()
+            var submittedStatement by rememberSaveable(book.id,route,accountPage,statementPeriod,statementBatch){mutableStateOf<String?>(null)}
             BalanceEvidenceHost(snapshot,vm,enabled=baseRoute in setOf("home","accounts","account-detail","account-records","forecast","rules","reminders","statements") || sheet=="cash-risk",
                 onAdd={account,kind->
                     sheet=null
@@ -300,7 +303,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         EntryKind.BORROWING,EntryKind.REPAYMENT->{balanceAccountId=account.id;sheet=if(kind==EntryKind.BORROWING)"balance-borrow" else "balance-repay"}
                         else->requestEntry(kind,account.id)
                     }
-                },onEvidence={seed->sheet=null;vm.statementImportSeed.value=seed},onReview={id->
+                },onEvidence={seed->sheet=null;vm.openStatementConversion(seed)},onReview={id->
                     sheet=null;vm.openStatementBatch(id)
                 }){
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -330,7 +333,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),chrome)}}
 
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},Modifier.weight(1f),chrome)}
-                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
+                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.openStatementConversion(seed)},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
                         requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=chrome.head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
@@ -386,6 +389,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     chrome.foot()
                 }
                 }
+                if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
                 YBottomNav(baseRoute,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
             }
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
@@ -415,9 +419,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 vm.dismissOccurrenceConfirmation()
                 if(vm.occurrenceConfirmation.value==null)requestOccurrence(snapshot.occurrences.first{it.id==c.occurrenceId},c.draft.amount,c.draft.baseAmount)
             }}
-            val chooseStatementFiles by vm.chooseStatementFiles.collectAsStateWithLifecycle()
-            if(chooseStatementFiles)key(book.id){CloudStatementHandoff(snapshot,vm){vm.chooseStatementFiles.value=false}}
-            StatementTargetHandoff(snapshot,vm)
+            StatementTargetHandoff(snapshot,vm){submittedStatement=it}
             managedAccountId?.let{id->snapshot.accounts.firstOrNull{it.id==id}?.let{account->AccountManagementSheet(account,vm,{managedAccountId=null},{vm.navigate("accounts")})}}
             negativeBalanceReview?.let{NegativeBalanceSheet(it.review.negativeBalanceChanges(),busy,{vm.confirmNegativeBalance(book.id)},{vm.dismissNegativeBalance()})}
             entryReview?.let{EntryReviewSheet(it,reviewRefreshed,busy,{vm.confirmEntryReview(book.id)},{vm.dismissEntryReview()})}

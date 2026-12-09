@@ -42,7 +42,7 @@ class CommandFlowTest {
     private val sentAcks=java.util.concurrent.CopyOnWriteArrayList<String>()
     private val ackSchedules=java.util.concurrent.atomic.AtomicInteger(0)
     private val taskDirectories=mutableListOf<File>()
-    private class Credentials:CloudCredentials {
+    internal class Credentials:CloudCredentials {
         private val config=CloudConnectionConfig("test","https://example.test","test-device","test-platform","OAI-Sites-Authorization",1)
         override val connection=MutableStateFlow<CloudConnectionInfo?>(CloudConnectionInfo(config.baseUrl,config.id,1,true,false))
         override suspend fun credentials()=config
@@ -51,6 +51,7 @@ class CommandFlowTest {
         override suspend fun markNeedsReconnect() {}
         override suspend fun clear(){connection.value=null}
     }
+    private val credentials=Credentials()
     private val statementResponses=java.util.concurrent.ConcurrentHashMap<String,Pair<ByteArray,String?>>()
     private fun api(config:CloudConnectionConfig)=CloudApi(config.baseUrl,config){url->
         object:java.net.HttpURLConnection(url) {
@@ -73,7 +74,7 @@ class CommandFlowTest {
     @Before fun open() {
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         r=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-02T03:00:00Z"),ZoneId.of("Asia/Tokyo")))
-        cloud=CloudRepository(context,r,Credentials(),apiFactory=::api,scheduleTransfer={},scheduleAcknowledgements={ackSchedules.incrementAndGet();Unit},commandReferenceSnapshot={emptyList()},commandPreferences=testPreferences.preferences)
+        cloud=CloudRepository(context,r,credentials,apiFactory=::api,scheduleTransfer={},scheduleAcknowledgements={ackSchedules.incrementAndGet();Unit},commandReferenceSnapshot={emptyList()},commandPreferences=testPreferences.preferences)
         vm=AppViewModel(r,testPreferences.preferences,testReferenceRates(testPreferences.preferences,r.clock),cloud=cloud)
         assertSame(vm.preferences,cloud.commands.preferences)
         assertSame(vm.preferences,vm.referenceRates.store)
@@ -171,6 +172,8 @@ class CommandFlowTest {
         // The archive notice must show without opening the collapsed completed section by hand.
         ui.onNodeWithTag("cloud-notice").assertExists()
         openArchived(monthly.file_id)
+        ui.revealOnPage("statement-row-"+monthly.rows.single().row_id).performScrollTo()
+        shot("$theme-$language-stage5-batch-priority")
         ui.revealOnPage("statement-summary")
         shot("$theme-$language-received-period")
         ui.revealOnPage("statement-open-request")
@@ -201,7 +204,23 @@ class CommandFlowTest {
         }
         val single=publish(2){ids->monthly.copy(file_id=r.id(),statement_info=monthly.statement_info!!.copy(scope="single_installment",
             components=listOf(StatementComponent("installment",FileMoney("JPY","1000"),locations=listOf(StatementLocation(ids.last(),2,4))))))}
-        claim();tap("statement-accept-overlap");tap("statement-guide-toggle");tap("statement-confirm-import")
+        ui.runOnIdle{vm.navigate("cloud")}
+        ui.onNodeWithTag("cloud-continue-period-$local").performScrollTo()
+        shot("$theme-$language-stage5-desk-link")
+        tap("cloud-continue-period-$local")
+        val period=StatementPeriodTarget(book,account,target.from,target.to)
+        assertEquals(period,vm.statementPeriod.value)
+        val claimTag="statement-claim-$local"
+        ui.onNodeWithTag(claimTag).performScrollTo()
+        shot("$theme-$language-stage5-cloud-return-ready")
+        val info=credentials.connection.value
+        credentials.connection.value=null
+        ui.onNodeWithTag(claimTag).assertIsNotEnabled()
+        ui.onNodeWithTag("statement-reconnect").performScrollTo()
+        shot("$theme-$language-stage5-reconnect");tap("statement-reconnect")
+        ui.onNodeWithTag("cloud-config-text").assertExists();tap("sheet-close")
+        credentials.connection.value=info
+        tap(claimTag);tap("statement-accept-overlap");tap("statement-guide-toggle");tap("statement-confirm-import")
         ui.waitUntil(10000){vm.statementGuide.value!=null && vm.selectedStatementBatch.value==monthly.file_id}
         assertTrue(runBlocking{db.fileWorkflowDao().noActivity(book).first()}.isEmpty())
         ui.runOnIdle{vm.navigate("cloud")}
@@ -378,7 +397,7 @@ class CommandFlowTest {
                 assertEquals(30000L,db.financialDao().graph(book).first()!!.bills.single().totalMinor)
                 assertEquals(1,db.cloudDao().pendingAcks().count{it.localId==row.localId&&it.status=="imported"})
                 ackSchedules.set(0)
-                val restarted=CloudRepository(context,r,Credentials(),apiFactory=::api,scheduleTransfer={},scheduleAcknowledgements={ackSchedules.incrementAndGet();Unit},commandReferenceSnapshot={emptyList()},commandPreferences=testPreferences.preferences)
+                val restarted=CloudRepository(context,r,credentials,apiFactory=::api,scheduleTransfer={},scheduleAcknowledgements={ackSchedules.incrementAndGet();Unit},commandReferenceSnapshot={emptyList()},commandPreferences=testPreferences.preferences)
                 restarted.resumePending()
                 assertTrue(ackSchedules.get()>0)
                 assertFalse(restarted.sendPendingAcks())

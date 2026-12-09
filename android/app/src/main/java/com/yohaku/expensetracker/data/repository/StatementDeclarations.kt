@@ -49,10 +49,11 @@ internal data class StatementDeclarationStatus(val row:StatementNoActivityEntity
     val laterBatches=evaluation.sourceTimes.filterValues{it>row.confirmedAt}.keys
     val mode=row.mode?.let(StatementDeclarationMode::valueOf) ?: if(evaluation.rows.isEmpty() && evaluation.components.isEmpty())
         StatementDeclarationMode.NO_ACTIVITY else StatementDeclarationMode.ALL_LISTED
+    val manualSnapshot=if(mode==StatementDeclarationMode.MANUAL)Json.decodeFromString<ManualStatementSnapshot>(requireNotNull(row.manualSnapshotJson)) else null
     val valid=laterBatches.isEmpty() && when {
         row.mode==null -> evaluation.eligible(StatementDeclarationMode.ALL_LISTED)
         mode==StatementDeclarationMode.MANUAL -> evaluation.eligible(mode) &&
-            Json.decodeFromString<ManualStatementSnapshot>(requireNotNull(row.manualSnapshotJson))==
+            manualSnapshot==
             ManualStatementSnapshot(1,evaluation.postings.map{it.member()})
         else -> evaluation.eligible(mode)
     }

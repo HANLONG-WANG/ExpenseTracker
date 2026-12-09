@@ -327,8 +327,8 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val remote=authenticated(api(task)) { it.task(taskId) }; remember(localId,remote); return remote
     }
     suspend fun refresh(localId:String) { taskOperation(localId) { refreshUnlocked(localId) } }
-    suspend fun refreshActive(bookId:String) {
-        dao.active(bookId).forEach { try { refresh(it.localId) } catch(e:CancellationException) { throw e }
+    suspend fun refreshActive(bookId:String,statementOnly:Boolean=false) {
+        dao.active(bookId).filter{!statementOnly || it.type=="statement" && it.origin==connection.value?.origin}.forEach { try { refresh(it.localId) } catch(e:CancellationException) { throw e }
             catch(_:Exception) { /* refresh has persisted the per-task error. */ } }
     }
     private suspend fun registerSubmitted(localId:String,remote:CloudTask) = db.withTransaction {

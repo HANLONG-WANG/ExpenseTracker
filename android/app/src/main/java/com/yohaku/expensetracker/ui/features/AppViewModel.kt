@@ -53,11 +53,13 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     internal val statementPeriod=MutableStateFlow<StatementPeriodTarget?>(null)
 
     internal val statementGuide=MutableStateFlow<StatementImportGuide?>(null)
-    internal val chooseStatementFiles=MutableStateFlow(false)
+    internal val cloudTaskFocus=MutableStateFlow<String?>(null)
+    internal fun openCloudTask(id:String){cloudTaskFocus.value=id;navigate("cloud")}
+    internal data class StatementUpload(val bookId:String,val target:StatementImportSeed?=null)
+    internal val statementUpload=MutableStateFlow<StatementUpload?>(null)
 
-    internal fun openStatementConversion(target:StatementImportSeed?) {
-        if(target==null)chooseStatementFiles.value=true else statementImportSeed.value=target
-    }
+    internal fun openStatementConversion(target:StatementImportSeed){statementUpload.value=StatementUpload(target.bookId,target)}
+    internal fun openStatementConversion(bookId:String){statementUpload.value=StatementUpload(bookId)}
 
     internal fun selectStatementPeriod(target:StatementPeriodTarget?) {
         if(statementGuide.value?.period!=target)statementGuide.value=null
@@ -107,7 +109,6 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         showStatement(period,batch,source,replace)
     /** Target stays attached to the local picker until submitted or dismissed. */
     val statementCommandSeed=MutableStateFlow<StatementImportSeed?>(null)
-    val statementImportSeed=MutableStateFlow<StatementImportSeed?>(null)
     internal val activeFinancialDraft=MutableStateFlow<FinancialDraftSession?>(null)
     internal val financialDraftSessions=java.util.concurrent.ConcurrentHashMap<String,FinancialDraftSession>()
     val entry=MutableStateFlow<EntryDraft?>(null)
