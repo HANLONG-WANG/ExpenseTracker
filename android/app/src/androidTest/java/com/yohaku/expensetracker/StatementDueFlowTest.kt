@@ -124,7 +124,8 @@ class StatementDueFlowTest {
             tap("statement-period-review")
             val second=runBlocking{repo.evaluateStatementDeclaration(book,bank,start,end).postings.single{it.posting.id!=first}.posting.id}
             ui.onNodeWithTag("manual-check-$first").assertIsOn()
-            tap("manual-check-$second")
+            tap("manual-check-all")
+            ui.onNodeWithTag("manual-check-$second").assertIsOn()
             shot("$theme-$language-add-return")
             tap("no-activity-confirm")
             shot("$theme-$language-manual-confirm");tap("manual-period-confirm")

@@ -33,7 +33,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     val manual=p.decisions.find{it.saved.rowId==row.row_id}
     val occupied=all.flatMap{other->other.result.exact.filterNot{other.batch.id==p.batch.id&&it.rowId==row.row_id}.map{it.postingId}+
         other.decisions.filterNot{other.batch.id==p.batch.id&&it.saved.rowId==row.row_id}.map{it.saved.postingId}}.toSet()
-    val candidates=p.file.rankedCandidates(row,s.reconciliationPostings()).filter{it.postingId !in occupied}
+    val candidates=p.file.rankedCandidates(row,s.reconciliationPostings(),s.accounts.first{it.id==p.batch.accountId}.openingDate).filter{it.postingId !in occupied}
     var selected by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}})}
     var note by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.note.orEmpty())}
     var review by remember(p.batch.id,row.row_id){mutableStateOf<StatementDifferenceReview?>(null)}

@@ -138,7 +138,7 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
         val gross=if(remaining.feeUnknown)priorFeeTotal?:b.predictedTotalMinor else b.totalMinor
         val need=if(usable&&gross!=null)subtractExact(addExact(remaining.totalMinor,subtractExact(gross,b.totalMinor)),paid).coerceAtLeast(lower?:0L) else null
         val amountPaid=addExact(paid,addExact(remaining.paidPrincipalMinor,remaining.paidFeeMinor))
-        val awaiting=amountPaid.takeIf{!b.confirmed&&it>0&&need==0L}
+        val awaiting=amountPaid.takeIf{!b.confirmed&&!remaining.settled&&pending.isNotEmpty()&&it>0&&need==0L}
         val definition=definitions[b.planId]
         val rulePayerChanged=if(outdated&&definition!=null&&definition.paymentAccountId==null&&basis!=null&&usable) {
             val effective=f.rules.cardRule(plan.accountId,definition.ruleWindow(b,basis).end,plan.mode)
@@ -149,7 +149,7 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
         val bank=accounts.firstOrNull{it.id==cashAccountId&&!AccountType.valueOf(it.type).debt}
         val issue=when {
             !known->"PENDING_CLEARING_AMOUNT"
-            b.confirmed&&need==0L->if(pending.isNotEmpty())"PENDING_CLEARING"else null
+            (b.confirmed||remaining.settled)&&need==0L->if(pending.isNotEmpty())"PENDING_CLEARING"else null
             bank==null->"PAYMENT_ACCOUNT_REQUIRED"
             !bank.active->"PAYMENT_ACCOUNT_INACTIVE"
             bank.currency!=plan.currency&&rates.none{it.base.name==plan.currency&&it.quote.name==bank.currency&&it.date<=asOf}->"UNKNOWN_CONVERSION"

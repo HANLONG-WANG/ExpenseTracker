@@ -192,6 +192,25 @@ class CommandWorkflowExecutionTest {
         assertEquals(before,CommandUndoJournal(r,book).snapshot())
     }
 
+    @Test fun openingDebtAssociationWithoutForecastExportsAndUndoesWithoutPostings()=runBlocking<Unit> {
+        val (book,_,_)=setup()
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,10000),"2026-11-01")
+        val source=StatementRow(r.id(),"2026-10-17","out",FileMoney("JPY","5330"),"利用")
+        val file=StatementFile("yohaku.statement",1,r.id(),book,card,"JPY",source.date,source.date,"occurred_date",true,"原本",emptyList(),listOf(source))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(file)))
+        val command=receive(book,listOf(step("opening","statement.openingDebt",
+            """{"batch":"${file.file_id}","row":"${source.row_id}","included":true}""")))
+        assertEquals(source.row_id,execute(command).batches.single().facts.single().row)
+        suspend fun associated()=r.commandExports(book,RecordScope("account",account=card)).records!!.workflows
+            .single{it.kind=="statement_row" && it.id==source.row_id}.values.getValue("associationKind").jsonPrimitive.content
+        assertEquals("opening",associated())
+        val saved=snapshot(book)
+        assertTrue(saved.postings.none{it.accountId==card})
+        assertEquals(10000L,saved.balance(saved.accounts.single{it.id==card}))
+        undo(command)
+        assertEquals("none",associated())
+    }
+
     @Test fun componentLinkUsesCurrentBillRevisionAndUndoKeepsOriginal()=runBlocking<Unit> {
         val (book,bank,category)=setup()
         val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")

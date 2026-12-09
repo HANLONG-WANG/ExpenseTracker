@@ -157,6 +157,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val review by vm.financialLedgerReview.collectAsStateWithLifecycle()
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
+    val focus=androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState()
     LaunchedEffect(review){if(review!=null)reviewScroll.scrollTo(0)}
     fun selectTarget(value:String?) {
@@ -218,7 +220,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         onClose={vm.financialLedgerReview.value=null;onClose()},onBack={vm.financialLedgerReview.value=null},
         scrollState=if(r!=null)reviewScroll else formScroll,actions={
             if(r!=null)FinancialLedgerReviewActions(r,vm,onClose,enabled=canSaveActual,onStale={update(d.copy(confirmationChoice=false))})else {
-                YButton(word("预览实际还款","実際の返済を確認"),{vm.execute {
+                YButton(word("预览实际还款","実際の返済を確認"),{focus.clearFocus();keyboard?.hide();vm.execute {
             val suggested=d.rows.any(::suggestedRow)
             val input=FinancialRepaymentInput(requireNotNull(d.source){"请选择付款账户 / 支払口座を選択してください"},account.id,requireNotNull(money(sourceCurrency,d.paid)),d.date,money(account.currency,d.received),money(account.currency,d.principal).takeUnless{suggested},money(account.currency,d.interest).takeUnless{suggested},money(account.currency,d.fee).takeUnless{suggested},money(s.book.currency,d.feeBase),d.confirmed,d.clearingDate,RepaymentType.valueOf(d.type),money(sourceCurrency,d.sourceFee),money(s.book.currency,d.sourceFeeBase),
                 d.withSingleAllocation().rows.filterNot{d.periodOnly && (suggestedRow(it) || it.principal.isBlank() || it.interest.isBlank() || it.fee.isBlank())}.map{RepaymentAllocationInput(it.billId,it.contractId,money(account.currency,it.principal)?.minor.takeUnless{_->suggestedRow(it)},money(account.currency,it.interest)?.minor.takeUnless{_->suggestedRow(it)},money(account.currency,it.fee)?.minor.takeUnless{_->suggestedRow(it)},money(account.currency,it.credited),it.creditEvidence.ifBlank{null})},d.linkedTransfer,eventId?:d.existing,d.note,money(sourceCurrency,d.explainedInSource),d.paymentEvidence.ifBlank{null},
@@ -230,20 +232,22 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         if(r!=null){
             if(canSaveActual){
                 val input=r.repaymentInput!!
-                if(!d.periodOnly && sameCurrency && scheduled!=null && input.allocations.size>1 && r.clearingNote!=null){
-                    YButton(word("分配到本期，不指定账单","今回は期間のみに充当"),{
+                if(!d.periodOnly && sameCurrency && scheduled!=null && d.rows.size>1 && r.change?.repayment?.clearingSource==ClearingSource.NONE){
+                    if(input.periodPaymentDate==null)YButton(word("分配到本期，不指定账单","今回は期間のみに充当"),{
                         update(d.copy(periodOnly=true));vm.financialLedgerReview.value=null
                     },Modifier.testTag("repayment-period-only"))
                     val unresolved=d.rows.filter{it.billId!=null && it.credited.isBlank() && (suggestedRow(it)||it.principal.isBlank())}
                     if(unresolved.isNotEmpty())YSelect(word("将剩余实扣分配给账单","残りの実出金を充当する請求"),null as String?,
-                        unresolved.map{a->val bill=bills.first{it.id==a.billId}
+                        listOf(null to word("选择可归属的账单","充当先の請求を選択"))+unresolved.map{a->val bill=bills.first{it.id==a.billId}
                             bill.id as String? to (finance.plans.first{it.id==bill.planId}.name+" · "+bill.date)
                         },{id->
+                            if(id==null)return@YSelect
                             val retained=d.rows-unresolved.toSet()
                             val selected=unresolved.single{it.billId==id}
                             update(d.copy(rows=retained+selected,principal="",interest="",fee="",singleTarget=false))
                             vm.financialLedgerReview.value=null
                         })
+                    else YText(word("当前没有待选账单，可在独立分配中添加目标。","選択できる請求がありません。個別充当で対象を追加できます。"),12)
                     YLink(word("分别填写分配额","個別の充当額を入力"),{multiple=true;vm.financialLedgerReview.value=null})
                 }
                 FinancialLedgerReviewContent(r,vm,onClose)

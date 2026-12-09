@@ -14,12 +14,12 @@ class FinancialPlanImpact internal constructor(
     val nextBills:List<FinancialBillEntity> get()=if(updatesPrediction)forecast!!.bills.filter{it.active}else originalBills.filter{it.active}
 }
 
-internal fun LedgerRepository.financialPlanImpacts(before:FinancialReviewState,after:BookSnapshot,change:PreparedLedgerChange?,contract:DebtContractEntity?):List<FinancialPlanImpact> {
+internal fun LedgerRepository.financialPlanImpacts(before:FinancialReviewState,after:BookSnapshot,change:PreparedLedgerChange?,contract:DebtContractEntity?,changedIds:Set<String> = setOfNotNull(change?.event?.id)):List<FinancialPlanImpact> {
     val finance=before.finance.copy(contracts=after.contracts,repayments=after.repayments,repaymentAllocations=after.repaymentAllocations)
     val state=FinancialReviewState(after,finance,before.limits)
-    val rows=(before.finance.repaymentAllocations+after.repaymentAllocations).filter{it.eventId==change?.event?.id}
+    val rows=(before.finance.repaymentAllocations+after.repaymentAllocations).filter{it.eventId in changedIds}
     val billPlans=before.finance.bills.filter{bill->rows.any{it.billId==bill.id}}.map{it.planId}.toSet()
-    val changedAccounts=listOfNotNull(change?.repayment?.debtAccountId,contract?.accountId,before.finance.repayments.firstOrNull{it.eventId==change?.event?.id}?.debtAccountId).toSet()
+    val changedAccounts=listOfNotNull(change?.repayment?.debtAccountId,contract?.accountId,before.finance.repayments.firstOrNull{it.eventId in changedIds}?.debtAccountId).toSet()
     return finance.plans.filter{it.active}.filter{plan->
         val contractId=finance.contractPlans.firstOrNull{it.planId==plan.id}?.contractId
             ?:plan.sourceEventId?.let{source->finance.contracts.firstOrNull{it.fundingEventId==source}?.id}

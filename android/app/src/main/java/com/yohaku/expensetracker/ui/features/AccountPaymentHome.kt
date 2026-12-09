@@ -149,9 +149,9 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST",
             is FinancialOutlookRead.Ready->{
                 val steps=result.accountTimeline.steps.filter{it.item.accountId==a.id}
                 val groups=steps.filter{it.item.isPaymentRequest()&&it.item.scheduledDate>=today.toString()}.groupBy{it.item.date}
-                val risk=result.accountTimeline.accountRisks().find{it.opening.account.id==a.id}
+                val risk=result.risks.find{it.opening.account.id==a.id}
                 if(risk?.firstRiskDate!=null&&(groups.isEmpty()||risk.firstRiskDate<groups.keys.first()))
-                    YLink(risk.firstRiskDate+" · "+word("余额不足 ","不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
+                    YLink(risk.firstRiskDate+" · "+word("首次不足 ","初回不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
                 if(groups.isEmpty())YText(word("期间内没有已知请求","期間内の引落予定はありません"),13)
                 var expanded by rememberSaveable(a.id){mutableStateOf(false)}
                 val days=groups.entries.toList()

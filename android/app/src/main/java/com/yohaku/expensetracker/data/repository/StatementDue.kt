@@ -1,10 +1,41 @@
 package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.YearMonth
+
+internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null)
+internal data class StatementTaskLocation(val account:StatementPeriodTarget,val coverage:String?)
+
+// A range is evidence for one cycle only when both ends fit. A payment month alone on
+// a card is ambiguous: callers can be asking about a debit month or an original period.
+internal fun CloudTaskEntity.statementLocation(s:BookSnapshot):StatementTaskLocation? {
+    if(type!="statement" || bookId!=s.book.id)return null
+    val account=s.accounts.find{it.id==accountId} ?: return null
+    val target=statementTarget()?.takeIf{it.bookId==bookId && it.accountId==account.id}
+    val from=target?.from
+    val to=target?.to
+    val cycles=statementCycles(account,s.cardRules)
+    val cycle=when {
+        target==null || account.type !in setOf("BANK","CREDIT")->null
+        from!=null && to!=null->cycles.takeWhile{it.start.toString()<=from}.lastOrNull()?.takeIf{from<=to && to<=it.end.toString()}
+        from!=null || to!=null->null
+        target.paymentDate!=null && account.type=="CREDIT"->cycles.takeWhile{it.start.toString()<=target.paymentDate}
+            .filter{it.paymentDate?.toString()==target.paymentDate}.singleOrNull()
+        target.month!=null && account.type=="BANK"->cycles.takeWhile{it.start.toString().take(7)<=target.month}
+            .firstOrNull{it.closingMonth.toString()==target.month}
+        else->null
+    }
+    val coverage=if(from!=null && to!=null)if(from==to)from else "$from — $to" else target?.month
+    return StatementTaskLocation(StatementPeriodTarget(bookId,account.id,cycle?.start?.toString(),cycle?.end?.toString()),coverage)
+}
+
+internal fun List<CloudTaskView>.statementLocations(snapshot:BookSnapshot)=filter{
+    it.phase!=CloudPhase.ARCHIVED && it.task.remoteStatus!="archived"
+}.mapNotNull{view->view.task.statementLocation(snapshot)?.let{view to it}}
 
 const val STATEMENT_DUE_DELAY_DAYS=2L
 
@@ -73,7 +104,10 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
     statementPeriods(today,skips,null,null)
 
 internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<StatementReviewSkipEntity>,
-    requestedAccount:String?,requestedEnd:String?,taskEnds:Map<String,Set<String>> = emptyMap()):List<StatementDuePeriod> {
+    requestedAccount:String?,requestedEnd:String?,locations:List<Pair<CloudTaskView,StatementTaskLocation>> = emptyList()):List<StatementDuePeriod> {
+    val taskEnds=locations.map{it.second.account}.filter{it.to!=null}.groupBy{it.accountId}
+        .mapValues{(_,targets)->targets.map{requireNotNull(it.to)}.toSet()}
+    val missing=locations.filter{it.first.phase==CloudPhase.NEEDS_INFO}.map{it.second.account}.toSet()
     val skipByEnd=skips.associateBy{it.accountId to it.periodEnd}
     val files=reviews.groupBy{it.file.account_id}
     val history=statuses.groupBy{it.row.accountId}
@@ -117,6 +151,7 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val skip=skipByEnd[account.id to to]
             val status=when {
                 skip!=null -> StatementPeriodStatus.SKIPPED
+                StatementPeriodTarget(snapshot.book.id,account.id,from,to) in missing -> StatementPeriodStatus.MISSING
                 !todos.empty -> StatementPeriodStatus.PENDING
                 gaps.isNotEmpty() -> StatementPeriodStatus.MISSING
                 else -> StatementPeriodStatus.COMPLETE

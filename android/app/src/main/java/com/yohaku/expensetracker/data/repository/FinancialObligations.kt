@@ -10,7 +10,7 @@ fun BookSnapshot.appliedRepaymentAllocations(excludeEventId:String?=null):List<F
 }
 data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long,val paidPrincipalMinor:Long,val paidFeeMinor:Long,val paidPlatformFeeMinor:Long,val feeUnknown:Boolean=bill.hasUnknownPredictedFee()) {
     val knownTotalMinor:Long?=totalMinor.takeUnless{feeUnknown}
-    val hasUnpaidObligation:Boolean get()=knownTotalMinor?.let{it>0||!bill.confirmed&&(paidPrincipalMinor>0||paidFeeMinor>0)}?:true
+    val hasUnpaidObligation:Boolean get()=knownTotalMinor?.let{it>0}?:true
     val settled:Boolean get()=!hasUnpaidObligation
 }
 fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?=null,feeUnknown:Boolean=bill.hasUnknownPredictedFee()):FinancialBillOutstanding {

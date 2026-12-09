@@ -99,10 +99,11 @@ internal fun BookSnapshot.paidTimelineItem(event:EventEntity,debtId:String):Cash
 
 internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String):List<OutlookRow>{
     val listed=timeline.steps.map{it.item}.filter{it.date.startsWith(month)&&pendingPostingKind(it,timeline.asOf) !in listOf("INCOME","EXPENSE")}
-    val represented=listed.filter{it.kind in setOf("BILL","BILL_GROUP","REQUEST") && !it.needsFunding}
+    val calendar=listed.outlookRows()
+    val represented=calendar.flatMap{when(it){is OutlookRow.Single->listOf(it.item);is OutlookRow.Group->it.members}}.filter{it.kind in setOf("BILL","BILL_GROUP","REQUEST") && !it.needsFunding}
         .flatMap(::paymentsFor).map{it.id}.toSet()
     val payments=repayments.filterNot{it.eventId in represented}.mapNotNull{p->visibleById[p.eventId]?.let{paidTimelineItem(it,p.debtAccountId)}}.filter{it.date.startsWith(month)}
-    return (listed.outlookRows()+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
+    return (calendar+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
 
 }
 

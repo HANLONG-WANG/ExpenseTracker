@@ -160,6 +160,7 @@ rg -n 'preferences\.|saveCsvProfile|saveDraft|storeFinancialDraft|commitFinancia
 | [FileWorkflowRepository.kt:147](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/FileWorkflowRepository.kt#L147) `saveReceiptItems` | 命令 → receipt.items.save | 云端直接给商品明细，复用FileProtocols校验；旧导出包回填身份由手机管理。 |
 | [FileWorkflowRepository.kt:164](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/FileWorkflowRepository.kt#L164) `editReceiptItems` | 命令 → receipt.items.save | 云端直接给商品明细，复用FileProtocols校验；旧导出包回填身份由手机管理。 |
 | [FileWorkflowRepository.kt:190](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/FileWorkflowRepository.kt#L190) `saveDirectReceiptItems` | 命令 → receipt.items.save | 云端直接给商品明细，复用FileProtocols校验；旧导出包回填身份由手机管理。 |
+| 期初前信用卡明细 | `statement.openingDebt`、`statement.componentLink` | 记录明细已含于期初欠款，或关联对应的期初预测版本。付款和欠款余额保持原值；保留解除和整批撤销。 |
 | [StatementDeclarations.kt](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/StatementDeclarations.kt) 区间确认与撤销 | `statement.confirmNoActivity` | 第 93 项命令。已上传 records 授权的新旧完整区间可提议严格零笔，由手机复核、勾选并整批撤销。含已核交易的齐全声明和独立撤回在手机核对页办理。 |
 | [StatementReviews.kt:72](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/StatementReviews.kt#L72) `acceptStatementDifference` | 命令 → statement.accept | 复用同一业务保存/提交；命令保存完整前后值并沿用本机校验。 |
 | [StatementReviews.kt:78](../../android/app/src/main/java/com/yohaku/expensetracker/data/repository/StatementReviews.kt#L78) `clearStatementDecision` | 命令 → statement.unlink | 解除可恢复差异关系；不删除流水原件或记录。 |

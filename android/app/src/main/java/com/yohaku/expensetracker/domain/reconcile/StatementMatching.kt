@@ -44,7 +44,7 @@ fun StatementFile.consistent(row:StatementRow,p:ReconcilePosting):Boolean {
 }
 
 /** Compatibility determines the searchable list. Four days is a ranking preference. */
-fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosting>):List<ReconcilePosting> {
+fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosting>,openingDate:String?=null):List<ReconcilePosting> {
     val amount=row.settlement.amount.toBigDecimal()
     val candidates=postings.filter{it.bookId==book_id&&it.accountId==account_id&&it.currency==row.settlement.currency&&it.direction==row.direction}
     val days=candidates.associate{it.postingId to abs(dayDifference(row,it))}
@@ -59,7 +59,10 @@ fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosti
             else->4
         }
     }
-    return candidates.sortedWith(compareBy<ReconcilePosting>(::priority).thenBy{days.getValue(it.postingId)}
+    val plausible=if(openingDate!=null && row.date<openingDate)candidates.filter{
+        postingDate(it)<openingDate || days.getValue(it.postingId)<=4 || it.merchant.isNotBlank() && it.merchant.equals(row.summary.trim(),true)
+    }else candidates
+    return plausible.sortedWith(compareBy<ReconcilePosting>(::priority).thenBy{days.getValue(it.postingId)}
         .thenBy{(it.amount-amount).abs()}.thenBy{it.postingId})
 }
 
@@ -67,7 +70,7 @@ fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosti
  * Only this file's account and explicit date semantics define coverage. No cross-account inference.
  */
 fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
-    occupiedPostingIds: Set<String> = emptySet(), contestedExact:Set<String> = emptySet()): StatementMatchingResult {
+    occupiedPostingIds: Set<String> = emptySet(), contestedExact:Set<String> = emptySet(), openingDate:String?=null): StatementMatchingResult {
     val scoped = postings.filter { it.bookId == file.book_id && it.accountId == file.account_id && it.currency == file.account_currency }
     fun date(p: ReconcilePosting) = if (file.date_basis == "posted_date") p.postedDate else p.occurredDate
     val available = scoped.filter { it.postingId !in occupiedPostingIds }.sortedBy { it.postingId }
@@ -90,7 +93,7 @@ fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
     remaining.forEach { row ->
         val candidates = file.rankedCandidates(row,available.filter{it.postingId !in used &&
             (date(it)==row.date || it.amount.compareTo(row.settlement.amount.toBigDecimal())==0 ||
-                it.merchant.isNotBlank() && it.merchant.equals(row.summary.trim(),ignoreCase=true))})
+                it.merchant.isNotBlank() && it.merchant.equals(row.summary.trim(),ignoreCase=true))},openingDate)
         if (candidates.isEmpty()) statementOnly += row.row_id
         else differences += StatementDifference(row.row_id, candidates.map { it.postingId })
     }

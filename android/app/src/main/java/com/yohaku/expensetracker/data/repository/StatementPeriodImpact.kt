@@ -7,13 +7,38 @@ import com.yohaku.expensetracker.domain.model.AccountType
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.domain.model.Currency
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.jsonObject
+import com.yohaku.expensetracker.domain.reconcile.periodComponent
 import java.time.LocalDate
 import java.time.YearMonth
 
 /** A component cites an immutable index in the original file. A revised bill needs review again. */
 @Serializable data class StatementComponentLink(val billId:String,val revision:Int,val suppliedAmount:FileMoney?=null)
-fun StatementBatchEntity.componentLinks():Map<String,StatementComponentLink> =
-    componentLinksJson?.let{FileProtocols.json.decodeFromString(it)}?:emptyMap()
+@Serializable data class OpeningDebtEvidence(val openingDate:String,val openingMinor:Long,val occurredDate:String,val currency:String,val amountMinor:Long)
+@Serializable internal data class StatementLinks(val components:Map<String,StatementComponentLink> = emptyMap(),
+    val openingRows:Map<String,OpeningDebtEvidence> = emptyMap()) {
+    fun stored():String?=when {
+        openingRows.isNotEmpty()->FileProtocols.json.encodeToString(serializer(),this)
+        components.isNotEmpty()->FileProtocols.json.encodeToString(components)
+        else->null
+    }
+}
+internal fun StatementBatchEntity.links():StatementLinks {
+    val raw=componentLinksJson?:return StatementLinks()
+    val objectValue=FileProtocols.json.parseToJsonElement(raw).jsonObject
+    return if("openingRows" in objectValue)FileProtocols.json.decodeFromJsonElement(StatementLinks.serializer(),objectValue)
+        else StatementLinks(components=FileProtocols.json.decodeFromString(raw))
+}
+fun StatementBatchEntity.componentLinks():Map<String,StatementComponentLink> = links().components
+
+internal fun AccountEntity.openingEvidence(file:StatementFile,row:StatementRow):OpeningDebtEvidence? {
+    val date=row.occurred_date?:row.date.takeIf{file.date_basis=="occurred_date"}?:return null
+    if(type!="CREDIT" || id!=file.account_id || date>=openingDate || row.direction!="out" || row.settlement.currency!=currency ||
+        row.event_hint !in setOf(null,"expense") || file.periodComponent(row))return null
+    val amount=Money.parse(row.settlement.amount,Currency.valueOf(currency)).minor
+    return OpeningDebtEvidence(openingDate,openingMinor,date,currency,amount).takeIf{amount in 1..openingMinor}
+}
 
 data class PeriodComponentEvidence(val batchId:String,val index:Int,val rowId:String?,val billId:String?,val active:Boolean,val statementMonth:YearMonth,val originalPeriod:String?,
     val kind:String,val amount:FileMoney?,val locations:List<StatementLocation>,val sourceRef:String?)
@@ -33,7 +58,19 @@ internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPla
     return (month?:YearMonth.from(predicted)).minusMonths(offset.toLong())
 }
 
+internal fun BookSnapshot.openingPurchaseTargets(finance:FinancialGraph,file:StatementFile,c:StatementComponent):List<FinancialBillEntity> {
+    val account=accounts.firstOrNull{it.id==file.account_id && it.type=="CREDIT"}?:return emptyList()
+    val row=file.rows.find{it.row_id==c.row_id && it.direction=="out"}?:return emptyList()
+    val date=row.occurred_date?:row.date.takeIf{file.date_basis=="occurred_date"}?:c.original_date?:return emptyList()
+    if(c.kind!="purchase" || date>=account.openingDate || row.settlement.currency!=account.currency)return emptyList()
+    val amount=Money.parse(row.settlement.amount,Currency.valueOf(account.currency)).minor
+    val plans=finance.plans.filter{it.accountId==account.id && it.active && it.origin=="OPENING"}.map{it.id}.toSet()
+    return finance.bills.filter{it.active && it.planId in plans && it.principalMinor==amount &&
+        (file.statement_info?.payment_date==null || it.date==file.statement_info.payment_date)}
+}
+
 internal fun BookSnapshot.componentTargets(finance:FinancialGraph,file:StatementFile,c:StatementComponent):List<FinancialBillEntity> {
+    if(c.kind=="purchase")return openingPurchaseTargets(finance,file,c)
     val plans=finance.plans.filter{it.active&&it.accountId==file.account_id&&it.currency==file.account_currency}.associateBy{it.id}
     return finance.bills.filter{bill->
         val plan=plans[bill.planId]?:return@filter false

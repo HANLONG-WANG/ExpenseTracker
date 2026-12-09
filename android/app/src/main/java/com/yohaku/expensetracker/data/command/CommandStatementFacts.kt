@@ -18,7 +18,7 @@ import java.time.YearMonth
     val facts:List<CommandBatchFact>,val actions:Map<String,StatementPeriodImpact>,val impact:StatementPeriodImpact,
     val requirement:ConfirmationRequirement)
 
-internal val rowCommands=setOf("statement.accept","statement.unlink","statement.supplement","statement.confirmActual")
+internal val rowCommands=setOf("statement.accept","statement.unlink","statement.supplement","statement.confirmActual","statement.openingDebt")
 internal fun CommandStep.statementBatch():String?=if(command in rowCommands||command=="statement.componentLink")
     input.getValue("batch").jsonPrimitive.content else evidence?.batch
 
@@ -52,12 +52,29 @@ internal fun CommandPlan.withoutSteps(excluded:Set<String>):CommandPlan {
     })
 }
 
+@Serializable private data class OpeningCommand(val batch:String,val row:String,val included:Boolean)
+internal class OpeningDebtAdapter:LedgerAdapter() {
+    override val capability=ledgerCapability("statement.openingDebt",descriptorSchema(OpeningCommand.serializer().descriptor),
+        defaults="Explicit batch, row, included. false releases an existing opening-balance association.",
+        prerequisites="Pre-opening credit purchase with openingEligible=true and no existing association. Use componentLink when an opening bill is identified.",
+        description="Mark a source purchase as already included in the opening debt without creating an entry or a bill. Phone batch USER_FACT is required.",
+        example="""{"batch":"batch-id","row":"row-id","included":true}""").let{it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT)}
+    override fun validate(input:JsonObject){commandJson.decodeFromJsonElement<OpeningCommand>(input)}
+    override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {
+        val v=commandJson.decodeFromJsonElement<OpeningCommand>(step.input)
+        val before=run.state()
+        val batch=requireNotNull(run.ledger.db.fileWorkflowDao().statement(run.bookId,v.batch))
+        run.ledger.applyStatementAction(run.bookId,v.batch,StatementAction.Opening(v.row,v.included))
+        return effect(step,run,before,setOf(batch.accountId))
+    }
+}
+
 @Serializable private data class ComponentCommand(val batch:String,@SchemaRange(minimum=0) val index:Int,
     val bill:String?,val revision:Int?=null,val suppliedAmount:String?=null)
 internal class StatementComponentAdapter:LedgerAdapter() {
     override val capability=ledgerCapability("statement.componentLink",descriptorSchema(ComponentCommand.serializer().descriptor),
         defaults="batch/index/bill required. bill=null releases this component. For a link supply the selected bill revision; suppliedAmount is an optional decimal in bill currency for a missing source amount.",
-        prerequisites="Select a component and a candidate bill in this batch/account/period from scoped records. The current bill revision must match.",
+        prerequisites="Select a component and a candidate bill in this batch/account/period from scoped records. A pre-opening purchase may link to its matching opening debt bill. The current bill revision must match.",
         description="Link one original component to an existing bill revision or release its link. Preserve all source evidence; phone batch USER_FACT and two-period preview.",
         example="""{"batch":"batch-id","index":0,"bill":"bill-id","revision":1}""").let{it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT)}
     override fun validate(input:JsonObject) {
@@ -67,9 +84,12 @@ internal class StatementComponentAdapter:LedgerAdapter() {
     override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {
         val v=commandJson.decodeFromJsonElement<ComponentCommand>(step.input)
         val batch=requireNotNull(run.ledger.db.fileWorkflowDao().statement(run.bookId,v.batch))
-        val source=FileProtocols.statement(batch.originalJson).componentEvidence()[v.index]
-        require(source.needsPeriodLink())
+        val file=FileProtocols.statement(batch.originalJson)
+        val source=file.componentEvidence()[v.index]
         val before=run.state()
+        require(source.needsPeriodLink() || source.kind=="purchase" && (
+            v.bill==null && v.index.toString() in batch.componentLinks() ||
+            before.ledger.openingPurchaseTargets(before.finance,file,source).any{it.id==v.bill}))
         if(v.bill!=null)require(before.finance.bills.single{it.id==v.bill}.revision==v.revision){"账单版本已变化 / 請求の版が変わりました"}
         else require(v.index.toString() in batch.componentLinks())
         run.ledger.applyStatementAction(run.bookId,v.batch,StatementAction.Component(v.index,v.bill,source.row_id,v.suppliedAmount))
@@ -163,7 +183,7 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
         }
         actions.getOrPut(id){linkedMapOf()}[step.id]=periodImpact(before,after,file.account_id,month(file),date,beforeBatches,afterBatches)
         guards[step.id]=digest(run.semantic(buildJsonObject{
-            put("targetRevision",targetEvent?.revision);put("batch",owner.batch.fingerprint);put("links",encoded(owner.batch.componentLinks()))
+            put("targetRevision",targetEvent?.revision);put("batch",owner.batch.fingerprint);put("links",encoded(owner.batch.links()))
             put("candidates",encoded(candidates));put("exact",exact);put("manual",manual?.saved?.postingId);put("active",manual?.active)
         }))
     }

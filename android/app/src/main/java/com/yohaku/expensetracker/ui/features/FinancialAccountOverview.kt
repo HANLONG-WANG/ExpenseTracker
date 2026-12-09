@@ -53,6 +53,19 @@ import java.time.*
     val requests=timeline.steps.map{it.item}.filter{it.isPaymentRequest()&&it.sourceId==a.id&&it.scheduledDate==due}
     val issue=requests.firstNotNullOfOrNull{it.issue}
     FinancialAccountLead(s,a,summary,today,issue)
+    val late=remember(s,summary,today){summary.debits
+        .filter{it.needsFunding && it.scheduledDate<today}.groupBy{Triple(it.scheduledDate,it.accountId,it.id.takeIf{_->it.accountId==null})}.values.sortedBy{it.first().scheduledDate}}
+    if(late.isNotEmpty()){
+        ThemeSection(word("已逾期","期日超過"),"OVERDUE")
+        Column(Modifier.testTag("finance-overdue")){
+            late.forEach{items->
+                val i=items.first()
+                val name=s.accounts.find{it.id==i.accountId}?.name?:i.name+" · "+word("账户待核","口座未定")
+                FinancialCompactRow(i.scheduledDate+" · "+name,outlookAmount(a.currency,items.map{it.amountMinor}.knownTotal(),items.any{it.estimated}),
+                    word("${items.size} 笔 · 扣了吗？","${items.size} 件・引き落とされましたか？"),"finance-overdue-"+i.id.substringAfter(':')){onRepay(items.debitAnchor())}
+            }
+        }
+    }
     if(requests.isNotEmpty())Column(Modifier.fillMaxWidth().testTag("finance-overview-next"),verticalArrangement=Arrangement.spacedBy(12.dp)){
         ThemeSection(word("下次扣款","次回の引落"),"NEXT DEBIT")
         requests.groupBy{it.accountId}.forEach{(id,items)->
@@ -65,7 +78,7 @@ import java.time.*
                 YText(amount,19,Modifier.testTag("finance-funding-amount-"+id),number=true)
                 val balance=after?.baselineAfterMinor
                 if(waiting.size==items.size)YLink(word("等实际请求额","実請求額待ち"),{onStatement(requireNotNull(due).take(7))})
-                else if(bank!=null&&balance!=null&&balance<0)YLink(word("余额不足 ","不足 ")+outlookAmount(bank.currency,-balance,after.baselineEstimated),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
+                else if(bank!=null&&balance!=null&&balance<0)YLink(word("该日扣后缺额 ","当日引落後の不足 ")+outlookAmount(bank.currency,-balance,after.baselineEstimated),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
                 else if(bank!=null&&balance!=null)YLink((if(after.baselineEstimated)"≈ "else "")+word("够","足りる"),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
                 else if(bank!=null)YLink(word("资金是否足够待核","残高の確認が必要"),{onRisk(bank.id)},Modifier.testTag("finance-bank-risk-"+id))
                 else YLink(word("补齐付款账户","引落口座を補完"),{
@@ -97,19 +110,6 @@ import java.time.*
     }
     summary.currentRemainders(f).forEach{r->
         YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(c,r.principalMinor),{onReconcile(r.planId)})
-    }
-    val late=remember(s,summary,today){summary.debits
-        .filter{it.needsFunding && it.scheduledDate<today}.groupBy{Triple(it.scheduledDate,it.accountId,it.id.takeIf{_->it.accountId==null})}.values.sortedBy{it.first().scheduledDate}}
-    if(late.isNotEmpty()){
-        ThemeSection(word("已逾期","期日超過"),"OVERDUE")
-        Column(Modifier.testTag("finance-overdue")){
-            late.forEach{items->
-                val i=items.first()
-                val name=s.accounts.find{it.id==i.accountId}?.name?:i.name+" · "+word("账户待核","口座未定")
-                FinancialCompactRow(i.scheduledDate+" · "+name,outlookAmount(a.currency,items.map{it.amountMinor}.knownTotal(),items.any{it.estimated}),
-                    word("${items.size} 笔 · 扣了吗？","${items.size} 件・引き落とされましたか？"),"finance-overdue-"+i.id.substringAfter(':')){onRepay(items.debitAnchor())}
-            }
-        }
     }
     AccountRecentEvidence(s,a,f,vm,date)
     BalanceGapActions(a)

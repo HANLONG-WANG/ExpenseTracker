@@ -172,7 +172,10 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             })
         }
         // Coverage uses every original source; clipped summaries are only an outbound representation.
-        for(period in evidence.statementPeriods(java.time.LocalDate.parse(asOf),files.reviewSkips(bookId).first())) {
+        val statementTasks=db.cloudDao().tasks(bookId).first().filter{it.task.type=="statement"}.map{
+            com.yohaku.expensetracker.data.cloud.cloudTaskView(it.task,it.transfers,it.imports,it.acks)
+        }.statementLocations(s)
+        for(period in evidence.statementPeriods(java.time.LocalDate.parse(asOf),files.reviewSkips(bookId).first(),null,null,statementTasks)) {
             val start=period.start.toString();val end=period.end.toString()
             val (from,to)=window(period.accountId,start,end) ?: continue
             workflows+=ContextItem("period:${period.accountId}:$from:$to","statement_period","$from — $to",buildJsonObject {
@@ -223,6 +226,10 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("componentsComplete",file.statement_info?.components_complete);put("periodFrom",file.statement_info?.period_from);put("periodThrough",file.statement_info?.period_to);put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
                 })
             }
+            val batchLinks=batch.links()
+            val reservedOpening=batchLinks.reservedOpeningRows(file)
+            val reviewed=StatementReviewRows(p,f)
+            val resolvedOpening=p.openingRows+reviewed.openingPurchases.filter{it in reviewed.verified}.mapNotNull{reviewed.components[it].row_id}
             scopedRows.forEach{row->
                 workflows+=ContextItem(row.row_id,"statement_row",row.summary,buildJsonObject {
                     put("batchId",batch.id);put("sourceVersion",batch.fingerprint);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
@@ -231,9 +238,13 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     val exact=p.result.exact.find{it.rowId==row.row_id}
                     val decision=p.decisions.find{it.saved.rowId==row.row_id}
                     val linked=exact?.postingId?:decision?.takeIf{it.active}?.saved?.postingId
-                    put("associationKind",when{exact!=null->"exact";decision?.active==true->"reviewed";decision!=null->"stale";else->"none"})
+                    val opening=row.row_id in reservedOpening
+                    val openingValid=row.row_id in resolvedOpening
+                    put("openingBalanceLink",row.row_id in batchLinks.openingRows)
+                    put("openingEligible",s.accounts.first{it.id==file.account_id}.openingEvidence(file,row)!=null)
+                    put("associationKind",when{openingValid->"opening";opening->"stale";exact!=null->"exact";decision?.active==true->"reviewed";decision!=null->"stale";else->"none"})
                     put("reservedPostingId",decision?.saved?.postingId?.takeIf{it in allowedPostings})
-                    put("associated",linked!=null);put("postingId",linked?.takeIf{it in allowedPostings})
+                    put("associated",linked!=null || openingValid);put("postingId",linked?.takeIf{it in allowedPostings})
                     put("candidatePostingIds",encoded(p.result.differences.find{it.rowId==row.row_id}?.candidatePostingIds.orEmpty().filter{it in allowedPostings}))
                     put("date",row.date);put("direction",row.direction);put("settlement",encoded(row.settlement));put("original",row.original?.let{encoded(it)}?:JsonNull)
                 })

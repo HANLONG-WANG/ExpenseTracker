@@ -43,7 +43,7 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
         (if(opening.actualMinor<0)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
         opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})
-}
+}.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate==null},{it.firstRiskDate},{it.incompleteDate},{it.opening.account.name}))
 
 data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null)
 fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTimeline,stalePlanIds:Set<String>):List<FinancialAttention> = buildList {

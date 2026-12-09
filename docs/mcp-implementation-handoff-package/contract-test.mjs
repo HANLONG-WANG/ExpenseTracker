@@ -207,6 +207,10 @@ await test('command batch proposals bind scoped originals and earlier dependenci
  assert.ok(commandResultReview(plan,context,legacy,records).errors.length);
  assert.ok(commandResultReview({...plan,steps:[{...steps[0],input:{...steps[0].input,row:'out-of-scope'}}]},context,modern,records).errors.length);
  assert.ok(commandResultReview({...plan,steps:[{...steps[0],checked:true}]},context,modern,records).errors.length);
+ const opening={...plan,steps:[{id:'opening',command:'statement.openingDebt',command_version:1,input:{batch,row:'A',included:true}}]};
+ assert.ok(commandResultReview(opening,context,modern,records).errors.length);
+ const eligible={...records,workflows:records.workflows.map(w=>w.id==='A'?{...w,values:{...w.values,openingEligible:true}}:w)};
+ assert.deepEqual(commandResultReview(opening,context,modern,eligible).errors,[]);
  const typed=catalog.commands.find(c=>c.name==='financialRequest.confirm')??{name:'financialRequest.confirm',version:1,inputSchema:{type:'object'},outputs:{request:'financialRequest'}};
  const current={...modern,commands:[...modern.commands.filter(c=>c.name!==typed.name),typed]};
  const period={...plan,steps:[{id:'period',command:typed.name,command_version:1,input:{requestId:'period-1',accountId:'bank',originalPeriod:'2026-11',currency:'JPY',

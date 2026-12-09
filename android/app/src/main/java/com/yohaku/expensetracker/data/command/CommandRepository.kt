@@ -338,7 +338,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         }
         val files=ledger.db.fileWorkflowDao()
         val review=if(plan.steps.any{it.statementBatch()!=null})CommandStatementReview(run,source,run.state(),files.statements(plan.book_id).first())else null
-        val componentBatches=plan.steps.filter{it.command=="statement.componentLink"}.mapNotNull{it.statementBatch()}.toSet()+
+        val componentBatches=plan.steps.filter{it.command in setOf("statement.componentLink","statement.openingDebt")}.mapNotNull{it.statementBatch()}.toSet()+
             plan.steps.filter{it.command=="financialRequest.confirm"}.mapNotNull{it.input["sourceBatchId"]?.jsonPrimitive?.contentOrNull}+
             record?.rows.orEmpty().filter{it.table=="statement_batches"}.map{it.after.getValue("id").jsonPrimitive.content}
         val journal=CommandUndoJournal(ledger,plan.book_id,componentBatches)
@@ -362,7 +362,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             val stepChanges=journal.changes(stepRows,after=afterStepRows)
             touchedRows+=stepChanges
             val referenceBasis=journal.referenceBasis(adapter.capability.inputSchema,normalized.input,run,stepRows,afterStepRows)
-            val declarationEffects=if(stepChanges.any{it.table in setOf("postings","events","statement_decisions","financial_bills")}) {
+            val declarationEffects=if(stepChanges.any{it.table in setOf("postings","events","statement_decisions","financial_bills","statement_batches")}) {
                 val after=run.state()
                 ledger.declarationChanges(before.ledger,after.ledger,before.finance,after.finance).map{change->
                     val row=change.row
@@ -376,7 +376,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             review?.bindVersions(step.id,stepChanges+referenceBasis)
             if(isBatchStep)try {
                 requireNotNull(review).add(normalized,effect,before,run.state(),batches,
-                    if(step.command=="statement.componentLink")files.statements(plan.book_id).first() else batches,decisions)
+                    if(step.command in setOf("statement.componentLink","statement.openingDebt"))files.statements(plan.book_id).first() else batches,decisions)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(fixed==null)throw StatementStepBlocked(step,e) else throw e}
             val inverse=if(undoOf!=null)UndoPreparation(UndoAvailability(false,"撤销操作不能再次撤销。","取消操作を再び取り消すことはできません。"))

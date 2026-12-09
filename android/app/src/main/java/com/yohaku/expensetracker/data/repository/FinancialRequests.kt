@@ -31,6 +31,15 @@ internal fun requestId(book:String,account:String,month:String,currency:String)=
     UUID.nameUUIDFromBytes("period/$book/$account/$month/$currency".toByteArray(Charsets.UTF_8)).toString()
 internal fun FinancialRequestEntity.facts():RequestFacts=FileProtocols.json.decodeFromString(factsJson)
 internal fun FinancialGraph.currentRequests()=requests.groupBy{it.requestId}.values.map{list->list.maxBy{it.version}}
+/** A source header can state the gross amount while bill details still await reconciliation. */
+internal fun FinancialGraph.statementTotalsByDebitDate():Map<Pair<String,String>,Money> =
+    statementBatches.mapNotNull{batch->
+        val info=FileProtocols.statement(batch.originalJson).statement_info?:return@mapNotNull null
+        val total=info.total?:return@mapNotNull null
+        val date=info.payment_date?:return@mapNotNull null
+        if(info.scope=="whole_period")(batch.accountId to date) to Money.parse(total.amount,Currency.valueOf(total.currency)) else null
+    }.groupBy({it.first},{it.second}).mapNotNull{(key,values)->values.distinct().singleOrNull()?.let{key to it}}.toMap()
+
 internal fun FinancialStatementRow.grossMinor():Long? = if(!comparableAmount)null else
     Math.addExact(grossEstimateDifference,Math.addExact(outstanding.totalMinor,Math.addExact(outstanding.paidPrincipalMinor,outstanding.paidFeeMinor)))
 
@@ -113,8 +122,9 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
                 p.decisions.find{it.saved.rowId==row.row_id&&it.active}?.saved?.postingId
             val post=posts[linked]
             val equal=post!=null&&row.date==file.postingDate(post)&&file.consistent(row,post)&&post.amount.compareTo(row.settlement.amount.toBigDecimal())==0
-            val linkedParts=parts.indices.filter{parts[it].row_id==row.row_id&&parts[it].needsPeriodLink()}
-            if(equal) {
+            val linkedParts=parts.indices.filter{parts[it].row_id==row.row_id && (parts[it].needsPeriodLink() || active.any{a->a.index==it && a.kind=="purchase" && rows.any{r->r.bill.id==a.billId && r.plan.origin=="OPENING"}})}
+            if(row.row_id in p.openingRows)matched+=row.row_id
+            else if(equal) {
                 matched+=row.row_id
                 val candidate=rows.singleOrNull{it.plan.sourceEventId==post.eventId&&it.plan.mode=="SINGLE"}
                 if(candidate!=null) {
@@ -130,6 +140,11 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         }
         for((billId,facts) in active.groupBy{it.billId}) {
             val b=rows.find{it.bill.id==billId}?.bill?:continue
+            val opening=facts.singleOrNull{it.kind=="purchase" && rows.any{row->row.bill.id==billId && row.plan.origin=="OPENING"}}
+            if(opening!=null && opening.amount?.let{Money.parse(it.amount,Currency.valueOf(it.currency)).minor}==b.principalMinor && b.feeMinor==0L){
+                verified+=b.id
+                opening.rowId?.let{rowBills[it]=b.id}
+            }
             val amountFacts=facts.filter{it.kind in setOf("installment","revolving","carryover")}
             val fees=facts.filter{it.kind in setOf("interest","fee")}
             fun minor(fact:PeriodComponentEvidence)=requireNotNull(fact.amount).let{Money.parse(it.amount,Currency.valueOf(it.currency)).minor}
@@ -283,7 +298,7 @@ internal suspend fun LedgerRepository.commitRequest(review:RequestReview,localUn
                 val old=review.detail.composition.bills.find{it.bill.id==link.billId}?.bill
                 if(link.billId in v.confirmBillIds&&old?.revision==link.revision)link.copy(revision=link.revision+1)else link
             }
-            db.fileWorkflowDao().updateComponentLinks(bookId,batch.id,FileProtocols.json.encodeToString(links))
+            db.fileWorkflowDao().updateComponentLinks(bookId,batch.id,batch.links().copy(components=links).stored())
         }
         val prior=review.before.state.finance.currentRequests().find{it.requestId==v.requestId}
         val verified=review.detail.composition.bills.filter{it.bill.id in review.detail.verifiedBills}.associate{

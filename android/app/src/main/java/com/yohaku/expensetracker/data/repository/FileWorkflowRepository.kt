@@ -105,7 +105,10 @@ data class StatementImportPreview(val file: StatementFile, val originalJson: Str
             val fields = FileProtocols.json.parseToJsonElement(originalJson).jsonObject
             JsonObject(fields + ("file_id" to JsonPrimitive(id))).toString()
         }
-        val links = previous?.componentLinksJson?.takeIf { replacedFile?.statement_info?.components == file.statement_info?.components }
+        val links=previous?.links()?.let{old->
+            old.copy(components=old.components.takeIf{replacedFile?.statement_info?.components==file.statement_info?.components}.orEmpty(),
+                openingRows=old.openingRows.filterKeys{it in unchangedRowIds}).stored()
+        }
         return StatementBatchEntity(file.book_id, id, file.account_id, fingerprint, json, createdAt, links)
     }
 }

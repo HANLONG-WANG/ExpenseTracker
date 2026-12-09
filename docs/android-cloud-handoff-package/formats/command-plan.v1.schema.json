@@ -16676,6 +16676,26 @@
             ],
             "type": "object"
         },
+        "statement.openingDebt": {
+            "additionalProperties": false,
+            "properties": {
+                "batch": {
+                    "type": "string"
+                },
+                "included": {
+                    "type": "boolean"
+                },
+                "row": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "batch",
+                "row",
+                "included"
+            ],
+            "type": "object"
+        },
         "statement.supplement": {
             "additionalProperties": false,
             "properties": {
@@ -21904,6 +21924,42 @@
                             },
                             "input": {
                                 "$ref": "#/$defs/statement.componentLink"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "statement.openingDebt"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/statement.openingDebt"
                             }
                         },
                         "required": [

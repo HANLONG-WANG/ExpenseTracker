@@ -40,13 +40,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val batch=evidence.reviews.firstOrNull{it.batch.id==selected}
     if(batch==null) {
         val today by vm.today.collectAsStateWithLifecycle()
-        val taskState=key(s.book.id){remember(vm.cloud,s.book.id){vm.cloud?.tasks(s.book.id) ?: kotlinx.coroutines.flow.flowOf(emptyList())}
-            .collectAsStateWithLifecycle(null)}
-        val tasks=taskState.value ?: return
-        val locations=remember(tasks,s.accounts,s.cardRules){tasks.mapNotNull{view->view.task.statementLocation(s)?.let{view to it}}}
-        val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id},locations.map{it.second.account}) ?: return
+        val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id}) ?: return
         StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,onEdit,onAdd,
-            onClose=vm::back,modifier=modifier,chrome=chrome,cloudTasks=locations)
+            onClose=vm::back,modifier=modifier,chrome=chrome,cloudTasks=book.cloudTasks)
         return
     }
     StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,chrome)
@@ -118,12 +114,18 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var rowId by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     var focusRow by rememberSaveable(batchId){mutableStateOf<String?>(null)}
     var editComponent by rememberSaveable(batchId){mutableStateOf(false)}
+    var focusedComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
     var sourceComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
     val commandRow by vm.commandStatementSource.collectAsStateWithLifecycle()
     LaunchedEffect(batchId,commandRow){
         commandRow?.takeIf{it.batch==batchId}?.let{source->
             when {
-                source.component!=null->{editComponent=source.focusReview;sourceComponent=source.component}
+                source.component!=null && source.focusReview->{
+                    val part=active.file.componentEvidence().getOrNull(source.component)
+                    focusRow=part?.row_id
+                    focusedComponent=source.component.takeIf{part?.row_id==null}
+                }
+                source.component!=null->{editComponent=false;sourceComponent=source.component}
                 source.focusReview->focusRow=source.row
                 else->rowId=source.row
             }
@@ -245,11 +247,16 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val file=p.file
         val exact=exactByRow[row.row_id]
         val manual=decisionsByRow[row.row_id]
+        val balanceLink=row.row_id in p.batch.links().openingRows
+        val balanceResolved=row.row_id in p.openingRows
+        val linkedOpening=components.indices.firstOrNull{i->components[i].kind=="purchase" && components[i].row_id==row.row_id && i.toString() in reviewRows.links}
+        val openingIndex=linkedOpening ?: components.indices.firstOrNull{i->components[i].row_id==row.row_id &&
+            graph?.let{s.openingPurchaseTargets(it,file,components[i]).isNotEmpty()}==true}
         val group=rowGroup(file,row)
         val sourceAmount=row.settlement.amount.toBigDecimal()
         val candidates=remember(p,row,postings,owners){
             val suggested=suggestions[row.row_id].orEmpty()
-            if(exact!=null||group==5)emptyList() else file.rankedCandidates(row,postings.values.toList()).filter{post->
+            if(exact!=null||group==5||openingIndex in verified)emptyList() else file.rankedCandidates(row,postings.values.toList(),activeAccount.openingDate).filter{post->
                 post.postingId in suggested||post.postingId==manual?.saved?.postingId||
                     manual!=null&&!manual.active&&(post.eventId==manual.original.eventId ||
                         kotlin.math.abs(file.dayDifference(row,post))<=4 && post.amount.compareTo(sourceAmount)==0)||
@@ -273,6 +280,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         var paymentMonth by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
         var fee by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
         val status=when{
+            balanceResolved || openingIndex in verified->word("已含在期初欠款","期首債務に計上済み")
+            balanceLink || linkedOpening!=null->word("期初资料有变，请重新核对","期首情報が変わりました。再確認してください")
             file.periodComponent(row)->if(row in settledRows)word("已关联期次","請求回に関連済み")else word("待关联期次","請求回の確認待ち")
             exact!=null->word("已匹配","一致")
             manual?.active==true&&postings[manual.saved.postingId]?.let{file.consistent(row,it)&&file.postingDate(it)==row.date&&it.amount.compareTo(row.settlement.amount.toBigDecimal())==0}==true->word("已匹配（人工核对）","照合済み（手動）")
@@ -342,7 +351,19 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         },actions={
             @Composable fun RepayLink()=YLink(word("核对实际还款","実際の返済を確認"),{repaymentRow=row.row_id},
                 Modifier.testTag("statement-repay-"+row.row_id))
-            if(group==5){
+            if(balanceLink)YLink(word("解除期初关联","期首との関連を解除"),{stage(StatementAction.Opening(row.row_id,false))})
+            else if(openingIndex==null && exact==null && manual==null && activeAccount.openingEvidence(file,row)!=null)
+                YButton(word("这笔已含在期初欠款","この利用額は期首債務に計上済み"),{stage(StatementAction.Opening(row.row_id,true))},
+                    Modifier.testTag("review-opening-"+row.row_id),compact=true)
+            if(openingIndex!=null && exact==null && manual==null && !balanceLink){
+                val targets=graph?.let{s.openingPurchaseTargets(it,file,components[openingIndex])}.orEmpty()
+                if(linkedOpening!=null)YLink(word("解除期初关联","期首との関連を解除"),{stage(StatementAction.Component(openingIndex,null,row.row_id))})
+                else targets.forEach{bill->
+                    YButton(word("这笔已含在期初欠款","この利用額は期首債務に計上済み")+" · "+bill.date,
+                        {stage(StatementAction.Component(openingIndex,bill.id,row.row_id))},Modifier.testTag("review-opening-"+row.row_id),compact=true)
+                }
+            }
+            if(balanceLink || linkedOpening!=null)Unit else if(group==5){
                 periodIndices.filter{components[it].row_id==row.row_id}.forEach{index->ComponentFields(index)}
                 if(row !in settledRows)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
             }else if(exact==null){
@@ -363,7 +384,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     },Modifier.testTag("review-method-${row.row_id}"),primary=true,compact=true,
                         enabled=!busy&&selectedPost!=null&&method!=null&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0)&&
                             (method!="DEFERRED"||runCatching{YearMonth.parse(paymentMonth)}.isSuccess))
-                    group==3||group==4->if(manual?.active!=true)YButton(word("关联此记录","この記録に関連付け"),{
+                    group==3||group==4->if(manual?.active!=true && (openingIndex==null || available.isNotEmpty()))YButton(word("关联此记录","この記録に関連付け"),{
                         stage(StatementAction.Associate(row.row_id,requireNotNull(selectedPost).postingId))
                     },Modifier.testTag("review-link-${row.row_id}"),primary=true,compact=true,enabled=!busy&&selectedPost!=null)
                 }
@@ -409,6 +430,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val focusedMatched=focused!=null && focused in settledRows
     LazyPage(chrome,batchId,modifier,listState,top={
         YTitle(active.file.source,pageFlow=true,compact=true)
+        focusedComponent?.takeIf{it in periodIndices && it !in verified}?.let{index->ThemeAuditPanel(word("本期待核组成","この期間の未照合内訳")){ComponentFields(index)}}
         if(focusedMatched)StatementRowView(requireNotNull(focused))
         if(focused!=null && !focusedMatched && (periodFacts==null || nextRow!=null)) {
             ThemeSection(if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"),"REVIEW")
@@ -438,7 +460,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 val component=periodIndices.firstOrNull{it !in verified}
                 when {
                     openRows.isNotEmpty()->focusRow=openRows.first().row_id
-                    component!=null->{editComponent=true;sourceComponent=component}
+                    component!=null->{focusedComponent=component;focusRow=components[component].row_id}
                     active.result.ledgerOnly.isNotEmpty()->onRecord(s.visibleById.getValue(postings.getValue(active.result.ledgerOnly.first()).eventId))
                     else->showSources=true
                 }
@@ -598,6 +620,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         is StatementAction.Bill->word("采用原件建立实际账单","原本から確定請求を登録")
                         is StatementAction.Method->word("更正付款方式","支払方法を訂正")+" · "+reviewMethodLabel(a.choice,a.periods)
                         is StatementAction.Move->word("移至账期","請求締め月を変更")+" "+a.month
+                        is StatementAction.Opening->if(a.included)word("已含在期初欠款","期首債務に含まれる利用")else word("解除期初关联","期首との関連を解除")
                         is StatementAction.Component->word("核对组成与期次","内訳と請求回を照合")
                     },13,Modifier.weight(1f))
                     YLink(word("剔除此项","この項目を除外"),{preview(actions-a)})

@@ -30,7 +30,7 @@ import java.time.LocalDate
             YText(t.asOf+" → "+t.through,12)
             if(t.openings.isNotEmpty())RecordFacts(t.openings.map{o->o.account.name+" · "+o.account.currency to Money(Currency.valueOf(o.account.currency),o.actualMinor).display()})
             YText(word("同一天未配置扣款顺序，先扣后入；活动预留从可安排资金中扣除，不是真实支出。待确认金额影响后，余额显示未知。","同日の処理順が未設定のため出金を先に計算。シーン確保額は予定に使える資金から差し引き、実支出にはしません。未確定額の影響後は残高を不明と表示します。"),11,color=LocalYohaku.current.muted)
-            val rows=t.steps.filter{it.item.date>=maxOf(filter.start,t.asOf)}
+            val rows=t.steps.filter{it.item.date>=maxOf(filter.start,t.asOf) && !(it.item.amountMinor==0L && it.item.estimated)}
             if(rows.isEmpty())YEmpty(word("这个期间没有已知资金安排。","この期間の既知の資金予定はありません。"))
             rows.forEach{step->
                 val item=step.item;val account=s.accounts.firstOrNull{it.id==item.accountId}

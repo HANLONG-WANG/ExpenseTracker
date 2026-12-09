@@ -27,7 +27,6 @@ data class MediaImportProgress(val session:String,val current:Int,val total:Int)
 typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRequestTarget
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
 data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
-internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null)
 internal data class StatementImportGuide(val period:StatementPeriodTarget,val batchId:String,
     val located:CommandStatementSource?=null,val locatedPosting:String?=null,val reviewing:Boolean=false,val startedOnPeriod:Boolean=false)
 

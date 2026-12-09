@@ -8,6 +8,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RepaymentAllocationValidationTest {
+    @Test fun splitDebitsPreserveTheWholeSaisonComposition() {
+        val group=mapOf("purchases" to RepaymentSuggestion(101887,101887,0,0),"revolving" to RepaymentSuggestion(5000,1114,3886,0))
+        val allocations=splitCoveredDebit(group,listOf(41849,65038))
+        assertEquals(listOf(41849L,65038L),allocations.map{rows->rows.sumOf{it.principalMinor!!+it.interestMinor!!+it.feeMinor!!}})
+        assertEquals(103001L,allocations.flatten().sumOf{it.principalMinor!!})
+        assertEquals(3886L,allocations.flatten().sumOf{it.interestMinor!!})
+    }
+
     private val x=CashProjectionFixture(principal=1000)
     private fun allocation(id:String,bill:String?=x.bill.id,contract:String?=null,principal:Long?=1000)=
         FinancialRepaymentAllocationEntity("b",id,id,bill,contract,principal,0,0)

@@ -9,7 +9,7 @@ internal data class LegacyClearingRow(val event:EventEntity,val principal:Money?
 internal data class LegacyClearingReview(val before:FinancialReviewState,val accountId:String,val rows:List<LegacyClearingRow>)
 private class PreviewFinished(val preview:LegacyClearingReview):RuntimeException(null,null,false,false)
 
-private fun FinancialReviewState.legacyInput(payment:FinancialRepaymentEntity):FinancialRepaymentInput {
+internal fun FinancialReviewState.savedRepaymentInput(payment:FinancialRepaymentEntity):FinancialRepaymentInput {
     val event=ledger.visibleById.getValue(payment.eventId)
     val unit=Currency.valueOf(ledger.accounts.first{it.id==payment.debtAccountId}.currency)
     val source=Currency.valueOf(event.currency)
@@ -34,7 +34,7 @@ private suspend fun LedgerRepository.legacyBatch(before:FinancialReviewState,acc
     val rows=payments.map{payment->
         val state=financialReviewState(s.book.id)
         val event=s.visibleById.getValue(payment.eventId)
-        val review=try{prepareRepayment(state,state.legacyInput(payment))}catch(e:IllegalArgumentException){
+        val review=try{prepareRepayment(state,state.savedRepaymentInput(payment))}catch(e:IllegalArgumentException){
             return@map LegacyClearingRow(event,null,e.message)
         }
         if(review.change?.repayment?.clearingApplied==true){

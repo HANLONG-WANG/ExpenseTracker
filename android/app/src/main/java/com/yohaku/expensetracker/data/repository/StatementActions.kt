@@ -24,6 +24,7 @@ internal sealed interface StatementAction {
         override val rowId get()=seed.row.row_id
     }
     data class Move(val posting:String,val month:String,override val rowId:String?=null):StatementAction
+    data class Opening(override val rowId:String,val included:Boolean):StatementAction
     data class Component(val index:Int,val billId:String?,override val rowId:String?,val suppliedAmount:String?=null):StatementAction
 }
 
@@ -208,13 +209,35 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 cardPaymentMonth=action.paymentMonth,cardPaymentFee=action.fee)
             save(d)
         }
+        is StatementAction.Opening->{
+            val source=requireNotNull(row)
+            val links=batch.links()
+            val updated=if(action.included){
+                val account=s.accounts.single{it.id==file.account_id}
+                val evidence=requireNotNull(account.openingEvidence(file,source))
+                require(review.result.exact.none{it.rowId==source.row_id} && review.decisions.none{it.saved.rowId==source.row_id})
+                require(source.row_id !in links.reservedOpeningRows(file))
+                links.openingRows+(source.row_id to evidence)
+            }else{
+                require(source.row_id in links.openingRows)
+                links.openingRows-source.row_id
+            }
+            files.updateComponentLinks(bookId,batchId,links.copy(openingRows=updated).stored())
+        }
         is StatementAction.Component->{
             val c=file.componentEvidence()[action.index]
             require(c.row_id==action.rowId)
+            require(action.billId==null || c.row_id !in batch.links().openingRows)
             val links=batch.componentLinks().toMutableMap()
             val key=action.index.toString()
             if(action.billId==null)links.remove(key) else {
                 val bill=s.componentTargets(state.finance,file,c).single{it.id==action.billId}
+                if(c.kind=="purchase"){
+                    require(review.result.exact.none{it.rowId==c.row_id} && review.decisions.none{it.saved.rowId==c.row_id})
+                    require(links.none{(index,link)->index!=key && link.billId==bill.id && file.componentEvidence()[index.toInt()].kind=="purchase"}){
+                        "此期初账单已关联另一笔消费 / この期首請求は別の利用明細に関連付け済みです"
+                    }
+                }
                 val plan=state.finance.plans.single{it.id==bill.planId&&it.active&&it.accountId==file.account_id}
                 require(c.amount==null||c.amount.currency==plan.currency)
                 val supplied=action.suppliedAmount?.takeIf{it.isNotBlank()}?.let{
@@ -223,7 +246,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 }
                 links[key]=StatementComponentLink(bill.id,bill.revision,supplied)
             }
-            files.updateComponentLinks(bookId,batchId,json.encodeToString(links))
+            files.updateComponentLinks(bookId,batchId,batch.links().copy(components=links).stored())
         }
     }
 }

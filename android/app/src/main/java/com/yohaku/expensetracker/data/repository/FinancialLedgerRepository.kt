@@ -16,7 +16,7 @@ class FinancialLedgerReview internal constructor(
     internal val before:FinancialReviewState,val change:PreparedLedgerChange?,val contract:DebtContractEntity?,
     val borrowingInput:FinancialBorrowingInput?,val repaymentInput:FinancialRepaymentInput?,
     val balances:List<AccountBalanceChange>,val expenses:List<FinancialExpenseChange>,val after:BookSnapshot,val planImpacts:List<FinancialPlanImpact>,val limitImpacts:List<FinancialCreditLimitChange>,val unallocatedPrincipalMinor:Long, val firstPool:FinancialPredictionReview?=null,val clearingNote:String?=null,
-    val affectedDeclarations:List<StatementNoActivityEntity> = emptyList()
+    val affectedDeclarations:List<StatementNoActivityEntity> = emptyList(), val priorPayments:List<PreparedLedgerChange> = emptyList()
 )
 
 private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapshot {
@@ -31,10 +31,12 @@ private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapsho
         repayments=if(change.repayment==null)repayments else repayments.filter{it.eventId!=e.id}+change.repayment,
         repaymentAllocations=if(change.repayment==null)repaymentAllocations else repaymentAllocations.filter{it.eventId!=e.id}+change.repaymentAllocations)
 }
-private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null,clearingNote:String?=null):FinancialLedgerReview {
-    val before=state.ledger;val next=if(change!=null)before.projectFinance(change)else {val value=requireNotNull(contract);before.copy(contracts=before.contracts.filter{it.id!=value.id}+value)}
+private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null,clearingNote:String?=null,priorPayments:List<PreparedLedgerChange> = emptyList()):FinancialLedgerReview {
+    val before=state.ledger;val next=if(change!=null)(priorPayments+change).fold(before){s,c->s.projectFinance(c)}else {val value=requireNotNull(contract);before.copy(contracts=before.contracts.filter{it.id!=value.id}+value)}
     val balances=before.accounts.mapNotNull{a->val old=before.balance(a);val after=next.balance(a);if(old==after)null else AccountBalanceChange(a,old,after)}
-    val months=(before.expenseComponents.filter{it.eventId==change?.event?.id}.map{it.date.take(7)}+change?.components.orEmpty().map{it.date.take(7)}+
+    val changedIds=priorPayments.mapTo(mutableSetOf()){it.event.id}
+    change?.let{changedIds+=it.event.id}
+    val months=((before.expenseComponents+next.expenseComponents).filter{it.eventId in changedIds}.map{it.date.take(7)}+
         listOfNotNull(change?.before?.takeIf{it.kind==EntryKind.EXPENSE.name}?.date?.take(7))).distinct()
     val expenses=months.map{FinancialExpenseChange(it,before.monthExpense(it),next.monthExpense(it))}
     val nextFinance=state.finance.copy(contracts=next.contracts,repayments=next.repayments,repaymentAllocations=next.repaymentAllocations)
@@ -44,7 +46,7 @@ private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,
         val updated=accountCreditLimit(next,nextFinance,state.limits,a.id,asOf)
         if(old==updated)null else FinancialCreditLimitChange(a,old,updated)
     }
-    val impacts=financialPlanImpacts(state,next,change,contract)
+    val impacts=financialPlanImpacts(state,next,change,contract,changedIds)
     val updated=impacts.filter{it.updatesPrediction}.map{it.original.id}.toSet()
     val unallocated=repay?.let{input->
         val stale=nextFinance.plans.filter{it.id !in updated&&financialPredictionStale(next,nextFinance,it)}.map{it.id}.toSet()
@@ -55,7 +57,7 @@ private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,
         prepareFinancialPool(state.copy(ledger=next,finance=nextFinance),it)
     }
     fun review(invalidated:List<StatementNoActivityEntity>)=FinancialLedgerReview(state,change,contract,borrow,repay,balances,
-        expenses,next,impacts,limits,unallocated,firstPool,clearingNote,invalidated)
+        expenses,next,impacts,limits,unallocated,firstPool,clearingNote,invalidated,priorPayments)
     val prepared=review(emptyList())
     if(repay==null)return prepared
     val invalidated=previewDeclarationWrite(before,state.finance){writeFinancialLedger(prepared)}
@@ -132,17 +134,27 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
 
 internal suspend fun LedgerRepository.prepareRepayment(state:FinancialReviewState,requested:FinancialRepaymentInput):FinancialLedgerReview {
     val s=state.ledger
-    val bookId=s.book.id
     val unit=Currency.valueOf(requireNotNull(s.accounts.find{it.id==requested.debtAccountId}){"请选择本账本债务账户 / この帳簿の債務口座を選択してください"}.currency)
     if(requested.platformConfirmed)require(!requested.cashOnly && listOf(requested.received,requested.principal,requested.interest,requested.fee,requested.clearingDate).all{it!=null} && requested.allocations.all{it.principalMinor!=null&&it.interestMinor!=null&&it.feeMinor!=null}){
         "请填写平台实收、本金、利息、费用和清偿日 / 受取額・元金・利息・手数料・返済日を入力してください"
     }
-    val targets=state.contractDebitTargets(requested)
+    val today=LocalDate.now(clock)
+    val period=state.periodClearingPlan(requested,unit,today)
+    val prior=period?.prior.orEmpty().map{input->singleRepaymentChange(state,input,unit).first}
+    val targets=state.contractDebitTargets(period?.current?:requested)
+    val (change,input,missing)=singleRepaymentChange(state,targets,unit,requested)
+    return financialReview(state,change,null,null,input,clearingNote=period?.note?:missing,priorPayments=prior)
+}
+
+private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,targets:FinancialRepaymentInput,unit:Currency,
+    requested:FinancialRepaymentInput=targets):Triple<PreparedLedgerChange,FinancialRepaymentInput,String?> {
+    val s=state.ledger
+    val bookId=s.book.id
     val clearing=deriveRepaymentClearing(targets,unit,state.repaymentSuggestions(targets,LocalDate.now(clock).toString()))
     require(!requested.platformConfirmed || clearing.source==ClearingSource.PLATFORM){clearing.missing.orEmpty()}
     require(requested.platformConfirmationDate==null || requested.platformConfirmed)
     requested.platformConfirmationDate?.let(LocalDate::parse)
-    val clearedInput=if(clearing.source==ClearingSource.NONE)requested else clearing.input
+    val clearedInput=clearing.input
     val input=clearedInput.copy(sourceFee=clearedInput.effectiveSourceFee(unit.name))
     val applied=clearing.source!=ClearingSource.NONE
     val old=input.eventId?.let{requireNotNull(s.visibleEvents.firstOrNull{e->e.id==it&&e.kind in listOf(EntryKind.REPAYMENT.name,EntryKind.EXPENSE.name)}){"请选择有效的已有付款记录 / 有効な既存の支払記録を選択してください"}}
@@ -213,7 +225,7 @@ internal suspend fun LedgerRepository.prepareRepayment(state:FinancialReviewStat
     val prior=s.settlements.firstOrNull{it.eventId==event.id}
     val settlement=SettlementEntity(bookId,event.id,input.paid.minor,source.currency,true,input.date,"manual",input.date,prior?.expectedAccountMinor?:input.paid.minor,0,expectedAccountCurrency=source.currency)
     val change=PreparedLedgerChange(old,event,settlement,posts,components=components,repayment=repayment,repaymentAllocations=allocations)
-    return financialReview(state,change,null,null,input,clearingNote=clearing.missing)
+    return Triple(change,input,clearing.missing)
 }
 
 private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput,applied:Boolean):List<FinancialRepaymentAllocationEntity> {
@@ -283,7 +295,9 @@ private suspend fun LedgerRepository.writeFinancialLedger(review:FinancialLedger
                 bindStatementPosting(before,batch.batch.id,batch.file.rows.single{it.row_id==match.rowId},match.postingId)
         }
     }
-    val saved=review.change?.let{val savedAt=nextEntrySaveTime(review.before.ledger);writeChange(it.withSaveTime(savedAt),savedAt=savedAt)}?:run{db.financialDao().putContract(review.contract!!);review.contract.id}
+    var savedAt=nextEntrySaveTime(review.before.ledger)
+    for(prior in review.priorPayments)writeChange(prior,refreshFinance=false,savedAt=savedAt++)
+    val saved=review.change?.let{writeChange(it.withSaveTime(savedAt),savedAt=savedAt)}?:run{db.financialDao().putContract(review.contract!!);review.contract.id}
     writeFinancialPlanImpacts(review,review.change?.event?.id)
     review.firstPool?.let{pool->
         require(pool.calculation is Calculation.Ready)

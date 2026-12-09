@@ -7,11 +7,12 @@ import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
 import kotlinx.coroutines.CancellationException
+import com.yohaku.expensetracker.domain.model.Money
 import java.time.LocalDate
 
 internal sealed interface FinancialOutlookRead {
     data object Loading:FinancialOutlookRead
-    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attention:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline):FinancialOutlookRead
+    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attention:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,Money> = emptyMap()):FinancialOutlookRead
     data class Failure(val message:String):FinancialOutlookRead
 }
 
@@ -38,7 +39,7 @@ internal sealed interface FinancialOutlookRead {
                 }else end
                 val accountTimeline=state.ledger.cashTimeline(state.finance,today,accountsEnd,stale,rates)
                 val timeline=if(accountsEnd==end)accountTimeline else accountTimeline.copy(through=end.toString(),steps=accountTimeline.steps.takeWhile{it.item.date<=end.toString()})
-                FinancialOutlookRead.Ready(timeline,state.ledger.budgetPace(today,state.finance,rates),timeline.accountRisks(),state.ledger.financialAttention(state.finance,today.toString(),timeline,stale).filterNot{item->waits.any{it.hides(s.book.id,item.accountId,item.reason,today.toString())&&item.kind=="DEBT_ATTENTION"}},state.ledger.importantPayments(state.finance,timeline),state.ledger.financialDeadlines(state.finance,today.toString(),end.toString()),accountTimeline)
+                FinancialOutlookRead.Ready(timeline,state.ledger.budgetPace(today,state.finance,rates),timeline.accountRisks(),state.ledger.financialAttention(state.finance,today.toString(),timeline,stale).filterNot{item->waits.any{it.hides(s.book.id,item.accountId,item.reason,today.toString())&&item.kind=="DEBT_ATTENTION"}},state.ledger.importantPayments(state.finance,timeline),state.ledger.financialDeadlines(state.finance,today.toString(),end.toString()),accountTimeline,state.finance.statementTotalsByDebitDate())
             }
             value=read(vm.referenceRates.store.referenceRateCache().rates)
             finance?.takeIf{it.book.id==s.book.id}?.let{f->

@@ -234,7 +234,13 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val prior=before.requests.find{it.request.requestId==req.request.requestId}
                 RecordFacts(listOf((req.request.originalPeriod+" · "+word("整期仍需备款","期間の準備残額")) to (value(prior?.minor)+" → "+value(req.minor))))
             }
-            val billIds=input.allocations.mapNotNull{it.billId}.toSet()
+            r.clearingNote?.let{YText(word(it.substringBefore(" / "),it.substringAfter(" / ")),13,color=LocalYohaku.current.warm)}
+            for(prior in r.priorPayments){
+                val payment=requireNotNull(prior.repayment)
+                RecordFacts(listOf(word("同时修订的实扣","同時に更新する支払")+" · "+prior.event.date to value(prior.event.amountMinor),
+                    word("本金 / 息费","元金 / 利息・手数料") to (value(payment.principalMinor)+" / "+value(payment.interestMinor!!+payment.feeMinor!!))))
+            }
+            val billIds=(input.allocations.mapNotNull{it.billId}+r.priorPayments.flatMap{c->c.repaymentAllocations.mapNotNull{it.billId}}).toSet()
             val bills=r.before.finance.bills.filter{it.id in billIds}
             if(bills.isNotEmpty()){
                 val remaining=bills.map{r.after.billOutstanding(graph.bills.find{next->next.id==it.id}?:it)}
@@ -298,8 +304,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             val reduction=r.balances.firstOrNull{it.account.id==input.debtAccountId}?.let{Math.subtractExact(it.before,it.after)}?:0L
             RecordFacts(listOf(word("清偿金额","返済充当額") to (input.received?.display()?:unknown),
                 word("本次本金减少额","今回の元金減少額") to Money(debtCurrency,reduction).display(),
-                word("清偿日期","返済確定日") to (input.clearingDate?:unknown)))
-            r.clearingNote?.let{YText(it.substringBefore(" / ").let{zh->word(zh,it.substringAfter(" / "))},12,color=LocalYohaku.current.warm)}
+                word("清偿日期","返済確定日") to (payment.clearingDate?:unknown)))
             payment.periodCreditMinor?.let{RecordFacts(listOf(word("本期未指定账单","期間のみの充当額") to Money(input.paid.currency,it).display()))}
             payment.platformConfirmationDate?.let{RecordFacts(listOf(word("平台确认日","返済先の確認日") to it))}
             PaymentDifferenceFacts(payment,input.paid.currency)

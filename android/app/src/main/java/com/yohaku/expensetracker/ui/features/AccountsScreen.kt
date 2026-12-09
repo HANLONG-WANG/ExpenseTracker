@@ -242,7 +242,7 @@ internal data class AccountScheduleNote(val full:String,val compact:String=full)
     }
     val after=timeline.steps.last{it.item.accountId==a.id&&it.item.date==maxOf(day,timeline.asOf)&&!it.item.incoming}
     val balance=after.baselineAfterMinor
-    if(balance!=null&&balance<0)return AccountScheduleNote(date+" · "+word("余额不足 ","不足 ")+outlookAmount(a.currency,-balance,after.baselineEstimated))
+    if(balance!=null&&balance<0)return AccountScheduleNote(date+" · "+word("扣后缺额 ","引落後不足 ")+outlookAmount(a.currency,-balance,after.baselineEstimated))
     val amount=outlookAmount(a.currency,due.map{it.item.accountDeltaMinor?.let(Math::negateExact)}.knownTotal(),estimate)
     val debit=date+" "+word("扣 ","引落 ")+amount
     return AccountScheduleNote(debit+" · "+word("扣后 ","残 ")+outlookAmount(a.currency,after.baselineAfterMinor,after.baselineEstimated),debit)

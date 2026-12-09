@@ -150,3 +150,86 @@ internal fun FinancialReviewState.periodCredit(input:FinancialRepaymentInput,tod
     val due=targets.map{it.amountMinor}.knownTotal()
     return if(due==null)available else minOf(available,(due-assigned).coerceAtLeast(0))
 }
+
+internal data class PeriodClearingPlan(val current:FinancialRepaymentInput,
+    val prior:List<FinancialRepaymentInput> = emptyList(),val note:String?=null)
+
+/** A partial zero-charge debit has known principal even when several bills share its date.
+ * Once the group is covered, distribute its evidenced components over the actual debits. */
+internal fun FinancialReviewState.periodClearingPlan(input:FinancialRepaymentInput,unit:Currency,today:java.time.LocalDate):PeriodClearingPlan? {
+    if(input.cashOnly || input.platformConfirmed || input.paid.currency!=unit ||
+        listOf(input.principal,input.interest,input.fee,input.received).any{it!=null} ||
+        input.allocations.any{it.billId==null || it.contractId!=null || it.credited!=null ||
+            it.principalMinor!=null || it.interestMinor!=null || it.feeMinor!=null})return null
+    val selected=input.allocations.mapNotNull{it.billId}.toSet()
+    val request=input.requestId?.let{id->finance.currentRequests().find{it.requestId==id}}
+    val date=input.periodPaymentDate ?: (request?.paymentDate ?: finance.bills.filter{it.id in selected}.map{it.date}.distinct().singleOrNull())
+        ?.takeIf{selected.size>1} ?: return null
+    val rows=finance.plans.filter{it.active && it.accountId==input.debtAccountId}
+    val stale=rows.filter{predictionEvidenceIssue(ledger,finance,it,true)!=null}.map{it.id}.toSet()
+    val book=ledger.copy(repayments=ledger.repayments.filterNot{it.eventId==input.eventId},
+        repaymentAllocations=ledger.repaymentAllocations.filterNot{it.eventId==input.eventId})
+    val graph=finance.copy(repayments=book.repayments,repaymentAllocations=book.repaymentAllocations)
+    val bills=book.statementRows(graph,rows,stale,today.toString())
+    val funding=book.periodFunding(graph,bills,today,input.debtAccountId)
+    val ids=if(request!=null)funding.find{it.request.requestId==request.requestId}?.covered.orEmpty()
+        else bills.filter{it.bill.date==date && it.cashAccountId==input.sourceAccountId && funding.none{q->it.bill.id in q.covered}}.map{it.bill.id}.toSet()
+    val group=bills.filter{it.bill.id in ids && it.outstanding.hasUnpaidObligation && it.cashRequiredMinor!=0L}
+    if(selected.isNotEmpty() && selected!=group.map{it.bill.id}.toSet())return null
+    val period=input.copy(periodPaymentDate=date,allocations=emptyList())
+    fun pending(reason:String)=PeriodClearingPlan(period,note=reason)
+    val missing="本期本金或息费尚未核清。请补账单组成，或在还款明细中填写已知分项。 / 元金・利息等の内訳が不明です。請求の内訳を補うか、返済詳細で判明分を入力してください。"
+    if(group.isEmpty())return pending(missing)
+    val parts=group.sortedWith(compareBy({it.plan.name},{it.bill.number},{it.bill.id})).associate{it.bill.id to repaymentSuggestion(it,it.plan.id in stale)}
+    if(parts.values.any{it.paid==null || it.principal==null || it.interest==null || it.fee==null || it.paid!=it.principal+it.interest+it.fee})return pending(missing)
+    val due=parts.values.sumOf{it.paid!!}
+    val older=book.repayments.filter{it.debtAccountId==input.debtAccountId && it.periodPaymentDate==date &&
+        it.requestId==input.requestId && book.visibleById[it.eventId]?.accountId==input.sourceAccountId && it.periodCreditMinor!=null}
+
+    val credit=periodCredit(period,today) ?: return null
+    if(credit<=0)return pending(missing)
+    if(older.isEmpty() && group.size==1 && credit<due){
+        val identified=input.copy(periodPaymentDate=null,allocations=listOf(RepaymentAllocationInput(billId=group.single().bill.id)))
+        val result=deriveRepaymentClearing(identified,unit,repaymentSuggestions(identified,today.toString()))
+        if(result.source==ClearingSource.DERIVED)return PeriodClearingPlan(result.input)
+    }
+    val canCombine=older.all{p->!p.hasPlatformEvidence && book.repaymentAllocations.none{it.eventId==p.eventId} &&
+        !Json.decodeFromString<FinancialRepaymentInput>(p.originalInputJson).cashOnly &&
+        (p.clearingSource==ClearingSource.NONE && listOf(p.principalMinor,p.interestMinor,p.feeMinor,p.receivedMinor).all{it==null} ||
+         p.interestMinor==0L && p.feeMinor==0L && p.principalMinor==p.periodCreditMinor && parts.values.all{it.interest==0L&&it.fee==0L})}
+    if(canCombine && older.sumOf{it.periodCreditMinor!!}+credit==due){
+        val payments=(older.map{savedRepaymentInput(it) to requireNotNull(it.periodCreditMinor)}+(input to credit))
+            .sortedWith(compareBy({it.first.date},{ledger.visibleById[it.first.eventId]?.createdAt?:Long.MAX_VALUE},{it.first.eventId}))
+        val shares=splitCoveredDebit(parts,payments.map{it.second})
+        val completed=payments.zip(shares){(payment,_),allocations->payment.copy(periodPaymentDate=null,allocations=allocations,
+            principal=null,interest=null,fee=null,received=null)}
+        val current=completed.single{it.eventId==input.eventId}
+        val prior=completed.filterNot{it.eventId==input.eventId}
+        val n=prior.size
+        return PeriodClearingPlan(current,prior,if(n==0)null else
+            "合计覆盖整组，同时更新此前 $n 笔实扣。按账单和付款顺序分摊已知组成，不再扣款。 / 合計で全請求額に達し、以前の ${n} 件にも反映します。請求・支払順で既知の内訳を配分し、再出金はありません。")
+    }
+    if(parts.values.all{it.interest==0L&&it.fee==0L} && (request==null || funding.find{it.request.requestId==request.requestId}?.minor==due-older.sumOf{it.periodCreditMinor!!})){
+        val zero=Money(unit,0)
+        return PeriodClearingPlan(period.copy(principal=Money(unit,credit),interest=zero,fee=zero),
+            note="本期息费均为零，实扣已计入本期未分配本金。 / 当期の利息・手数料はゼロのため、支払額を当期の未充当元金に計上します。")
+    }
+    return pending("本期含息费，尚不清楚这次付款抵了哪笔账单。可指定账单、填写本金与息费，或在余款实扣后合并清偿。 / 当期には利息等があり、今回の充当先が不明です。請求を選ぶか内訳を入力するか、残額の引落後にまとめて精算できます。")
+}
+
+/** Bookkeeping attribution only, for debits that jointly cover every component exactly. */
+internal fun splitCoveredDebit(parts:Map<String,RepaymentSuggestion>,credits:List<Long>):List<List<RepaymentAllocationInput>> {
+    val bills=parts.map{(id,s)->id to longArrayOf(s.principal!!,s.interest!!,s.fee!!)}
+    var index=0
+    return credits.map{credit->
+        var left=credit
+        buildList {
+            while(left>0){
+                val (id,remaining)=bills[index]
+                val used=remaining.mapIndexed{i,value->minOf(left,value).also{left-=it;remaining[i]-=it}}
+                if(used.sum()>0)add(RepaymentAllocationInput(id,null,used[0],used[1],used[2]))
+                if(remaining.all{it==0L})index++
+            }
+        }
+    }
+}

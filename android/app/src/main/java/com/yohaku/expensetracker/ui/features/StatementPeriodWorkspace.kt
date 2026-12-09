@@ -24,19 +24,24 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 internal data class StatementPeriodBook(val evidence:StatementEvidence,val periods:List<StatementDuePeriod>,
-    val skips:List<StatementReviewSkipEntity>) {
+    val skips:List<StatementReviewSkipEntity>,val cloudTasks:List<Pair<CloudTaskView,StatementTaskLocation>> = emptyList()) {
     val reminders=evidence.homeStatementPeriods(periods)
 }
 
-@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate)=statementPeriodBook(vm,today,null)
-
-@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate,target:StatementPeriodTarget?,taskTargets:List<StatementPeriodTarget> = emptyList()):StatementPeriodBook? {
+@Composable internal fun statementPeriodBook(vm:AppViewModel,today:LocalDate,target:StatementPeriodTarget?=null):StatementPeriodBook? {
     val evidence=statementEvidence() ?: return null
-    return key(evidence.snapshot.book.id) {
-        remember(evidence,today,target,taskTargets) {
-            val ends=taskTargets.filter{it.to!=null}.groupBy{it.accountId}.mapValues{(_,targets)->targets.map{requireNotNull(it.to)}.toSet()}
-            vm.repository.db.fileWorkflowDao().reviewSkips(evidence.snapshot.book.id).map { skips->
-                StatementPeriodBook(evidence,evidence.statementPeriods(today,skips,target?.accountId,target?.to,ends),skips)
+    val snapshot=evidence.snapshot
+    val bookId=snapshot.book.id
+    val tasks by remember(vm.cloud,bookId){vm.cloud?.tasks(bookId) ?: kotlinx.coroutines.flow.flowOf(emptyList())}.collectAsStateWithLifecycle(null)
+    val views=tasks ?: return null
+    val locations=remember(views,snapshot.accounts,snapshot.cardRules){
+        views.statementLocations(snapshot)
+    }
+    return key(bookId) {
+        remember(evidence,today,target,locations) {
+            vm.repository.db.fileWorkflowDao().reviewSkips(bookId).map { skips->
+                val periods=evidence.statementPeriods(today,skips,target?.accountId,target?.to,locations)
+                StatementPeriodBook(evidence,periods,skips,locations)
             }.flowOn(Dispatchers.Default)
         }.collectAsStateWithLifecycle(null).value
     }
@@ -89,8 +94,9 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val evidence=book.evidence
     val s=evidence.snapshot
     val accounts=s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id} || cloudTasks.any{it.second.account.accountId==a.id}}
+    val missing=cloudTasks.filter{it.first.phase==CloudPhase.NEEDS_INFO}.map{it.second.account}.toSet()
     val counts=book.periods.filter{it.unfinished}.groupingBy{it.accountId}.eachCount()
-    val account=accounts.find{it.id==target?.accountId} ?: accounts.firstOrNull{it.id in counts} ?: accounts.firstOrNull()
+    val account=accounts.find{it.id==target?.accountId} ?: accounts.find{it.id==book.reminders.firstOrNull()?.accountId} ?: accounts.firstOrNull{it.id in counts} ?: accounts.firstOrNull()
     val periods=book.periods.filter{it.accountId==account?.id}
     var pendingOnly by rememberSaveable(s.book.id){mutableStateOf(false)}
     val period=periods.find{it.start.toString()==target?.from && it.end.toString()==target?.to} ?: periods.firstOrNull{it.unfinished} ?: periods.firstOrNull()
@@ -116,7 +122,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val accountTasks=tasksHere.filter{it.second.account.from==null}
     val periodTasks=tasksHere.filter{it.second.account.from!=null && it.second.account==chosen}
     @Composable fun taskLine(view:CloudTaskView,location:StatementTaskLocation){
-        StatementTaskLine(view,location.coverage.takeIf{location.account.from==null},connected && connection?.origin==view.task.origin,busy,
+        StatementTaskLine(view,location.coverage,connected && connection?.origin==view.task.origin,busy,
             onClaim={var result:CloudReview?=null
                 vm.execute(onSuccess={claim=result}){
                     val service=requireNotNull(cloud)
@@ -159,7 +165,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){accountTasks.forEach{(view,location)->taskLine(view,location)}}
                 }
                 if(period!=null) {
-                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,
+                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,previous=next!=null && next.accountId==period.accountId && next.end<period.end,needsInfo=chosen in missing,
                         cloudContent={periodTasks.forEach{(view,location)->taskLine(view,location)}},hasCloudTask=periodTasks.any{it.first.phase !in setOf(CloudPhase.ARCHIVED,CloudPhase.IMPORTED)},
                         onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                         onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},

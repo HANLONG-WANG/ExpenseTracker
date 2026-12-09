@@ -356,6 +356,31 @@ class FinancialRepaymentFlowTest {
         }
     }
 
+    @Test fun saisonMixedChargesBecomeKnownWhenTwoActualDebitsCoverTheGroup() = runBlocking {
+        fun yen(amount:Long)=Money(Currency.JPY,amount)
+        val date="2026-12-04"
+        val book=repo.createBook("分次清偿",Currency.JPY,"objects","zh",startDate="2026-10-01")
+        val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,yen(120000),"2026-10-01")
+        val card=repo.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,yen(457076),"2026-10-01")
+        for((name,p,i) in listOf(Triple("一括",101887L,0L),Triple("利息",1114L,3886L))){
+            repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,name,FinanceMode.SINGLE,
+                listOf(KnownBillInput(date,p+i,p,i,bank)),principalMinor=p,opening=true)))!!
+        }
+        fun payment(amount:Long)=FinancialRepaymentInput(bank,card,yen(amount),date,periodPaymentDate=date)
+        val first=repo.previewRepayment(book,payment(41849))
+        assertEquals(ClearingSource.NONE,first.change!!.repayment!!.clearingSource)
+        val id=repo.commitFinancialLedger(first)!!
+        val last=repo.previewRepayment(book,payment(65038))
+        assertEquals(id,last.priorPayments.single().event.id)
+        assertEquals(354075L,last.after.balance(last.after.accounts.single{it.id==card}))
+        repo.commitFinancialLedger(last)!!
+        val result=repo.financialReviewState(book).ledger
+        assertTrue(result.repayments.all{it.clearingSource==ClearingSource.DERIVED})
+        assertEquals(2,result.postings.count{it.accountId==bank})
+        assertEquals(103001L,result.repayments.sumOf{it.principalMinor!!})
+        assertEquals(3886L,result.repayments.sumOf{it.interestMinor!!+it.feeMinor!!})
+    }
+
     @Test fun saisonHomeDebitAndLegacyPreviewAcrossLooks() {
         for((theme,language) in testLooks(this)){
             val due="2026-12-04"
@@ -389,10 +414,10 @@ class FinancialRepaymentFlowTest {
             paid.performScrollTo().performTextReplacement("41849")
             tapTag("finance-repay-preview")
             ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
-            assertEquals(ClearingSource.NONE,vm.financialLedgerReview.value!!.change!!.repayment!!.clearingSource)
-            tapTag("repayment-period-only");tapTag("finance-repay-preview")
-            ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
-            assertEquals(41849L,vm.financialLedgerReview.value!!.change!!.repayment!!.periodCreditMinor)
+            assertEquals(ClearingSource.DERIVED,vm.financialLedgerReview.value!!.change!!.repayment!!.clearingSource)
+            assertEquals(41849L,vm.financialLedgerReview.value!!.change!!.repayment!!.principalMinor)
+            assertEquals(41849L,vm.financialLedgerReview.value!!.unallocatedPrincipalMinor)
+            shot("$theme-$language-saison-partial")
             val partial=vm.financialLedgerReview.value!!
             val timeline=partial.after.cashTimeline(partial.before.finance,LocalDate.parse(due),LocalDate.parse("2027-01-05"))
             assertEquals(65038L,timeline.upcomingPaymentGroups().first().cashRequiredMinor)
@@ -405,14 +430,13 @@ class FinancialRepaymentFlowTest {
                 val remaining=saved.ledger.cashTimeline(saved.finance,LocalDate.parse(due),LocalDate.parse("2027-01-05"))
                 assertEquals(65038L,remaining.upcomingPaymentGroups().first().cashRequiredMinor)
                 assertEquals("2027-01-04",remaining.upcomingPaymentGroups()[1].key.scheduledDate)
-                // Restore the original obligations to exercise the alternative full-debit save.
-                repo.deleteEntry(book,payment.eventId)
+                assertEquals(78151L,saved.ledger.balance(saved.ledger.accounts.single{it.id==card}))
             }
-            tapTag(group);paid.assertTextEquals("106887")
+            tapTag(group);paid.assertTextEquals("65038")
             tapTag("finance-repay-details");showSection("finance-repay-details");shot("$theme-$language-saison-composition")
             tapTag("finance-repay-preview");ui.waitUntil(15000){vm.financialLedgerReview.value!=null}
             val full=vm.financialLedgerReview.value!!
-            assertEquals(due,full.repaymentInput!!.date);assertEquals(27,full.repaymentInput!!.allocations.size)
+            assertEquals(due,full.repaymentInput!!.date);assertEquals(27,(full.priorPayments.flatMap{it.repaymentAllocations}.map{it.billId}+full.repaymentInput!!.allocations.map{it.billId}).distinct().size)
             assertEquals(ClearingSource.DERIVED,full.change!!.repayment!!.clearingSource)
             ui.onNodeWithText(if(language=="ja")"請求 27 件すべて精算済み" else "27 笔账单全部结清").assertExists()
             showSection("finance-repay-review-targets");shot("$theme-$language-saison-funds")
@@ -420,7 +444,7 @@ class FinancialRepaymentFlowTest {
             showSection("finance-repay-review-expand");shot("$theme-$language-saison-funds-expanded")
             tapTag("finance-ledger-confirm");ui.waitUntil(15000){vm.financialLedgerReview.value==null&&!vm.busy.value}
             val state=runBlocking{repo.financialReviewState(book)}
-            assertEquals(1,state.ledger.postings.count{it.accountId==bank && it.date==due})
+            assertEquals(2,state.ledger.postings.count{it.accountId==bank && it.date==due})
             assertEquals(13113L,state.ledger.balance(state.ledger.accounts.single{it.id==card}))
             assertFalse(state.ledger.financialAttention(state.finance,due,timeline,emptySet()).any{it.reason=="PENDING_CLEARING"})
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card")

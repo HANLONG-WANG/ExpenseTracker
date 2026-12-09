@@ -500,7 +500,7 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
         13,Modifier.testTag("statement-image-hint"),color=LocalYohaku.current.muted)
 }
 
-@Composable internal fun statementUploadLabel()=word("上传截图转换","画像をアップして変換")
+@Composable internal fun statementUploadLabel()=word("上传银行明细","銀行明細をアップロード")
 
 internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:String?=null)=StatementImportSeed(
     batch.bookId,batch.accountId,question,file.statement_info?.original_period,
@@ -528,7 +528,19 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
     val ready=cloudReady(vm)
     var connecting by rememberSaveable(seed){mutableStateOf(false)}
     val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(emptyList())
-    val tasks by remember(seed.bookId,seed.accountId){vm.repository.db.cloudDao().savedStatementTasks(seed.bookId,seed.accountId)}.collectAsStateWithLifecycle(emptyList())
+    val allTasks by remember(seed.bookId){vm.repository.db.cloudDao().tasks(seed.bookId)}.collectAsStateWithLifecycle(null)
+    val tasks=(allTasks ?: return).filter{it.task.type=="statement" && it.task.accountId==seed.accountId}
+    val pendingTasks=tasks.mapNotNull{relation->
+        val location=relation.task.statementLocation(s)?:return@mapNotNull null
+        val request=relation.task.statementTarget()?:return@mapNotNull null
+        val matches=seed.from!=null && ((location.account.from==seed.from && location.account.to==seed.to) ||
+            (seed.to!=null && request.from!=null && request.to!=null && request.from<=seed.to && request.to>=seed.from)) ||
+            seed.billId!=null && seed.billId==request.billId || seed.paymentDate!=null && seed.paymentDate==request.paymentDate ||
+            seed.month!=null && seed.month==request.month
+        if(!matches)return@mapNotNull null
+        cloudTaskView(relation.task,relation.transfers,relation.imports,relation.acks).takeUnless{it.phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
+    }
+    var claiming by remember(seed){mutableStateOf<CloudReview?>(null)}
     val matching=remember(batches,tasks,seed){
         val requestedBatches=tasks.filter{t->t.task.statementTarget()?.let{request->
             (seed.billId!=null&&request.billId==seed.billId)||(seed.from!=null&&request.from==seed.from&&request.to==seed.to)||
@@ -544,6 +556,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
                     seed.month in f.from.take(7)..f.to.take(7)))
         }
     }
+    var addingFiles by rememberSaveable(seed){mutableStateOf(false)}
     var files by rememberSaveable(seed){mutableStateOf(arrayListOf<Uri>())}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->files=ArrayList((files+uris).distinct())}
     var parent by rememberSaveable(seed){mutableStateOf(seed.batchId)}
@@ -555,6 +568,12 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
         vm.cloud?.let{CloudConnectSheet(vm,it,{connecting=false},{connecting=false})}
         return
     }
+    claiming?.let{review->
+        CloudClaimReview(s,vm,requireNotNull(vm.cloud),review,{claiming=null},{msg->
+            claiming=null;close();vm.desktopNotice(s.book.id,msg.substringBefore(" / "),msg.substringAfter(" / "),NoticeTone.SUCCESS)
+        })
+        return
+    }
     YSheet(statementUploadLabel(),{if(!busy)close()}) {
         if(target==null){
             YSelect(word("目标账户","対象口座"),account.id,accounts.map{it.id to "${it.name} · ${it.currency}"},{selected=it},Modifier.testTag("statement-upload-account"))
@@ -563,13 +582,22 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
             RecordFacts(listOfNotNull(seed.month?.takeIf{seed.from==null}?.let{word("所选月份","選択月") to it},
                 seed.from?.let{word("待核期间","照合期間") to "$it — ${seed.to}"},
                 seed.paymentDate?.let{word("扣款日","引落日") to it}))
-            YText(if(matching.isEmpty())word("还没有这段时间的资料","この期間の資料はまだありません")else word("已有 ${matching.size} 份资料","保存済みの資料 ${matching.size} 件"),13)
+            pendingTasks.forEach{view->
+                StatementTaskLine(view,view.task.statementLocation(s)?.coverage,ready && vm.cloud?.connection?.value?.origin==view.task.origin,busy,
+                    onClaim={vm.execute{val service=requireNotNull(vm.cloud);claiming=service.prepareReview(vm,s.book.id,service.claim(view.task.localId))}},
+                    onConnect={connecting=true},onView={close();vm.openCloudTask(view.task.localId)})
+            }
+            if(matching.isNotEmpty() || pendingTasks.isEmpty())YText(if(matching.isEmpty())word("还没有这段时间的资料","この期間の資料はまだありません")else word("已有 ${matching.size} 份资料","保存済みの資料 ${matching.size} 件"),13)
             matching.filter{it.id!=seed.batchId}.forEach{b->
                 val f=FileProtocols.statement(b.originalJson)
                 YLink(word("查看已存资料","保存資料を見る")+" · "+f.from+" — "+f.to,{
                     close();vm.openStatementBatch(b.id,seed.from?.let{StatementPeriodTarget(s.book.id,account.id,it,seed.to)})
                 },Modifier.testTag("statement-target-batch-${b.id}"))
             }
+        }
+        if(target!=null && pendingTasks.isNotEmpty() && !addingFiles){
+            YLink(word("另行上传明细","別の明細をアップロード"),{addingFiles=true},Modifier.testTag("statement-upload-another"))
+            return@YSheet
         }
         if(target!=null && seed.batchId==null&&matching.isNotEmpty()){
             val independent=word("独立保存","単独で保存")
@@ -595,7 +623,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
                 }
             },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty()&&title.isNotBlank())
         }else {
-            YButton(word("连接云端分析台","クラウド分析デスクに接続"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-target-connect"),primary=true)
+            YButton(word("连接后上传银行明细","接続して銀行明細をアップロード"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-target-connect"),primary=true)
             pick()
         }
     }

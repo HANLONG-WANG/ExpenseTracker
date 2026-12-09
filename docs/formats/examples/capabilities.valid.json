@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "9d1b32da5383ff634f6bfa1ecd6b8aa6f92f41dd6e1a136fcf525bf96503ce1e",
+    "catalogDigest": "c6eeccdfa80e88cda9403bd536681eed5976cd609b4bedbd983252343640a85b",
     "commands": [
         {
             "comparisonFields": [
@@ -16074,7 +16074,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate assigns the unallocated debit only to that period; send no invented bill amounts. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate groups actual debits by debt, payer and scheduled date. Known zero charges clear unallocated principal immediately. Joint coverage derives the evidenced bill components and revises eligible earlier period payments atomically. Keep ambiguous charges pending until coverage or explicit evidence. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "date": "2026-11-02",
@@ -16771,7 +16771,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate assigns the unallocated debit only to that period; send no invented bill amounts. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate groups actual debits by debt, payer and scheduled date. Known zero charges clear unallocated principal immediately. Joint coverage derives the evidenced bill components and revises eligible earlier period payments atomically. Keep ambiguous charges pending until coverage or explicit evidence. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "clearingDate": "2026-11-02",
@@ -19976,7 +19976,55 @@
             "mode": "transactional",
             "name": "statement.componentLink",
             "outputs": {},
-            "prerequisites": "Select a component and a candidate bill in this batch/account/period from scoped records. The current bill revision must match.",
+            "prerequisites": "Select a component and a candidate bill in this batch/account/period from scoped records. A pre-opening purchase may link to its matching opening debt bill. The current bill revision must match.",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "full before/after business fields and typed relationships",
+                "fixed targets and identifying facts",
+                "absolute balances, budgets, credit limits and per-period forecasts",
+                "save/default ordering; every intermediate effect",
+                "generated IDs mapped by step/output/business key; audit timestamps ignored; recovery deadlines rechecked"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK",
+                "USER_FACT"
+            ],
+            "defaults": "Explicit batch, row, included. false releases an existing opening-balance association.",
+            "description": "Mark a source purchase as already included in the opening debt without creating an entry or a bill. Phone batch USER_FACT is required.",
+            "example": {
+                "batch": "batch-id",
+                "included": true,
+                "row": "row-id"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "batch": {
+                        "type": "string"
+                    },
+                    "included": {
+                        "type": "boolean"
+                    },
+                    "row": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "batch",
+                    "row",
+                    "included"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "statement.openingDebt",
+            "outputs": {},
+            "prerequisites": "Pre-opening credit purchase with openingEligible=true and no existing association. Use componentLink when an opening bill is identified.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1

@@ -12,31 +12,6 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.delay
 
-internal data class StatementTaskLocation(val account:StatementPeriodTarget,val coverage:String?)
-
-// A range is evidence for one cycle only when both ends fit. A payment month alone on
-// a card is ambiguous: callers can be asking about a debit month or an original period.
-internal fun CloudTaskEntity.statementLocation(s:BookSnapshot):StatementTaskLocation? {
-    if(type!="statement" || bookId!=s.book.id)return null
-    val account=s.accounts.find{it.id==accountId} ?: return null
-    val target=statementTarget()?.takeIf{it.bookId==bookId && it.accountId==account.id}
-    val from=target?.from
-    val to=target?.to
-    val cycles=statementCycles(account,s.cardRules)
-    val cycle=when {
-        target==null || account.type !in setOf("BANK","CREDIT")->null
-        from!=null && to!=null->cycles.takeWhile{it.start.toString()<=from}.lastOrNull()?.takeIf{from<=to && to<=it.end.toString()}
-        from!=null || to!=null->null
-        target.paymentDate!=null && account.type=="CREDIT"->cycles.takeWhile{it.start.toString()<=target.paymentDate}
-            .filter{it.paymentDate?.toString()==target.paymentDate}.singleOrNull()
-        target.month!=null && account.type=="BANK"->cycles.takeWhile{it.start.toString().take(7)<=target.month}
-            .firstOrNull{it.closingMonth.toString()==target.month}
-        else->null
-    }
-    val coverage=if(from!=null && to!=null)rangeText(from,to) else target?.month
-    return StatementTaskLocation(StatementPeriodTarget(bookId,account.id,cycle?.start?.toString(),cycle?.end?.toString()),coverage)
-}
-
 @Composable internal fun RefreshCloudTasks(cloud:CloudRepository,bookId:String,connected:Boolean,views:List<CloudTaskView>,statementOnly:Boolean=false) {
     val working=views.any{it.phase in setOf(CloudPhase.SUBMITTED,CloudPhase.QUEUED,CloudPhase.ANALYZING,CloudPhase.REVIEW)}
     LaunchedEffect(cloud,bookId,connected,working) {
@@ -63,11 +38,15 @@ internal fun CloudTaskEntity.statementLocation(s:BookSnapshot):StatementTaskLoca
     onClaim:()->Unit,onConnect:()->Unit,onView:()->Unit) {
     Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         YText(view.task.title+" · "+view.statementStatus(),15,bold=true,color=LocalYohaku.current.accent)
-        coverage?.let{YText(word("资料范围","資料の対象期間")+" · "+it,12)}
+        val created=java.time.Instant.ofEpochMilli(view.task.createdAt).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        val version=view.claimable?.version?:view.imports.maxOfOrNull{it.resultVersion}
+        YText(listOfNotNull(coverage,created,version?.let{"v$it"}).joinToString(" · "),12)
         if(view.claimable!=null && view.phase!=CloudPhase.IMPORTED){
             YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("statement-claim-"+view.task.localId),primary=true,enabled=connected && !busy)
             if(!connected)ReconnectCloudLink(onConnect)
-        }else YLink(word("查看任务","タスクを見る"),onView,Modifier.testTag("statement-view-"+view.task.localId))
+        }else if(view.phase==CloudPhase.NEEDS_INFO)YButton(word("查看待补资料","追加が必要な資料を見る"),onView,Modifier.testTag("statement-view-"+view.task.localId),primary=true)
+        else YLink(word("查看任务","タスクを見る"),onView,Modifier.testTag("statement-view-"+view.task.localId))
     }
 }
 
