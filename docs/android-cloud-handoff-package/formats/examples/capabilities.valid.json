@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "591c0f0b247519d122cff266cb67eaf9f190cb4eb7b2feccf5db5d7f904d5819",
+    "catalogDigest": "a873cd97451f0d3b6cf2ebb04474cdc8656d95937791435d910253d901e266d7",
     "commands": [
         {
             "comparisonFields": [
@@ -16071,9 +16071,10 @@
             ],
             "confirmationTypes": [
                 "INFORMATION",
-                "RISK"
+                "RISK",
+                "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate assigns the unallocated debit only to that period; send no invented bill amounts. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "date": "2026-11-02",
@@ -16223,6 +16224,9 @@
                             "type": "object"
                         },
                         "type": "array"
+                    },
+                    "cashOnly": {
+                        "type": "boolean"
                     },
                     "clearingDate": {
                         "anyOf": [
@@ -16397,7 +16401,7 @@
                                     }
                                 ]
                             },
-                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                         }
                     },
                     "interest": {
@@ -16476,6 +16480,30 @@
                     "paymentEvidence": {
                         "anyOf": [
                             {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "periodPaymentDate": {
+                        "anyOf": [
+                            {
+                                "format": "date",
+                                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "platformConfirmationDate": {
+                        "anyOf": [
+                            {
+                                "format": "date",
+                                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                                 "type": "string"
                             },
                             {
@@ -16569,6 +16597,35 @@
                                 "type": "null"
                             }
                         ]
+                    },
+                    "separateDebitCandidates": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "eventId": {
+                                    "anyOf": [
+                                        {
+                                            "minLength": 1,
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/$defs/stepReference"
+                                        }
+                                    ],
+                                    "x-reference-type": "entry"
+                                },
+                                "revision": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "eventId",
+                                "revision"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
                     },
                     "sourceAccountId": {
                         "anyOf": [
@@ -16668,7 +16725,7 @@
                                     }
                                 ]
                             },
-                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                         }
                     },
                     "type": {
@@ -16694,7 +16751,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1
@@ -16714,7 +16771,7 @@
                 "RISK",
                 "USER_FACT"
             ],
-            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save records pending platform clearing; confirm requires phone USER_FACT. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
+            "defaults": "Full save; type=NORMAL, allocations=[], note empty, optional values unknown. platformConfirmed is forbidden: save derives evidenced components and applies principal after the phone user verifies the actual debit (cashOnly=true records just cash). confirm requires a separate platform USER_FACT. platformConfirmationDate is independent of clearingDate. For a matching existing debit reuse eventId with expectedEventRevision, or explicitly distinguish the exact separateDebitCandidates (eventId, revision). periodPaymentDate assigns the unallocated debit only to that period; send no invented bill amounts. Explicit zero for known zero components. Optional eventId reuses the actual outgoing entry (expectedEventRevision can pin its version); linkedTransferEventId identifies an earlier incoming FX transfer. Optional requestId/requestVersion pin the period receipt. allocations can address multiple bills/contracts. Each optional credited Money in debt currency requires creditEvidence identifying this target independently of its components. For supplementing evidence, full-save all retained allocations on the original eventId. Optional paymentEvidence documents the original payment or later reconciliation. Cross-currency explainedInSource is the documented source-currency equivalent of received (or the evidenced components when receipt is unknown), and requires paymentEvidence.",
             "description": "Record/edit dedicated repayments and bill/contract allocations, including PARTIAL/EARLY/SETTLEMENT and linked FX transfer. Confirm records platform clearing only after the phone user attests it.",
             "example": {
                 "clearingDate": "2026-11-02",
@@ -16870,6 +16927,9 @@
                         },
                         "type": "array"
                     },
+                    "cashOnly": {
+                        "type": "boolean"
+                    },
                     "clearingDate": {
                         "anyOf": [
                             {
@@ -17043,7 +17103,7 @@
                                     }
                                 ]
                             },
-                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                         }
                     },
                     "interest": {
@@ -17122,6 +17182,30 @@
                     "paymentEvidence": {
                         "anyOf": [
                             {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "periodPaymentDate": {
+                        "anyOf": [
+                            {
+                                "format": "date",
+                                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "platformConfirmationDate": {
+                        "anyOf": [
+                            {
+                                "format": "date",
+                                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                                 "type": "string"
                             },
                             {
@@ -17215,6 +17299,35 @@
                                 "type": "null"
                             }
                         ]
+                    },
+                    "separateDebitCandidates": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "eventId": {
+                                    "anyOf": [
+                                        {
+                                            "minLength": 1,
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/$defs/stepReference"
+                                        }
+                                    ],
+                                    "x-reference-type": "entry"
+                                },
+                                "revision": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "eventId",
+                                "revision"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
                     },
                     "sourceAccountId": {
                         "anyOf": [
@@ -17314,7 +17427,7 @@
                                     }
                                 ]
                             },
-                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                            "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                         }
                     },
                     "type": {
@@ -17340,7 +17453,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. With known sourceFee compare against receipt (or known components when receipt unknown); across currencies use only the documented equivalent. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1

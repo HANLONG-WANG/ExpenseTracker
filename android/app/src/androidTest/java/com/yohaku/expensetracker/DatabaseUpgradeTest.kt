@@ -22,6 +22,41 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DatabaseUpgradeTest {
 
+    @Test fun version51KeepsCashAndBatchAppliesOnlyReviewedLegacyPayments()=runBlocking<Unit>{
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="legacy-clearing-51.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val r=LedgerRepository(current)
+        fun yen(n:Long)=Money(Currency.JPY,n)
+        val book=r.createBook("返済",Currency.JPY)
+        val bank=r.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,yen(5000),"2026-01-01")
+        val card=r.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,yen(3000),"2026-01-01")
+        val input=com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(bank,card,yen(100),"2026-02-01",
+            yen(100),yen(100),yen(0),yen(0))
+        val pending=r.commitFinancialLedger(r.previewRepayment(book,input.copy(cashOnly=true)))!!
+        val confirmed=r.commitFinancialLedger(r.previewRepayment(book,input.copy(date="2026-02-02",platformConfirmed=true,clearingDate="2026-02-03")))!!
+        current.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{
+            restoreFixtureDatabase(it,51,"com.yohaku.expensetracker.data.db.YohakuDatabase/51.json")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try{
+            val repo=LedgerRepository(db)
+            val dao=db.financialDao()
+            assertEquals("PLATFORM",dao.repayment(book,confirmed)!!.clearingSource.name)
+            assertEquals("2026-02-03",dao.repayment(book,confirmed)!!.platformConfirmationDate)
+            val review=repo.previewLegacyClearing(book,card)
+            assertEquals(pending,review.rows.single().event.id);assertEquals(yen(100),review.rows.single().principal)
+            assertTrue(dao.repayment(book,pending)!!.legacyPending)
+            repo.applyLegacyClearing(review)
+            assertEquals("DERIVED",dao.repayment(book,pending)!!.clearingSource.name)
+            assertTrue(repo.previewLegacyClearing(book,card).rows.isEmpty())
+            val s=repo.financialReviewState(book).ledger
+            assertEquals(4800L,s.balance(s.accounts.first{it.id==bank}));assertEquals(2800L,s.balance(s.accounts.first{it.id==card}))
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version50AddsNoActivityAlongsideExistingSkips()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="no-activity-v50.db"
@@ -60,7 +95,7 @@ class DatabaseUpgradeTest {
             com.yohaku.expensetracker.domain.finance.FinanceMode.SINGLE,listOf(KnownBillInput("2026-02-01",1000,1000,0,bank)),1000,true))))
         val bill=first.financialDao().bills(book,plan).single().id
         val id=checkNotNull(r.commitFinancialLedger(r.previewRepayment(book,com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(
-            bank,card,Money(Currency.JPY,500),"2026-02-01",allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(billId=bill))))))
+            bank,card,Money(Currency.JPY,500),"2026-02-01",cashOnly=true,allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(billId=bill))))))
         first.close()
         val table="financial_repayment_allocations"
         val change=SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{old->
@@ -82,7 +117,9 @@ class DatabaseUpgradeTest {
             val repo=LedgerRepository(db);val journal=CommandUndoJournal(repo,book)
             val run=CommandRun(repo,book,ExecutionContext("2026-02-01","Asia/Tokyo","2027-02-01"))
             val current=run.undoValue("entryDetails",id).jsonObject
-            val legacy=JsonObject(current+("repaymentAllocations" to JsonArray(listOf(change.after))))
+            val legacyPayment=JsonObject(current.getValue("repayment").jsonObject-
+                setOf("clearingSource","platformConfirmationDate","legacyPending","periodPaymentDate","periodCreditMinor","requestId","requestVersion"))
+            val legacy=JsonObject(current+mapOf("repayment" to legacyPayment,"repaymentAllocations" to JsonArray(listOf(change.after))))
             val record=UndoRecord(emptyList(),listOf(UndoGuard("entryDetails",id,legacy)),emptyList(),listOf(change),version=3,databaseVersion=49)
             val upgraded=journal.migratedRecord(record)
             assertEquals(current,upgraded.guards.single().after)

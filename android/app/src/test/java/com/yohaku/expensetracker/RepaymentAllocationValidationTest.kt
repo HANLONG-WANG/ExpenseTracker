@@ -15,7 +15,7 @@ class RepaymentAllocationValidationTest {
     private fun restored(rows:List<FinancialRepaymentAllocationEntity>):BookSnapshot {
         val base=x.pending(x.snapshot(),1000)
         val event=base.events.single();val repayment=base.repayments.single()
-        return base.copy(events=rows.map{event.copy(id=it.eventId)},repayments=rows.map{repayment.copy(eventId=it.eventId,platformConfirmed=true,clearingDate="2026-10-15")},repaymentAllocations=rows)
+        return base.copy(events=rows.map{event.copy(id=it.eventId)},repayments=rows.map{repayment.copy(eventId=it.eventId,platformConfirmed=true,clearingSource=com.yohaku.expensetracker.domain.finance.ClearingSource.PLATFORM,clearingDate="2026-10-15")},repaymentAllocations=rows)
     }
     @Test fun crossCurrencyTargetWithUnknownSplitNeedsReceiptOrDocumentedConversion() {
         val base=x.pending(x.snapshot(),500)

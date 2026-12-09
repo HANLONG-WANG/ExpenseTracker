@@ -159,7 +159,7 @@ class CardPaymentTest {
             val f=db.financialDao().graph(v.book).first()!!
             assertFalse(f.plans.first{it.id==original.id}.active);assertEquals(2,db.financialDao().planRevisions(v.book,original.id).first().size)
             val current=f.plans.single{it.active};val bill=f.bills.first{it.planId==current.id&&it.number==1}
-            r.commitFinancialLedger(r.previewRepayment(v.book,FinancialRepaymentInput(v.bank,v.card,Money(Currency.JPY,500),"2026-10-15",Money(Currency.JPY,500),Money(Currency.JPY,480),Money(Currency.JPY,0),Money(Currency.JPY,20),platformConfirmed=false,allocations=listOf(RepaymentAllocationInput(bill.id,null,480,0,20)))))
+            r.commitFinancialLedger(r.previewRepayment(v.book,FinancialRepaymentInput(v.bank,v.card,Money(Currency.JPY,500),"2026-10-15",Money(Currency.JPY,500),Money(Currency.JPY,480),Money(Currency.JPY,0),Money(Currency.JPY,20),cashOnly=true,allocations=listOf(RepaymentAllocationInput(bill.id,null,480,0,20)))))
             var s=v.snapshot();var summary=s.financialAccountSummary(db.financialDao().graph(v.book).first()!!,v.card,"2026-10-15")
             val row=summary.rows.single{it.bill.id==bill.id}
             assertEquals(1020L,row.outstanding.totalMinor);assertEquals(500L,row.pendingTotalMinor);assertEquals(520L,row.cashRequiredMinor)

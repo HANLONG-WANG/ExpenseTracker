@@ -364,7 +364,7 @@ Kotlin 每组存为独立字符串常量并懒解析，提供 `categoryIconGroup
 - 原记录→移至回收站。原消费与本次关联退款、转账两端按组处理；以前独立删除的退款不混入。恢复旧人工核对后须重新确认；信用卡消费未确认、未到期且未还款的本地预测随记录停用，恢复时按当前规则重新生成；独立合同、确认账单和实际还款不因清理来源消费而抹去。
 - 设置→商户与地点，或分析→商户资料与保存地点。地点在地图上选（拖动地图，图钉固定在中央）并确认保存；记账页主动启用定位，拒绝/系统关闭仍可手填商户。
 - 设置→重要提醒。保存开启才请求权限；系统不允许时可进入系统通知设置。
-- 重要事项「待还款与待确认清偿」和 REPAYMENT 提醒按债务账户 + 原扣款日（scheduledDate）+ 付款账户 + 币种合并所有 BILL（含贷款）。每组显示待清偿合计、仍需备款合计（任一未知则合计未知）、去重问题，多笔时附笔数及已确认/预测笔数，点击打开该债务账户当月账单。提醒金额使用待清偿合计，账户字段为债务账户，标题单笔沿用账单名称、多笔为「N笔账单／請求N件」。组 key 为 `<sourceId>:<scheduledDate>:<accountId或none>:<currency>`，UI tag 前缀为 `important-payment-bill:`，提醒 key 前缀为 `repayment:`；旧逐条提醒 key 不迁移，升级后某组可能再提醒一次。未完成周期账单与 RECURRING 提醒不变。`importantPayments`、现金时间线及云端 `cashForecast` 仍逐条保留账单。
+- 重要事项「待还款与待确认清偿」和 REPAYMENT 提醒按债务账户 + 原扣款日（scheduledDate）+ 付款账户 + 币种合并所有 BILL（含贷款）。每组显示待清偿合计、仍需备款合计（任一未知则合计未知）、去重问题，多笔时附笔数及已确认/预测笔数，点击打开该债务账户当月账单。提醒金额使用仍需备款合计，已无需备款的成员不再计入提醒，账户字段为债务账户，标题单笔沿用账单名称、多笔为「N笔账单／請求N件」。组 key 为 `<sourceId>:<scheduledDate>:<accountId或none>:<currency>`，UI tag 前缀为 `important-payment-bill:`，提醒 key 前缀为 `repayment:`；旧逐条提醒 key 不迁移，升级后某组可能再提醒一次。未完成周期账单与 RECURRING 提醒不变。`importantPayments`、现金时间线及云端 `cashForecast` 仍逐条保留账单。
 
 30天到期资格严格按时间判定；物理清理由启动及每日唯一WorkManager任务执行，后台可能延后。原文件仍被其他记录引用时保留。
 
@@ -418,15 +418,13 @@ curl -X POST --data-binary @result.json 'http://127.0.0.1:8787/admin/tasks/<task
 
 按[计划 5.3](../docs/plans/financial-account-ui-plan.md#53-还款简化的准确边界)实现就地还款和简化录入。账单按付款日汇总，紧凑行显示金额和简短状态；期次详情显示金额确认与独立付款状态。日期汇总可对当日全部未付账单记录还款，逐笔还款与已有付款查看位于详情。保存/关闭回到来源并保持月份和位置。总览还款入口位于近期付款附近，管理中的还款记录、合同还款及原账单金额核对入口保留。
 
-还款使用上述全屏流程，基本区显示目标、付款账户、实扣、日期、平台确认和组成/分配摘要；费用与组成（含跨币种）、已有付款/转账关联、多目标分配、类型/备注可展开，四个展开按钮同排换行，展开内容按同一顺序列在其下。摘要按债务账户币种格式化，空值为未知。既有记录的费用、币种、关联及独立分配默认可见；收起不清空输入，草稿恢复保留展开状态和清偿选择，保存前重新预览。
+还款表单先显示实际付款账户、金额和日期。「清偿组成」默认折叠，可修改本息费、实收和付款端费用，或勾选平台明细。同币种付款端费用默认 0，实收留空时按完整的本息费合计推导。首页按这次扣款的范围和日期预填；未来预计扣款只能预览。预览先汇总付款账户余额、剩余本金与账单结清情况，逐笔分配可展开，可复用同日同额的原出账，另记需核实当前候选集合。
 
-总览按下次扣款日、付款银行和币种选择本次出账，同组预填整组期次。账单入口沿用所选日期或期次所属组。过期账单预填原约定日供核实，选择已有银行扣款时取实际分录日期。新建关联账单的还款时，核对实扣金额与日期后才能保存；未来到期也可登记已经发生的提前付款。在已确认的账单和完整分配基础上，银行实扣、平台实收、本息费及清偿日期相符时，预览默认同时清偿；同币且核实付款端无费时可建议实收等于实扣。手动取消、原记录和草稿保留确认选择。
+Room v52 和完整备份分别记录清偿来源 NONE、DERIVED、PLATFORM，清偿生效日与平台确认日独立。已知本息费可推导清偿；同日多目标少付可按本期关联，跨币种需要债务币种组成及实际折算凭据。多付留作原付款的待查差额。平台确认恢复额度策略只认平台凭据。
 
-实扣改变时保留已填本金、利息及平台费用。已知付款端费用与同币实收用于核对出账，实收待核时可使用同币已解释组成；跨币比较需有凭据的实际折合额。待查差额、币种和核对凭据保存在原付款上，补证后编辑原付款。待查额不计入支出，不改变账单明细差额。未知留空，已知零填 0。
+升级或恢复旧库后，历史已确认记录保留平台来源；旧待确认记录保留现金和分配。债务账户的旧还款卡支持逐笔预览、批量应用确定的组成和补资料。通过编辑器保存原付款后，该笔即退出迁移卡，包括选择仅记录实扣或资料仍不足的情况。清偿不足不会生成逐笔确认待办。提醒只按仍需备款的金额发送，未知金额保留待核。
 
-预览先显示资金、清偿和目标待付变化，再看完整资料；仍使用 `previewRepayment` / `commitFinancialLedger`，业务规则和 Room 不变。云端办理同步预览顺序与术语，save/confirm 及用户事实确认语义不变，不新增金融对象跳转。杂志、手账、小物分别沿用编辑短注、账目边线批注、标题签收纳格及各自菜单、日期和短弹层。
-
-稳定标签：`statement-bill-{billId}`（账单行）、`statement-date-{date}`、`statement-repay-date-{date}`；期次使用 `finance-pay-bill-*`、`period-{amount|payment}-status-*`、`period-payment-*`。还款分区使用 `finance-repay-{target|details|link-existing|multiple-targets|independent|other|allocation-summary|payment-date|clearing-date|review-summary|review-targets}`，保留 `finance-pay-bill-*`、`finance-repay-cleared/preview`、`finance-ledger-confirm`、`finance-flow-back`。日期测试按付款/清偿所属区域定位。
+稳定标签：`statement-bill-{billId}`（账单行）、`statement-date-{date}`、`statement-repay-date-{date}`；期次使用 `finance-pay-bill-*`、`period-{amount|payment}-status-*`、`period-payment-*`。还款分区使用 `finance-repay-{target|details|link-existing|multiple-targets|independent|other|allocation-summary|payment-date|clearing-date|review-summary|review-targets|review-expand}`，保留 `finance-pay-bill-*`、`finance-repay-cleared/preview`、`finance-ledger-confirm`、`finance-flow-back`。日期测试按付款/清偿所属区域定位。
 
 相关测试：`FinancialRepaymentStateTest` 验证建议、利息推算和单目标联动；`FinancialRepaymentFlowTest` 覆盖就地还款、待确认/确认、部分还款、无建议输入、已有跨币种付款与多目标编辑；`FinancialFlowTest`、`FinancialDraftEditorsTest`、`FinancialDraftFlowTest#closedRuleDraftCanBeKeptResumedOrDiscardedAcrossBookSwitches`、`FinancialProductionOverviewTest` 验证原业务、草稿和真实外壳；`CommandFlowTest` 覆盖云端还款预览。UI 使用 `looks=all visual=true` 并查看三主题×中日文截图，沿用 `phase-c-repayment/`、`phase-c-production-overview/`、`phase-c-rules/` 和 `cloud-command-stage-1/` 目录。
 
@@ -493,7 +491,7 @@ curl -X POST --data-binary @result.json 'http://127.0.0.1:8787/admin/tasks/<task
 
 - 首页「接下来的付款」只列仍需备款的债务还款与周期付款：信用卡/贷款整期扣款请求、未被请求覆盖的账单、银行或现金支付的周期账单，以及已算出还卡日的信用卡周期预测。普通消费（含未来日期或未确认结算）、转账、预留和预计收入不再列入，完整资金预测逐笔保留。
 - 同一债务账户、同一原扣款日、同一付款账户、同币种的账单/请求/卡周期预测合为一行，标题为「账户名 · N笔」，金额为仍需备款合计（任一未知则显示金额未知）；单笔账单显示「账户名 · 计划名」。已付待实际请求额、已付足待清偿的项目不计入首页笔数与金额。顺序按原扣款日（过期在前），同日已确认先于预计，取前三行；空状态为「未来 90 天暂无已知付款安排」。
-- 单笔行仍打开实际还款预览；合并行打开该债务账户对应月份的账单页。付款日历和风险弹层按同一扣款键合并，点开多笔组就地查看每笔原币、状态与处理入口。混合组另注已付待确认笔数，全组已付时备款为零。
+- 单笔行仍打开实际还款预览；同一付款账户的账单组直接打开本次扣款编辑器，包含预测消费的混合组可查看对应月份。付款日历和风险弹层按同一扣款键合并，点开多笔组就地查看每笔原币、状态与处理入口。混合组另注已付待确认笔数，全组已付时备款为零。
 - 日历按有效日期选月，逾期安排显示原日期。已记支出、收入的待核分录移出日历；待到账退款、在途转账与未来普通分录保留。风险弹层仍逐笔解释当前账户的待核收支，跨币扣款另列账户影响。
 - 「全部事项」的仍需备款合计和 ≈ 只取待备款成员，待清偿合计与确认状态仍按整组计算。单笔还款提醒标题目前沿用账单名称（可能是商户名），标题调整登记为遗留项。
 - 组摘要与单笔行同一几何（日期列、标题、右对齐金额），在标题下以「展开 N 笔明细 ▾／收起明细 ▴」切换；明细缩进到标题列、不重复日期，magazine 用细实线、journal 用虚线、objects 在同一张卡内用轻分隔线。
@@ -923,7 +921,7 @@ adb shell settings put system font_scale 1.0
 
 `YText` 默认对非数字、20sp 及以上文字使用 `LineBreak.Heading`，按账本中日文语言进行平衡/短语断行；较小标题仍可显式开启 `balanced`。金额排版、字号、原有手工设计段落和三主题装饰保持原设计。`YLead` 区分金额/展示文字与状态文字：信用卡没有已知付款日或待核对时使用杂志/物件 16sp、手帐 18sp 的状态层级，不沿用金额大字。已知账单付款完成但清偿待确认时显示对应状态。
 
-账户列表（双列与单列）、账户详情和金融总览封面补充“已付待确认”，取截至今日未删除且尚未确认清偿的实际付款，包含未分配到账单的付款。按实付原币分别显示（含实扣内费用），不将其当作已清偿本金，也不跨币种相加。欠款仍到清偿确认才减少。信用卡封面显示当前欠款，“仍需备款”按下次扣款银行另列；账单待清偿总额与已付待确认分配仍在账单明细中分别列出。首页已从现金时间线取剩余付款，并有待清偿确认事项，无需另改计算。云端保存/确认仍复用相同仓储，命令与协议字段未变。
+账户列表（双列与单列）、账户详情和金融总览封面补充“已付待确认”，取截至今日未删除且尚未确认清偿的实际付款，包含未分配到账单的付款。按实付原币分别显示（含实扣内费用），不将其当作已清偿本金，也不跨币种相加。欠款按已应用清偿本金减少。信用卡封面显示当前欠款，“仍需备款”按下次扣款银行另列；账单待清偿总额与已付待确认分配仍在账单明细中分别列出。首页从现金时间线取剩余付款；云端保存与手机共用清偿推导。
 
 回归入口：
 - JVM：新增 `PendingRepaymentPaymentsTest`，验证付款/清偿分离、账单备款、未分配及跨币种付款、删除和日期范围；回归 `ExpectedIncomeProjectionTest`、`FinancialOutlookTest`。
@@ -959,7 +957,7 @@ adb shell settings put system font_scale 1.0
 
 ### 账户易用性阶段 2b
 
-Room 43→44 为 financial_repayments 增加可空的付款差额、差额币种、已解释金额折合付款币种和凭据。备份、命令撤销及旧付款升级保留原有事实。JVM 用 FinancialRepaymentStateTest；仪器用 DatabaseUpgradeTest#version43PaymentKeepsUnknownsAndRestoresItsPreUpgradeEdit、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandFinanceExecutionTest#paymentRemainderIsExplainedOnTheOriginalDebitAndUndoesTogether。FinancialRepaymentFlowTest#groupedDebitEvidenceAndCancellationAcrossLooks 在 S24 基准用 looks=all、visual=true，核看 external-files/phase-c-repayment 的 *-repayment-bank-groups、*-repayment-one-step、*-repayment-clearing-cancelled、*-repayment-difference-cancelled 四组 PNG。
+Room 43→44 为 financial_repayments 增加可空的付款差额、差额币种、已解释金额折合付款币种和凭据。备份、命令撤销及旧付款升级保留原有事实。JVM 用 FinancialRepaymentStateTest；仪器用 DatabaseUpgradeTest#version43PaymentKeepsUnknownsAndRestoresItsPreUpgradeEdit、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandFinanceExecutionTest#paymentRemainderIsExplainedOnTheOriginalDebitAndUndoesTogether。FinancialRepaymentFlowTest#sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks 验证同币超付差额；FinancialRepaymentFlowTest#saisonHomeDebitAndLegacyPreviewAcrossLooks 在 S24 基准用 looks=all、visual=true 验证成组还款与迁移卡，截图写入 external-files/phase-c-repayment/。
 
 ### 账户易用性阶段 3
 

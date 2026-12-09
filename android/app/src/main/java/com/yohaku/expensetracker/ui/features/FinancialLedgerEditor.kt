@@ -183,28 +183,6 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         }
     }
     r.repaymentInput?.let{input->
-        FinancialRepaymentSummary(word("付款与清偿","支払・返済確定"),"finance-repay-review-summary") {
-            YText(if(input.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认；本次不减少债务本金。","支払済み・返済確定待ち。今回は債務元金を減らしません。"),12,color=LocalYohaku.current.accent)
-            RecordFacts(listOf(word("实际付款账户","実際の支払口座") to r.after.accounts.first{it.id==input.sourceAccountId}.name,
-                word("实际扣款","実出金額") to input.paid.display(),word("实际付款日期","実際の支払日") to input.date))
-            val unknown=word("未知","不明")
-            RecordFacts(listOf(word("实付利息 / 平台费用","実支払利息・返済先手数料") to ((input.interest?.display()?:unknown)+" / "+(input.fee?.display()?:unknown)),
-                word("付款端费用","出金側手数料") to (input.sourceFee?.display()?:unknown)))
-            val payment=requireNotNull(r.change?.repayment)
-            RecordFacts(listOf(word("平台实收","返済先受取額") to (input.received?.display()?:unknown),
-                word("清偿本金","返済元金") to (input.principal?.display()?:unknown),
-                word("清偿日期","返済確定日") to (input.clearingDate?:unknown)))
-            PaymentDifferenceFacts(payment,input.paid.currency)
-            if(input.eventId!=null)YText(word("修订已有付款，请按下方前后值核对资金变化。","既存の支払を修正します。下の変更前後で資金の変化をご確認ください。"),11)
-
-        }
-    }
-    ThemeSection(word("余额与支出变化","残高・支出の変化"),"BEFORE / AFTER")
-    if(r.balances.isEmpty())YText(word("实际账户余额不变","実際の口座残高は変わりません"),12)
-    val changes=r.balances.map{b->b.account.name to (Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display())}+
-        r.expenses.map{e->e.month+" · "+word("预算支出","予算支出") to (Money(Currency.valueOf(r.after.book.currency),e.beforeMinor).display()+" → "+Money(Currency.valueOf(r.after.book.currency),e.afterMinor).display())}
-    if(changes.isNotEmpty())RecordFacts(changes)
-    r.repaymentInput?.let{input->
         FinancialRepaymentSummary(word("分配目标与待付变化","充当先・未払額の変化"),"finance-repay-review-targets") {
             val currency=Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency)
             val unknown=word("未知","不明")
@@ -219,19 +197,55 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             }
             val before=remember(r){summary(r.before.ledger,r.before.finance)}
             val after=remember(r){summary(r.after,graph)}
+            val source=r.after.accounts.first{it.id==input.sourceAccountId}
+            val cashBefore=Money(input.paid.currency,r.before.ledger.balance(source))
+            val cashAfter=Money(input.paid.currency,r.after.balance(source))
+            RecordFacts(listOf(source.name+" · "+word("付款账户余额","支払口座残高") to (cashBefore.display()+" → "+cashAfter.display())))
+            if(cashAfter.minor<0){
+                YText(word("扣款后余额为负","引落後の残高がマイナスです")+" · "+cashAfter.display(),13,color=LocalYohaku.current.warm)
+            }
+            val firstGap by produceState<String?>(null,r){
+                val rates=vm.referenceRates.store.referenceRateCache().rates
+                fun first(s:BookSnapshot,f:FinancialGraph):String? {
+                    val day=LocalDate.parse(today)
+                    val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
+                    return s.cashTimeline(f,day,day.plusDays(90),stale,rates).accountRisks().find{it.opening.account.id==source.id}?.firstRiskDate
+                }
+                val previous=first(r.before.ledger,r.before.finance)
+                value=first(r.after,graph)?.takeIf{it>today && (previous==null||it<previous)}
+            }
+            firstGap?.let{YText(word("首次资金缺口提前至","最初の資金不足が早まります")+" "+it+" · "+source.name,13,color=LocalYohaku.current.warm)}
             val debt=r.after.accounts.first{it.id==input.debtAccountId}
             RecordFacts(listOf(word("账户剩余本金","口座の残元金") to (value(r.before.ledger.balance(debt))+" → "+value(r.after.balance(debt)))))
             for(req in after.requests.filter{q->input.allocations.any{it.billId in q.covered}}){
                 val prior=before.requests.find{it.request.requestId==req.request.requestId}
                 RecordFacts(listOf((req.request.originalPeriod+" · "+word("整期仍需备款","期間の準備残額")) to (value(prior?.minor)+" → "+value(req.minor))))
             }
-            input.allocations.forEach{a->
+            val billIds=input.allocations.mapNotNull{it.billId}.toSet()
+            val bills=r.before.finance.bills.filter{it.id in billIds}
+            if(bills.isNotEmpty()){
+                val remaining=bills.map{r.after.billOutstanding(graph.bills.find{next->next.id==it.id}?:it)}
+                val settled=remaining.count{it.settled}
+                val partial=remaining.count{!it.settled && (it.paidPrincipalMinor>0 || it.paidFeeMinor>0)}
+                val unpaid=bills.size-settled-partial
+                YText(if(settled==bills.size)word("${bills.size} 笔账单全部结清","請求 ${bills.size} 件すべて精算済み")
+                    else listOfNotNull(word("已结清 $settled 笔","精算済み ${settled} 件").takeIf{settled>0},
+                        word("部分结清 $partial 笔","一部支払済み ${partial} 件").takeIf{partial>0},
+                        word("待付 $unpaid 笔","未払い ${unpaid} 件").takeIf{unpaid>0}).joinToString(" · "),14)
+            }
+            var expanded by remember(r){mutableStateOf(false)}
+            if(input.allocations.isNotEmpty())YButton(if(expanded)word("收起逐笔明细","明細を閉じる") else word("查看逐笔明细","明細を表示"),
+                {expanded=!expanded},Modifier.testTag("finance-repay-review-expand"))
+            if(expanded)input.allocations.forEach{a->
                 a.billId?.let{id->r.before.finance.bills.first{it.id==id}.let{b->
                     YText(r.before.finance.plans.first{it.id==b.planId}.name+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date,12)
                     val prior=before.rows.find{it.bill.id==id}
                     val next=after.rows.find{it.bill.id==id}
-                    RecordFacts(listOf(word("本目标仍需备款","この対象の準備残額") to (value(prior?.rollingMinor)+" → "+value(next?.rollingMinor))))
-                    RecordFacts(listOf(word("账单待付","請求残額") to (value(r.before.ledger.billOutstanding(b).knownTotalMinor)+" → "+value(r.after.billOutstanding(b).knownTotalMinor))))
+                    val outstandingBefore=r.before.ledger.billOutstanding(b).knownTotalMinor
+                    val outstandingAfter=r.after.billOutstanding(next?.bill?:b).knownTotalMinor
+                    RecordFacts(listOf(word("账单待付","請求残額") to (value(outstandingBefore)+" → "+value(outstandingAfter))))
+                    if(prior?.rollingMinor!=outstandingBefore || next?.rollingMinor!=outstandingAfter)
+                        RecordFacts(listOf(word("本目标仍需备款","この対象の準備残額") to (value(prior?.rollingMinor)+" → "+value(next?.rollingMinor))))
                 }}
                 a.contractId?.let{id->r.before.finance.contracts.first{it.id==id}.let{c->
                     YText(c.name,12)
@@ -242,11 +256,41 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 if(a.credited!=null && input.paid.currency!=currency && input.received==null && input.explainedInSource==null)
                     YText(word("实际换算待核，此目标暂保留备款。","実際の換算額を要確認。この対象の準備額を維持します。"),12,color=LocalYohaku.current.warm)
                 a.credited?.let{RecordFacts(listOf(word("目标可抵额","対象の充当可能額") to it.display(),word("归属依据","帰属の根拠") to a.creditEvidence.orEmpty()))}
-                RecordFacts(listOf(word("分配本金 / 利息 / 费用","充当元金・利息・手数料") to listOf(a.principalMinor,a.interestMinor,a.feeMinor).joinToString(" / "){value(it)}))
+                YText(repaymentComposition(value(a.principalMinor),value(a.interestMinor),value(a.feeMinor)),12)
             }
             if(input.allocations.isEmpty())YText(word("未分配到具体账单或合同","個別の請求・契約に未充当"),12)
         }
     }
+    r.repaymentInput?.let{input->
+        FinancialRepaymentSummary(word("付款与清偿","支払・返済確定"),"finance-repay-review-summary") {
+            YText(clearingLabel(requireNotNull(r.change?.repayment).clearingSource),12,color=LocalYohaku.current.accent)
+            RecordFacts(listOf(word("实际付款账户","実際の支払口座") to r.after.accounts.first{it.id==input.sourceAccountId}.name,
+                word("实际扣款","実出金額") to input.paid.display(),word("实际付款日期","実際の支払日") to input.date))
+            val unknown=word("未知","不明")
+            RecordFacts(listOf(word("实付利息","実支払利息") to (input.interest?.display()?:unknown),
+                word("平台费用","返済先手数料") to (input.fee?.display()?:unknown),
+                word("付款端费用","出金側手数料") to (input.sourceFee?.display()?:unknown)))
+            val payment=requireNotNull(r.change?.repayment)
+            val debtCurrency=Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency)
+            val reduction=r.balances.firstOrNull{it.account.id==input.debtAccountId}?.let{Math.subtractExact(it.before,it.after)}?:0L
+            RecordFacts(listOf(word("清偿金额","返済充当額") to (input.received?.display()?:unknown),
+                word("本次本金减少额","今回の元金減少額") to Money(debtCurrency,reduction).display(),
+                word("清偿日期","返済確定日") to (input.clearingDate?:unknown)))
+            r.clearingNote?.let{YText(it.substringBefore(" / ").let{zh->word(zh,it.substringAfter(" / "))},12,color=LocalYohaku.current.warm)}
+            payment.periodCreditMinor?.let{RecordFacts(listOf(word("本期未指定账单","期間のみの充当額") to Money(input.paid.currency,it).display()))}
+            payment.platformConfirmationDate?.let{RecordFacts(listOf(word("平台确认日","返済先の確認日") to it))}
+            PaymentDifferenceFacts(payment,input.paid.currency)
+            if(input.eventId!=null)YText(word("修订已有付款，请按下方前后值核对资金变化。","既存の支払を修正します。下の変更前後で資金の変化をご確認ください。"),11)
+
+        }
+    }
+    val otherBalances=r.balances.filter{it.account.id!=r.repaymentInput?.sourceAccountId && it.account.id!=r.repaymentInput?.debtAccountId}
+    if(r.repaymentInput==null || otherBalances.isNotEmpty() || r.expenses.isNotEmpty())
+        ThemeSection(word("余额与支出变化","残高・支出の変化"),"BEFORE / AFTER")
+    if(r.repaymentInput==null && r.balances.isEmpty())YText(word("实际账户余额不变","実際の口座残高は変わりません"),12)
+    val changes=otherBalances.map{b->b.account.name to (Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display())}+
+        r.expenses.map{e->e.month+" · "+word("预算支出","予算支出") to (Money(Currency.valueOf(r.after.book.currency),e.beforeMinor).display()+" → "+Money(Currency.valueOf(r.after.book.currency),e.afterMinor).display())}
+    if(changes.isNotEmpty())RecordFacts(changes)
     if(r.repaymentInput!=null)FinancialLedgerPlanImpacts(r)
     if(r.limitImpacts.isNotEmpty()) {
         ThemeSection(word("额度预计变化","利用枠の予測変化"),"ESTIMATED CAPACITY")
@@ -271,12 +315,21 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
 }
 
+@Composable internal fun repaymentComposition(principal:String,interest:String,fee:String)=
+    word("本金 $principal · 利息 $interest · 费用 $fee","元金 $principal · 利息 $interest · 手数料 $fee")
+
+@Composable internal fun clearingLabel(source:ClearingSource)=when(source){
+    ClearingSource.NONE->word("仅记录实扣","実出金のみ記録")
+    ClearingSource.DERIVED->word("按实扣推导，已入账清偿","実出金から算出し、返済に計上")
+    ClearingSource.PLATFORM->word("平台已确认清偿","返済先が返済を確定")
+}
+
 @Composable internal fun FinancialRepaymentFacts(s:BookSnapshot,event:EventEntity,p:FinancialRepaymentEntity,vm:AppViewModel?=null) {
     val debt=s.accounts.first{it.id==p.debtAccountId}
     val unknown=word("未知","不明")
     fun value(n:Long?)=n?.let{Money(Currency.valueOf(debt.currency),it).display()}?:unknown
-    YText(if(p.platformConfirmed)word("平台已确认清偿","返済先が返済を確定")else word("实际已付款 · 清偿待确认","支払済み・返済確定待ち"),12,color=LocalYohaku.current.accent)
-    RecordFacts(listOf(word("实际扣款","実出金額") to Money(Currency.valueOf(event.currency),event.amountMinor).display(),word("还款目标","返済先") to debt.name,word("平台实收","返済先受取額") to value(p.receivedMinor),word("清偿本金","返済元金") to value(p.principalMinor),word("实付利息","実支払利息") to value(p.interestMinor),word("平台费用","返済先手数料") to value(p.feeMinor),word("清偿日期","返済確定日") to (p.clearingDate?:word("待确认","未確定")),word("总扣款内含付款端费用","実出金総額に含む出金側手数料") to (p.sourceFeeMinor?.let{Money(Currency.valueOf(event.currency),it).display()}?:word("未知","不明"))))
+    YText(clearingLabel(p.clearingSource),12,color=LocalYohaku.current.accent)
+    RecordFacts(listOf(word("实际扣款","実出金額") to Money(Currency.valueOf(event.currency),event.amountMinor).display(),word("还款目标","返済先") to debt.name,word("清偿金额","返済充当額") to value(p.receivedMinor),word("清偿本金","返済元金") to value(p.principalMinor),word("实付利息","実支払利息") to value(p.interestMinor),word("平台费用","返済先手数料") to value(p.feeMinor),word("清偿日期","返済確定日") to (p.clearingDate?:word("待确认","未確定")),word("总扣款内含付款端费用","実出金総額に含む出金側手数料") to (p.sourceFeeMinor?.let{Money(Currency.valueOf(event.currency),it).display()}?:word("未知","不明"))))
     PaymentDifferenceFacts(p,Currency.valueOf(event.currency))
     if(vm!=null&&p.unexplainedMinor!=null&&p.unexplainedMinor!=0L)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,event.accountId,
         "",

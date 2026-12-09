@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.db
 
 import androidx.room.*
+import com.yohaku.expensetracker.domain.finance.ClearingSource
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -31,8 +32,15 @@ data class FinancialRepaymentEntity(
     val sourceFeeMinor:Long?,val sourceFeeBaseMinor:Long?,
     val unexplainedMinor:Long?=null,val unexplainedCurrency:String?=null,
     val explainedInSourceMinor:Long?=null,val paymentEvidence:String?=null,
-    val requestId:String?=null,val requestVersion:Int?=null
-)
+    val requestId:String?=null,val requestVersion:Int?=null,
+    @ColumnInfo(defaultValue="'NONE'") val clearingSource:ClearingSource=if(platformConfirmed) ClearingSource.PLATFORM else ClearingSource.NONE,
+    val platformConfirmationDate:String?=clearingDate.takeIf{platformConfirmed},
+    @ColumnInfo(defaultValue="0") val legacyPending:Boolean=!platformConfirmed,
+    val periodPaymentDate:String?=null,val periodCreditMinor:Long?=null
+) {
+    val clearingApplied:Boolean get()=clearingSource!=ClearingSource.NONE
+    val hasPlatformEvidence:Boolean get()=clearingSource==ClearingSource.PLATFORM
+}
 
 @Serializable
 @Entity(tableName="financial_repayment_allocations",primaryKeys=["bookId","id"],foreignKeys=[

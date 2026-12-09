@@ -23,11 +23,13 @@ class ReminderRepositoryTest {
             val repayments=reminders.filter{it.kind=="REPAYMENT"}
             assertEquals(2,repayments.size)
             val grouped=repayments.first{it.key=="repayment:card:2026-10-20:bank:JPY"}
-            assertEquals(1400L,grouped.amountMinor)
-            assertEquals(if(language=="ja")"請求2件"else"2笔账单",grouped.title)
+            assertEquals(1000L,grouped.amountMinor)
+            assertEquals(first.item.name,grouped.title)
             assertEquals(fixture.card.name,grouped.account);assertEquals("card",grouped.targetAccountId)
             assertEquals("2026-10-20",grouped.date);assertEquals("JPY",grouped.currency)
-            assertTrue(grouped.estimated)
+            assertFalse(grouped.estimated)
+            assertTrue(snapshot.paymentReminders(listOf(second)).isEmpty())
+            assertNull(snapshot.paymentReminders(listOf(second.copy(item=second.item.copy(issue="FEE_PENDING")))).single().amountMinor)
             assertEquals(first.item.name,repayments.last().title);assertFalse(repayments.last().estimated)
             assertEquals(ReminderItem(s.book.id,"occurrence:one","RECURRING","2026-10-20","JPY",1000,"Rent",fixture.bank.name),
                 reminders.single{it.kind=="RECURRING"})

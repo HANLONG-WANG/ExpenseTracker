@@ -19,7 +19,7 @@ private val financeCommandLabels=mapOf(
     "financialPool.save" to ("建立、采纳或重算循环还款计划" to "リボ・循環返済プランの作成・統合・再計算"),"financialArrangement.record" to ("记录已办理安排" to "手続き済みの予定を記録"),
     "financialArrangement.reconcile" to ("核对当前还款安排" to "現在の返済予定を確認"),"financialPool.changePayment" to ("记录循环还款计划月付款变更" to "リボ・循環返済プランの月払い変更を記録"),
     "financialBatchRevolving.apply" to ("记录批量转为循环还款" to "一括リボ変更を記録"),"financialBatchRevolving.undo" to ("撤销这次批量转换记录" to "この一括変更の記録を取り消す"),
-    "financialBorrowing.save" to ("记录借入与合同" to "借入と契約を記録"),"financialRepayment.save" to ("记录还款及待确认清偿" to "支払と未確定の返済を記録"),
+    "financialBorrowing.save" to ("记录借入与合同" to "借入と契約を記録"),"financialRepayment.save" to ("记录实扣及推导清偿" to "実出金と算出した返済を記録"),
     "financialRepayment.confirm" to ("确认清偿与本金分配" to "返済と元金充当を確定"),"financialContract.linkPlan" to ("关联合同与计划" to "契約とプランを関連付け"),
     "creditLimit.save" to ("设置额度与占用基准" to "利用枠と使用額基準を設定"),"creditLimitGroup.save" to ("保存共享额度组" to "共通利用枠を保存"),
     "creditLimitRecovery.confirm" to ("确认平台恢复额度" to "返済先の利用枠回復を確認"),"creditLimitRecovery.void" to ("作废额度恢复确认" to "利用枠回復の確認を無効化"),

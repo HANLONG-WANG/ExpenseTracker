@@ -49,7 +49,7 @@ internal fun arrangementLaterAllocations(s:BookSnapshot,f:FinancialGraph,old:Fin
         val bills=f.bills.filter{it.planId in ids&&it.active&&it.date>=effective}.map{it.id}.toSet()
         return s.appliedRepaymentAllocations().filter{it.billId in bills&&s.repayments.first{p->p.eventId==it.eventId}.clearingDate!!>effective}.sortedBy{it.id}
     }
-    return predictionFacts(s,f,old.id,old.sourceEventId,effective).repayments.filter{it.repayment.platformConfirmed&&it.repayment.clearingDate!!>effective}
+    return predictionFacts(s,f,old.id,old.sourceEventId,effective).repayments.filter{it.repayment.clearingApplied&&it.repayment.clearingDate!!>effective}
         .flatMap{it.allocations}.filter{row->row.billId==null||f.bills.first{it.id==row.billId}.date>=effective}.sortedBy{it.id}
 }
 
@@ -128,7 +128,7 @@ internal fun LedgerRepository.prepareFinancialArrangement(state:FinancialReviewS
     if(incoming!=null&&input.terms.agreementDate<incoming.effectiveDate)return incomplete("arrangement.effectiveBeforeOriginal")
     if(old.sourceEventId!=null&&s.settlements.any{it.eventId==old.sourceEventId&&!it.confirmed})return incomplete("arrangement.confirmSource")
     val facts=predictionFacts(s,f,old.id,old.sourceEventId,input.terms.agreementDate)
-    if(facts.repayments.any{!it.repayment.platformConfirmed})return incomplete("arrangement.pendingClearing")
+    if(facts.repayments.any{!it.repayment.clearingApplied})return incomplete("arrangement.pendingClearing")
     val effective=input.terms.agreementDate
     if(facts.refunds.any{it.date>effective})return incomplete("arrangement.laterRefund")
     val later=arrangementLaterAllocations(s,f,old,effective)

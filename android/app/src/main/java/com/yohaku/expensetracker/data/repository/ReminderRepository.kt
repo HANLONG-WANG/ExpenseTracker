@@ -52,12 +52,12 @@ internal fun BookSnapshot.fundsReminder(risk:CashAccountRisk):ReminderItem? {
 
 /** Shared bill groups feed repayment reminders; recurring purchases retain their own identity. */
 internal fun BookSnapshot.paymentReminders(payments:List<ImportantPayment>):List<ReminderItem> {
-    val repayments=payments.billGroups().map{group->
+    val repayments=payments.filter{it.item.needsFunding}.billGroups().filter{it.cashRequiredMinor!=0L}.map{group->
         val i=group.item
         val account=accounts.first{it.id==i.sourceId}.name
         // The notification already names the account; the title says what is due there.
         val title=if(group.count==1)i.name else if(book.language=="ja")"請求${group.count}件"else"${group.count}笔账单"
-        ReminderItem(book.id,"repayment:${group.key.stableKey}","REPAYMENT",i.scheduledDate,i.currency,group.outstandingMinor,
+        ReminderItem(book.id,"repayment:${group.key.stableKey}","REPAYMENT",i.scheduledDate,i.currency,group.cashRequiredMinor,
             title,account,group.estimated,targetAccountId=i.sourceId)
     }
     // A card bank-debit forecast is not a reminder: the purchase is reminded on its own date,

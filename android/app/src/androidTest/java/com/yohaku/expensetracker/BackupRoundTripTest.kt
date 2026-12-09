@@ -254,12 +254,13 @@ class BackupRoundTripTest {
         val repayment=db.financialDao().repayment(book,paymentId)!!
         val credit=db.financialDao().repaymentAllocations(book,paymentId).single()
         assertEquals(billId,credit.billId);assertEquals(3000L,credit.creditedMinor)
-        assertEquals("JPY",credit.creditedCurrency);assertEquals("明細 A",credit.creditEvidence);assertNull(credit.principalMinor)
+        assertEquals("JPY",credit.creditedCurrency);assertEquals("明細 A",credit.creditEvidence);assertEquals(3000L,credit.principalMinor)
         assertEquals(120L,repayment.unexplainedMinor);assertEquals("JPY",repayment.unexplainedCurrency)
-        assertNull(repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
+        assertEquals("DERIVED",repayment.clearingSource.name);assertFalse(repayment.legacyPending);assertEquals(50000L,repayment.receivedMinor);assertEquals(0L,repayment.interestMinor)
         assertEquals(0L,repayment.sourceFeeMinor);assertEquals(evidence,repayment.paymentEvidence)
         assertTrue(expected.expenseComponents.none{it.eventId==paymentId})
         val exported=repo.commandExports(book,RecordScope("account",account=account)).records!!.records.single{it.id==paymentId}.financial!!
+        assertEquals(JsonPrimitive("DERIVED"),exported["clearingSource"]);assertEquals(JsonPrimitive(false),exported["platformConfirmed"])
         assertEquals(JsonPrimitive(120L),exported["unexplainedMinor"])
         assertEquals(JsonPrimitive("JPY"),exported["unexplainedCurrency"])
         assertEquals(JsonPrimitive(evidence),exported["paymentEvidence"])

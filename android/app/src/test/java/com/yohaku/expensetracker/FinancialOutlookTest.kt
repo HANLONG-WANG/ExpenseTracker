@@ -42,7 +42,7 @@ class FinancialOutlookTest {
     }
     @Test fun onlyCurrentActivePoolSharesResolveUnallocatedPrincipal() {
         val x=CashProjectionFixture()
-        val s=x.pending(x.snapshot(),1540).let{it.copy(repayments=it.repayments.map{p->p.copy(platformConfirmed=true,clearingDate="2026-11-02")},repaymentAllocations=emptyList())}
+        val s=x.pending(x.snapshot(),1540).let{it.copy(repayments=it.repayments.map{p->p.copy(platformConfirmed=true,clearingSource=com.yohaku.expensetracker.domain.finance.ClearingSource.PLATFORM,clearingDate="2026-11-02")},repaymentAllocations=emptyList())}
         val facts=FinancialPoolFacts("2026-10-01",800,emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
         fun graph(share:Long,active:Boolean=true)=x.graph.copy(plans=listOf(x.plan.copy(origin="POOL",active=active,termsJson=Json.encodeToString(FinancialPredictionInput(x.card.id,"pool",FinanceMode.REVOLVING,FinancialScheduleTerms("2026-10-01",emptyList()),pool=FinancialPoolInput(800,PoolSourceDate.TRANSACTION,mapOf("payment" to share),facts=facts))))))
         assertEquals(1540L,s.unallocatedRepaymentPrincipal(x.card.id))

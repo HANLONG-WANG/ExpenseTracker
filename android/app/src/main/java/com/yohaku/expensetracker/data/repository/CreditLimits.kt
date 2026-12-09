@@ -55,8 +55,8 @@ fun limitPayments(s:BookSnapshot,f:FinancialGraph,accountId:String):List<LimitPa
         if(repayment==null&&credits.isEmpty())continue
         if(repayment==null&&e.kind !in listOf(EntryKind.REPAYMENT.name,EntryKind.REFUND.name))continue
         val principal=repayment?.principalMinor?:if(repayment==null)credits.fold(0L){sum,p->subtractExact(sum,p.deltaMinor)}else null
-        val confirmed=repayment?.platformConfirmed?:credits.all{it.confirmed}
-        val clear=repayment?.clearingDate?:credits.maxOfOrNull{it.date}
+        val confirmed=repayment?.hasPlatformEvidence?:(refund!=null && credits.all{it.confirmed})
+        val clear=if(repayment!=null)repayment.platformConfirmationDate else credits.maxOfOrNull{it.date}
         val date=if(refund!=null)refund.settlementDate else e.date
         var split:Long?=0;var revo:Long?=0
         if(refund!=null) {

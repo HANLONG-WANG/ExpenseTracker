@@ -81,7 +81,7 @@ internal fun currentPoolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPre
         val credits=s.storedPostings.filter{it.eventId==e.id&&it.accountId==a.id&&it.deltaMinor<0&&it.confirmed}
         val legacy=p==null&&e.kind==EntryKind.REPAYMENT.name&&credits.isNotEmpty()
         if(p==null&&!legacy)continue
-        val confirmed=p?.platformConfirmed?:true
+        val confirmed=p?.clearingApplied?:true
         val date=p?.clearingDate?:credits.maxOfOrNull{it.date}?:e.date
         if(!confirmed||date<a.openingDate)continue
         val principal=if(p==null)credits.fold(0L){n,x->subtractExact(n,x.deltaMinor)}else p.principalMinor
@@ -262,7 +262,7 @@ data class PoolUnallocatedPayment(val eventId:String,val date:String,val minor:L
 fun poolUnallocatedPayments(s:BookSnapshot,accountId:String):List<PoolUnallocatedPayment> = s.visibleEvents.mapNotNull{e->
     val p=s.repayments.firstOrNull{it.eventId==e.id&&it.debtAccountId==accountId}
     val credits=s.storedPostings.filter{it.eventId==e.id&&it.accountId==accountId&&it.confirmed&&it.deltaMinor<0}
-    if(p?.platformConfirmed!=true&&(p!=null||e.kind!=EntryKind.REPAYMENT.name||credits.isEmpty()))return@mapNotNull null
+    if(p?.clearingApplied!=true&&(p!=null||e.kind!=EntryKind.REPAYMENT.name||credits.isEmpty()))return@mapNotNull null
     val principal=if(p==null)credits.fold(0L){n,r->subtractExact(n,r.deltaMinor)}else p.principalMinor?:return@mapNotNull null
     val allocated=s.repaymentAllocations.filter{it.eventId==e.id}.map{it.principalMinor}.knownTotal()?:return@mapNotNull null
     PoolUnallocatedPayment(e.id,p?.clearingDate?:credits.maxOfOrNull{it.date}?:e.date,subtractExact(principal,allocated))

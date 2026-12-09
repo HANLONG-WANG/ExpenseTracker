@@ -11518,6 +11518,9 @@
                     },
                     "type": "array"
                 },
+                "cashOnly": {
+                    "type": "boolean"
+                },
                 "clearingDate": {
                     "anyOf": [
                         {
@@ -11691,7 +11694,7 @@
                                 }
                             ]
                         },
-                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                     }
                 },
                 "interest": {
@@ -11770,6 +11773,30 @@
                 "paymentEvidence": {
                     "anyOf": [
                         {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "periodPaymentDate": {
+                    "anyOf": [
+                        {
+                            "format": "date",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "platformConfirmationDate": {
+                    "anyOf": [
+                        {
+                            "format": "date",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                             "type": "string"
                         },
                         {
@@ -11863,6 +11890,35 @@
                             "type": "null"
                         }
                     ]
+                },
+                "separateDebitCandidates": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "eventId": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "entry"
+                            },
+                            "revision": {
+                                "minimum": 1,
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "eventId",
+                            "revision"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
                 },
                 "sourceAccountId": {
                     "anyOf": [
@@ -11962,7 +12018,7 @@
                                 }
                             ]
                         },
-                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                     }
                 },
                 "type": {
@@ -12106,6 +12162,9 @@
                     },
                     "type": "array"
                 },
+                "cashOnly": {
+                    "type": "boolean"
+                },
                 "clearingDate": {
                     "anyOf": [
                         {
@@ -12279,7 +12338,7 @@
                                 }
                             ]
                         },
-                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                     }
                 },
                 "interest": {
@@ -12358,6 +12417,30 @@
                 "paymentEvidence": {
                     "anyOf": [
                         {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "periodPaymentDate": {
+                    "anyOf": [
+                        {
+                            "format": "date",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "platformConfirmationDate": {
+                    "anyOf": [
+                        {
+                            "format": "date",
+                            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
                             "type": "string"
                         },
                         {
@@ -12451,6 +12534,35 @@
                             "type": "null"
                         }
                     ]
+                },
+                "separateDebitCandidates": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "eventId": {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "entry"
+                            },
+                            "revision": {
+                                "minimum": 1,
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "eventId",
+                            "revision"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
                 },
                 "sourceAccountId": {
                     "anyOf": [
@@ -12550,7 +12662,7 @@
                                 }
                             ]
                         },
-                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Platform feeBase also requires confirmation."
+                        "when": "Only when the corresponding fee is used and nonzero in foreign currency; otherwise derived or ignored. Debt-side feeBase applies to both derived and platform clearing."
                     }
                 },
                 "type": {

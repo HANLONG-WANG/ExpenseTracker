@@ -140,7 +140,7 @@ class FinancialPredictionTest {
             snapshot=repo.snapshot(repo.dao.book(book)!!).first()
             assertEquals(194900L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(1,snapshot.events.size)
             val second=db.financialDao().bills(book,plan)[1]
-            repo.commitFinancialLedger(repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,1000),"2026-06-10",allocations=listOf(RepaymentAllocationInput(billId=second.id)))))
+            repo.commitFinancialLedger(repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,1000),"2026-06-10",cashOnly=true,allocations=listOf(RepaymentAllocationInput(billId=second.id)))))
             val pending=repo.previewFinancialPrediction(book,input.copy(planId=plan))
             assertEquals(second,pending.bills[1]);assertEquals(1,pending.retainedOther.size)
             assertEquals(75000L,(pending.calculation as Calculation.Ready).value.last().basis.remainingPrincipalMinor)

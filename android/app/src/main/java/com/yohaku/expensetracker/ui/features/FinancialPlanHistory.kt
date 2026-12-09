@@ -78,7 +78,7 @@ private sealed interface PlanHistoryRead {
                             FinancialBillFacts(bill,currency)
                             if(!bill.active)YText(word("此版已退出当前安排","この版では適用対象外"),11,color=LocalYohaku.current.muted)
                             a.facts?.let{facts->
-                                val rows=facts.repayments.filter{it.repayment.platformConfirmed}.flatMap{it.allocations}.filter{it.billId==bill.id}
+                                val rows=facts.repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.filter{it.billId==bill.id}
                                 val paid=rows.fold(0L){sum,p->Math.addExact(sum,Math.addExact(p.principalMinor!!,Math.addExact(p.interestMinor!!,p.feeMinor!!)))}
                                 val moved=facts.billAdjustments.filter{it.billId==bill.id}.fold(0L){sum,a->Math.addExact(sum,Math.addExact(a.principalMinor,a.feeMinor))}
                                 Column(Modifier.testTag("finance-plan-history-outstanding-${r.version}-${bill.id}")) {

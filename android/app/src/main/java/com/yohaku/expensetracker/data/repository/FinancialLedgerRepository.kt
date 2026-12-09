@@ -15,7 +15,7 @@ data class FinancialExpenseChange(val month:String,val beforeMinor:Long,val afte
 class FinancialLedgerReview internal constructor(
     internal val before:FinancialReviewState,val change:PreparedLedgerChange?,val contract:DebtContractEntity?,
     val borrowingInput:FinancialBorrowingInput?,val repaymentInput:FinancialRepaymentInput?,
-    val balances:List<AccountBalanceChange>,val expenses:List<FinancialExpenseChange>,val after:BookSnapshot,val planImpacts:List<FinancialPlanImpact>,val limitImpacts:List<FinancialCreditLimitChange>,val unallocatedPrincipalMinor:Long, val firstPool:FinancialPredictionReview?=null
+    val balances:List<AccountBalanceChange>,val expenses:List<FinancialExpenseChange>,val after:BookSnapshot,val planImpacts:List<FinancialPlanImpact>,val limitImpacts:List<FinancialCreditLimitChange>,val unallocatedPrincipalMinor:Long, val firstPool:FinancialPredictionReview?=null,val clearingNote:String?=null
 )
 
 private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapshot {
@@ -30,7 +30,7 @@ private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapsho
         repayments=if(change.repayment==null)repayments else repayments.filter{it.eventId!=e.id}+change.repayment,
         repaymentAllocations=if(change.repayment==null)repaymentAllocations else repaymentAllocations.filter{it.eventId!=e.id}+change.repaymentAllocations)
 }
-private fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null):FinancialLedgerReview {
+private fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null,clearingNote:String?=null):FinancialLedgerReview {
     val before=state.ledger;val next=if(change!=null)before.projectFinance(change)else {val value=requireNotNull(contract);before.copy(contracts=before.contracts.filter{it.id!=value.id}+value)}
     val balances=before.accounts.mapNotNull{a->val old=before.balance(a);val after=next.balance(a);if(old==after)null else AccountBalanceChange(a,old,after)}
     val months=(before.expenseComponents.filter{it.eventId==change?.event?.id}.map{it.date.take(7)}+change?.components.orEmpty().map{it.date.take(7)}+
@@ -53,7 +53,7 @@ private fun LedgerRepository.financialReview(state:FinancialReviewState,change:P
         require(borrow?.mode==FinanceMode.CREDIT_LINE && !borrow.opening && borrow.accountId==it.accountId && it.mode==borrow.mode && it.planId==null)
         prepareFinancialPool(state.copy(ledger=next,finance=nextFinance),it)
     }
-    return FinancialLedgerReview(state,change,contract,borrow,repay,balances,expenses,next,impacts,limits,unallocated,firstPool)
+    return FinancialLedgerReview(state,change,contract,borrow,repay,balances,expenses,next,impacts,limits,unallocated,firstPool,clearingNote)
 }
 private fun requireMoney(money:Money,currency:String,positive:Boolean=false) {
     require(money.currency.name==currency&&if(positive)money.minor>0 else money.minor>=0){"请核对币种与金额 / 通貨と金額を確認してください"}
@@ -121,7 +121,24 @@ suspend fun LedgerRepository.previewBorrowing(bookId:String,input:FinancialBorro
 }
 
 suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepaymentInput):FinancialLedgerReview=db.withTransaction {
-    val state=financialReviewState(bookId);val s=state.ledger
+    prepareRepayment(financialReviewState(bookId),input)
+}
+
+internal fun LedgerRepository.prepareRepayment(state:FinancialReviewState,requested:FinancialRepaymentInput):FinancialLedgerReview {
+    val s=state.ledger
+    val bookId=s.book.id
+    val unit=Currency.valueOf(requireNotNull(s.accounts.find{it.id==requested.debtAccountId}){"请选择本账本债务账户 / この帳簿の債務口座を選択してください"}.currency)
+    if(requested.platformConfirmed)require(!requested.cashOnly && listOf(requested.received,requested.principal,requested.interest,requested.fee,requested.clearingDate).all{it!=null} && requested.allocations.all{it.principalMinor!=null&&it.interestMinor!=null&&it.feeMinor!=null}){
+        "请填写平台实收、本金、利息、费用和清偿日 / 受取額・元金・利息・手数料・返済日を入力してください"
+    }
+    val targets=state.contractDebitTargets(requested)
+    val clearing=deriveRepaymentClearing(targets,unit,state.repaymentSuggestions(targets,LocalDate.now(clock).toString()))
+    require(!requested.platformConfirmed || clearing.source==ClearingSource.PLATFORM){clearing.missing.orEmpty()}
+    require(requested.platformConfirmationDate==null || requested.platformConfirmed)
+    requested.platformConfirmationDate?.let(LocalDate::parse)
+    val clearedInput=if(clearing.source==ClearingSource.NONE)requested else clearing.input
+    val input=clearedInput.copy(sourceFee=clearedInput.effectiveSourceFee(unit.name))
+    val applied=clearing.source!=ClearingSource.NONE
     val old=input.eventId?.let{requireNotNull(s.visibleEvents.firstOrNull{e->e.id==it&&e.kind in listOf(EntryKind.REPAYMENT.name,EntryKind.EXPENSE.name)}){"请选择有效的已有付款记录 / 有効な既存の支払記録を選択してください"}}
     val source=requireNotNull(s.accounts.firstOrNull{it.id==input.sourceAccountId&&(it.active||old?.accountId==it.id)&&!AccountType.valueOf(it.type).debt}){"请选择实际付款资金账户 / 実際の支払資金口座を選択してください"}
     val debt=requireNotNull(s.accounts.firstOrNull{it.id==input.debtAccountId&&AccountType.valueOf(it.type).debt}){"请选择本账本的债务账户 / この帳簿の債務口座を選択してください"}
@@ -133,7 +150,19 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     if(input.requestId!=null)require(state.finance.currentRequests().any{it.requestId==input.requestId&&it.version==input.requestVersion&&it.accountId==debt.id}){
         "整期凭据已变化，请返回核对 / 期間の証憑が改訂されました。再確認してください"
     }
+    if(old==null) {
+        val candidates=s.repaymentDebitCandidates(source.id,input.date,input.paid)
+        require(candidates.map{DebitCandidate(it.id,it.revision)}.toSet()==input.separateDebitCandidates.toSet()){
+            "存在相同出账，请复用原记录或核实为另一笔实扣 / 同じ出金があります。元の記録を使用するか、別の出金であることを確認してください"
+        }
+    }
     val originalPayment=s.repayments.firstOrNull{it.eventId==old?.id}
+    if(old?.kind==EntryKind.REPAYMENT.name && originalPayment==null){
+        val priorClearing=s.postings.filter{it.eventId==old.id && it.accountId!=source.id && it.deltaMinor<0}
+        require(priorClearing.isEmpty() || applied && priorClearing.all{it.accountId==debt.id}){
+            "原付款已有本金分录，请保留债务账户并核对清偿组成 / 元の支払には元金の仕訳があります。債務口座と返済内訳を確認してください"
+        }
+    }
     require(originalPayment==null||originalPayment.debtAccountId==debt.id){"请在原债务账户补证 / 元の債務口座で根拠を追記してください"}
     val priorDebit=old?.let{e->s.storedPostingsByEvent[e.id].orEmpty().singleOrNull{it.confirmed&&it.accountId==e.accountId&&it.deltaMinor<0}}
     if(old!=null&&s.repayments.none{it.eventId==old.id}) {
@@ -144,17 +173,23 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
         require(s.settlements.none{it.originalEventId==old.id}&&s.eventActivities.none{it.eventId==old.id}&&s.occurrences.none{it.eventId==old.id}&&s.treats.none{it.eventId==old.id}&&s.reserveUses.none{it.eventId==old.id}){"这笔支出有退款或活动等关联，请先处理关联 / この支出には返金・シーン等の関連があります。先に関連を整理してください"}
     }
     input.linkedTransferEventId?.let{id->require(s.transfers.any{it.eventId==id&&it.toAccountId==source.id&&s.visibleEvents.any{e->e.id==id}}){"请选择转入付款账户的本账本换汇记录 / 支払口座への振替・両替記録を選択してください"}}
-    if(input.platformConfirmed) {
+    if(applied) {
         require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认清偿需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
         require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"清偿组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
     }
     input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)}
-    val unexplained=input.unexplainedPayment(debt.currency)
+    val periodCredit=state.periodCredit(input,LocalDate.now(clock))
+    val difference=input.unexplainedPayment(debt.currency)
+    val unexplained=if(periodCredit!=null){
+        val assigned=input.allocations.sumOf{it.principalMinor!!+it.interestMinor!!+it.feeMinor!!}
+        val explained=maxOf(input.received?.minor?:0,assigned+periodCredit)
+        Money(input.paid.currency,input.paid.minor-(input.sourceFee?.minor?:0)-explained)
+    }else difference
     val event=EventEntity(bookId,old?.id?:id(),EntryKind.REPAYMENT.name,source.id,null,input.paid.minor,source.currency,0,input.date,old?.merchant.orEmpty(),input.note,revision=(old?.revision?:0)+1,createdAt=old?.createdAt?:clock.millis())
     val posts=mutableListOf(PostingEntity(bookId,priorDebit?.id?:event.id+":paid",event.id,source.id,-input.paid.minor,source.currency,input.date))
     val components=mutableListOf<ExpenseComponentEntity>()
     var platformFeeBase:Money?=null
-    if(input.platformConfirmed) {
+    if(applied) {
         if(input.principal!!.minor>0)posts+=PostingEntity(bookId,event.id+":cleared",event.id,debt.id,-input.principal.minor,debt.currency,input.clearingDate!!)
         val fees=Money(Currency.valueOf(debt.currency),addExact(input.interest!!.minor,input.fee!!.minor))
         platformFeeBase=feeBase(s.book,fees,input.feeBase)
@@ -163,24 +198,26 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     val sourceFeeBase=input.sourceFee?.let{feeBase(s.book,it,input.sourceFeeBase)}
     if(input.sourceFee!=null&&input.sourceFee.minor>0)components+=ExpenseComponentEntity(bookId,event.id+":source-fee",event.id,source.id,input.sourceFee.minor,source.currency,sourceFeeBase!!.minor,input.date,true,"INCLUDED_FROM",input.sourceFee.minor,source.currency)
     val original=originalPayment
-    val repayment=FinancialRepaymentEntity(bookId,event.id,debt.id,input.received?.minor,input.principal?.minor,input.interest?.minor,input.fee?.minor,platformFeeBase?.minor,input.clearingDate,input.platformConfirmed,input.type.name,input.linkedTransferEventId,original?.originalInputJson?:json.encodeToString(input),input.sourceFee?.minor,sourceFeeBase?.minor,
+    val repayment=FinancialRepaymentEntity(bookId,event.id,debt.id,input.received?.minor,input.principal?.minor,input.interest?.minor,input.fee?.minor,platformFeeBase?.minor,input.clearingDate.takeIf{applied},input.platformConfirmed,input.type.name,input.linkedTransferEventId,original?.originalInputJson?:json.encodeToString(requested),input.sourceFee?.minor,sourceFeeBase?.minor,
         unexplained?.minor,unexplained?.currency?.name,input.explainedInSource?.minor,input.paymentEvidence?.trim()?.takeIf{it.isNotEmpty()},
-        input.requestId?:original?.requestId,input.requestVersion?:original?.requestVersion)
-    val allocations=prepareRepaymentAllocations(state,event.id,debt,input)
+        input.requestId?:original?.requestId,input.requestVersion?:original?.requestVersion,clearing.source,
+        if(input.platformConfirmed)input.platformConfirmationDate?:original?.platformConfirmationDate?:input.clearingDate else null,
+        legacyPending=false,periodPaymentDate=input.periodPaymentDate,periodCreditMinor=periodCredit)
+    val allocations=prepareRepaymentAllocations(state,event.id,debt,input,applied)
     val prior=s.settlements.firstOrNull{it.eventId==event.id}
     val settlement=SettlementEntity(bookId,event.id,input.paid.minor,source.currency,true,input.date,"manual",input.date,prior?.expectedAccountMinor?:input.paid.minor,0,expectedAccountCurrency=source.currency)
     val change=PreparedLedgerChange(old,event,settlement,posts,components=components,repayment=repayment,repaymentAllocations=allocations)
-    financialReview(state,change,null,null,input)
+    return financialReview(state,change,null,null,input,clearingNote=clearing.missing)
 }
 
-private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput):List<FinancialRepaymentAllocationEntity> {
+private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput,applied:Boolean):List<FinancialRepaymentAllocationEntity> {
     val s=state.ledger;val f=state.finance
     require(input.allocations.map{it.billId to it.contractId}.distinct().size==input.allocations.size){"同一笔付款不能重复关联相同义务 / 同じ支払を同じ債務に重複関連付けできません"}
     val previous=s.repaymentAllocations.filter{it.eventId==eventId}.associateBy{it.billId to it.contractId}
     val revision=(s.visibleById[eventId]?.revision?:0)+1
     val allocations=input.allocations.mapIndexed{index,a->
         require((a.billId!=null||a.contractId!=null)&&listOfNotNull(a.principalMinor,a.interestMinor,a.feeMinor).all{it>=0})
-        if(input.platformConfirmed)require(a.principalMinor!=null&&a.interestMinor!=null&&a.feeMinor!=null&&addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!))>0){"请填写完整且大于0的清偿分配 / 内訳をすべて入力し、0より大きい額を充当してください"}
+        if(applied)require(a.principalMinor!=null&&a.interestMinor!=null&&a.feeMinor!=null&&addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!))>0){"请填写完整且大于0的清偿分配 / 内訳をすべて入力し、0より大きい額を充当してください"}
         val bill=a.billId?.let{id->requireNotNull(f.bills.firstOrNull{it.id==id&&it.active&&f.plans.any{p->p.id==it.planId&&p.accountId==debt.id}}){"账单不属于本债务账户 / 請求はこの債務口座のものではありません"}}
         val billContract=bill?.let{f.contractForBill(it)}
         require(a.contractId==null||billContract==null||a.contractId==billContract){"账单与所选合同不一致 / 請求と選択した契約が一致しません"}
@@ -216,7 +253,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
             "目标可抵额超过本期剩余义务 / 対象の充当可能額がこの回の残額を超えています"
         }
     }
-    if(input.platformConfirmed)s.validateRepaymentAllocationCapacity(f,eventId,allocations,json)
+    if(applied)s.validateRepaymentAllocationCapacity(f,eventId,allocations,json)
     return allocations
 }
 

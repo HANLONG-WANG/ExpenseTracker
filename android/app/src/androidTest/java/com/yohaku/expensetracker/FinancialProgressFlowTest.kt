@@ -91,7 +91,7 @@ class FinancialProgressFlowTest {
                 repo.linkFinancialContractPlan(b,fixed.id,plan)
                 val bill=db.financialDao().bills(b,plan).first()
                 repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,loan,Money(Currency.JPY,210),"2026-10-20",Money(Currency.JPY,210),Money(Currency.JPY,200),Money(Currency.JPY,0),Money(Currency.JPY,10),clearingDate="2026-10-20",platformConfirmed=true,allocations=listOf(RepaymentAllocationInput(bill.id,fixed.id,200,0,10)))))
-                repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,loan,Money(Currency.JPY,50),"2026-10-25",Money(Currency.JPY,50),Money(Currency.JPY,50),Money(Currency.JPY,0),Money(Currency.JPY,0),platformConfirmed=false,allocations=listOf(RepaymentAllocationInput(bill.id,fixed.id,50,0,0)))))
+                repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,loan,Money(Currency.JPY,50),"2026-10-25",Money(Currency.JPY,50),Money(Currency.JPY,50),Money(Currency.JPY,0),Money(Currency.JPY,0),cashOnly=true,allocations=listOf(RepaymentAllocationInput(bill.id,fixed.id,50,0,0)))))
                 val borrowing=repo.commitFinancialLedger(repo.previewBorrowing(b,FinancialBorrowingInput(loan,"循環追加",FinanceMode.CREDIT_LINE,Money(Currency.JPY,300),"2026-10-24",bank,Money(Currency.JPY,290),Money(Currency.JPY,10),separateFee=Money(Currency.JPY,0))))!!
                 val line=db.financialDao().graph(b).first()!!.contracts.single{it.fundingEventId==borrowing}
                 val linePlan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(loan,"循環一部",FinanceMode.CREDIT_LINE,listOf(KnownBillInput("2026-11-10",100,90,10,bank)),300,sourceEventId=borrowing)))!!

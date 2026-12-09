@@ -69,7 +69,7 @@ private fun LedgerRepository.validateEntryRestoration(s:BookSnapshot,event:Event
     }
 }
 private fun LedgerRepository.validateRestoredRepayments(restored:BookSnapshot,finance:FinancialGraph,ids:Set<String>) {
-    restored.repayments.filter{it.eventId in ids&&it.platformConfirmed}.forEach{payment->
+    restored.repayments.filter{it.eventId in ids&&it.clearingApplied}.forEach{payment->
         restored.validateRepaymentAllocationCapacity(finance,payment.eventId,restored.repaymentAllocations.filter{it.eventId==payment.eventId},json,restoring=true)
     }
 }

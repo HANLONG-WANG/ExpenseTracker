@@ -172,7 +172,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
         return UndoAvailability(true,"可整批撤销；任何受影响对象发生变化都会阻止整批撤销。","一括取消が可能です。対象の変更がある場合は全体の取消を停止します。")
     }
     private fun parseStored(row:CommandPlanEntity):CommandPlan {
-        if(row.undoOf==null)return registry.parse(readCommandJson(row.planJson),row.bookId,row.contextDigest)
+        if(row.undoOf==null)return registry.parse(readCommandJson(row.planJson),row.bookId,row.contextDigest,stored=true)
         val parsed=readCommandDocument<CommandPlan>(row.planJson)
         check(parsed.book_id==row.bookId&&parsed.plan_id==row.planId)
         parsed.steps.forEach{step->

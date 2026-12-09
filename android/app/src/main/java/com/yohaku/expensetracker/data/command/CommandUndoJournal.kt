@@ -232,9 +232,16 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     fun migratedRecord(record:UndoRecord):UndoRecord {
         // v49 only adds immutable request revisions. No legacy business row gains columns.
         // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
-        if(record.databaseVersion>=50)return record
+        if(record.databaseVersion>=52)return record
         fun row(table:String,value:JsonObject):JsonObject {
             val defaults=buildMap<String,JsonElement> {
+                if(table=="financial_repayments"){
+                    val platform=value["platformConfirmed"]?.jsonPrimitive?.content in setOf("1","true")
+                    put("clearingSource",JsonPrimitive(if(platform)"PLATFORM" else "NONE"))
+                    put("platformConfirmationDate",if(platform)value["clearingDate"]?:JsonNull else JsonNull)
+                    put("legacyPending",if(value["platformConfirmed"]?.jsonPrimitive?.booleanOrNull!=null)JsonPrimitive(!platform) else JsonPrimitive(if(platform)0 else 1))
+                    put("periodPaymentDate",JsonNull);put("periodCreditMinor",JsonNull)
+                }
                 if(table=="financial_repayments")for(column in listOf("requestId","requestVersion"))put(column,JsonNull)
                 if(table=="financial_repayment_allocations")for(column in listOf("creditedMinor","creditedCurrency","creditEvidence"))put(column,JsonNull)
                 if(record.databaseVersion<46&&table=="events")put("cardBillingMonth",JsonNull)

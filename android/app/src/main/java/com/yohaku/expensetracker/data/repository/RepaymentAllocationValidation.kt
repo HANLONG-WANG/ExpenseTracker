@@ -22,7 +22,7 @@ internal fun FinancialRepaymentAllocationEntity.componentTotal():Long? {
 internal fun BookSnapshot.pendingCredits():Map<String,Long?> {
     val result=mutableMapOf<String,Long?>()
     val rowsByPayment=repaymentAllocations.groupBy{it.eventId}
-    for(payment in repayments.filterNot{it.platformConfirmed}) {
+    for(payment in repayments.filterNot{it.clearingApplied}) {
         val event=visibleById[payment.eventId]?:continue
         val unit=accounts.first{it.id==payment.debtAccountId}.currency
         val paid=event.amountMinor.takeIf{event.currency==unit}?.let{subtractExact(it,payment.sourceFeeMinor?:0)}

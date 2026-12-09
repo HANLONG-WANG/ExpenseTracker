@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
     val asOf:String,val retainedBills:List<PredictionBillFact>,val repayments:List<PredictionRepaymentFact>,val refunds:List<PredictionRefundFact>,val contract:DebtContractEntity?=null,val billAdjustments:List<FinancialBillAdjustmentEntity> = emptyList()
 ) {
     fun retainedPeriods():List<ConfirmedSchedulePeriod> = retainedBills.map{bill->
-        val applied=repayments.filter{it.repayment.platformConfirmed}.flatMap{it.allocations}.filter{it.billId==bill.id}
+        val applied=repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.filter{it.billId==bill.id}
         val principal=applied.fold(0L){sum,a->Math.addExact(sum,a.principalMinor!!)}
         val fee=applied.fold(0L){sum,a->Math.addExact(sum,Math.addExact(a.interestMinor!!,a.feeMinor!!))}
         val fullyKnown=Math.addExact(principal,fee)==bill.totalMinor&&
@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
         // A fully cleared amount has an explicit actual split; the original bill's nulls stay null.
         if(fullyKnown)bill.copy(principalMinor=principal,feeMinor=fee).period()else bill.period()
     }
-    fun principalFacts():List<SchedulePrincipalFact> = repayments.filter{it.repayment.platformConfirmed}.flatMap{payment->
+    fun principalFacts():List<SchedulePrincipalFact> = repayments.filter{it.repayment.clearingApplied}.flatMap{payment->
         payment.allocations.map{a->SchedulePrincipalFact(payment.eventId,payment.repayment.clearingDate!!,a.principalMinor!!,
             a.billId?.let{id->retainedBills.first{it.id==id}.number})}
     }+refunds.map{SchedulePrincipalFact(it.eventId,it.date,it.principalMinor,kind="REFUND")}

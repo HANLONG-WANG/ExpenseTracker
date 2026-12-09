@@ -66,7 +66,7 @@ UI 外壳账户身份补充（2026-11-15）：
 
 还款卡片展示补充（2026-11-15）：
 手机账户卡片/详情与金融总览显示截至今日“已付待确认”的实际付款原币金额，包含尚未分配到账单的付款；多币种分别列出，实付不等同于已清偿本金。信用卡封面“仍需备款”复用账单与现金预测的 cashRequiredMinor，已知账单全部付款但清偿待确认时显示相应状态，不提示重复备款。未确认清偿仍保留账面欠款。
-已核对 FinanceCommandAdapters 的 financialRepayment.save / confirm 与 CommandExports：save 保持清偿待确认，confirm 仍需手机事实确认；导出的实际付款、目标账户、platformConfirmed 和 allocations 足以区分付款与清偿。本次只修展示与共用文字排版，不新增命令、字段或协议版本；服务端继续传递原始事实，不根据卡片余额推断还款未发生。
+还款保存由手机核对实扣，按组成推导清偿。confirm 另行确认平台凭据；导出 clearingSource、平台确认日和分配明细。
 
 单期实际账单仍通过 financialBill.confirm 提交。手机区分原值确认、修正后续预测和待补本金拆分，保留其他真实失效及付款历史。请按任务 asOfDate 读取 nextDebitDate、nextDebitBillIds 和逾期原约定日。cashForecast 的估值、原币下界、首次不足和首个未知日按任务所附协议解释。
 

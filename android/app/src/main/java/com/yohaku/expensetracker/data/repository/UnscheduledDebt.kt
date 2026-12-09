@@ -21,7 +21,7 @@ internal fun BookSnapshot.debtAttentionItems(a:AccountEntity,f:FinancialGraph,su
         row.rollingMinor!=0L&&row.outstanding.hasUnpaidObligation)
         add(DebtAttentionItem("BILL_PAYMENT_ACCOUNT",planId=row.plan.id,bill=row.bill))
     val credits=pendingCredits()
-    val pendingPrincipal=repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&
+    val pendingPrincipal=repayments.filter{it.debtAccountId==a.id&&!it.clearingApplied&&
         visibleById[it.eventId]?.date?.let{date->date<=asOf}==true&&(it.receivedMinor!=null||visibleById[it.eventId]?.currency==a.currency||it.explainedInSourceMinor!=null)&&repaymentAllocations.filter{row->row.eventId==it.eventId}.all{row->credits[row.id]!=null&&row.componentTotal()!=null}}
         .sumOf{payment->
             val event=visibleById.getValue(payment.eventId)

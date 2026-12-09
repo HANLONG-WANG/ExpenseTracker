@@ -39,8 +39,8 @@ class CreditLimitTest {
             assertEquals(6400L,recovery.estimate!!.total.availableMinor);assertTrue(repo.commitCreditLimit(recovery))
             assertEquals(6400L,value(repo,b,card).total.availableMinor)
             val before=repo.snapshot(repo.dao.book(b)!!).first()
-            assertEquals(8900L,before.balance(before.accounts.first{it.id==bank}));assertEquals(4000L,before.balance(before.accounts.first{it.id==card}))
-            assertEquals(0L,before.monthExpense("2026-10"))
+            assertEquals(8900L,before.balance(before.accounts.first{it.id==bank}));assertEquals(3000L,before.balance(before.accounts.first{it.id==card}));assertEquals(ClearingSource.DERIVED,before.repayments.single().clearingSource)
+            assertEquals(100L,before.monthExpense("2026-10"))
             try{repo.previewCreditLimitRecovery(b,CreditLimitRecoveryInput(card,paid,"2026-10-15",701,null,null));fail("recovery exceeds principal")}catch(_:IllegalArgumentException){}
             repo.commitFinancialLedger(repo.previewRepayment(b,input.copy(eventId=paid,platformConfirmed=true,clearingDate="2026-10-15")))
             assertNull(value(repo,b,card).total.availableMinor)
@@ -156,7 +156,7 @@ class CreditLimitTest {
             repo.commitFinancialLedger(repay)
             assertEquals(8000L,value(repo,b,loan).effectiveTotalMinor)
             val state=repo.snapshot(repo.dao.book(b)!!).first()
-            assertEquals(8000L,state.balance(state.accounts.first{it.id==loan}));assertEquals(16900L,state.balance(state.accounts.first{it.id==bank}))
+            assertEquals(7000L,state.balance(state.accounts.first{it.id==loan}));assertEquals(16900L,state.balance(state.accounts.first{it.id==bank}))
         }finally{db.close()}
     }
     @Test fun versionEighteenMigratesWithoutChangingLedgerAndPersistsLimitEvidenceAcrossReopening()=runBlocking {
@@ -201,7 +201,7 @@ class CreditLimitTest {
             assertEquals(9100L,value(repo,b,card).effectiveTotalMinor)
             val after=repo.snapshot(repo.dao.book(b)!!).first()
             assertEquals(before.events,after.events);assertEquals(before.postings,after.postings)
-            assertEquals(9900L,after.balance(after.accounts.first{it.id==bank}));assertEquals(1000L,after.balance(after.accounts.first{it.id==card}))
+            assertEquals(9900L,after.balance(after.accounts.first{it.id==bank}));assertEquals(900L,after.balance(after.accounts.first{it.id==card}))
             repo.commitFinancialLedger(repo.previewRepayment(b,repayment.copy(eventId=event,platformConfirmed=true,clearingDate="2026-10-15")))
             assertEquals(9100L,value(repo,b,card).effectiveTotalMinor)
             val confirmed=repo.snapshot(repo.dao.book(b)!!).first()

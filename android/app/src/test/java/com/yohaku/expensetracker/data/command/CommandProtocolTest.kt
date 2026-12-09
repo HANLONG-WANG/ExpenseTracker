@@ -65,7 +65,13 @@ class CommandProtocolTest {
     }
     @Test fun unknownProtocolVersionRejectsWholePlan(){reject(plan().copy(version=2))}
     @Test fun unknownCommandVersionRejectsWholePlan(){reject(plan(listOf(card.copy(command_version=2))))}
-    @Test fun catalogDigestMismatchRejectsWholePlan(){reject(plan().copy(catalog_digest="f".repeat(64)))}
+    @Test fun catalogDigestMismatchRejectsWholePlan(){
+        reject(plan().copy(catalog_digest="f".repeat(64)))
+        val payment=CommandStep("paid","financialRepayment.save",1,input("""{"sourceAccountId":"bank","debtAccountId":"card","paid":{"currency":"JPY","minor":1000},"date":"2026-11-02"}"""))
+        val stored=plan(listOf(payment)).copy(catalog_digest=REPAYMENT_CATALOG_V51)
+        reject(stored)
+        assertEquals(stored,registry.parse(commandJson.encodeToString(stored),"book",context,stored=true))
+    }
     @Test fun contextDigestMismatchRejectsWholePlan(){reject(plan().copy(context_digest="f".repeat(64)))}
     @Test fun wrongBookRejectsWholePlan(){reject(plan().copy(book_id="other"))}
     @Test fun wrongReferenceTypeRejectsWholePlan(){reject(plan(listOf(card,rule,rule.copy(id="wrong",input=input("""{"account":{"ref":"rule","output":"rule"},"rule":{"mode":"SINGLE","effectiveFrom":"2026-11-01","zoneId":"Asia/Tokyo"}}""")))))}

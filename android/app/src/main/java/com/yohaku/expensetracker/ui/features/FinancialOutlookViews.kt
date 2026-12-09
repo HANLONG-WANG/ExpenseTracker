@@ -247,7 +247,7 @@ import java.time.*
     }
 }
 
-@Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(ImportantBillGroupKey)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
+@Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle();var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
     ThemeSection(word("重要事项","大事な予定"),"IMPORTANT",word("全部事项","すべて"),onImportant,pageGap=15,linkTag="home-important",afterFrame=true)
@@ -266,7 +266,7 @@ import java.time.*
             if(groups.isEmpty())YEmpty(word("未来 90 天暂无已知付款安排","今後90日間、既知の支払予定はありません"))
             groups.forEach{g->
                 val item=g.funding.singleOrNull()
-                if(item==null)PaymentGroupRow(g,s,{onGroup(g.key)},last=g===groups.last())
+                if(item==null)PaymentGroupRow(g,s,{onGroup(g)},last=g===groups.last())
                 else {
                     val name=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.name else item.name
                     ScheduledCashRow(item.copy(name=name),s,{onItem(item)},g===groups.last())

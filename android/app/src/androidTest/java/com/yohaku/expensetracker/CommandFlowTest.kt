@@ -624,11 +624,11 @@ class CommandFlowTest {
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-repayment-pending").fetchSemanticsNodes().isNotEmpty()}
             val pending="command-repayment-pending";val cleared="command-repayment-cleared"
-            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"支払済み・返済確定待ち"else"实际已付款 · 清偿待确认")))
+            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実出金から算出し、返済に計上"else"按实扣推导，已入账清偿")))
             ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が返済を確定"else"平台已确认清偿")))
             for(tag in listOf(pending,cleared)) {
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText("银行・銀行")))
-                ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText(if(language=="ja")"充当元金・利息・手数料"else"分配本金 / 利息 / 费用")))
+                ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText(if(language=="ja")"元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"else"本金 ¥10,000 · 利息 ¥0 · 费用 ¥0")))
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText("本期・当期",substring=true)))
                 alignCommandSection(tag.replace("command-repayment-","command-step-"));shot("$theme-$language-$tag")
             }

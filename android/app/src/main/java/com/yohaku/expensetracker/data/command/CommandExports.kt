@@ -261,7 +261,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                 s.repayments.firstOrNull{it.eventId==e.id}?.let{repayment->buildJsonObject {
                     put("debtAccountId",repayment.debtAccountId);put("currency",s.accounts.first{it.id==repayment.debtAccountId}.currency)
                     put("receivedMinor",repayment.receivedMinor);put("principalMinor",repayment.principalMinor);put("interestMinor",repayment.interestMinor);put("feeMinor",repayment.feeMinor);put("feeBaseMinor",repayment.feeBaseMinor)
-                    put("clearingDate",repayment.clearingDate);put("platformConfirmed",repayment.platformConfirmed);put("paymentType",repayment.paymentType);put("linkedTransferEventId",repayment.linkedTransferEventId)
+                    put("clearingDate",repayment.clearingDate);put("platformConfirmed",repayment.hasPlatformEvidence);put("clearingSource",repayment.clearingSource.name);put("periodPaymentDate",repayment.periodPaymentDate);put("periodCreditMinor",repayment.periodCreditMinor);put("platformConfirmationDate",repayment.platformConfirmationDate);put("paymentType",repayment.paymentType);put("linkedTransferEventId",repayment.linkedTransferEventId)
                     put("sourceFeeMinor",repayment.sourceFeeMinor);put("sourceFeeBaseMinor",repayment.sourceFeeBaseMinor)
                     put("unexplainedMinor",repayment.unexplainedMinor);put("unexplainedCurrency",repayment.unexplainedCurrency)
                     put("explainedInSourceMinor",repayment.explainedInSourceMinor);put("paymentEvidence",repayment.paymentEvidence);put("requestId",repayment.requestId);put("requestVersion",repayment.requestVersion)

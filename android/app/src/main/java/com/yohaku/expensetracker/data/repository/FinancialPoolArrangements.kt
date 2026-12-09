@@ -52,7 +52,7 @@ internal fun LedgerRepository.preparePoolArrangement(state:FinancialReviewState,
     if(selection.unbilledPrincipalMinor<0||selection.bills.map{it.billId}.distinct().size!=selection.bills.size)return incomplete("arrangement.poolSelection")
     val selectedIds=selection.bills.map{it.billId}.toSet()
     if(selection.bills.any{it.principalMinor<0||it.cancelledFeeMinor?.let{n->n<0}==true||existing.none{b->b.id==it.billId&&b.date>=effective}})return incomplete("arrangement.poolSelection")
-    val pending=s.repayments.filter{!it.platformConfirmed&&s.visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
+    val pending=s.repayments.filter{!it.clearingApplied&&s.visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
     if(s.repaymentAllocations.any{it.eventId in pending&&it.billId in selectedIds})return incomplete("arrangement.pendingClearing")
     val later=arrangementLaterAllocations(s,f,old,effective).filter{it.billId in selectedIds}
     if(input.clearingMoves.any{move->later.none{it.id==move.allocationId}})return incomplete("arrangement.clearingChanged")
@@ -61,7 +61,7 @@ internal fun LedgerRepository.preparePoolArrangement(state:FinancialReviewState,
         val moves=input.clearingMoves.filter{it.allocationId==row.id}
         if(moves.any{it.period?.let{p->p !in 1..input.terms.paymentDates.size}==true||listOf(it.principalMinor,it.interestMinor,it.feeMinor).any{n->n<0}||addExact(it.principalMinor,addExact(it.interestMinor,it.feeMinor))==0L}||moves.sumOf{it.principalMinor}!=row.principalMinor||moves.sumOf{it.interestMinor}!=row.interestMinor||moves.sumOf{it.feeMinor}!=row.feeMinor)return incomplete("arrangement.clearingSplit")
     }
-    val pre=s.repayments.filter{it.platformConfirmed&&it.clearingDate!!<=effective}.map{it.eventId}.toSet()
+    val pre=s.repayments.filter{it.clearingApplied&&it.clearingDate!!<=effective}.map{it.eventId}.toSet()
     val at=s.copy(repaymentAllocations=s.repaymentAllocations.filter{it.eventId in pre})
     if(existing.any{at.billOutstanding(it).principalMinor==null||at.billOutstanding(it).feeMinor==null})return incomplete("arrangement.originalBreakdown")
     val balance=subtractExact(facts.sources.filter{it.date<=effective}.fold(pool.openingMinor){n,row->addExact(n,row.principalMinor)},facts.payments.filter{it.date<=effective}.fold(0L){n,p->addExact(n,addExact(p.allocations.sumOf{it.principalMinor!!},p.explicitMinor?:0))})

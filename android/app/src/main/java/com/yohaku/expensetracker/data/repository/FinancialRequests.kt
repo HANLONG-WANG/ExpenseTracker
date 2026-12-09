@@ -36,7 +36,7 @@ internal fun FinancialStatementRow.grossMinor():Long? = if(!comparableAmount)nul
 
 internal fun BookSnapshot.allocatedPayments(ids:Set<String>):List<ReflectedPayment>? {
     val allocations=repaymentAllocations.filter{it.billId in ids&&it.eventId in visibleById}
-    val known=repayments.filter{it.platformConfirmed}.map{it.eventId}.toSet()
+    val known=repayments.filter{it.clearingApplied}.map{it.eventId}.toSet()
     val credits=pendingCredits()
     return allocations.filter{it.eventId in known||credits[it.id]!=null}.groupBy{it.eventId to requireNotNull(it.billId)}.map{(pair,parts)->
         ReflectedPayment(pair.first,pair.second,parts.sumOf{if(it.eventId in known)requireNotNull(it.componentTotal()) else requireNotNull(credits[it.id])})
@@ -65,9 +65,15 @@ internal fun BookSnapshot.requestFunding(f:FinancialGraph,rows:List<FinancialSta
     val unknownCutoff=platform&&r.basis=="remaining"&&paid.orEmpty().any{p->
         p !in facts.observedPayments&&visibleById.getValue(p.eventId).date<=OffsetDateTime.parse(r.asOf).toLocalDate().toString()
     }
-    val amount=if(unknownCutoff)null else if(platform)remainingRequest(requireNotNull(r.amountMinor),paid,facts.reflected)
+    val periodPayments=repayments.filter{p->p.periodPaymentDate==r.paymentDate && p.debtAccountId==r.accountId &&
+        visibleById[p.eventId]?.accountId==r.paymentAccountId && (p.requestId==r.requestId || p.requestId==null&&r.coverage=="period")}
+    val uncertainPeriod=platform && r.basis=="remaining" && periodPayments.any{p->
+        visibleById.getValue(p.eventId).date<=OffsetDateTime.parse(r.asOf).toLocalDate().toString()
+    }
+    val gross=if(unknownCutoff||uncertainPeriod)null else if(platform)remainingRequest(requireNotNull(r.amountMinor),paid,facts.reflected)
         else if(selected.isEmpty()&&!facts.detailsVerified&&facts.adjustments.isEmpty())null
         else selected.map{it.rollingMinor}.knownTotal()?.let{Math.addExact(it,facts.adjustments.sumOf{a->a.minor}).coerceAtLeast(0)}
+    val amount=gross?.let{(it-periodPayments.sumOf{p->requireNotNull(p.periodCreditMinor)}).coerceAtLeast(0)}
     val pending=!facts.detailsVerified||selected.any{it.cashIssue=="PENDING_CLEARING_AMOUNT"}||selected.any{facts.verifiedRevisions[it.bill.id]!=it.bill.revision}
     return RequestFunding(r,ids,amount,platform,!platform&&selected.any{!it.bill.confirmed}&&pending,pending)
 }

@@ -116,7 +116,7 @@ class CardPaymentFlowTest {
                 val bank=saved.accounts.single{it.name=="引落銀行"}.id
                 val plan=db.financialDao().plans(book,card).single{it.sourceEventId==event.id&&it.active}
                 val bill=db.financialDao().bills(book,plan.id).single{it.number==1}
-                repo.commitFinancialLedger(repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,500),"2026-10-15",Money(Currency.JPY,500),Money(Currency.JPY,480),Money(Currency.JPY,0),Money(Currency.JPY,20),platformConfirmed=false,allocations=listOf(RepaymentAllocationInput(bill.id,null,480,0,20)))))!!
+                repo.commitFinancialLedger(repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,500),"2026-10-15",Money(Currency.JPY,500),Money(Currency.JPY,480),Money(Currency.JPY,0),Money(Currency.JPY,20),cashOnly=true,allocations=listOf(RepaymentAllocationInput(bill.id,null,480,0,20)))))!!
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.repayments?.any{it.eventId==pending}==true}
             ui.runOnIdle{vm.navigate("accounts")}

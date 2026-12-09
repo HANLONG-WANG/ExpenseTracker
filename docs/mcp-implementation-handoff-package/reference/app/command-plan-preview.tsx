@@ -38,7 +38,7 @@ const labels:Record<string,[string,string]>={
   "financialBatchRevolving.apply":["记录批量转为循环还款","一括リボ変更を記録"],
   "financialBatchRevolving.undo":["撤销这次批量转换记录","この一括変更の記録を取り消す"],
   "financialBorrowing.save":["记录借入与合同","借入と契約を記録"],
-  "financialRepayment.save":["记录还款及待确认清偿","支払と未確定の返済を記録"],
+  "financialRepayment.save":["记录实扣及推导清偿","実出金と算出した返済を記録"],
   "financialRepayment.confirm":["确认清偿与本金分配","返済と元金充当を確定"],
   "financialContract.linkPlan":["关联合同与计划","契約とプランを関連付け"],
   "creditLimit.save":["设置额度与占用基准","利用枠と使用額基準を設定"],

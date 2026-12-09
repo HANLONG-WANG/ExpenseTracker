@@ -105,7 +105,7 @@ private fun BookSnapshot.comparableScope(f:FinancialGraph,plan:FinancialPlanEnti
 
 internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPlanEntity>,stale:Set<String>,asOf:String,rates:List<ReferenceRateSnapshot> = emptyList()):List<FinancialStatementRow> {
     val byPlan=plans.associateBy{it.id}
-    val pendingIds=repayments.filter{!it.platformConfirmed&&it.eventId in visibleById}.map{it.eventId}.toSet()
+    val pendingIds=repayments.filter{!it.clearingApplied&&it.eventId in visibleById}.map{it.eventId}.toSet()
     val pendingByBill=repaymentAllocations.filter{it.eventId in pendingIds}.groupBy{it.billId}
     val credits=pendingCredits()
     val definitions=plans.filter{it.id in stale}.associate{p->p.id to p.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}}

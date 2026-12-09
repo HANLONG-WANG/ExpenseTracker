@@ -140,7 +140,7 @@ class CommandFinanceExecutionTest {
         val file=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY",row.date,row.date,"posted_date",false,"銀行",emptyList(),listOf(row))
         r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(StatementFile.serializer(),file)))
         r.acceptStatementDifference(r.previewStatementDifference(book,file.file_id,row.row_id,posting,"通帳"))
-        val pending=FinancialRepaymentInput(bank,debt,yen(5000),row.date,eventId=debit,sourceFee=yen(0),
+        val pending=FinancialRepaymentInput(bank,debt,yen(5000),row.date,cashOnly=true,eventId=debit,sourceFee=yen(0),
             allocations=listOf(RepaymentAllocationInput(billId=a.id,credited=yen(3000),creditEvidence="返済明細 A"),
                 RepaymentAllocationInput(billId=b.id)))
         fun command(name:String,v:FinancialRepaymentInput)=CommandStep("repay",name,1,JsonObject(encoded(v).jsonObject-"platformConfirmed"))
@@ -155,6 +155,10 @@ class CommandFinanceExecutionTest {
             val original=ledger.reviewStatements(s.finance.statementBatches,s.finance.statementDecisions).single().decisions.single()
             assertTrue(original.active);assertEquals(posting,original.saved.postingId)
         }
+        val duplicate=pending.copy(eventId=null)
+        assertThrows(IllegalArgumentException::class.java){runBlocking{r.previewRepayment(book,duplicate)}}
+        val blocked=receive(book,listOf(command("financialRepayment.save",duplicate)))
+        assertThrows(IllegalArgumentException::class.java){runBlocking{commands.preview(blocked.planId)}}
         val initial=CommandUndoJournal(r,book).snapshot()
         val first=receive(book,listOf(command("financialRepayment.save",pending)))
         val preview=commands.preview(first.planId);assertTrue(preview.executable)
@@ -162,7 +166,7 @@ class CommandFinanceExecutionTest {
         val partial=r.financialReviewState(book)
         verify(partial,4800,listOf(3000L,2000L),listOf(0L,2000L))
         assertEquals(2000L,partial.ledger.repayments.single().unexplainedMinor)
-        val complete=pending.copy(received=yen(5000),principal=yen(4800),interest=yen(200),fee=yen(0),clearingDate=row.date,
+        val complete=pending.copy(cashOnly=false,received=yen(5000),principal=yen(4800),interest=yen(200),fee=yen(0),clearingDate=row.date,
             expectedEventRevision=partial.ledger.visibleById.getValue(debit).revision,
             allocations=listOf(pending.allocations.first().copy(principalMinor=2900,interestMinor=100,feeMinor=0),
                 RepaymentAllocationInput(billId=b.id,principalMinor=1900,interestMinor=100,feeMinor=0,credited=yen(2000),creditEvidence="返済明細 B")))
@@ -329,11 +333,11 @@ class CommandFinanceExecutionTest {
         val debt=card(book,"カード",50000)
         val amounts=""""sourceAccountId":"$bank","debtAccountId":"$debt","date":"2026-11-02","paid":{"currency":"JPY","minor":50120},"principal":{"currency":"JPY","minor":50000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0}"""
         cycle(book,listOf(
-            step("payment","financialRepayment.save","""{$amounts,"sourceFee":{"currency":"JPY","minor":0},"paymentEvidence":"銀行明細"}"""),
+            step("payment","financialRepayment.save","""{$amounts,"paymentEvidence":"銀行明細"}"""),
             step("receipt","financialRepayment.confirm","""{$amounts,"eventId":${ref("payment","entry")},"received":{"currency":"JPY","minor":50000},"clearingDate":"2026-11-03","sourceFee":{"currency":"JPY","minor":120},"paymentEvidence":"振込手数料明細"}""")
         )){model,state->
             val pending=model.steps.single{it.stepId=="payment"}.objects.single{it.type=="repayment"}.after.jsonObject
-            assertEquals(JsonPrimitive(120),pending["unexplainedMinor"]);assertEquals(JsonNull,pending["receivedMinor"])
+            assertEquals(JsonPrimitive(120),pending["unexplainedMinor"]);assertEquals(JsonPrimitive(50000),pending["receivedMinor"]);assertEquals(JsonPrimitive("DERIVED"),pending["clearingSource"])
             assertEquals(JsonPrimitive("JPY"),pending["unexplainedCurrency"])
             val confirm=model.steps.single{it.stepId=="receipt"}
             assertTrue(confirm.requirements.any{it.kind==ConfirmationKind.USER_FACT})

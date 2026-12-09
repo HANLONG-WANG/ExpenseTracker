@@ -12,6 +12,10 @@ import java.util.UUID
     val defaults:String,val prerequisites:String,val confirmationTypes:List<ConfirmationKind>,val comparisonFields:List<String>,
     val description:String,val example:JsonObject,val undo:String,val mode:String="transactional",val unavailable:String="Reject the whole batch if this command's input or prerequisites fail; no step is skipped.")
 
+// Catalog shipped immediately before repayment clearing became a ledger effect in v52.
+internal const val REPAYMENT_CATALOG_V51="591c0f0b247519d122cff266cb67eaf9f190cb4eb7b2feccf5db5d7f904d5819"
+internal fun CommandPlan.hasRepaymentStep()=steps.any{it.command in setOf("financialRepayment.save","financialRepayment.confirm")}
+
 class CommandRegistry {
     private val maxSteps=500
     private val stepIdPattern="^[A-Za-z][A-Za-z0-9_-]{0,63}$"
@@ -61,13 +65,14 @@ class CommandRegistry {
         })
     }
     internal fun adapter(name:String)=adapters.singleOrNull{it.capability.name==name}?:error("不支持的命令 / 未対応のコマンド: $name")
-    fun parse(raw:String,bookId:String,contextDigest:String):CommandPlan {
+    fun parse(raw:String,bookId:String,contextDigest:String):CommandPlan=parse(raw,bookId,contextDigest,stored=false)
+    internal fun parse(raw:String,bookId:String,contextDigest:String,stored:Boolean):CommandPlan {
         require(raw.toByteArray(Charsets.UTF_8).size<=2*1024*1024){"方案超过2MB / プランが2MBを超えています"}
         val plan=commandJson.decodeFromString<CommandPlan>(raw)
         require(plan.format=="yohaku.command-plan"&&plan.version==1){"未知协议版本 / 未知のプロトコルバージョン"}
         require(UUID.fromString(plan.plan_id).toString()==plan.plan_id.lowercase()){"plan_id 必须为UUID / plan_id はUUIDが必要です"}
         require(plan.book_id==bookId){"账本不匹配 / 帳簿が一致しません"}
-        require(plan.catalog_digest==catalogDigest){"能力清单已变化 / 対応機能一覧が変わりました"}
+        require(plan.catalog_digest==catalogDigest || stored && plan.catalog_digest==REPAYMENT_CATALOG_V51 && plan.hasRepaymentStep()){"能力清单已变化 / 対応機能一覧が変わりました"}
         require(plan.context_digest==contextDigest){"账本上下文不匹配 / 帳簿コンテキストが一致しません"}
         require(plan.steps.size<=maxSteps){"步骤超过500，请拆分 / 500ステップを超えています。分割してください"}
         val prior=mutableMapOf<String,Map<String,String>>()

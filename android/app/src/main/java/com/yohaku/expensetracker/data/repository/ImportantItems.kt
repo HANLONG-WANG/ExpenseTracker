@@ -15,7 +15,7 @@ data class ImportantBillGroup(val key:ImportantBillGroupKey,val payments:List<Im
     val predictedCount=count-confirmedCount
     val hasUnconfirmed=predictedCount>0
     val outstandingMinor=payments.map{it.outstandingMinor}.knownTotal()
-    val cashRequiredMinor=payments.map{it.item}.filter{it.needsFunding}.map{it.amountMinor}.knownTotal()
+    val cashRequiredMinor=payments.map{it.item}.filter{it.needsFunding}.map{it.amountMinor.takeUnless{n->n==0L && it.issue=="FEE_PENDING"}}.knownTotal()
     val cashEstimated=payments.any{it.item.needsFunding&&it.item.estimated}
     val issues=payments.mapNotNull{it.item.issue}.distinct()
     val estimated=payments.any{it.item.estimated}||issues.isNotEmpty()
@@ -26,15 +26,15 @@ private fun List<Long?>.knownTotal():Long? = fold(0L as Long?){total,amount->
 }
 
 /** Presentation/reminder groups only; the underlying obligations and cash timeline stay per bill. */
-fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.item.kind in setOf("BILL","REQUEST")}
+fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.item.kind in setOf("BILL","BILL_GROUP","REQUEST")}
     .groupBy{it.item.debitKey()}
     .map{(key,payments)->ImportantBillGroup(key,payments)}
 
 private val CashTimelineItem.awaitingConfirmation get()=paidTowardEstimateMinor!=null||amountMinor==0L&&issue=="PENDING_CLEARING"
-private val CashTimelineItem.needsFunding get()=!awaitingConfirmation&&(amountMinor!=0L||issue=="FEE_PENDING")
+internal val CashTimelineItem.needsFunding get()=!awaitingConfirmation&&(amountMinor!=0L||issue=="FEE_PENDING")
 private fun CashTimelineItem.debitKey()=ImportantBillGroupKey(if(kind=="RECURRENCE")id else sourceId,scheduledDate,accountId,currency)
 private fun CashTimelineItem.paymentKey()=when(kind) {
-    "BILL","REQUEST","RECURRENCE"->debitKey()
+    "BILL","BILL_GROUP","REQUEST","RECURRENCE"->debitKey()
     "CARD_RECURRENCE"->if(accountId!=null)debitKey()else null
     else->null
 }
@@ -80,7 +80,7 @@ data class FinancialDeadline(val accountId:String,val accountName:String,val cur
 
 /** Payment already recorded but awaiting clearing remains an obligation, even with no more cash needed. */
 fun BookSnapshot.importantPayments(f:FinancialGraph,timeline:CashTimeline):List<ImportantPayment> = timeline.steps
-    .map{it.item}.filter{it.kind in listOf("REQUEST","BILL","RECURRENCE","CARD_RECURRENCE")}.map{item->
+    .map{it.item}.filter{it.kind in listOf("REQUEST","BILL","BILL_GROUP","RECURRENCE","CARD_RECURRENCE")}.map{item->
         val bill=if(item.kind=="BILL")f.bills.first{it.id==item.id.removePrefix("bill:")}else null
         val outstanding=if(bill==null)item.amountMinor else billOutstanding(bill).knownTotalMinor
         ImportantPayment(item,outstanding,bill?.confirmed==true||item.kind=="REQUEST"&&!item.estimated)

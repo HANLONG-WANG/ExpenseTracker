@@ -24,7 +24,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         !post.confirmed&&post.accountId==file.account_id&&post.deltaMinor!=0L&&
             (if(debt)post.deltaMinor>0 else post.deltaMinor<0)==(direction=="out")&&visibleById[post.eventId]?.kind in setOf("EXPENSE","INCOME","REFUND","TRANSFER")
     }
-    val transfers=if(direction=="in")repayments.filter{it.debtAccountId==file.account_id&&!it.platformConfirmed}.mapNotNull{visibleById[it.eventId]}else emptyList()
+    val transfers=if(direction=="in")repayments.filter{it.debtAccountId==file.account_id&&!it.hasPlatformEvidence}.mapNotNull{visibleById[it.eventId]}else emptyList()
     return PendingSettlements(posts,transfers)
 }
 

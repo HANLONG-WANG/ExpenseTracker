@@ -90,7 +90,7 @@ class RepaymentCardPresentationTest {
                 listOf(KnownBillInput("2026-10-20",1000,1000,0,bank)),1000,opening=true)))!!
             db.financialDao().bills(book,plan).single().id
         }
-        val payment=FinancialRepaymentInput(bank,card,Money(Currency.JPY,300),today.toString(),received=Money(Currency.JPY,300),principal=Money(Currency.JPY,300),
+        val payment=FinancialRepaymentInput(bank,card,Money(Currency.JPY,300),today.toString(),cashOnly=true,received=Money(Currency.JPY,300),principal=Money(Currency.JPY,300),
             interest=Money(Currency.JPY,0),fee=Money(Currency.JPY,0),allocations=listOf(RepaymentAllocationInput(billId=bill,principalMinor=300,interestMinor=0,feeMinor=0)))
         val event=runBlocking{
             // An unallocated loan payment must also be visible on its account card.
@@ -120,7 +120,7 @@ class RepaymentCardPresentationTest {
             ui.onNodeWithTag("lead-supporting").assertTextContains("¥1,000",substring=true)
             shot("$t-$l-credit-fully-paid-pending")
         }
-        runBlocking{repo.commitFinancialLedger(repo.previewRepayment(book,full.copy(platformConfirmed=true,received=Money(Currency.JPY,1000),clearingDate=today.toString(),sourceFee=Money(Currency.JPY,0))))}
+        runBlocking{repo.commitFinancialLedger(repo.previewRepayment(book,full.copy(cashOnly=false,platformConfirmed=true,received=Money(Currency.JPY,1000),clearingDate=today.toString(),sourceFee=Money(Currency.JPY,0))))}
         refresh()
         assertEquals(0L,snapshot().balance(snapshot().accounts.first{it.id==card}))
         for((t,l) in testLooks(this)){

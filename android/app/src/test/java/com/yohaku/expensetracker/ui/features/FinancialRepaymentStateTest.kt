@@ -39,31 +39,22 @@ class FinancialRepaymentStateTest {
         assertEquals(RepaymentSuggestion(null,null,null,null),repaymentSuggestion(row(pendingPrincipal=null,pendingFee=null,pending=null,cash=null),false))
         assertNull(repaymentSuggestion(row(pendingPrincipal=1000,pending=1000,cash=0),false).paid)
     }
-    @Test fun observedDebitConfirmsOnlyWithMatchingEvidenceAndRemembersCancellation() {
-        val target=row().copy(cashAccountId="bank")
-        val base=RepaymentDraft(source="bank",date=bill.date,clearingDate=bill.date,sourceFee="0")
-        val draft=repaymentDateDraft(base,listOf(target),emptySet(),Currency.JPY,true)
-        fun assess(d:RepaymentDraft)=d.assessClearing(Currency.JPY,Currency.JPY,bill.date,listOf(target))
-        assertFalse(assess(draft).confirmed)
-        val observed=assess(draft.copy(debitObserved=true))
-        assertTrue(observed.confirmed);assertEquals("1000",observed.received)
-        val changed=assess(observed.copy(paid="1120"))
-        assertFalse(changed.confirmed);assertEquals("",changed.received)
-        assertEquals("1000",changed.principal);assertEquals("0",changed.interest)
-        assertEquals(observed.rows,changed.rows)
-        assertFalse(assess(observed.copy(sourceFee="")).confirmed)
-        assertFalse(assess(observed.copy(source="another")).confirmed)
-        assertFalse(assess(observed.copy(date="2026-11-20")).confirmed)
-        val cancelled=assess(observed.copy(confirmationChoice=false))
-        assertFalse(assess(Json.decodeFromString<RepaymentDraft>(Json.encodeToString(cancelled))).confirmed)
+    @Test fun deriveKnownChargesPartialContractAndUnexplainedExcess() {
+        fun yen(n:Long)=com.yohaku.expensetracker.domain.model.Money(Currency.JPY,n)
+        val input=com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput("bank","card",yen(1200),bill.date,
+            allocations=listOf(com.yohaku.expensetracker.domain.finance.RepaymentAllocationInput(billId=bill.id)))
+        val targets=mapOf(bill.id to (RepaymentSuggestion(1100,1000,100,0) to com.yohaku.expensetracker.domain.finance.AllocationOrder.FEES_FIRST))
+        val over=deriveRepaymentClearing(input,Currency.JPY,targets)
+        assertEquals("DERIVED",over.source.name);assertEquals(yen(1100),over.input.received)
+        assertEquals(yen(300),deriveRepaymentClearing(input.copy(paid=yen(400)),Currency.JPY,targets).input.principal)
+        assertEquals("NONE",deriveRepaymentClearing(input,Currency.CNY,targets).source.name)
     }
-
     @Test fun paymentDifferenceUsesKnownCurrencyAndReceiptFirst() {
         fun jpy(n:Long)=com.yohaku.expensetracker.domain.model.Money(Currency.JPY,n)
         val input=com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput("bank","loan",jpy(50120),bill.date,
             principal=jpy(50000),interest=jpy(0),fee=jpy(0),sourceFee=jpy(0))
         assertEquals(jpy(120),input.unexplainedPayment("JPY"))
-        assertNull(input.copy(sourceFee=null).unexplainedPayment("JPY"))
+        assertEquals(jpy(120),input.copy(sourceFee=null).unexplainedPayment("JPY"))
         assertEquals(jpy(0),input.copy(received=jpy(50120)).unexplainedPayment("JPY"))
         val foreign=input.copy(principal=null,interest=null,fee=null,received=com.yohaku.expensetracker.domain.model.Money(Currency.CNY,240000))
         assertNull(foreign.unexplainedPayment("CNY"))

@@ -81,7 +81,7 @@ class ExpectedIncomeProjectionTest {
         assertEquals("UNKNOWN_CONVERSION",timeline.steps.single().item.issue)
         val attention=foreignBank.financialAttention(foreignBill,day.toString(),timeline,emptySet())
         assertTrue(attention.none{it.kind=="BILL"||it.kind=="DEBT_ATTENTION"})
-        assertTrue(attention.any{it.reason=="PENDING_CLEARING"})
+        assertFalse(attention.any{it.reason=="PENDING_CLEARING"})
         val actual=pending.cashTimeline(x.graph,day,day,setOf(x.plan.id)).steps.single().item
         assertEquals(0L,actual.accountDeltaMinor);assertFalse(actual.estimated)
     }

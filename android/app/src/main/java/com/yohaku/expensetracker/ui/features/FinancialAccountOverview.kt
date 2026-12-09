@@ -119,12 +119,13 @@ import java.time.*
     YButton(word("记录还款","返済を記録"),{onRepayDate(due)},Modifier.fillMaxWidth().testTag("finance-overview-repay"),primary=true)
     AccountTaskActions({onStatement((due?:today).take(7))},onPlan,onMore)
     if(a.type=="CREDIT")UndoLocalReview(vm,s.book.id,"single:${a.id}")
-    val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&s.visibleEvents.any{e->e.id==it.eventId}}
+    LegacyRepaymentCard(s,a,vm,onPayment)
+    val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.hasPlatformEvidence&&!it.legacyPending&&s.visibleEvents.any{e->e.id==it.eventId}}
     if(waiting.isNotEmpty()) {
-        ThemeSection(word("已付款待确认","支払済み・確認待ち"),"AWAITING CLEARING")
+        ThemeSection(word("付款历史","支払履歴"),"PAYMENTS")
         waiting.forEach{p->val e=s.visibleEvents.first{it.id==p.eventId}
             RecordFacts(listOf(word("实际付款","実支払") to (e.date+" · "+s.accountMoney(e).display()),word("目标本金","返済先元金") to financialAmount(c,p.principalMinor)))
-            YButton(word("核对这笔实际付款","この実支払を確認"),{onPayment(e)},Modifier.testTag("finance-pending-${e.id}"))
+            YButton(word("补充平台明细","返済先の明細を追加"),{onPayment(e)},Modifier.testTag("finance-pending-${e.id}"))
         }
     }
     if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan)
@@ -213,4 +214,40 @@ import java.time.*
     }
     if(summary.unplanned.isNotEmpty())YText(word("另有${summary.unplanned.size}笔未安排记录，尚不能确定还款月份。","予定未補完の記録が別に${summary.unplanned.size}件あり、支払月は未確定です。"),12,color=LocalYohaku.current.warm)
     YButton(word("管理逐期计划","各回の予定を管理"),onPlan,Modifier.testTag("statement-plans"))
+}
+
+@Composable private fun LegacyRepaymentCard(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onPayment:(EventEntity)->Unit) {
+    val pending=s.repayments.count{it.debtAccountId==account.id && it.legacyPending && it.eventId in s.visibleById}
+    if(pending==0)return
+    var preview by remember(account.id){mutableStateOf<LegacyClearingReview?>(null)}
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    FinancialRepaymentSummary(word("旧还款","過去の返済"),"legacy-repayment-card"){
+        YText(word("$pending 笔旧还款尚未减少欠款","過去の返済 ${pending} 件が債務に未反映です"),14)
+        YButton(word("预览可入账的清偿","反映できる返済を確認"),{vm.execute{preview=vm.repository.previewLegacyClearing(s.book.id,account.id)}},Modifier.testTag("legacy-repayment-open"),enabled=!busy)
+    }
+    preview?.let{review->
+        YSheet(word("旧还款清偿预览","過去の返済の確認"),{preview=null}){
+            review.rows.forEach{row->
+                val ledger=review.before.ledger
+                val graph=review.before.finance
+                val event=row.event
+                val payer=ledger.accounts.first{it.id==event.accountId}
+                val amount=ledger.accountMoney(event).display()
+                YText(event.date+" · "+word("${payer.name} 扣款 $amount","${payer.name} 引落 $amount"),14)
+                ledger.repaymentAllocations.filter{it.eventId==event.id}.forEach{allocation->
+                    val bill=graph.bills.find{it.id==allocation.billId}
+                    val contract=graph.contracts.find{it.id==allocation.contractId}
+                    if(bill!=null){
+                        val plan=graph.plans.first{it.id==bill.planId}
+                        YText(plan.name+" · "+word("第${bill.number}期","第${bill.number}回")+" · "+bill.date,12)
+                    }else if(contract!=null)YText(contract.name,12)
+                }
+                RecordFacts(listOf(word("减少本金","元金の減少額") to (row.principal?.display()?:word("待补资料","追加情報が必要"))))
+                row.missing?.let{YText(word(it.substringBefore(" / "),it.substringAfter(" / ")),12)
+                    YLink(word("补充原付款","元の支払に追記"),{preview=null;onPayment(row.event)})}
+            }
+            YButton(word("应用已预览的清偿","確認した返済を反映"),{vm.execute{vm.repository.applyLegacyClearing(review);preview=null}},
+                modifier=Modifier.testTag("legacy-repayment-apply"),primary=true,enabled=!busy&&review.rows.any{it.principal!=null})
+        }
+    }
 }

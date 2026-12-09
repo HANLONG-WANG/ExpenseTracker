@@ -49,8 +49,6 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         debtAttentionItems(a,f,summary,asOf).groupBy{it.reason}.forEach{(reason,rows)->
             add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,name=rows.size.toString()))
         }
-        val pending=repayments.filter{it.debtAccountId==a.id&&!it.platformConfirmed&&visibleEvents.any{e->e.id==it.eventId}}
-        pending.forEach{add(FinancialAttention("clearing:${it.eventId}","RECORD",a.id,it.eventId,"PENDING_CLEARING"))}
         if(repaymentPrincipalNeedingAllocation(f,a.id,stalePlanIds)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
     }
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}

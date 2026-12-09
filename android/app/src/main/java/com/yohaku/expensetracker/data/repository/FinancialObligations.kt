@@ -5,7 +5,7 @@ import java.lang.Math.addExact
 import java.lang.Math.subtractExact
 
 fun BookSnapshot.appliedRepaymentAllocations(excludeEventId:String?=null):List<FinancialRepaymentAllocationEntity> {
-    val ids=repayments.filter{it.platformConfirmed&&it.eventId!=excludeEventId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
+    val ids=repayments.filter{it.clearingApplied&&it.eventId!=excludeEventId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
     return repaymentAllocations.filter{it.eventId in ids}
 }
 data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long,val paidPrincipalMinor:Long,val paidFeeMinor:Long,val paidPlatformFeeMinor:Long,val feeUnknown:Boolean=bill.hasUnknownPredictedFee()) {
@@ -24,8 +24,15 @@ fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?
 }
 fun BookSnapshot.contractRemaining(contract:DebtContractEntity,excludeEventId:String?=null):Long =
     appliedRepaymentAllocations(excludeEventId).filter{it.contractId==contract.id}.fold(contract.principalMinor){left,p->subtractExact(left,p.principalMinor!!)}
+/** Before the dedicated repayment table, a confirmed debt posting was the only clearing fact. */
+private fun BookSnapshot.legacyPrincipalPostings(accountId:String):List<PostingEntity> {
+    val dedicated=repayments.map{it.eventId}.toSet()
+    return postings.filter{it.accountId==accountId && it.deltaMinor<0 && it.eventId !in dedicated &&
+        visibleById[it.eventId]?.kind=="REPAYMENT"}
+}
 fun BookSnapshot.unallocatedRepaymentPrincipal(accountId:String):Long {
-    return repayments.filter{it.platformConfirmed&&it.debtAccountId==accountId&&visibleEvents.any{e->e.id==it.eventId}}.fold(0L){sum,p->
+    val legacy=legacyPrincipalPostings(accountId).fold(0L){n,p->subtractExact(n,p.deltaMinor)}
+    return repayments.filter{it.clearingApplied&&it.debtAccountId==accountId&&visibleEvents.any{e->e.id==it.eventId}}.fold(legacy){sum,p->
         val allocated=repaymentAllocations.filter{it.eventId==p.eventId}.fold(0L){n,a->addExact(n,a.principalMinor!!)}
         addExact(sum,subtractExact(p.principalMinor!!,allocated))
     }
@@ -43,9 +50,10 @@ fun BookSnapshot.planRepaymentAllocations(plan:FinancialPlanEntity,finance:Finan
 /** Display/action amount only. Callers supply staleness from financialPredictionStale,
  * which includes poolFacts' repaymentShare validation; raw shares remain available to editors. */
 fun BookSnapshot.repaymentPrincipalNeedingAllocation(finance:FinancialGraph,accountId:String,stalePlanIds:Set<String>):Long {
-    val repayments=repayments.filter{it.platformConfirmed&&it.debtAccountId==accountId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
+    val repayments=repayments.filter{it.clearingApplied&&it.debtAccountId==accountId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
+    val applied=repayments+legacyPrincipalPostings(accountId).map{it.eventId}
     val assigned=finance.plans.filter{it.active&&it.origin=="POOL"&&it.accountId==accountId&&it.id !in stalePlanIds}
         .mapNotNull{poolInput(it)?.takeIf{pool->pool.facts!=null&&pool.facts.issues.isEmpty()}}
-        .flatMap{it.unallocatedShares.entries}.filter{it.key in repayments}.fold(0L){sum,share->addExact(sum,share.value)}
+        .flatMap{it.unallocatedShares.entries}.filter{it.key in applied}.fold(0L){sum,share->addExact(sum,share.value)}
     return subtractExact(unallocatedRepaymentPrincipal(accountId),assigned)
 }

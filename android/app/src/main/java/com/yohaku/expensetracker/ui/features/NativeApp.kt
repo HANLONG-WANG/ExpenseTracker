@@ -98,6 +98,9 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     var requestedDestination by rememberSaveable{mutableStateOf<String?>(null)}
     var recurringInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
     var financialInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
+    var homeBills by rememberSaveable{mutableStateOf(arrayListOf<String>())}
+    var homeAmount by rememberSaveable{mutableStateOf<Long?>(null)}
+    var homeDate by rememberSaveable{mutableStateOf<String?>(null)}
     var repaymentItem by rememberSaveable{mutableStateOf<String?>(null)}
     var riskAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeTarget by rememberSaveable{mutableStateOf<String?>(null)}
@@ -302,10 +305,17 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     chrome.top()
                     when(baseRoute) {
                         "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today,::openRecord)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{item->
-                            if(item.kind in setOf("REQUEST","BILL")){
-                                selectedAccountId=item.sourceId;repaymentItem=item.id;sheet="upcoming-repayment"
+                            if(item.kind in setOf("REQUEST","BILL","BILL_GROUP")){
+                                homeAmount=item.amountMinor;homeBills=ArrayList(item.periodBillIds);homeDate=item.scheduledDate;selectedAccountId=item.sourceId;repaymentItem=item.id;sheet="upcoming-repayment"
                             }else openTimelineItem(item)
-                        },{group->openFinancial(group.sourceId,group.scheduledDate.take(7))},{openAttention(it)},{vm.navigate("reminders")})})
+                        },{group->
+                            val members=group.funding
+                            if(members.all{it.kind=="BILL"} && group.key.accountId!=null){
+                                homeAmount=group.cashRequiredMinor;selectedAccountId=group.key.sourceId;homeDate=group.key.scheduledDate
+                                homeBills=ArrayList(members.map{it.id.removePrefix("bill:")})
+                                repaymentItem="group";sheet="upcoming-repayment"
+                            }else openFinancial(group.key.sourceId,group.key.scheduledDate.take(7))
+                        },{openAttention(it)},{vm.navigate("reminders")})})
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
                         "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"})
                         "accounts"->{
@@ -392,7 +402,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     val item=repaymentItem
                     finance?.takeIf{it.book.id==book.id}?.let{f->if(debt!=null&&item!=null)
                         FinancialRepaymentEditor(snapshot,debt,f,vm,{sheet=null},billId=item.takeIf{it.startsWith("bill:")}?.substringAfter(':'),
-                            requestId=item.takeIf{it.startsWith("request:")}?.substringAfter(':'))
+                            requestId=item.takeIf{it.startsWith("request:")}?.substringAfter(':'),periodBillIds=homeBills.takeIf{it.isNotEmpty()}?.toSet(),paymentDate=homeDate,homeDebit=true,homeAmount=homeAmount)
                     }
                 }
                 "cash-risk"->riskAccountId?.let{id->FinancialRiskActions(snapshot,vm,id,{sheet=null},{openTimelineItem(it)},{sheet=null;vm.navigate("forecast")},{incomeAccount=it;incomeTarget=null;incomeArriving=false;sheet="outlook-income"},{from,to->sheet=null;requestEntry(EntryKind.TRANSFER,from,toAccountId=to)},{sheet=null;requestEntry(EntryKind.INCOME,it)})}

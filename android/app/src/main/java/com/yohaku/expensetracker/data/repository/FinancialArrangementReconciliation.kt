@@ -197,7 +197,7 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
     val others=sourcePool?.let{otherReviewedPoolTransfers(s,next,it.id,target.id)}.orEmpty()
     val at=if(poolProof==null)subtractExact(gross,originalFacts.principalFacts().filter{it.date<=effective}.sumOf{it.principalMinor})else
         addExact(subtractExact(poolProof.balanceMinor()!!,others.filter{it.effectiveDate<=effective}.sumOf{it.principalMinor}),others.flatMap{a->next.plans.first{it.id==a.targetPlanId}.reconciliation()?.refunds.orEmpty()}.filter{it.fact.date<=effective}.sumOf{it.targetMinor})
-    val afterPayments=if(sourcePool!=null)poolFacts(s,next,json.decodeFromString(sourcePlan.termsJson!!),validateArrangements=false).payments.filter{it.date>effective}.sumOf{addExact(it.allocations.sumOf{row->row.principalMinor!!},it.explicitMinor?:0)}else originalFacts.repayments.filter{it.repayment.platformConfirmed&&it.repayment.clearingDate!!>effective}.flatMap{it.allocations}.sumOf{it.principalMinor!!}
+    val afterPayments=if(sourcePool!=null)poolFacts(s,next,json.decodeFromString(sourcePlan.termsJson!!),validateArrangements=false).payments.filter{it.date>effective}.sumOf{addExact(it.allocations.sumOf{row->row.principalMinor!!},it.explicitMinor?:0)}else originalFacts.repayments.filter{it.repayment.clearingApplied&&it.repayment.clearingDate!!>effective}.flatMap{it.allocations}.sumOf{it.principalMinor!!}
     val restoredRefunds=refunds.filter{it.fact.date>effective}.flatMap{it.bills}.sumOf{it.principalMinor}
     val originalPrincipal=retainedOriginal.map{s.billOutstanding(it).principalMinor}.knownTotal()?:return failed("arrangement.reviewOriginalPrincipal")
     val reserved=addExact(originalPrincipal,addExact(afterPayments,restoredRefunds))
@@ -214,8 +214,8 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
     val plan=target.copy(principalMinor=subtractExact(principal,refunds.filter{it.fact.date>effective}.sumOf{it.targetMinor}),reconciliationJson=json.encodeToString(record),termsJson=definition?.let{json.encodeToString(it)},revision=target.revision+1)
     next=next.copy(plans=next.plans.map{when(it.id){old.id->sourcePlan;plan.id->plan;else->it}})
     val targetFacts=predictionFacts(s,next,plan.id,plan.sourceEventId,LocalDate.now(clock).toString())
-    if(destinationPool==null&&targetFacts.repayments.any{it.repayment.platformConfirmed&&it.repayment.clearingDate!!<effective})return failed("arrangement.reviewEarlierClearing")
-    val remaining=if(destinationPool!=null)plan.principalMinor!! else subtractExact(plan.principalMinor!!,targetFacts.repayments.filter{it.repayment.platformConfirmed}.flatMap{it.allocations}.sumOf{it.principalMinor!!})
+    if(destinationPool==null&&targetFacts.repayments.any{it.repayment.clearingApplied&&it.repayment.clearingDate!!<effective})return failed("arrangement.reviewEarlierClearing")
+    val remaining=if(destinationPool!=null)plan.principalMinor!! else subtractExact(plan.principalMinor!!,targetFacts.repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.sumOf{it.principalMinor!!})
     if(remaining<0||destinationPool==null&&retainedTarget.mapNotNull{s.billOutstanding(it).principalMinor}.sum()>remaining)return failed("arrangement.reviewPrincipalCap")
     val outgoing=next.arrangements.any{it.originalPlanId==plan.id}
     val datesValid=definition?.terms?.let{t->t.paymentDates.none{it<effective}&&t.accrualWindows.all{it.start<=it.end}}?:true
