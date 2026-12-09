@@ -15,7 +15,8 @@ data class FinancialExpenseChange(val month:String,val beforeMinor:Long,val afte
 class FinancialLedgerReview internal constructor(
     internal val before:FinancialReviewState,val change:PreparedLedgerChange?,val contract:DebtContractEntity?,
     val borrowingInput:FinancialBorrowingInput?,val repaymentInput:FinancialRepaymentInput?,
-    val balances:List<AccountBalanceChange>,val expenses:List<FinancialExpenseChange>,val after:BookSnapshot,val planImpacts:List<FinancialPlanImpact>,val limitImpacts:List<FinancialCreditLimitChange>,val unallocatedPrincipalMinor:Long, val firstPool:FinancialPredictionReview?=null,val clearingNote:String?=null
+    val balances:List<AccountBalanceChange>,val expenses:List<FinancialExpenseChange>,val after:BookSnapshot,val planImpacts:List<FinancialPlanImpact>,val limitImpacts:List<FinancialCreditLimitChange>,val unallocatedPrincipalMinor:Long, val firstPool:FinancialPredictionReview?=null,val clearingNote:String?=null,
+    val affectedDeclarations:List<StatementNoActivityEntity> = emptyList()
 )
 
 private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapshot {
@@ -30,7 +31,7 @@ private fun BookSnapshot.projectFinance(change:PreparedLedgerChange):BookSnapsho
         repayments=if(change.repayment==null)repayments else repayments.filter{it.eventId!=e.id}+change.repayment,
         repaymentAllocations=if(change.repayment==null)repaymentAllocations else repaymentAllocations.filter{it.eventId!=e.id}+change.repaymentAllocations)
 }
-private fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null,clearingNote:String?=null):FinancialLedgerReview {
+private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,change:PreparedLedgerChange?,contract:DebtContractEntity?,borrow:FinancialBorrowingInput?,repay:FinancialRepaymentInput?,poolRequest:FinancialPredictionInput?=null,clearingNote:String?=null):FinancialLedgerReview {
     val before=state.ledger;val next=if(change!=null)before.projectFinance(change)else {val value=requireNotNull(contract);before.copy(contracts=before.contracts.filter{it.id!=value.id}+value)}
     val balances=before.accounts.mapNotNull{a->val old=before.balance(a);val after=next.balance(a);if(old==after)null else AccountBalanceChange(a,old,after)}
     val months=(before.expenseComponents.filter{it.eventId==change?.event?.id}.map{it.date.take(7)}+change?.components.orEmpty().map{it.date.take(7)}+
@@ -53,7 +54,12 @@ private fun LedgerRepository.financialReview(state:FinancialReviewState,change:P
         require(borrow?.mode==FinanceMode.CREDIT_LINE && !borrow.opening && borrow.accountId==it.accountId && it.mode==borrow.mode && it.planId==null)
         prepareFinancialPool(state.copy(ledger=next,finance=nextFinance),it)
     }
-    return FinancialLedgerReview(state,change,contract,borrow,repay,balances,expenses,next,impacts,limits,unallocated,firstPool,clearingNote)
+    fun review(invalidated:List<StatementNoActivityEntity>)=FinancialLedgerReview(state,change,contract,borrow,repay,balances,
+        expenses,next,impacts,limits,unallocated,firstPool,clearingNote,invalidated)
+    val prepared=review(emptyList())
+    if(repay==null)return prepared
+    val invalidated=previewDeclarationWrite(before,state.finance){writeFinancialLedger(prepared)}
+    return if(invalidated.isEmpty())prepared else review(invalidated)
 }
 private fun requireMoney(money:Money,currency:String,positive:Boolean=false) {
     require(money.currency.name==currency&&if(positive)money.minor>0 else money.minor>=0){"请核对币种与金额 / 通貨と金額を確認してください"}
@@ -124,7 +130,7 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
     prepareRepayment(financialReviewState(bookId),input)
 }
 
-internal fun LedgerRepository.prepareRepayment(state:FinancialReviewState,requested:FinancialRepaymentInput):FinancialLedgerReview {
+internal suspend fun LedgerRepository.prepareRepayment(state:FinancialReviewState,requested:FinancialRepaymentInput):FinancialLedgerReview {
     val s=state.ledger
     val bookId=s.book.id
     val unit=Currency.valueOf(requireNotNull(s.accounts.find{it.id==requested.debtAccountId}){"请选择本账本债务账户 / この帳簿の債務口座を選択してください"}.currency)
@@ -259,6 +265,11 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
 
 suspend fun LedgerRepository.commitFinancialLedger(review:FinancialLedgerReview):String?=db.withTransaction {
     if(financialReviewState(review.before.ledger.book.id)!=review.before)return@withTransaction null
+    if(review.repaymentInput==null)return@withTransaction writeFinancialLedger(review)
+    checkDeclarationWrite(review.before.ledger,review.before.finance,{it==review.affectedDeclarations}){writeFinancialLedger(review)}
+}
+
+private suspend fun LedgerRepository.writeFinancialLedger(review:FinancialLedgerReview):String {
     for(impact in review.planImpacts)archiveExistingPlan(impact.original,impact.originalBills,predictionFacts(review.before.ledger,review.before.finance,impact.original.id,impact.original.sourceEventId,LocalDate.now(clock).toString()))
     // If an automatically matched debit changes one of the reviewed dates, keep its
     // previous facts on the original bank row. Matching must not select another event for it.
@@ -278,7 +289,7 @@ suspend fun LedgerRepository.commitFinancialLedger(review:FinancialLedgerReview)
         require(pool.calculation is Calculation.Ready)
         writeFinancialPrediction(pool,"BORROWING",saved)
     }
-    saved
+    return saved
 }
 
 suspend fun LedgerRepository.linkFinancialContractPlan(bookId:String,contractId:String,planId:String)=db.withTransaction {

@@ -40,7 +40,7 @@ internal class NoActivityAdapter:LedgerAdapter() {
     override val capability=ledgerCapability("statement.confirmNoActivity",descriptorSchema(NoActivityInput.serializer().descriptor),
         defaults="account, from and to required. Literal existing account ID and inclusive ISO dates.",
         prerequisites="Uploaded records must authorize the account and the complete new and replaced intervals. Bank or credit account, from opening through the review date. No source rows, components, issues or ledger postings.",
-        description="Ask the user to confirm zero transactions for this interval on the phone. A declaration with the same start date is replaced. The whole batch can be undone.",
+        description="Ask the user to confirm zero transactions for this interval on the phone. A declaration with the same start date is replaced. Withdraw just this declaration in reconciliation history, or undo the whole command in command history. MANUAL declarations are made on the phone.",
         example="""{"account":"bank-id","from":"2026-11-01","to":"2026-11-15"}""").let{it.copy(confirmationTypes=it.confirmationTypes+ConfirmationKind.USER_FACT)}
 
     override fun validate(input:JsonObject) {

@@ -104,6 +104,21 @@ class StatementReviewStorageTest {
         try{repo.previewStatementDifference(book,other.file_id,other.rows.single().row_id,foreign.postingId,"");fail("cross account")}catch(_:IllegalArgumentException){}
         assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
     }
+    @Test fun supplementalPostingReopensItsBankPostingDate()=runBlocking {
+        val occurred="2026-10-14";val posted="2026-10-16"
+        val source=file("950").let{it.copy(from=occurred,to=occurred,date_basis="occurred_date",
+            rows=listOf(it.rows.single().copy(occurred_date=occurred,posted_date=posted)))}
+        save(source)
+        repo.confirmNoActivity(book,account,posted,posted)
+        val row=source.rows.single()
+        val action=StatementAction.Add(StatementSupplementSeed(book,account,row,EntryKind.EXPENSE,occurred,posted,batchId=source.file_id),category)
+        val trial=repo.previewStatementActions(book,source.file_id,listOf(action))
+        assertEquals(posted,trial.affectedDeclarations.single().from)
+        assertTrue(state().events.isEmpty())
+        assertTrue(repo.commitStatementActions(trial))
+        assertFalse(repo.evaluateStatementDeclaration(book,account,posted,posted).eligible(StatementDeclarationMode.NO_ACTIVITY))
+    }
+
     @Test fun excludedSupplementRecomputesBankAndOneConfirmationCanBeUndoneWithSourceIntact()=runBlocking {
         val one=file("950")
         val source=one.copy(rows=one.rows+one.rows.single().copy(row_id=repo.id(),summary="別店",settlement=FileMoney("JPY","500")))

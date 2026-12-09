@@ -57,6 +57,31 @@ class DatabaseUpgradeTest {
         }finally{db.close();context.deleteDatabase(name)}
     }
 
+    @Test fun version52KeepsTheLegacyDeclarationAndUndoVersion()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="declaration-v52.db"
+        context.deleteDatabase(name)
+        val original=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        val repo=LedgerRepository(original)
+        val book=repo.createBook("照合",Currency.JPY)
+        val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        val old=StatementNoActivityEntity(book,bank,"2026-10-01","2026-10-31",10)
+        original.fileWorkflowDao().putNoActivity(old)
+        original.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{
+            restoreFixtureDatabase(it,52,"com.yohaku.expensetracker.data.db.YohakuDatabase/52.json")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            assertEquals(old,db.fileWorkflowDao().noActivity(book).first().single())
+            val key=buildJsonObject{put("bookId",book);put("accountId",bank);put("from",old.from)}
+            val after=JsonObject(key+mapOf("to" to JsonPrimitive(old.to),"confirmedAt" to JsonPrimitive(10)))
+            val record=UndoRecord(emptyList(),emptyList(),emptyList(),listOf(UndoRowChange("statement_no_activity",key,null,after)),version=3,databaseVersion=52)
+            val upgraded=CommandUndoJournal(LedgerRepository(db),book).migratedRecord(record).rows.single().after
+            assertEquals(JsonNull,upgraded["mode"]);assertEquals(JsonNull,upgraded["manualSnapshotJson"])
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version50AddsNoActivityAlongsideExistingSkips()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="no-activity-v50.db"

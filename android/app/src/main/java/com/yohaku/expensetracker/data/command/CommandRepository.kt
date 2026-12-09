@@ -362,7 +362,17 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             val stepChanges=journal.changes(stepRows,after=afterStepRows)
             touchedRows+=stepChanges
             val referenceBasis=journal.referenceBasis(adapter.capability.inputSchema,normalized.input,run,stepRows,afterStepRows)
-            val effect=run.finishLedgerEffect(normalized,rawEffect,stepChanges,referenceBasis)
+            val declarationEffects=if(stepChanges.any{it.table in setOf("postings","events","statement_decisions","financial_bills")}) {
+                val after=run.state()
+                ledger.declarationChanges(before.ledger,after.ledger,before.finance,after.finance).map{change->
+                    val row=change.row
+                    fun facts(valid:Boolean)=buildJsonObject{
+                        put("accountId",row.accountId);put("from",row.from);put("to",row.to);put("valid",valid)
+                    }
+                    ObjectEffect("statementValidity","${row.accountId}:${row.from}",facts(!change.validAfter),facts(change.validAfter))
+                }
+            }else emptyList()
+            val effect=run.finishLedgerEffect(normalized,rawEffect.copy(objects=rawEffect.objects+declarationEffects),stepChanges,referenceBasis)
             review?.bindVersions(step.id,stepChanges+referenceBasis)
             if(isBatchStep)try {
                 requireNotNull(review).add(normalized,effect,before,run.state(),batches,

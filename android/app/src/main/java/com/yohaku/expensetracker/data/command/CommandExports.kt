@@ -166,7 +166,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             workflows+=ContextItem("declaration:$account:$from:$to","statement_no_activity","$from — $to",buildJsonObject {
                 put("accountId",account);put("from",from);put("to",to)
                 sources.singleOrNull{it.row.from==from && it.row.to==to}?.let{whole->
-                    put("confirmedAt",whole.row.confirmedAt);put("valid",whole.valid)
+                    put("mode",whole.mode.name);put("confirmedAt",whole.row.confirmedAt);put("valid",whole.valid)
                     put("hasReconciledRows",whole.evaluation.rows.any{it.resolved})
                 }
             })

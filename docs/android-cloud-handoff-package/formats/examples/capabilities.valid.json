@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "a873cd97451f0d3b6cf2ebb04474cdc8656d95937791435d910253d901e266d7",
+    "catalogDigest": "9d1b32da5383ff634f6bfa1ecd6b8aa6f92f41dd6e1a136fcf525bf96503ce1e",
     "commands": [
         {
             "comparisonFields": [
@@ -18390,7 +18390,7 @@
                 "USER_FACT"
             ],
             "defaults": "account, from and to required. Literal existing account ID and inclusive ISO dates.",
-            "description": "Ask the user to confirm zero transactions for this interval on the phone. A declaration with the same start date is replaced. The whole batch can be undone.",
+            "description": "Ask the user to confirm zero transactions for this interval on the phone. A declaration with the same start date is replaced. Withdraw just this declaration in reconciliation history, or undo the whole command in command history. MANUAL declarations are made on the phone.",
             "example": {
                 "account": "bank-id",
                 "from": "2026-11-01",

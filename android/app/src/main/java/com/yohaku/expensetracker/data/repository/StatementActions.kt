@@ -35,7 +35,8 @@ internal fun BookSnapshot.statementCategorySuggestion(row:StatementRow,kind:Entr
 internal data class StatementActionBasis(val state:FinancialReviewState,val batches:List<StatementBatchEntity>,
     val decisions:List<StatementDecisionEntity>,val today:LocalDate)
 internal data class StatementActionReview(val basis:StatementActionBasis,val batchId:String,val actions:List<StatementAction>,
-    val token:String,val impact:StatementPeriodImpact,val periods:List<Pair<FinancialBillEntity?,FinancialBillEntity?>>)
+    val token:String,val impact:StatementPeriodImpact,val periods:List<Pair<FinancialBillEntity?,FinancialBillEntity?>>,
+    val affectedDeclarations:List<StatementNoActivityEntity>)
 
 internal suspend fun LedgerRepository.statementBasis(bookId:String)=StatementActionBasis(financialReviewState(bookId),
     db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first(),LocalDate.now(clock))
@@ -253,7 +254,8 @@ internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batc
             }
             val plans=after.finance.plans.filter{it.sourceEventId in related}.map{it.id}.toSet()
             val periods=(beforeBills.keys+afterBills.keys).map{beforeBills[it] to afterBills[it]}.filter{(a,b)->a!=b||b?.planId in plans}
-            throw StatementTrial(StatementActionReview(basis,batchId,actions.toList(),token,impact,periods))
+            throw StatementTrial(StatementActionReview(basis,batchId,actions.toList(),token,impact,periods,
+                affectedDeclarations(basis.state.ledger,after.ledger,basis.state.finance,after.finance)))
         }
     }catch(done:StatementTrial){return done.review}
 }
@@ -261,9 +263,12 @@ internal suspend fun LedgerRepository.commitStatementActions(review:StatementAct
     val bookId=review.basis.state.ledger.book.id
     val scope="batch:${review.batchId}"
     if(!isCurrentLocalReview(bookId,scope,review.token)||statementBasis(bookId)!=review.basis)return@withTransaction false
-    withLocalReviewUndo(bookId,scope,review.batchId) {
-        review.actions.forEach{applyStatementAction(bookId,review.batchId,it)}
-    }
+    val applied=checkDeclarationWrite(review.basis.state.ledger,review.basis.state.finance,{it==review.affectedDeclarations}){
+        withLocalReviewUndo(bookId,scope,review.batchId) {
+            review.actions.forEach{applyStatementAction(bookId,review.batchId,it)}
+        }
+        true
+    } ?: return@withTransaction false
     dropLocalReview(bookId,scope)
-    true
+    applied
 }

@@ -150,6 +150,12 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             val baseRoute=if(returnPage=="detail")detailReturnRoute else returnPage
             var managedAccountId by rememberSaveable(book.id){mutableStateOf<String?>(null)}
             fun openRecord(event:EventEntity){selectedEventId=event.id;detailReturnRoute=baseRoute;vm.navigate("detail")}
+            fun editRecord(event:EventEntity) {
+                selectedEventId=event.id
+                if(event.kind in listOf(EntryKind.BORROWING.name,EntryKind.REPAYMENT.name))sheet="finance-edit"
+                else if(snapshot.draft!=null){pendingRecordAction="edit";sheet="record-existing-draft"}
+                else vm.editEntry(snapshot,event)
+            }
             fun startRequestedEntry(current:BookSnapshot) {
                 requestedTemplate?.let{id->
                     val template=current.templates.firstOrNull{it.id==id}
@@ -320,7 +326,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                             (id!=book.id || v !in retained).also{if(it)financialPages.removeState("statement/$id/$v")}
                         }
                     }
-                    financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},Modifier.weight(1f),chrome)}}
+                    financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},::editRecord,
+                        {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),chrome)}}
 
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},Modifier.weight(1f),chrome)}
                 else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
@@ -384,7 +391,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
                 if(recordMerchantHistory)MerchantHistorySheet(snapshot.book.id,vm,MerchantHistoryScope(
                     objectType=if(event.kind==EntryKind.REFUND.name)MerchantObjectType.REFUND else MerchantObjectType.EVENT,objectId=event.id),{recordMerchantHistory=false})
-                else YSheet(word("这一笔的详情","この一筆の詳細"),{vm.back()},detailScroll){Detail(snapshot,event,{if(event.kind in listOf(EntryKind.BORROWING.name,EntryKind.REPAYMENT.name))sheet="finance-edit" else if(snapshot.draft!=null){pendingRecordAction="edit";sheet="record-existing-draft"}else vm.editEntry(snapshot,event)},{sheet="delete"},vm,
+                else YSheet(word("这一笔的详情","この一筆の詳細"),{vm.back()},detailScroll){Detail(snapshot,event,{editRecord(event)},{sheet="delete"},vm,
                     onRefund={if(snapshot.draft!=null)sheet="refund-existing-draft"else vm.startRefund(snapshot,event)},
                     onConfirm={if(snapshot.draft!=null){pendingRecordAction="confirm";sheet="record-existing-draft"}else vm.confirmActual(snapshot,event)},onRecord={selectedEventId=it.id},onMerchantHistory={recordMerchantHistory=true})}
             }

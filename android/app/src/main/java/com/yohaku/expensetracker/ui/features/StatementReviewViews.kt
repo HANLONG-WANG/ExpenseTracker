@@ -174,15 +174,22 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
+@Composable internal fun DeclarationImpact(rows:List<com.yohaku.expensetracker.data.db.StatementNoActivityEntity>,s:BookSnapshot) {
+    if(rows.isEmpty())return
+    ThemeAuditPanel(word("保存后需重新核对","保存後に再照合が必要な期間"),Modifier.testTag("statement-declaration-impact")) {
+        for(row in rows)YText(s.accounts.first{it.id==row.accountId}.name+" · "+rangeText(row.from,row.to),14)
+    }
+}
+
 @Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String,action:(@Composable ()->Unit)?=null){
     val token by remember(bookId,scope){vm.repository.db.fileWorkflowDao().localUndoToken(bookId,scope)}.collectAsState(initial=null)
     var selected by remember(bookId,scope){mutableStateOf<String?>(null)}
     val undoLink:@Composable ()->Unit={
-        token?.let{current->YLink(word("撤销上次本地核对","直前の端末照合を取り消す"),{selected=current})}
+        token?.let{current->YLink(word("撤销这里的上次修改","ここでの直前の変更を取り消す"),{selected=current})}
     }
     if(action!=null)YActionRow { action();undoLink() } else undoLink()
     selected?.let{current->YSheet(word("撤销上次核对","直前の照合を取り消す"),{selected=null}){
-        YText(word("恢复该次变更前的账目和关联。原始流水可继续查看。","直前の変更前の記録と関連に戻します。元明細は引き続き参照できます。"),13)
+        YText(word("只恢复上次在此处修改的账目和关联。要撤回账期确认，请打开核对历史。","ここで直前に変更した記録と関連を戻します。期間の確認は照合履歴から取り消せます。"),13)
         YButton(word("确认撤销","取消を確定"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},primary=true)
     }}
 }

@@ -4,16 +4,26 @@ import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.YearMonth
 
-internal enum class StatementDeclarationMode { NO_ACTIVITY, ALL_LISTED }
+internal enum class StatementDeclarationMode { NO_ACTIVITY, ALL_LISTED, MANUAL }
+
+@Serializable internal data class ManualStatementMember(val postingId:String,val accountId:String,val direction:String,
+    val currency:String,val amountMinor:Long,val periodDate:String,val confirmed:Boolean)
+@Serializable internal data class ManualStatementSnapshot(val version:Int,val members:List<ManualStatementMember>)
 internal data class StatementRowKey(val batchId:String,val rowId:String)
 internal data class DeclarationRow(val key:StatementRowKey,val source:StatementRow,val posting:ReviewedPostingFact?,
     val resolved:Boolean)
 internal data class DeclarationComponent(val batchId:String,val index:Int,val source:StatementComponent,
     val dates:ClosedRange<String>,val link:StatementComponentLink?,val resolved:Boolean)
-internal data class DeclarationPosting(val posting:PostingEntity,val date:String,val explainedBy:StatementRowKey?)
+internal data class DeclarationPosting(val posting:PostingEntity,val date:String,val explainedBy:StatementRowKey?,val direction:String) {
+    fun member()=ManualStatementMember(posting.id,posting.accountId,direction,posting.currency,
+        kotlin.math.abs(posting.deltaMinor),date,posting.confirmed)
+}
 internal data class StatementIssue(val batchId:String,val text:String)
 
 /** This is the content reviewed by the user, including the exact value an upsert would replace. */
@@ -26,14 +36,26 @@ internal data class StatementDeclarationEvaluation(val bookId:String,val account
     val conflicts=postings.filter{!it.posting.confirmed || it.explainedBy !in listedRows}
     val blockerCount get()=rows.count{!it.resolved}+components.count{!it.resolved}+conflicts.size+issues.size
     fun eligible(mode:StatementDeclarationMode):Boolean {
-        if(issues.isNotEmpty() || conflicts.isNotEmpty() || rows.any{!it.resolved} || components.any{!it.resolved})return false
-        return mode==StatementDeclarationMode.ALL_LISTED || rows.isEmpty() && components.isEmpty() && postings.isEmpty()
+        if(issues.isNotEmpty() || rows.any{!it.resolved} || components.any{!it.resolved})return false
+        return when(mode) {
+            StatementDeclarationMode.MANUAL -> postings.isNotEmpty()
+            StatementDeclarationMode.ALL_LISTED -> conflicts.isEmpty()
+            StatementDeclarationMode.NO_ACTIVITY -> rows.isEmpty() && components.isEmpty() && postings.isEmpty()
+        }
     }
 }
 
 internal data class StatementDeclarationStatus(val row:StatementNoActivityEntity,val evaluation:StatementDeclarationEvaluation) {
     val laterBatches=evaluation.sourceTimes.filterValues{it>row.confirmedAt}.keys
-    val valid=laterBatches.isEmpty() && evaluation.eligible(StatementDeclarationMode.ALL_LISTED)
+    val mode=row.mode?.let(StatementDeclarationMode::valueOf) ?: if(evaluation.rows.isEmpty() && evaluation.components.isEmpty())
+        StatementDeclarationMode.NO_ACTIVITY else StatementDeclarationMode.ALL_LISTED
+    val valid=laterBatches.isEmpty() && when {
+        row.mode==null -> evaluation.eligible(StatementDeclarationMode.ALL_LISTED)
+        mode==StatementDeclarationMode.MANUAL -> evaluation.eligible(mode) &&
+            Json.decodeFromString<ManualStatementSnapshot>(requireNotNull(row.manualSnapshotJson))==
+            ManualStatementSnapshot(1,evaluation.postings.map{it.member()})
+        else -> evaluation.eligible(mode)
+    }
 }
 
 /** Transaction rows always use the original's date_basis. Only freestanding components have a separate range. */
@@ -100,7 +122,7 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
             val event=snapshot.visibleById[post.eventId] ?: return@mapNotNull null
             val account=accounts[post.accountId] ?: return@mapNotNull null
             val date=if(account.type=="CREDIT")event.date else post.date
-            DeclarationPosting(post,date,owners[post.id])
+            DeclarationPosting(post,date,owners[post.id],if((post.deltaMinor>0)==(account.type=="CREDIT"))"out" else "in")
         }.sortedBy{it.posting.id}.groupBy{it.posting.accountId}
     }
 
@@ -128,6 +150,59 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
     val statuses by lazy { accountDeclarations.map{StatementDeclarationStatus(it,evaluateStatementDeclaration(it.accountId,it.from,it.to))} }
 }
 
+/** Use the archive's insertion order for competing source matches, just as on the period page. */
+internal data class DeclarationChange(val row:StatementNoActivityEntity,val validAfter:Boolean)
+
+internal suspend fun LedgerRepository.declarationChanges(before:BookSnapshot,after:BookSnapshot,
+    graph:FinancialGraph,afterGraph:FinancialGraph):List<DeclarationChange> {
+    val files=db.fileWorkflowDao()
+    val rows=files.noActivity(before.book.id).first()
+    if(rows.isEmpty())return emptyList()
+    val order=files.statements(before.book.id).first().mapIndexed{i,b->b.id to i}.toMap()
+    fun valid(ledger:BookSnapshot,finance:FinancialGraph):Set<StatementNoActivityEntity>{
+        val batches=finance.statementBatches.sortedBy{order[it.id] ?: Int.MAX_VALUE}
+        val reviews=ledger.reviewStatements(batches,finance.statementDecisions)
+        return StatementEvidence(ledger,reviews,finance,rows).statuses.filter{it.valid}.map{it.row}.toSet()
+    }
+    val previous=valid(before,graph)
+    val next=valid(after,afterGraph)
+    return rows.filter{(it in previous)!=(it in next)}.map{DeclarationChange(it,it in next)}
+}
+
+internal suspend fun LedgerRepository.affectedDeclarations(before:BookSnapshot,after:BookSnapshot,
+    graph:FinancialGraph,afterGraph:FinancialGraph)=
+    declarationChanges(before,after,graph,afterGraph).filterNot{it.validAfter}.map{it.row}
+
+/** Trial and commit run the same database-only write, including bill revisions and source links.
+ * A savepoint lets a rejected change roll back independently inside an enclosing command transaction. */
+internal suspend fun <T> LedgerRepository.checkDeclarationWrite(before:BookSnapshot,graph:FinancialGraph?=null,
+    accept:(List<StatementNoActivityEntity>)->Boolean,write:suspend ()->T):T? {
+    val bookId=before.book.id
+    if(db.fileWorkflowDao().noActivity(bookId).first().isEmpty())return if(accept(emptyList()))write() else null
+    val previous=graph ?: requireNotNull(db.financialDao().graph(bookId).first())
+    val sql=db.openHelper.writableDatabase
+    sql.execSQL("SAVEPOINT declaration_impact")
+    var retain=false
+    try {
+        val result=write()
+        val next=snapshot(before.book).first()
+        val nextGraph=requireNotNull(db.financialDao().graph(bookId).first())
+        retain=accept(affectedDeclarations(before,next,previous,nextGraph))
+        return if(retain)result else null
+    }finally{
+        // The leading semicolon keeps Android SQLiteSession from treating ROLLBACK TO as an outer rollback.
+        if(!retain)sql.execSQL(";ROLLBACK TO declaration_impact")
+        sql.execSQL("RELEASE declaration_impact")
+    }
+}
+
+internal suspend fun LedgerRepository.previewDeclarationWrite(before:BookSnapshot,graph:FinancialGraph?=null,
+    write:suspend ()->Unit):List<StatementNoActivityEntity> {
+    var affected=emptyList<StatementNoActivityEntity>()
+    checkDeclarationWrite(before,graph,accept={affected=it;false},write=write)
+    return affected
+}
+
 private suspend fun LedgerRepository.readDeclaration(bookId:String,accountId:String,from:String,to:String):StatementDeclarationEvaluation {
     val snapshot=snapshot(requireNotNull(dao.book(bookId))).first()
     val account=snapshot.accounts.single{it.id==accountId}
@@ -147,12 +222,13 @@ internal sealed interface StatementDeclarationResult {
 }
 
 internal suspend fun LedgerRepository.confirmStatementDeclaration(bookId:String,accountId:String,from:String,to:String,
-    mode:StatementDeclarationMode,seen:StatementDeclarationEvaluation):StatementDeclarationResult=db.withTransaction {
+    mode:StatementDeclarationMode,seen:StatementDeclarationEvaluation,checked:Set<ManualStatementMember> = emptySet()):StatementDeclarationResult=db.withTransaction {
     val fresh=readDeclaration(bookId,accountId,from,to)
-    if(fresh!=seen || !fresh.eligible(mode))return@withTransaction StatementDeclarationResult.Review(fresh)
+    val manual=if(mode==StatementDeclarationMode.MANUAL)ManualStatementSnapshot(1,fresh.postings.map{it.member()}) else null
+    if(fresh!=seen || !fresh.eligible(mode) || manual!=null && checked!=manual.members.toSet())return@withTransaction StatementDeclarationResult.Review(fresh)
     // Keep successive replacements distinguishable even with a millisecond clock.
     val time=maxOf(clock.millis(), (fresh.previous?.confirmedAt ?: -1L)+1L, fresh.sourceTimes.values.maxOrNull() ?: 0L)
-    val row=StatementNoActivityEntity(bookId,accountId,from,to,time)
+    val row=StatementNoActivityEntity(bookId,accountId,from,to,time,mode.name,manual?.let{Json.encodeToString(it)})
     db.fileWorkflowDao().putNoActivity(row)
     StatementDeclarationResult.Saved(row)
 }
@@ -165,6 +241,14 @@ suspend fun LedgerRepository.confirmNoActivity(bookId:String,accountId:String,fr
     require(confirmNoActivity(bookId,accountId,from,to,seen) is StatementDeclarationResult.Saved){
         "区间证据已变化或有交易，请重新核对 / 期間の根拠が変わったか取引があります。再確認してください"
     }
+}
+
+internal suspend fun LedgerRepository.withdrawStatementDeclaration(seen:StatementNoActivityEntity)=db.withTransaction {
+    val files=db.fileWorkflowDao()
+    require(files.noActivity(seen.bookId).first().singleOrNull{it.accountId==seen.accountId && it.from==seen.from}==seen){
+        "声明已变化，请重新打开历史核对 / 確認内容が変わりました。照合履歴を開き直してください"
+    }
+    files.deleteNoActivity(seen.bookId,seen.accountId,seen.from)
 }
 
 /** Call after duplicate detection on insert, or before deleting the original, inside its transaction. */

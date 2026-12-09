@@ -27,7 +27,7 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 
 @Composable internal fun StatementsScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,
-    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,modifier:Modifier,chrome:PageChrome) {
+    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,onEdit:(EventEntity)->Unit,onAdd:(EntryKind,String,String)->Unit,modifier:Modifier,chrome:PageChrome) {
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val target by vm.statementPeriod.collectAsStateWithLifecycle()
     val evidence=statementEvidence() ?: return
@@ -41,7 +41,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     if(batch==null) {
         val today by vm.today.collectAsStateWithLifecycle()
         val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id}) ?: return
-        StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,
+        StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,onEdit,onAdd,
             onClose=vm::back,modifier=modifier,chrome=chrome)
         return
     }
@@ -66,7 +66,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val conflict=facts.conflicts.firstOrNull()
     // A manual return to the period should not bounce back to the same unfinished row.
     LaunchedEffect(guide,blocker,conflict,selected) {
-        if(guide.reviewing)return@LaunchedEffect
+        if(guide.reviewing){
+            if(conflict!=null)vm.statementGuide.value=null
+            return@LaunchedEffect
+        }
         if(blocker!=null && guide.located!=blocker) {
             vm.statementGuide.value=guide.copy(located=blocker,locatedPosting=null)
             vm.openStatementBatch(blocker.batch,period,blocker,replace=selected!=null || !guide.startedOnPeriod)
@@ -79,7 +82,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             vm.statementGuide.value=guide.copy(reviewing=true)
         }
     }
-    if(guide.reviewing && selected==null)StatementDeclarationConfirmSheet(evidence,vm,period.accountId,from,to,
+    if(guide.reviewing && selected==null && conflict==null)StatementDeclarationConfirmSheet(evidence,vm,period.accountId,from,to,
         onClose={vm.statementGuide.value=null},
         onBatch={id,r,i->
             val source=CommandStatementSource(id,r,i,focusReview=true)
@@ -599,6 +602,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     if(reasons.isNotEmpty())YText(reasons.joinToString(" · "),11,color=LocalYohaku.current.warm)
                 }else YText(word("重建","再計算")+" "+period+label(before)+" → "+label(after),12)
             }
+            DeclarationImpact(current.affectedDeclarations,s)
             ReviewImpactPanel(current.impact){
                 YButton(word("确认这 ${current.actions.size} 项","この ${current.actions.size} 件を確定"),{vm.execute{
                     if(vm.repository.commitStatementActions(current)){trial=null;actions=emptyList();vm.haptic(Haptic.Done)}
@@ -702,13 +706,21 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     Column(Modifier.fillMaxWidth().padding(pageContentPadding()).padding(top=15.dp),verticalArrangement=Arrangement.spacedBy(15.dp),content=content)
 }
 
-@Composable internal fun StatementSideFacts(s:BookSnapshot,event:EventEntity,projections:List<StatementReviewProjection>) {
+@Composable internal fun StatementSideFacts(s:BookSnapshot,event:EventEntity,projections:List<StatementReviewProjection>,
+    statuses:List<StatementDeclarationStatus> = statementEvidence()?.statuses.orEmpty()) {
     val postings=s.storedPostings.filter{it.eventId==event.id}
     val exact=projections.flatMap{it.result.exact}.map{it.postingId}.toSet()
     val manual=projections.flatMap{it.decisions}.filter{it.active}.map{it.saved.postingId}.toSet()
     RecordFacts(postings.map { posting->
         val account=s.accounts.first{it.id==posting.accountId}
-        account.name to when {posting.id in exact->word("已匹配","一致");posting.id in manual->word("已确认差异","差異確認済み");else->word("未核对","未照合")}
+        val appChecked=statuses.any{it.valid && it.mode==StatementDeclarationMode.MANUAL &&
+            it.row.accountId==account.id && it.evaluation.postings.any{p->p.posting.id==posting.id}}
+        account.name to when {
+            posting.id in exact->StatementDeclarationMode.ALL_LISTED.label()+" · "+word("已匹配","一致")
+            posting.id in manual->StatementDeclarationMode.ALL_LISTED.label()+" · "+word("已确认差异","差異確認済み")
+            appChecked->StatementDeclarationMode.MANUAL.label()
+            else->word("未核对","未照合")
+        }
     })
     s.repayments.find{it.eventId==event.id&&postings.none{p->p.accountId==it.debtAccountId}}?.let { r->
         YText((s.accounts.find{it.id==r.debtAccountId}?.name.orEmpty())+" · "+word("未核对","未照合"),11,color=LocalYohaku.current.muted)
@@ -716,9 +728,16 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 }
 
 @Composable internal fun RecordStatementSides(s:BookSnapshot,event:EventEntity,vm:AppViewModel) {
-    if(event.kind !in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name))return
+    if(s.storedPostings.none{p->p.eventId==event.id && s.accounts.any{it.id==p.accountId && it.type in setOf("BANK","CREDIT")}})return
     val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val decisions by remember(s.book.id){vm.repository.db.fileWorkflowDao().decisions(s.book.id)}.collectAsStateWithLifecycle(emptyList())
-    val projections=remember(s,batches,decisions){s.reviewStatements(batches,decisions)}
-    ThemeAuditPanel(word("两端核对状态","両側の照合状態"),Modifier.testTag("record-statement-sides")) {StatementSideFacts(s,event,projections)}
+    val declarations by remember(s.book.id){vm.repository.db.fileWorkflowDao().noActivity(s.book.id)}.collectAsStateWithLifecycle(emptyList())
+    val graph by vm.financialState.collectAsStateWithLifecycle()
+    val evidence by produceState<StatementEvidence?>(null,s,batches,decisions,graph,declarations) {
+        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){
+            StatementEvidence(s,s.reviewStatements(batches,decisions),graph?.takeIf{it.book.id==s.book.id},declarations).also{it.statuses}
+        }
+    }
+    val current=evidence?.takeIf{it.snapshot==s} ?: return
+    ThemeAuditPanel(word("流水核对状态","明細の照合状態"),Modifier.testTag("record-statement-sides")) {StatementSideFacts(s,event,current.reviews,current.statuses)}
 }

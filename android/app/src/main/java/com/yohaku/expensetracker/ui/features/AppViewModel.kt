@@ -612,11 +612,11 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
             val resolved=if(d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))runCatching{d.resolveAmountExpression(Currency.valueOf(account.currency))}.getOrElse{haptic(Haptic.Error);return@execute}else d
             if(resolved!=d){d=resolved;entry.value=d;check(repository.saveDraft(bookId,d){entry.value==d}){"草稿已更新，请重试 / 下書きが更新されました。再試行してください"}}
             val prepared=repository.previewEntry(bookId,d)
-            val needsReview=prepared.statementTrial!=null||prepared.change.merchantConflict!=null||repository.entryNeedsReview(bookId,d)
+            val needsReview=prepared.affectedDeclarations.isNotEmpty()||prepared.statementTrial!=null||prepared.change.merchantConflict!=null||repository.entryNeedsReview(bookId,d)
             if(prepared.negativeBalanceChanges().isNotEmpty())negative=PendingEntrySave(prepared,needsReview)
             else if(needsReview)review=prepared else {
                 saved=repository.commitEntryReview(bookId,prepared)!=null
-                if(!saved){stale=true;val fresh=repository.previewEntry(bookId,d);if(fresh.negativeBalanceChanges().isNotEmpty())negative=PendingEntrySave(fresh,fresh.change.merchantConflict!=null)else review=fresh}
+                if(!saved){stale=true;val fresh=repository.previewEntry(bookId,d);if(fresh.negativeBalanceChanges().isNotEmpty())negative=PendingEntrySave(fresh,true)else review=fresh}
             }
         }
     }

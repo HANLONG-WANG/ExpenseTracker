@@ -218,6 +218,7 @@
         "from": "2026-10-10",
         "to": "2026-10-12",
         "confirmedAt": 1791849600000,
+        "mode": "NO_ACTIVITY",
         "valid": true,
         "hasReconciledRows": false
       }

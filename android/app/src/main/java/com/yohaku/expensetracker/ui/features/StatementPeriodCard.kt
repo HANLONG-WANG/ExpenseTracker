@@ -22,14 +22,22 @@ import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import com.yohaku.expensetracker.ui.theme.*
+import com.yohaku.expensetracker.domain.model.EntryKind
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
-private fun StatementDeclarationEvaluation.mode()=if(rows.isEmpty() && components.isEmpty())
-    StatementDeclarationMode.NO_ACTIVITY else StatementDeclarationMode.ALL_LISTED
+private fun StatementDeclarationEvaluation.mode()=when {
+    postings.isNotEmpty() && conflicts.isNotEmpty() -> StatementDeclarationMode.MANUAL
+    rows.isEmpty() && components.isEmpty() -> StatementDeclarationMode.NO_ACTIVITY
+    else -> StatementDeclarationMode.ALL_LISTED
+}
 
 @Composable private fun StatementDeclarationEvaluation.confirmLabel(whole:Boolean):String {
     val n=rows.size
     return when {
+        mode()==StatementDeclarationMode.MANUAL->word("确认"+(if(whole)"本期" else "这段时间")+"就是这 ${postings.size} 笔",
+            (if(whole)"この期間" else "この日付範囲")+"はこの ${postings.size} 件のみと確認")
         whole && mode()==StatementDeclarationMode.ALL_LISTED->word("完成本期核对","この期間の照合を完了")
         n>0->word("确认，这几天只有这 ${n} 笔","この日付範囲はこの ${n} 件のみと確認")
         components.isNotEmpty()->word("确认，只有所列组成","記載の内訳ですべてと確認")
@@ -93,7 +101,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 StatementGapReason.NO_FILE->{
                     val blocked=evaluation.conflicts.any{it.date in gap.from.toString()..gap.to.toString()}
                     when {
-                        gap.from==start && gap.to==end->if(blocked)word("本期还没有资料，请补截图","この期間の資料がありません。画像を追加してください")
+                        gap.from==start && gap.to==end->if(blocked)word("可对照银行 App 逐笔核对，或上传银行明细","銀行アプリで一件ずつ照合するか、明細をアップロードしてください")
                             else word("本期还没有资料：补截图或确认无交易","この期間の資料がありません。画像を追加するか取引なしを確認")
                         blocked->word("还差 $range 的截图","$range の画像が必要")
                         else->word("还差 $range：补截图或确认无交易","$range の資料待ち。画像を追加するか取引なしを確認")
@@ -124,7 +132,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val t=LocalYohaku.current
     val complete=p.status==StatementPeriodStatus.COMPLETE
     val dates=periodTitle(p.start,p.end,year)
-    @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(statementUploadLabel(),{
+    val uploadLabel=if(facts.postings.isEmpty())statementUploadLabel() else word("上传银行明细","銀行明細をアップロード")
+    @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(uploadLabel,{
         onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
             batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
     },modifier.testTag("statement-due-import-$id"),primary=primary)
@@ -133,7 +142,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
             val ready=facts.eligible(facts.mode())
-            val showCompletion=p.todos.empty && ready && p.batches.isNotEmpty() &&
+            val showCompletion=facts.mode()!=StatementDeclarationMode.MANUAL && p.todos.empty && ready && p.batches.isNotEmpty() &&
                 (facts.mode()==StatementDeclarationMode.ALL_LISTED || p.gaps.none{it.reason==StatementGapReason.NO_FILE})
             val summary=if(complete)null else p.summary(year,showCompletion)
             if(p.unfinished && !showCompletion && facts.rows.isNotEmpty()) {
@@ -156,10 +165,13 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 }
             }
             if(complete) {
-                val n=facts.rows.count{it.resolved}
-                YText(word("整期资料已齐 · 已核 $n 笔","全期間の資料確認済み · 照合済み $n 件"),19,Modifier.testTag("statement-complete-$id"))
+                val manualIds=p.history.filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
+                    .flatMap{it.evaluation.postings}.map{it.posting.id}.toSet()
+                val n=facts.rows.count{it.resolved}+facts.postings.count{it.posting.id in manualIds && facts.rows.none{r->r.posting?.postingId==it.posting.id}}
+                YText(if(manualIds.isEmpty())word("整期资料已齐 · 已核 $n 笔","全期間の資料確認済み · 照合済み $n 件")
+                    else word("本期已完成 · 已核 $n 笔","この期間の照合が完了 · $n 件"),19,Modifier.testTag("statement-complete-$id"))
                 val sources=p.batches.filter{it.file.complete && it.file.issues.isEmpty() && it.file.from<=to && it.file.to>=from}
-                if(sources.isNotEmpty())YText(word("覆盖来源","期間を裏付ける資料"),14,bold=true)
+                if(sources.isNotEmpty())YText(StatementDeclarationMode.ALL_LISTED.label(),14,bold=true)
                 sources.forEach{
                     PeriodFact(shortRange(LocalDate.parse(maxOf(from,it.file.from)),LocalDate.parse(minOf(to,it.file.to)),year),it.file.source)
                 }
@@ -174,15 +186,22 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 val issue=p.todos.issues.firstOrNull()
                 // Even when blocked the checklist explains why and takes the user to the source.
                 @Composable fun review(primary:Boolean,modifier:Modifier=Modifier)=YButton(
-                    if(ready && facts.mode()==StatementDeclarationMode.NO_ACTIVITY)word("确认本期无交易","当期の取引なしを確認")
+                    if(facts.mode()==StatementDeclarationMode.MANUAL)word("逐笔核对","一件ずつ照合")
+                    else if(ready && facts.mode()==StatementDeclarationMode.NO_ACTIVITY)word("确认本期无交易","当期の取引なしを確認")
                     else if(ready)facts.confirmLabel(true)else word("查看本期清单","照合リストを見る"),
                     {onReview(from,to)},modifier.testTag("statement-period-review"),primary=primary)
                 // One primary for the next step: open todos, then a ready confirmation, then missing material.
                 val lead=when {
+                    facts.mode()==StatementDeclarationMode.MANUAL && facts.rows.none{!it.resolved} && facts.components.none{!it.resolved} && facts.issues.isEmpty()->"review"
                     !p.todos.empty->"todo"
                     showCompletion->"review"
                     p.gaps.isNotEmpty()->"import"
                     else->"review"
+                }
+                p.history.filterNot{it.valid}.forEach{status->
+                    val samePeriod=status.row.from==from && status.row.to==to
+                    YText(statementDeclarationLabel(status,includeDates=!samePeriod),14,color=t.warm)
+                    if(!samePeriod)YLink(word("重新核实这段时间","この日付範囲を再確認"),{onReview(status.row.from,status.row.to)})
                 }
                 when(lead) {
                     "todo"->YButton(word("处理待核项目","未照合の項目を確認"),{
@@ -214,17 +233,11 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                         YButton(word("处理疑点","疑問点を確認"),{onBatch(batch,null,null)},inline=true)
                     }
                 }
-                p.history.filterNot{it.valid}.forEach{status->
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        YText(statementDeclarationLabel(status),13,Modifier.weight(1f))
-                        YButton(word("重新核实","再確認"),{onReview(status.row.from,status.row.to)},inline=true)
-                    }
-                }
                 if(lead=="todo") {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         // Allow room for the longer Japanese labels at the current font scale.
                         val scale=androidx.compose.ui.platform.LocalDensity.current.fontScale
-                        val minButton=26.dp+(if(t.id=="journal")13.dp else 12.dp)*statementUploadLabel().length*scale
+                        val minButton=26.dp+(if(t.id=="journal")13.dp else 12.dp)*uploadLabel.length*scale
                         if(maxWidth>=minButton*2+10.dp) {
                             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                                 val fill=Modifier.weight(1f).fillMaxHeight()
@@ -253,7 +266,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
 
 @Composable internal fun StatementDeclarationConfirmSheet(evidence:StatementEvidence,vm:AppViewModel,accountId:String,
     from:String,to:String,onClose:()->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
-    whole:Boolean=true) {
+    whole:Boolean=true,onEdit:(DeclarationPosting)->Unit=onPosting,onAdd:((EntryKind)->Unit)?=null,
+    checked:List<String> = emptyList(),onCheck:(String,Boolean)->Unit={_,_->},onSaved:()->Unit=onClose) {
     val snapshot=evidence.snapshot
     val account=snapshot.accounts.first{it.id==accountId}
     val files=remember(evidence){evidence.reviews.associate{it.batch.id to it.file.source}}
@@ -264,7 +278,35 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     LaunchedEffect(current){if(current!=facts){facts=current;changed=true}}
     var submitting by remember(accountId,from,to){mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YSheet(word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
+    val mode=facts.mode()
+    val manual=mode==StatementDeclarationMode.MANUAL
+    val members=facts.postings.map{it.member()}
+    val checkedMembers=members.filter{Json.encodeToString(it) in checked}.toSet()
+    var confirming by remember(facts){mutableStateOf(false)}
+    fun submit() {
+        if(submitting)return
+        submitting=true
+        val seen=facts
+        var result:StatementDeclarationResult?=null
+        vm.execute(onSuccess={
+            when(val saved=requireNotNull(result)){
+                is StatementDeclarationResult.Saved->{vm.haptic(Haptic.Done);onSaved()}
+                is StatementDeclarationResult.Review->{facts=saved.current;changed=true;confirming=false}
+            }
+        },onComplete={submitting=false}){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen,checkedMembers)}
+    }
+    if(confirming) {
+        YSheet(if(whole)word("确认本期清单","期間の明細を確定") else word("确认这段时间的清单","この日付範囲の明細を確定"),{if(!submitting)confirming=false}) {
+            ThemeAuditPanel(account.name) {
+                YText(rangeText(from,to),16,bold=true)
+                YText(word("已对照银行 App 核对 ${members.size} 笔。请确认银行在这段时间没有其他交易。",
+                    "銀行アプリと ${members.size} 件を照合しました。この期間にほかの取引がないことを確認してください。"),14)
+            }
+            YButton(facts.confirmLabel(whole),::submit,Modifier.testTag("manual-period-confirm"),primary=true,enabled=!busy && !submitting)
+        }
+        return
+    }
+    YSheet(if(manual)word("对照银行 App 逐笔核对","銀行アプリと一件ずつ照合")else word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
         ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet")) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 YText(periodTitle(LocalDate.parse(from),LocalDate.parse(to),LocalDate.now(vm.repository.clock).year),16,bold=true)
@@ -273,8 +315,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 if(changed)YText(word("资料已变化，请再核对以下清单。","資料が変わりました。以下の明細を再確認してください。"),13,color=LocalYohaku.current.warm)
                 val sources=facts.sourceTimes.keys.mapNotNull(files::get).distinct()
                 sources.singleOrNull()?.let{YText(it,13,color=LocalYohaku.current.muted)}
-                val checked=facts.rows.count{it.resolved}
-                YText(word("已核明细 $checked 笔","照合済み明細 $checked 件"),15,bold=true)
+                val importedCount=facts.rows.count{it.resolved}
+                if(!manual || facts.rows.isNotEmpty())YText(word("已核明细 $importedCount 笔","照合済み明細 $importedCount 件"),15,bold=true)
                 facts.rows.sortedBy{it.source.date}.forEach{item->
                     val row=item.source
                     val amount=(if(row.direction=="out")"−" else "+")+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
@@ -297,14 +339,21 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     if(reference.isNotBlank())YText(reference,12,color=LocalYohaku.current.muted)
                     if(!part.resolved)YButton(word("核实这项组成","この内訳を確認"),{onBatch(part.batchId,null,part.index)})
                 }
-                facts.conflicts.forEach{post->
+                if(manual)YText(word("已对上 ${checkedMembers.size} / ${members.size} 笔","照合済み ${checkedMembers.size} / ${members.size} 件"),16,bold=true)
+                (if(manual)facts.postings.sortedBy{it.date} else facts.conflicts).forEach{post->
                     val event=snapshot.visibleById[post.posting.eventId]
                     val label=if(post.posting.confirmed)word("缺少对应原件","対応する原本なし")else word("账目尚未确认","記録が未確定")
                     val money=Money(Currency.valueOf(post.posting.currency),post.posting.deltaMinor)
                     val sign=if((post.posting.deltaMinor>0)==(account.type=="CREDIT"))"−" else "+"
-                    PeriodFact(post.date,label+" · "+event?.let{it.merchant.ifBlank{it.note}}.orEmpty(),
+                    val name=event?.let{it.merchant.ifBlank{it.note}.ifBlank{entryKindName(EntryKind.valueOf(it.kind))}}.orEmpty()
+                    PeriodFact(post.date,if(manual)name else "$label · $name",
                         sign+receiptCurrencyText(money.decimal.abs().toPlainString(),post.posting.currency))
-                    if(event!=null)YButton(word("查看对应账目","対応記録を見る"),{onPosting(post)})
+                    if(manual){
+                        val member=post.member()
+                        YToggle(word("已对上","照合済み"),member in checkedMembers,{onCheck(Json.encodeToString(member),it)},
+                            Modifier.testTag("manual-check-"+member.postingId))
+                        YLink(word("编辑这笔账目","この記録を編集"),{onEdit(post)},Modifier.testTag("manual-edit-"+member.postingId))
+                    }else if(event!=null)YButton(word("查看对应账目","対応記録を見る"),{onPosting(post)})
                 }
                 for(issue in facts.issues){
                     YText(issue.text,13,color=LocalYohaku.current.warm)
@@ -314,19 +363,18 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     LocalDate.parse(from),LocalDate.parse(to))
             }
         }
-        val mode=facts.mode()
-        if(!facts.eligible(mode))YText(word("请先处理上述未核项目。","上記の未解決項目を先に確認してください。"),14,Modifier.testTag("no-activity-conflicts"))
-        YButton(facts.confirmLabel(whole),{
-            if(submitting)return@YButton
-            submitting=true
-            val seen=facts
-            var result:StatementDeclarationResult?=null
-            vm.execute(onSuccess={
-                when(val saved=requireNotNull(result)){
-                    is StatementDeclarationResult.Saved->{vm.haptic(Haptic.Done);onClose()}
-                    is StatementDeclarationResult.Review->{facts=saved.current;changed=true}
-                }
-            },onComplete={submitting=false}){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen)}
-        },Modifier.testTag("no-activity-confirm"),primary=true,enabled=!submitting && !busy && facts.eligible(mode))
+        if(onAdd!=null) {
+            var adding by remember{mutableStateOf(false)}
+            YLink(word("银行有，账本没有 · 补记","銀行にだけある取引を記録"),{adding=!adding},Modifier.testTag("manual-add"))
+            if(adding)YActionRow {
+                YButton(word("补记支出","支出を記録"),{onAdd(EntryKind.EXPENSE)},Modifier.testTag("manual-add-expense"),inline=true)
+                if(account.type=="BANK")YButton(word("补记收入","収入を記録"),{onAdd(EntryKind.INCOME)},inline=true)
+            }
+        }
+        val ready=facts.eligible(mode) && (!manual || checkedMembers.size==members.size)
+        if(!ready)YText(if(manual && facts.eligible(mode))word("请先勾选每笔已对上的账目。","一致した記録すべてにチェックしてください。")
+            else word("请先处理上述未核项目。","上記の未解決項目を先に確認してください。"),14,Modifier.testTag("no-activity-conflicts"))
+        YButton(if(manual && whole)word("核实本期清单","期間の明細を確認") else if(manual)word("核实这段时间的清单","この日付範囲の明細を確認") else facts.confirmLabel(whole),
+            {if(manual)confirming=true else submit()},Modifier.testTag("no-activity-confirm"),primary=true,enabled=!submitting && !busy && ready)
     }
 }

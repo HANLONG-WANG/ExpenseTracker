@@ -69,6 +69,94 @@ class StatementDueFlowTest {
         repo.saveStatement(file.book_id,repo.previewStatement(file.book_id,FileProtocols.json.encodeToString(file)))
     }
 
+    @Test fun offlineManualPeriodAcrossLooks() {
+        val repayment=mutableStateOf<FinancialLedgerReview?>(null)
+        setup("2026-12-03T03:00:00Z"){
+            repayment.value?.let{review->
+                val book=(vm.state.collectAsStateWithLifecycle().value as? AppState.Ready)?.snapshot?.book
+                if(book!=null)YohakuTheme(book.theme,book.language){
+                    YSheet(if(book.language=="ja")"返済の確認" else "还款预览",{repayment.value=null}){
+                        FinancialLedgerReviewContent(review,vm){repayment.value=null}
+                    }
+                }
+            }
+        }
+        val start="2026-11-01";val day="2026-11-12";val end="2026-11-30"
+        for((theme,language) in testLooks(this)){
+            val book=runBlocking{repo.createBook("生活",Currency.JPY,theme,language,startDate=start)}
+            val bank=runBlocking{repo.saveAccount(book,"みずほ",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),start,statementReminderEnabled=false)}
+            val category=runBlocking{repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)}
+            val draft=EntryDraft(accountId=bank,categoryId=category,date=day,amount="820",merchant="喫茶店")
+            val event=runBlocking{
+                val id=repo.saveEntry(book,draft)
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)
+                id
+            }
+            val first=runBlocking{repo.dao.eventPostings(book,event).single().id}
+            home(book);workspace()
+            val period=StatementPeriodTarget(book,bank,start,end)
+            ui.onNodeWithTag("statement-reminder-enable").performScrollTo()
+            shot("$theme-$language-reminder-enable");tap("statement-reminder-enable")
+            tap("statement-period-review")
+            tap("manual-check-$first")
+            shot("$theme-$language-manual-check")
+            tap("manual-edit-$first")
+            ui.runOnIdle{vm.changeEntry(book,requireNotNull(vm.entry.value).copy(amount="880",accountAmount="880",baseAmount="880"))}
+            fun finishEntry(){
+                ui.entryAction("entry-save-button").performClick()
+                ui.waitUntil(10000){vm.route.value=="statements" || vm.entryReview.value!=null}
+                if(vm.entryReview.value!=null)tap("entry-review-confirm")
+                ui.waitUntil(10000){vm.route.value=="statements"}
+                assertEquals(period,vm.statementPeriod.value)
+            }
+            finishEntry()
+            tap("statement-period-review")
+            ui.onNodeWithTag("manual-check-$first").assertIsOff()
+            shot("$theme-$language-edit-return");tap("manual-check-$first")
+            tap("manual-add");tap("manual-add-expense")
+            ui.runOnIdle{
+                val new=requireNotNull(vm.entry.value)
+                assertEquals(bank,new.accountId);assertEquals(end,new.date)
+                vm.changeEntry(book,new.copy(categoryId=category,amount="350",merchant="パン屋"))
+                vm.finishCategoryPick()
+            }
+            finishEntry()
+            tap("statement-period-review")
+            val second=runBlocking{repo.evaluateStatementDeclaration(book,bank,start,end).postings.single{it.posting.id!=first}.posting.id}
+            ui.onNodeWithTag("manual-check-$first").assertIsOn()
+            tap("manual-check-$second")
+            shot("$theme-$language-add-return")
+            tap("no-activity-confirm")
+            shot("$theme-$language-manual-confirm");tap("manual-period-confirm")
+            val complete="statement-complete-$bank-$end"
+            ui.waitUntil(10000){ui.onAllNodesWithTag(complete).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag(complete).performScrollTo();shot("$theme-$language-manual-complete")
+            tap("statement-due-history");shot("$theme-$language-manual-history");tap("no-activity-revoke-$bank-$start")
+            shot("$theme-$language-withdraw-preview");tap("sheet-close");tap("sheet-close")
+            val payment=runBlocking{
+                val card=repo.saveAccount(book,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,3000),start,statementReminderEnabled=false)
+                repo.previewRepayment(book,com.yohaku.expensetracker.domain.finance.FinancialRepaymentInput(bank,card,Money(Currency.JPY,700),day,cashOnly=true))
+            }
+            assertEquals(bank,payment.affectedDeclarations.single().accountId)
+            ui.runOnIdle{repayment.value=payment}
+            ui.onNodeWithTag("statement-declaration-impact").performScrollTo()
+            shot("$theme-$language-repayment-impact");tap("sheet-close")
+            ui.runOnIdle{
+                val current=requireNotNull((vm.state.value as AppState.Ready).snapshot)
+                vm.editEntry(current,current.visibleById.getValue(event))
+                vm.changeEntry(book,requireNotNull(vm.entry.value).copy(amount="850",accountAmount="850",baseAmount="850"))
+            }
+            ui.entryAction("entry-save-button").performClick()
+            ui.waitUntil(10000){vm.entryReview.value!=null}
+            assertEquals(bank,vm.entryReview.value!!.affectedDeclarations.single().accountId)
+            ui.onNodeWithTag("statement-declaration-impact").performScrollTo()
+            shot("$theme-$language-entry-impact");tap("entry-review-confirm")
+            ui.waitUntil(10000){vm.route.value=="statements" && ui.onAllNodesWithTag(complete).fetchSemanticsNodes().isEmpty()}
+            ui.onNodeWithText(if(language=="ja")"内容変更のため再照合が必要" else "已失效，需重新核对",substring=true).performScrollTo()
+            shot("$theme-$language-manual-invalid")
+        }
+    }
+
     @Test fun mufgTargetedImportReviewsAllBatchesOnlyAfterReconciliation() {
         val preview=mutableStateOf<StatementImportPreview?>(null)
         val start="2026-10-28"
@@ -132,7 +220,7 @@ class StatementDueFlowTest {
             if(!alreadyMatched) {
                 tap("statement-supplement-${row.row_id}")
                 assertNotNull(vm.statementGuide.value)
-                ui.onNodeWithText(if(language=="ja")"請求確定の記載が必要" else "平台尚未明确账单已确定",substring=true).performScrollTo()
+                ui.onNodeWithText(if(language=="ja")"今回は見込みとして記録します" else "暂按预测处理",substring=true).performScrollTo()
                 shot("$theme-$language-source-missing")
                 tap("select-trigger-"+if(language=="ja")"記録のカテゴリ" else "记账分类")
                 tap("category-select-option-$category")
@@ -206,7 +294,7 @@ class StatementDueFlowTest {
             val revoke="no-activity-revoke-$card-$start"
             ui.onNodeWithTag(revoke).performScrollTo()
             shot("$theme-$language-mufg-history")
-            tap(revoke)
+            tap(revoke);tap("statement-withdraw-confirm")
             ui.waitUntil(10000){ui.onAllNodesWithTag(revoke).fetchSemanticsNodes().isEmpty()}
             tap("sheet-close")
             home(book)
@@ -310,7 +398,7 @@ class StatementDueFlowTest {
             workspace()
             tap("statement-due-history")
             val revoke="no-activity-revoke-$bank-$day"
-            tap(revoke)
+            tap(revoke);tap("statement-withdraw-confirm")
             ui.waitUntil(10000){ui.onAllNodesWithTag(revoke).fetchSemanticsNodes().isEmpty()}
             tap("sheet-close")
             runBlocking {

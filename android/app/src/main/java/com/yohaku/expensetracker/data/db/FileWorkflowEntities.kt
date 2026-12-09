@@ -22,7 +22,9 @@ data class StatementReviewSkipEntity(val bookId: String, val accountId: String, 
 @Entity(tableName = "statement_no_activity", primaryKeys = ["bookId", "accountId", "from"], foreignKeys = [
     ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"])
 ])
-data class StatementNoActivityEntity(val bookId:String, val accountId:String, val from:String, val to:String, val confirmedAt:Long)
+data class StatementNoActivityEntity(val bookId:String, val accountId:String, val from:String, val to:String, val confirmedAt:Long,
+    // A null mode preserves the evidence-based interpretation of declarations made before v53.
+    val mode:String?=null, val manualSnapshotJson:String?=null)
 
 @Entity(tableName = "receipt_exports", primaryKeys = ["bookId", "bundleId", "part"], foreignKeys = [
     ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"])

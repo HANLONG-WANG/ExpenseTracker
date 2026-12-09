@@ -12,6 +12,10 @@ internal fun commandRisks(objects:List<ObjectEffect>):List<CommandRisk> = buildL
         val before=effect.before as? JsonObject
         val currency=after?.get("currency")?.jsonPrimitive?.contentOrNull
         when(effect.type) {
+            "statementValidity"->if(before?.get("valid")==JsonPrimitive(true) && after?.get("valid")==JsonPrimitive(false)){
+                add(CommandRisk("STATEMENT_INVALIDATED",after.getValue("accountId").jsonPrimitive.content,
+                    date=after.getValue("from").jsonPrimitive.content,detail=after.getValue("to").jsonPrimitive.content))
+            }
             "balance"->if(after?.get("debt")?.jsonPrimitive?.booleanOrNull==false) {
                 val amount=after["ledgerMinor"]?.jsonPrimitive?.longOrNull
                 val previous=before?.get("ledgerMinor")?.jsonPrimitive?.longOrNull?:0L

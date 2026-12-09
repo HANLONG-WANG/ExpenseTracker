@@ -24,15 +24,19 @@ internal fun StatementFile.singlePurchaseBill(row:StatementRow,account:AccountEn
         else amounts.singleOrNull()
     val missing=buildList {
         if(issues.isNotEmpty())add("原件疑点待核" to "原本の疑問点を要確認")
-        if(info?.status!="confirmed")add("平台尚未明确账单已确定" to "請求確定の記載が必要")
-        if(info?.payment_date==null)add("缺少实际扣款日期" to "引落日の記載が必要")
-        if(info?.scope !in setOf("whole_period","single_installment"))add("缺少账单覆盖范围" to "請求対象の範囲が不明")
+        val uncertainAmount=parts.any{it.kind!="purchase"} || amount==null || amount<=0
+        if(info?.payment_date==null && uncertainAmount){
+            add("原件没写清这笔在哪天扣款、本期扣多少。" to "明細では、この利用分の引落日と今回の引落額が分かりません。")
+        }else {
+            if(info?.status!="confirmed")add("账单还没写明是否已确定。" to "請求が確定したか不明です。")
+            if(info?.payment_date==null)add("原件没写哪天扣款。" to "引落日の記載がありません。")
+            if(info?.scope !in setOf("whole_period","single_installment"))add("看不出这是整期账单还是其中一笔。" to "期間全体の請求か、今回分だけかが不明です。")
+            if(uncertainAmount)add("原件没写这笔本期要扣多少。" to "この利用分の今回の引落額が不明です。")
+        }
         if(methods!=listOf("single"))add("需核实本行的一次付方式" to "この明細の一括払いを要確認")
         if(info?.amount_basis=="remaining")add("需核实扣除还款前的应付金额" to "返済反映前の請求額を要確認")
         if(singleHeader && shares.isNotEmpty() && amount!=minor(info?.total))
             add("本行金额与单期合计不符" to "明細額とこの回の請求総額が不一致")
-        if(parts.any{it.kind!="purchase"} || amount==null || amount<=0)
-            add("缺少本行可归属的本期应付金额" to "この利用分に対応する当期請求額が不明")
         if(occurred<account.openingDate && account.openingMinor>0)
             add("消费早于期初，需核实是否已计入期初欠款" to "期首より前の利用です。期首債務との重複を要確認")
     }

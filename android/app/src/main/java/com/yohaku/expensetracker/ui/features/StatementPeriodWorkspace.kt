@@ -81,7 +81,8 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
 }
 
 @Composable internal fun StatementPeriodWorkspace(book:StatementPeriodBook,vm:AppViewModel,target:StatementPeriodTarget?,
-    onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,onClose:()->Unit,
+    onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,onEdit:(EventEntity)->Unit,
+    onAdd:(com.yohaku.expensetracker.domain.model.EntryKind,String,String)->Unit,onClose:()->Unit,
     modifier:Modifier,chrome:PageChrome) {
     val evidence=book.evidence
     val s=evidence.snapshot
@@ -101,6 +102,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     var declarationAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var from by rememberSaveable{mutableStateOf("")}
     var to by rememberSaveable{mutableStateOf("")}
+    var checked by rememberSaveable(chosen,from,to){mutableStateOf(arrayListOf<String>())}
     val busy by vm.busy.collectAsStateWithLifecycle()
     fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;declarationAccount=id;from=start;to=end }
     fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
@@ -150,6 +152,11 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                 YLink(word("关闭此户首页提醒","この口座のホーム表示をオフ"),{chosen?.let(onSelect);action="disable"},
                     Modifier.testTag("statement-due-disable-${account.id}-${period?.end}"))
             }
+            if(account?.statementReminderEnabled==false && account.type in setOf("BANK","CREDIT")) {
+                YLink(word("重新在首页提醒","ホームでの通知を再開"),{
+                    vm.execute{vm.repository.dao.setStatementReminder(s.book.id,account.id,true)}
+                },Modifier.testTag("statement-reminder-enable"))
+            }
             YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
             if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
             YLink(word("两端关联","両側の関連"),{sides=true},Modifier.testTag("statement-sides"))
@@ -172,6 +179,10 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                 openBatch(id,row,part,origin)
             },
             onPosting={declarationAccount=null;record(s.visibleById.getValue(it.posting.eventId))},
+            onEdit={declarationAccount=null;onEdit(s.visibleById.getValue(it.posting.eventId))},
+            onAdd={kind->declarationAccount=null;onAdd(kind,reviewed,to)},
+            checked=checked,onCheck={member,on->checked=ArrayList(if(on)checked+member else checked-member)},
+            onSaved={checked=arrayListOf();declarationAccount=null},
             whole=period?.let{it.accountId==reviewed && it.evaluation.from==from && it.evaluation.to==to}==true)
     }else if(history)StatementPeriodHistory(book,vm,{history=false},::review)
     else if(action!=null && account!=null && (period!=null || action=="disable")) {
@@ -187,7 +198,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                 if(skip || restore)YText(rangeText(requireNotNull(period).start.toString(),period.end.toString()),15)
                 YText(if(skip)word("可从核对历史恢复本期。","照合履歴からこの期間を再開できます。")
                     else if(restore)word("将按现有资料重新显示本期状态。","現在の資料に基づいて照合状態を表示します。")
-                    else word("此户仍可在这里核对。可在账户编辑中重新开启首页提醒。","この口座は引き続きここで照合できます。ホーム表示は口座の編集で再開できます。"),13)
+                    else word("此户仍可在这里核对。可在这里重新开启首页提醒。","この口座は引き続きここで照合できます。ホーム表示はここで再開できます。"),13)
             }
             YButton(if(skip)word("确认跳过","スキップする")else if(restore)word("恢复核对","照合を再開")else word("确认关闭","ホーム表示をオフにする"),{
                 vm.execute(onSuccess={vm.haptic(Haptic.Done);action=null
@@ -210,6 +221,20 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val accounts=evidence.snapshot.accounts.associateBy{it.id}
     val dao=vm.repository.db.fileWorkflowDao()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    var withdrawal by remember{mutableStateOf<StatementNoActivityEntity?>(null)}
+    withdrawal?.let{seen->
+        YSheet(word("撤回这份区间确认？","この期間の確認を取り消しますか？"),{withdrawal=null}) {
+            ThemeAuditPanel(accounts.getValue(seen.accountId).name) {
+                YText(rangeText(seen.from,seen.to),16,bold=true)
+                YText(word("只撤回这个区间的确认。账目、原件关联和同次云端办理的其他操作都会保留。",
+                    "この期間の確認だけを取り消します。記録・明細との関連・同じクラウド依頼のほかの操作は保持されます。"),13)
+            }
+            YButton(word("撤回这份确认","この確認を取り消す"),{vm.execute(onComplete={withdrawal=null}){
+                vm.repository.withdrawStatementDeclaration(seen)
+            }},Modifier.testTag("statement-withdraw-confirm"),primary=true,enabled=!busy)
+        }
+        return
+    }
     YSheet(word("核对历史","照合履歴"),onClose) {
         if(book.skips.isEmpty() && evidence.statuses.isEmpty())YEmpty(word("暂无跳过或确认记录。","スキップ・確認の履歴はまだありません。"))
         for(status in evidence.statuses.sortedByDescending{it.row.confirmedAt}) {
@@ -220,7 +245,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                     YText(word("确认时间","確認日時")+" · "+Instant.ofEpochMilli(row.confirmedAt).atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),12)
                     if(!status.valid)YButton(word("重新核实此区间","この期間を再確認"),{onReview(row.accountId,row.from,row.to)},primary=true)
-                    if(!busy)YLink(word("撤销确认","確認を取り消す"),{vm.execute{dao.deleteNoActivity(row.bookId,row.accountId,row.from)}},
+                    if(!busy)YLink(word("撤回这份确认","この確認を取り消す"),{withdrawal=row},
                         Modifier.testTag("no-activity-revoke-${row.accountId}-${row.from}"))
                 }
             }

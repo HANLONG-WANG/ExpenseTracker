@@ -10,7 +10,7 @@ import kotlinx.serialization.encodeToString
 data class PreparedLedgerChange internal constructor(val before:EventEntity?,val event:EventEntity,
     val settlement:SettlementEntity,val postings:List<PostingEntity>,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:PreparedTreat?=null,val merchantId:String?=null,val media:PreparedMedia?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val cardRuleChecked:Boolean=false,val eventPlace:EventPlaceEntity?=null,val merchantConflict:EntryMerchantConflict?=null,
     val merchantLocation:MerchantLocationEntity?=null,val fromTemplate:Boolean=false)
-data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?,internal val statementTrial:StatementActionReview?=null)
+data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?,internal val statementTrial:StatementActionReview?=null, val affectedDeclarations:List<StatementNoActivityEntity> = emptyList())
 
 @kotlinx.serialization.Serializable
 data class LedgerDetails(val settlement:SettlementEntity?=null,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:TreatEntity?=null,val allocations:List<TreatAllocationEntity> = emptyList(),val merchantId:String?=null,val attachmentIds:List<String> = emptyList(),val receiptRevision:Int?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val postings:List<PostingEntity> = emptyList())
@@ -76,7 +76,7 @@ suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):Ledger
     if(origin.postingId==null)review.snapshot.requireStatementSupplementFacts(seed,draft)
     val action=StatementAction.Form(origin.rowId,review.change,seed,origin.postingId)
     val trial=previewStatementActions(bookId,origin.batchId,listOf(action))
-    return review.copy(statementTrial=trial)
+    return review.copy(statementTrial=trial,affectedDeclarations=trial.affectedDeclarations)
 }
 
 private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:EntryDraft):LedgerChangeReview=db.withTransaction {
@@ -87,6 +87,7 @@ private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:Entr
     val e=change.event
     val next=snapshot.copy(events=snapshot.events.filter{it.id!=e.id}+e,
         postings=snapshot.postings.filter{it.eventId!=e.id}+change.postings.filter{it.confirmed},
+        storedPostings=snapshot.storedPostings.filter{it.eventId!=e.id}+change.postings,
         settlements=snapshot.settlements.filter{it.eventId!=e.id}+change.settlement,
         transfers=snapshot.transfers.filter{it.eventId!=e.id}+listOfNotNull(change.transfer),
         expenseComponents=snapshot.expenseComponents.filter{it.eventId!=e.id}+change.components,
@@ -106,7 +107,11 @@ private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:Entr
     }
     val purchase=original?:change.before?.takeIf{it.kind==EntryKind.EXPENSE.name}
     val nextPurchase=if(original!=null)original else e.takeIf{it.kind==EntryKind.EXPENSE.name}
-    LedgerChangeReview(snapshot,change,impacts,purchase?.let{snapshot.netExpense(it)},nextPurchase?.let{next.netExpense(it)})
+    LedgerChangeReview(snapshot,change,impacts,purchase?.let{snapshot.netExpense(it)},nextPurchase?.let{next.netExpense(it)},
+        affectedDeclarations=if(draft.statementOrigin!=null)emptyList() else previewDeclarationWrite(snapshot){
+            val savedAt=nextEntrySaveTime(snapshot)
+            writeChange(change.withSaveTime(savedAt),savedAt=savedAt)
+        })
 }
 
 /** null means authoritative data changed: return to a fresh preview instead of committing. */
@@ -122,8 +127,10 @@ suspend fun LedgerRepository.commitEntryReview(bookId:String,review:LedgerChange
         if(clearDraft)clearDraft(bookId)
         return@withTransaction e.id
     }
-    val savedAt=nextEntrySaveTime(review.snapshot)
-    writeChange(review.change.withSaveTime(savedAt),clearDraft=clearDraft,savedAt=savedAt)
+    checkDeclarationWrite(review.snapshot,accept={it==review.affectedDeclarations}){
+        val savedAt=nextEntrySaveTime(review.snapshot)
+        writeChange(review.change.withSaveTime(savedAt),clearDraft=clearDraft,savedAt=savedAt)
+    }
 }
 
 /** No full graph reads. Caller supplies the current batch snapshot and owns the transaction. */

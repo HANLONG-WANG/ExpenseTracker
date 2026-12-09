@@ -665,6 +665,9 @@
                 "valid": {
                   "type": "boolean"
                 },
+                "mode": {
+                  "enum": ["NO_ACTIVITY", "ALL_LISTED", "MANUAL"]
+                },
                 "hasReconciledRows": {
                   "type": "boolean"
                 }
@@ -682,6 +685,7 @@
                 "valid": [
                   "confirmedAt"
                 ],
+                "mode": ["confirmedAt", "valid"],
                 "hasReconciledRows": [
                   "valid",
                   "confirmedAt"

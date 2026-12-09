@@ -178,6 +178,9 @@ class BackupRoundTripTest {
             assertEquals(listOf(wait),expectedPrefs.statementWaits)
             val expected=repo.snapshot(repo.dao.book(book)!!).first()
             val expectedBooks=repo.books.first()
+            val seen=repo.evaluateStatementDeclaration(book,account,today.toString(),today.toString())
+            val manual=(repo.confirmStatementDeclaration(book,account,seen.from,seen.to,StatementDeclarationMode.MANUAL,
+                seen,seen.postings.map{it.member()}.toSet()) as StatementDeclarationResult.Saved).declaration
             val archive=File(root,"backup.yohaku")
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             // Change each storage domain after export, including a new book that restore must remove.
@@ -204,24 +207,28 @@ class BackupRoundTripTest {
             db.close();scope.coroutineContext[Job]!!.cancelAndJoin()
             RestoreFiles.replace(layout,stage)
             db=openYohakuDatabase(context,layout.database.path)
+            assertEquals(manual,db.fileWorkflowDao().noActivity(book).first().single{it.accountId==account && it.from==manual.from})
             scope=CoroutineScope(SupervisorJob()+Dispatchers.IO);prefs=preferences()
             repo=LedgerRepository(db,mediaRoot=layout.attachments)
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
             assertEquals(expectedPrefs,prefs.backup())
             assertRestoredLimitEvidence(db,book,limitEvidence)
-            val recovered=db.financialDao().graph(book).first()!!
-            assertEquals(loanRule.copy(id=loanRuleId),recovered.storedRules.single{it.id==loanRuleId}.definition())
-            val minimum=recovered.bills.single{it.planId==poolId}
-            assertEquals(10000L,minimum.totalMinor);assertNull(minimum.principalMinor)
-            assertEquals(250000L,repo.json.decodeFromString<FinancialCalculationBasis>(minimum.basisJson!!).minimumBasisMinor)
-            assertEquals(draw.change!!.event.id,poolInput(recovered.plans.single{it.id==poolId})!!.facts!!.sources.single().eventId)
-            assertEquals(settings.copy(id=settingsId),recovered.storedRules.single{it.id==settingsId}.definition())
-            assertEquals(versions,recovered.requests.sortedBy{it.version})
-            assertEquals(requestFile.rows.map{it.row_id},recovered.currentRequests().single().facts().sourceRows)
-            assertEquals("2026-11-06",recovered.currentRequests().single().paymentDate)
-            assertEquals(listOf(reading),db.fileWorkflowDao().observations(book).first())
-            assertEquals(cardEvent,repo.dao.event(book,cardEvent.id))
+            suspend fun assertRestoredFinance(){
+                val recovered=db.financialDao().graph(book).first()!!
+                assertEquals(loanRule.copy(id=loanRuleId),recovered.storedRules.single{it.id==loanRuleId}.definition())
+                val minimum=recovered.bills.single{it.planId==poolId}
+                assertEquals(10000L,minimum.totalMinor);assertNull(minimum.principalMinor)
+                assertEquals(250000L,repo.json.decodeFromString<FinancialCalculationBasis>(minimum.basisJson!!).minimumBasisMinor)
+                assertEquals(draw.change!!.event.id,poolInput(recovered.plans.single{it.id==poolId})!!.facts!!.sources.single().eventId)
+                assertEquals(settings.copy(id=settingsId),recovered.storedRules.single{it.id==settingsId}.definition())
+                assertEquals(versions,recovered.requests.sortedBy{it.version})
+                assertEquals(requestFile.rows.map{it.row_id},recovered.currentRequests().single().facts().sourceRows)
+                assertEquals("2026-11-06",recovered.currentRequests().single().paymentDate)
+                assertEquals(listOf(reading),db.fileWorkflowDao().observations(book).first())
+                assertEquals(cardEvent,repo.dao.event(book,cardEvent.id))
+            }
+            assertRestoredFinance()
             val restoredOrigin=db.cloudDao().statementOrigins(book,evidence.file_id).first().single().statementOrigins(evidence.file_id).single()
             assertEquals(2,restoredOrigin.receipt.resultVersion)
             val retained=CommandRepository(repo).preview(plan.plan_id)

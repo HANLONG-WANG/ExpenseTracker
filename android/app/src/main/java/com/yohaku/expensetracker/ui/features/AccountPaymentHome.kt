@@ -104,6 +104,11 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST",
         nextReview!=null->{
             val n=periods.count{it.unfinished}
             YText(rangeText(nextReview.start.toString(),nextReview.end.toString())+" · "+nextReview.status.label(),15,Modifier.testTag("account-review-period"))
+            if(nextReview.status==StatementPeriodStatus.COMPLETE){
+                val declarations=nextReview.history.filter{it.valid}
+                declarations.forEach{YText(statementDeclarationLabel(it,includeDates=it.row.from!=nextReview.evaluation.from || it.row.to!=nextReview.evaluation.to),13)}
+                if(declarations.isEmpty())YText(StatementDeclarationMode.ALL_LISTED.label(),13)
+            }
             YText(word("还有 ${n} 期未完成","未照合の期間は ${n} 件"),13)
             YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(nextReview.target())},Modifier.testTag("account-review"))
         }

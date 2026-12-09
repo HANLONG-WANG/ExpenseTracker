@@ -78,6 +78,7 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         review.change.reserveUses.forEach{use->YText(word("使用预留：","確保を使用：")+review.snapshot.reserves.first{it.id==use.reserveId}.name+" · "+Money(Currency.valueOf(review.snapshot.book.currency),use.amountMinor).display(),13)}
         if(e.kind==EntryKind.TRANSFER.name)YText(word("转账本金不计收支，只有明确且实际扣收的费用参与消费。","振替元金は収支に含めず、明確で引落済みの費用だけ支出に含めます。"),11,color=LocalYohaku.current.muted)
+        DeclarationImpact(review.affectedDeclarations,review.snapshot)
         review.statementTrial?.let{ReviewImpactPanel(it.impact)}
         review.impacts.forEach{impact->EntryImpactPreview(review.snapshot,e,impact,java.time.YearMonth.now().toString())}
         if(e.kind==EntryKind.REFUND.name)YText(word("到账月份预算不会因退款自动增加。","返金によって入金月の予算は自動で増えません。"),11,color=LocalYohaku.current.muted)

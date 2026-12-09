@@ -70,7 +70,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                 val posting=currentReview.posting
                 RecordFacts(listOf(word("记账实际金额","記録の実金額") to receiptCurrencyText(posting.amount,posting.currency),
                     word("记账入账日","記録の計上日") to posting.postedDate,word("记账发生日","記録の利用日") to posting.occurredDate))
-                trial?.let{ReviewImpactPanel(it.impact)}
+                trial?.let{DeclarationImpact(it.affectedDeclarations,s);ReviewImpactPanel(it.impact)}
                 Spacer(Modifier.height(16.dp))
                 Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     YButton(word("确认关联","関連付けを確定"),{vm.execute(onSuccess=onClose){if(!vm.repository.commitStatementActions(requireNotNull(trial))){
@@ -170,7 +170,10 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                 if(method=="SINGLE"){
                     val bill=file.singlePurchaseBill(row,account,occurred)
                     bill.input?.let{YText(word("采用原件应付","原本の請求額を使用")+" · "+it.date+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
-                    if(bill.missing.isNotEmpty())YText(bill.missing.joinToString(" · "){if(s.book.language=="ja")it.second else it.first},12)
+                    if(bill.missing.isNotEmpty()){
+                        val gaps=bill.missing.map{if(s.book.language=="ja")it.second else it.first}
+                        YText(gaps.joinToString(" ")+word(" 暂按预测处理。"," 今回は見込みとして記録します。"),13)
+                    }
                 }
                 if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
             }

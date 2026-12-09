@@ -139,14 +139,21 @@ class CommandWorkflowExecutionTest {
         val blocked=commands.preview(inverse.planId)
         assertFalse(blocked.executable)
         assertTrue(blocked.conflicts.any{it.type=="statement_no_activity"})
-        assertEquals(2,db.fileWorkflowDao().noActivity(book).first().size)
+        val declarations=db.fileWorkflowDao().noActivity(book).first()
+        assertEquals(2,declarations.size)
+        assertTrue(runCatching{r.withdrawStatementDeclaration(previous!!)}.isFailure)
+        r.withdrawStatementDeclaration(declarations.single{it.from==next})
+        assertEquals(listOf(declarations.single{it.from==day}),db.fileWorkflowDao().noActivity(book).first())
     }
 
     @Test fun clippedDeclarationsAndPeriodsRevealOnlyTheirWindow()=runBlocking<Unit> {
-        val (book,bank,_)=setup()
+        val (book,bank,category)=setup()
         now=Instant.parse("2026-12-05T03:00:00Z")
         val start="2026-11-01";val end="2026-11-30"
-        r.confirmNoActivity(book,bank,start,end)
+        r.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,date=start,amount="300",merchant="書店"))
+        val seen=r.evaluateStatementDeclaration(book,bank,start,end)
+        assertTrue(r.confirmStatementDeclaration(book,bank,start,end,StatementDeclarationMode.MANUAL,seen,
+            seen.postings.map{it.member()}.toSet()) is StatementDeclarationResult.Saved)
         r.confirmNoActivity(book,bank,"2026-11-05","2026-11-25")
         suspend fun workflows(from:String,to:String)=r.commandExports(book,RecordScope("account",from,to,bank)).records!!.workflows
             .filter{it.kind in setOf("statement_no_activity","statement_period")}
@@ -161,6 +168,7 @@ class CommandWorkflowExecutionTest {
         r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(changed)))
         assertEquals(clipped,workflows("2026-11-10","2026-11-15"))
         val full=workflows(start,end)
+        assertEquals(JsonPrimitive("MANUAL"),full.single{it.kind=="statement_no_activity" && it.values["from"]==JsonPrimitive(start)}.values["mode"])
         assertEquals(setOf(JsonPrimitive(true),JsonPrimitive(false)),full.filter{it.kind=="statement_no_activity"}.map{it.values["valid"]}.toSet())
         assertEquals(JsonPrimitive("PENDING"),full.single{it.kind=="statement_period"}.values["status"])
     }
@@ -232,10 +240,12 @@ class CommandWorkflowExecutionTest {
     @Test fun statementRefundUsesOccurrenceAndPostingDatesIndependently()=runBlocking<Unit> {
         val (book,bank,category)=setup()
         val original=r.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="500",date="2026-11-01"))
-        val row=StatementRow(r.id(),"2026-11-02","in",FileMoney("JPY","200"),"退款")
-        val file=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY","2026-11-01","2026-11-02","posted_date",true,"银行",emptyList(),listOf(row))
+        r.confirmNoActivity(book,bank,"2026-11-02","2026-11-02")
+        val row=StatementRow(r.id(),"2026-11-01","in",FileMoney("JPY","200"),"退款",posted_date="2026-11-02")
+        val file=StatementFile("yohaku.statement",1,r.id(),book,bank,"JPY","2026-11-01","2026-11-01","occurred_date",true,"银行",emptyList(),listOf(row))
         r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(file)))
-        execute(receive(book,listOf(step("refund","statement.supplement","""{"batch":"${file.file_id}","row":"${row.row_id}","kind":"REFUND","originalEvent":"$original","occurredDate":"2026-11-01","postedDate":"2026-11-02"}"""))))
+        val preview=execute(receive(book,listOf(step("refund","statement.supplement","""{"batch":"${file.file_id}","row":"${row.row_id}","kind":"REFUND","originalEvent":"$original","occurredDate":"2026-11-01","postedDate":"2026-11-02"}"""))))
+        assertEquals("2026-11-02",preview.steps.single().risks.single{it.code=="STATEMENT_INVALIDATED"}.date)
         val s=snapshot(book);val refund=s.events.single{it.kind=="REFUND"}
         assertEquals("2026-11-01",refund.date)
         assertEquals("2026-11-02",s.settlements.single{it.eventId==refund.id}.settlementDate)

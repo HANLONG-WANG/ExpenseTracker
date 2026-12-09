@@ -41,12 +41,13 @@ internal fun rangeText(from:String,to:String)=if(from==to)from else "$from — $
 
 @Composable internal fun statementDeclarationLabel(status:StatementDeclarationStatus,includeDates:Boolean=true):String {
     val dates=if(includeDates)periodTitle(LocalDate.parse(status.row.from),LocalDate.parse(status.row.to))+" · " else ""
-    val n=status.evaluation.rows.size
-    return when {
-        !status.valid -> word("${dates}确认证据已变化，需重新核对","${dates}確認の根拠が変わりました。要再照合")
-        n>0 || status.evaluation.components.isNotEmpty() -> word("${dates}已确认所列明细齐全","${dates}記載明細が揃っていることを確認済み")
-        else -> word("${dates}已确认无交易","${dates}取引なし確認済み")
-    }
+    return dates+status.mode.label()+if(status.valid)"" else word(" · 已失效，需重新核对"," · 内容変更のため再照合が必要")
+}
+
+@Composable internal fun StatementDeclarationMode.label()=when(this){
+    StatementDeclarationMode.MANUAL->word("对照银行 App 手工确认","銀行アプリと手動で照合")
+    StatementDeclarationMode.ALL_LISTED->word("与导入的银行明细核对","取り込んだ銀行明細と照合")
+    StatementDeclarationMode.NO_ACTIVITY->word("确认无交易","取引なしを確認")
 }
 
 @Composable internal fun GapBalanceEvidence(files:List<StatementFile>,from:LocalDate,to:LocalDate) {

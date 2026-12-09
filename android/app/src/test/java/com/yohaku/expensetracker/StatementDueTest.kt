@@ -87,6 +87,29 @@ class StatementDueTest {
         assertTrue(period.todos.empty)
     }
 
+    @Test fun manualListTracksMembershipAndPostingFactsWithoutSourceMatches() {
+        val from="2026-10-01";val end="2026-10-31"
+        val event=EventEntity(book.id,id(),"EXPENSE",bank.id,null,100,"JPY",100,"2026-09-30","","")
+        val debit=PostingEntity(book.id,id(),event.id,bank.id,-100,"JPY",from)
+        fun ledger(posts:List<PostingEntity>)=snapshot(listOf(bank)).copy(events=listOf(event),postings=posts.filter{it.confirmed},storedPostings=posts)
+        val initial=ledger(listOf(debit))
+        val seen=evidence(initial).evaluateStatementDeclaration(bank.id,from,end)
+        val stored=StatementNoActivityEntity(book.id,bank.id,from,end,2,"MANUAL",
+            Json.encodeToString(ManualStatementSnapshot(1,seen.postings.map{it.member()})))
+        fun status(vararg posts:PostingEntity)=evidence(ledger(posts.toList()),history=listOf(stored)).statuses.single()
+        assertTrue(status(debit).valid)
+        assertFalse(status(debit.copy(id=id())).valid)
+        assertFalse(status(debit.copy(deltaMinor=-99)).valid)
+        assertFalse(status(debit.copy(date="2026-11-01")).valid)
+        assertFalse(status(debit.copy(confirmed=false)).valid)
+        assertFalse(status(debit,debit.copy(id=id(),date=end)).valid)
+        assertTrue(status(debit,debit.copy(id=id(),date="2026-11-01")).valid)
+        val original=file(bank,from,end).copy(issues=listOf("缺页"))
+        assertFalse(evidence(initial,listOf(original),listOf(stored)).statuses.single().valid)
+        val period=evidence(initial,history=listOf(stored)).statementPeriods(d("2026-11-03"),emptyList()).first()
+        assertTrue(period.todos.empty);assertEquals(StatementPeriodStatus.COMPLETE,period.status)
+    }
+
     @Test fun evidenceFollowsTheAccountsInEachSnapshotAndKeepsTheAvailableTransferSide() {
         val day="2026-10-14"
         val event=EventEntity(book.id,id(),"TRANSFER",bank.id,null,100,"JPY",100,day,"","")

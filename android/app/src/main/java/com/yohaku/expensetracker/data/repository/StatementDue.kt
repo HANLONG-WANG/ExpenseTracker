@@ -104,9 +104,11 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val componentBatchIds=independent.map{it.batchId}.toSet()
             val sources=(windows+accountFiles.filter{it.batch.id in componentBatchIds}).distinctBy{it.batch.id}
             // In an uncovered window an unexplained posting is a declaration conflict, not a missing original row.
+            val manuallyChecked=declarations.filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
+                .flatMap{it.evaluation.postings}.map{it.posting.id}.toSet()
             val pendingPosts=facts.conflicts.filter { p->
                 val date=LocalDate.parse(p.date)
-                (!p.posting.confirmed || p.explainedBy==null) && coverage.any{it.reason==null && date in it.from..it.to}
+                p.posting.id !in manuallyChecked && (!p.posting.confirmed || p.explainedBy==null) && coverage.any{it.reason==null && date in it.from..it.to}
             }
             val todos=StatementTodos(facts.rows.filterNot{it.resolved}.map{it.key},facts.components.filterNot{it.resolved},
                 pendingPosts,facts.issues)
