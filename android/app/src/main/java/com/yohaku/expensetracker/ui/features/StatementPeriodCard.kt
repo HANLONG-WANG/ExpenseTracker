@@ -80,7 +80,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val pending=todos.rows.size+todos.components.size+todos.postings.size+todos.issues.size
     val rowCount=evaluation.rows.size
     if(showCompletion) {
-        return if(rowCount>0)word("${rowCount} 笔都已对上，确认后本期完成","${rowCount} 件すべて照合済み。確認で完了")
+        return if(rowCount>0)word("所列 ${rowCount} 笔已对上，请确认整期资料是否齐全","記載の ${rowCount} 件は照合済み。全期間の資料をご確認ください")
             else if(evaluation.components.isNotEmpty())word("组成已核清，确认后本期完成","内訳は照合済み。確認で完了")
             else word("资料中没有交易，确认后本期完成","資料に取引はありません。確認で完了")
     }
@@ -114,9 +114,9 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     StatementGapReason.ISSUES->word("资料有疑点","資料に要確認箇所あり")
 }
 
-@Composable internal fun StatementPeriodCard(account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,year:Int,showAccount:Boolean,
+@Composable internal fun StatementPeriodCard(account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,nextAccount:String?,year:Int,
     onReview:(String,String)->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
-    onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDisable:(()->Unit)?,onDone:()->Unit,onHistory:(()->Unit)?=null) {
+    onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDone:()->Unit) {
     val facts=p.evaluation
     val from=facts.from
     val to=facts.to
@@ -124,12 +124,11 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val t=LocalYohaku.current
     val complete=p.status==StatementPeriodStatus.COMPLETE
     val dates=periodTitle(p.start,p.end,year)
-    val title=if(complete && t.id=="objects")word("已核对","照合済み")+" · "+dates else dates
     @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(statementUploadLabel(),{
         onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
             batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
     },modifier.testTag("statement-due-import-$id"),primary=primary)
-    ThemeAuditPanel(title,Modifier.testTag("statement-due-$id")) {
+    ThemeAuditPanel(dates,Modifier.testTag("statement-due-$id"),caption=word("账期统计区间","照合期間の集計")) {
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
@@ -137,13 +136,17 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             val showCompletion=p.todos.empty && ready && p.batches.isNotEmpty() &&
                 (facts.mode()==StatementDeclarationMode.ALL_LISTED || p.gaps.none{it.reason==StatementGapReason.NO_FILE})
             val summary=if(complete)null else p.summary(year,showCompletion)
+            if(p.unfinished && !showCompletion && facts.rows.isNotEmpty()) {
+                val checked=facts.rows.count{it.resolved}
+                YText(word("本期所列明细已对上 $checked / ${facts.rows.size} 笔","この期間の記載明細 · 照合済み $checked / ${facts.rows.size} 件"),13,color=t.muted)
+            }
             val singleGap=p.gaps.singleOrNull()
             val statusGap=singleGap?.takeIf{
                 p.unfinished && !showCompletion &&
                     (it.from!=p.start || it.to!=p.end || it.reason==StatementGapReason.PARTIAL)
             }
-            if(showAccount || summary!=null) {
-                val text=listOfNotNull(if(showAccount)account.name else null,summary).joinToString(" · ")
+            if(summary!=null) {
+                val text=summary
                 if(statusGap==null)YText(text,13,Modifier.testTag("statement-period-status"),color=t.muted)
                 else Row(Modifier.fillMaxWidth().testTag("no-activity-gap-${account.id}-${statusGap.from}")
                     .clickable(role=Role.Button){onReview(statusGap.from.toString(),statusGap.to.toString())},
@@ -154,14 +157,14 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             }
             if(complete) {
                 val n=facts.rows.count{it.resolved}
-                YText(word("已核 $n 笔","照合済み $n 件"),19,Modifier.testTag("statement-complete-$id"))
+                YText(word("整期资料已齐 · 已核 $n 笔","全期間の資料確認済み · 照合済み $n 件"),19,Modifier.testTag("statement-complete-$id"))
                 val sources=p.batches.filter{it.file.complete && it.file.issues.isEmpty() && it.file.from<=to && it.file.to>=from}
                 if(sources.isNotEmpty())YText(word("覆盖来源","期間を裏付ける資料"),14,bold=true)
                 sources.forEach{
                     PeriodFact(shortRange(LocalDate.parse(maxOf(from,it.file.from)),LocalDate.parse(minOf(to,it.file.to)),year),it.file.source)
                 }
                 p.history.filter{it.valid}.forEach{YText(statementDeclarationLabel(it,includeDates=it.row.from!=from || it.row.to!=to),13)}
-                YButton(if(hasNext)word("下一期","次の期間")else word("返回","戻る"),onDone,Modifier.testTag("statement-period-done"),primary=true)
+                YButton(if(nextAccount!=null)word("下一账户 · $nextAccount","次の口座 · $nextAccount")else if(hasNext)word("下一期","次の期間")else word("返回","戻る"),onDone,Modifier.testTag("statement-period-done"),primary=true)
             }else if(p.status==StatementPeriodStatus.SKIPPED) {
                 YButton(word("恢复本期核对","この期間の照合を再開"),onRestore,primary=true)
             }else {
@@ -237,11 +240,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 else review(false,Modifier.fillMaxWidth())
                 YActionRow {
                     YLink(word("本期不核对","今期はスキップ"),onSkip,Modifier.testTag("statement-due-skip-$id"))
-                    onDisable?.let{YLink(word("关闭此户提醒","口座通知をオフ"),it,Modifier.testTag("statement-due-disable-$id"))}
-                    onHistory?.let{YLink(word("核对历史","照合履歴"),it,Modifier.testTag("statement-due-history"))}
                 }
             }
-            if(complete)onHistory?.let{YLink(word("核对历史","照合履歴"),it,Modifier.testTag("statement-due-history"))}
             if(p.balanceDifferences.isNotEmpty())YText(word("余额差","残高差"),14,bold=true)
             p.balanceDifferences.forEach{BalanceRow(account,it.reading)}
             if(p.cardDues.isNotEmpty() || p.cardRequest!=null)YText(word("本期应付","当期の請求額"),14,bold=true)

@@ -94,10 +94,11 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     val selectedEvent=snapshot?.events?.find{it.id==selectedEventId}
     var recordMerchantHistory by rememberSaveable(selectedEventId){mutableStateOf(false)}
     val detailScroll=rememberSaveable(selectedEventId,saver=ScrollState.Saver){ScrollState(0)}
-    var selectedAccountId by rememberSaveable{mutableStateOf<String?>(null)}
+    val accountPage by vm.accountPage.collectAsStateWithLifecycle()
+    val selectedAccountId=accountPage?.id
+    var balanceAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedDestination by rememberSaveable{mutableStateOf<String?>(null)}
     var recurringInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
-    var financialInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
     var repaymentTarget by rememberSaveable{mutableStateOf<String?>(null)}
     var repaymentAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var repaymentReturn by rememberSaveable{mutableStateOf<String?>(null)}
@@ -106,9 +107,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     var incomeTarget by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeArriving by rememberSaveable{mutableStateOf(false)}
-    var financialInitialTab by rememberSaveable{mutableStateOf("overview")}
-    var financialRequestId by rememberSaveable{mutableLongStateOf(0L)}
     val financialPages=rememberSaveableStateHolder()
+    val savedStatementVisits=remember(vm){mutableSetOf<Pair<String,Long>>()}
     var editAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var editBookId by rememberSaveable{mutableStateOf<String?>(null)}
     var leaveTarget by rememberSaveable{mutableStateOf("home")}
@@ -184,7 +184,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 // A new external request resumes inputs, never an earlier uncommitted review.
                 vm.financialRuleReview.value=null;vm.financialPredictionReview.value=null;vm.manualFinancialPlanReview.value=null
                 vm.financialArrangementReview.value=null;vm.financialLedgerReview.value=null;vm.financialBillReview.value=null
-                selectedAccountId=id;financialInitialTab=if(target.startsWith("attention/"))target else FinancialDestination.from(target).path;financialInitialMonth=month;financialRequestId++;sheet=null;if(vm.route.value!="rules")vm.navigate("rules")
+                sheet=null
+                vm.openAccountPage(id,"rules",if(target.startsWith("attention/"))target else FinancialDestination.from(target).path,month)
             }
             fun openRepayment(account:String,target:RepaymentAnchor){
                 repaymentReturn=sheet.takeIf{it=="cash-risk"||it=="notification-items"}
@@ -215,7 +216,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     "RECURRENCE"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
                     "RESERVE"->{vm.openActivity.value=item.sourceId;vm.navigate("life")}
                     "ACTUAL","TRANSFER","RECORD"->snapshot.visibleEvents.firstOrNull{it.id==item.sourceId}?.let{openRecord(it)}
-                    "OPENING"->{selectedAccountId=item.sourceId;vm.navigate("account-detail")}
+                    "OPENING"->{vm.openAccountPage(item.sourceId,"account-detail")}
                     "EXPECTED_INCOME"->{incomeTarget=item.sourceId;sheet="income-actions"}
                 }
             }
@@ -290,7 +291,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 onAdd={account,kind->
                     sheet=null
                     when(kind){
-                        EntryKind.BORROWING,EntryKind.REPAYMENT->{selectedAccountId=account.id;sheet=if(kind==EntryKind.BORROWING)"balance-borrow" else "balance-repay"}
+                        EntryKind.BORROWING,EntryKind.REPAYMENT->{balanceAccountId=account.id;sheet=if(kind==EntryKind.BORROWING)"balance-borrow" else "balance-repay"}
                         else->requestEntry(kind,account.id)
                     }
                 },onEvidence={seed->sheet=null;vm.statementImportSeed.value=seed},onReview={id->
@@ -310,19 +311,29 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     val receiptItems by remember(snapshot.book.id){vm.repository.db.fileWorkflowDao().items(snapshot.book.id)}.collectAsStateWithLifecycle(emptyList())
                     LedgerScreen(snapshot,{openRecord(it)},{requestEntry(it)},{requestEntry(date=it)},today,Modifier.weight(1f),chrome,receiptItems)
                 }
-                else if(baseRoute=="statements")key(book.id){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},Modifier.weight(1f),chrome)}
+                else if(baseRoute=="statements")key(book.id){
+                    val visit by vm.statementVisit.collectAsStateWithLifecycle()
+                    SideEffect {
+                        savedStatementVisits+=book.id to visit
+                        val retained=vm.retainedStatementVisits()
+                        savedStatementVisits.removeAll{(id,v)->
+                            (id!=book.id || v !in retained).also{if(it)financialPages.removeState("statement/$id/$v")}
+                        }
+                    }
+                    financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},Modifier.weight(1f),chrome)}}
+
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},Modifier.weight(1f),chrome)}
                 else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.statementImportSeed.value=seed},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
-                    FinancialAccountScreen(snapshot,detailAccount,vm,financialInitialTab,{openRecord(it)},financialInitialMonth,
-                        requestId=financialRequestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=chrome.head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
+                    FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
+                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=chrome.head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
                 }
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {
                 chrome.head()
                 Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                     chrome.top()
                     when(baseRoute) {
-                        "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today,::openRecord)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,{group->
+                        "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,{group->
                             val members=group.funding
                             if(members.all{it.kind in setOf("BILL","REQUEST","BILL_GROUP")})openRepayment(group.key.sourceId,members.debitAnchor())
                             else {mixedItems=vm.repository.json.encodeToString(members);sheet="payment-members"}
@@ -332,7 +343,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "accounts"->{
                             var attempt by remember{mutableIntStateOf(0)}
                             val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt,includeSavedDates=true)
-                            AccountsScreen(snapshot,{editAccountId=null;sheet="account"},{if(AccountType.valueOf(it.type).debt)openFinancial(it.id)else{selectedAccountId=it.id;vm.navigate("account-detail")}},vm.referenceRates,financialContent={AccountsFinancialOutlook(snapshot,vm,{requestEntry(EntryKind.TRANSFER)},{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{openAttention(it)},{vm.navigate("reminders")},outlook,{attempt++})},today=today,timeline=(outlook as? FinancialOutlookRead.Ready)?.accountTimeline,attentionAccounts=(outlook as? FinancialOutlookRead.Ready)?.attention.orEmpty().mapNotNull{it.accountId}.toSet())
+                            AccountsScreen(snapshot,{editAccountId=null;sheet="account"},{if(AccountType.valueOf(it.type).debt)openFinancial(it.id)else{vm.openAccountPage(it.id,"account-detail")}},vm.referenceRates,financialContent={AccountsFinancialOutlook(snapshot,vm,{requestEntry(EntryKind.TRANSFER)},{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{openAttention(it)},{vm.navigate("reminders")},outlook,{attempt++})},today=today,timeline=(outlook as? FinancialOutlookRead.Ready)?.accountTimeline,attentionAccounts=(outlook as? FinancialOutlookRead.Ready)?.attention.orEmpty().mapNotNull{it.accountId}.toSet())
                         }
                         "calendar"->financialPages.SaveableStateProvider("calendar/"+book.id){PaymentCalendarScreen(snapshot,vm,{openTimelineItem(it)},{vm.navigate("forecast")})}
                         "notification-settings"->NotificationSettingsScreen(snapshot,vm)
@@ -344,7 +355,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "backup"->BackupScreen()
                         "appearance"->AppearanceScreen(snapshot,{vm.appearance(book.id,theme=it)})
                         "settings"->SettingsScreen(snapshot,{vm.navigate("appearance")},{vm.appearance(book.id,language=if(book.language=="zh")"ja" else "zh")},{vm.navigate("categories")},{vm.navigate("books")},{vm.navigate("trash")},{editBookId=book.id;sheet="rename-book"},{vm.navigate("reference-rates")},{vm.openStatementPeriod()},{vm.navigate("notification-settings")},{vm.navigate("cloud")},{vm.navigate("receipts")},{vm.navigate("backup")},{vm.navigate("csv-import")},{vm.navigate("merchants")},onTemplates={vm.navigate("templates")},vm=vm)
-                        "cloud"->key(book.id){CloudScreen(snapshot,vm)}
+                        "cloud"->financialPages.SaveableStateProvider("cloud/"+book.id){CloudScreen(snapshot,vm)}
                         "monthly-plan"->key(book.id){MonthlyPlanScreen(snapshot,vm)}
                         "monthly-submit"->key(book.id){MonthlySubmitScreen(snapshot,vm)}
                         "monthly-history"->key(book.id){MonthlyHistoryScreen(snapshot,vm)}
@@ -440,8 +451,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     }else snapshot.expectedIncomeArrival(income)?.let{event->YButton(word("查看实际收入","実収入を見る"),{sheet=null;openRecord(event)})}?:YText(word("此预计收入已取消。","この収入予定は取消済みです。"))
                 }}
 
-                "balance-borrow"->snapshot.accounts.find{it.id==selectedAccountId}?.let{FinancialBorrowingEditor(snapshot,it,vm,{sheet=null})}
-                "balance-repay"->snapshot.accounts.find{it.id==selectedAccountId}?.let{a->
+                "balance-borrow"->snapshot.accounts.find{it.id==balanceAccountId}?.let{FinancialBorrowingEditor(snapshot,it,vm,{sheet=null})}
+                "balance-repay"->snapshot.accounts.find{it.id==balanceAccountId}?.let{a->
                     val finance by vm.financialState.collectAsStateWithLifecycle()
                     finance?.takeIf{it.book.id==book.id}?.let{FinancialRepaymentEditor(snapshot,a,it,vm,{sheet=null})}
                 }
@@ -815,7 +826,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
         YField(word("账户名称","口座名"),name,{name=it},Modifier.padding(bottom=if(hasHistory)17.dp else 16.dp))
         if(!hasHistory)YSelect(word("账户币种","通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it},modifier=Modifier.padding(bottom=16.dp),displayLabel=word("账户币种","口座通貨"))
         else Box(Modifier.padding(bottom=17.dp)){AccountCurrencyFixed(currency.name)}
-        if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("流水核对提醒","明細照合の通知"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
+        if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("在首页提醒核对","ホームで照合を知らせる"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
         if(type==AccountType.CREDIT)YSelect(word("卡片默认付款方式","カードの既定支払方法"),cardDefault,cardPaymentDefaults.map{it to cardPaymentLabel(it)},{cardDefault=it},Modifier.testTag("account-default-card-payment"))
         YField(if(type.debt)word("期初欠款","期首借入残高") else word("期初余额","期首残高"),opening,{opening=it},Modifier.padding(bottom=16.dp),numeric=true,displayLabel=(if(type.debt)word("期初未还本金","期首未返済元金") else word("期初实际余额","期首実残高"))+" · "+currency.name)
         YDateFields(listOf(YDateField("date",word("余额 / 欠款对应日期","残高・借入の基準日"),date)),owner,{owner=it},{_,v->date=v})

@@ -50,7 +50,7 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     val tag:String,val onSelect:(String)->Unit)
 
 /** Account and period pickers share one line; the open menu spans the full width below them. */
-@Composable private fun StatementPickers(pickers:List<StatementPicker>) {
+@Composable private fun StatementPickers(pickers:List<StatementPicker>,pendingOnly:Boolean,onFilter:(Boolean)->Unit) {
     if(pickers.isEmpty())return
     val t=LocalYohaku.current
     var open by rememberSaveable{mutableStateOf<String?>(null)}
@@ -65,7 +65,9 @@ internal class StatementPicker(val label:String,val selected:String,val options:
                 }
             }}
         }
-        menu?.let{p->ThemedSelectMenu(p.label,p.selected,p.options,{p.onSelect(it);open=null},Modifier.bringIntoViewRequester(requester))}
+        menu?.let{p->
+            if(p.tag=="statement-account")YToggle(word("只看待核","未照合の口座のみ"),pendingOnly,onFilter,Modifier.testTag("statement-pending-filter"))
+            if(p.options.isEmpty())YEmpty(word("没有待核账户","未照合の口座はありません"))else ThemedSelectMenu(p.label,p.selected,p.options,{p.onSelect(it);open=null},Modifier.bringIntoViewRequester(requester))}
     }
 }
 
@@ -79,16 +81,18 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
 }
 
 @Composable internal fun StatementPeriodWorkspace(book:StatementPeriodBook,vm:AppViewModel,target:StatementPeriodTarget?,
-    onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,home:Boolean,onClose:()->Unit,
-    container:@Composable (@Composable ()->Unit)->Unit) {
+    onSelect:(StatementPeriodTarget)->Unit,onRecord:(EventEntity)->Unit,onClose:()->Unit,
+    modifier:Modifier,chrome:PageChrome) {
     val evidence=book.evidence
     val s=evidence.snapshot
-    val accounts=if(home)s.accounts.filter{a->book.reminders.any{it.accountId==a.id}||a.id==target?.accountId}
-        else s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id}}
-    val account=accounts.find{it.id==target?.accountId} ?: accounts.find{a->book.periods.any{it.accountId==a.id && it.unfinished}} ?: accounts.firstOrNull()
-    val periods=book.periods.filter{p->p.accountId==account?.id && (!home || p.unfinished && account?.statementReminderEnabled==true || p.target()==target)}
+    val accounts=s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id}}
+    val counts=book.periods.filter{it.unfinished}.groupingBy{it.accountId}.eachCount()
+    val account=accounts.find{it.id==target?.accountId} ?: accounts.firstOrNull{it.id in counts} ?: accounts.firstOrNull()
+    val periods=book.periods.filter{it.accountId==account?.id}
+    var pendingOnly by rememberSaveable(s.book.id){mutableStateOf(false)}
     val period=periods.find{it.start.toString()==target?.from && it.end.toString()==target?.to} ?: periods.firstOrNull{it.unfinished} ?: periods.firstOrNull()
     val chosen=period?.target() ?: account?.let{StatementPeriodTarget(s.book.id,it.id)}
+    LaunchedEffect(chosen){if(chosen!=null && target?.from==null && target!=chosen)onSelect(chosen)}
     val files=evidence.reviews.filter{it.batch.accountId==account?.id}.sortedByDescending{it.batch.createdAt}
     var browse by rememberSaveable(account?.id){mutableStateOf(false)}
     var sides by rememberSaveable{mutableStateOf(false)}
@@ -100,53 +104,57 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val busy by vm.busy.collectAsStateWithLifecycle()
     fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;declarationAccount=id;from=start;to=end }
     fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
-        if(home)onClose()
+        chosen?.let(onSelect)
         vm.openStatementBatch(id,origin,if(row!=null || component!=null)CommandStatementSource(id,row,component,focusReview=true) else null)
     }
     fun record(event:EventEntity) {
-        if(home)onClose()
+        chosen?.let(onSelect)
         onRecord(event)
     }
-    val next=(if(home)book.reminders else book.periods).firstOrNull{it.unfinished && it.target()!=chosen}
-    val modal=history || declarationAccount!=null || action!=null
+    val next=periods.firstOrNull{it.unfinished && period!=null && it.end<period.end}
+        ?: periods.firstOrNull{it.unfinished && it!=period}
+        ?: book.periods.firstOrNull{it.accountId!=account?.id && it.unfinished}
+    val nextAccount=next?.takeIf{it.accountId!=account?.id}?.let{p->accounts.first{it.id==p.accountId}.name}
     val year=LocalDate.now(vm.repository.clock).year
-    if(!home || !modal)container {
+    LazyPage(chrome,s.book.id,modifier,top={
         if(account!=null) {
-            val pickAccount=accounts.size>1 || !home
             Column {
                 StatementPickers(listOfNotNull(
-                    if(pickAccount)StatementPicker(word("核对账户","照合口座"),account.id,accounts.map{it.id to it.name},account.name,"statement-account"){id->
-                        onSelect((if(home)book.reminders else book.periods).firstOrNull{it.accountId==id}?.target() ?: StatementPeriodTarget(s.book.id,id))
-                    } else null,
+                    StatementPicker(word("核对账户","照合口座"),account.id,accounts.filter{!pendingOnly || it.id in counts}.map{a->
+                        val n=counts[a.id] ?: 0
+                        a.id to (a.name+" · "+word("待核 ${n} 期","未照合 ${n} 期"))
+                    },account.name,"statement-account"){id->
+                        onSelect((book.periods.firstOrNull{it.accountId==id && it.unfinished} ?: book.periods.firstOrNull{it.accountId==id})?.target() ?: StatementPeriodTarget(s.book.id,id))
+                    },
                     if(period!=null && periods.size>1)StatementPicker(word("选择账期","照合期間"),period.end.toString(),periods.map{
                         it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
                     },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
-                    else null))
+                    else null),pendingOnly){pendingOnly=it}
                 if(period!=null) {
-                    StatementPeriodCard(account,period,next!=null,year,showAccount=!pickAccount,
+                    StatementPeriodCard(account,period,next!=null,nextAccount,year,
                         onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                         onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
-                        onImport={seed->if(home)onClose();vm.statementImportSeed.value=seed},
+                        onImport={seed->chosen?.let(onSelect);vm.statementImportSeed.value=seed},
                         onSkip={onSelect(period.target());action="skip"},
                         onRestore={onSelect(period.target());action="restore"},
-                        onDisable=if(home)({onSelect(period.target());action="disable"})else null,
-                        onDone={if(next!=null)onSelect(next.target())else onClose()},
-                        onHistory=if(home)({history=true})else null)
+                        onDone={if(next!=null)onSelect(next.target())else onClose()})
                 }else YEmpty(if(account.type=="LOAN")word("借款账户按导入批次核对。","借入口座は取込資料ごとに照合します。")
                     else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
             }
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
-        if(!home) {
-            if(period==null)YButton(statementUploadLabel(),{vm.openStatementConversion(chosen?.let{
-                StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
-            })},Modifier.testTag("statement-import-entry"),primary=true)
-            YActionRow {
-                YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
-                if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
-                YLink(word("两端关联","両側の関連"),{sides=true},Modifier.testTag("statement-sides"))
+        if(period==null)YButton(statementUploadLabel(),{vm.openStatementConversion(chosen?.let{
+            StatementImportSeed(it.bookId,it.accountId,"",from=it.from,to=it.to)
+        })},Modifier.testTag("statement-import-entry"),primary=true)
+        YActionRow {
+            if(account?.statementReminderEnabled==true && account.type in setOf("BANK","CREDIT")) {
+                YLink(word("关闭此户首页提醒","この口座のホーム表示をオフ"),{chosen?.let(onSelect);action="disable"},
+                    Modifier.testTag("statement-due-disable-${account.id}-${period?.end}"))
             }
+            YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
+            if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
+            YLink(word("两端关联","両側の関連"),{sides=true},Modifier.testTag("statement-sides"))
         }
-    }
+    }){}
     if(browse && account!=null)YSheet(word("原件批次","取込資料"),{browse=false}){
         YText(account.name,15,bold=true)
         files.forEach{p->YButton(p.file.source+" · "+rangeText(p.file.from,p.file.to),{browse=false;openBatch(p.batch.id,null,null)},
@@ -166,27 +174,28 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
             onPosting={declarationAccount=null;record(s.visibleById.getValue(it.posting.eventId))},
             whole=period?.let{it.accountId==reviewed && it.evaluation.from==from && it.evaluation.to==to}==true)
     }else if(history)StatementPeriodHistory(book,vm,{history=false},::review)
-    else if(action!=null && period!=null && account!=null) {
+    else if(action!=null && account!=null && (period!=null || action=="disable")) {
         val skip=action=="skip"
         val restore=action=="restore"
         val title=when{
             skip->word("跳过本期核对？","この期間をスキップしますか？")
             restore->word("恢复本期核对？","この期間の照合を再開しますか？")
-            else->word("关闭此户提醒？","この口座の通知をオフにしますか？")
+            else->word("关闭此户首页提醒？","この口座のホーム表示をオフにしますか？")
         }
         YSheet(title,{if(!busy)action=null}) {
             ThemeAuditPanel(account.name) {
-                YText(rangeText(period.start.toString(),period.end.toString()),15)
+                if(skip || restore)YText(rangeText(requireNotNull(period).start.toString(),period.end.toString()),15)
                 YText(if(skip)word("可从核对历史恢复本期。","照合履歴からこの期間を再開できます。")
                     else if(restore)word("将按现有资料重新显示本期状态。","現在の資料に基づいて照合状態を表示します。")
-                    else word("可在账户编辑中重新开启提醒。","口座の編集で通知を再開できます。"),13)
+                    else word("此户仍可在这里核对。可在账户编辑中重新开启首页提醒。","この口座は引き続きここで照合できます。ホーム表示は口座の編集で再開できます。"),13)
             }
-            YButton(if(skip)word("确认跳过","スキップする")else if(restore)word("恢复核对","照合を再開")else word("确认关闭","通知をオフにする"),{
-                vm.execute(onSuccess={vm.haptic(Haptic.Done);action=null}){
+            YButton(if(skip)word("确认跳过","スキップする")else if(restore)word("恢复核对","照合を再開")else word("确认关闭","ホーム表示をオフにする"),{
+                vm.execute(onSuccess={vm.haptic(Haptic.Done);action=null
+                    if(skip)vm.desktopNotice(s.book.id,"${account.name} · 已跳过本期，可在本页恢复","${account.name} · この期間をスキップしました。この画面から再開できます",NoticeTone.SUCCESS)}){
                     val dao=vm.repository.db.fileWorkflowDao()
                     when {
-                        skip->dao.putReviewSkips(listOf(StatementReviewSkipEntity(s.book.id,account.id,period.end.toString(),vm.repository.clock.millis())))
-                        restore->dao.deleteReviewSkip(s.book.id,account.id,period.end.toString())
+                        skip->dao.putReviewSkips(listOf(StatementReviewSkipEntity(s.book.id,account.id,requireNotNull(period).end.toString(),vm.repository.clock.millis())))
+                        restore->dao.deleteReviewSkip(s.book.id,account.id,requireNotNull(period).end.toString())
                         else->vm.repository.dao.setStatementReminder(s.book.id,account.id,false)
                     }
                 }

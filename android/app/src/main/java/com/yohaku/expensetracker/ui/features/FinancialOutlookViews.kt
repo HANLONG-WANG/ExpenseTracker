@@ -217,7 +217,7 @@ import java.time.*
                         word("等实际请求额","実請求額待ち").takeIf{group.paid.any{it.paidTowardEstimateMinor!=null}},
                         word("尚未计入清偿","返済未反映").takeIf{group.paid.any{it.paidTowardEstimateMinor==null}}).joinToString(" / ")
                     group.funding.any{it.scheduledDate<it.date}->word("已逾期","期日超過")
-                    group.cashEstimated->word("预计 / 待确认","見込み・確認待ち")
+                    group.cashEstimated->word("预计扣款 · 金额待核","引落見込み · 金額要確認")
                     else->word("已确认安排","確定した予定")
                 },if(journal)11 else 9,color=t.muted)
                 if(count>0&&paid!=null)YText(word("已付 ","支払済み ")+outlookAmount(group.key.currency,paid),12,color=t.accent)

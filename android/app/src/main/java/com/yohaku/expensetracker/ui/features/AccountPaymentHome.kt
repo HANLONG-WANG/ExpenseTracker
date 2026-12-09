@@ -97,15 +97,15 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST",
 @Composable internal fun AccountRecentEvidence(s:BookSnapshot,a:AccountEntity,f:FinancialGraph?,vm:AppViewModel,today:LocalDate){
     val book=statementPeriodBook(vm,today) ?: return
     val periods=book.periods.filter{it.accountId==a.id}
-    val latest=periods.firstOrNull()
+    val nextReview=periods.firstOrNull{it.unfinished} ?: periods.firstOrNull()
     val review=book.evidence.reviews.filter{it.batch.accountId==a.id}.maxByOrNull{it.batch.createdAt}
     ThemeSection(word("最近对账","直近の照合"),"RECONCILE")
     when {
-        latest!=null->{
+        nextReview!=null->{
             val n=periods.count{it.unfinished}
-            YText(rangeText(latest.start.toString(),latest.end.toString())+" · "+latest.status.label(),15,Modifier.testTag("account-review-period"))
+            YText(rangeText(nextReview.start.toString(),nextReview.end.toString())+" · "+nextReview.status.label(),15,Modifier.testTag("account-review-period"))
             YText(word("还有 ${n} 期未完成","未照合の期間は ${n} 件"),13)
-            YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(latest.target())},Modifier.testTag("account-review"))
+            YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(nextReview.target())},Modifier.testTag("account-review"))
         }
         review!=null->{
             val file=review.file

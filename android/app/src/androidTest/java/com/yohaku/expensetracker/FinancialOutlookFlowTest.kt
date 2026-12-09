@@ -304,7 +304,7 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("important-payment-${debits.first().id}").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("important-payment-${debits.first().id}").performScrollTo();shot("$theme-$language-card-recurring-forecast")
             ui.onNodeWithTag("important-payment-${missing.first().id}").performScrollTo()
-            ui.onAllNodesWithText(text("一次付规则未补齐，请核对结账日和扣款日。","一括払い条件が未補完です。締め日と引落日を確認してください。")).onFirst().assertExists()
+            ui.onAllNodesWithText(text("一次付尚无已确定账单，请核对原件或消费日适用的规则。","一括払いの請求が未確定です。原本または利用日時点の条件をご確認ください。")).onFirst().assertExists()
             shot("$theme-$language-card-recurring-missing-rule")
             ui.runOnIdle{vm.navigate("home")}
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-attention-${missing.first().id}").fetchSemanticsNodes().isNotEmpty()}

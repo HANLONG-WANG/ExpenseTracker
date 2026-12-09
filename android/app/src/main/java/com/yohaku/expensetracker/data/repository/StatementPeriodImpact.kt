@@ -23,7 +23,7 @@ data class PeriodComposition(val accountId:String,val month:YearMonth,val curren
 internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity):YearMonth? {
     // The rule and predicted date on the bill identify its original cycle even after a debit-date confirmation.
     val event=visibleById[plan.sourceEventId]
-    if(plan.origin=="CARD_ENTRY" && event?.cardBillingMonth!=null && event.cardPaymentChoice !in setOf("BONUS","DEFERRED"))
+    if((plan.origin=="CARD_ENTRY" || plan.origin=="EVENT" && plan.mode=="SINGLE") && event?.cardBillingMonth!=null && event.cardPaymentChoice !in setOf("BONUS","DEFERRED"))
         return YearMonth.parse(event.cardBillingMonth).plusMonths(bill.number-1L)
     val rule=finance.rules.firstOrNull{it.id==bill.ruleVersionId}
     val billing=rule?.definition()?.billing?:return null

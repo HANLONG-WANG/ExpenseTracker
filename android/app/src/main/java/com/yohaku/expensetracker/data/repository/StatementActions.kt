@@ -16,6 +16,7 @@ internal sealed interface StatementAction {
     val rowId:String?
     data class Form(override val rowId:String,val prepared:PreparedLedgerChange,val seed:StatementSupplementSeed,
         val existingPosting:String?=null,val financial:FinancialLedgerReview?=null):StatementAction
+    data class Bill(override val rowId:String,val posting:String):StatementAction
     data class Associate(override val rowId:String,val posting:String,val note:String=""):StatementAction
     data class Amount(override val rowId:String,val posting:String):StatementAction
     data class Method(override val rowId:String,val posting:String,val choice:String,val periods:Int?,val paymentMonth:String="",val fee:String=""):StatementAction
@@ -142,7 +143,15 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 val savedAt=nextEntrySaveTime(s)
                 writeChange(change.withSaveTime(savedAt),savedAt=savedAt)
             }
+            applySinglePurchaseBill(file,seed.row,change.event)
             bind(match.id)
+        }
+        is StatementAction.Bill->{
+            require(review.result.exact.any{it.rowId==action.rowId && it.postingId==action.posting} ||
+                review.decisions.any{it.active && it.saved.rowId==action.rowId && it.saved.postingId==action.posting})
+            val event=s.visibleById.getValue(s.storedPostings.single{it.id==action.posting}.eventId)
+            check(applySinglePurchaseBill(file,requireNotNull(row),event)){"原件或账单已变化，请重新核对 / 原本または請求が変わりました。再確認してください"}
+            bind(action.posting)
         }
         is StatementAction.Associate->acceptStatementDifference(previewStatementDifference(bookId,batchId,action.rowId,action.posting,action.note))
         is StatementAction.Move->{
@@ -162,7 +171,9 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             val d=draft.copy(categoryId=action.category,merchant=row.summary,baseAmount=draft.baseAmount.ifBlank{action.baseAmount},
                 cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty())
             s.requireStatementSupplementFacts(seed,d)
-            bind(save(d).postings.single().id)
+            val change=save(d)
+            applySinglePurchaseBill(file,row,change.event)
+            bind(change.postings.single().id)
         }
         is StatementAction.Amount->{
             val post=target(action.posting)

@@ -15,7 +15,6 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import com.yohaku.expensetracker.domain.reconcile.rankedCandidates
-import java.time.LocalDate
 
 internal data class PendingSettlements(val postings:List<PostingEntity>,val repayments:List<EventEntity>)
 internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,direction:String):PendingSettlements {
@@ -40,7 +39,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     var review by remember(p.batch.id,row.row_id){mutableStateOf<StatementDifferenceReview?>(null)}
     var trial by remember(p.batch.id,row.row_id){mutableStateOf<StatementActionReview?>(null)}
     val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
-    var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:LocalDate.now(vm.repository.clock).toString())}
+    var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
     var confirmedDate by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted!=null)}
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
     YSheet(word("待确认差异","差異の確認"),{if(!busy)onClose()}) {
@@ -97,8 +96,8 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         if(pending.isNotEmpty()||pendingRepayments.isNotEmpty()) {
             ThemeSection(word("预计资金端，实际入账待确认","見込みの資金側・実計上未確認"),"ACTUAL SETTLEMENT")
             if(knownPosted==null) {
-                YText(word("流水里没有入账日，请选择。","明細に計上日がありません。選んでください。"),12,color=LocalYohaku.current.warm)
-                YDateFields(listOf(YDateField("posted",word("实际入账日","実計上日"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
+                YText(word("原件缺少入账日，建议沿用发生日。请核实实际入账日。","原本に計上日がないため、利用日を候補として表示しています。実際の計上日をご確認ください。"),12,color=LocalYohaku.current.warm)
+                YDateFields(listOf(YDateField("posted",word("实际入账日（建议）","実計上日（候補）"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
                 YToggle(word("已确认实际入账日","実計上日を確認済み"),confirmedDate,{confirmedDate=it})
             }
             pendingRepayments.forEach{event->YButton(word("查看原还款，补充平台明细","元の返済記録に明細を追加"),{onRepayment(event)},Modifier.testTag("statement-confirm-clearing-${event.id}"),enabled=!busy)}
@@ -124,8 +123,8 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     var debtAccount by rememberSaveable(row.row_id){mutableStateOf(account.id.takeIf{debt})}
     val knownOccurred=row.occurred_date?:row.date.takeIf{file.date_basis=="occurred_date"}
     val knownPosted=row.posted_date?:row.date.takeIf{file.date_basis=="posted_date"}
-    var occurred by rememberSaveable(row.row_id){mutableStateOf(knownOccurred?:LocalDate.now(vm.repository.clock).toString())}
-    var posted by rememberSaveable(row.row_id){mutableStateOf(knownPosted?:LocalDate.now(vm.repository.clock).toString())}
+    var occurred by rememberSaveable(row.row_id){mutableStateOf(knownOccurred?:knownPosted?:row.date)}
+    var posted by rememberSaveable(row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
     var dateConfirmed by rememberSaveable(row.row_id){mutableStateOf(knownOccurred!=null&&knownPosted!=null)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val options=buildList<Pair<String?,String>> {
@@ -145,9 +144,10 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
         YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
         if(kind!=null){
-            YDateFields(listOf(YDateField("occurred",word("交易发生日","利用日"),occurred),YDateField("posted",word("实际入账日","実計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
+            YDateFields(listOf(YDateField("occurred",if(knownOccurred==null)word("交易发生日（建议）","利用日（候補）")else word("交易发生日","利用日"),occurred),
+                YDateField("posted",if(knownPosted==null)word("实际入账日（建议）","実計上日（候補）")else word("实际入账日","実計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
             if(knownOccurred==null||knownPosted==null) {
-                YText(word("流水缺少部分日期，请补上。","明細に日付が欠けています。入力してください。"),11,color=LocalYohaku.current.warm)
+                YText(word("原件缺少的日期已用另一日期预填为建议，请核实。","原本にない日付はもう一方の日付を候補として表示しています。ご確認ください。"),11,color=LocalYohaku.current.warm)
                 YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
             }
         }
@@ -167,6 +167,11 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             if(card){
                 YSelect(word("本次付款方式","今回の支払方法"),method,listOf(null to cardPaymentLabel(null))+
                     listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
+                if(method=="SINGLE"){
+                    val bill=file.singlePurchaseBill(row,account,occurred)
+                    bill.input?.let{YText(word("采用原件应付","原本の請求額を使用")+" · "+it.date+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
+                    if(bill.missing.isNotEmpty())YText(bill.missing.joinToString(" · "){if(s.book.language=="ja")it.second else it.first},12)
+                }
                 if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
             }
             if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+eventHintLabel(row.event_hint),11)

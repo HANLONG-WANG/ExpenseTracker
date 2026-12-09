@@ -74,7 +74,7 @@ import java.time.LocalDate
     "REVOLVING_OCCURRENCE_UNCOVERED"->word("这笔周期消费尚未记账，循环还款预测尚未覆盖其扣款。","この定期支払は未記帳のため、リボ返済予測に含まれていません。")
     "CARD_PAYMENT_CHOICE_REQUIRED"->word("周期付款尚未指定信用卡付款方式，请编辑周期规则。","定期支払のカード支払方法が未指定です。定期ルールを編集してください。")
     "CARD_AUTOMATIC_RULE_INCOMPLETE"->word("自动循环还款设置未补齐，请核对消费日期有效的卡规则。","自動リボ設定が未補完です。利用日に有効なカード条件を確認してください。")
-    "CARD_SINGLE_RULE_INCOMPLETE"->word("一次付规则未补齐，请核对结账日和扣款日。","一括払い条件が未補完です。締め日と引落日を確認してください。")
+    "CARD_SINGLE_RULE_INCOMPLETE"->word("一次付尚无已确定账单，请核对原件或消费日适用的规则。","一括払いの請求が未確定です。原本または利用日時点の条件をご確認ください。")
     "CARD_BONUS_RULE_INCOMPLETE"->word("奖金月付款规则未补齐，请核对适用期间和付款日期。","ボーナス払い条件が未補完です。利用期間と支払日を確認してください。")
     "CARD_INSTALLMENT_RULE_INCOMPLETE"->word("分期规则未补齐，请核对期数、费用和付款日期。","分割払い条件が未補完です。回数・手数料・支払日を確認してください。")
     "CARD_INSTALLMENT_PERIODS_UNSUPPORTED"->word("周期付款的分期回数未填写或不受卡规则支持，请核对分期规则及周期付款。","定期支払の分割回数が未指定またはカード条件の対象外です。分割条件と定期支払を確認してください。")

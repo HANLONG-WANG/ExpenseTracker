@@ -46,7 +46,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 
 从账户或差额处发起时，创建上下文可有 `account_type` 和 `statement_target`。目标含 bookId/accountId、所选 month 或 from/to、已知 paymentDate、问题 note；补图可有 batchId/rowId；已有领取记录时 previousResult 固定创建补图任务时的 taskId、resultId 和 version。具体期次可有 billId。手机在领取预览中分别显示原件范围、笔数和目标账期。局部原件可选择「导入，这就是本期全部」，经本地试匹配、处理待核项目、逐笔确认整期清单后取得人工覆盖。覆盖、余额与期次仍须取自原件；账单扣款月份可以不同于交易区间。明细未声明完整顺序和余额是否含所有分录，校验器只核对单个余额的格式、币种、日期和范围。
 
-领取经预览保存为本地资料。整期、暂定、状态或期别未证实的头只作待对正资料。只有 confirmed + single_installment、原币种一致、扣款日与合计及已知拆分符合账单规则，才开放单期确认预览。原件按输入 ID 与 SHA-256 打开；同一任务各结果版本保留当时的来源。完整备份可在新设备恢复识别 JSON 和来源身份；离线缺图可从同一站点取回原件或补图。
+领取经预览保存为本地资料。整期、暂定、状态或期别未证实的头只作待对正资料。只有 confirmed + single_installment、原币种一致、扣款日与合计及已知拆分符合账单规则，才开放单期确认预览。补记一次付消费时，手机可采用已确定原件的扣款日及明确归属于该行的本期金额建立实际账单。整期总额不分摊给交易行；期初覆盖待核、原件状态未明确或缺少行金额时列出缺项。原件按输入 ID 与 SHA-256 打开；同一任务各结果版本保留当时的来源。完整备份可在新设备恢复识别 JSON 和来源身份；离线缺图可从同一站点取回原件或补图。
 
 示例目录的 `statement.valid.json` 是旧版交易，`statement.period.json` 含贷方余额和往期分期，`statement.partial.json` 展示缺少第二页的暂定账单。`statement-tasks.json` 列出新旧任务上下文。实际转换须替换为任务提供的身份。
 
@@ -109,7 +109,7 @@ command-plan schema 由注册表完整生成，含全部91条命令的 inputSche
 
 手机支出/收入主金额可暂存尚未结算的算式；跨币种时该文本在`EntryDraft.accountAmount`，同币时在`amount`。这只是本地输入格式，不改变转换文件的十进制字符串规则，也不改变办理命令的最小单位`Money`对象。`ledger-context`/records不导出普通草稿。命令内部差异事实和撤销日志保留原始草稿JSON，未完成算式不是已记账金额；`entryDraft.reclassify`只迁移分类，不计算或提交金额。恢复本地周期付款草稿的`occurrence.pay`经共用适配器按账户币种HALF_UP结算主金额，无效算式使办理失败；正式金额、余额和预算继续只读已存记录。周期/分类预算改版仅改变本地展示分组，不新增云端接口或schema。
 
-账户与规则办理遵循任务携带的能力清单。账户导出的 statementReminderEnabled 是此户的核对提醒开关，account.save 编辑省略或传 null 保留旧值，新建默认 true。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
+账户与规则办理遵循任务携带的能力清单。账户导出的 statementReminderEnabled 表示此户是否在首页提醒核对，account.save 编辑省略或传 null 保留旧值，新建默认 true。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
 
 从流水行另发办理时可按账户及期间选取 records。statement_batch 与 statement_row 提供覆盖、组成、原件位置和范围内的关联／候选分录。消费实际结账年月采用 entry.update 的独立 cardBillingMonth 补丁；根据本次任务附带的能力清单判断支持范围。
 

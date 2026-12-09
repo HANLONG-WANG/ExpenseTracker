@@ -387,10 +387,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     YButton(word("确认保存实际记录","実際の記録を保存"),{var saved=false;vm.execute(onSuccess={
             if(saved){
                 onClose()
-                draftSession.context.statement?.let{seed->
-                    vm.selectedStatementBatch.value=seed.batchId;vm.statementReturn.value=seed
-                    if(vm.route.value!="statements")vm.navigate("statements")
-                }
+                vm.financialRecordSaved(seed)
             }
         }) {
             saved=commitFinancialDraft(draftSession){

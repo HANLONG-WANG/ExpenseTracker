@@ -61,7 +61,12 @@ import java.time.YearMonth
     var drill by remember(id){mutableStateOf<String?>(null)}
     val detail=remember(s,f,v,today,all,editing){s.requestDetail(f,v,today,all,current?.takeIf{!editing&&it.input()==v})}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val title=word("整期账单","請求期間の明細")
+    val billingMonth=YearMonth.parse(month).monthValue
+    val title=word("${billingMonth} 月账期","${billingMonth}月締め")+v.paymentDate.takeIf{it.isNotBlank()}?.let{
+        val day=LocalDate.parse(it)
+        val date="${day.monthValue}/${day.dayOfMonth}"
+        word(" · $date 扣款"," · $date 引落")
+    }.orEmpty()
     val amount={n:Long?->n?.let{Money(currency,it).display()}?:"—"}
     val currentReview=review
     fun close(){when{

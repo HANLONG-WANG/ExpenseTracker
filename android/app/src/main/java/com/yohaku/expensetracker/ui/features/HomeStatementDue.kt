@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -17,7 +16,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.yohaku.expensetracker.data.db.EventEntity
 import com.yohaku.expensetracker.data.files.StatementFile
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
@@ -25,37 +23,16 @@ import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
 import androidx.compose.ui.text.style.TextOverflow
 
-@Composable internal fun HomeStatementDue(vm:AppViewModel,today:LocalDate,onRecord:(EventEntity)->Unit) {
+@Composable internal fun HomeStatementDue(vm:AppViewModel,today:LocalDate) {
     val book=statementPeriodBook(vm,today) ?: return
     val s=book.evidence.snapshot
     val due=book.reminders
-    var selectedAccount by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    var selectedFrom by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    var selectedTo by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    fun select(period:StatementPeriodTarget?) {
-        selectedAccount=period?.accountId
-        selectedFrom=period?.from
-        selectedTo=period?.to
-    }
-    // A just-completed period stays open for its receipt. Skips and muted accounts move out of the inbox.
-    LaunchedEffect(book,selectedAccount,selectedFrom,selectedTo) {
-        val id=selectedAccount ?: return@LaunchedEffect
-        val current=book.periods.find{it.accountId==id && it.evaluation.from==selectedFrom && it.evaluation.to==selectedTo}
-        if(current==null || current.status==StatementPeriodStatus.SKIPPED || s.accounts.none{it.id==id && it.statementReminderEnabled})
-            select(due.firstOrNull()?.target())
-    }
     if(due.isNotEmpty()) {
         val accounts=due.distinctBy{it.accountId}
         val accountNames=accounts.take(2).joinToString("、"){period->s.accounts.first{it.id==period.accountId}.name}
         val more=if(accounts.size>2)word("等 ${accounts.size} 户","ほか ${accounts.size-2} 口座")else ""
         HomeStatementDueLine(accountNames,more,word("${due.size} 期待核","未照合 ${due.size} 期")){
-            select(due.first().target())
-        }
-    }
-    selectedAccount?.let{id->
-        StatementPeriodWorkspace(book,vm,StatementPeriodTarget(s.book.id,id,selectedFrom,selectedTo),::select,onRecord,
-            home=true,onClose={select(null)}) { body->
-            YSheet(word("可以核对的流水","照合できる明細"),{select(null)}){body()}
+            vm.openStatementPeriod(due.first().target())
         }
     }
 }

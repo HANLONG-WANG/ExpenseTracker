@@ -32,6 +32,19 @@ class StatementDueTest {
     private fun due(today:String,s:BookSnapshot=snapshot(),files:List<StatementFile> =emptyList(),skips:List<StatementReviewSkipEntity> =emptyList())=
         evidence(s,files).homeStatementPeriods(d(today),skips).map{p->"${s.accounts.single{it.id==p.accountId}.name} ${p.start}..${p.end}"}
 
+    @Test fun paymentMonthAndPeriodTotalCannotConfirmAnIndividualPurchase() {
+        val amount=FileMoney("JPY","5330")
+        val row=StatementRow(id(),"2026-10-17","out",amount,"ロピア",payment=StatementPayment("single"))
+        val info=StatementInfo(original_period="2026-12",payment_date="2026-12-10",total=FileMoney("JPY","10660"),
+            scope="whole_period",status="confirmed")
+        val source=file(card,row.date,"2026-11-07").copy(rows=listOf(row),statement_info=info)
+        assertNull(source.singlePurchaseBill(row,card,row.date).input)
+        val stated=row.copy(current_share=amount)
+        assertEquals(5330L,source.singlePurchaseBill(stated,card,stated.date).input?.totalMinor)
+        assertNull(source.copy(statement_info=info.copy(status="unspecified")).singlePurchaseBill(stated,card,row.date).input)
+        assertNull(source.singlePurchaseBill(stated,card.copy(openingMinor=5330,openingDate="2026-10-28"),row.date).input)
+    }
+
     @Test fun allEligiblePeriodsAppearAfterTheDelay() {
         assertEquals(listOf("bank 2026-10-01..2026-10-31","card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-02"))
         assertEquals(listOf("card 2026-09-20..2026-10-15","bank 2026-09-10..2026-09-30"),due("2026-11-01"))

@@ -173,7 +173,7 @@
 
 ## 信用卡字段在哪里
 
-- account.save：名称、类型、币种、期初欠款与日期；编辑时 account 指向已有账户。类型不能改，有历史时币种不能改。type 即使在编辑时也默认 CREDIT，因此编辑银行/现金/贷款/IC账户必须显式传入其原类型。account 省略或 null 都表示新建；名称、币种、期初金额和日期每次必须给出。可附 creditLimit 设置总/分期/循环/共用子额度、占用基准、恢复方式和延迟天数、占用口径与起点、时区。省略保留已有额度配置。statementReminderEnabled 控制银行及信用卡的流水核对提醒；新建默认 true，编辑省略或 null 保留已有值。defaultCardPayment 只用于 CREDIT 新录入，支持 SINGLE、ACCOUNT_RULE（使用卡片自动リボ规则）、REVOLVING。编辑时省略或 null 保留原值；新建信用卡默认 SINGLE，其他类型无此设置。卡上次手动保存的明确选择优先于卡默认。creditLimit 不含 accountId，继承本步骤账户。共享额度组的创建/完整成员管理用 creditLimitGroup.save。
+- account.save：名称、类型、币种、期初欠款与日期；编辑时 account 指向已有账户。类型不能改，有历史时币种不能改。type 即使在编辑时也默认 CREDIT，因此编辑银行/现金/贷款/IC账户必须显式传入其原类型。account 省略或 null 都表示新建；名称、币种、期初金额和日期每次必须给出。可附 creditLimit 设置总/分期/循环/共用子额度、占用基准、恢复方式和延迟天数、占用口径与起点、时区。省略保留已有额度配置。statementReminderEnabled 控制银行及信用卡是否在首页提醒核对；新建默认 true，编辑省略或 null 保留已有值。defaultCardPayment 只用于 CREDIT 新录入，支持 SINGLE、ACCOUNT_RULE（使用卡片自动リボ规则）、REVOLVING。编辑时省略或 null 保留原值；新建信用卡默认 SINGLE，其他类型无此设置。卡上次手动保存的明确选择优先于卡默认。creditLimit 不含 accountId，继承本步骤账户。共享额度组的创建/完整成员管理用 creditLimitGroup.save。
 - 账户共享账期也通过 financialRule.addVersion 保存。卡使用 SINGLE，网贷使用 CREDIT_LINE，设置 billingBaseOnly=true 并给出完整 billing。此步骤只保存账户基础版本，不启用模式、不回填、不建池。单独建户可以跳过。启用模式时按业务日期选择该账户已生效的基础版本（同日取最新），billingBaseId 接受已有规则 ID 或前一步 rule 输出；省略 billing 表示继承，billing 中的非空字段是该模式的例外，其他字段沿用所引基础版本。保存后的引用固定到该版。未使用基础版本的旧规则继续按原 billing 解释。
 - billing.shiftWeekend=true 仅将周末候选顺延到周一。平台实际扣款日期来自账单；已知期初首期使用 financialManualPlan.save、opening=true，不再记消费。technicalDefaultsVersion=1 的技术参数须同时传实际值与 technicalSources 数组（field 与 SYSTEM_DEFAULT、USER_EDITED 或 STATEMENT）。未记录来源的旧值保持未知。年率、实际本金和支付方式从业务资料取得。手机新建版本使用年度365天、不含起日含止日、期末向下取整、费用优先和尾差置末的预计口径；账单确认优先。
 - financialRule.addVersion：按本账户、本模式追加完整版本。手机一次列出受影响的预测、受保护期次、阻断原因及可回填的历史消费，再在重核通过后一起提交。在本版生效区间内，只为已记录明确方式且未认领的消费建立可计算的一次付或分期预测；自动リボ消费保留消费时的方式事实。已有关联的付款、办理记录、逾期及确认账单均保留。已有预测含 SINGLE 和依据齐备的账户池。整批撤销恢复原计划、账单与来源占用，也移除本批创建的版本和预测。rule 是能力清单里的规则结构，不含 id/bookId/accountId。信用卡模式 SINGLE、INSTALLMENT、REVOLVING；覆盖账期、扣款账户、奖金月窗口、分期费表/尾差、循环利息/余额阶梯/自动循环/付款分配/办理期限。paymentAccount 可用有类型引用并覆盖 billing.paymentAccountId；省略或 null 时保留本次 rule 中的扣款设置。rule.billing.paymentAccountId 和 rule.deadlines[].billId 也支持 schema 标明的有类型引用；其他字符串字段不能塞入引用对象。保存不完整规则允许，但不表示已核验或可计算。
@@ -319,7 +319,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
   "plan_id":"44444444-4444-4444-8444-444444444444","book_id":"book-1",
   "catalog_digest":"0000000000000000000000000000000000000000000000000000000000000000",
   "context_digest":"0000000000000000000000000000000000000000000000000000000000000000",
-  "message":"建立信用卡、额度和账期规则。假设：1. 期初、额度和规则都从今天（2026-11-02）开始。2. 已核实平台各范围占用为0。3. 未说明还款方式，按一次付清。4. 未说明的分项额度保持未知。5. 新卡沿用默认开启的流水核对提醒。",
+  "message":"建立信用卡、额度和账期规则。假设：1. 期初、额度和规则都从今天（2026-11-02）开始。2. 已核实平台各范围占用为0。3. 未说明还款方式，按一次付清。4. 未说明的分项额度保持未知。5. 新卡沿用默认开启的首页核对提醒。",
   "questions":[],
   "steps":[
     {"id":"card","command":"account.save","command_version":1,"input":{

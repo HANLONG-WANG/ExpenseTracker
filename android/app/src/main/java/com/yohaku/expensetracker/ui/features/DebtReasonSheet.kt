@@ -26,6 +26,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val knownClose=nextStatementClose(f,a.id,items.mapNotNull{it.mode}.toSet(),today)
     var closing by rememberSaveable(a.id,reason,knownClose){mutableStateOf(knownClose?.toString().orEmpty())}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
+    val reviews=balanceReviewProjections()
     val sheetScroll=rememberScrollState()
     LaunchedEffect(preview){sheetScroll.scrollTo(0)}
     YSheet(attentionLabel(reason),onClose,sheetScroll) {
@@ -63,6 +64,18 @@ import com.yohaku.expensetracker.ui.theme.*
                 if(reason=="CARD_PAYMENT_CHOICE_REQUIRED"&&item.event!=null)YToggle(word("纳入一次付预览","一括払いの確認対象"),item.event.id !in excluded,
                     {include->excluded=if(include)excluded-item.event.id else excluded+item.event.id})
                 item.event?.let{e->if(e.cardPaymentChoice!=null)YText(recordedPaymentLabel(s,e),12)}
+                if(reason=="CARD_SINGLE_RULE_INCOMPLETE" && item.event!=null) {
+                    val event=item.event
+                    val ids=s.storedPostingsByEvent[event.id].orEmpty().map{it.id}
+                    for(p in reviews.filter{it.batch.accountId==a.id}) {
+                        val rowId=p.result.exact.firstOrNull{it.postingId in ids}?.rowId
+                            ?: p.decisions.firstOrNull{it.active && it.saved.postingId in ids}?.saved?.rowId ?: continue
+                        val row=p.file.rows.first{it.row_id==rowId}
+                        val facts=p.file.singlePurchaseBill(row,a,event.date)
+                        for((zh,ja) in facts.missing)YText(word(zh,ja),12)
+                        YLink(word("查看原件明细","元の明細を見る"),{onClose();vm.openStatementBatch(p.batch.id,source=CommandStatementSource(p.batch.id,rowId,null,true))})
+                    }
+                }
                 YActionRow {
                     item.event?.let{e->YLink(word("核对原记录","元の記録を確認"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))}
                     when {

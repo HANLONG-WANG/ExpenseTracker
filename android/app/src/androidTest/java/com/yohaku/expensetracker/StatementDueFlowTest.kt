@@ -132,6 +132,8 @@ class StatementDueFlowTest {
             if(!alreadyMatched) {
                 tap("statement-supplement-${row.row_id}")
                 assertNotNull(vm.statementGuide.value)
+                ui.onNodeWithText(if(language=="ja")"請求確定の記載が必要" else "平台尚未明确账单已确定",substring=true).performScrollTo()
+                shot("$theme-$language-source-missing")
                 tap("select-trigger-"+if(language=="ja")"記録のカテゴリ" else "记账分类")
                 tap("category-select-option-$category")
                 tap("review-add");tap("review-confirm")
@@ -212,6 +214,74 @@ class StatementDueFlowTest {
         }
     }
 
+    @Test fun periodKeepsRemainingRowsAndReturnsToItsSource() {
+        setup("2026-12-03T03:00:00Z")
+        for((theme,language) in testLooks(this)) {
+            val day="2026-11-07"
+            val book=runBlocking{repo.createBook("生活",Currency.JPY,theme,language,startDate="2026-10-01")}
+            val card=runBlocking{repo.saveAccount(book,"MUFG",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")}
+            val category=runBlocking{repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)}
+            val row=StatementRow(repo.id(),day,"out",FileMoney("JPY","5330"),"ロピア",event_hint="expense",
+                payment=StatementPayment("single"),current_share=FileMoney("JPY","5330"))
+            val other=row.copy(row_id=repo.id(),date="2026-11-24",summary="喫茶店",settlement=FileMoney("JPY","820"),current_share=FileMoney("JPY","820"))
+            val file=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY",day,other.date,"occurred_date",false,"MUFG",emptyList(),listOf(row,other),
+                StatementInfo(payment_date="2026-12-10",original_period="2026-11",scope="whole_period",status="confirmed"))
+            runBlocking {
+                repo.saveAccount(book,"引落口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01",statementReminderEnabled=false)
+                save(file);repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)
+            }
+            home(book);tap("home-statement-due")
+            val period=vm.statementPeriod.value
+            assertEquals("2026-11-30",period?.to)
+            tap("statement-period-todo")
+            tap("statement-supplement-${row.row_id}")
+            val ja=language=="ja"
+            ui.onNodeWithTag("date-field-1").assertTextContains(day)
+            shot("$theme-$language-date-suggestion")
+            ui.onNodeWithText(if(ja)"不足している日付を確認済み" else "已核对缺少的日期").performScrollTo().performClick()
+            tap("select-trigger-"+if(ja)"記録のカテゴリ" else "记账分类")
+            tap("category-select-option-$category")
+            tap("review-add");tap("review-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-supplement-${other.row_id}").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("statement-row-${other.row_id}").performScrollTo()
+            shot("$theme-$language-next-row")
+            val bill=runBlocking{repo.financialReviewState(book).finance.bills.single()}
+            assertEquals("2026-12-10",bill.confirmedDate);assertEquals(5330L,bill.confirmedTotalMinor)
+            val pending=runBlocking{repo.saveEntry(book,EntryDraft(accountId=card,categoryId=category,date=other.date,
+                settlementDate=other.date,settlementConfirmed=false,amount="800",merchant=other.summary,cardPaymentChoice="SINGLE"))}
+            tap("statement-actual-${other.row_id}")
+            ui.onNodeWithTag("date-field-0").performScrollTo().assertTextContains(other.date)
+            ui.onNodeWithTag("statement-confirm-actual-$pending").assertIsNotEnabled()
+            shot("$theme-$language-existing-date")
+            tap("sheet-close")
+            ui.revealOnPage("statement-open-request").performClick()
+            ui.onNodeWithText(if(ja)"11月締め · 12/10 引落" else "11 月账期 · 12/10 扣款").assertExists()
+            shot("$theme-$language-request-title");tap("sheet-close")
+            ui.revealOnPage("statement-summary").performScrollTo();shot("$theme-$language-batch-counts")
+            ui.revealOnPage("statement-matched-toggle").performClick()
+            ui.revealOnPage("statement-open-record-${row.row_id}").performClick()
+            tap("record-edit-button")
+            ui.runOnIdle{vm.changeEntry(book,requireNotNull(vm.entry.value).copy(note="照合メモ"))}
+            ui.entryAction("entry-save-button").performClick()
+            ui.waitUntil(10000){vm.route.value=="statements" || vm.entryReview.value!=null}
+            if(vm.entryReview.value!=null)tap("entry-review-confirm")
+            ui.waitUntil(10000){vm.route.value=="statements"}
+            assertEquals(file.file_id,vm.selectedStatementBatch.value)
+            ui.runOnIdle{vm.navigate("cloud");vm.openStatementBatch(file.file_id,period);vm.back()}
+            assertEquals("cloud",vm.route.value)
+            ui.runOnIdle{vm.back()}
+            assertEquals(file.file_id,vm.selectedStatementBatch.value)
+            ui.runOnIdle{vm.back()}
+            assertNull(vm.selectedStatementBatch.value);assertEquals(period,vm.statementPeriod.value)
+            val periodLabel=if(ja)"照合期間" else "选择账期"
+            tap("select-trigger-$periodLabel");tap("select-option-$periodLabel-1")
+            tap("statement-period-review");tap("no-activity-confirm")
+            tap("statement-period-done")
+            assertEquals(period,vm.statementPeriod.value)
+            ui.runOnIdle{vm.back()};assertEquals("home",vm.route.value)
+        }
+    }
+
     @Test fun confirmAndRevokeMissingDayAcrossLooks() {
         setup("2026-12-03T03:00:00Z")
         for((theme,language) in testLooks(this)) {
@@ -275,7 +345,9 @@ class StatementDueFlowTest {
             val accountLabel=if(ja)"照合口座" else "核对账户"
             val periodLabel=if(ja)"照合期間" else "选择账期"
             tap("select-trigger-$accountLabel")
-            ui.onNode(hasText("銀行") and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+            tap("statement-pending-filter")
+            shot("$theme-$language-account-filter")
+            ui.onNode(hasText("銀行 · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             tap("select-trigger-$periodLabel");tap("select-option-$periodLabel-1")
             val september="$bank-2026-09-30"
             ui.onNodeWithTag("statement-period-review").performScrollTo()
@@ -300,16 +372,21 @@ class StatementDueFlowTest {
             tap("sheet-close")
             home(book);tap("home-statement-due")
             tap("select-trigger-$accountLabel")
-            ui.onNode(hasText("銀行") and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+            ui.onNode(hasText("銀行 · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             val disable="statement-due-disable-$bank-2026-10-31"
-            tap(disable);tap("statement-due-cancel")
+            tap(disable);shot("$theme-$language-disable");tap("statement-due-cancel")
             assertTrue(runBlocking{repo.dao.account(book,bank)!!}.statementReminderEnabled)
             tap(disable);tap("statement-due-confirm")
+            tap("select-trigger-$accountLabel")
+            ui.onNode(hasText("カード · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             tap("statement-due-skip-$october");tap("statement-due-cancel")
             assertTrue(runBlocking{db.fileWorkflowDao().reviewSkips(book).first()}.isEmpty())
             tap("statement-due-skip-$october");tap("statement-due-confirm")
             ui.waitUntil(10000){dueLine().isEmpty() && !vm.busy.value}
-            workspace();tap("statement-due-history")
+            assertEquals(card,vm.statementPeriod.value?.accountId)
+            ui.waitUntil(10000){ui.onAllNodesWithText(if(ja)"この期間の照合を再開" else "恢复本期核对").fetchSemanticsNodes().isNotEmpty()}
+            shot("$theme-$language-skipped")
+            tap("statement-due-history")
             tap("statement-restore-$october");tap("sheet-close")
             home(book)
             ui.waitUntil(10000){dueLine().isNotEmpty()}
@@ -317,6 +394,11 @@ class StatementDueFlowTest {
             ui.onNodeWithTag("statement-due-$october").assertExists()
             tap("statement-due-skip-$october");tap("statement-due-confirm")
             ui.waitUntil(10000){dueLine().isEmpty() && !vm.busy.value}
+            tap("nav-accounts");tap("account-$bank")
+            tap("account-detail-edit")
+            ui.onNodeWithTag("account-statement-reminder").performScrollTo().assertIsOff()
+            shot("$theme-$language-reminder-setting")
+            tap("sheet-close")
             runBlocking{
                 assertTrue(repo.commitAccountOperation(repo.previewAccountOperation(book,card,AccountOperation.DELETE)))
                 assertTrue(db.fileWorkflowDao().reviewSkips(book).first().isEmpty())
