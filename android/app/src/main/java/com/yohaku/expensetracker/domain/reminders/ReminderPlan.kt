@@ -21,7 +21,7 @@ import java.time.*
 @Serializable data class ReminderItem(
     val bookId:String,val key:String,val kind:String,val date:String,val currency:String,val amountMinor:Long?,
     val title:String,val account:String="",val estimated:Boolean=false,val zoneId:String?=null,val deadlineInstant:Long?=null,
-    val risk:Boolean=false,val basisMinor:Long=0,val mergeKey:String=key,val targetAccountId:String?=null,val targetMonth:String?=null
+    val risk:Boolean=false,val basisMinor:Long=0,val mergeKey:String=key,val targetAccountId:String?=null,val targetMonth:String?=null,val payerId:String?=null,val memberIds:List<String> = emptyList()
 )
 @Serializable data class ReminderSlot(val key:String,val at:Long,val item:ReminderItem)
 @Serializable data class NotifiedRisk(val amountMinor:Long,val estimated:Boolean,val near:Boolean)

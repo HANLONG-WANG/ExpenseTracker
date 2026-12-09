@@ -33,8 +33,15 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet()) {
     val t=LocalYohaku.current
-    val funds=s.accounts.filter{!AccountType.valueOf(it.type).debt}
-    val debts=s.accounts.filter{AccountType.valueOf(it.type).debt}
+    val ordered=remember(s.accounts,timeline,today){
+        val overdue=timeline?.steps.orEmpty().map{it.item}.filter{
+            it.isPaymentRequest() && it.needsFunding && it.scheduledDate<today.toString()
+        }.flatMap{item->listOfNotNull(item.sourceId,item.accountId).map{it to item.scheduledDate}}
+            .groupBy({it.first},{it.second}).mapValues{it.value.min()}
+        s.accounts.sortedWith(compareBy({it.id !in overdue},{overdue[it.id]}))
+    }
+    val funds=ordered.filter{!AccountType.valueOf(it.type).debt}
+    val debts=ordered.filter{AccountType.valueOf(it.type).debt}
     val totals=funds.groupBy{it.currency}.mapValues{(_,accounts)->accounts.fold(0L){total,a->Math.addExact(total,s.cashBalanceAt(a,today.toString()))}}
     val base=Currency.valueOf(s.book.currency)
     val hasForeign=totals.keys.any{it!=base.name}
@@ -220,11 +227,10 @@ internal data class AccountScheduleNote(val full:String,val compact:String=full)
     val debt=AccountType.valueOf(a.type).debt
     if(!debt&&a.type!="BANK")return null
     val steps=timeline.steps.filter{it.item.isPaymentRequest()&&(if(debt)it.item.sourceId==a.id else it.item.accountId==a.id)}
-    val future=steps.filter{it.item.scheduledDate>=timeline.asOf}
-    val day=future.firstOrNull()?.item?.date?:return AccountScheduleNote(if(attention||steps.isNotEmpty()||balanceGapLabel(a)!=null)word("待核","要確認")else word("暂无已知扣款","引落予定なし"))
-    val due=future.takeWhile{it.item.date==day}
-    val date=day.drop(5).replace('-','/')
-    if(due.all{it.item.paidTowardEstimateMinor!=null})return AccountScheduleNote(date+" · "+word("已付待核","支払済み・要確認"))
+    val future=steps.filter{it.item.needsFunding}.sortedBy{it.item.scheduledDate}
+    val day=future.firstOrNull()?.item?.scheduledDate?:return AccountScheduleNote(if(attention||steps.isNotEmpty()||balanceGapLabel(a)!=null)word("待核","要確認")else word("暂无已知扣款","引落予定なし"))
+    val due=future.takeWhile{it.item.scheduledDate==day}
+    val date=(if(day<timeline.asOf)word("已逾期 ","期日超過 ")else "")+day.drop(5).replace('-','/')
     val estimate=due.any{it.item.estimated}
     val check=if(due.any{it.item.pendingRequestDetails||it.item.amountMinor==null}||attention)word(" · 待核","・要確認")else ""
     val banks=due.map{it.item.accountId}.distinct()
@@ -234,9 +240,9 @@ internal data class AccountScheduleNote(val full:String,val compact:String=full)
         val bank=s.accounts.find{it.id==banks.singleOrNull()}
         return AccountScheduleNote("$date $amount · "+(bank?.name?:word("待核","要確認"))+check,"$date $amount"+check)
     }
-    val after=timeline.steps.last{it.item.accountId==a.id&&it.item.date==day&&!it.item.incoming}
+    val after=timeline.steps.last{it.item.accountId==a.id&&it.item.date==maxOf(day,timeline.asOf)&&!it.item.incoming}
     val balance=after.baselineAfterMinor
-    if(balance!=null&&balance<0)return AccountScheduleNote(date+" · "+word("差 ","不足 ")+outlookAmount(a.currency,-balance,after.baselineEstimated))
+    if(balance!=null&&balance<0)return AccountScheduleNote(date+" · "+word("余额不足 ","不足 ")+outlookAmount(a.currency,-balance,after.baselineEstimated))
     val amount=outlookAmount(a.currency,due.map{it.item.accountDeltaMinor?.let(Math::negateExact)}.knownTotal(),estimate)
     val debit=date+" "+word("扣 ","引落 ")+amount
     return AccountScheduleNote(debit+" · "+word("扣后 ","残 ")+outlookAmount(a.currency,after.baselineAfterMinor,after.baselineEstimated),debit)

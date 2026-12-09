@@ -97,7 +97,7 @@ class FinancialProductionOverviewTest {
                 val cardCell=ui.onNodeWithTag("account-$card")
                 cardCell.performScrollTo()
                 ui.waitUntil(10000){ui.onAllNodesWithTag("account-subtitle-$card",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithTag("account-subtitle-$card",useUnmergedTree=true).assertTextContains("2",substring=true)
+                ui.onNodeWithTag("account-subtitle-$card",useUnmergedTree=true).assertTextContains(if(language=="ja")"期日超過" else "已逾期",substring=true)
                 val left=ui.onNodeWithTag("account-$bank").getUnclippedBoundsInRoot()
                 val right=ui.onNodeWithTag("account-$other").getUnclippedBoundsInRoot()
                 val config=app.resources.configuration
@@ -120,13 +120,14 @@ class FinancialProductionOverviewTest {
                 shot("$prefix-debt")
                 ui.onNodeWithTag("finance-funding-amount-$bank").assertTextEquals("¥12,000")
                 ui.onNodeWithTag("finance-funding-amount-$other").assertTextEquals("¥3,200")
+                ui.onNodeWithTag("finance-overdue-$late").assert(hasText("¥900") or hasAnyDescendant(hasText("¥900")))
                 tap("account-review")
                 ui.revealOnPage("statement-summary").assert(hasAnyDescendant(hasText("ショッピング専用カード")))
                 tap("nav-accounts");tap("account-$card")
                 val row=ui.onNodeWithTag("finance-overdue-$late")
                 row.performScrollTo();val before=row.getUnclippedBoundsInRoot().top
                 tap("finance-overdue-$late");shot("$prefix-overdue")
-                tap("sheet-close");assertEquals(before,row.getUnclippedBoundsInRoot().top);shot("$prefix-return")
+                tap("finance-debit-unpaid");assertEquals(before,row.getUnclippedBoundsInRoot().top);shot("$prefix-return")
                 tap("finance-tab-manage");ui.onNodeWithTag("finance-overview-compare").assertExists();shot("$prefix-more")
                 tap("finance-manage-limits");tap("limit-advanced");ui.onNodeWithTag("limit-group-add").performScrollTo();shot("$prefix-limit-advanced")
                 tap("nav-accounts");tap("account-$bank")
@@ -450,7 +451,7 @@ class FinancialProductionOverviewTest {
                 center(ui.onNodeWithTag("important-deadline-$bill-INSTALLMENT"));shot("$theme-$language-important-deadline")
                 tap("important-deadline-$bill-INSTALLMENT")
                 ui.onNodeWithTag("statement-bill-$bill").assertExists();ui.onNodeWithTag("finance-tab-statement").assertIsSelected();ui.onNodeWithTag("lead-title").assertDoesNotExist();backToImportant()
-                tap("important-payment-bill:$card:2026-10-25:$bank:JPY");ui.onNodeWithTag("statement-bill-$bill").assertExists();ui.onNodeWithTag("finance-tab-statement").assertIsSelected();ui.onNodeWithTag("lead-title").assertDoesNotExist();backToImportant()
+                tap("important-payment-bill:$card:2026-10-25:$bank:JPY");ui.waitUntil(10000){ui.onAllNodesWithTag("finance-repay-preview").fetchSemanticsNodes().isNotEmpty()};backToImportant()
                 tap("important-payment-occurrence:$occurrence")
                 ui.occurrenceMenu(occurrence)
                 tap("cancel-occurrence-$occurrence")

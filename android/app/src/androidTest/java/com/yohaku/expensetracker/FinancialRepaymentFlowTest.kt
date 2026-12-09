@@ -100,7 +100,7 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("period-amount-status-$first").assertTextEquals(text("金额已确认","金額確定"))
             ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付款","未払い"))
             ui.onNodeWithTag("finance-pay-bill-$first").performScrollTo();shot("$theme-$language-statement-repayment-actions")
-            tapTag("finance-pay-bill-$first")
+            tapTag("finance-pay-bill-$first");shot("$theme-$language-overdue-first-step");tapTag("finance-debit-as-shown")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
             paid.assertTextEquals("10000");ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
             textField(text("平台实际收到","返済先の実受取額")+" · JPY").assertDoesNotExist()
@@ -169,11 +169,106 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
             tapTag("financial-draft-discard")
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected();assertNull(vm.error.value)
-            tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-add-repayment")
+            tapTag("finance-tab-overview");tapTag("finance-overview-repay")
             paid.assertTextEquals("1000")
             ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
             if(visualEnabled())showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-single-remaining")
             tapTag("financial-draft-discard")
+        }
+    }
+
+    @Test fun overdueGroupAndPaymentHistoryAcrossLooks() {
+        for((theme,language) in testLooks(this)) {
+            val due="2026-10-14"
+            val ids=runBlocking{
+                val book=repo.createBook("返済",Currency.JPY,theme,language,startDate="2026-09-01")
+                fun yen(n:Long)=Money(Currency.JPY,n)
+                val bank=repo.saveAccount(book,"ゆうちょ",AccountType.BANK,Currency.JPY,yen(2000),"2026-09-01")
+                val other=repo.saveAccount(book,"MUFG",AccountType.BANK,Currency.JPY,yen(100),"2026-09-01")
+                val card=repo.saveAccount(book,"Saison",AccountType.CREDIT,Currency.JPY,yen(15000),"2026-09-01")
+                suspend fun bill(name:String,amount:Long,date:String,payer:String):String{
+                    val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,name,FinanceMode.SINGLE,
+                        listOf(KnownBillInput(date,amount,amount,0,payer)),principalMinor=amount,opening=true)))!!
+                    return db.financialDao().bills(book,plan).single().id
+                }
+                val a=bill("書籍",1900,due,bank)
+                bill("交通",1100,due,bank)
+                bill("家電",12000,"2026-10-27",other)
+                val cat=repo.saveCategory(book,"買物",EntryKind.EXPENSE,null)
+                val expense=repo.saveEntry(book,EntryDraft(accountId=card,categoryId=cat,date="2026-10-13",amount="758",merchant="書店"))
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)
+                listOf(book,bank,card,a,expense)
+            }
+            val (book,bank,card,bill,expense)=ids
+            val prefix="$theme-$language-stage2"
+            fun capture(tag:String,name:String){
+                ui.waitUntil(15000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag(tag).scrollIfScrollable();shot("$prefix-$name")
+            }
+            ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("home")}
+            capture("cash-risk-$bank","risk-earliest-and-maximum")
+            val group="outlook-group-$card:$due:$bank:JPY"
+            capture(group,"home-overdue")
+            val reminders=runBlocking{repo.reminderItems(vm.preferences)}.filter{it.bookId==book && it.kind=="REPAYMENT"}
+            assertEquals(if(language=="ja")"請求2件" else "2笔账单",reminders.single{it.date==due}.title)
+            ui.runOnIdle{vm.openReminderBook(book,vm.repository.json.encodeToString(reminders))}
+            capture("notification-"+reminders.first().key,"notification-list")
+            tapTag("sheet-close")
+            val overdue=reminders.single{it.date==due}
+            ui.runOnIdle{vm.openReminderBook(book,vm.repository.json.encodeToString(listOf(overdue)))}
+            tapTag("finance-debit-unpaid")
+
+            capture("important-payment-bill:$card:$due:$bank:JPY","important")
+            ui.runOnIdle{vm.navigate("accounts")};capture("account-$card","accounts-overdue");tapTag("account-$card")
+            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("2026-10-27 · MUFG")))
+            ui.onNodeWithTag("finance-overview-next").assert(!hasAnyDescendant(hasText(due,substring=true)))
+            capture("finance-overdue","overview-group")
+            capture("event-$expense","credit-expense")
+            ui.onNodeWithTag("event-$expense").assert(hasText("−¥758") or hasAnyDescendant(hasText("−¥758")))
+            tapTag("finance-tab-statement");tapTag("statement-bill-$bill")
+            capture("finance-pay-bill-$bill","period")
+            tapTag("finance-pay-bill-$bill");tapTag("finance-debit-unpaid")
+            ui.runOnIdle{vm.navigate("home")};tapTag(group)
+            capture("finance-debit-check","debit-check")
+            tapTag("finance-debit-as-shown")
+            val debit=runBlocking{
+                val category=repo.financialReviewState(book).ledger.categories.first{it.name=="買物"}
+                repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category.id,date=due,amount="3000",merchant="Saison 引落"))
+            }
+            tapTag("finance-repay-use-$debit");tapTag("finance-repay-preview")
+            ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
+            assertEquals(2,vm.financialLedgerReview.value!!.repaymentInput!!.allocations.size)
+            tapTag("finance-repay-review-expand");showSection("finance-repay-review-expand");shot("$prefix-preview-expanded")
+            tapTag("finance-ledger-confirm")
+            ui.waitUntil(10000){vm.financialState.value?.repayments?.size==1 && !vm.busy.value}
+            val payment=vm.financialState.value!!.repayments.single().eventId
+            assertEquals(debit,payment)
+            ui.runOnIdle{vm.navigate("calendar")}
+            val paid="outlook-item-payment:$payment"
+            capture(paid,"calendar-paid")
+            ui.onNodeWithTag(paid).assert(hasText("¥3,000",substring=true) or hasAnyDescendant(hasText("¥3,000",substring=true)))
+            tapTag(paid)
+            val field=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
+            field.performScrollTo().performClick()
+            val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+            val ime=androidx.core.view.WindowInsetsCompat.Type.ime()
+            fun keyboardShown()=android.view.inspector.WindowInspector.getGlobalWindowViews().any{
+                it.hasWindowFocus() && androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(ime)==true
+            }
+            ui.waitUntil(10000){keyboardShown()}
+            field.performTextReplacement("2999")
+            automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            ui.waitUntil(10000){!keyboardShown()}
+            automation.waitForIdle(350,5000)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
+            tapTag(paid);field.assertTextEquals("2999")
+            showSection("financial-draft-status");shot("$prefix-edit-resumed")
+            tapTag("financial-draft-discard")
+            ui.runOnIdle{vm.navigate("reminders")}
+            ui.onNodeWithTag("important-payment-bill:$card:$due:$bank:JPY").assertDoesNotExist()
+            assertNull(vm.error.value)
         }
     }
 
@@ -189,6 +284,7 @@ class FinancialRepaymentFlowTest {
                 repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,date="2026-09-10",amount="3000",merchant="書店",cardPaymentChoice="SINGLE"))
                 val bill=repo.financialReviewState(b).finance.bills.single()
                 check(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput("2026-10-14",3000,3000,0,bank))))
+                repo.saveAccount(b,"別カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
                 val event=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,date="2026-10-14",amount="3000",merchant="引落"))
                 val row=StatementRow(repo.id(),"2026-10-14","out",FileMoney("JPY","3000"),"引落")
                 val file=StatementFile("yohaku.statement",1,repo.id(),b,bank,"JPY",row.date,row.date,"posted_date",false,"通帳",emptyList(),listOf(row))
@@ -210,8 +306,8 @@ class FinancialRepaymentFlowTest {
                 if(!fromBank){tapTag("finance-flow-back");tapTag("financial-draft-discard")}
             }
             ui.runOnIdle{vm.navigate("home")}
-            tapTag("outlook-item-bill:"+bill);preview("home")
-            tapTag("outlook-item-bill:"+bill)
+            tapTag("outlook-item-bill:"+bill);tapTag("finance-debit-as-shown");preview("home")
+            tapTag("outlook-item-bill:"+bill);tapTag("finance-debit-different")
             val paid=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
             paid.performScrollTo().performTextReplacement("3120")
             tapTag("finance-repay-preview")
@@ -220,10 +316,11 @@ class FinancialRepaymentFlowTest {
             top();shot("$theme-$language-6-difference")
             tapTag("finance-flow-back");tapTag("financial-draft-discard")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card)
+            ui.onNodeWithTag("finance-overview-next").assertDoesNotExist()
             tapTag("finance-overdue-"+bill)
-            ui.onNodeWithText(if(language=="ja")"表示どおりに引落済み・出金側手数料なし" else "按所示日期及金额扣款，无付款端费用").performScrollTo().performClick()
+            tapTag("finance-debit-as-shown")
             preview("overdue")
-            tapTag("finance-tab-statement");tapTag("finance-period-2026-09");tapTag("request-repay");preview("period")
+            tapTag("finance-tab-statement");tapTag("finance-period-2026-09");tapTag("request-repay");tapTag("finance-debit-as-shown");preview("period")
             runBlocking{
                 repo.saveEntry(book,EntryDraft(accountId=card,categoryId=repo.financialReviewState(book).ledger.categories.first{it.name=="購入"}.id,
                     date="2026-10-05",amount="800",merchant="文具",cardPaymentChoice="SINGLE"))
@@ -237,15 +334,25 @@ class FinancialRepaymentFlowTest {
             tapTag("select-trigger-"+target)
             shot("$theme-$language-6-select")
             tapTag("select-option-"+target+"-1")
+            tapTag("finance-flow-close")
+            ui.onNodeWithTag("sheet-header").assertDoesNotExist()
+            ui.onNodeWithTag("statement-status-"+row).assertIsDisplayed()
+            tapTag("statement-repay-"+row)
             preview("bank",true)
+            ui.onNodeWithText(if(language=="ja")"請求 1 件を精算済み" else "1 笔账单已结清").assertExists()
+            ui.onNodeWithText(if(language=="ja")"記録済みの引落を使うため、残高は変わりません" else "复用已记的银行扣款，余额不变").assertExists()
             if(visualEnabled())showSection("finance-repay-review-targets");shot("$theme-$language-6-allocation")
             tapTag("finance-ledger-confirm")
-            ui.waitUntil(15000){vm.financialLedgerReview.value==null&&vm.statementReturn.value?.batchId==batch&&!vm.busy.value}
+            ui.waitUntil(15000){vm.financialLedgerReview.value==null&&vm.statementReturn.value==null&&!vm.busy.value}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
+            ui.onNodeWithTag("sheet-header").assertDoesNotExist()
+            val status=ui.onNodeWithTag("statement-status-"+row)
+            status.assertIsDisplayed()
+            status.assert(hasText(if(language=="ja")"一致" else "已匹配") or hasText(if(language=="ja")"照合済み（手動）" else "已匹配（人工核对）"))
             shot("$theme-$language-6-return")
             val saved=runBlocking{repo.financialReviewState(book)}
             assertEquals(1,saved.ledger.postings.count{it.accountId==bank&&it.deltaMinor<0})
             assertEquals(800L,saved.ledger.balance(saved.ledger.accounts.first{it.id==card}))
-            ui.runOnIdle{vm.statementReturn.value=null}
         }
     }
 

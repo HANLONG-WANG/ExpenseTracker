@@ -1,5 +1,11 @@
 package com.yohaku.expensetracker.ui.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -201,6 +207,12 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             val cashBefore=Money(input.paid.currency,r.before.ledger.balance(source))
             val cashAfter=Money(input.paid.currency,r.after.balance(source))
             RecordFacts(listOf(source.name+" · "+word("付款账户余额","支払口座残高") to (cashBefore.display()+" → "+cashAfter.display())))
+            val reusesDebit=cashBefore==cashAfter && r.before.ledger.storedPostingsByEvent[input.eventId].orEmpty().any{
+                it.accountId==source.id && it.currency==input.paid.currency.name && it.deltaMinor== -input.paid.minor
+            }
+            if(reusesDebit)YText(if(source.type==AccountType.BANK.name)
+                word("复用已记的银行扣款，余额不变","記録済みの引落を使うため、残高は変わりません")
+                else word("复用已记的付款，余额不变","記録済みの支払を使うため、残高は変わりません"),12)
             if(cashAfter.minor<0){
                 YText(word("扣款后余额为负","引落後の残高がマイナスです")+" · "+cashAfter.display(),13,color=LocalYohaku.current.warm)
             }
@@ -228,7 +240,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val settled=remaining.count{it.settled}
                 val partial=remaining.count{!it.settled && (it.paidPrincipalMinor>0 || it.paidFeeMinor>0)}
                 val unpaid=bills.size-settled-partial
-                YText(if(settled==bills.size)word("${bills.size} 笔账单全部结清","請求 ${bills.size} 件すべて精算済み")
+                YText(if(settled==1 && bills.size==1)word("1 笔账单已结清","請求 1 件を精算済み")
+                    else if(settled==bills.size)word("${bills.size} 笔账单全部结清","請求 ${bills.size} 件すべて精算済み")
                     else listOfNotNull(word("已结清 $settled 笔","精算済み ${settled} 件").takeIf{settled>0},
                         word("部分结清 $partial 笔","一部支払済み ${partial} 件").takeIf{partial>0},
                         word("待付 $unpaid 笔","未払い ${unpaid} 件").takeIf{unpaid>0}).joinToString(" · "),14)
@@ -236,7 +249,15 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             var expanded by remember(r){mutableStateOf(false)}
             if(input.allocations.isNotEmpty())YButton(if(expanded)word("收起逐笔明细","明細を閉じる") else word("查看逐笔明细","明細を表示"),
                 {expanded=!expanded},Modifier.testTag("finance-repay-review-expand"))
-            if(expanded)input.allocations.forEach{a->
+            if(expanded)input.allocations.forEachIndexed{index,a->
+                val theme=LocalYohaku.current
+                val frame=when(theme.id){
+                    "journal"->Modifier.drawBehind{drawLine(theme.accent,Offset.Zero,Offset(0f,size.height),2.dp.toPx())}.padding(start=10.dp,top=4.dp,bottom=8.dp)
+                    "objects"->Modifier.background(theme.surface,RoundedCornerShape(9.dp)).padding(10.dp)
+                    else->Modifier.drawBehind{drawLine(theme.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(vertical=9.dp)
+                }
+                Column(Modifier.fillMaxWidth().testTag("repayment-review-row-$index").then(frame),verticalArrangement=Arrangement.spacedBy(4.dp)){
+
                 a.billId?.let{id->r.before.finance.bills.first{it.id==id}.let{b->
                     YText(r.before.finance.plans.first{it.id==b.planId}.name+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date,12)
                     val prior=before.rows.find{it.bill.id==id}
@@ -257,6 +278,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                     YText(word("实际换算待核，此目标暂保留备款。","実際の換算額を要確認。この対象の準備額を維持します。"),12,color=LocalYohaku.current.warm)
                 a.credited?.let{RecordFacts(listOf(word("目标可抵额","対象の充当可能額") to it.display(),word("归属依据","帰属の根拠") to a.creditEvidence.orEmpty()))}
                 YText(repaymentComposition(value(a.principalMinor),value(a.interestMinor),value(a.feeMinor)),12)
+                }
             }
             if(input.allocations.isEmpty())YText(word("未分配到具体账单或合同","個別の請求・契約に未充当"),12)
         }

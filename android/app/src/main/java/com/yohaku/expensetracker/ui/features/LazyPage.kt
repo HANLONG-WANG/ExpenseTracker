@@ -26,8 +26,8 @@ internal class PageChrome(val head:@Composable ()->Unit={},val top:@Composable (
  * Page for record lists that can grow to thousands of rows: only rows on screen are composed.
  * Same gutters and 15dp section rhythm as the regular scrolling page.
  */
-@Composable internal fun LazyPage(chrome:PageChrome,key:Any,modifier:Modifier=Modifier,top:@Composable ()->Unit,items:LazyListScope.()->Unit) {
-    val state=rememberSaveable(key,saver=LazyListState.Saver){LazyListState()}
+@Composable internal fun LazyPage(chrome:PageChrome,key:Any,modifier:Modifier=Modifier,
+    state:LazyListState=rememberSaveable(key,saver=LazyListState.Saver){LazyListState()},top:@Composable ()->Unit,items:LazyListScope.()->Unit) {
     LazyColumn(modifier.fillMaxWidth().testTag("page-scroll"),state) {
         item("page-head"){chrome.head()}
         item("page-top"){Column(Modifier.fillMaxWidth().padding(pageContentPadding()),verticalArrangement=Arrangement.spacedBy(15.dp)){chrome.top();top()}}

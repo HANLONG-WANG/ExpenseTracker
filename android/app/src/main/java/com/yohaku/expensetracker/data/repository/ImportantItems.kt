@@ -72,8 +72,39 @@ fun CashTimeline.upcomingPaymentGroups()=steps.map{it.item}.outlookRows().filter
 internal fun BookSnapshot.pendingPostingKind(item:CashTimelineItem,asOf:String)=
     if(item.kind=="ACTUAL"&&item.issue=="PENDING_POSTING"&&item.scheduledDate<=asOf)visibleById[item.sourceId]?.kind else null
 
-internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String)=timeline.steps.map{it.item}
-    .filter{it.date.startsWith(month)&&pendingPostingKind(it,timeline.asOf) !in listOf("INCOME","EXPENSE")}.outlookRows()
+internal fun BookSnapshot.paymentsFor(item:CashTimelineItem):List<EventEntity> {
+    val bills=if(item.kind=="BILL")listOf(item.id.removePrefix("bill:")) else item.periodBillIds
+    val allocated=repaymentAllocations.filter{it.billId in bills}.map{it.eventId}
+    val period=repayments.filter{it.debtAccountId==item.sourceId &&
+        (item.id=="request:"+it.requestId || it.periodPaymentDate==item.scheduledDate && visibleById[it.eventId]?.accountId==item.accountId)}.map{it.eventId}
+    return (allocated+period).distinct().mapNotNull(visibleById::get)
+}
+
+/** Debt-currency credit attributed to these obligations, counted once per allocation or period. */
+internal fun BookSnapshot.paidFor(items:List<CashTimelineItem>):Long? {
+    if(items.none{it.kind in setOf("BILL","BILL_GROUP","REQUEST")})return null
+    val ids=items.flatMap{if(it.kind=="BILL")listOf(it.id.removePrefix("bill:")) else it.periodBillIds}.toSet()
+    val period=repayments.filter{p->p.periodCreditMinor!=null && items.any{i->i.sourceId==p.debtAccountId &&
+        i.scheduledDate==p.periodPaymentDate && i.accountId==visibleById[p.eventId]?.accountId &&
+        (i.id=="request:"+p.requestId || i.kind=="BILL_GROUP"&&p.requestId==null)}}
+    return (allocatedPayments(ids).orEmpty().sumOf{it.minor}+period.sumOf{requireNotNull(it.periodCreditMinor)}).takeIf{it>0}
+}
+
+internal fun BookSnapshot.paidTimelineItem(event:EventEntity,debtId:String):CashTimelineItem {
+    val amount=accountMoney(event)
+    val date=storedPostingsByEvent[event.id].orEmpty().find{it.accountId==event.accountId&&it.deltaMinor<0}?.date?:event.date
+    return CashTimelineItem("payment:"+event.id,"PAID",debtId,date,accounts.first{it.id==debtId}.name,event.accountId,
+        amount.currency.name,amount.minor,false,0)
+}
+
+internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String):List<OutlookRow>{
+    val listed=timeline.steps.map{it.item}.filter{it.date.startsWith(month)&&pendingPostingKind(it,timeline.asOf) !in listOf("INCOME","EXPENSE")}
+    val represented=listed.filter{it.kind in setOf("BILL","BILL_GROUP","REQUEST") && !it.needsFunding}
+        .flatMap(::paymentsFor).map{it.id}.toSet()
+    val payments=repayments.filterNot{it.eventId in represented}.mapNotNull{p->visibleById[p.eventId]?.let{paidTimelineItem(it,p.debtAccountId)}}.filter{it.date.startsWith(month)}
+    return (listed.outlookRows()+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
+
+}
 
 data class FinancialDeadline(val accountId:String,val accountName:String,val currency:String,val planName:String,
     val billDate:String,val outstandingMinor:Long,val deadline:ChangeDeadline)

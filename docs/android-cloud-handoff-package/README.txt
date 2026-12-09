@@ -65,10 +65,10 @@ UI 外壳账户身份补充（2026-11-15）：
 
 
 还款卡片展示补充（2026-11-15）：
-手机账户卡片/详情与金融总览显示截至今日“已付待确认”的实际付款原币金额，包含尚未分配到账单的付款；多币种分别列出，实付不等同于已清偿本金。信用卡封面“仍需备款”复用账单与现金预测的 cashRequiredMinor，已知账单全部付款但清偿待确认时显示相应状态，不提示重复备款。未确认清偿仍保留账面欠款。
+手机账户卡片/详情与金融总览显示截至今日“已付未计入清偿”的实际付款原币金额，包含尚未分配到账单的付款；多币种分别列出，实付不等同于已清偿本金。信用卡封面显示当前欠款。仍需备款按账单与现金预测的 cashRequiredMinor 计算，已付金额另列。
 还款保存由手机核对实扣，按组成推导清偿。confirm 另行确认平台凭据；导出 clearingSource、平台确认日和分配明细。
 
-单期实际账单仍通过 financialBill.confirm 提交。手机区分原值确认、修正后续预测和待补本金拆分，保留其他真实失效及付款历史。请按任务 asOfDate 读取 nextDebitDate、nextDebitBillIds 和逾期原约定日。cashForecast 的估值、原币下界、首次不足和首个未知日按任务所附协议解释。
+单期实际账单仍通过 financialBill.confirm 提交。手机区分原值确认、修正后续预测和待补本金拆分，保留其他真实失效及付款历史。nextDebitDate 与 nextDebitBillIds 取任务 asOfDate 当天及之后仍需备款的最早日期及其账单，逾期义务保留原日并计入今日备款。cashForecast 的估值、原币下界、首次不足和首个未知日按任务所附协议解释。
 
 账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
 

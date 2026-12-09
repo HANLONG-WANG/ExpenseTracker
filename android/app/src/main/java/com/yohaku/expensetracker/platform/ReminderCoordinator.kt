@@ -93,7 +93,7 @@ class ReminderCoordinator(private val app:YohakuApplication,private val reposito
                 "${if(i.estimated)if(ja)"見込み "else"预计 "else ""}${i.currency} $amount · ${i.date} · ${i.account} · ${i.title}"
             }
             val open=Intent(app,MainActivity::class.java).setAction(ACTION_OPEN).setData(Uri.Builder().scheme("yohaku").authority("reminders").appendPath(bookId).build()).putExtra(EXTRA_BOOK,bookId).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            (shown.singleOrNull{it.kind=="MONTHLY_REVIEW"}?:shown.singleOrNull())?.let{open.putExtra(EXTRA_ITEM,repo.json.encodeToString(ReminderItem.serializer(),it))}
+            open.putExtra(EXTRA_ITEM,encoded.joinToString(prefix="[",postfix="]"))
             val content=PendingIntent.getActivity(app,0,open,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val notification=NotificationCompat.Builder(app,CHANNEL).setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("${book.name} · "+if(ja)"大事な予定"else"重要事项")

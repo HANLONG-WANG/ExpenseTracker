@@ -23,7 +23,7 @@ import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun ImportantItemsScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,
+@Composable internal fun ImportantItemsScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,onDebit:(List<CashTimelineItem>)->Unit,
     onDeadline:(String,String)->Unit,onRisk:(String)->Unit,onAttention:(FinancialAttention)->Unit,onForecast:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
     var attempt by remember{mutableIntStateOf(0)}
@@ -34,7 +34,7 @@ import com.yohaku.expensetracker.ui.theme.*
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
         is FinancialOutlookRead.Ready->{
             YText(value.timeline.asOf+" → "+value.timeline.through,11)
-            val payments=value.payments.billGroups()
+            val payments=value.payments.filter{it.item.needsFunding}.billGroups()
             val recurring=value.payments.filter{it.item.kind in listOf("RECURRENCE","CARD_RECURRENCE")}
             val risks=value.risks.filter{it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
             val pace=value.pace
@@ -53,25 +53,22 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
             }
             if(payments.isNotEmpty()) {
-                ThemeSection(word("待还款与待确认清偿","支払・返済確認待ち"),"PAYMENTS")
+                ThemeSection(word("待还款","返済予定"),"PAYMENTS")
                 payments.forEach{group->
                     val item=group.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
                     val obligation=outlookAmount(item.currency,group.outstandingMinor,group.hasUnconfirmed)
                     val cash=outlookAmount(item.currency,group.cashRequiredMinor,group.cashEstimated)
-                    val status=when {
-                        !group.hasUnconfirmed->word("已确认待清偿","確定未返済額")
-                        group.confirmedCount==0->word("本地预测待付","ローカル未払予測")
-                        else->word("待清偿（含已确认与本地预测）","未返済額（確定・ローカル予測を含む）")
-                    }
+                    val detail=listOfNotNull(word("仍需备款 $cash","準備が必要な金額 $cash"),
+                        word("${group.confirmedCount} 笔已确认","確定 ${group.confirmedCount} 件").takeIf{group.confirmedCount>0},
+                        word("${group.predictedCount} 笔为预测","予測 ${group.predictedCount} 件").takeIf{group.predictedCount>0}).joinToString(" · ")
                     val name=s.accounts.first{it.id==item.sourceId}.name+
                         if(group.count>1)word(" · ${group.count}笔"," · ${group.count}件")else""
                     ImportantEvent(item.scheduledDate+" · "+name,bank+" · "+item.currency,
-                        obligation,status+word(" / 仍需备款：","・今後必要な資金：")+cash+
-                            if(group.count>1)word(" · 已确认 / 预测笔数：","・確定 / 予測の件数：")+"${group.confirmedCount} / ${group.predictedCount}"else"",
-                        "important-payment-bill:${group.key.stableKey}",{onItem(item)},
+                        obligation,detail,
+                        "important-payment-bill:${group.key.stableKey}",{if(group.count==1)onItem(item) else onDebit(group.payments.map{it.item})},
                         warning=group.issues.isNotEmpty()||item.scheduledDate<value.timeline.asOf,last=group===payments.last())
-                    group.payments.filter{it.item.issue!=null}.forEach{CashItemEvidence(it.item)}
+                    if(group.issues.isNotEmpty())YText(group.issues.map{issue->cashIssue(issue)}.joinToString(" · "),11,color=LocalYohaku.current.warm)
                 }
             }
             if(value.deadlines.isNotEmpty()) {

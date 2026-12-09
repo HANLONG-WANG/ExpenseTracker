@@ -57,63 +57,7 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
     val billRows=finance?.let{f->val raw=statementRows(f,f.plans.filter{p->p.active},stalePlanIds,today,referenceRates)
         periodCashRows(f,raw,periodRefunds(f,raw))}.orEmpty()
     val requests=finance?.let{periodFunding(it,billRows,asOf)}.orEmpty()
-    val coveredBills=requests.flatMap{it.covered}.toSet()
-    for(funding in requests) {
-        val r=funding.request
-        val bank=funds.find{it.id==r.paymentAccountId}
-        val rate=bank?.takeIf{it.currency!=r.currency}?.let{a->referenceRates.filter{it.base.name==r.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
-        val amount=funding.minor
-        val debit=when {
-            amount==0L->0L
-            bank?.active!=true||amount==null->null
-            bank.currency==r.currency->amount
-            else->rate?.convert(Money(Currency.valueOf(r.currency),amount))?.minor
-        }
-        val issue=when {
-            amount==0L->null
-            bank==null->"PAYMENT_ACCOUNT_REQUIRED"
-            !bank.active->"PAYMENT_ACCOUNT_INACTIVE"
-            amount==null->"PENDING_CLEARING_AMOUNT"
-            debit==null->"UNKNOWN_CONVERSION"
-            rate!=null->"REFERENCE_CONVERSION"
-            else->null
-        }
-        add(CashTimelineItem("request:"+r.requestId,"REQUEST",r.accountId,r.paymentDate,
-            accounts.first{it.id==r.accountId}.name+" · "+r.originalPeriod,bank?.id,r.currency,amount,false,
-            debit?.let(Math::negateExact),funding.estimated||rate!=null,issue,referenceRate=rate,requestCoverage=r.coverage,
-            requestAmountSource=if(funding.platform)"platform" else "local",pendingRequestDetails=funding.pendingDetails))
-    }
-    for(row in billRows) {
-        if(row.bill.id in coveredBills)continue
-        if(!row.outstanding.hasUnpaidObligation)continue
-        val b=row.bill;val plan=row.plan
-        val account=funds.firstOrNull{it.id==row.cashAccountId}
-        val remaining=row.rollingMinor
-        val rate=account?.takeIf{it.currency!=plan.currency}?.let{a->referenceRates.filter{it.base.name==plan.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
-        val covered=b.confirmed&&remaining==0L
-        val issue=row.cashIssue?:rate?.let{"REFERENCE_CONVERSION"}
-        val delta=when {
-            covered->0L
-            account?.active!=true||remaining==null->null
-            account.currency==plan.currency->Math.negateExact(remaining)
-            else->rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor?.let{Math.negateExact(it)}
-        }
-        add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,row.cashAccountId,plan.currency,remaining,false,
-            delta,!covered&&(!b.confirmed||rate!=null||row.cashIssue=="PENDING_CLEARING_AMOUNT"),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor))
-    }
-    // An explicitly period-only debit offsets the group once, without assigning any individual bill.
-    val periodPayments=repayments.filter{it.periodCreditMinor!=null && it.requestId==null && it.eventId in live && requests.none{q->q.request.coverage=="period" && q.request.accountId==it.debtAccountId && q.request.paymentDate==it.periodPaymentDate && q.request.paymentAccountId==live[it.eventId]?.accountId}}
-        .groupBy{Triple(it.debtAccountId,live.getValue(it.eventId).accountId,it.periodPaymentDate)}
-    for((key,payments) in periodPayments){
-        val bills=items.filter{it.kind=="BILL" && it.sourceId==key.first && it.accountId==key.second && it.scheduledDate==key.third}
-        if(bills.isEmpty())continue
-        val first=bills.first()
-        val due=bills.map{it.amountMinor}.knownTotal()?.let{(it-payments.sumOf{p->p.periodCreditMinor!!}).coerceAtLeast(0)}
-        items.removeAll(bills.toSet())
-        items+=first.copy(id="period:${key.first}:${key.second}:${key.third}",kind="BILL_GROUP",name=accounts.first{it.id==key.first}.name,
-            amountMinor=due,accountDeltaMinor=due?.let(Math::negateExact),estimated=bills.any{it.estimated},paidTowardEstimateMinor=null,
-            periodBillIds=bills.map{it.id.removePrefix("bill:")})
-    }
+    repaymentTimelineItems(billRows,requests,today,referenceRates).forEach(::add)
     for(e in expectedIncomes.filter{it.status=="PENDING"}) {
         val a=accounts.first{it.id==e.accountId}
         val savedRate=e.accountEstimateJson?.let{Json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}
@@ -138,4 +82,70 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
         CashTimelineStep(item,baseline[item.accountId],including[item.accountId],item.accountId in baseEstimated,item.accountId in includingEstimated)
     }
     return CashTimeline(today,end,opening,steps)
+}
+
+
+internal fun BookSnapshot.repaymentTimelineItems(billRows:List<FinancialStatementRow>,requests:List<RequestFunding>,
+    today:String,referenceRates:List<ReferenceRateSnapshot> = emptyList()):List<CashTimelineItem> {
+    val funds=accounts.filter{!AccountType.valueOf(it.type).debt}
+    val live=visibleById
+    val items=mutableListOf<CashTimelineItem>()
+    val coveredBills=requests.flatMap{it.covered}.toSet()
+    for(funding in requests) {
+        val r=funding.request
+        val bank=funds.find{it.id==r.paymentAccountId}
+        val rate=bank?.takeIf{it.currency!=r.currency}?.let{a->referenceRates.filter{it.base.name==r.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
+        val amount=funding.minor
+        val debit=when {
+            amount==0L->0L
+            bank?.active!=true||amount==null->null
+            bank.currency==r.currency->amount
+            else->rate?.convert(Money(Currency.valueOf(r.currency),amount))?.minor
+        }
+        val issue=when {
+            amount==0L->null
+            bank==null->"PAYMENT_ACCOUNT_REQUIRED"
+            !bank.active->"PAYMENT_ACCOUNT_INACTIVE"
+            amount==null->"PENDING_CLEARING_AMOUNT"
+            debit==null->"UNKNOWN_CONVERSION"
+            rate!=null->"REFERENCE_CONVERSION"
+            else->null
+        }
+        items.add(CashTimelineItem("request:"+r.requestId,"REQUEST",r.accountId,r.paymentDate,
+            accounts.first{it.id==r.accountId}.name+" · "+r.originalPeriod,bank?.id,r.currency,amount,false,
+            debit?.let(Math::negateExact),funding.estimated||rate!=null,issue,referenceRate=rate,requestCoverage=r.coverage,
+            requestAmountSource=if(funding.platform)"platform" else "local",pendingRequestDetails=funding.pendingDetails,periodBillIds=funding.covered.sorted()))
+    }
+    for(row in billRows) {
+        if(row.bill.id in coveredBills)continue
+        if(!row.outstanding.hasUnpaidObligation)continue
+        val b=row.bill;val plan=row.plan
+        val account=funds.firstOrNull{it.id==row.cashAccountId}
+        val remaining=row.rollingMinor
+        val rate=account?.takeIf{it.currency!=plan.currency}?.let{a->referenceRates.filter{it.base.name==plan.currency&&it.quote.name==a.currency&&it.date<=today}.maxByOrNull{it.date}}
+        val covered=b.confirmed&&remaining==0L
+        val issue=row.cashIssue?:rate?.let{"REFERENCE_CONVERSION"}
+        val delta=when {
+            covered->0L
+            account?.active!=true||remaining==null->null
+            account.currency==plan.currency->Math.negateExact(remaining)
+            else->rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor?.let{Math.negateExact(it)}
+        }
+        items.add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,row.cashAccountId,plan.currency,remaining,false,
+            delta,!covered&&(!b.confirmed||rate!=null||row.cashIssue=="PENDING_CLEARING_AMOUNT"),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor))
+    }
+    // An explicitly period-only debit offsets the group once, without assigning any individual bill.
+    val periodPayments=repayments.filter{it.periodCreditMinor!=null && it.requestId==null && it.eventId in live && requests.none{q->q.request.coverage=="period" && q.request.accountId==it.debtAccountId && q.request.paymentDate==it.periodPaymentDate && q.request.paymentAccountId==live[it.eventId]?.accountId}}
+        .groupBy{Triple(it.debtAccountId,live.getValue(it.eventId).accountId,it.periodPaymentDate)}
+    for((key,payments) in periodPayments){
+        val bills=items.filter{it.kind=="BILL" && it.sourceId==key.first && it.accountId==key.second && it.scheduledDate==key.third}
+        if(bills.isEmpty())continue
+        val first=bills.first()
+        val due=bills.map{it.amountMinor}.knownTotal()?.let{(it-payments.sumOf{p->p.periodCreditMinor!!}).coerceAtLeast(0)}
+        items.removeAll(bills.toSet())
+        items+=first.copy(id="period:${key.first}:${key.second}:${key.third}",kind="BILL_GROUP",name=accounts.first{it.id==key.first}.name,
+            amountMinor=due,accountDeltaMinor=due?.let(Math::negateExact),estimated=bills.any{it.estimated},paidTowardEstimateMinor=null,
+            periodBillIds=bills.map{it.id.removePrefix("bill:")})
+    }
+    return items
 }

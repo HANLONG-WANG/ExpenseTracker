@@ -9,5 +9,5 @@ import com.yohaku.expensetracker.ui.theme.word
     val paid=s.pendingRepaymentPaidAmounts(accountId,asOf)
     if(paid.isEmpty())return null
     // Amounts keep their payment currency symbol; the debt above stays unchanged until clearing.
-    return word("已付待确认：","支払済み・確認待ち：")+paid.joinToString(" / "){it.display()}
+    return word("已付未计入清偿：","支払済み・返済未反映：")+paid.joinToString(" / "){it.display()}
 }

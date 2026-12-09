@@ -188,11 +188,11 @@
 
 ## 信用卡周期预测与余额池核对
 
-- 负债账户的 `nextDebitDate`、`nextDebitBillIds` 只引用任务 `asOfDate` 当日及之后仍需备款或待核的首个扣款日。到期未清的原约定日在 `financial_bill.date`；`cashAccountId` 指当前有据的备款账户，规则改换扣款银行而归属尚待核实时为 null。
+- 负债账户的 `nextDebitDate` 是任务 `asOfDate` 当天或之后仍需备款的最早原约定日。`nextDebitBillIds` 列出该日的单独账单，`nextRequestIds` 列出该日的整期请求。逾期义务按原日单列，仍计入今日备款。账单的原约定日在 `financial_bill.date`；`cashAccountId` 指当前有据的备款账户，规则改换扣款银行而归属尚待核实时为 null。
 - `cashForecast.periods[].item` 的账单行用 `billId` 定位义务。逾期实需计入今天的备款，`scheduledDate` 保留原日。单纯跨日不会令普通计划或余额池失效。计划日只能用于核对，银行实扣日期取实际付款记录。
 - `amountMinor` 是原币滚动额，`accountDeltaMinor` 是付款账户币种的增减。来源、期次、范围和币种可比时，旧值以 `estimated=true`（≈）参与滚动，`PREVIOUS_ESTIMATE` 提示沿用旧值。`PENDING_CLEARING_AMOUNT`、`PAYMENT_ACCOUNT_REQUIRED`、`PAYMENT_ACCOUNT_INACTIVE`、`UNKNOWN_CONVERSION` 或不可比的 `STALE_PLAN` 表示相关金额或账户余额未知，null 不当零。确定请求已付足时仍需备款为 0。仅付足旧估值时，`paidTowardEstimateMinor` 是有据实付，显示“已付，等实际请求额”；此时滚动额可为预计 0，导出的 `cashRequiredMinor` 为 null。
 - 指定月一次付费用待核（`FEE_PENDING`）时，可比的上次含费总额优先，否则按尚欠本金预计。原币 `lowerBoundMinor` 单列有据本金下界，付完本金仍待核费用。待补前期本金拆分时，本期可比估值标 `PRINCIPAL_SPLIT_PENDING`。
-- 付款账户的 `firstRiskDate`、`firstGapMinor`（正数）、`firstGapEstimated` 包含期初即不足的情形。`incompleteDate` 单列余额首次未知的日期。`firstGapLowerBoundMinor` 仅在该日及此前的余额和义务能证明时给出；区间最大缺口不代表首次不足。
+- 付款账户的 `firstRiskDate`、`firstGapMinor`（正数）、`firstGapEstimated` 包含期初即不足的情形。否则按每日同账户全部扣款完成、当日入账前的基础余额计算首次缺口。同日逐笔顺序不影响金额。`incompleteDate` 单列余额首次未知的日期。`firstGapLowerBoundMinor` 仅在该日及此前的余额和义务能证明时给出；区间最大缺口不代表首次不足。
 - 手机的 `cashForecast.periods[].item.kind` 可为 `CARD_RECURRENCE`：`sourceId` 为信用卡账户，`name` 包含卡名与周期付款名，`accountId` 为银行等实际扣款账户，`date` / `scheduledDate` 为银行扣款日（逾期展示时 date 推进至 asOf，scheduledDate 保留原扣款日），`estimated=true`。一次付、奖金付与分期复用真实 CARD_ENTRY 的规则选取、日期和金额计算；多期逐期列出，范围外不列出。已记账的实例由实际 CARD_ENTRY 账单接替；未记账的リボ/自动リボ在消费安排行显示 REVOLVING_OCCURRENCE_UNCOVERED，日期为消费计划日，原消费金额保留，实际扣款账户与增量扣款额未知，非自动 ACCOUNT_RULE 按一次付。
 - 云端确认在尚无真实账单时也纳入这些周期预测的扣款账户；扣款账户尚未确定的条目归在来源卡的 cashForecast 下，余额为未知，不计作现金。跨币种沿用冻结的参考汇率及 `REFERENCE_CONVERSION` / `UNKNOWN_CONVERSION`。
 - 可操作 issue：`CARD_PAYMENT_CHOICE_REQUIRED`（编辑周期付款方式）、`CARD_AUTOMATIC_RULE_INCOMPLETE`、`CARD_SINGLE_RULE_INCOMPLETE`、`CARD_BONUS_RULE_INCOMPLETE`、`CARD_INSTALLMENT_RULE_INCOMPLETE`（补相应卡规则）、`CARD_INSTALLMENT_PERIODS_UNSUPPORTED`（核对回数）、`CARD_PAYMENT_ACCOUNT_REQUIRED`、`CARD_PAYMENT_ACCOUNT_INACTIVE`（核对扣款账户）、`CARD_ACCOUNT_INACTIVE`（核对卡账户）。这些为确认结果中的字符串值，不新增命令输入字段或枚举 schema。

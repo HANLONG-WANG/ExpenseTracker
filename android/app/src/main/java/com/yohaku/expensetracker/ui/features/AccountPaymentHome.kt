@@ -24,8 +24,8 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import java.time.LocalDate
 
-internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")&&
-    (amountMinor!=0L||paidTowardEstimateMinor!=null)
+internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST","BILL_GROUP")&&
+    (needsFunding||paidTowardEstimateMinor!=null)
 
 @Composable internal fun AccountDayPanel(title:String,tag:String,content:@Composable ColumnScope.()->Unit) {
     val modifier=Modifier.fillMaxWidth().testTag(tag)
@@ -146,7 +146,7 @@ internal fun CashTimelineItem.isPaymentRequest()=kind in setOf("BILL","REQUEST")
                 val groups=steps.filter{it.item.isPaymentRequest()&&it.item.scheduledDate>=today.toString()}.groupBy{it.item.date}
                 val risk=result.accountTimeline.accountRisks().find{it.opening.account.id==a.id}
                 if(risk?.firstRiskDate!=null&&(groups.isEmpty()||risk.firstRiskDate<groups.keys.first()))
-                    YLink(risk.firstRiskDate+" · "+word("差 ","不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
+                    YLink(risk.firstRiskDate+" · "+word("余额不足 ","不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
                 if(groups.isEmpty())YText(word("期间内没有已知请求","期間内の引落予定はありません"),13)
                 var expanded by rememberSaveable(a.id){mutableStateOf(false)}
                 val days=groups.entries.toList()

@@ -72,8 +72,7 @@ import java.time.YearMonth
     }}
     var paying by androidx.compose.runtime.saveable.rememberSaveable(id){mutableStateOf(false)}
     if(paying){
-        FinancialRepaymentEditor(s,account,f,vm,{paying=false},requestId=id,
-            periodBillIds=detail.funding?.covered?:composition.bills.map{it.bill.id}.toSet())
+        FinancialRepaymentEditor(s,account,f,vm,{paying=false},RepaymentAnchor.Period(id,composition.bills.map{it.bill.id}.sorted(),v.paymentDate.takeIf{it.isNotBlank()},v.paymentAccountId))
         return
     }
     YSheet(if(currentReview!=null)word("确认本版凭据","今回の証憑を確定")else if(editing)word("修订整期凭据","請求期間の証憑を改訂")else title,::close) {

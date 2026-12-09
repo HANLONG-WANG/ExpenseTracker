@@ -128,7 +128,7 @@ private sealed interface DraftRowsRead {
                 vm.financialDraftSessions[key]?.takeUnless{it.consumed||!it.hasInput}?.also{it.resume(basis,onClose)}
                     ?:FinancialDraftSession(vm,s.book.id,context,basis,result.draft,onClose).also{vm.financialDraftSessions[key]=it}
             }
-            SideEffect{session.updateBasis(basis)}
+            SideEffect{session.updateBasis(basis);session.close=onClose}
             DisposableEffect(session){vm.activeFinancialDraft.value=session;onDispose{if(vm.activeFinancialDraft.value===session)vm.activeFinancialDraft.value=null}}
             CompositionLocalProvider(LocalFinancialDraft provides session){content()}
         }
@@ -220,7 +220,7 @@ private sealed interface DraftRowsRead {
         "POOL_PAYMENT","ARRANGEMENT"->LaunchedEffect(context){onOpenAdjustment(context)}
         "ARRANGEMENT_REVIEW"->FinancialReconciliationEditor(s,a,f,requireNotNull(plan),vm,onClose,onBill,onParent)
         "BORROW"->FinancialBorrowingEditor(s,a,vm,onClose,context.opening,contract,context.targetId,context.statement)
-        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,context.targetId,context.billId,context.contractId,context.paymentDate,context.statement,resume=true,requestId=context.requestId)
+        "REPAY"->FinancialRepaymentEditor(s,a,f,vm,onClose,resume=context)
         "BILL"->FinancialBillConfirmationEditor(s,a.id,f.bills.first{it.id==context.billId},Currency.valueOf(a.currency),vm,onClose)
         "LIMIT_CONFIG"->when(context.mode){
             "late"->FinancialDraftHost(s,context,vm,onClose){LateLimitEditor(s,requireNotNull(config),requireNotNull(late),vm,onClose)}

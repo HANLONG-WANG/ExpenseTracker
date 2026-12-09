@@ -101,7 +101,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                 YDateFields(listOf(YDateField("posted",word("实际入账日","実計上日"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
                 YToggle(word("已确认实际入账日","実計上日を確認済み"),confirmedDate,{confirmedDate=it})
             }
-            pendingRepayments.forEach{event->YButton(word("查看原还款，确认平台清偿","元の支払を見て返済先を確定"),{onRepayment(event)},Modifier.testTag("statement-confirm-clearing-${event.id}"),enabled=!busy)}
+            pendingRepayments.forEach{event->YButton(word("查看原还款，补充平台明细","元の返済記録に明細を追加"),{onRepayment(event)},Modifier.testTag("statement-confirm-clearing-${event.id}"),enabled=!busy)}
             pending.forEach { post->
                 val event=s.visibleEvents.first{it.id==post.eventId}
                 val fee=post.id==event.id+":fee"

@@ -19,7 +19,10 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         if(values.any{it==null})return null
         return Math.negateExact(minOf(0L,opening.actualMinor,values.filterNotNull().minOrNull()?:opening.actualMinor))
     }
-    val first=rows.firstOrNull{it.baselineAfterMinor?.let{n->n<0}==true}
+    // Dates carry no bank execution time. Measure each day's complete debit phase before credits.
+    val debitDays=rows.filterNot{it.item.incoming}.groupBy{it.item.date}
+    val firstDay=debitDays.values.firstOrNull{day->day.last().baselineAfterMinor?.let{it<0}==true}
+    val first=firstDay?.last()
     // Upper bound on baseline cash at the first shortage. An estimated debit proves only
     // its evidenced minimum. An estimated credit has no evidenced upper bound.
     var upper:Long?=opening.actualMinor
@@ -36,7 +39,7 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         if(row===first)break
     }
     CashAccountRisk(opening,next,need,need?.let{Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
-        if(opening.actualMinor<0)asOf else first?.item?.date,if(opening.actualMinor<0)null else first?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
+        if(opening.actualMinor<0)asOf else first?.item?.date,if(opening.actualMinor<0)null else firstDay?.singleOrNull()?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
         (if(opening.actualMinor<0)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
         opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})

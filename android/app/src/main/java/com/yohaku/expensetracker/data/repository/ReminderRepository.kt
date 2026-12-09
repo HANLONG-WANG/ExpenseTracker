@@ -16,7 +16,9 @@ suspend fun LedgerRepository.reminderItems(preferences:AppPreferences):List<Remi
         if(reviewMonth>=book.startDate.take(7)&&!book.archived&&db.monthlyDao().review(book.id,reviewMonth)==null)
             result+=ReminderItem(book.id,"monthly-review:$reviewMonth","MONTHLY_REVIEW",month.atDay(1).toString(),book.currency,null,
                 if(book.language=="ja")"${reviewMonth}の振り返りを送信"else"提交${reviewMonth}月度评语",targetMonth=reviewMonth)
-        val state=financialReviewState(book.id);val s=state.ledger;val f=state.finance
+        val state=financialReviewState(book.id)
+        // Review snapshots omit appearance. Reminder titles use the recipient book’s language.
+        val s=state.ledger.copy(book=book);val f=state.finance
         val stale=f.plans.filter{financialPredictionStale(s,f,it)}.map{it.id}.toSet()
         val timeline=s.cashTimeline(f,today,through,stale,rates)
         result+=s.paymentReminders(s.importantPayments(f,timeline))
@@ -58,7 +60,7 @@ internal fun BookSnapshot.paymentReminders(payments:List<ImportantPayment>):List
         // The notification already names the account; the title says what is due there.
         val title=if(group.count==1)i.name else if(book.language=="ja")"請求${group.count}件"else"${group.count}笔账单"
         ReminderItem(book.id,"repayment:${group.key.stableKey}","REPAYMENT",i.scheduledDate,i.currency,group.cashRequiredMinor,
-            title,account,group.estimated,targetAccountId=i.sourceId)
+            title,account,group.estimated,targetAccountId=i.sourceId,payerId=i.accountId,memberIds=group.payments.map{it.item.id}.sorted())
     }
     // A card bank-debit forecast is not a reminder: the purchase is reminded on its own date,
     // and once recorded its CARD_ENTRY bill brings the repayment reminder.

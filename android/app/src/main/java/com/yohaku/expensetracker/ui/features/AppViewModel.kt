@@ -226,13 +226,19 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         preferences.select(repository.createBook(name,currency,theme,language))
     }
     val reminderBook=MutableStateFlow<String?>(null)
-    val reminderTarget=MutableStateFlow<com.yohaku.expensetracker.domain.reminders.ReminderItem?>(null)
+    val reminderItems=MutableStateFlow(emptyList<com.yohaku.expensetracker.domain.reminders.ReminderItem>())
     fun openReminderBook(bookId:String,itemJson:String?=null)=execute(onSuccess={clearEntrySession();returnToRoute("home");reminderBook.value=bookId}) {
         val book=repository.dao.book(bookId)?:error("账本不存在 / 帳簿がありません")
         require(book.initialized)
-        val item=itemJson?.let{repository.json.decodeFromString<com.yohaku.expensetracker.domain.reminders.ReminderItem>(it)}
-        require(item==null||item.bookId==bookId)
-        preferences.select(bookId);reminderTarget.value=item
+        val listed=itemJson?.let{raw->
+            if(raw.startsWith("["))repository.json.decodeFromString<List<com.yohaku.expensetracker.domain.reminders.ReminderItem>>(raw)
+            else listOf(repository.json.decodeFromString<com.yohaku.expensetracker.domain.reminders.ReminderItem>(raw))
+        }.orEmpty()
+        require(listed.all{it.bookId==bookId})
+        val liveRepayments=if(listed.any{it.kind=="REPAYMENT"})repository.reminderItems(preferences)
+            .filter{it.bookId==bookId && it.kind=="REPAYMENT"}.associateBy{it.key} else emptyMap()
+        reminderItems.value=listed.mapNotNull{if(it.kind=="REPAYMENT")liveRepayments[it.key] else it}
+        preferences.select(bookId)
     }
     val desktopTarget=MutableStateFlow<com.yohaku.expensetracker.platform.desktop.DesktopTarget?>(null)
     val desktopTemplateEditor=MutableStateFlow<String?>(null)

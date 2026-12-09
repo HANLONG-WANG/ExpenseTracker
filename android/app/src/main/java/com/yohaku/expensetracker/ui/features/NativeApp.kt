@@ -98,10 +98,10 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     var requestedDestination by rememberSaveable{mutableStateOf<String?>(null)}
     var recurringInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
     var financialInitialMonth by rememberSaveable{mutableStateOf<String?>(null)}
-    var homeBills by rememberSaveable{mutableStateOf(arrayListOf<String>())}
-    var homeAmount by rememberSaveable{mutableStateOf<Long?>(null)}
-    var homeDate by rememberSaveable{mutableStateOf<String?>(null)}
-    var repaymentItem by rememberSaveable{mutableStateOf<String?>(null)}
+    var repaymentTarget by rememberSaveable{mutableStateOf<String?>(null)}
+    var repaymentAccount by rememberSaveable{mutableStateOf<String?>(null)}
+    var repaymentReturn by rememberSaveable{mutableStateOf<String?>(null)}
+    var mixedItems by rememberSaveable{mutableStateOf<String?>(null)}
     var riskAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeTarget by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
@@ -186,15 +186,27 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 vm.financialArrangementReview.value=null;vm.financialLedgerReview.value=null;vm.financialBillReview.value=null
                 selectedAccountId=id;financialInitialTab=if(target.startsWith("attention/"))target else FinancialDestination.from(target).path;financialInitialMonth=month;financialRequestId++;sheet=null;if(vm.route.value!="rules")vm.navigate("rules")
             }
+            fun openRepayment(account:String,target:RepaymentAnchor){
+                repaymentReturn=sheet.takeIf{it=="cash-risk"||it=="notification-items"}
+                repaymentTarget=vm.repository.json.encodeToString<RepaymentAnchor>(target)
+                repaymentAccount=account
+                vm.financialLedgerReview.value=null
+                sheet="upcoming-repayment"
+            }
             fun openTimelineItem(item:CashTimelineItem) {
+                when(item.kind) {
+                    "PAID"->{openRepayment(item.sourceId,item.repaymentAnchor());return}
+                    "BILL","REQUEST","BILL_GROUP"->{
+                        val paid=snapshot.paymentsFor(item)
+                        if(!item.needsFunding && paid.isNotEmpty()){
+                            if(paid.size==1)openRepayment(item.sourceId,RepaymentAnchor.Event(paid.single().id))
+                            else {mixedItems=vm.repository.json.encodeToString(paid.map{snapshot.paidTimelineItem(it,item.sourceId)});sheet="payment-members"}
+                        }else openRepayment(item.sourceId,item.repaymentAnchor())
+                        return
+                    }
+                }
                 sheet=null
                 when(item.kind) {
-                    "REQUEST"->openFinancial(item.sourceId,item.scheduledDate.take(7))
-                    "BILL"->{
-                        val bill=vm.financialState.value?.bills?.firstOrNull{it.active&&item.id=="bill:${it.id}"}
-                        if(bill!=null&&item.scheduledDate<today.toString())openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")
-                        else openFinancial(item.sourceId,item.scheduledDate.take(7))
-                    }
                     "CARD_RECURRENCE"->when(item.issue) {
                         "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
                         "CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
@@ -234,18 +246,24 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     }
                 }
             }
-            LaunchedEffect(book.id,reminderBook) {
-                if(reminderBook==book.id) {
-                    val target=vm.reminderTarget.value
-                    vm.entry.value=null;sheet=null;vm.navigate("reminders")
-                    when(target?.kind) {
-                        "REPAYMENT","DEADLINE"->target.targetAccountId?.takeIf{id->snapshot.accounts.any{it.id==id}}?.let{openFinancial(it,target.targetMonth?:target.date.take(7))}
-                        "MONTHLY_REVIEW"->target.targetMonth?.let{vm.openMonthlyReview(it)}
-                        "RECURRING"->{recurringInitialMonth=target.date.take(7);vm.navigate("recurring")}
-                        "BUDGET"->vm.navigate("forecast")
-                        "FUNDS"->target.targetAccountId?.takeIf{id->snapshot.accounts.any{it.id==id}}?.let{openRisk(it)}
+            fun openReminder(target:com.yohaku.expensetracker.domain.reminders.ReminderItem) {
+                when(target.kind){
+                    "REPAYMENT"->target.targetAccountId?.let{id->
+                        openRepayment(id,RepaymentAnchor.Debit(target.date,target.payerId,target.memberIds))
                     }
-                    vm.reminderBook.value=null;vm.reminderTarget.value=null
+                    "DEADLINE"->target.targetAccountId?.let{openFinancial(it,target.targetMonth?:target.date.take(7))}
+                    "MONTHLY_REVIEW"->{sheet=null;target.targetMonth?.let{vm.openMonthlyReview(it)}}
+                    "RECURRING"->{sheet=null;recurringInitialMonth=target.date.take(7);vm.navigate("recurring")}
+                    "BUDGET"->{sheet=null;vm.navigate("forecast")}
+                    "FUNDS"->target.targetAccountId?.let{openRisk(it)}
+                }
+            }
+            LaunchedEffect(book.id,reminderBook) {
+                if(reminderBook==book.id){
+                    vm.entry.value=null;sheet=null;vm.navigate("reminders")
+                    val listed=vm.reminderItems.value
+                    if(listed.size==1)openReminder(listed.single()) else if(listed.isNotEmpty())sheet="notification-items"
+                    vm.reminderBook.value=null
                 }
             }
             fun requestLeave(target:String=entryReturnRoute,switchBook:String?=null) {
@@ -304,17 +322,10 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                     chrome.top()
                     when(baseRoute) {
-                        "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today,::openRecord)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{item->
-                            if(item.kind in setOf("REQUEST","BILL","BILL_GROUP")){
-                                homeAmount=item.amountMinor;homeBills=ArrayList(item.periodBillIds);homeDate=item.scheduledDate;selectedAccountId=item.sourceId;repaymentItem=item.id;sheet="upcoming-repayment"
-                            }else openTimelineItem(item)
-                        },{group->
+                        "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today,::openRecord)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,{group->
                             val members=group.funding
-                            if(members.all{it.kind=="BILL"} && group.key.accountId!=null){
-                                homeAmount=group.cashRequiredMinor;selectedAccountId=group.key.sourceId;homeDate=group.key.scheduledDate
-                                homeBills=ArrayList(members.map{it.id.removePrefix("bill:")})
-                                repaymentItem="group";sheet="upcoming-repayment"
-                            }else openFinancial(group.key.sourceId,group.key.scheduledDate.take(7))
+                            if(members.all{it.kind in setOf("BILL","REQUEST","BILL_GROUP")})openRepayment(group.key.sourceId,members.debitAnchor())
+                            else {mixedItems=vm.repository.json.encodeToString(members);sheet="payment-members"}
                         },{openAttention(it)},{vm.navigate("reminders")})})
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
                         "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"})
@@ -325,7 +336,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         }
                         "calendar"->financialPages.SaveableStateProvider("calendar/"+book.id){PaymentCalendarScreen(snapshot,vm,{openTimelineItem(it)},{vm.navigate("forecast")})}
                         "notification-settings"->NotificationSettingsScreen(snapshot,vm)
-                        "reminders"->ImportantItemsScreen(snapshot,vm,{openTimelineItem(it)},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")})
+                        "reminders"->ImportantItemsScreen(snapshot,vm,::openTimelineItem,{members->openRepayment(members.first().sourceId,members.debitAnchor())},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")})
                         "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openFinancial(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
                         "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
                             {c->vm.execute{if(vm.repository.commitCategoryOperation(vm.repository.previewCategoryOperation(book.id,c.id,CategoryOperation.UNARCHIVE))){vm.haptic(Haptic.Restored);vm.reminders?.rebuildSafely(false)}else{vm.haptic(Haptic.Warning);editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"}}})
@@ -398,11 +409,18 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             when(sheet) {
                 "upcoming-repayment"->{
                     val finance by vm.financialState.collectAsStateWithLifecycle()
-                    val debt=snapshot.accounts.find{it.id==selectedAccountId}
-                    val item=repaymentItem
-                    finance?.takeIf{it.book.id==book.id}?.let{f->if(debt!=null&&item!=null)
-                        FinancialRepaymentEditor(snapshot,debt,f,vm,{sheet=null},billId=item.takeIf{it.startsWith("bill:")}?.substringAfter(':'),
-                            requestId=item.takeIf{it.startsWith("request:")}?.substringAfter(':'),periodBillIds=homeBills.takeIf{it.isNotEmpty()}?.toSet(),paymentDate=homeDate,homeDebit=true,homeAmount=homeAmount)
+                    val debt=snapshot.accounts.find{it.id==repaymentAccount}
+                    val target=repaymentTarget
+                    finance?.takeIf{it.book.id==book.id}?.let{f->if(debt!=null&&target!=null)
+                        FinancialRepaymentEditor(snapshot,debt,f,vm,{sheet=repaymentReturn},vm.repository.json.decodeFromString<RepaymentAnchor>(target))
+                    }
+                }
+                "notification-items"->YSheet(word("本次提醒","今回の通知"),{sheet=null}){
+                    vm.reminderItems.value.forEach{i->FinancialCompactRow(i.title,outlookAmount(i.currency,i.amountMinor,i.estimated),i.account+" · "+i.date,"notification-${i.key}"){openReminder(i)}}
+                }
+                "payment-members"->YSheet(word("这次扣款的项目","今回の引落の項目"),{sheet=null}){
+                    vm.repository.json.decodeFromString<List<CashTimelineItem>>(requireNotNull(mixedItems)).forEach{i->
+                        FinancialCompactRow(i.name,outlookAmount(i.currency,i.amountMinor),i.scheduledDate,"payment-member-${i.id}"){openTimelineItem(i)}
                     }
                 }
                 "cash-risk"->riskAccountId?.let{id->FinancialRiskActions(snapshot,vm,id,{sheet=null},{openTimelineItem(it)},{sheet=null;vm.navigate("forecast")},{incomeAccount=it;incomeTarget=null;incomeArriving=false;sheet="outlook-income"},{from,to->sheet=null;requestEntry(EntryKind.TRANSFER,from,toAccountId=to)},{sheet=null;requestEntry(EntryKind.INCOME,it)})}
@@ -435,7 +453,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     if(event.kind==EntryKind.BORROWING.name)FinancialBorrowingEditor(snapshot,snapshot.accounts.first{it.id==event.accountId},vm,{sheet=null},contract=contract,eventId=event.id)
                     else if(graph!=null) {
                         val debt=repayment?.debtAccountId?:snapshot.storedPostings.firstOrNull{it.eventId==event.id&&snapshot.accounts.any{a->a.id==it.accountId&&AccountType.valueOf(a.type).debt}}?.accountId
-                        snapshot.accounts.firstOrNull{it.id==debt}?.let{FinancialRepaymentEditor(snapshot,it,graph,vm,{sheet=null},eventId=event.id)}
+                        snapshot.accounts.firstOrNull{it.id==debt}?.let{FinancialRepaymentEditor(snapshot,it,graph,vm,{sheet=null},RepaymentAnchor.Event(event.id))}
                     }
                 }
                 "manual-rate"->draft?.let{ManualRateEditor(snapshot,it,vm,{sheet=null})}

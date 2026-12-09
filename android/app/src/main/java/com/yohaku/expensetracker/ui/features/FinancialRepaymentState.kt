@@ -1,22 +1,12 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.data.repository.repaymentSuggestion
-import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.FinancialStatementRow
 import kotlinx.serialization.Serializable
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 
 private fun Long.plain(currency:Currency)=Money(currency,this).decimal.toPlainString()
-
-@Serializable internal data class CheckedDebit(val billId:String,val date:String,val payer:String,val paid:Money)
-internal data class RepaymentGroup(val date:String,val payer:String?,val currency:String?,val unresolvedBill:String?)
-internal fun BookSnapshot.repaymentGroups(rows:List<FinancialStatementRow>)=rows
-    .filter{it.outstanding.hasUnpaidObligation && it.cashRequiredMinor!=0L && it.paidTowardEstimateMinor==null}
-    .groupBy{row->
-        val payer=accounts.firstOrNull{it.id==row.cashAccountId && it.active}
-        RepaymentGroup(row.bill.date,payer?.id,payer?.currency,row.bill.id.takeIf{payer==null})
-    }
 
 @Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="",val credited:String="",val creditEvidence:String="")
 @Serializable internal data class RepaymentDraft(

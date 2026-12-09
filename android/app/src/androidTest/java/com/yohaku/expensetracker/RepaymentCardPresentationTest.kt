@@ -100,7 +100,7 @@ class RepaymentCardPresentationTest {
         refresh()
         for((t,l) in testLooks(this))for(view in listOf("accounts","single","detail","credit","loan")){
             ui.runOnIdle{theme.value=t;language.value=l;scene.value=view}
-            val label=if(l=="ja")"支払済み・確認待ち："else"已付待确认："
+            val label=if(l=="ja")"支払済み・返済未反映："else"已付未计入清偿："
             if(view in listOf("accounts","single")){
                 ui.onNodeWithTag("account-$card").assert(hasText(label+"¥300",substring=true))
                 ui.onNodeWithTag("account-$loan").assert(hasText(label+"¥200",substring=true))

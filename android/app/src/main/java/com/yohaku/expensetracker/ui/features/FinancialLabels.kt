@@ -164,7 +164,7 @@ import com.yohaku.expensetracker.ui.theme.word
     "arrangement.originalFees"->word("请明确原方案剩余费用是保留还是由平台取消","元の残手数料を保持するか返済先が取り消すか明示してください")
     "arrangement.changeFee"->word("请填写另列变更费用，已知无费用请明确填0","別途変更手数料を入力し、無料は0を明示してください")
     "arrangement.refreshOriginal"->word("原预测已过期，请先核对并重算当前安排","元の予測が古いため、現在の予定を確認・再計算してください")
-    "arrangement.pendingClearing"->word("原安排有清偿待确认，先核对平台实收与分配","元の予定に未確定の返済があります。受取額・充当を先に確認してください")
+    "arrangement.pendingClearing"->word("原安排有付款尚未计入清偿，先核对平台实收与分配","元の予定に返済未反映の支払があります。受取額・充当を先に確認してください")
     "arrangement.laterClearing"->word("请逐笔选择生效日后清偿保留原账单或分配到新期次","適用日後の返済を元の請求か新しい回へ1件ずつ選択してください")
     "arrangement.laterRefund"->word("生效日后已有实际退款，请先核对退款对应的本金范围","適用日後に実返金があります。対象元金の範囲を先に確認してください")
     "arrangement.clearingChanged"->word("清偿资料已变化，请返回核对分配选择","返済情報が変わりました。戻って充当先を確認してください")

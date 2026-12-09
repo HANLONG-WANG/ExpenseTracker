@@ -25,7 +25,7 @@ import com.yohaku.expensetracker.ui.theme.*
         word("已列未清 ${p.unpaidPeriods}/${p.listedPeriods} 期","記載分の未払 ${p.unpaidPeriods}/${p.listedPeriods} 回")+" · "+(if(p.complete)word("完整安排","全期間")else word("部分安排","一部予定"))+"\n"+
             word("已列待付本金 / 费用：","記載済みの未払元金・費用：")+amount(p.principalMinor)+" / "+amount(p.feeMinor),
         listOfNotNull(if(stale)word("待重算","要再計算")else null,if(p.overduePeriods>0)word("逾期 ${p.overduePeriods} 期","延滞 ${p.overduePeriods} 回")else null,
-            if(p.pendingMinor==null||p.pendingMinor>0)word("已付待确认：","支払済・確認待ち：")+amount(p.pendingMinor)else null,
+            if(p.pendingMinor==null||p.pendingMinor>0)word("已付未计入清偿：","支払済み・返済未反映：")+amount(p.pendingMinor)else null,
             if(p.needsReconciliation)word("分配待核对","充当を要確認")else null).joinToString(" · ").ifEmpty{word("平台确认 ${p.confirmedPeriods} 期 · 预测 ${p.predictedPeriods} 期","返済先確定 ${p.confirmedPeriods} 回・予測 ${p.predictedPeriods} 回")},
         if(onOpen!=null)"finance-plan-row-${plan.id}"else "finance-plan-summary-${plan.id}",onOpen)
 }

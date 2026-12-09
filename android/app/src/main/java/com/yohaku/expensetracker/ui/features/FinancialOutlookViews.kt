@@ -60,7 +60,7 @@ import java.time.*
         YText(word("${date} 首次不足 $amount","${date} 初回の不足 $amount"),16,color=LocalYohaku.current.warm)
         if(risk.firstGapEstimated&&risk.firstGapLowerBoundMinor!=null) {
             val bound=outlookAmount(currency,risk.firstGapLowerBoundMinor)
-            YText(word("已知至少差 $bound","少なくとも $bound 不足"),12)
+            YText(word("余额至少不足 $bound","少なくとも $bound 不足"),12)
         }
     }
     risk.incompleteDate?.let{YText(word("${it} 起余额未知","${it} 以降の残高は不明"),12)}
@@ -160,7 +160,8 @@ import java.time.*
 @Composable internal fun ScheduledCashRow(item:CashTimelineItem,s:BookSnapshot,onClick:()->Unit,last:Boolean=false,member:Boolean=false,postingKind:String?=null,risk:Boolean=false) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val narrow=outlookNarrow()
-    val amount=item.paidTowardEstimateMinor?.let{word("已付 ","支払済み ")+outlookAmount(item.currency,it)}?:if(item.amountMinor==0L)outlookAmount(item.currency,0)else item.signedAmount()
+    val paid=remember(s,item){s.paidFor(listOf(item))}?:item.paidTowardEstimateMinor
+    val amount=if(item.kind=="PAID")word("已付 ","支払済み ")+outlookAmount(item.currency,item.amountMinor) else paid.takeUnless{item.needsFunding}?.let{word("已付 ","支払済み ")+outlookAmount(item.currency,it)}?:if(item.amountMinor==0L)outlookAmount(item.currency,0)else item.signedAmount()
     val account=s.accounts.firstOrNull{it.id==item.accountId}
     Column(Modifier.fillMaxWidth().testTag("outlook-item-${item.id}").clickable(role=Role.Button,onClick=onClick).then(if(member)memberFrame()else outlookRowFrame(last)),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp)) {
@@ -171,15 +172,17 @@ import java.time.*
                 YText((account?.name?:word("付款账户未确定","引落口座未定"))+" · "+when{postingKind=="EXPENSE"->word("已记支出 · 入账金额待核","記録済み支出・出金額を確認")
                     postingKind=="INCOME"->word("已记收入 · 入账金额待核","記録済み収入・入金額を確認")
                     postingKind=="REFUND"->word("待到账","入金待ち")
+                    item.kind=="PAID"->word("实际已付","支払済み（実額）")
                     item.paidTowardEstimateMinor!=null->word("已付 · 等实际请求额","支払済み・実請求額待ち")
-                    item.amountMinor==0L&&item.issue=="PENDING_CLEARING"->word("已付 · 等平台确认清偿","支払済み・返済先の確認待ち")
+                    item.amountMinor==0L&&item.issue=="PENDING_CLEARING"->word("已付款，尚未计入清偿","支払済み・返済未反映")
                     item.kind=="REQUEST"->(if(item.requestAmountSource=="platform")word("平台确定额","返済先の確定額")else word("本地组成","帳簿内訳"))+" · "+requestTerm(item.requestCoverage.orEmpty())+if(item.pendingRequestDetails)word(" · 另有明细待核","・未照合の明細あり")else ""
                     item.kind=="EXPECTED_INCOME"->word("预计收入 · 未到账","収入予定・未入金");item.kind=="RESERVE"->word("预留 · 非已花","資金確保・未支出");item.estimated->word("预计 / 待确认","見込み・確認待ち");else->word("已确认安排","確定した予定")},if(journal)11 else 9,color=t.muted)
                 if(narrow)OutlookAmount(amount,item.amountMinor!=null,true,member)
             }
             if(!narrow)OutlookAmount(amount,item.amountMinor!=null,false,member)
         }
-        if(postingKind==null&&item.scheduledDate<item.date)YText(word("原日期已过，请核对实际执行。","元の日付は経過しています。実際の処理を確認。"),11,color=t.warm)
+        if(postingKind==null&&item.scheduledDate<item.date && item.needsFunding)YText(word("已逾期","期日超過"),11,color=t.warm)
+        if(paid!=null && item.needsFunding)YText(word("已付 ","支払済み ")+outlookAmount(item.currency,paid),12,color=t.accent)
         if(risk&&account!=null&&account.currency!=item.currency)AccountImpact(account.currency,item.accountDeltaMinor,item.estimated)
         CashItemEvidence(item)
     }
@@ -197,8 +200,9 @@ import java.time.*
     val payer=s.accounts.firstOrNull{it.id==group.key.accountId}
     val debt=s.accounts.first{it.id==group.key.sourceId}.name
     val count=group.funding.size
-    val title=if(count>0)debt+word(" · ${count}笔"," · ${count}件")else debt+word(" · 已付待确认","・支払済み・確認待ち")
-    val amount=group.cashRequiredMinor?.let{outlookAmount(group.key.currency,it,group.cashEstimated,if(it==0L)""else "−")}?:word("金额未知","金額不明")
+    val paid=remember(s,group){s.paidFor(group.members)}
+    val title=if(count>0)debt+word(" · ${count}笔"," · ${count}件")else debt+word(" · 已付款","・支払済み")
+    val amount=if(count==0)outlookAmount(group.key.currency,paid) else group.cashRequiredMinor?.let{outlookAmount(group.key.currency,it,group.cashEstimated,if(it==0L)""else "−")}?:word("金额未知","金額不明")
     val state=if(expanded==true)word("已展开","展開中")else word("已收起","折りたたみ中")
     val indent=(if(objects)50.dp else if(narrow)42.dp else 48.dp)+(if(narrow)8.dp else 11.dp)
     Column(Modifier.fillMaxWidth().then(outlookRowFrame(last))) {
@@ -209,13 +213,20 @@ import java.time.*
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 YText(title,if(narrow)11 else if(journal)15 else 12)
                 YText((payer?.name?:word("付款账户未定","引落口座未定"))+" · "+when {
-                    count==0->word("已付 · ","支払済み・")+listOfNotNull(
+                    count==0->listOfNotNull(
                         word("等实际请求额","実請求額待ち").takeIf{group.paid.any{it.paidTowardEstimateMinor!=null}},
-                        word("等平台确认清偿","返済先の確認待ち").takeIf{group.paid.any{it.paidTowardEstimateMinor==null}}).joinToString(" / ")
+                        word("尚未计入清偿","返済未反映").takeIf{group.paid.any{it.paidTowardEstimateMinor==null}}).joinToString(" / ")
+                    group.funding.any{it.scheduledDate<it.date}->word("已逾期","期日超過")
                     group.cashEstimated->word("预计 / 待确认","見込み・確認待ち")
                     else->word("已确认安排","確定した予定")
                 },if(journal)11 else 9,color=t.muted)
-                if(count>0&&group.paid.isNotEmpty())YText(word("另有 ${group.paid.size} 笔已付待确认","ほか${group.paid.size}件は支払済み・確認待ち"),if(journal)11 else 9,color=t.warm)
+                if(count>0&&paid!=null)YText(word("已付 ","支払済み ")+outlookAmount(group.key.currency,paid),12,color=t.accent)
+                if(count>0 && group.paid.isNotEmpty()){
+                    val awaitingAmount=group.paid.count{it.paidTowardEstimateMinor!=null}
+                    val unapplied=group.paid.size-awaitingAmount
+                    if(unapplied>0)YText(word("另有 $unapplied 笔已付款，尚未计入清偿","ほか ${unapplied} 件は支払済み・返済未反映"),if(journal)11 else 9,color=t.warm)
+                    if(awaitingAmount>0)YText(word("另有 $awaitingAmount 笔已付款，等实际请求额","ほか ${awaitingAmount} 件は支払済み・実請求額待ち"),if(journal)11 else 9,color=t.warm)
+                }
                 if(narrow)OutlookAmount(amount,group.cashRequiredMinor!=null,true)
                 if(expanded!=null)YText(if(expanded)word("收起明细","明細を閉じる")+" ▴" else word("展开 ${group.members.size} 笔明细","明細${group.members.size}件を表示")+" ▾",
                     if(journal)11 else 9,Modifier.padding(top=2.dp),color=t.accent)
@@ -256,7 +267,27 @@ import java.time.*
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
         is FinancialOutlookRead.Ready->{
             OutlookRange(value.timeline.asOf,value.timeline.through)
-            CashRiskCards(s,value,onRisk,1)
+            val shortages=value.risks.filter{it.firstRiskDate!=null}.groupBy{it.opening.account.currency}
+            if(shortages.isEmpty())CashRiskCards(s,value,onRisk,1)
+            else shortages.toSortedMap().forEach{(_,risks)->
+                val earliest=risks.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate},{it.opening.account.name},{it.opening.account.id})).first()
+                val maximum=risks.filter{(it.maximumGapMinor?:0)>0}.maxByOrNull{it.maximumGapMinor!!}
+                val a=earliest.opening.account
+                if(maximum!=null && maximum!=earliest){
+                    val largest=maximum.opening.account
+                    Column(Modifier.fillMaxWidth().testTag("cash-risk-${a.id}").riskFrame(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        YText(word("资金缺口","資金不足")+" · "+a.currency,15)
+                        FinancialCompactRow(word("最早缺口","最初の不足")+" · "+a.name,outlookAmount(a.currency,earliest.firstGapMinor,earliest.firstGapEstimated),
+                            requireNotNull(earliest.firstRiskDate),"cash-risk-open-${a.id}"){onRisk(a.id)}
+                        FinancialCompactRow(word("最大缺口","最大の不足")+" · "+largest.name,outlookAmount(largest.currency,maximum.maximumGapMinor,maximum.estimated),
+                            word("期间内，不含预计收入","期間内・収入見込みなし"),"cash-risk-open-${largest.id}"){onRisk(largest.id)}
+                        earliest.incompleteDate?.let{YText(word("${it} 起余额未知","${it} 以降の残高は不明"),12)}
+                    }
+                }else CashRiskCard(earliest,Modifier.testTag("cash-risk-${a.id}")){
+                    val label=if(maximum!=null)word("最早及最大缺口","最初・最大の不足")else word("最早缺口","最初の不足")
+                    YButton(label+" · "+a.name,{onRisk(a.id)},Modifier.testTag("cash-risk-open-${a.id}"),inline=true)
+                }
+            }
             val pace=value.pace
             if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
             FinancialAttentionList(s,value,onAttention,3)

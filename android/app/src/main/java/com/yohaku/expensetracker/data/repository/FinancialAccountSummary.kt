@@ -17,11 +17,11 @@ data class FinancialStatementRow(val plan:FinancialPlanEntity,val bill:Financial
 }
 data class FinancialStatementTotals(val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long?,val pendingMinor:Long?,val cashRequiredMinor:Long?,val confirmed:Int,val predicted:Int)
 data class FinancialReconciliationRemainder(val planId:String,val principalMinor:Long)
-data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val overdue:List<FinancialStatementRow>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList(),
-    val requests:List<RequestFunding> = emptyList()) {
+data class FinancialAccountSummary(val rows:List<FinancialStatementRow>,val unplanned:List<EventEntity>,val unassignedOpeningMinor:Long?,val nextDate:String?,val next:List<FinancialStatementRow>,val debits:List<CashTimelineItem>,val reconciliationRemainders:List<FinancialReconciliationRemainder> = emptyList(),
+    val requests:List<RequestFunding> = emptyList(),val cashRows:List<FinancialStatementRow> = rows) {
     val nextRequests get()=requests.filter{it.request.paymentDate==nextDate&&it.minor!=0L}
     val nextBillIds get()=(next.map{it.bill.id}+nextRequests.flatMap{it.covered}).toSet()
-    val nextNeed get()=(next.map{it.rollingMinor}+nextRequests.map{it.minor}).knownTotal()
+    val nextNeed get()=debits.filter{it.scheduledDate==nextDate && it.needsFunding}.map{it.amountMinor}.knownTotal()
 }
 internal fun FinancialAccountSummary.currentRemainders(finance:FinancialGraph,billId:String?=null):List<FinancialReconciliationRemainder> {
     if(reconciliationRemainders.isEmpty())return emptyList()
@@ -56,13 +56,15 @@ internal fun BookSnapshot.buildFinancialAccountSummary(finance:FinancialGraph,ac
     val unassigned=finance.allocatedOpeningPrincipal(accountId)?.let{subtractExact(account.openingMinor,it)}
     val cashRows=periodCashRows(finance,rows,periodRefunds(finance,rows))
     val requests=if(includeRequests)periodFunding(finance,cashRows,java.time.LocalDate.parse(asOf),accountId)else emptyList()
-    val covered=requests.flatMap{it.covered}.toSet()
-    val separate=cashRows.filterNot{it.bill.id in covered}
-    val billsDue=separate.nextCashPayment(asOf)
-    val nextDate=(requests.filter{it.request.paymentDate>=asOf&&it.minor!=0L}.map{it.request.paymentDate}+billsDue.map{it.bill.date}).minOrNull()
-    val next=billsDue.filter{it.bill.date==nextDate}
+    val debits=repaymentTimelineItems(cashRows,requests,asOf,rates)
+    val pending=debits.filter{it.needsFunding && it.scheduledDate>=asOf}
+    val nextDate=pending.minOfOrNull{it.scheduledDate}
+    val nextIds=pending.filter{it.scheduledDate==nextDate && it.kind!="REQUEST"}.flatMap{item->
+        if(item.kind=="BILL")listOf(item.id.removePrefix("bill:")) else item.periodBillIds
+    }.toSet()
+    val next=cashRows.filter{it.bill.id in nextIds}
     val remainders=finance.plans.filter{it.accountId==accountId}.mapNotNull{p->p.reconciliation()?.unassignedOriginalMinor?.takeIf{it>0}?.let{FinancialReconciliationRemainder(p.id,it)}}
-    return FinancialAccountSummary(rows,unplanned,unassigned,nextDate,next,separate.filter{it.bill.date<asOf&&it.outstanding.hasUnpaidObligation},remainders,requests)
+    return FinancialAccountSummary(rows,unplanned,unassigned,nextDate,next,debits,remainders,requests,cashRows)
 }
 
 /** The old amount must still describe the same source, currency and period. A changed

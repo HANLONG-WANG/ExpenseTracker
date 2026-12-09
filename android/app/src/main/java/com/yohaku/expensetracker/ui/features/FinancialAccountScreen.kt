@@ -152,10 +152,9 @@ import kotlinx.serialization.encodeToString
         FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?:ruleSourceDate?.let{FinancialRuleVersion("",s.book.id,account.id,mode,it,if(account.currency=="CNY")"Asia/Shanghai" else "Asia/Tokyo")},vm,{editMode=null;ruleSourceDate=null},onLimits={openRuleLimits(mode.name)});return@content}
     if(tab=="overview") {
         fun openTask(target:String){fromOverview=true;navigate(target)}
-        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{date->movementTarget=date;movement=if(date==null)"repay"else"repay-date"},
-            {movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{movementTarget=it;movement="repay-bill"},
+        FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{movementTarget=vm.repository.json.encodeToString<RepaymentAnchor>(it);movement="repay-anchor"},
             {openTask("plans")},onRecord,{navigate("manage/contracts")},onAll,onRisk,{openTask("manage")},
-            {confirming=it},{debtReason=it},{movementTarget=it;movement="repay-request"},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")})
+            {debtReason=it},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")})
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
     }else if(tab=="statement") {
         FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"})
@@ -226,7 +225,7 @@ import kotlinx.serialization.encodeToString
             }
         }}
     }else if(tab=="manage/records") {
-        YButton(word("＋ 记录实际还款","＋ 実際の返済を記録"),{movementTarget=null;movement="repay"},Modifier.testTag("finance-add-repayment"),primary=true,enabled=!busy)
+        YButton(word("＋ 记录实际还款","＋ 実際の返済を記録"),{movementTarget=null;movement="repay-unassigned"},Modifier.testTag("finance-add-repayment"),primary=true,enabled=!busy)
         s.repayments.filter{it.debtAccountId==account.id}.mapNotNull{p->s.visibleEvents.firstOrNull{it.id==p.eventId}?.let{it to p}}.sortedByDescending{it.first.date}.forEach{(e,p)->Panel {
             YText(e.date,14);FinancialRepaymentFacts(s,e,p,vm)
             YButton(word("核对 / 编辑还款","返済を確認・編集"),{movementTarget=e.id;movement="repay-edit"},Modifier.testTag("finance-edit-repayment-${e.id}"),enabled=!busy)
@@ -292,7 +291,7 @@ import kotlinx.serialization.encodeToString
             val bill=finance.bills.firstOrNull{it.id==selectedPeriod&&it.planId==plan.id}
             if(bill!=null)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,account.id,
                 "",month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
-            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{movementTarget=vm.repository.json.encodeToString(it);movement="repay-observed"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
+            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
                 {if(plan.origin=="POOL")poolTarget=it else prediction=it},{reconciliationParents=emptyList();reconciliationPlan=it})
         }
@@ -311,7 +310,15 @@ import kotlinx.serialization.encodeToString
     planHistory?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialPlanHistory(it,vm,{planHistory=null},{planId->planHistory=null;val source=tab;navigate("plans");selectedPlan=planId;if(source=="manage/history")planReturn=source})}}
     movement?.let{kind->
         if(kind in listOf("borrow","opening"))FinancialBorrowingEditor(s,account,vm,{movement=null},kind=="opening",finance.contracts.firstOrNull{it.id==movementTarget})
-        else FinancialRepaymentEditor(s,account,finance,vm,{movement=null},requestId=movementTarget.takeIf{kind=="repay-request"},eventId=movementTarget.takeIf{kind=="repay-edit"},checkedDebit=movementTarget?.takeIf{kind=="repay-observed"}?.let{vm.repository.json.decodeFromString<CheckedDebit>(it)},billId=movementTarget.takeIf{kind=="repay-bill"},contractId=movementTarget.takeIf{kind=="repay-contract"},paymentDate=movementTarget.takeIf{kind=="repay-date"})
+        else FinancialRepaymentEditor(s,account,finance,vm,{movement=null},when(kind){
+            "repay-anchor"->vm.repository.json.decodeFromString<RepaymentAnchor>(requireNotNull(movementTarget))
+            "repay-edit"->RepaymentAnchor.Event(requireNotNull(movementTarget))
+            "repay-bill"->RepaymentAnchor.Bill(requireNotNull(movementTarget))
+            "repay-contract"->RepaymentAnchor.Contract(requireNotNull(movementTarget))
+            "repay-date"->RepaymentAnchor.Date(requireNotNull(movementTarget))
+            "repay-unassigned"->RepaymentAnchor.Unassigned
+            else->RepaymentAnchor.Account
+        })
     }
     debtReason?.let{reason->DebtReasonSheet(s,account,finance,vm,reason,{debtReason=null},
         onRecord={e->debtReason=null;if(e.kind in listOf("EXPENSE","TRANSFER")&&s.draft==null)vm.editEntry(s,e)else onRecord(e)},

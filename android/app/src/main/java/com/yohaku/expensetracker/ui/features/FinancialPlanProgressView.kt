@@ -22,7 +22,7 @@ import com.yohaku.expensetracker.ui.theme.*
             word("已列待还本金","予定分の未返済元金") to (amount(p.principalMinor)?:unknown),
             word("已列利息 / 费用","予定分の利息・費用") to (amount(p.feeMinor)?:unknown),
             word("已列待付合计","予定分の未払合計") to (amount(p.totalMinor)?:unknown),
-            word("已付待确认","支払済・確認待ち") to (amount(p.pendingMinor)?:unknown),
+            word("已付未计入清偿","支払済み・返済未反映") to (amount(p.pendingMinor)?:unknown),
             word("仍需备款","必要資金") to outlookAmount(currency.name,p.cashRequiredMinor,p.predictedPeriods>0)))
         YText(word("待付中：平台确认${p.confirmedPeriods}期 / 本地预测${p.predictedPeriods}期。","未払分：返済先確定${p.confirmedPeriods}回・ローカル予測${p.predictedPeriods}回。"),11)
         p.lastDate?.let{YText(word("已列最后付款日：","記載分の最終支払日：")+it,11)}

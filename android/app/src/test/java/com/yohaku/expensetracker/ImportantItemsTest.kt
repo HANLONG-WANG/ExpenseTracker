@@ -46,7 +46,7 @@ class ImportantItemsTest {
             p("bill:fee",amount=0,issue="FEE_PENDING",date="2026-11-20"))
         val timeline=CashTimeline("2026-10-15","2026-11-30",emptyList(),payments.map{CashTimelineStep(it.item,null,null)})
         val calendar=s.calendarRows(timeline,"2026-10").filterIsInstance<OutlookRow.Group>()
-        val card=calendar.first()
+        val card=calendar.single{it.key.sourceId==fixture.card.id&&it.key.accountId=="bank"&&it.key.scheduledDate==fixture.due}
         assertEquals(3,card.funding.size);assertEquals(2,card.paid.size);assertEquals(6000L,card.cashRequiredMinor)
         assertNull(calendar.single{it.key.accountId=="payer"}.cashRequiredMinor)
         val home=timeline.upcomingPaymentGroups()

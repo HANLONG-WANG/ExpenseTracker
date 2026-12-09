@@ -576,7 +576,7 @@ class StatementFileWorkflowTest {
         ui.onNodeWithText(text("记录还款","返済を記録")).assertExists();shot("$theme-$language-repayment-handoff")
         assertEquals(1,state().events.size);assertEquals(9500L,state().balance(state().accounts.first{it.id==ids[1]}))
         ui.onNodeWithTag("finance-flow-close").performClick()
-        click("sheet-close")
+        ui.onNodeWithTag("sheet-header").assertDoesNotExist()
         choose(borrowing,1)
         ui.onNodeWithTag("select-trigger-"+text("补记类型","記録の種類")).assert(hasText(text("借入到账","借入金の入金")))
         ui.onNodeWithTag("date-field-0").assert(hasText("2026-10-14"))
@@ -594,11 +594,11 @@ class StatementFileWorkflowTest {
         assertEquals(ids[1],input.fundingAccountId);assertEquals(3800L,input.received!!.minor)
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(hasTestTag("finance-ledger-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("finance-ledger-confirm").assertIsDisplayed().performClick()
-        ui.waitUntil(10000){!vm.busy.value&&state().contracts.isNotEmpty()&&vm.statementReturn.value?.row?.row_id==borrowing.row_id}
+        ui.waitUntil(10000){!vm.busy.value&&state().contracts.isNotEmpty()&&vm.statementReturn.value==null}
         val checked=state().reviewStatements(runBlocking{db.fileWorkflowDao().statements(book).first()},runBlocking{db.fileWorkflowDao().decisions(book).first()}).single()
         val posting=state().storedPostings.single{it.id==checked.decisions.single{it.active&&it.saved.rowId==borrowing.row_id}.saved.postingId}
         assertEquals(ids[1],posting.accountId);assertEquals("2026-10-15",posting.date);assertEquals(3800L,posting.deltaMinor)
-        click("sheet-close")
+        ui.onNodeWithTag("statement-status-${borrowing.row_id}").assertIsDisplayed()
         runBlocking{repo.commitAccountOperation(repo.previewAccountOperation(book,ids[1],AccountOperation.DEACTIVATE))}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.firstOrNull{it.id==ids[1]}?.active==false}
         ui.revealOnPage("statement-row-${outgoing.row_id}")

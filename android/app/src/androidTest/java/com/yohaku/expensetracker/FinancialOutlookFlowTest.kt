@@ -128,10 +128,7 @@ class FinancialOutlookFlowTest {
             tapTag("payment-calendar-next");ui.onNodeWithTag("payment-calendar-month").assertTextEquals("2026-11")
             ui.onNodeWithTag("outlook-item-bill:$bill").performScrollTo();shot("$theme-$language-calendar")
             tapTag("outlook-item-bill:$bill")
-            ui.waitUntil(10000){vm.route.value=="rules"}
-            ui.onNodeWithTag("finance-statement-month").assert(hasAnyDescendant(hasText("2026-11")))
-            ui.onNodeWithTag("statement-bill-$bill").assertExists()
-            ui.runOnIdle{vm.back()};tapTag("payment-calendar-prev")
+            tapTag("finance-flow-close");tapTag("payment-calendar-prev")
             tapTag("outlook-item-income:$income");tapTag("outlook-income-edit")
             textField(text("预计收入名称","収入予定名")).assertTextEquals("給与見込み")
             tapTag("sheet-close")
@@ -179,24 +176,24 @@ class FinancialOutlookFlowTest {
             riskCard.assert(hasAnyDescendant(hasText(text("2026-10-25 首次不足 ¥120","2026-10-25 初回の不足 ¥120"))))
             riskCard.assert(hasAnyDescendant(hasText(text("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）")) and
                 hasAnySibling(hasText(text("未知","不明")))))
-            ui.onNodeWithText(text("已知至少差 ¥120","少なくとも ¥120 不足")).assertDoesNotExist()
+            ui.onNodeWithText(text("余额至少不足 ¥120","少なくとも ¥120 不足")).assertDoesNotExist()
             shot("$theme-$language-first-gap-then-unknown")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
-            tapTag("outlook-item-bill:$overdue");tapTag("period-debit-check")
-            val check=ui.onNodeWithTag("sheet-body-content")
+            tapTag("outlook-item-bill:$overdue")
+            val check=ui.onNodeWithTag("finance-debit-check")
             check.assert(hasAnyDescendant(hasText("¥620")) and hasAnyDescendant(hasText("引落銀行")))
-            check.assert(hasAnyDescendant(hasText(text("原约定日 2026-10-24 已过","2026-10-24 の引落予定日は過ぎています"))))
+            check.assert(hasAnyDescendant(hasText("2026-10-24")))
             shot("$theme-$language-overdue-check")
-            ui.onNodeWithText(text("还没扣，保留待办","まだ・確認待ちに残す")).performScrollTo().performClick()
-            tapTag("period-debit-check")
-            ui.onNodeWithText(text("金额不同，核对实数","金額が異なる・実額を確認")).performScrollTo().performClick()
+            tapTag("finance-debit-unpaid")
+            tapTag("outlook-item-bill:$overdue")
+            ui.onNodeWithText(text("纠正账单实数","請求の実額を訂正")).performScrollTo().performClick()
             textField(text("已知合计","既知の合計")).performScrollTo().performTextReplacement("630")
             textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("")
             textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
             ui.onNodeWithText(text("本金拆分未确认，后续本金余额待核，请补本期本金。","元金内訳が未確定で返済後元金は要確認です。当期の元金を入力してください。")).performScrollTo()
             shot("$theme-$language-confirm-total-only")
-            tapTag("finance-bill-confirm")
+            tapTag("finance-bill-confirm");tapTag("finance-debit-unpaid")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-bill:$deferred").fetchSemanticsNodes().isNotEmpty()}
             val feeRow=ui.onNodeWithTag("outlook-item-bill:$deferred").performScrollTo()
@@ -221,14 +218,14 @@ class FinancialOutlookFlowTest {
                 // A bank expense dated in the future is a ledger entry, not a payment to prepare.
                 repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,amount="500",date="2026-10-28",merchant="予約の買物"))
                 repo.saveRecurrence(b,RecurrenceInput("家賃",bank,cat,Money(Currency.JPY,80000),null,false,RecurrenceFrequency.MONTHLY,"2026-11-01"))
-                val mixed=listOf("今月未払","今月確認待ち").map{name->
+                val mixed=listOf("今月未払","支払記録").map{name->
                     val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,name,FinanceMode.SINGLE,
                         listOf(KnownBillInput("2026-10-29",100,100,0,bank)))))!!
                     db.financialDao().bills(b,plan).single().id
                 }
                 val yen=Money(Currency.JPY,100)
                 repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,card,yen,"2026-10-25",received=yen,principal=yen,interest=Money(Currency.JPY,0),fee=Money(Currency.JPY,0),
-                    allocations=listOf(RepaymentAllocationInput(mixed.last(),principalMinor=100,interestMinor=0,feeMinor=0)))))
+                    cashOnly=true,allocations=listOf(RepaymentAllocationInput(mixed.last(),principalMinor=100,interestMinor=0,feeMinor=0)))))
                 val ledger=repo.snapshot(repo.dao.book(b)!!).first()
                 val timeline=ledger.cashTimeline(db.financialDao().graph(b).first()!!,LocalDate.parse("2026-10-25"),LocalDate.parse("2026-11-30"))
                 vm.preferences.select(b);Triple(b,bank,timeline.upcomingPaymentGroups())
@@ -243,20 +240,20 @@ class FinancialOutlookFlowTest {
             ui.onAllNodesWithText("−¥6,000",substring=true).onFirst().assertExists()
             shot("$theme-$language-home-next-payments")
             ui.onNode(cardRow).performClick()
-            ui.waitUntil(10000){vm.route.value=="rules"&&ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText("2026-11"))).fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
+            tapTag("finance-flow-close")
             val debit=groups.single{it.funding.size==3}
             val groupTag="outlook-group-${debit.key.stableKey}"
             val bill=debit.members.first().id
             val mixed=groups.single{it.paid.isNotEmpty()}
             val mixedTag="outlook-group-${mixed.key.stableKey}"
-            ui.runOnIdle{vm.back()}
             tapTag("outlook-item-${mixed.funding.single().id}")
             ui.onNodeWithTag("finance-repay-preview").assertExists();tapTag("finance-flow-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
+            ui.onNodeWithTag(mixedTag).assert(hasText(text("另有 1 笔已付款，尚未计入清偿","ほか 1 件は支払済み・返済未反映")))
             tapTag(mixedTag)
             ui.onNodeWithTag("outlook-item-${mixed.funding.single().id}").assertExists()
-            ui.onNodeWithTag("outlook-item-${mixed.paid.single().id}").assertExists()
+            ui.onNodeWithTag("outlook-item-${mixed.paid.single().id}").performScrollTo()
+            shot("$theme-$language-calendar-mixed-paid")
             tapTag("payment-calendar-next")
             ui.waitUntil(10000){ui.onAllNodesWithTag(groupTag).fetchSemanticsNodes().isNotEmpty()}
             val summary=ui.onNodeWithTag(groupTag).performScrollTo()
@@ -267,8 +264,7 @@ class FinancialOutlookFlowTest {
             ui.onNodeWithTag("outlook-item-${debit.members.last().id}").performScrollTo()
             shot("$theme-$language-calendar-group-expanded")
             tapTag("outlook-item-$bill")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-bill-"+bill.substringAfter(':')).fetchSemanticsNodes().isNotEmpty()}
-            ui.runOnIdle{vm.back()}
+            tapTag("finance-flow-close")
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-$bill").fetchSemanticsNodes().isNotEmpty()}
             ui.runOnIdle{vm.navigate("home")};tapTag("cash-risk-open-$bank")
             tapTag(groupTag,"sheet-body-content")
@@ -323,7 +319,7 @@ class FinancialOutlookFlowTest {
             val accountId=missing.first().sourceId
             for(month in listOf("2026-11","2026-12")) {
                 ui.runOnIdle {
-                    vm.reminderTarget.value=com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"navigation-$month","REPAYMENT","$month-10","JPY",null,"navigation",targetAccountId=accountId,targetMonth=month)
+                    vm.reminderItems.value=listOf(com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"navigation-$month","DEADLINE","$month-10","JPY",null,"navigation",targetAccountId=accountId,targetMonth=month))
                     vm.reminderBook.value=book
                 }
                 ui.waitUntil(10000){vm.reminderBook.value==null && ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText(month))).fetchSemanticsNodes().isNotEmpty()}
