@@ -218,14 +218,14 @@ class FinancialOutlookFlowTest {
                 // A bank expense dated in the future is a ledger entry, not a payment to prepare.
                 repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,amount="500",date="2026-10-28",merchant="予約の買物"))
                 repo.saveRecurrence(b,RecurrenceInput("家賃",bank,cat,Money(Currency.JPY,80000),null,false,RecurrenceFrequency.MONTHLY,"2026-11-01"))
-                val mixed=listOf("今月未払","支払記録").map{name->
+                val bills=listOf("今月未払" to "2026-10-29","支払記録" to "2026-10-29","支払済" to "2026-10-30").map{(name,date)->
                     val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,name,FinanceMode.SINGLE,
-                        listOf(KnownBillInput("2026-10-29",100,100,0,bank)))))!!
+                        listOf(KnownBillInput(date,100,100,0,bank)))))!!
                     db.financialDao().bills(b,plan).single().id
                 }
-                val yen=Money(Currency.JPY,100)
+                val yen=Money(Currency.JPY,200)
                 repo.commitFinancialLedger(repo.previewRepayment(b,FinancialRepaymentInput(bank,card,yen,"2026-10-25",received=yen,principal=yen,interest=Money(Currency.JPY,0),fee=Money(Currency.JPY,0),
-                    cashOnly=true,allocations=listOf(RepaymentAllocationInput(mixed.last(),principalMinor=100,interestMinor=0,feeMinor=0)))))
+                    cashOnly=true,allocations=bills.drop(1).map{RepaymentAllocationInput(it,principalMinor=100,interestMinor=0,feeMinor=0)})))
                 val ledger=repo.snapshot(repo.dao.book(b)!!).first()
                 val timeline=ledger.cashTimeline(db.financialDao().graph(b).first()!!,LocalDate.parse("2026-10-25"),LocalDate.parse("2026-11-30"))
                 vm.preferences.select(b);Triple(b,bank,timeline.upcomingPaymentGroups())
@@ -272,6 +272,13 @@ class FinancialOutlookFlowTest {
             shot("$theme-$language-risk-group-expanded")
             ui.onNode(hasText(text("查看完整资金时间线","資金予定の全体を見る")) and hasClickAction()).performScrollTo().assertIsDisplayed()
             tapTag("sheet-close")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$bank")
+            val bankGroup="bank-group-2026-10-29-${mixed.key.stableKey}"
+            tapTag(bankGroup)
+            val paidMember=ui.onNodeWithTag("bank-member-${mixed.paid.single().id}")
+            paidMember.performScrollTo().assertTextContains(text("已付款，尚未计入清偿","支払済み・返済未反映"),substring=true)
+            ui.onNodeWithTag("bank-day-2026-10-30").assertDoesNotExist()
+            shot("$theme-$language-bank-mixed-clearing")
             assertNull(vm.error.value)
         }
     }

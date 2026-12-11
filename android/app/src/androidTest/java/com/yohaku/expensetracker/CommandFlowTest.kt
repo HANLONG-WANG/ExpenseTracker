@@ -206,6 +206,8 @@ class CommandFlowTest {
             components=listOf(StatementComponent("installment",FileMoney("JPY","1000"),locations=listOf(StatementLocation(ids.last(),2,4))))))}
         ui.runOnIdle{vm.navigate("cloud")}
         ui.onNodeWithTag("cloud-continue-period-$local").performScrollTo()
+        val imported=if(language=="ja")"取込済み原本 v1" else "已导入原件 v1"
+        ui.waitUntil(10000){ui.onAllNodesWithText(imported,substring=true).fetchSemanticsNodes().isNotEmpty()}
         shot("$theme-$language-stage5-desk-link")
         tap("cloud-continue-period-$local")
         val period=StatementPeriodTarget(book,account,target.from,target.to)
@@ -228,6 +230,7 @@ class CommandFlowTest {
         openArchived(single.file_id)
         ui.revealOnPage("statement-confirm-bill-info")
         openPage(single.rows.single().locations!!.single(),first.name)
+        ui.revealOnPage("review-compact-component-0").performClick()
         openPage(single.statement_info!!.components!!.single().locations!!.single(),second.name)
         val secondPage=single.statement_info.components!!.single().locations!!.single()
         val storedSecond=runBlocking{dao.transfers(local).first{it.fileId==secondPage.file_id}}

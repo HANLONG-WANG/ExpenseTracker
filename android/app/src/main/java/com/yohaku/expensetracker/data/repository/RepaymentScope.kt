@@ -22,7 +22,7 @@ internal data class RepaymentScope(
     val suggestedMinor:Long?=null,val contract:String?=null,val event:String?=null,
     val request:FinancialRequestEntity?=null,val source:StatementSupplementSeed?=null,
     val choices:List<RepaymentScope> = emptyList(),val memberIds:List<String> = emptyList(),
-    val actualPaid:Money?=null,val actualDate:String?=null,val choiceAnchor:RepaymentAnchor?=null
+    val actualPaid:Money?=null,val actualDate:String?=null,val choiceAnchor:RepaymentAnchor?=null,val resolvedAnchor:RepaymentAnchor?=null
 )
 
 internal fun List<CashTimelineItem>.debitAnchor():RepaymentAnchor.Debit {
@@ -76,8 +76,14 @@ internal fun BookSnapshot.resolveRepaymentScope(anchor:RepaymentAnchor,summary:F
         is RepaymentAnchor.Debit->groups(pending.filter{it.scheduledDate==anchor.date && it.accountId==anchor.payer &&
             (anchor.members.isEmpty() || it.id in anchor.members)})
         is RepaymentAnchor.Bill->{
-            val row=summary.cashRows.find{it.bill.id==anchor.id}
-            RepaymentScope(listOfNotNull(row),row?.cashAccountId,row?.bill?.date,row?.cashRequiredMinor)
+            val holder=pending.find{it.kind=="BILL" && it.id=="bill:${anchor.id}" || anchor.id in it.periodBillIds}
+            val debit=holder?.let{h->pending.filter{it.sourceId==h.sourceId && it.scheduledDate==h.scheduledDate && it.accountId==h.accountId}}.orEmpty()
+            if(holder!=null && accounts.any{it.id==holder.accountId && it.active} && (holder.kind!="BILL" || debit.size>1))
+                groups(debit).copy(resolvedAnchor=debit.debitAnchor())
+            else {
+                val row=summary.cashRows.find{it.bill.id==anchor.id}
+                RepaymentScope(listOfNotNull(row),row?.cashAccountId,row?.bill?.date,row?.cashRequiredMinor)
+            }
         }
         is RepaymentAnchor.Period->{
             val fund=summary.requests.find{it.request.requestId==anchor.id}

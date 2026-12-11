@@ -158,6 +158,11 @@ class CommandWorkflowExecutionTest {
         suspend fun workflows(from:String,to:String)=r.commandExports(book,RecordScope("account",from,to,bank)).records!!.workflows
             .filter{it.kind in setOf("statement_no_activity","statement_period")}
         assertEquals(JsonPrimitive("COMPLETE"),workflows(start,end).single{it.kind=="statement_period"}.values["status"])
+        val current=StatementRequestTarget(book,bank,"",from="2026-12-01",to="2026-12-31")
+        val local=r.id()
+        db.cloudDao().insertTask(CloudTaskEntity(local,book,"statement","12月",bank,null,"https://example.test",local,
+            """{"context":{"statement_target":${Json.encodeToString(current)}}}""",createdAt=1,updatedAt=1))
+        assertEquals(listOf(JsonPrimitive(start)),workflows(start,"2026-12-31").filter{it.kind=="statement_period"}.map{it.values["from"]})
         val clipped=workflows("2026-11-10","2026-11-15")
         assertEquals(2,clipped.size);assertEquals(2,clipped.distinctBy{it.id}.size)
         assertEquals(setOf("accountId","from","to"),clipped.single{it.kind=="statement_no_activity"}.values.keys)

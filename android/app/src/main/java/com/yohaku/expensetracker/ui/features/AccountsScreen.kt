@@ -44,21 +44,13 @@ import com.yohaku.expensetracker.ui.theme.*
     val debts=ordered.filter{AccountType.valueOf(it.type).debt}
     val totals=funds.groupBy{it.currency}.mapValues{(_,accounts)->accounts.fold(0L){total,a->Math.addExact(total,s.cashBalanceAt(a,today.toString()))}}
     val base=Currency.valueOf(s.book.currency)
-    val hasForeign=totals.keys.any{it!=base.name}
-    YLead(word("钱与欠款，都有位置。","お金も借入も、それぞれに。"),
-        word("账户保留原币；信用额度不计入资金。","口座は元通貨。利用枠は資金に含みません。"),"A PLACE FOR EVERY CURRENCY",
-        // Mixed currencies are never summed; their per-currency totals follow in the summary card.
-        if(hasForeign)"" else Money(base,totals[base.name]?:0).display(),
-        if(hasForeign)"" else word("今日实际资金","本日の実資金"),pageFlow=true)
-    if(hasForeign)Box(Modifier.padding(bottom=5.dp)){AccountSummary(word("持有的资金 · 按原币","手元の資金・元通貨別"),totals.map{(currency,value)->Money(Currency.valueOf(currency),value).display()},word("各币种按实际余额分别展示。","実残高を通貨別に表示。"))}
     val debtTotals=debts.groupBy{it.currency}.map{(currency,accounts)->Money(Currency.valueOf(currency),accounts.fold(0L){total,a->Math.addExact(total,s.cashBalanceAt(a,today.toString()))}).display()}
-    AccountSummary(word("当前欠款 · 不计入资金","現在の借入残高・資金には含まない"),debtTotals.ifEmpty{listOf(Money(base,0).display())},word("信用额度不计入资金。","利用枠は資金に含めません。"),Modifier.testTag("accounts-reference-note"))
-    YText(today.toString()+" · "+word("资金只计截至今日已确认流水；未来已记流水在时间线中另列。","資金は本日までの確定記録のみ。将来日付の記録は予定に別掲。"),11,color=t.muted)
+    val twoColumns=LocalConfiguration.current.screenWidthDp>360 && LocalDensity.current.fontScale<=1.1f
+    AccountsOverview(today,totals.map{(currency,value)->Money(Currency.valueOf(currency),value).display()}.ifEmpty{listOf(Money(base,0).display())},
+        debtTotals.ifEmpty{listOf(Money(base,0).display())},twoColumns)
     // The account lists come before valuation and planning so the page opens on the accounts themselves.
     ThemeSection(word("持有的资金","持っている資金"),"AVAILABLE FUNDS")
     // Two accounts share a line; narrow screens and enlarged text keep one card per line.
-    val density=LocalDensity.current
-    val twoColumns=!(LocalConfiguration.current.screenWidthDp<=360||density.fontScale>1.1f)
     @Composable fun Accounts(list:List<AccountEntity>,modifier:Modifier,empty:@Composable ()->Unit={}){
         Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(twoColumns&&t.id=="magazine")0.dp else 13.dp)){
             if(list.isEmpty())empty()
@@ -81,17 +73,46 @@ import com.yohaku.expensetracker.ui.theme.*
     financialContent()
 }
 
-@Composable private fun AccountSummary(title:String,values:List<String>,footer:String,modifier:Modifier=Modifier) {
+@Composable private fun AccountsOverview(today:LocalDate,funds:List<String>,debt:List<String>,twoColumns:Boolean) {
     val t=LocalYohaku.current
+    val magazine=t.id=="magazine"
+    val journal=t.id=="journal"
+    val objects=t.id=="objects"
     val frame=when(t.id){
-        "magazine"->Modifier.background(t.soft).drawBehind{drawLine(t.ink,Offset.Zero,Offset(0f,size.height),2.dp.toPx())}.padding(17.dp)
-        "journal"->Modifier.rotate(.3f).background(Color(0xfff8f2df)).dashedAccountBorder(t.line).padding(18.dp)
-        else->Modifier.drawBehind{drawRoundRect(Color(0x22b1b895),topLeft=Offset(0f,3.dp.toPx()),size=size,cornerRadius=androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))}.background(Color(0xffe8e9d9),RoundedCornerShape(16.dp)).padding(20.dp)
+        "magazine"->Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx())}.padding(vertical=6.dp)
+        "journal"->Modifier.rotate(.3f).background(Color(0xfff8f2df)).dashedAccountBorder(t.line).padding(11.dp)
+        else->Modifier.shadow(2.dp,RoundedCornerShape(16.dp)).background(Color(0xffe8e9d9)).padding(10.dp)
     }
-    Column(modifier.fillMaxWidth().then(frame)){
-        YText(title,10,lineHeightMultiplier=1.9f,cssLineBox=true)
-        values.forEach{YText(it,21,Modifier.padding(top=7.dp),number=true,lineHeightMultiplier=1.9f,cssLineBox=true)}
-        YText(footer,9,Modifier.padding(top=9.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+    @Composable fun totals(label:String,values:List<String>,modifier:Modifier) {
+        val tray=if(objects)Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(7.dp)else Modifier
+        Column(modifier.then(tray)){
+            YText(label,if(journal)13 else 10,color=t.muted)
+            values.forEach{value->BasicText(value,Modifier.fillMaxWidth(),maxLines=1,style=TextStyle(color=t.ink,fontFamily=t.number,
+                textAlign=if(magazine)androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start),
+                autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=if(magazine)20.sp else 19.sp,stepSize=.5.sp))}
+        }
+    }
+    Column(Modifier.fillMaxWidth().testTag("accounts-overview").then(frame),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        if(magazine)YText("A PLACE FOR EVERY CURRENCY",8,color=t.muted,letterSpacing=1.2f)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            YText(word("钱与欠款，都有位置。","お金も借入も、それぞれに。"),16,Modifier.weight(1f),bold=magazine)
+            YText(shortRange(today,today,LocalDate.now().year),11,color=t.muted)
+        }
+        val left=word("资金","資金")
+        val right=word("欠款 · 不计入资金","借入残高・資金外")
+        val note=Modifier.testTag("accounts-reference-note")
+        if(twoColumns)Row(Modifier.fillMaxWidth().drawBehind{
+            if(!objects)drawLine(t.line,Offset(size.width/2,0f),Offset(size.width/2,size.height),1.dp.toPx(),
+                pathEffect=if(journal)PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))else null)
+        },horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            totals(left,funds,Modifier.weight(1f))
+            totals(right,debt,Modifier.weight(1f).then(note))
+        }else {
+            totals(left,funds,Modifier.fillMaxWidth())
+            totals(right,debt,note.fillMaxWidth())
+        }
+        if(magazine)Spacer(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+        YText(word("信用额度不计入资金 · 截至今日已确认流水","利用枠は資金外・本日までの確定記録"),11,color=t.muted)
     }
 }
 

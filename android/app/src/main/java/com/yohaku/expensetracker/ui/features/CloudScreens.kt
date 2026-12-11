@@ -65,7 +65,7 @@ import kotlinx.coroutines.CancellationException
         key(view.task.localId){
             val location=remember(view.task,s.accounts,s.cardRules){view.task.statementLocation(s)}
             val canConnect=connected && connection?.origin==view.task.origin
-            CloudTaskCard(view,index,busy,canConnect,focused=view.task.localId==focus,
+            CloudTaskCard(view,index,busy,canConnect,imported=statementEvidence()?.importedSource(view),focused=view.task.localId==focus,
                 onFocused={vm.cloudTaskFocus.value=null},onConnect={connect=true},
                 location=location,onOpenPeriod={vm.openStatementPeriod(it)},compact=compact,notice=notice.takeIf{noticeTask==view.task.localId},
                 onRetry={vm.execute(onSuccess={vm.haptic(Haptic.Done);report(view.task.localId,"已重新排队上传 / 再アップロードを予約しました")}){cloud.enqueue(view.task.localId)}},
@@ -251,7 +251,7 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,notice:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,focused:Boolean,onFocused:()->Unit,onConnect:()->Unit,location:StatementTaskLocation?,onOpenPeriod:(StatementPeriodTarget)->Unit,onOpenBatch:(String)->Unit) {
+@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,notice:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,focused:Boolean,onFocused:()->Unit,onConnect:()->Unit,location:StatementTaskLocation?,imported:Pair<Int,StatementFile>?,onOpenPeriod:(StatementPeriodTarget)->Unit,onOpenBatch:(String)->Unit) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val task=view.task;val phase=view.phase
     val warn=phase in listOf(CloudPhase.BLOCKED,CloudPhase.NEEDS_INFO)
@@ -307,15 +307,15 @@ private fun CloudPhase.step()=when(this) {
                 else->{}
             }
             val saved=if(task.type=="statement")view.imports.sortedByDescending{it.resultVersion}.distinctBy{it.localRef} else emptyList()
-            location?.let{where->
-                where.coverage?.let{YText(word("资料范围","資料の対象期間")+" · "+it,12,color=t.muted)}
-                YLink(if(where.account.from!=null)word("查看对应账期","対象の照合期間を見る") else word("查看核对账户","照合口座を見る"),
-                    {onOpenPeriod(where.account)},Modifier.testTag("cloud-continue-period-${task.localId}"))
-            }
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            location?.let{StatementRequestFacts(view,it.coverage,imported)}
+            YActionRow {
+                location?.let{where->
+                    YLink(if(where.account.from!=null)word("查看对应账期","対象の照合期間を見る") else word("查看核对账户","照合口座を見る"),
+                        {onOpenPeriod(where.account)},Modifier.testTag("cloud-continue-period-${task.localId}"))
+                }
                 if(!busy && task.taskId!=null && phase!=CloudPhase.IMPORTED)YLink(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"))
-                if(!busy && task.taskId==null)YLink(word("放弃","破棄"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"))
                 saved.forEach{item->YLink(word("资料","資料")+" v"+item.resultVersion,{onOpenBatch(item.localRef)},Modifier.testTag("cloud-open-batch-${item.localRef}"))}
+                if(!busy && task.taskId==null)YLink(word("放弃","破棄"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"))
             }
         }
     }
@@ -525,7 +525,8 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
     val account=accounts.find{it.id==selected} ?: return
     val seed=target ?: StatementImportSeed(s.book.id,account.id,"")
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val ready=cloudReady(vm)
+    val connection=vm.cloud?.connection?.collectAsStateWithLifecycle()?.value
+    val ready=connection?.bound==true && !connection.needsReconnect
     var connecting by rememberSaveable(seed){mutableStateOf(false)}
     val batches by remember(s.book.id){vm.repository.db.fileWorkflowDao().statements(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val allTasks by remember(seed.bookId){vm.repository.db.cloudDao().tasks(seed.bookId)}.collectAsStateWithLifecycle(null)
@@ -583,7 +584,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
                 seed.from?.let{word("待核期间","照合期間") to "$it — ${seed.to}"},
                 seed.paymentDate?.let{word("扣款日","引落日") to it}))
             pendingTasks.forEach{view->
-                StatementTaskLine(view,view.task.statementLocation(s)?.coverage,ready && vm.cloud?.connection?.value?.origin==view.task.origin,busy,
+                StatementTaskLine(view,view.task.statementLocation(s)?.coverage,statementEvidence()?.importedSource(view),ready && connection?.origin==view.task.origin,busy,
                     onClaim={vm.execute{val service=requireNotNull(vm.cloud);claiming=service.prepareReview(vm,s.book.id,service.claim(view.task.localId))}},
                     onConnect={connecting=true},onView={close();vm.openCloudTask(view.task.localId)})
             }

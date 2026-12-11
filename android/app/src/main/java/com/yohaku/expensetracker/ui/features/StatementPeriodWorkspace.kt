@@ -73,18 +73,24 @@ internal class StatementPicker(val label:String,val selected:String,val options:
             }}
         }
         menu?.let{p->
-            if(p.tag=="statement-account")YToggle(word("只看待核","未照合の口座のみ"),pendingOnly,onFilter,Modifier.testTag("statement-pending-filter"))
-            if(p.options.isEmpty())YEmpty(word("没有待核账户","未照合の口座はありません"))else ThemedSelectMenu(p.label,p.selected,p.options,{p.onSelect(it);open=null},Modifier.bringIntoViewRequester(requester))}
+            if(p.tag=="statement-account")YToggle(word("只看待核","未完了の期間がある口座のみ"),pendingOnly,onFilter,Modifier.testTag("statement-pending-filter"))
+            if(p.options.isEmpty())YEmpty(word("没有待核账户","未完了の期間がある口座はありません"))else ThemedSelectMenu(p.label,p.selected,p.options,{p.onSelect(it);open=null},Modifier.bringIntoViewRequester(requester))}
     }
 }
 
-internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.MISSING || status==StatementPeriodStatus.PENDING
-
-@Composable internal fun StatementPeriodStatus.label()=when(this){
-    StatementPeriodStatus.MISSING->word("待补资料","資料待ち")
-    StatementPeriodStatus.PENDING->word("待处理","要照合")
-    StatementPeriodStatus.COMPLETE->word("已完成","照合済み")
-    StatementPeriodStatus.SKIPPED->word("已跳过","スキップ済み")
+@Composable internal fun StatementDuePeriod.label(year:Int):String {
+    val n=todos.count
+    val local=when {
+        !started->word("未开始","未開始")
+        !ended->word("进行中","進行中")+if(n==0)"" else word(" · 待核 $n 项","・要確認 $n 件")
+        !closed->shortRange(availableFrom,availableFrom,year)+word(" 起可核"," から照合可")
+        status==StatementPeriodStatus.SKIPPED->word("已跳过","スキップ済み")
+        status==StatementPeriodStatus.PENDING->word("待核 $n 项","要確認 $n 件")
+        unchecked->word("未核对","未照合")
+        status==StatementPeriodStatus.MISSING->word("资料不全","資料不足")
+        else->word("已完成","照合済み")
+    }
+    return local+cloudTask?.let{" · "+it.statementStatus()}.orEmpty()
 }
 
 @Composable internal fun StatementPeriodWorkspace(book:StatementPeriodBook,vm:AppViewModel,target:StatementPeriodTarget?,
@@ -94,12 +100,11 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val evidence=book.evidence
     val s=evidence.snapshot
     val accounts=s.accounts.filter{a->a.active && a.type in setOf("BANK","CREDIT") || evidence.reviews.any{it.batch.accountId==a.id} || cloudTasks.any{it.second.account.accountId==a.id}}
-    val missing=cloudTasks.filter{it.first.phase==CloudPhase.NEEDS_INFO}.map{it.second.account}.toSet()
     val counts=book.periods.filter{it.unfinished}.groupingBy{it.accountId}.eachCount()
     val account=accounts.find{it.id==target?.accountId} ?: accounts.find{it.id==book.reminders.firstOrNull()?.accountId} ?: accounts.firstOrNull{it.id in counts} ?: accounts.firstOrNull()
     val periods=book.periods.filter{it.accountId==account?.id}
     var pendingOnly by rememberSaveable(s.book.id){mutableStateOf(false)}
-    val period=periods.find{it.start.toString()==target?.from && it.end.toString()==target?.to} ?: periods.firstOrNull{it.unfinished} ?: periods.firstOrNull()
+    val period=periods.find{it.start.toString()==target?.from && it.end.toString()==target?.to} ?: periods.firstOrNull{it.unfinished} ?: periods.firstOrNull{it.closed}
     val chosen=period?.target() ?: account?.let{StatementPeriodTarget(s.book.id,it.id)}
     LaunchedEffect(chosen){if(chosen!=null && target?.from==null && target!=chosen)onSelect(chosen)}
     val files=evidence.reviews.filter{it.batch.accountId==account?.id}.sortedByDescending{it.batch.createdAt}
@@ -122,7 +127,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
     val accountTasks=tasksHere.filter{it.second.account.from==null}
     val periodTasks=tasksHere.filter{it.second.account.from!=null && it.second.account==chosen}
     @Composable fun taskLine(view:CloudTaskView,location:StatementTaskLocation){
-        StatementTaskLine(view,location.coverage,connected && connection?.origin==view.task.origin,busy,
+        StatementTaskLine(view,location.coverage,evidence.importedSource(view),connected && connection?.origin==view.task.origin,busy,
             onClaim={var result:CloudReview?=null
                 vm.execute(onSuccess={claim=result}){
                     val service=requireNotNull(cloud)
@@ -153,20 +158,20 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                 StatementPickers(listOfNotNull(
                     StatementPicker(word("核对账户","照合口座"),account.id,accounts.filter{!pendingOnly || it.id in counts}.map{a->
                         val n=counts[a.id] ?: 0
-                        a.id to (a.name+" · "+word("待核 ${n} 期","未照合 ${n} 期"))
+                        a.id to (a.name+" · "+word("待核 ${n} 期","未完了 ${n} 期"))
                     },account.name,"statement-account"){id->
-                        onSelect((book.periods.firstOrNull{it.accountId==id && it.unfinished} ?: book.periods.firstOrNull{it.accountId==id})?.target() ?: StatementPeriodTarget(s.book.id,id))
+                        onSelect((book.periods.firstOrNull{it.accountId==id && it.unfinished} ?: book.periods.firstOrNull{it.accountId==id && it.closed})?.target() ?: StatementPeriodTarget(s.book.id,id))
                     },
-                    if(period!=null && periods.size>1)StatementPicker(word("选择账期","照合期間"),period.end.toString(),periods.map{
-                        it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.status.label())
-                    },shortRange(period.start,period.end,year),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
+                    if(periods.isNotEmpty() && (period==null || periods.size>1))StatementPicker(word("选择账期","照合期間"),period?.end?.toString().orEmpty(),periods.map{
+                        it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.label(year))
+                    },period?.let{shortRange(it.start,it.end,year)} ?: word("选择账期","照合期間を選択"),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
                     else null),pendingOnly){pendingOnly=it}
                 if(accountTasks.isNotEmpty())ThemeAuditPanel(word("账户的云端任务","口座のクラウドタスク"),Modifier.testTag("statement-account-tasks")){
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){accountTasks.forEach{(view,location)->taskLine(view,location)}}
                 }
                 if(period!=null) {
-                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,previous=next!=null && next.accountId==period.accountId && next.end<period.end,needsInfo=chosen in missing,
-                        cloudContent={periodTasks.forEach{(view,location)->taskLine(view,location)}},hasCloudTask=periodTasks.any{it.first.phase !in setOf(CloudPhase.ARCHIVED,CloudPhase.IMPORTED)},
+                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,previous=next!=null && next.accountId==period.accountId && next.end<period.end,
+                        tasks=periodTasks,taskLine={view,location->taskLine(view,location)},
                         onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                         onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
                         onImport={seed->chosen?.let(onSelect);vm.openStatementConversion(seed)},
@@ -174,6 +179,7 @@ internal val StatementDuePeriod.unfinished get()=status==StatementPeriodStatus.M
                         onRestore={onSelect(period.target());action="restore"},
                         onDone={if(next!=null)onSelect(next.target())else onClose()})
                 }else YEmpty(if(account.type=="LOAN")word("借款账户按导入批次核对。","借入口座は取込資料ごとに照合します。")
+                    else if(periods.isNotEmpty())word("还没有已封账的账期。可在上方选择进行中的账期查看。","締め済みの照合期間はまだありません。上で進行中の期間を選んで確認できます。")
                     else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
             }
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))

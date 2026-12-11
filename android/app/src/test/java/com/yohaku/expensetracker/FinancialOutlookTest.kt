@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.encodeToString
@@ -9,6 +10,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FinancialOutlookTest {
+    @Test fun matchingSourceTotalsKeepTheStrongestStatus() {
+        val x=CashProjectionFixture()
+        fun uuid()=java.util.UUID.randomUUID().toString()
+        val book=uuid();val card=uuid()
+        fun source(amount:String,status:String):StatementBatchEntity {
+            val id=uuid()
+            val file=StatementFile("yohaku.statement",1,id,book,card,"JPY",x.due,x.due,"occurred_date",true,id,emptyList(),emptyList(),
+                StatementInfo(total=FileMoney("JPY",amount),payment_date=x.due,scope="whole_period",status=status))
+            return StatementBatchEntity(book,id,card,id,FileProtocols.json.encodeToString(file),0)
+        }
+        val provisional=source("800","provisional")
+        fun total(other:StatementBatchEntity)=x.graph.copy(statementBatches=listOf(provisional,other)).statementTotalsByDebitDate()[card to x.due]
+        assertEquals("confirmed",total(source("800","confirmed"))?.status)
+        assertEquals("provisional",total(source("800","provisional"))?.status)
+        assertNull(total(source("801","confirmed")))
+    }
+
     private val bank=AccountEntity("b","bank","引落","BANK","JPY",100,"2026-10-01")
     private fun item(id:String,date:String,delta:Long?,incoming:Boolean=false)=CashTimelineItem(id,"BILL",id,date,id,bank.id,"JPY",delta?.let{kotlin.math.abs(it)},incoming,delta)
     @Test fun preparationGapAndFutureMaximumAreSeparateAndIncomeDoesNotMaskBaseline() {

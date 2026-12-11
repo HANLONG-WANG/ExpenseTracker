@@ -1,6 +1,11 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import com.yohaku.expensetracker.data.files.StatementFile
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,19 +39,42 @@ import kotlinx.coroutines.delay
     YLink(word("导入连接配置","接続設定を取り込む"),onConnect,Modifier.testTag("statement-reconnect"))
 }
 
-@Composable internal fun StatementTaskLine(view:CloudTaskView,coverage:String?,connected:Boolean,busy:Boolean,
+internal fun StatementEvidence.importedSource(view:CloudTaskView):Pair<Int,StatementFile>? =
+    view.imports.sortedByDescending{it.resultVersion}.firstNotNullOfOrNull{receipt->
+        reviews.find{it.batch.id==receipt.localRef}?.let{receipt.resultVersion to it.file}
+    }
+
+@Composable internal fun StatementRequestFacts(view:CloudTaskView,coverage:String?,imported:Pair<Int,StatementFile>?) {
+    val color=LocalYohaku.current.muted
+    if(coverage!=null)YText(word("请求核对 $coverage","照合依頼 $coverage"),12,color=color)
+    else view.task.statementTarget()?.paymentDate?.let{YText(word("请求扣款日 $it","依頼対象の引落日 $it"),12,color=color)}
+    imported?.let{(v,file)->YText(word("已导入原件 v$v · ","取込済み原本 v$v・")+rangeText(file.from,file.to),12,color=color)}
+}
+
+@Composable internal fun StatementTaskLine(view:CloudTaskView,coverage:String?,imported:Pair<Int,StatementFile>?,connected:Boolean,busy:Boolean,
     onClaim:()->Unit,onConnect:()->Unit,onView:()->Unit) {
-    Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        YText(view.task.title+" · "+view.statementStatus(),15,bold=true,color=LocalYohaku.current.accent)
-        val created=java.time.Instant.ofEpochMilli(view.task.createdAt).atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-        val version=view.claimable?.version?:view.imports.maxOfOrNull{it.resultVersion}
-        YText(listOfNotNull(coverage,created,version?.let{"v$it"}).joinToString(" · "),12)
+    val t=LocalYohaku.current
+    val frame=when(t.id){
+        "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(10.dp)
+        "magazine"->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=7.dp)
+        else->Modifier
+    }
+    Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId).then(frame),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                YText(view.task.title+" · "+view.statementStatus(),15,bold=true,color=t.accent)
+                StatementRequestFacts(view,coverage,imported)
+                val created=java.time.Instant.ofEpochMilli(view.task.createdAt).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                YText(created,12,color=t.muted)
+            }
+            if((view.claimable==null || view.phase==CloudPhase.IMPORTED) && view.phase!=CloudPhase.NEEDS_INFO)
+                YLink(word("查看任务 ›","タスクを見る ›"),onView,Modifier.testTag("statement-view-"+view.task.localId))
+        }
         if(view.claimable!=null && view.phase!=CloudPhase.IMPORTED){
             YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("statement-claim-"+view.task.localId),primary=true,enabled=connected && !busy)
             if(!connected)ReconnectCloudLink(onConnect)
         }else if(view.phase==CloudPhase.NEEDS_INFO)YButton(word("查看待补资料","追加が必要な資料を見る"),onView,Modifier.testTag("statement-view-"+view.task.localId),primary=true)
-        else YLink(word("查看任务","タスクを見る"),onView,Modifier.testTag("statement-view-"+view.task.localId))
     }
 }
 

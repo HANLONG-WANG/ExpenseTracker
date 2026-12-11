@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.cloud.statementTarget
 import com.yohaku.expensetracker.data.cloud.statementOrigins
 import com.yohaku.expensetracker.domain.reconcile.*
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.YearMonth
@@ -112,9 +113,14 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     var originalPage by remember(batchId){mutableStateOf<OriginalPage?>(null)}
     var showSources by rememberSaveable(batchId){mutableStateOf(false)}
     var rowId by rememberSaveable(batchId){mutableStateOf<String?>(null)}
-    var focusRow by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    var focus by rememberSaveable(batchId){mutableStateOf<String?>(null)}
+    val listState=rememberSaveable(batchId,saver=LazyListState.Saver){LazyListState()}
+    val scope=rememberCoroutineScope()
+    fun selectFocus(key:String) {
+        focus=key
+        scope.launch{listState.animateScrollToItem(2)}
+    }
     var editComponent by rememberSaveable(batchId){mutableStateOf(false)}
-    var focusedComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
     var sourceComponent by rememberSaveable(batchId){mutableStateOf<Int?>(null)}
     val commandRow by vm.commandStatementSource.collectAsStateWithLifecycle()
     LaunchedEffect(batchId,commandRow){
@@ -122,11 +128,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             when {
                 source.component!=null && source.focusReview->{
                     val part=active.file.componentEvidence().getOrNull(source.component)
-                    focusRow=part?.row_id
-                    focusedComponent=source.component.takeIf{part?.row_id==null}
+                    selectFocus(part?.row_id?.let{"row:$it"} ?: "part:${source.component}")
                 }
                 source.component!=null->{editComponent=false;sourceComponent=source.component}
-                source.focusReview->focusRow=source.row
+                source.focusReview->source.row?.let{selectFocus("row:$it")}
                 else->rowId=source.row
             }
             vm.commandStatementSource.value=null
@@ -333,8 +338,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     },
                     if(days!=0L)word("相差 ${days} 天","${days} 日差")else null).joinToString(" · ")
                 if(owner!=null){
-                    val line=projections.first{it.batch.id==owner.first}.file.rows.indexOfFirst{it.row_id==owner.second}+1
-                    ReviewCandidate(detail+" · "+word("已被第 ${line} 行占用","第 ${line} 行で使用中"),false,false,"review-candidate-${row.row_id}-${post.postingId}"){}
+                    val line=projections.first{it.batch.id==owner.first}.file.rows.find{it.row_id==owner.second}?.locations?.firstNotNullOfOrNull{it.line}
+                    val occupiedBy=line?.let{word("已被第 $it 行占用","第 $it 行で使用中")} ?: word("已被其他明细占用","ほかの明細で使用中")
+                    ReviewCandidate(detail+" · "+occupiedBy,false,false,"review-candidate-${row.row_id}-${post.postingId}"){}
                 }else if(needsSelection) {
                     ReviewCandidate(detail,post==selectedPost,true,
                         "review-candidate-${row.row_id}-${post.postingId}"){selectedId=post.postingId}
@@ -406,13 +412,11 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }else if(repay)RepayLink()
         },actionPanel=false)
     }
-    val listState=rememberSaveable(batchId,saver=LazyListState.Saver){LazyListState()}
     val origin=returned?.takeIf{route=="statements" && it.bookId==s.book.id && it.batchId==batchId}
     val matched=settledRows.find{it.row_id==origin?.row?.row_id}
     LaunchedEffect(origin,matched){
         if(matched!=null){
-            focusRow=matched.row_id
-            listState.scrollToItem(1)
+            selectFocus("row:${matched.row_id}")
             vm.statementReturn.value=null
         }
     }
@@ -423,61 +427,40 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }}
     val remaining=checklist?.rows.orEmpty().filterNot{it.resolved}
     val localRows=remaining.filter{it.key.batchId==batchId}
-    val nextRow=(localRows.firstOrNull{it.key.rowId==focusRow} ?: localRows.firstOrNull())?.source
-    val focused=nextRow ?: active.file.rows.find{it.row_id==focusRow && (periodFacts==null || it in settledRows)}
+    val explicitRow=active.file.rows.find{focus=="row:${it.row_id}"}
+    val explicitPart=focus?.removePrefix("part:")?.toIntOrNull()?.takeIf{it in periodIndices}
+    val focused=if(explicitPart!=null)null else explicitRow ?: localRows.firstOrNull()?.source ?: openRows.firstOrNull()?.takeIf{periodFacts==null}
+    val currentPart=explicitPart ?: reviewRows.pendingParts.firstOrNull()?.takeIf{focused==null && periodFacts==null}
+    // Keep the displayed item selected as saving moves it from pending to settled.
+    LaunchedEffect(batchId,focused?.row_id,currentPart){
+        if(focus==null)focus=focused?.let{"row:${it.row_id}"} ?: currentPart?.let{"part:$it"}
+    }
     val nextPart=checklist?.components?.firstOrNull{!it.resolved}
     val otherRow=remaining.firstOrNull{it.key.batchId!=batchId}
-    val focusedMatched=focused!=null && focused in settledRows
-    LazyPage(chrome,batchId,modifier,listState,top={
-        YTitle(active.file.source,pageFlow=true,compact=true)
-        focusedComponent?.takeIf{it in periodIndices && it !in verified}?.let{index->ThemeAuditPanel(word("本期待核组成","この期間の未照合内訳")){ComponentFields(index)}}
-        if(focusedMatched)StatementRowView(requireNotNull(focused))
-        if(focused!=null && !focusedMatched && (periodFacts==null || nextRow!=null)) {
-            ThemeSection(if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"),"REVIEW")
-            StatementRowView(focused)
-        }
-        if(nextRow==null && checklist!=null) {
-            val issue=checklist.issues.firstOrNull()
-            val posting=checklist.conflicts.firstOrNull()?.posting
-            when {
-                nextPart!=null -> YButton(word("本期待核组成","この期間の未照合内訳"),{
-                    vm.openStatementBatch(nextPart.batchId,period,CommandStatementSource(nextPart.batchId,null,nextPart.index,true))
-                })
-                otherRow!=null -> YButton(word("本期待核明细","この期間の未照合明細")+" · "+otherRow.source.summary,{
-                    vm.openStatementBatch(otherRow.key.batchId,period,CommandStatementSource(otherRow.key.batchId,otherRow.key.rowId,null,true))
-                })
-                issue!=null -> YButton(word("本期资料疑点","この期間の要確認箇所")+" · "+issue.text,{
-                    if(issue.batchId==batchId)showSources=true else vm.openStatementBatch(issue.batchId,period)
-                })
-                posting!=null -> {
-                    val event=s.visibleById.getValue(posting.eventId)
-                    YButton(word("本期账目待核","この期間の未照合記録")+" · "+event.merchant.ifBlank{event.date},{onRecord(event)})
-                }
-            }
-        }
-        if(periodFacts==null && focused==null && (reviewRows.pending>0 || active.file.issues.isNotEmpty())){
-            YButton(word("处理待核项目","未照合の項目を確認"),{
-                val component=periodIndices.firstOrNull{it !in verified}
-                when {
-                    openRows.isNotEmpty()->focusRow=openRows.first().row_id
-                    component!=null->{focusedComponent=component;focusRow=components[component].row_id}
-                    active.result.ledgerOnly.isNotEmpty()->onRecord(s.visibleById.getValue(postings.getValue(active.result.ledgerOnly.first()).eventId))
-                    else->showSources=true
-                }
-            },Modifier.testTag("statement-batch-review"),primary=true)
-        }
+    val file=active.file
+    val groups=openRows.groupBy{rowGroup(file,it)}
+    val labels=listOf(word("明细有、账本无","明細のみ"),word("仅账本有","帳簿のみ"),word("金额或日期接近","金額・日付が近い記録"),
+        word("卡付款方式不同","カードの支払方法が異なる"),word("往期分期、结转或息费","過去の分割・繰越・利息と手数料"))
+    val parts=labels.mapIndexed{i,label->label to when(i+1){
+        2->active.result.ledgerOnly.size.takeIf{file.complete && file.issues.isEmpty()}
+        5->groups[5].orEmpty().size+reviewRows.pendingParts.size
+        else->groups[i+1].orEmpty().size
+    }}
+    val hasBalances=file.opening_balance!=null || file.closing_balance!=null || file.rows.any{it.balance_after!=null} || file.statement_info?.total!=null
+    var issuesOpen by rememberSaveable(batchId){mutableStateOf(false)}
         val upload={
             val period=vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
             val seed=active.evidenceTarget("")
             vm.openStatementConversion(seed.copy(from=period?.from ?: seed.from,to=period?.to ?: seed.to))
         }
-        if(reviewRows.pending>0 || nextPart!=null || otherRow!=null || active.file.issues.isNotEmpty())
-            YLink(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"))
-        else YButton(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"),primary=true,enabled=!busy)
-        YLink(word("查看账期","照合期間を見る"),{
-            vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
-                ?: StatementPeriodTarget(s.book.id,active.file.account_id))
-        },Modifier.testTag("statement-batch-period"))
+    LazyPage(chrome,batchId,modifier,listState,top={
+        YTitle(active.file.source,pageFlow=true,compact=true)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+            YLink(word("查看账期","照合期間を見る"),{
+                vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
+                    ?: StatementPeriodTarget(s.book.id,active.file.account_id))
+            },Modifier.testTag("statement-batch-period"),arrow=true)
+        }
         if(projections.size>1)YSelect(word("核对批次","照合バッチ"),active.batch.id,projections.map{
             it.batch.id to ((s.accounts.find{a->a.id==it.batch.accountId}?.name?:"")+" · "+it.file.from+" · "+word("${it.file.rows.size} 笔","${it.file.rows.size} 件"))
         },{vm.openStatementBatch(it)},Modifier.testTag("statement-batch"))
@@ -489,8 +472,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             val overlaps=projections.filter{it.batch.id!=p.batch.id&&it.file.account_id==file.account_id&&it.file.from<=file.to&&it.file.to>=file.from}
             ThemeAuditPanel(account.name,Modifier.testTag("statement-summary")) {
                 YText(word("本批统计区间","この資料の集計期間")+" · "+rangeText(file.from,file.to),12,color=LocalYohaku.current.muted)
-                if(settledRows.isNotEmpty() && openRows.isEmpty())YText(word("本批所列明细已对上","この資料の記載明細はすべて照合済み"),14,bold=true)
-                ReviewCounts(settledRows.size,reviewRows.pending,p.result.statementOnly.size,p.result.ledgerOnly.size.takeIf{file.complete&&file.issues.isEmpty()})
+                ReviewCounts(settledRows.size,reviewRows.pending,parts)
+                if(focused==null && currentPart==null && reviewRows.pending==0 && file.issues.isEmpty()){
+                    val conclusion=if(settledRows.isEmpty() && verified.isEmpty())word("本批没有待核项目","この資料に未照合の項目はありません")
+                        else word("本批所列项目已全部对上","この資料の記載項目はすべて照合済み")
+                    YText(conclusion,14,Modifier.testTag("statement-batch-complete"),bold=true,color=LocalYohaku.current.accent)
+                }
                 YText(if(file.complete&&file.issues.isEmpty())word("交易区间完整","取引期間の明細が揃っています")else word("原件覆盖不完整，整期状态见账期页","この資料は一部の明細です。全期間の状態は照合期間で確認できます"),12,Modifier.padding(top=8.dp))
                 val adjacentFrom=java.time.LocalDate.parse(file.from).minusDays(1).toString()
                 val adjacentTo=java.time.LocalDate.parse(file.to).plusDays(1).toString()
@@ -499,7 +486,6 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 }
                 val target=origins.lastOrNull()?.target
                 RecordFacts(listOfNotNull(
-                    word("核对方式","照合方法") to if(file.date_basis=="posted_date")word("按入账日对账","計上日で照合")else word("按利用日对账","利用日で照合"),
                     target?.month?.let{word("请求月份","依頼月") to it},
                     target?.from?.let{word("待核期间","照合期間") to "$it — ${target.to}"},target?.paymentDate?.let{word("扣款日","引落日") to it},
                     target?.note?.takeIf{it.isNotBlank()}?.let{word("待查问题","確認したい点") to it}))
@@ -510,46 +496,94 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 }
                 YLink(word("查看来源与原件","出典と原本を見る"),{showSources=true},Modifier.testTag("statement-sources"))
                 if(!account.active)YText(word("此账户已停用。补记前请先启用账户。","この口座は停止中です。追加記録するには口座を有効にしてください。"),12,color=LocalYohaku.current.warm)
-                file.issues.forEach{YText(it,11,color=LocalYohaku.current.warm)}
+                if(file.issues.size>1)YLink(word("原件有 ${file.issues.size} 处疑点 ›","原本に要確認箇所 ${file.issues.size} 件 ›"),{issuesOpen=!issuesOpen})
+                if(issuesOpen || file.issues.size==1)file.issues.forEach{YText(it,11,color=LocalYohaku.current.warm)}
                 if(overlaps.isNotEmpty())YText(word("与 ${overlaps.size} 份已导入流水的区间重叠。","取込済みの明細 ${overlaps.size} 件と期間が重なっています。"),12,color=LocalYohaku.current.warm)
+                YActionRow {
+                    if(reviewRows.pending>0 || nextPart!=null || otherRow!=null || active.file.issues.isNotEmpty())
+                        YLink(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"))
+                    else YButton(statementUploadLabel(),upload,Modifier.testTag("statement-import-entry"),primary=true,enabled=!busy)
+                }
             }
         }
     }) {
+        if(focused!=null || currentPart!=null || checklist!=null)item("review-current"){StatementItem{
+            if(focused!=null){
+                ThemeSection(if(focused in settledRows)word("已核明细","照合済み明細")else if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"),"REVIEW")
+                key(focused.row_id){StatementRowView(focused)}
+            }else currentPart?.let{index->ThemeAuditPanel(word("本期待核组成","この期間の未照合内訳")){ComponentFields(index)}}
+            if((focused!=null && focused in settledRows) || (currentPart!=null && currentPart in verified)) {
+                val next=if(checklist==null)openRows.firstOrNull() else localRows.firstOrNull()?.source
+                val part=if(checklist==null)reviewRows.pendingParts.firstOrNull() else null
+                when {
+                    next!=null->{
+                        val line=next.locations?.firstNotNullOfOrNull{it.line}
+                        val detail=listOfNotNull(line?.let{word("第 $it 行","${it}行目")},next.date,next.summary).joinToString(" · ")
+                        YButton(word("下一项 · ","次の項目・")+detail+" ›",{selectFocus("row:${next.row_id}")},Modifier.testTag("review-next"),primary=true)
+                    }
+                    part!=null->YButton(word("下一项 · 组成 ","次の項目・内訳 ")+(components[part].original_date ?: componentLabel(components[part].kind))+" ›",
+                        {selectFocus("part:$part")},Modifier.testTag("review-next"),primary=true)
+                    checklist!=null && (nextPart!=null || otherRow!=null || checklist.issues.isNotEmpty() || checklist.conflicts.isNotEmpty())->Unit
+                    active.result.ledgerOnly.isNotEmpty()->{
+                        val n=active.result.ledgerOnly.size
+                        YLink(word("还剩 $n 笔仅账本记录","帳簿のみの記録が残り $n 件"),{
+                            val firstGroup=groups[1].orEmpty()
+                            scope.launch{listState.animateScrollToItem(3+(if(hasBalances)1 else 0)+(if(firstGroup.isEmpty())0 else 1+firstGroup.size))}
+                        })
+                    }
+                    file.issues.isNotEmpty()->YLink(word("原件有疑点，请查看来源","原本に要確認箇所があります"),{showSources=true})
+                    periodFacts!=null && (openRows.isNotEmpty() || reviewRows.pendingParts.isNotEmpty())->YLink(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(periodFacts)})
+                    else->YText(word("本批已全部对上","この資料はすべて照合済み"),13)
+                }
+            }
+            if(localRows.isEmpty() && checklist!=null) {
+                val issue=checklist.issues.firstOrNull()
+                val posting=checklist.conflicts.firstOrNull()?.posting
+                when {
+                    nextPart!=null -> YButton(word("本期待核组成","この期間の未照合内訳"),{
+                        vm.openStatementBatch(nextPart.batchId,period,CommandStatementSource(nextPart.batchId,null,nextPart.index,true))
+                    })
+                    otherRow!=null -> YButton(word("本期待核明细","この期間の未照合明細")+" · "+otherRow.source.summary,{
+                        vm.openStatementBatch(otherRow.key.batchId,period,CommandStatementSource(otherRow.key.batchId,otherRow.key.rowId,null,true))
+                    })
+                    issue!=null -> YButton(word("本期资料疑点","この期間の要確認箇所")+" · "+issue.text,{
+                        if(issue.batchId==batchId)showSources=true else vm.openStatementBatch(issue.batchId,period)
+                    })
+                    posting!=null -> {
+                        val event=s.visibleById.getValue(posting.eventId)
+                        YButton(word("本期账目待核","この期間の未照合記録")+" · "+event.merchant.ifBlank{event.date},{onRecord(event)})
+                    }
+                }
+            }
+        }}
         active.let{p->
             val file=p.file
-            activeAccount.takeIf{file.opening_balance!=null || file.closing_balance!=null || file.rows.any{it.balance_after!=null} || file.statement_info?.total!=null}?.let{account->item("balance-comparison"){StatementItem{StatementBalances(s,account,p,vm){rowId=it}}}}
-            val groups=openRows.filterNot{it==focused}.groupBy{rowGroup(file,it)}
-            val standalone=periodIndices.filter{i->
-                (i !in verified||matchedOpen)&&file.rows.none{it.row_id==components[i].row_id&&file.periodComponent(it)}
-            }
+            if(hasBalances)item("balance-comparison"){StatementItem{StatementBalances(s,activeAccount,p,vm){rowId=it}}}
+            val standalone=(reviewRows.pendingParts+verified.filter{matchedOpen && file.rows.none{row->row.row_id==components[it].row_id && file.periodComponent(row)}}).distinct()-listOfNotNull(currentPart).toSet()
             for(index in 1..5){
-                val group=groups[index].orEmpty()
-                val count=when(index){2->p.result.ledgerOnly.size;5->group.size+standalone.size;else->group.size}
-                if(count==0)continue
-                item{StatementItem{ReviewGroup(index,when(index){
-                    1->word("明细有、账本无","明細のみ")
-                    2->word("仅账本有","帳簿のみ")
-                    3->word("金额或日期接近","金額・日付が近い記録")
-                    4->word("卡付款方式不同","カードの支払方法が異なる")
-                    else->word("往期分期、结转或息费","過去の分割・繰越・利息と手数料")
-                },count.takeUnless{index==2&&(!file.complete||file.issues.isNotEmpty())})}}
-                items(group,key={"row-"+it.row_id}){StatementItem{StatementRowView(it)}}
+                val group=groups[index].orEmpty().filterNot{it==focused}
+                val (label,count)=parts[index-1]
+                if(count==0 && !(index==5 && standalone.isNotEmpty()) || count==null && p.result.ledgerOnly.isEmpty())continue
+                item{StatementItem{ReviewGroup(index,label,count)}}
+                items(group,key={"row-"+it.row_id}){row->StatementItem{
+                    ReviewCompactRow(row.locations?.firstNotNullOfOrNull{it.line},row.date,row.summary,
+                        (if(row.direction=="out")"−" else "+")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),
+                        "review-compact-${row.row_id}",{selectFocus("row:${row.row_id}")})
+                }}
                 if(index==2)items(p.result.ledgerOnly,key={"ledgerOnly-"+it}){id->StatementItem{
                     val post=postings.getValue(id)
                     val event=s.visibleById.getValue(post.eventId)
-                    ReviewRowFrame(file.postingDate(post),"review-ledger-$id",source={
-                        YText((if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),22,number=true)
-                        YText(event.merchant.ifBlank{event.note},13)
-                    },evidence={},ledger={
-                        YText(word("本份明细中未找到","この明細に該当なし"),12,color=LocalYohaku.current.muted)
-                    },actions={
-                        YButton(word("查看原记录","元の記録を見る"),{onRecord(event)},primary=true,compact=true)
+                    ReviewCompactRow(null,file.postingDate(post),event.merchant.ifBlank{event.note},
+                        (if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),"review-ledger-$id",{onRecord(event)}) {
                         s.statementMoveTarget(file,post)?.let{next->YLink(word("移至下期","次期に移す")+" · "+next,
                             {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))}
-                    },ledgerOnly=true,actionPanel=false)
+                    }
                 }}
                 if(index==5)items(standalone,key={"component-$it"}){i->StatementItem{
-                    ThemeAuditPanel(word("原件组成","原本の内訳")){ComponentFields(i)}
+                    val c=components[i]
+                    if(i in verified)ThemeAuditPanel(word("原件组成","原本の内訳")){ComponentFields(i)}
+                    else ReviewCompactRow(c.locations?.firstNotNullOfOrNull{it.line},c.original_date ?: c.original_period.orEmpty(),componentLabel(c.kind),
+                        c.amount?.let{receiptCurrencyText(it.amount,it.currency)} ?: word("金额未知","金額不明"),"review-compact-component-$i",{selectFocus("part:$i")})
                 }}
             }
             val otherMatched=settledRows.filterNot{it==focused}
@@ -569,16 +603,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     }else YText(word("资料已存 · 待对正","資料を保存済み・照合待ち"),12,Modifier.testTag("statement-head-evidence-only"))
                 }}
                 YActionRow {
+                    YLink(word("查看转账 / 还款两端关联","振替・返済の両側の関連を見る"),{showSides=true},Modifier.testTag("statement-sides"))
                     YButton(word("导出识别结果 JSON","認識結果を JSON で保存"),{export.launch(null)},Modifier.testTag("statement-export-original"),enabled=!busy)
                     YLink(word("删除此核对资料","この照合資料を削除"),{deleting=true},Modifier.testTag("statement-delete"))
                 }
             }}
         }
-        item{StatementItem{
-            ThemeAuditPanel(word("转账，两端各核对一次","振替は両側を照合")) {
-                YLink(word("查看转账 / 还款两端关联","振替・返済の両側の関連を見る"),{showSides=true},Modifier.testTag("statement-sides"))
-            }
-        }}
     }
     active.let{p->
         val file=p.file
@@ -592,7 +622,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         component.amount?.let{receiptCurrencyText(it.amount,it.currency)},source?.summary,component.source_ref?:source?.source_ref).joinToString(" · "),15)
                     StatementLocationLinks(component.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
                     if(editComponent){
-                        if(source!=null)YButton(word("核对所属明细","対応する明細を照合"),{sourceComponent=null;focusRow=source.row_id})
+                        if(source!=null)YButton(word("核对所属明细","対応する明細を照合"),{sourceComponent=null;selectFocus("row:${source.row_id}")})
                         else StatementEvidenceLink(vm,p.evidenceTarget(""),onOpen={sourceComponent=null})
                     }
                 }
@@ -701,7 +731,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             YLink(word("取消","キャンセル"),{if(!busy)deleting=false})
         }
         if(showSources&&originalPage==null)YSheet(word("来源与原件","出典と原本"),{showSources=false}){
-            if(origins.isEmpty())YText(word("此批次尚未关联原件。可从批次头补图。","この資料の原本は未登録です。照合画面から画像を追加できます。"),12)
+            RecordFacts(listOf(word("核对方式","照合方法") to if(file.date_basis=="posted_date")word("按入账日对账","計上日で照合")else word("按利用日对账","利用日で照合")))
+            file.issues.forEach{YText(it,12,color=LocalYohaku.current.warm)}
+            if(origins.isEmpty())YText(word("此批次尚未关联原件。可在批次摘要中补图。","この資料の原本は未登録です。照合画面から画像を追加できます。"),12)
             origins.forEach{origin->
                 val r=origin.receipt
                 ThemeAuditPanel(word("结果版本","結果バージョン")+" ${r.resultVersion}"){

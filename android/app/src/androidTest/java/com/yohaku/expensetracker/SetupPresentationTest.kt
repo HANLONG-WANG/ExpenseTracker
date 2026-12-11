@@ -231,15 +231,19 @@ class SetupPresentationTest {
             val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val m=ref.getString("mode")
             if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
             ui.runOnIdle{theme.value=t;language.value=l;mode.value=m}
-            ui.onNodeWithTag("lead-cover").performScrollTo()
-            val origin=ui.onNodeWithTag("lead-cover").getUnclippedBoundsInRoot().top
+            ui.onNodeWithTag("accounts-overview").performScrollTo()
+            val origin=ui.onNodeWithTag("accounts-overview").getUnclippedBoundsInRoot().top
             val nodes=ref.getJSONArray("nodes")
             // Accounts now sit two to a line (2026-11-05), so the lists leave the source heights; later anchors are compared after removing that difference.
+            val summary=(0 until nodes.length()).map{nodes.getJSONObject(it)}.first{it.getString("key")=="summary"}
+            // The December overview replaces both original header blocks.
+            val overviewShift=ui.onNodeWithTag("accounts-overview").getUnclippedBoundsInRoot().let{(it.bottom-it.top).value}-
+                (summary.getDouble("top")+summary.getDouble("height")).toFloat()
             var listShift=0f
             for(j in 0 until nodes.length()){
                 val expected=nodes.getJSONObject(j);val key=expected.getString("key")
                 val node=when(key){
-                    "lead"->ui.onNodeWithTag("lead-cover")
+                    "lead"->ui.onNodeWithTag("accounts-overview")
                     "summary"->ui.onNodeWithTag("accounts-reference-note")
                     "funds-heading"->ui.onAllNodesWithTag("section-heading").onFirst()
                     // A planning section now follows the account lists, so the debt heading is the second one.
@@ -249,15 +253,14 @@ class SetupPresentationTest {
                     else->ui.onNodeWithTag("accounts-add")
                 }
                 val r=node.getUnclippedBoundsInRoot()
-                // C adds the dated cash-balance explanation after the original summary.
-                val note=ui.onNodeWithText(if(l=="zh")"资金只计截至今日已确认流水；未来已记流水在时间线中另列。" else "資金は本日までの確定記録のみ。将来日付の記録は予定に別掲。",substring=true).getUnclippedBoundsInRoot()
-                val extension=if(key in listOf("lead","summary"))0f else (note.bottom-note.top).value+15f
-                val top=(r.top-origin).value-extension-listShift;val height=(r.bottom-r.top).value
+                val header=key in listOf("lead","summary")
+                val top=(r.top-origin).value-(if(header)0f else overviewShift)-listShift
+                val height=(r.bottom-r.top).value
                 csv.appendText("$t,$l,$m,$key,$top,$height\n")
                 val lists=when(m){"empty"->0f;"funds"->1f;else->2f}
                 val expectedTop=expected.getDouble("top")+if(key=="add")magazineRules(t,-27f-lists) else 0f
                 val expectedHeight=expected.getDouble("height")+if(key in listOf("funds","debt")&&m!="empty"&&!(key=="debt"&&m=="funds"))magazineRules(t,-1f) else 0f
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
+                if(!header && i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
                     if(kotlin.math.abs(top-expectedTop)>1)errors+="$t/$l/$m/$key top $top vs $expectedTop"
                     if(key !in listOf("funds","debt")&&kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$m/$key height $height vs $expectedHeight"
                 }

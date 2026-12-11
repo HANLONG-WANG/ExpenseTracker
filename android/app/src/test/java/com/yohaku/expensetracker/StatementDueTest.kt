@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
@@ -31,6 +32,55 @@ class StatementDueTest {
     }
     private fun due(today:String,s:BookSnapshot=snapshot(),files:List<StatementFile> =emptyList(),skips:List<StatementReviewSkipEntity> =emptyList())=
         evidence(s,files).homeStatementPeriods(d(today),skips).map{p->"${s.accounts.single{it.id==p.accountId}.name} ${p.start}..${p.end}"}
+
+    private fun task(s:BookSnapshot,from:String,to:String):List<Pair<CloudTaskView,StatementTaskLocation>> {
+        val request=StatementRequestTarget(book.id,bank.id,"",from=from,to=to)
+        val remote=CloudTask(id(),"statement","needs_info",1,emptyList(),emptyList(),emptyList())
+        val entity=CloudTaskEntity(id(),book.id,"statement","明細",bank.id,null,"https://example.test",id(),
+            """{"context":{"statement_target":${Json.encodeToString(request)}}}""",remoteJson=Json.encodeToString(remote),createdAt=1,updatedAt=1)
+        return listOf(cloudTaskView(entity,emptyList(),emptyList(),emptyList())).statementLocations(s)
+    }
+
+    @Test fun cloudNeedsInfoNeverOverridesLocalCoverage() {
+        val s=snapshot(listOf(bank))
+        val from="2026-11-01";val to="2026-11-30"
+        val locations=task(s,from,to)
+        fun period(vararg originals:StatementFile)=evidence(s,originals.toList()).statementPeriods(d("2026-12-11"),emptyList(),null,null,locations).first()
+        val full=file(bank,from,to)
+        val complete=period(full)
+        assertEquals(StatementPeriodStatus.COMPLETE,complete.status)
+        assertTrue(complete.originalsCoverWhole)
+        assertEquals(locations.single().first,complete.cloudTask)
+        assertEquals(StatementPeriodStatus.MISSING,period().status)
+        assertEquals(StatementPeriodStatus.PENDING,period(full.copy(rows=listOf(StatementRow(id(),from,"out",FileMoney("JPY","100"),"店")))).status)
+    }
+
+    @Test fun openPeriodsAreListedButNotDue() {
+        val s=snapshot(listOf(bank))
+        val e=evidence(s)
+        val periods=e.statementPeriods(d("2026-12-11"),emptyList(),null,null,task(s,"2026-12-01","2026-12-31"))
+        val current=periods.first()
+        assertTrue(current.started);assertFalse(current.ended);assertFalse(current.closed);assertFalse(current.unfinished)
+        assertFalse(current in e.homeStatementPeriods(periods))
+        fun november(today:String)=e.statementPeriods(d(today),emptyList(),bank.id,"2026-11-30").first()
+        assertTrue(november("2026-12-01").ended);assertFalse(november("2026-12-01").closed)
+        val closed=november("2026-12-02")
+        assertTrue(closed.closed && closed.unfinished)
+        assertTrue(closed in e.homeStatementPeriods(listOf(closed)))
+    }
+
+    @Test fun uncheckedRequiresNoSourceAndNoDeclarationHistory() {
+        val s=snapshot(listOf(bank))
+        val today=d("2026-12-11")
+        assertTrue(evidence(s).statementPeriods(today,emptyList()).first().unchecked)
+        val day="2026-11-10"
+        val event=EventEntity(book.id,id(),"EXPENSE",bank.id,null,100,"JPY",100,day,"","")
+        val post=PostingEntity(book.id,id(),event.id,bank.id,-100,"JPY",day)
+        val old=StatementNoActivityEntity(book.id,bank.id,day,day,1)
+        val period=evidence(s.copy(events=listOf(event),postings=listOf(post),storedPostings=listOf(post)),history=listOf(old)).statementPeriods(today,emptyList()).first()
+        assertFalse(period.history.single().valid);assertFalse(period.unchecked)
+        assertEquals(StatementPeriodStatus.MISSING,period.status)
+    }
 
     @Test fun paymentMonthAndPeriodTotalCannotConfirmAnIndividualPurchase() {
         val amount=FileMoney("JPY","5330")

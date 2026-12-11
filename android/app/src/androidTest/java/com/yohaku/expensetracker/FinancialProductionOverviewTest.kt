@@ -73,8 +73,10 @@ class FinancialProductionOverviewTest {
             suspend fun bill(title:String,date:String,amount:Long,payer:String)=requireNotNull(repo.commitManualFinancialPlan(
                 repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,title,FinanceMode.SINGLE,
                     listOf(KnownBillInput(date,amount,amount,0,payer)),principalMinor=amount,opening=true))))
+            repo.saveAccount(b,"外币现金",AccountType.CASH,Currency.CNY,Money.parse("100",Currency.CNY),"2026-10-01")
             val overdue=bill("交通","2026-10-12",900,bank)
-            bill("家電","2026-10-26",12000,bank)
+            bill("家電","2026-10-26",7000,bank)
+            bill("衣類","2026-10-26",5000,bank)
             bill("書籍","2026-10-26",3200,other)
             val loan=repo.saveAccount(b,"教育ローン",AccountType.LOAN,Currency.JPY,yen(500),"2026-10-01")
             requireNotNull(repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(loan,"教育ローン",FinanceMode.FIXED_LOAN,
@@ -94,6 +96,8 @@ class FinancialProductionOverviewTest {
             runBlocking{repo.updateAppearance(b,theme,language);app.preferences.select(b)}
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap("nav-accounts")
+                ui.onNodeWithTag("accounts-reference-note").assertExists()
+                shot("$prefix-accounts-first-screen")
                 val cardCell=ui.onNodeWithTag("account-$card")
                 cardCell.performScrollTo()
                 ui.waitUntil(10000){ui.onAllNodesWithTag("account-subtitle-$card",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
@@ -111,6 +115,8 @@ class FinancialProductionOverviewTest {
                     assertFalse(result.single().hasVisualOverflow)
                 }
                 shot("$prefix-account-subtitle")
+                ui.onNodeWithText(if(language=="ja")"評価用レートを更新" else "刷新估值汇率").performScrollTo()
+                shot("$prefix-valuation")
                 tap("account-$card")
                 ui.onNodeWithTag("lead-amount").assertTextEquals("¥123,456,789,012")
                 ui.onNodeWithTag("lead-amount").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
@@ -134,7 +140,15 @@ class FinancialProductionOverviewTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag("bank-day-2026-10-26").fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("−¥13,000",substring=true)))
                 ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("教育ローン")))
-                shot("$prefix-bank")
+                val lateGroup="bank-overdue-$card:2026-10-12:$bank:JPY"
+                ui.onNodeWithTag(lateGroup).performScrollTo();shot("$prefix-bank-overdue")
+                tap(lateGroup);tap("finance-debit-unpaid")
+                val grouped="bank-group-2026-10-26-$card:2026-10-26:$bank:JPY"
+                ui.onAllNodesWithTag(grouped).assertCountEquals(1)
+                ui.onNodeWithTag(grouped).performScrollTo();shot("$prefix-bank")
+                tap(grouped)
+                ui.onAllNodes(SemanticsMatcher("bank member"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("bank-member-")}).assertCountEquals(2)
+                ui.onNodeWithTag("bank-day-2026-10-26").assert(hasAnyDescendant(hasText("−¥13,000",substring=true)))
                 ui.onNodeWithTag("bank-day-2026-10-26").performScrollTo();shot("$prefix-bank-day")
                 tap("account-evidence");ui.onNodeWithTag("statement-target").assertExists();tap("sheet-close")
                 tap("nav-accounts");tap("account-${ids[5]}");tap("account-review")

@@ -193,6 +193,9 @@ class FinancialRepaymentFlowTest {
                 }
                 val a=bill("書籍",1900,due,bank)
                 bill("交通",1100,due,bank)
+                val original=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY","2026-09-01","2026-09-30","occurred_date",true,"原本",emptyList(),emptyList(),
+                    StatementInfo(payment_date=due,total=FileMoney("JPY","3000"),status="confirmed",scope="whole_period"))
+                repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(original)))
                 bill("家電",12000,"2026-10-27",other)
                 val cat=repo.saveCategory(book,"買物",EntryKind.EXPENSE,null)
                 val expense=repo.saveEntry(book,EntryDraft(accountId=card,categoryId=cat,date="2026-10-13",amount="758",merchant="書店"))
@@ -229,8 +232,22 @@ class FinancialRepaymentFlowTest {
             tapTag("finance-tab-statement");tapTag("statement-bill-$bill")
             capture("finance-pay-bill-$bill","period")
             tapTag("finance-pay-bill-$bill");tapTag("finance-debit-unpaid")
-            ui.runOnIdle{vm.navigate("home")};tapTag(group)
+            val repay="outlook-group-repay-$card:$due:$bank:JPY"
+            ui.runOnIdle{vm.navigate("home")};tapTag("cash-risk-open-$bank")
+            tapTag(group,"sheet-body-content")
+            ui.onNode(hasTestTag(repay) and hasAnyAncestor(hasTestTag("sheet-body-content"))).performScrollTo()
+            shot("$prefix-risk-group")
+            tapTag(repay,"sheet-body-content");tapTag("finance-debit-unpaid")
+            tapTag("sheet-close")
+            ui.runOnIdle{vm.navigate("calendar")}
+            capture(repay,"calendar-overdue")
+            tapTag(repay)
             capture("finance-debit-check","debit-check")
+            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText(if(language=="ja")"2 回分" else "2 期")))
+            tapTag("finance-debit-parts");capture("finance-debit-parts","debit-parts")
+            tapTag("finance-debit-unpaid")
+            tapTag(group);tapTag("outlook-item-bill:$bill")
+            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText("¥3,000",substring=true)))
             tapTag("finance-debit-as-shown")
             val debit=runBlocking{
                 val category=repo.financialReviewState(book).ledger.categories.first{it.name=="買物"}
@@ -244,6 +261,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){vm.financialState.value?.repayments?.size==1 && !vm.busy.value}
             val payment=vm.financialState.value!!.repayments.single().eventId
             assertEquals(debit,payment)
+            assertEquals(1,runBlocking{repo.dao.eventPostings(book,payment).count{it.accountId==bank && it.deltaMinor<0}})
             ui.runOnIdle{vm.navigate("calendar")}
             val paid="outlook-item-payment:$payment"
             capture(paid,"calendar-paid")

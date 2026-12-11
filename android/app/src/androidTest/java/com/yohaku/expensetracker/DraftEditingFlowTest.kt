@@ -427,7 +427,7 @@ class DraftEditingFlowTest {
         for((theme,language) in testLooks(this@DraftEditingFlowTest)) {
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.navigate("accounts")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
-            waitFor(if(language=="zh")"持有的资金 · 按原币" else "手元の資金・元通貨別")
+            waitFor(if(language=="zh")"信用额度不计入资金 · 截至今日已确认流水" else "利用枠は資金外・本日までの確定記録")
             ui.onAllNodesWithText("CN¥100.00").onFirst().assertExists()
             captureScreen("accounts","$theme-$language-top")
             ui.onNodeWithTag("account-"+credit).performScrollTo().assertIsDisplayed()

@@ -46,9 +46,10 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         YSheet(word("本次扣款","今回の引落"),onClose){YText(word("这次扣款已无需备款。","この引落の準備は完了しています。"),14)};return
     }
     val context=resume?.takeIf{selection==null}?:FinancialDraftContext("REPAY",account.id,
-        targetId=scope.event,billId=(target as? RepaymentAnchor.Bill)?.id,contractId=scope.contract,
+        targetId=scope.event,billId=(target as? RepaymentAnchor.Bill)?.id?.takeIf{scope.resolvedAnchor==null},contractId=scope.contract,
         statement=scope.source,requestId=scope.request?.requestId,
         repaymentAnchor=when{
+            scope.resolvedAnchor!=null->scope.resolvedAnchor
             target==RepaymentAnchor.Account && scope.memberIds.isNotEmpty()->RepaymentAnchor.Debit(requireNotNull(scope.date),scope.payer,scope.memberIds.sorted())
             target is RepaymentAnchor.Debit || target is RepaymentAnchor.Period || target is RepaymentAnchor.Date || target==RepaymentAnchor.Unassigned->target
             else->null
@@ -206,7 +207,16 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             FinancialRepaymentSummary(account.name,"finance-debit-check"){
                 RecordFacts(listOf(word("原约定日 · 已逾期","引落予定日・期日超過") to scheduled.orEmpty(),
                     word("付款账户","支払口座") to (source?.name?:word("未确定","未定")),
-                    word("预计扣款","引落予定額") to financialAmount(currency,scope.suggestedMinor)))
+                    word("预计扣款","引落予定額") to financialAmount(currency,scope.suggestedMinor))+
+                    listOfNotNull((word("本次包含","今回の内訳") to word("${targets.size} 期","${targets.size} 回分")).takeIf{targets.size>1}))
+                if(targets.size>1){
+                    var expanded by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(false)}
+                    YLink(if(expanded)word("收起组成 ▴","内訳を閉じる ▴")else word("查看组成 ▾","内訳を見る ▾"),{expanded=!expanded},Modifier.testTag("finance-debit-parts"))
+                    if(expanded)targets.forEach{row->
+                        val amount=suggestion(row.bill.id)?.paid?.let{financialAmount(currency,it)} ?: word("金额未知","金額不明")
+                        YText(billDisplayName(row.plan.name,row.plan.origin)+" · "+row.bill.date+" · "+amount,13)
+                    }
+                }
             }
             YButton(word("已按此金额扣款","この金額で引落済み"),{debitAnswered=true;update(d.copy(debitObserved=true))},
                 Modifier.fillMaxWidth().testTag("finance-debit-as-shown"),primary=true,enabled=d.paid.isNotEmpty())

@@ -32,13 +32,18 @@ internal fun requestId(book:String,account:String,month:String,currency:String)=
 internal fun FinancialRequestEntity.facts():RequestFacts=FileProtocols.json.decodeFromString(factsJson)
 internal fun FinancialGraph.currentRequests()=requests.groupBy{it.requestId}.values.map{list->list.maxBy{it.version}}
 /** A source header can state the gross amount while bill details still await reconciliation. */
-internal fun FinancialGraph.statementTotalsByDebitDate():Map<Pair<String,String>,Money> =
+internal data class StatementSourceTotal(val money:Money,val status:String?)
+internal fun FinancialGraph.statementTotalsByDebitDate():Map<Pair<String,String>,StatementSourceTotal> =
     statementBatches.mapNotNull{batch->
         val info=FileProtocols.statement(batch.originalJson).statement_info?:return@mapNotNull null
         val total=info.total?:return@mapNotNull null
         val date=info.payment_date?:return@mapNotNull null
-        if(info.scope=="whole_period")(batch.accountId to date) to Money.parse(total.amount,Currency.valueOf(total.currency)) else null
-    }.groupBy({it.first},{it.second}).mapNotNull{(key,values)->values.distinct().singleOrNull()?.let{key to it}}.toMap()
+        if(info.scope=="whole_period")(batch.accountId to date) to StatementSourceTotal(Money.parse(total.amount,Currency.valueOf(total.currency)),info.status) else null
+    }.groupBy({it.first},{it.second}).mapNotNull{(key,values)->
+        val money=values.map{it.money}.distinct().singleOrNull() ?: return@mapNotNull null
+        val status=listOf("confirmed","provisional").firstOrNull{status->values.any{it.status==status}}
+        key to StatementSourceTotal(money,status)
+    }.toMap()
 
 internal fun FinancialStatementRow.grossMinor():Long? = if(!comparableAmount)null else
     Math.addExact(grossEstimateDifference,Math.addExact(outstanding.totalMinor,Math.addExact(outstanding.paidPrincipalMinor,outstanding.paidFeeMinor)))

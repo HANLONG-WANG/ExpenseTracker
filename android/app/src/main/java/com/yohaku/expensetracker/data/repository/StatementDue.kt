@@ -65,13 +65,19 @@ internal enum class StatementGapReason { NO_FILE, PARTIAL, ISSUES }
 internal data class StatementGap(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason)
 internal data class StatementTodos(val rows:List<StatementRowKey>,val components:List<DeclarationComponent>,
     val postings:List<DeclarationPosting>,val issues:List<StatementIssue>) {
+    val count get()=rows.size+components.size+postings.size+issues.size
     val empty get()=rows.isEmpty() && components.isEmpty() && postings.isEmpty() && issues.isEmpty()
 }
 internal data class StatementDuePeriod(val accountId:String,val start:LocalDate,val end:LocalDate,val card:Boolean,
     val paymentDate:LocalDate?,val status:StatementPeriodStatus,val gaps:List<StatementGap>,val todos:StatementTodos,
     val evaluation:StatementDeclarationEvaluation,val batches:List<StatementReviewProjection>,val history:List<StatementDeclarationStatus>,
     val skip:StatementReviewSkipEntity?,val balanceDifferences:List<BalanceGap>,val cardDues:List<BalanceGap>,
-    val cardRequest:FinancialRequestEntity?)
+    val cardRequest:FinancialRequestEntity?,val started:Boolean,val ended:Boolean,val closed:Boolean,
+    val originalsCoverWhole:Boolean,val cloudTask:CloudTaskView?)
+
+internal val StatementDuePeriod.availableFrom get()=end.plusDays(STATEMENT_DUE_DELAY_DAYS)
+internal val StatementDuePeriod.unfinished get()=closed && status in setOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.PENDING)
+internal val StatementDuePeriod.unchecked get()=closed && status==StatementPeriodStatus.MISSING && skip==null && batches.isEmpty() && history.isEmpty()
 
 private data class Coverage(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason?)
 
@@ -107,7 +113,15 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
     requestedAccount:String?,requestedEnd:String?,locations:List<Pair<CloudTaskView,StatementTaskLocation>> = emptyList()):List<StatementDuePeriod> {
     val taskEnds=locations.map{it.second.account}.filter{it.to!=null}.groupBy{it.accountId}
         .mapValues{(_,targets)->targets.map{requireNotNull(it.to)}.toSet()}
-    val missing=locations.filter{it.first.phase==CloudPhase.NEEDS_INFO}.map{it.second.account}.toSet()
+    val activeTasks=locations.filter{it.first.phase !in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
+        .groupBy({it.second.account},{it.first}).mapValues{(_,tasks)->
+            tasks.minWith(compareBy<CloudTaskView>{when {
+                it.phase==CloudPhase.NEEDS_INFO->0
+                it.claimable!=null->1
+                it.phase in setOf(CloudPhase.BLOCKED,CloudPhase.PREPARING,CloudPhase.UPLOADING)->2
+                else->3
+            }}.thenByDescending{it.task.createdAt})
+        }
     val skipByEnd=skips.associateBy{it.accountId to it.periodEnd}
     val files=reviews.groupBy{it.file.account_id}
     val history=statuses.groupBy{it.row.accountId}
@@ -124,7 +138,7 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val accountFiles=files[account.id].orEmpty()
             val windows=accountFiles.filter{it.file.from<=to && it.file.to>=from}
             val declarations=history[account.id].orEmpty().filter{it.row.from<=to && it.row.to>=from}
-            val coverage=windows.map{p->
+            val originals=windows.map{p->
                 val file=p.file
                 val reason=when {
                     file.issues.isNotEmpty() -> StatementGapReason.ISSUES
@@ -132,7 +146,8 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
                     else -> null
                 }
                 Coverage(LocalDate.parse(file.from),LocalDate.parse(file.to),reason)
-            }+declarations.filter{it.valid}.map{Coverage(LocalDate.parse(it.row.from),LocalDate.parse(it.row.to),null)}
+            }
+            val coverage=originals+declarations.filter{it.valid}.map{Coverage(LocalDate.parse(it.row.from),LocalDate.parse(it.row.to),null)}
             // A dated standalone component can refer to an earlier cycle than its enclosing file.
             val independent=facts.components.filter{it.source.row_id==null}
             val componentWindows=independent.map{Coverage(LocalDate.parse(it.dates.start),LocalDate.parse(it.dates.endInclusive),StatementGapReason.PARTIAL)}
@@ -151,7 +166,6 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val skip=skipByEnd[account.id to to]
             val status=when {
                 skip!=null -> StatementPeriodStatus.SKIPPED
-                StatementPeriodTarget(snapshot.book.id,account.id,from,to) in missing -> StatementPeriodStatus.MISSING
                 !todos.empty -> StatementPeriodStatus.PENDING
                 gaps.isNotEmpty() -> StatementPeriodStatus.MISSING
                 else -> StatementPeriodStatus.COMPLETE
@@ -171,7 +185,9 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val differences=balancesInPeriod.filter{it.reading.difference?.signum()?.let{n->n!=0}==true}
             StatementDuePeriod(account.id,cycle.start,cycle.end,account.type=="CREDIT",cycle.paymentDate,status,gaps,todos,
                 facts,sources,declarations,skip,differences,due,
-                currentRequests[account.id to cycle.closingMonth.toString()])
+                currentRequests[account.id to cycle.closingMonth.toString()],cycle.start<=today,cycle.end<today,cycle.end<=closedThrough,
+                statementGaps(cycle.start,cycle.end,originals.filter{it.reason==null}).isEmpty(),
+                activeTasks[StatementPeriodTarget(snapshot.book.id,account.id,from,to)])
         }.toList()
     }.sortedByDescending{it.end}
 }
@@ -182,6 +198,5 @@ internal fun StatementEvidence.homeStatementPeriods(today:LocalDate,skips:List<S
 
 internal fun StatementEvidence.homeStatementPeriods(periods:List<StatementDuePeriod>):List<StatementDuePeriod> {
     val reminders=snapshot.accounts.filter{it.statementReminderEnabled}.map{it.id}.toSet()
-    return periods.filter{it.accountId in reminders &&
-        it.status in setOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.PENDING)}
+    return periods.filter{it.accountId in reminders && it.unfinished}
 }

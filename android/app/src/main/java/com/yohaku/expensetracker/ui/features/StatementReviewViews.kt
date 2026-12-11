@@ -21,18 +21,49 @@ import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun ReviewCounts(exact:Int,open:Int,missing:Int,local:Int?) {
-    val labels=listOf(word("已对上","一致済"),word("待处理","要確認"),word("仅流水","明細のみ"),word("仅账本","帳簿のみ"))
-    val counts=listOf(exact,open,missing,local)
+@Composable internal fun ReviewCounts(exact:Int,pending:Int,parts:List<Pair<String,Int?>>) {
+    val labels=listOf(word("已对上","一致済") to exact,word("待处理","要確認") to pending)
     val t=LocalYohaku.current
-    if(t.id=="journal")YText(labels.mapIndexed{i,v->v+" "+(counts[i]?.toString()?:"—")}.joinToString(" ｜ "),12)
-    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        labels.forEachIndexed{i,v->
-            Column(Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(9.dp)).padding(6.dp)else Modifier)){
-                YText(counts[i]?.toString()?:"—",if(t.id=="magazine")26 else 18,number=true)
-                YText(v,10)
+    if(t.id=="journal")YText(labels.joinToString(" ｜ "){(label,n)->"$label $n"},15)
+    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        labels.forEach{(label,n)->
+            Column(Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(9.dp)).padding(8.dp)else Modifier)){
+                YText(n.toString(),if(t.id=="magazine")26 else 19,number=true)
+                YText(label,11)
             }
         }
+    }
+    val breakdown=parts.filter{it.second!=0}.map{(label,n)->if(n==null)label+word(" —（原件不完整，无法判定）"," —（原本が一部のため判定不可）") else "$label $n"}
+    if(breakdown.isEmpty())return
+    val prefix=word("其中","うち")
+    if(t.id=="objects")FlowRow(Modifier.testTag("review-count-parts"),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        YText(prefix,11,color=t.muted)
+        breakdown.forEach{YText(it,11,Modifier.background(t.soft,RoundedCornerShape(12.dp)).padding(horizontal=6.dp),color=t.muted)}
+    }else {
+        if(t.id=="magazine")Spacer(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+        YText(prefix+" "+breakdown.joinToString(" · "),11,Modifier.testTag("review-count-parts"),color=t.muted)
+    }
+}
+
+@Composable internal fun ReviewCompactRow(line:Int?,date:String,title:String,amount:String,tag:String,onClick:()->Unit,
+    trailing:@Composable RowScope.()->Unit={}) {
+    val t=LocalYohaku.current
+    val journal=t.id=="journal"
+    val frame=when(t.id){
+        "objects"->Modifier.background(t.soft,RoundedCornerShape(12.dp)).padding(horizontal=8.dp)
+        else->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),
+            pathEffect=if(journal)androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))else null)}
+    }
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onClick).then(frame).heightIn(min=38.dp),
+        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        val day=date.takeLast(5)
+        if(journal && date.isNotEmpty())YText(day.replace('-','/'),11,color=t.muted)
+        val number=line?.let{word("第 $it 行","$it 行目")}
+        YText(listOfNotNull(number,day.takeIf{!journal && it.isNotEmpty()},title).joinToString(" · "),if(journal)14 else 13,Modifier.weight(1f))
+        val tray=if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(8.dp)).padding(horizontal=6.dp,vertical=2.dp) else Modifier
+        YText(amount,13,tray,number=true)
+        trailing()
+        YText("›",14,color=t.accent)
     }
 }
 
@@ -64,7 +95,7 @@ import com.yohaku.expensetracker.ui.theme.*
             actions()
         }
         "journal"->Row(base.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YText(if(date.length==7)date.takeLast(2)+"月" else date.takeLast(5).replace('-','/'),12,Modifier.width(40.dp),number=true)
+            YText(if(date.length==7)date.takeLast(2)+"月" else date.takeLast(5).replace('-','/'),12,Modifier.widthIn(min=40.dp),number=true)
             Column(Modifier.weight(1f).drawBehind{drawLine(line,Offset.Zero,Offset(0f,size.height))}.padding(start=12.dp),verticalArrangement=space){
                 source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本","帳簿"),11,color=t.muted);ledger();actions()
             }

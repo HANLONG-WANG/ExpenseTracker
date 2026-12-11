@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
         val accounts=due.distinctBy{it.accountId}
         val accountNames=accounts.take(2).joinToString("、"){period->s.accounts.first{it.id==period.accountId}.name}
         val more=if(accounts.size>2)word("等 ${accounts.size} 户","ほか ${accounts.size-2} 口座")else ""
-        HomeStatementDueLine(accountNames,more,word("${due.size} 期待核","未照合 ${due.size} 期")){
+        HomeStatementDueLine(accountNames,more,word("${due.size} 期待核","未完了 ${due.size} 期")){
             vm.openStatementPeriod(due.first().target())
         }
     }

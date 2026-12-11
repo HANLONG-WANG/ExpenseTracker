@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import com.yohaku.expensetracker.data.cloud.*
 import kotlinx.serialization.encodeToString
 import org.junit.*
 import org.junit.Assert.*
@@ -40,7 +41,8 @@ class StatementDueFlowTest {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         repo=LedgerRepository(db,Clock.fixed(Instant.parse(instant),ZoneOffset.UTC))
-        val prefs=testPreferences.preferences;vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock));ui.setContent{if(mounted.value){NativeApp(vm,haptics=RecordingHapticOutput());overlay()}}
+        val prefs=testPreferences.preferences;val offline=CommandFlowTest.Credentials().apply{connection.value=null}
+        vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock),cloud=CloudRepository(context,repo,offline,commandPreferences=prefs));ui.setContent{if(mounted.value){NativeApp(vm,haptics=RecordingHapticOutput());overlay()}}
     }
     @After fun close(){
         ui.runOnIdle { mounted.value=false }
@@ -59,6 +61,15 @@ class StatementDueFlowTest {
     private fun tap(tag:String) {
         ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag(tag).scrollIfScrollable().performClick()
+    }
+    private suspend fun addTask(book:String,account:String,from:String,to:String,status:String):String {
+        val id=repo.id()
+        val request=StatementRequestTarget(book,account,"",from=from,to=to)
+        val remote=CloudTask(id,"statement",status,1,emptyList(),emptyList(),emptyList())
+        db.cloudDao().insertTask(CloudTaskEntity(id,book,"statement","原件核对",account,null,"https://example.test",id,
+            """{"context":{"statement_target":${FileProtocols.json.encodeToString(request)}}}""",taskId=id,
+            remoteJson=FileProtocols.json.encodeToString(remote),createdAt=1,updatedAt=1))
+        return id
     }
     private fun workspace() { tap("header-settings");tap("settings-statements") }
     private fun home(book:String) {
@@ -84,7 +95,7 @@ class StatementDueFlowTest {
         val start="2026-11-01";val day="2026-11-12";val end="2026-11-30"
         for((theme,language) in testLooks(this)){
             val book=runBlocking{repo.createBook("生活",Currency.JPY,theme,language,startDate=start)}
-            val bank=runBlocking{repo.saveAccount(book,"みずほ",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),start,statementReminderEnabled=false)}
+            val bank=runBlocking{repo.saveAccount(book,"みずほ",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-07-01",statementReminderEnabled=false)}
             val category=runBlocking{repo.saveCategory(book,"食費",EntryKind.EXPENSE,null)}
             val draft=EntryDraft(accountId=bank,categoryId=category,date=day,amount="820",merchant="喫茶店")
             val event=runBlocking{
@@ -93,7 +104,17 @@ class StatementDueFlowTest {
                 id
             }
             val first=runBlocking{repo.dao.eventPostings(book,event).single().id}
+            runBlocking{
+                addTask(book,bank,"2026-12-01","2026-12-31","queued")
+                db.fileWorkflowDao().putReviewSkips(listOf(StatementReviewSkipEntity(book,bank,"2026-07-31",1)))
+                val spanning=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY","2026-08-01","2026-09-30","posted_date",true,"夏の明細",emptyList(),
+                    listOf(StatementRow(repo.id(),"2026-09-09","out",FileMoney("JPY","100"),"店")))
+                save(spanning)
+                save(spanning.copy(file_id=repo.id(),from="2026-10-01",to="2026-10-02",complete=false,rows=emptyList()))
+            }
             home(book);workspace()
+            val picker=if(language=="ja")"照合期間" else "选择账期"
+            tap("select-trigger-$picker");shot("$theme-$language-period-menu");tap("select-option-$picker-1")
             val period=StatementPeriodTarget(book,bank,start,end)
             ui.onNodeWithTag("statement-reminder-enable").performScrollTo()
             shot("$theme-$language-reminder-enable");tap("statement-reminder-enable")
@@ -301,6 +322,22 @@ class StatementDueFlowTest {
             tap("sheet-close")
             home(book)
             ui.waitUntil(10000){dueLine().isNotEmpty()}
+            val (needsInfo,imported)=runBlocking {
+                val full=StatementFile("yohaku.statement",1,repo.id(),book,card,"JPY",start,end,"occurred_date",true,"MUFG 全期間",emptyList(),emptyList(),
+                    closing_balance=StatementBalance(end,FileMoney("JPY","6000")))
+                repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(full)),acceptOverlap=true)
+                val needs=addTask(book,card,day,day,"needs_info")
+                val task=addTask(book,card,day,day,"queued")
+                db.cloudDao().insertImport(CloudImportEntity(repo.id(),task,task,repo.id(),1,"hash",full.file_id,1))
+                needs to task
+            }
+            ui.runOnIdle{vm.openStatementPeriod(StatementPeriodTarget(book,card,start,end))}
+            ui.revealOnPage("statement-complete-$card-$end").assertExists()
+            shot("$theme-$language-source-balance")
+            ui.onNodeWithText(if(language=="ja")"この期間は取込済みの原本で全期間を確認済みです" else "本期已由已导入的原件完整覆盖").performScrollTo()
+            ui.onNodeWithTag("statement-task-$needsInfo").assertExists()
+            ui.onNodeWithTag("statement-task-$imported").performScrollTo()
+            shot("$theme-$language-related-tasks")
         }
     }
 
@@ -332,6 +369,7 @@ class StatementDueFlowTest {
             tap("select-trigger-"+if(ja)"記録のカテゴリ" else "记账分类")
             tap("category-select-option-$category")
             tap("review-add");tap("review-confirm")
+            tap("review-next")
             ui.waitUntil(10000){ui.onAllNodesWithTag("statement-supplement-${other.row_id}").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("statement-row-${other.row_id}").performScrollTo()
             shot("$theme-$language-next-row")
@@ -425,15 +463,25 @@ class StatementDueFlowTest {
                 repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b)
                 Triple(b,bank,card)
             }
+            val newBank=runBlocking{
+                val id=repo.saveAccount(book,"新口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-11-01")
+                addTask(book,id,"2026-11-01","2026-11-30","queued")
+                id
+            }
             val ja=language=="ja"
             val october="$card-2026-10-31"
             home(book)
             ui.waitUntil(10000){dueLine().isNotEmpty()}
             ui.onNodeWithTag("home-statement-due").assertTextContains("銀行",substring=true).assertTextContains("カード",substring=true)
-                .assertTextContains(if(ja)"未照合 3 期" else "3 期待核",substring=true)
+                .assertTextContains(if(ja)"未完了 3 期" else "3 期待核",substring=true)
             workspace()
             val accountLabel=if(ja)"照合口座" else "核对账户"
             val periodLabel=if(ja)"照合期間" else "选择账期"
+            tap("select-trigger-$accountLabel")
+            ui.onNode(hasText("新口座 · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+            ui.onNodeWithTag("statement-due-$newBank-2026-11-30").assertDoesNotExist()
+            tap("select-trigger-$periodLabel");tap("select-option-$periodLabel-0")
+            ui.onNodeWithTag("statement-period-status").assertTextContains(if(ja)"進行中" else "进行中",substring=true)
             tap("select-trigger-$accountLabel")
             tap("statement-pending-filter")
             shot("$theme-$language-account-filter")

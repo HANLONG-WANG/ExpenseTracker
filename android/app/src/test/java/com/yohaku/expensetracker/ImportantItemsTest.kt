@@ -3,6 +3,7 @@ package com.yohaku.expensetracker
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.ui.features.isPaymentRequest
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -47,6 +48,8 @@ class ImportantItemsTest {
         val timeline=CashTimeline("2026-10-15","2026-11-30",emptyList(),payments.map{CashTimelineStep(it.item,null,null)})
         val calendar=s.calendarRows(timeline,"2026-10").filterIsInstance<OutlookRow.Group>()
         val card=calendar.single{it.key.sourceId==fixture.card.id&&it.key.accountId=="bank"&&it.key.scheduledDate==fixture.due}
+        assertFalse(card.paid.single{it.issue=="PENDING_CLEARING"}.isPaymentRequest())
+        assertTrue(card.paid.single{it.paidTowardEstimateMinor!=null}.isPaymentRequest())
         assertEquals(3,card.funding.size);assertEquals(2,card.paid.size);assertEquals(6000L,card.cashRequiredMinor)
         assertNull(calendar.single{it.key.accountId=="payer"}.cashRequiredMinor)
         val home=timeline.upcomingPaymentGroups()

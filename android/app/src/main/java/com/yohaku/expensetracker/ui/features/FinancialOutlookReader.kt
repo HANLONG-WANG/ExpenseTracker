@@ -7,12 +7,11 @@ import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
 import kotlinx.coroutines.CancellationException
-import com.yohaku.expensetracker.domain.model.Money
 import java.time.LocalDate
 
 internal sealed interface FinancialOutlookRead {
     data object Loading:FinancialOutlookRead
-    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attention:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,Money> = emptyMap()):FinancialOutlookRead
+    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attention:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,StatementSourceTotal> = emptyMap()):FinancialOutlookRead
     data class Failure(val message:String):FinancialOutlookRead
 }
 

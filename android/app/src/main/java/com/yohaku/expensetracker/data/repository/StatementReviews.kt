@@ -47,8 +47,8 @@ internal class StatementReviewRows(review:StatementReviewProjection?,graph:Finan
             parts.isNotEmpty() && parts.all(::componentResolved)
     }
     // The batch page handles open rows and period links. The declaration checks all component evidence separately.
-    val pending=rows.second.size+review?.result?.ledgerOnly.orEmpty().size+
-        periodIndices.count{it !in verified && (components[it].row_id==null || components[it].row_id in postingByRow)}
+    val pendingParts=periodIndices.filter{it !in verified && (components[it].row_id==null || components[it].row_id in postingByRow)}
+    val pending=rows.second.size+review?.result?.ledgerOnly.orEmpty().size+pendingParts.size
 }
 
 internal fun StatementLinks.reservedOpeningRows(file:StatementFile):Set<String> =

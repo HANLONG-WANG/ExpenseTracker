@@ -176,6 +176,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             com.yohaku.expensetracker.data.cloud.cloudTaskView(it.task,it.transfers,it.imports,it.acks)
         }.statementLocations(s)
         for(period in evidence.statementPeriods(java.time.LocalDate.parse(asOf),files.reviewSkips(bookId).first(),null,null,statementTasks)) {
+            if(!period.closed)continue
             val start=period.start.toString();val end=period.end.toString()
             val (from,to)=window(period.accountId,start,end) ?: continue
             workflows+=ContextItem("period:${period.accountId}:$from:$to","statement_period","$from — $to",buildJsonObject {

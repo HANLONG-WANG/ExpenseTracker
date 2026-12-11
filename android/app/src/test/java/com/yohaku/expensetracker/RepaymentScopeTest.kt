@@ -26,7 +26,7 @@ class RepaymentScopeTest {
         data class Case(val anchor:RepaymentAnchor,val ids:Set<String>,val amount:Long?,val date:String?=x.due)
         for(test in listOf(
             Case(debit,both,1300),Case(RepaymentAnchor.Account,both,1300),Case(RepaymentAnchor.Date(x.due),both,1300),
-            Case(RepaymentAnchor.Bill("bill"),setOf("bill"),800),
+            Case(RepaymentAnchor.Bill("bill"),both,1300),Case(RepaymentAnchor.Bill("later"),setOf("later"),800,"2026-11-20"),
             Case(RepaymentAnchor.Period("r",emptyList(),null,null),setOf("bill"),500),
             Case(RepaymentAnchor.Period("r",both.toList(),x.due,"bank"),both,1300),
             Case(RepaymentAnchor.Period(null,both.toList(),x.due,"bank"),both,1600),
@@ -40,12 +40,20 @@ class RepaymentScopeTest {
             assertEquals(test.amount,scope.suggestedMinor);assertEquals(test.date,scope.date)
             if(test.ids.isNotEmpty())assertEquals("bank",scope.payer)
             when(test.anchor){
+                is RepaymentAnchor.Bill->assertEquals(if(test.anchor.id=="bill")debit else null,scope.resolvedAnchor)
                 is RepaymentAnchor.Contract->assertEquals("contract",scope.contract)
                 is RepaymentAnchor.Event->assertEquals("event",scope.event)
                 is RepaymentAnchor.Source->assertEquals(source,scope.source)
                 else->Unit
             }
         }
+        val partial=x.pending(s,300).let{it.copy(repayments=it.repayments.map{p->p.copy(periodCreditMinor=300,periodPaymentDate=x.due)},repaymentAllocations=emptyList())}
+        val reduced=partial.repaymentTimelineItems(summary.cashRows,emptyList(),x.due)
+        val group=reduced.single{it.kind=="BILL_GROUP"}
+        assertNull(group.planOrigin)
+        val resolved=partial.resolveRepaymentScope(RepaymentAnchor.Bill("bill"),summary,reduced)
+        assertEquals(listOf(group).debitAnchor(),resolved.resolvedAnchor)
+        assertEquals(1300L,resolved.suggestedMinor)
         val unknown=items.filter{it.scheduledDate==x.due}.map{it.copy(accountId=null)}
         assertEquals(2,s.resolveRepaymentScope(unknown.debitAnchor(),funded,unknown).choices.size)
     }

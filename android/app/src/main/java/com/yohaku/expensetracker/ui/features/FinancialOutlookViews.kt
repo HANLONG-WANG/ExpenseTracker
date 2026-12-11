@@ -165,7 +165,18 @@ import java.time.*
     YText(amount,size,number=known,color=if(known)t.ink else t.warm)
 }
 
-@Composable internal fun ScheduledCashRow(item:CashTimelineItem,s:BookSnapshot,onClick:()->Unit,last:Boolean=false,member:Boolean=false,postingKind:String?=null,risk:Boolean=false) {
+@Composable internal fun billDisplayName(name:String,origin:String?)=if(origin=="OPENING")
+    word("建账前欠款 · 本期部分","記録開始前の残高・今回分") else name
+
+@Composable internal fun CashTimelineItem.displayName()=when {
+    kind=="BILL"->billDisplayName(name,planOrigin)
+    name in EntryKind.entries.map{it.name}->entryKindName(EntryKind.valueOf(name))
+    else->name
+}
+
+internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GROUP")it.periodBillIds.size else 1}
+
+@Composable internal fun ScheduledCashRow(item:CashTimelineItem,s:BookSnapshot,onClick:()->Unit,last:Boolean=false,member:Boolean=false,postingKind:String?=null,risk:Boolean=false,title:String=item.displayName()) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val narrow=outlookNarrow()
     val paid=remember(s,item){s.paidFor(listOf(item))}?:item.paidTowardEstimateMinor
@@ -175,23 +186,24 @@ import java.time.*
         Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp)) {
             if(!member)OutlookDate(item.scheduledDate,narrow,item.scheduledDate<item.date && item.needsFunding)
             Column(Modifier.weight(1f)) {
-                val title=if(item.name in EntryKind.entries.map{it.name})entryKindName(EntryKind.valueOf(item.name))else item.name
                 YText(title,if(narrow||member)11 else if(journal)15 else 12)
-                YText((account?.name?:word("付款账户未确定","引落口座未定"))+" · "+when{postingKind=="EXPENSE"->word("已记支出 · 入账金额待核","記録済み支出・出金額を確認")
+                val detail=when{postingKind=="EXPENSE"->word("已记支出 · 入账金额待核","記録済み支出・出金額を確認")
                     postingKind=="INCOME"->word("已记收入 · 入账金额待核","記録済み収入・入金額を確認")
                     postingKind=="REFUND"->word("待到账","入金待ち")
                     item.kind=="PAID"->word("实际已付","支払済み（実額）")
                     item.paidTowardEstimateMinor!=null->word("已付 · 等实际请求额","支払済み・実請求額待ち")
                     item.amountMinor==0L&&item.issue=="PENDING_CLEARING"->word("已付款，尚未计入清偿","支払済み・返済未反映")
                     item.kind=="REQUEST"->(if(item.requestAmountSource=="platform")word("平台确定额","返済先の確定額")else word("本地组成","帳簿内訳"))+" · "+requestTerm(item.requestCoverage.orEmpty())+if(item.pendingRequestDetails)word(" · 另有明细待核","・未照合の明細あり")else ""
-                    item.kind=="EXPECTED_INCOME"->word("预计收入 · 未到账","収入予定・未入金");item.kind=="RESERVE"->word("预留 · 非已花","資金確保・未支出");item.estimated->word("预计 / 待确认","見込み・確認待ち");else->word("已确认安排","確定した予定")},if(journal)11 else 9,color=if(item.scheduledDate<item.date && item.needsFunding)t.warm else t.muted)
+                    item.kind=="EXPECTED_INCOME"->word("预计收入 · 未到账","収入予定・未入金");item.kind=="RESERVE"->word("预留 · 非已花","資金確保・未支出");member && item.amountMinor==null->word("金额未知","金額不明");member->"";item.estimated->word("预计 / 待确认","見込み・確認待ち");else->word("已确认安排","確定した予定")}
+                val subtitle=if(member)detail else (account?.name?:word("付款账户未确定","引落口座未定"))+" · "+detail
+                if(subtitle.isNotEmpty())YText(subtitle,if(journal)11 else 9,color=if(item.scheduledDate<item.date && item.needsFunding)t.warm else t.muted)
                 if(narrow)OutlookAmount(amount,item.amountMinor!=null,true,member)
             }
             if(!narrow)OutlookAmount(amount,item.amountMinor!=null,false,member)
         }
-        if(postingKind==null&&item.scheduledDate<item.date && item.needsFunding)YText(word("已逾期","期日超過"),11,color=t.warm)
+        if(!member && postingKind==null&&item.scheduledDate<item.date && item.needsFunding)YText(word("已逾期","期日超過"),11,color=t.warm)
         if(paid!=null && item.needsFunding)YText(word("已付 ","支払済み ")+outlookAmount(item.currency,paid),12,color=t.accent)
-        if(risk&&account!=null&&account.currency!=item.currency)AccountImpact(account.currency,item.accountDeltaMinor,item.estimated)
+        if((risk||member)&&account!=null&&account.currency!=item.currency)AccountImpact(account.currency,item.accountDeltaMinor,item.estimated)
         CashItemEvidence(item)
     }
 }
@@ -202,15 +214,18 @@ import java.time.*
 
 /** Same geometry as a single row; the toggle line and members stay under the title column. */
 @Composable private fun PaymentGroupRow(group:OutlookRow.Group,s:BookSnapshot,onClick:()->Unit,
-    expanded:Boolean?=null,risk:Boolean=false,last:Boolean=false,sourceTotal:Money?=null,details:@Composable ()->Unit={}) {
+    expanded:Boolean?=null,risk:Boolean=false,last:Boolean=false,sourceTotal:StatementSourceTotal?=null,onRepay:(()->Unit)?=null,details:@Composable ()->Unit={}) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=outlookNarrow()
     val payer=s.accounts.firstOrNull{it.id==group.key.accountId}
     val debt=s.accounts.first{it.id==group.key.sourceId}.name
-    val count=group.funding.sumOf{if(it.kind=="BILL_GROUP")it.periodBillIds.size else 1}
+    val count=group.fundingCount()
     val paid=remember(s,group){s.paidFor(group.members)}
     val title=if(count>0)debt+word(" · ${count}笔"," · ${count}件")else debt+word(" · 已付款","・支払済み")
-    val sourced=sourceTotal?.let{it.currency.name==group.key.currency && it.minor==group.cashRequiredMinor && paid==null}==true
+    val sourced=sourceTotal?.let{it.status=="confirmed" && it.money.currency.name==group.key.currency && it.money.minor==group.cashRequiredMinor && paid==null}==true
+    val overdue=group.funding.any{it.scheduledDate<it.date}
+    val original=sourceTotal?.let{word("原件整期应付 ","原本の期間請求総額 ")+it.money.display()+
+        if(it.status=="provisional")word("（暂定）","（暫定）")else ""}
     val amount=if(count==0)outlookAmount(group.key.currency,paid) else group.cashRequiredMinor?.let{outlookAmount(group.key.currency,it,group.cashEstimated && !sourced,if(it==0L)""else "−")}?:word("金额未知","金額不明")
     val state=if(expanded==true)word("已展开","展開中")else word("已收起","折りたたみ中")
     val indent=(if(objects)50.dp else if(narrow)42.dp else 48.dp)+(if(narrow)8.dp else 11.dp)
@@ -225,8 +240,8 @@ import java.time.*
                     count==0->listOfNotNull(
                         word("等实际请求额","実請求額待ち").takeIf{group.paid.any{it.paidTowardEstimateMinor!=null}},
                         word("尚未计入清偿","返済未反映").takeIf{group.paid.any{it.paidTowardEstimateMinor==null}}).joinToString(" / ")
-                    group.funding.any{it.scheduledDate<it.date}->word("已逾期","期日超過")
-                    sourceTotal!=null->word("原件整期应付 ","原本の期間請求総額 ")+sourceTotal.display()
+                    overdue->listOfNotNull(word("已逾期","期日超過"),original).joinToString(" · ")
+                    original!=null->original
                     group.cashEstimated->word("预计扣款 · 金额待核","引落見込み · 金額要確認")
                     else->word("已确认安排","確定した予定")
                 },if(journal)11 else 9,color=if(group.funding.any{it.scheduledDate<it.date})t.warm else t.muted)
@@ -244,11 +259,23 @@ import java.time.*
             if(!narrow)OutlookAmount(amount,group.cashRequiredMinor!=null,false)
         }
         if(risk&&payer!=null&&payer.currency!=group.key.currency)Box(Modifier.padding(start=indent,top=6.dp)){AccountImpact(payer.currency,group.accountDeltaMinor,group.cashEstimated)}
+        if(onRepay!=null)Box(Modifier.padding(start=indent,top=6.dp)){
+            val label=if(overdue)word("扣了吗？核对本次扣款","引き落とされましたか？今回の引落を照合")else word("核对本次扣款","今回の引落を照合")
+            val tag=Modifier.testTag("outlook-group-repay-${group.key.stableKey}")
+            if(journal)YLink(label,onRepay,tag.drawBehind{
+                val y=size.height-8.dp.toPx()
+                val underline=Path().apply {
+                    moveTo(0f,y)
+                    quadraticTo(size.width*.45f,y+2.dp.toPx(),size.width,y-1.dp.toPx())
+                }
+                drawPath(underline,t.accent,style=Stroke(width=1.4.dp.toPx(),cap=StrokeCap.Round))
+            }) else YButton((if(objects)"" else "→ ")+label,onRepay,tag,inline=objects)
+        }
         if(expanded==true)Column(Modifier.padding(start=indent,top=10.dp)){details()}
     }
 }
 
-@Composable private fun OutlookRows(rows:List<OutlookRow>,s:BookSnapshot,expandedKeys:MutableState<List<String>>,asOf:String,onItem:(CashTimelineItem)->Unit,originalTotals:Map<Pair<String,String>,Money>,risk:Boolean=false) {
+@Composable private fun OutlookRows(rows:List<OutlookRow>,s:BookSnapshot,expandedKeys:MutableState<List<String>>,asOf:String,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,originalTotals:Map<Pair<String,String>,StatementSourceTotal>,risk:Boolean=false) {
     val valid=rows.filterIsInstance<OutlookRow.Group>().filter{it.members.size>1}.map{it.key.stableKey}
     LaunchedEffect(valid){expandedKeys.value=expandedKeys.value.filter{it in valid}}
     rows.forEachIndexed{index,row->
@@ -266,7 +293,9 @@ import java.time.*
             }else {
                 val id=row.key.stableKey
                 val expanded=id in expandedKeys.value
-                PaymentGroupRow(row,s,{expandedKeys.value=if(expanded)expandedKeys.value-id else expandedKeys.value+id},expanded,risk,index==rows.lastIndex,originalTotals[row.key.sourceId to row.key.scheduledDate]) {
+                PaymentGroupRow(row,s,{expandedKeys.value=if(expanded)expandedKeys.value-id else expandedKeys.value+id},expanded,risk,index==rows.lastIndex,originalTotals[row.key.sourceId to row.key.scheduledDate],
+                    onRepay=if(row.funding.isNotEmpty() && row.funding.all{it.kind in setOf("BILL","REQUEST","BILL_GROUP")} &&
+                        row.key.scheduledDate<=asOf && s.accounts.any{it.id==row.key.accountId && it.active})({onGroup(row)})else null) {
                     row.members.forEach{single(it,true)}
                 }
             }
@@ -316,8 +345,8 @@ import java.time.*
                 val item=g.funding.singleOrNull()
                 if(item==null || item.kind=="BILL_GROUP" || item.kind=="BILL" && originalTotals[g.key.sourceId to g.key.scheduledDate]!=null)PaymentGroupRow(g,s,{onGroup(g)},last=g===groups.last(),sourceTotal=originalTotals[g.key.sourceId to g.key.scheduledDate])
                 else {
-                    val name=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.name else item.name
-                    ScheduledCashRow(item.copy(name=name),s,{onItem(item)},g===groups.last())
+                    val name=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.displayName() else item.displayName()
+                    ScheduledCashRow(item,s,{onItem(item)},g===groups.last(),title=name)
                 }
             }
             YLink(word("查看未来资金与预算风险","将来の資金・予算リスクを見る"),onForecast,Modifier.testTag("home-open-forecast"),arrow=true)
@@ -325,7 +354,7 @@ import java.time.*
     }
 }
 
-@Composable internal fun PaymentCalendarScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,onForecast:()->Unit) {
+@Composable internal fun PaymentCalendarScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onForecast:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle();val current=YearMonth.from(today)
     var monthText by rememberSaveable(s.book.id){mutableStateOf(current.toString())}
     val month=maxOf(YearMonth.parse(monthText),current)
@@ -341,13 +370,13 @@ import java.time.*
         is FinancialOutlookRead.Ready->{
             val rows=s.calendarRows(value.timeline,month.toString())
             if(rows.isEmpty())YEmpty(word("本月没有已知安排","今月の既知の予定はありません"))
-            OutlookRows(rows,s,expanded,value.timeline.asOf,onItem,value.originalTotals)
+            OutlookRows(rows,s,expanded,value.timeline.asOf,onItem,onGroup,value.originalTotals)
         }
     }
     YButton(word("检查未来资金缺口","将来の不足を確認"),onForecast,Modifier.testTag("calendar-open-forecast"))
 }
 
-@Composable internal fun FinancialRiskActions(s:BookSnapshot,vm:AppViewModel,accountId:String,onClose:()->Unit,onItem:(CashTimelineItem)->Unit,onForecast:()->Unit,onIncome:(String)->Unit,onTransfer:(String,String)->Unit,onActualIncome:(String)->Unit) {
+@Composable internal fun FinancialRiskActions(s:BookSnapshot,vm:AppViewModel,accountId:String,onClose:()->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onForecast:()->Unit,onIncome:(String)->Unit,onTransfer:(String,String)->Unit,onActualIncome:(String)->Unit) {
     YSheet(word("核对资金安排","資金予定を確認"),onClose) {
         val today by vm.today.collectAsStateWithLifecycle();var attempt by remember{mutableIntStateOf(0)}
         val expanded=rememberSaveable(s.book.id,accountId){mutableStateOf(emptyList<String>())}
@@ -373,7 +402,7 @@ import java.time.*
                     if(steps.isEmpty())YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
                 }
                 if(steps.isNotEmpty()){
-                    OutlookRows(steps,s,expanded,value.timeline.asOf,onItem,value.originalTotals,risk=true)
+                    OutlookRows(steps,s,expanded,value.timeline.asOf,onItem,onGroup,value.originalTotals,risk=true)
                     YButton(word("查看完整资金时间线","資金予定の全体を見る"),onForecast)
                 }
             }
