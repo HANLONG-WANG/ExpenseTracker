@@ -82,6 +82,21 @@ class StatementDueTest {
         assertEquals(StatementPeriodStatus.MISSING,period.status)
     }
 
+    @Test fun openingComparisonRequiresCompletePurchasesAndOneOpeningBill(){
+        val day="2026-10-27"
+        val plan=FinancialPlanEntity(book.id,id(),card.id,"秋","SINGLE","OPENING",null,"JPY",500,true,0)
+        val bill=FinancialBillEntity(book.id,id(),plan.id,1,bank.id,null,null,null,null,null,null,day,500,0,500,0)
+        val graph=FinancialGraph(book,emptyList(),listOf(plan),listOf(bill),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
+        val row=StatementRow(id(),"2026-09-21","out",FileMoney("JPY","650"),"書店",occurred_date="2026-09-17")
+        val info=StatementInfo(payment_date=day,scope="whole_period",status="confirmed",components_complete=true,
+            components=listOf(StatementComponent("purchase",row.settlement,row.row_id)))
+        val source=file(card,row.date,row.date).copy(rows=listOf(row),statement_info=info)
+        fun check(f:StatementFile,g:FinancialGraph=graph)=openingCheck(card,evidence(snapshot(),listOf(f)).reviews.single(),g,day)
+        assertEquals(650L,check(source).expected)
+        assertNull(check(source.copy(complete=false)).expected)
+        assertNull(check(source,graph.copy(bills=listOf(bill,bill.copy(id=id())))).bill)
+    }
+
     @Test fun paymentMonthAndPeriodTotalCannotConfirmAnIndividualPurchase() {
         val amount=FileMoney("JPY","5330")
         val row=StatementRow(id(),"2026-10-17","out",amount,"ロピア",payment=StatementPayment("single"))
@@ -137,6 +152,15 @@ class StatementDueTest {
         assertTrue(period.todos.empty)
     }
 
+    @Test fun rowAndOwnComponentCountOnceAndIndependentPartsCountSeparately(){
+        val batch=id()
+        val key=StatementRowKey(batch,id())
+        val day="2026-10-01"
+        val part=DeclarationComponent(batch,0,StatementComponent("purchase",row_id=key.rowId),day..day,null,false)
+        val todo=StatementTodos(listOf(key),listOf(part,part.copy(index=1,source=StatementComponent("fee"))),emptyList(),emptyList())
+        assertEquals(2,todo.count)
+        assertEquals(2,todo.copy(rows=emptyList()).count)
+    }
     @Test fun manualListTracksMembershipAndPostingFactsWithoutSourceMatches() {
         val from="2026-10-01";val end="2026-10-31"
         val event=EventEntity(book.id,id(),"EXPENSE",bank.id,null,100,"JPY",100,"2026-09-30","","")
@@ -148,6 +172,7 @@ class StatementDueTest {
             Json.encodeToString(ManualStatementSnapshot(1,seen.postings.map{it.member()})))
         fun status(vararg posts:PostingEntity)=evidence(ledger(posts.toList()),history=listOf(stored)).statuses.single()
         assertTrue(status(debit).valid)
+        assertEquals(setOf(debit.id),listOf(status(debit)).manuallyChecked())
         assertFalse(status(debit.copy(id=id())).valid)
         assertFalse(status(debit.copy(deltaMinor=-99)).valid)
         assertFalse(status(debit.copy(date="2026-11-01")).valid)

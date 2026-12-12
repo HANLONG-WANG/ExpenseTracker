@@ -60,9 +60,12 @@ import java.time.*
         Column(Modifier.testTag("finance-overdue")){
             late.forEach{items->
                 val i=items.first()
+                val anchor=items.debitAnchor()
+                val count=s.resolveRepaymentScope(anchor,summary,items).rows.size
+                val bills=if(count>0)word("$count 项账单 · ","請求 $count 件・")else ""
                 val name=s.accounts.find{it.id==i.accountId}?.name?:i.name+" · "+word("账户待核","口座未定")
                 FinancialCompactRow(i.scheduledDate+" · "+name,outlookAmount(a.currency,items.map{it.amountMinor}.knownTotal(),items.any{it.estimated}),
-                    word("${items.size} 笔 · 扣了吗？","${items.size} 件・引き落とされましたか？"),"finance-overdue-"+i.id.substringAfter(':')){onRepay(items.debitAnchor())}
+                    bills+word("扣了吗？","引き落とされましたか？"),"finance-overdue-"+i.id.substringAfter(':')){onRepay(anchor)}
             }
         }
     }
@@ -167,7 +170,7 @@ import java.time.*
     period?.let{FinancialRequestSheet(s,f,vm,a,it,null,{period=null},{bill->period=null;onPeriod(bill)})}
     val monthDebits=summary.debits.filter{it.scheduledDate.startsWith(month) && it.needsFunding}
     val monthNeed=monthDebits.map{it.amountMinor}.knownTotal()
-    ThemeAuditPanel(month,Modifier.testTag("finance-statement-total")) {
+    ThemeAuditPanel(month,Modifier.testTag("finance-statement-total"),showCaption=false) {
         val known=rows.isNotEmpty()&&rows.none{it.cashIssue=="STALE_PLAN"}
         YText(if(requests.isNotEmpty())outlookAmount(c.name,monthNeed,monthDebits.any{it.estimated})else if(rows.isEmpty())"—"else if(!known)word("待核对","要確認")else outlookAmount(c.name,total.totalMinor,total.predicted>0),34,Modifier.testTag("finance-statement-amount"),number=known)
         YText(word("按有效扣款日期归属，不按消费月份筛选。","適用された引落日で集計し、利用月では絞り込みません。"),11)
@@ -190,7 +193,7 @@ import java.time.*
         val bills=byDate[date].orEmpty()
         val debits=debitsByDate[date].orEmpty()
         val totals=bills.statementTotals()
-        ThemeAuditPanel(date,Modifier.testTag("statement-date-$date")) {
+        ThemeAuditPanel(date,Modifier.testTag("statement-date-$date"),showCaption=false) {
             val known=bills.none{it.cashIssue=="STALE_PLAN"||it.outstanding.feeUnknown}
             YText(if(bills.isEmpty())outlookAmount(c.name,debits.map{it.amountMinor}.knownTotal(),debits.any{it.estimated})else if(known)outlookAmount(c.name,totals.totalMinor,totals.predicted>0)else word("待核对","要確認"),24,number=known)
             if(bills.isNotEmpty())RecordFacts(listOf(word("已确认 / 预测笔数","確定・予測の件数") to "${totals.confirmed} / ${totals.predicted}",

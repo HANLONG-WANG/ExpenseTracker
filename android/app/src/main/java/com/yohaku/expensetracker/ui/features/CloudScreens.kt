@@ -500,7 +500,12 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
         13,Modifier.testTag("statement-image-hint"),color=LocalYohaku.current.muted)
 }
 
-@Composable internal fun statementUploadLabel()=word("上传银行明细","銀行明細をアップロード")
+@Composable internal fun statementUploadLabel(type:String?=null)=when(type){
+    "BANK"->word("上传银行明细","銀行明細をアップロード")
+    "CREDIT"->word("上传卡账单明细","カード明細をアップロード")
+    "LOAN"->word("上传贷款明细","ローン明細をアップロード")
+    else->word("上传官方明细","明細をアップロード")
+}
 
 internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:String?=null)=StatementImportSeed(
     batch.bookId,batch.accountId,question,file.statement_info?.original_period,
@@ -508,7 +513,9 @@ internal fun StatementReviewProjection.evidenceTarget(question:String,rowId:Stri
     file.statement_info?.payment_date,batch.id,rowId)
 
 @Composable internal fun StatementEvidenceLink(vm:AppViewModel,target:StatementImportSeed,onOpen:()->Unit={}) {
-    YLink(statementUploadLabel(),{
+    val state by vm.state.collectAsStateWithLifecycle()
+    val type=(state as? AppState.Ready)?.snapshot?.accounts?.find{it.id==target.accountId}?.type
+    YLink(statementUploadLabel(type),{
         val period=vm.statementPeriod.value?.takeIf{target.batchId!=null && it.bookId==target.bookId && it.accountId==target.accountId && it.from!=null && it.to!=null}
         onOpen();vm.openStatementConversion(if(period==null)target else target.copy(from=period.from,to=period.to))
     },Modifier.testTag("statement-evidence-${target.rowId?:target.billId?:target.accountId}"))
@@ -575,11 +582,12 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
         })
         return
     }
-    YSheet(statementUploadLabel(),{if(!busy)close()}) {
+    YSheet(statementUploadLabel(account.type.takeIf{target!=null}),{if(!busy)close()}) {
         if(target==null){
             YSelect(word("目标账户","対象口座"),account.id,accounts.map{it.id to "${it.name} · ${it.currency}"},{selected=it},Modifier.testTag("statement-upload-account"))
             YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("statement-cloud-title"))
         }else ThemeAuditPanel(account.name,Modifier.testTag("statement-target")) {
+            if(seed.batchId!=null)SupplementNotice()
             RecordFacts(listOfNotNull(seed.month?.takeIf{seed.from==null}?.let{word("所选月份","選択月") to it},
                 seed.from?.let{word("待核期间","照合期間") to "$it — ${seed.to}"},
                 seed.paymentDate?.let{word("扣款日","引落日") to it}))

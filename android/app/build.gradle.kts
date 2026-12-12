@@ -18,8 +18,8 @@ android {
         applicationId = "com.yohaku.expensetracker"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("yohakuVersionCode").orElse("6").get().toInt()
-        versionName = providers.gradleProperty("yohakuVersionName").orElse("1.0.0").get()
+        versionCode = providers.gradleProperty("yohakuVersionCode").orElse("7").get().toInt()
+        versionName = providers.gradleProperty("yohakuVersionName").orElse("1.0.1").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

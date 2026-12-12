@@ -116,6 +116,7 @@ class StatementDueFlowTest {
             val picker=if(language=="ja")"照合期間" else "选择账期"
             tap("select-trigger-$picker");shot("$theme-$language-period-menu");tap("select-option-$picker-1")
             val period=StatementPeriodTarget(book,bank,start,end)
+            tap("statement-more")
             ui.onNodeWithTag("statement-reminder-enable").performScrollTo()
             shot("$theme-$language-reminder-enable");tap("statement-reminder-enable")
             tap("statement-period-review")
@@ -177,6 +178,26 @@ class StatementDueFlowTest {
             ui.onNodeWithText(if(language=="ja")"内容変更のため再照合が必要" else "已失效，需重新核对",substring=true).performScrollTo()
             ui.onNodeWithTag("manual-change-reason").performScrollTo().assertTextContains("喫茶店",substring=true).assertTextContains("¥880 → ¥850",substring=true)
             shot("$theme-$language-manual-invalid")
+            val mixed=StatementFile("yohaku.statement",1,repo.id(),book,bank,"JPY",start,end,"posted_date",false,"秋",emptyList(),
+                listOf(StatementRow(repo.id(),day,"out",FileMoney("JPY","850"),"喫茶店")))
+            runBlocking{save(mixed)}
+            ui.runOnIdle{vm.openStatementBatch(mixed.file_id,period)}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("statement-summary").fetchSemanticsNodes().isNotEmpty()}
+            ui.revealOnPage("statement-check-posting-$second")
+            shot("$theme-$language-check-posting")
+            tap("statement-check-posting-$second")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("manual-matched").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("manual-matched").assertExists()
+            ui.onNodeWithTag("manual-check-$second").assertIsOff()
+            shot("$theme-$language-manual-mixed")
+            tap("manual-matched")
+            ui.onNodeWithTag("manual-check-$first").assertIsOn()
+            shot("$theme-$language-prechecked")
+            tap("manual-check-$second")
+            tap("no-activity-confirm");tap("manual-period-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag(complete).fetchSemanticsNodes().isNotEmpty()}
+            ui.runOnIdle{vm.openStatementBatch(mixed.file_id,period)}
+            ui.onNodeWithTag("statement-check-posting-$second").assertDoesNotExist()
         }
     }
 
@@ -383,7 +404,7 @@ class StatementDueFlowTest {
             shot("$theme-$language-existing-date")
             tap("sheet-close")
             ui.revealOnPage("statement-open-request").performClick()
-            ui.onNodeWithText(if(ja)"11月締め · 12/10 引落" else "11 月账期 · 12/10 扣款").assertExists()
+            ui.onNodeWithText(if(ja)"12/10 引落" else "12/10 扣款").assertExists()
             shot("$theme-$language-request-title");tap("sheet-close")
             ui.revealOnPage("statement-summary").performScrollTo();shot("$theme-$language-batch-counts")
             ui.revealOnPage("statement-matched-toggle").performClick()
@@ -512,9 +533,9 @@ class StatementDueFlowTest {
             tap("select-trigger-$accountLabel")
             ui.onNode(hasText("銀行 · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             val disable="statement-due-disable-$bank-2026-10-31"
-            tap(disable);shot("$theme-$language-disable");tap("statement-due-cancel")
+            tap("statement-more");tap(disable);shot("$theme-$language-disable");tap("statement-due-cancel")
             assertTrue(runBlocking{repo.dao.account(book,bank)!!}.statementReminderEnabled)
-            tap(disable);tap("statement-due-confirm")
+            tap("statement-more");tap(disable);tap("statement-due-confirm")
             tap("select-trigger-$accountLabel")
             ui.onNode(hasText("カード · ",substring=true) and hasClickAction() and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             tap("statement-due-skip-$october");tap("statement-due-cancel")

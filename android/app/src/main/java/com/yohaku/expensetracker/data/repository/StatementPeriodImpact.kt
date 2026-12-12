@@ -138,7 +138,8 @@ internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:Str
 @Serializable data class ReviewAmount(val minor:Long?,val currency:String,val issues:List<String> = emptyList(),val estimated:Boolean=false)
 @Serializable data class ReviewChange(val before:ReviewAmount,val after:ReviewAmount)
 @Serializable data class BankReviewChange(val name:String,val date:String,val change:ReviewChange)
-@Serializable data class StatementPeriodImpact(val month:@Serializable(with=BillingMonthSerializer::class) YearMonth,val current:ReviewChange,val following:ReviewChange,val banks:List<BankReviewChange>)
+@Serializable data class StatementPeriodImpact(val month:@Serializable(with=BillingMonthSerializer::class) YearMonth,val current:ReviewChange,val following:ReviewChange,val banks:List<BankReviewChange>,
+    @kotlinx.serialization.Transient val dates:List<Pair<String?,String?>> = emptyList())
 
 internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState,accountId:String,month:YearMonth,asOf:LocalDate,beforeBatches:List<StatementBatchEntity> = emptyList(),afterBatches:List<StatementBatchEntity> = beforeBatches,sourceBank:String?=null):StatementPeriodImpact {
     val account=before.ledger.accounts.single{it.id==accountId}
@@ -188,7 +189,16 @@ internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState
         BankReviewChange((after.ledger.accounts.find{it.id==id}?:before.ledger.accounts.first{it.id==id}).name,date.toString(),ReviewChange(
             bank(before,id,date,left.flatMap{it.unknown}.distinct()),bank(after,id,date,right.flatMap{it.unknown}.distinct())))
     }
-    return StatementPeriodImpact(month,ReviewChange(before.amount(left),after.amount(right)),ReviewChange(before.amount(nextLeft),after.amount(nextRight)),banks)
+    // Display metadata only. Persisted command evidence and its digest retain the original schema.
+    val headers=afterBatches.filter{it.accountId==accountId}.mapNotNull{FileProtocols.statement(it.originalJson).statement_info}.filter{it.scope=="whole_period"}
+    fun dates(period:YearMonth,schedule:List<Pair<String?,String>>):Pair<String?,String?>{
+        val info=headers.filter{(it.original_period?:it.closing_date?.take(7))==period.toString()}
+        val closing=info.mapNotNull{it.closing_date}.distinct().singleOrNull()
+        val payments=info.mapNotNull{it.payment_date}.ifEmpty{schedule.map{it.second}}
+        return closing to payments.distinct().singleOrNull()
+    }
+    return StatementPeriodImpact(month,ReviewChange(before.amount(left),after.amount(right)),ReviewChange(before.amount(nextLeft),after.amount(nextRight)),banks,
+        listOf(dates(month,currentDates),dates(next,nextDates)))
 }
 
 internal object BillingMonthSerializer:kotlinx.serialization.KSerializer<YearMonth> {

@@ -34,7 +34,7 @@ internal data class StatementDeclarationEvaluation(val bookId:String,val account
     // an empty checklist if the only original explaining a local posting is outside this window.
     private val listedRows=rows.map{it.key}.toSet()
     val conflicts=postings.filter{!it.posting.confirmed || it.explainedBy !in listedRows}
-    val blockerCount get()=rows.count{!it.resolved}+components.count{!it.resolved}+conflicts.size+issues.size
+    val blockerCount get()=StatementTodos(rows.filterNot{it.resolved}.map{it.key},components.filterNot{it.resolved},conflicts,issues).count
     fun eligible(mode:StatementDeclarationMode):Boolean {
         if(issues.isNotEmpty() || rows.any{!it.resolved} || components.any{!it.resolved})return false
         return when(mode) {

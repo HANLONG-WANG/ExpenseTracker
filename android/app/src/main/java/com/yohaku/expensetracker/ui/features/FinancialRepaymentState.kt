@@ -2,6 +2,8 @@ package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.data.repository.repaymentSuggestion
 import com.yohaku.expensetracker.data.repository.FinancialStatementRow
+import com.yohaku.expensetracker.data.repository.RepaymentScope
+import com.yohaku.expensetracker.data.db.EventEntity
 import kotlinx.serialization.Serializable
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
@@ -9,6 +11,14 @@ import com.yohaku.expensetracker.domain.model.Money
 private fun Long.plain(currency:Currency)=Money(currency,this).decimal.toPlainString()
 
 @Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="",val credited:String="",val creditEvidence:String="")
+internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:EventEntity?) =
+    scope.rows.sortedBy{it.bill.id}.joinToString("|") {
+        "${it.bill.id}:${it.bill.revision}:${it.outstanding.totalMinor}:${it.rollingMinor}"
+    }+"|${scope.suggestedMinor}|${scope.request?.version}|${scope.payer}|$payerCurrency|${old?.id}|${old?.revision}"
+
+@Serializable internal data class RepaymentSuggestionSnapshot(val basis:String,val paid:String,val principal:String,
+    val interest:String,val fee:String,val rows:List<AllocationDraft>)
+
 @Serializable internal data class RepaymentDraft(
     val source:String?=null,val paid:String="",val date:String,val received:String="",val principal:String="",val interest:String="",val fee:String="",val feeBase:String="",
     val confirmed:Boolean=false,val clearingDate:String,val type:String="NORMAL",val sourceFee:String="",val sourceFeeBase:String="",
@@ -18,8 +28,16 @@ private fun Long.plain(currency:Currency)=Money(currency,this).decimal.toPlainSt
     val singleTarget:Boolean?=null,val interestDerived:Boolean=false,
     val debitObserved:Boolean=false,val confirmationChoice:Boolean?=null,val suggestedReceipt:Boolean=false,
     val explainedInSource:String="",val paymentEvidence:String="",val receiptEntered:Boolean=false,
-    val platformDate:String?=null,val cashOnly:Boolean=false,val periodOnly:Boolean=false,val enteredComponents:Set<String> = emptySet(),val eventRevision:Int?=null,val requestVersion:Int?=null
+    val platformDate:String?=null,val cashOnly:Boolean=false,val periodOnly:Boolean=false,val enteredComponents:Set<String> = emptySet(),val eventRevision:Int?=null,val requestVersion:Int?=null,
+    val suggestion:RepaymentSuggestionSnapshot?=null
 ) {
+    fun snapshot(basis:String)=RepaymentSuggestionSnapshot(basis,paid,principal,interest,fee,rows)
+    val paidEdited get()=suggestion?.paid!=paid
+    val untouched get()=suggestion!=null && suggestion==snapshot(suggestion.basis)
+    fun reallocated(fresh:RepaymentDraft)=copy(paid=if(paidEdited)paid else fresh.paid,
+        principal=fresh.principal,interest=fresh.interest,fee=fresh.fee,rows=fresh.rows,singleTarget=fresh.singleTarget,
+        interestManual=fresh.interestManual,interestDerived=fresh.interestDerived,enteredComponents=emptySet(),
+        requestVersion=fresh.requestVersion,suggestion=fresh.suggestion)
     fun withReceiptInterest(currency:Currency):RepaymentDraft {
         if(interestManual || (!interestDerived && interest.isNotBlank()) || suggestedReceipt)return this
         fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()

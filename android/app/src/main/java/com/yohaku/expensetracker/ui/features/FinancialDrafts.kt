@@ -30,6 +30,7 @@ internal val LocalFinancialDraft=staticCompositionLocalOf<FinancialDraftSession?
 internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val context:FinancialDraftContext,basis:String,stored:FinancialDraftEntity?,var close:()->Unit) {
     var statementTrial by mutableStateOf<StatementActionReview?>(null)
     internal val fields=mutableStateMapOf<String,JsonElement>().apply{if(stored!=null)putAll(vm.repository.json.decodeFromString<Map<String,JsonElement>>(stored.valuesJson))}
+    internal val defaultBases=mutableMapOf<String,String?>()
     internal val defaults=mutableMapOf<String,JsonElement>()
     var resumed by mutableStateOf(stored!=null);private set
     private var currentBasis by mutableStateOf(basis)
@@ -70,10 +71,13 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
     }
 }
 
-@Composable internal inline fun <reified T> financialField(key:String,noinline initial:()->T):ReadWriteProperty<Any?,T> {
+@Composable internal inline fun <reified T> financialField(key:String,basis:String?=null,noinline initial:()->T):ReadWriteProperty<Any?,T> {
     val session=requireNotNull(LocalFinancialDraft.current)
     val json=session.vm.repository.json
-    if(key !in session.defaults)session.defaults[key]=json.encodeToJsonElement(initial())
+    if(key !in session.fields && (key !in session.defaults || session.defaultBases[key]!=basis)){
+        session.defaults[key]=json.encodeToJsonElement(initial())
+        session.defaultBases[key]=basis
+    }
     return object:ReadWriteProperty<Any?,T> {
         override fun getValue(thisRef:Any?,property:KProperty<*>)=json.decodeFromJsonElement<T>(session.fields[key]?:session.defaults.getValue(key))
         override fun setValue(thisRef:Any?,property:KProperty<*>,value:T) {

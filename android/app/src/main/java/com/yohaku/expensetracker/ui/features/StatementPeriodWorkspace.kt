@@ -108,7 +108,20 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     val chosen=period?.target() ?: account?.let{StatementPeriodTarget(s.book.id,it.id)}
     LaunchedEffect(chosen){if(chosen!=null && target?.from==null && target!=chosen)onSelect(chosen)}
     val files=evidence.reviews.filter{it.batch.accountId==account?.id}.sortedByDescending{it.batch.createdAt}
+    var requestBatch by rememberSaveable(chosen){mutableStateOf<String?>(null)}
+    if(requestBatch!=null && account!=null){
+        val graph by vm.financialState.collectAsStateWithLifecycle()
+        val source=evidence.reviews.find{it.batch.id==requestBatch}
+        val info=source?.file?.statement_info
+        var month by rememberSaveable(requestBatch){mutableStateOf(info?.original_period?:info?.closing_date?.take(7)?:period?.cardRequest?.originalPeriod)}
+        if(month==null)YSheet(word("选择账期","照合期間を選択"),{requestBatch=null}){
+            periods.forEach{p->YButton(periodTitle(p.start,p.end),{
+                month=statementCycles(account,s.cardRules).first{it.start==p.start}.closingMonth.toString()
+            })}
+        }else graph?.let{FinancialRequestSheet(s,it,vm,account,requireNotNull(month),requestBatch,{requestBatch=null})}
+    }
     var browse by rememberSaveable(account?.id){mutableStateOf(false)}
+    var more by rememberSaveable{mutableStateOf(false)}
     var sides by rememberSaveable{mutableStateOf(false)}
     var history by rememberSaveable{mutableStateOf(false)}
     var action by rememberSaveable{mutableStateOf<String?>(null)}
@@ -138,7 +151,16 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     claim?.let{c->CloudClaimReview(s,vm,requireNotNull(cloud),c,{claim=null},{msg->
         claim=null;vm.desktopNotice(s.book.id,msg.substringBefore(" / "),msg.substringAfter(" / "),NoticeTone.SUCCESS)
     })}
-    fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;declarationAccount=id;from=start;to=end }
+    var focusPosting by rememberSaveable{mutableStateOf<String?>(null)}
+    fun review(id:String,start:String,end:String) { vm.statementGuide.value=null;focusPosting=null;declarationAccount=id;from=start;to=end }
+    LaunchedEffect(target,period?.end){
+        val id=target?.focusPosting?:return@LaunchedEffect
+        val member=period?.evaluation?.postings?.find{it.posting.id==id}?:return@LaunchedEffect
+        val gap=period.gaps.find{member.date in it.from.toString()..it.to.toString()}
+        review(period.accountId,(gap?.from?:period.start).toString(),(gap?.to?:period.end).toString())
+        focusPosting=id
+        onSelect(period.target())
+    }
     fun openBatch(id:String,row:String?,component:Int?,origin:StatementPeriodTarget?=chosen) {
         chosen?.let(onSelect)
         vm.openStatementBatch(id,origin,if(row!=null || component!=null)CommandStatementSource(id,row,component,focusReview=true) else null)
@@ -163,14 +185,14 @@ internal class StatementPicker(val label:String,val selected:String,val options:
                         onSelect((book.periods.firstOrNull{it.accountId==id && it.unfinished} ?: book.periods.firstOrNull{it.accountId==id && it.closed})?.target() ?: StatementPeriodTarget(s.book.id,id))
                     },
                     if(periods.isNotEmpty() && (period==null || periods.size>1))StatementPicker(word("选择账期","照合期間"),period?.end?.toString().orEmpty(),periods.map{
-                        it.end.toString() to (rangeText(it.start.toString(),it.end.toString())+" · "+it.label(year))
+                        it.end.toString() to (shortRange(it.start,it.end,year)+" · "+it.label(year))
                     },period?.let{shortRange(it.start,it.end,year)} ?: word("选择账期","照合期間を選択"),"statement-period"){end->onSelect(periods.first{it.end.toString()==end}.target())}
                     else null),pendingOnly){pendingOnly=it}
-                if(accountTasks.isNotEmpty())ThemeAuditPanel(word("账户的云端任务","口座のクラウドタスク"),Modifier.testTag("statement-account-tasks")){
+                if(accountTasks.isNotEmpty())ThemeAuditPanel(word("账户的云端任务","口座のクラウドタスク"),Modifier.testTag("statement-account-tasks"),showCaption=false){
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){accountTasks.forEach{(view,location)->taskLine(view,location)}}
                 }
                 if(period!=null) {
-                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,previous=next!=null && next.accountId==period.accountId && next.end<period.end,
+                    StatementPeriodCard(s,account,period,next!=null,nextAccount,year,previous=next!=null && next.accountId==period.accountId && next.end<period.end,onRequest={requestBatch=it},
                         tasks=periodTasks,taskLine={view,location->taskLine(view,location)},
                         onReview={start,end->onSelect(period.target());review(account.id,start,end)},
                         onBatch={id,row,part->openBatch(id,row,part)},onPosting={record(s.visibleById.getValue(it.posting.eventId))},
@@ -183,25 +205,28 @@ internal class StatementPicker(val label:String,val selected:String,val options:
                     else word("此账户还没有可核对的已封账期。","この口座にはまだ照合できる締め期間がありません。"))
             }
         }else YEmpty(word("尚无可核对的账户。","照合できる口座はまだありません。"))
-        if(period==null && account!=null && account.type in setOf("BANK","CREDIT"))YButton(statementUploadLabel(),{
+        if(period==null && account!=null && account.type in setOf("BANK","CREDIT"))YButton(statementUploadLabel(account.type),{
             vm.openStatementConversion(StatementImportSeed(s.book.id,account.id,""))
         },Modifier.testTag("statement-import-entry"),primary=true)
         YActionRow {
+            YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
+            if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
+            YLink(word("更多","その他"),{more=true},Modifier.testTag("statement-more"))
+        }
+    }){}
+    if(more)YSheet(word("更多","その他"),{more=false},showCaption=false){
             if(account?.statementReminderEnabled==true && account.type in setOf("BANK","CREDIT")) {
-                YLink(word("关闭此户首页提醒","この口座のホーム表示をオフ"),{chosen?.let(onSelect);action="disable"},
+                YLink(word("关闭此户首页提醒","この口座のホーム表示をオフ"),{more=false;chosen?.let(onSelect);action="disable"},
                     Modifier.testTag("statement-due-disable-${account.id}-${period?.end}"))
             }
             if(account?.statementReminderEnabled==false && account.type in setOf("BANK","CREDIT")) {
                 YLink(word("重新在首页提醒","ホームでの通知を再開"),{
-                    vm.execute{vm.repository.dao.setStatementReminder(s.book.id,account.id,true)}
+                    more=false;vm.execute{vm.repository.dao.setStatementReminder(s.book.id,account.id,true)}
                 },Modifier.testTag("statement-reminder-enable"))
             }
-            YLink(word("核对历史","照合履歴"),{history=true},Modifier.testTag("statement-due-history"))
-            if(files.isNotEmpty())YLink(word("全部批次","全取込資料")+" (${files.size})",{browse=true},Modifier.testTag("statement-workspace-batch"))
-            YLink(word("两端关联","両側の関連"),{sides=true},Modifier.testTag("statement-sides"))
-        }
-    }){}
-    if(browse && account!=null)YSheet(word("原件批次","取込資料"),{browse=false}){
+            YLink(word("转账 / 还款的两端","振替・返済の両側"),{more=false;sides=true},Modifier.testTag("statement-sides"))
+    }
+    if(browse && account!=null)YSheet(word("本账户的原件","この口座の原本"),{browse=false}){
         YText(account.name,15,bold=true)
         files.forEach{p->YButton(p.file.source+" · "+rangeText(p.file.from,p.file.to),{browse=false;openBatch(p.batch.id,null,null)},
             Modifier.fillMaxWidth().testTag("statement-file-${p.batch.id}"))}
@@ -220,7 +245,9 @@ internal class StatementPicker(val label:String,val selected:String,val options:
             onPosting={declarationAccount=null;record(s.visibleById.getValue(it.posting.eventId))},
             onEdit={declarationAccount=null;onEdit(s.visibleById.getValue(it.posting.eventId))},
             onAdd={kind->declarationAccount=null;onAdd(kind,reviewed,to)},
-            checked=checked,onCheck={member,on->checked=ArrayList(if(on)checked+member else checked-member)},
+            focusPosting=focusPosting,checked=checked,onCheck={member,on->
+                checked=ArrayList(checked.filterNot{it.drop(1)==member}+((if(on)"+"else "-")+member))
+            },
             onSaved={checked=arrayListOf();declarationAccount=null},
             whole=period?.let{it.accountId==reviewed && it.evaluation.from==from && it.evaluation.to==to}==true)
     }else if(history)StatementPeriodHistory(book,vm,{history=false},::review)
@@ -233,7 +260,7 @@ internal class StatementPicker(val label:String,val selected:String,val options:
             else->word("关闭此户首页提醒？","この口座のホーム表示をオフにしますか？")
         }
         YSheet(title,{if(!busy)action=null}) {
-            ThemeAuditPanel(account.name) {
+            ThemeAuditPanel(account.name,showCaption=false) {
                 if(skip || restore)YText(rangeText(requireNotNull(period).start.toString(),period.end.toString()),15)
                 YText(if(skip)word("可从核对历史恢复本期。","照合履歴からこの期間を再開できます。")
                     else if(restore)word("将按现有资料重新显示本期状态。","現在の資料に基づいて照合状態を表示します。")
@@ -262,8 +289,8 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     val busy by vm.busy.collectAsStateWithLifecycle()
     var withdrawal by remember{mutableStateOf<StatementNoActivityEntity?>(null)}
     withdrawal?.let{seen->
-        YSheet(word("撤回这份区间确认？","この期間の確認を取り消しますか？"),{withdrawal=null}) {
-            ThemeAuditPanel(accounts.getValue(seen.accountId).name) {
+        YSheet(word("撤回这份区间确认？","この期間の確認を取り消しますか？"),{withdrawal=null},showCaption=false) {
+            ThemeAuditPanel(accounts.getValue(seen.accountId).name,showCaption=false) {
                 YText(rangeText(seen.from,seen.to),16,bold=true)
                 YText(word("只撤回这个区间的确认。账目、原件关联和同次云端办理的其他操作都会保留。",
                     "この期間の確認だけを取り消します。記録・明細との関連・同じクラウド依頼のほかの操作は保持されます。"),13)
@@ -274,13 +301,13 @@ internal class StatementPicker(val label:String,val selected:String,val options:
         }
         return
     }
-    YSheet(word("核对历史","照合履歴"),onClose) {
+    YSheet(word("核对历史","照合履歴"),onClose,showCaption=false) {
         if(book.skips.isEmpty() && evidence.statuses.isEmpty())YEmpty(word("暂无跳过或确认记录。","スキップ・確認の履歴はまだありません。"))
         for(status in evidence.statuses.sortedByDescending{it.row.confirmedAt}) {
             val row=status.row
-            ThemeAuditPanel(accounts.getValue(row.accountId).name) {
+            ThemeAuditPanel(accounts.getValue(row.accountId).name,showCaption=false) {
                 Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    YText(statementDeclarationLabel(status),15)
+                    YText(statementDeclarationLabel(status),15,balanced=true)
                     YText(word("确认时间","確認日時")+" · "+Instant.ofEpochMilli(row.confirmedAt).atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),12)
                     if(!status.valid)YButton(word("重新核实此区间","この期間を再確認"),{onReview(row.accountId,row.from,row.to)},primary=true)
@@ -290,7 +317,7 @@ internal class StatementPicker(val label:String,val selected:String,val options:
             }
         }
         for(skip in book.skips.sortedByDescending{it.periodEnd}) {
-            ThemeAuditPanel(accounts[skip.accountId]?.name ?: skip.accountId) {
+            ThemeAuditPanel(accounts[skip.accountId]?.name ?: skip.accountId,showCaption=false) {
                 YText(word("已跳过 · 截至 ","スキップ済み · 締め日 ")+skip.periodEnd,15)
                 YButton(word("恢复本期核对","この期間の照合を再開"),{vm.execute{dao.deleteReviewSkip(skip.bookId,skip.accountId,skip.periodEnd)}},
                     Modifier.padding(top=8.dp).testTag("statement-restore-${skip.accountId}-${skip.periodEnd}"),enabled=!busy)

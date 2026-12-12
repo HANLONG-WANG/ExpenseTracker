@@ -243,7 +243,7 @@ class FinancialRepaymentFlowTest {
             capture(repay,"calendar-overdue")
             tapTag(repay)
             capture("finance-debit-check","debit-check")
-            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText(if(language=="ja")"2 回分" else "2 期")))
+            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText(if(language=="ja")"請求 2 件分" else "含 2 项账单")))
             tapTag("finance-debit-parts");capture("finance-debit-parts","debit-parts")
             tapTag("finance-debit-unpaid")
             tapTag(group);tapTag("outlook-item-bill:$bill")
@@ -301,7 +301,10 @@ class FinancialRepaymentFlowTest {
                 val cat=repo.saveCategory(b,"購入",EntryKind.EXPENSE,null)
                 repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,date="2026-09-10",amount="3000",merchant="書店",cardPaymentChoice="SINGLE"))
                 val bill=repo.financialReviewState(b).finance.bills.single()
-                check(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput("2026-10-14",3000,3000,0,bank))))
+                check(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput("2026-10-14",2900,2900,0,bank))))
+                val header=StatementFile("yohaku.statement",1,repo.id(),b,card,"JPY","2026-09-01","2026-09-30","occurred_date",false,"カード利用明細",emptyList(),emptyList(),
+                    StatementInfo(total=FileMoney("JPY","3000"),payment_date="2026-10-14",original_period="2026-09",closing_date="2026-09-30",scope="whole_period",status="confirmed"))
+                repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(header)))
                 repo.saveAccount(b,"別カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
                 val event=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=cat,date="2026-10-14",amount="3000",merchant="引落"))
                 val row=StatementRow(repo.id(),"2026-10-14","out",FileMoney("JPY","3000"),"引落")
@@ -324,8 +327,23 @@ class FinancialRepaymentFlowTest {
                 if(!fromBank){tapTag("finance-flow-back");tapTag("financial-draft-discard")}
             }
             ui.runOnIdle{vm.navigate("home")}
-            tapTag("outlook-item-bill:"+bill);tapTag("finance-debit-as-shown");preview("home")
-            tapTag("outlook-item-bill:"+bill);tapTag("finance-debit-different")
+            tapTag("outlook-group-$card:2026-10-14:$bank:JPY")
+            ui.onNodeWithTag("debit-review-period").assertExists()
+            shot("$theme-$language-debit-mismatch")
+            tapTag("debit-correct")
+            for(key in listOf("total","principal"))ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-actual-$key"))).performScrollTo().performTextReplacement("3000")
+            tapTag("finance-bill-preview");tapTag("finance-bill-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-debit-as-shown").fetchSemanticsNodes().isNotEmpty()&&ui.onAllNodesWithTag("debit-review-period").fetchSemanticsNodes().isEmpty()}
+            ui.onNodeWithTag("finance-debit-as-shown").assert(hasText("3,000",substring=true))
+            shot("$theme-$language-debit-equal")
+            tapTag("finance-debit-as-shown")
+            val paidLabel=(if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY"
+            textField(paidLabel).assertTextEquals("3000")
+            shot("$theme-$language-debit-selected")
+            tapTag("finance-flow-close");tapTag("outlook-group-$card:2026-10-14:$bank:JPY")
+            textField(paidLabel).assertTextEquals("3000")
+            preview("home")
+            tapTag("outlook-group-$card:2026-10-14:$bank:JPY");tapTag("finance-debit-different")
             val paid=textField((if(language=="ja")"実出金総額" else "实际扣款总额")+" · JPY")
             paid.performScrollTo().performTextReplacement("3120")
             tapTag("finance-repay-preview")
@@ -335,6 +353,8 @@ class FinancialRepaymentFlowTest {
             tapTag("finance-flow-back");tapTag("financial-draft-discard")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card)
             ui.onNodeWithTag("finance-overview-next").assertDoesNotExist()
+            ui.onNodeWithTag("finance-overdue-"+bill).scrollIfScrollable()
+            shot("$theme-$language-overdue-count")
             tapTag("finance-overdue-"+bill)
             tapTag("finance-debit-as-shown")
             preview("overdue")
@@ -366,11 +386,25 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("sheet-header").assertDoesNotExist()
             val status=ui.onNodeWithTag("statement-status-"+row)
             status.assertIsDisplayed()
-            status.assert(hasText(if(language=="ja")"一致" else "已匹配") or hasText(if(language=="ja")"照合済み（手動）" else "已匹配（人工核对）"))
+            status.assert(hasText(if(language=="ja")"自動照合" else "自动对上") or hasText(if(language=="ja")"関連付け済み" else "已关联",substring=true))
             shot("$theme-$language-6-return")
             val saved=runBlocking{repo.financialReviewState(book)}
             assertEquals(1,saved.ledger.postings.count{it.accountId==bank&&it.deltaMinor<0})
             assertEquals(800L,saved.ledger.balance(saved.ledger.accounts.first{it.id==card}))
+            ui.runOnIdle{vm.openAccountPage(card,"rules","statement","2026-10")}
+            tapTag("finance-period-2026-09")
+            ui.onNodeWithTag("request-repay").performScrollTo().assert(hasText(if(language=="ja")"記録済みの引落を見る" else "查看已记扣款",substring=true))
+            ui.onNodeWithTag("request-recorded").assert(hasAnyDescendant(hasText(if(language=="ja")"口座からの出金" else "银行出账")))
+            shot("$theme-$language-debit-recorded")
+            tapTag("request-repay");tapTag("finance-flow-close")
+            tapTag("sheet-close")
+            for(account in listOf(card,bank)){
+                ui.runOnIdle{vm.openAccountPage(account,"account-records")}
+                ui.onNodeWithTag("page-scroll").performScrollToNode(hasTestTag("event-$event"))
+                val label=if(account==card){if(language=="ja")"カード債務の減少" else "卡欠款减少"}else if(language=="ja")"口座から出金" else "银行支出"
+                ui.onNodeWithTag("event-$event").assert(hasText(label,substring=true) or hasAnyDescendant(hasText(label,substring=true)))
+                shot("$theme-$language-debit-"+if(account==card)"card" else "bank")
+            }
         }
     }
 

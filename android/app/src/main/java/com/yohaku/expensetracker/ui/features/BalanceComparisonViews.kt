@@ -81,7 +81,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     ReadingPoint.AFTER->word("行后","取引後")
 }
 
-@Composable internal fun BalanceRow(a:AccountEntity,r:BalanceReading,highlight:Boolean=false,manual:Boolean=false) {
+@Composable internal fun BalanceRow(a:AccountEntity,r:BalanceReading,highlight:Boolean=false,manual:Boolean=false,showTitle:Boolean=true) {
     val t=LocalYohaku.current
     val title=if(highlight)word("首个可证不一致行","最初に差を確認できる明細") else r.basis.label()
     val frame=when(t.id){
@@ -95,7 +95,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     val source=if(manual)word("手输观察","手入力") else if(r.derived)word("按原件推算","原本から計算") else word("原件","原本")
     Column(Modifier.fillMaxWidth().then(if(highlight)Modifier.testTag("balance-first-row")else Modifier).then(frame),
         verticalArrangement=Arrangement.spacedBy(3.dp)){
-        YText(title,15,bold=highlight,color=if(highlight)t.warm else t.ink)
+        if(showTitle)YText(title,15,bold=highlight,color=if(highlight)t.warm else t.ink)
         val point=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{" · "+word("扣款","引落")+" "+it}.orEmpty() else " · "+r.point.label()+r.time?.let{" "+it}.orEmpty()
         YText(r.date+point+if(r.label.isBlank())"" else " · "+r.label,12)
         val book=word("账面","帳簿")
@@ -129,7 +129,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val moment=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{word("扣款日 ","引落日 ")+it}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
         YText(r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
         YActionRow {
-            YLink(statementUploadLabel(),{open(target)},Modifier.testTag("balance-gap-image"))
+            YLink(statementUploadLabel(a.type),{open(target)},Modifier.testTag("balance-gap-image"))
             if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
             if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
         }
@@ -213,8 +213,8 @@ private fun BigInteger.amount(a:AccountEntity):String {
     var preview by rememberSaveable(p.batch.id){mutableStateOf(false)}
     var editor by rememberSaveable(p.batch.id){mutableStateOf(false)}
     val proposal=evidence.suggestedOpening.takeIf{evidence.openingBatch==p.batch.id}
-    ThemeAuditPanel(word("余额对照","残高の照合"),Modifier.testTag("balance-comparison")){
-        YText(a.name+" · "+a.currency+" · "+p.file.source,12)
+    ThemeAuditPanel(if(batch.readings.all{it.basis==BalanceBasis.DUE})word("本期应还总额","今回の請求総額")else word("余额对照","残高の照合"),Modifier.testTag("balance-comparison"),caption=word("对照","照合")){
+        YText(a.name+" · "+a.currency,12)
         batch.firstRow?.let{row->
             BalanceRow(a,row,true)
             row.rowId?.let{id->YLink(word("核对此行与账本分录","この明細と帳簿記録を照合"),{onRow(id)})}
@@ -225,7 +225,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val principal=batch.readings.filter{it.basis!=BalanceBasis.DUE}
         val brief=principal.lastOrNull{it.ledger!=null}?:principal.lastOrNull()
         brief?.takeUnless{it==batch.firstRow}?.let{BalanceRow(a,it)}
-        batch.readings.filter{it.basis==BalanceBasis.DUE}.forEach{BalanceRow(a,it)}
+        batch.readings.filter{it.basis==BalanceBasis.DUE}.forEach{BalanceRow(a,it,showTitle=principal.isNotEmpty())}
         val rest=principal.filter{it!=brief && it!=batch.firstRow}
         if(rest.isNotEmpty())YLink(if(expanded)word("收起余额明细","残高明細を閉じる")else word("逐行查看余额","取引ごとの残高を見る"),{expanded=!expanded})
         if(expanded)rest.forEach{BalanceRow(a,it)}

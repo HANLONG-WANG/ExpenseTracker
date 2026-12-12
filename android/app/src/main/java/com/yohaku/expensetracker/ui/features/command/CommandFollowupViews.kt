@@ -24,6 +24,10 @@ import com.yohaku.expensetracker.ui.features.AppViewModel
 import com.yohaku.expensetracker.ui.features.ThemeAuditPanel
 import com.yohaku.expensetracker.ui.features.RecordFacts
 import com.yohaku.expensetracker.ui.features.receiptCurrencyText
+import com.yohaku.expensetracker.ui.features.balanceReviewProjections
+import com.yohaku.expensetracker.ui.features.ReviewComparison
+import com.yohaku.expensetracker.ui.features.postingFacts
+import com.yohaku.expensetracker.ui.features.rowFacts
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
@@ -134,6 +138,17 @@ internal val workflowFieldLabels=mapOf(
 
 @Composable internal fun WorkflowSummary(e:ObjectEffect,s:BookSnapshot,model:ConfirmationModel) {
     val a=e.before as? JsonObject;val b=e.after as? JsonObject
+    if(e.type=="statementAssociation"){
+        val value=b?:a?:return
+        val file=balanceReviewProjections().find{it.batch.id==value["batchId"]?.jsonPrimitive?.content}?.file
+        val row=file?.rows?.find{it.row_id==value["rowId"]?.jsonPrimitive?.content}
+        val post=value["postingJson"] as? JsonObject
+        if(file!=null&&row!=null&&post!=null){
+            val fact=commandJson.decodeFromJsonElement<ReviewedPostingFact>(post)
+            val name=if(fact.eventId !in s.visibleById&&b!=null)resolveName(fact.eventId,s,model)else null
+            ReviewComparison(rowFacts(file,row,separator="\n"),postingFacts(file,fact,s,name,separator="\n"))
+        }
+    }
     if(e.type=="statementNoActivity") {
         val row=requireNotNull(b ?: a)
         val account=resolveName(row.getValue("accountId").jsonPrimitive.content,s,model)

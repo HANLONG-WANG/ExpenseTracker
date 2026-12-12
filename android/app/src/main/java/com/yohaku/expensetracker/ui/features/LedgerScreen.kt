@@ -33,6 +33,14 @@ import java.time.YearMonth
     val settlement=s.settlementByEvent[e.id]
     val transfer=s.transferByEvent[e.id]
     val displaySide=accountId?.let{s.accountEventPostings(e,it)}.orEmpty()
+    val payment=if(kind==EntryKind.REPAYMENT && displaySide.isNotEmpty())s.repayments.find{it.eventId==e.id}else null
+    val paymentLabel=payment?.let{p->
+        val bank=s.accounts.first{it.id==e.accountId}
+        val debt=s.accounts.first{it.id==p.debtAccountId}
+        if(accountId==bank.id)word("银行支出 · 还 ${debt.name}","口座から出金・${debt.name}へ返済")
+        else if(debt.type=="CREDIT")word("卡欠款减少 · 来自 ${bank.name}","カード債務の減少・${bank.name}から")
+        else word("借款减少 · 来自 ${bank.name}","借入残高の減少・${bank.name}から")
+    }
     val displayDate=s.transactionRowDate(e,accountId)
     val accountDelta=displaySide.takeIf{it.isNotEmpty()}?.sumOf{it.deltaMinor}
     val money=if(accountDelta!=null)Money(Currency.valueOf(displaySide.first().currency),if(accountDelta<0)Math.negateExact(accountDelta)else accountDelta)else s.accountMoney(e)
@@ -50,7 +58,7 @@ import java.time.YearMonth
                 }
             Column(Modifier.weight(1f)) {
                 val route=transfer?.let{tr->s.accounts.find{it.id==e.accountId}?.name.orEmpty()+" → "+s.accounts.find{it.id==tr.toAccountId}?.name.orEmpty()}
-                YText(e.merchant.ifBlank{route?:entryKindName(kind)},if(journal)15 else if(objects)12 else 13,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,lineHeightMultiplier=if(journal)22f/15 else if(objects)17f/12 else 19f/13,cssLineBox=true)
+                YText(paymentLabel?:e.merchant.ifBlank{route?:entryKindName(kind)},if(journal)15 else if(objects)12 else 13,balanced=paymentLabel!=null,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,lineHeightMultiplier=if(journal)22f/15 else if(objects)17f/12 else 19f/13,cssLineBox=true)
                 YText((if(showDate)(if(displayDate.take(4)==LocalDate.now().year.toString())displayDate.takeLast(5)else displayDate).replace('-','.')+" · " else "")+if(kind==EntryKind.EXPENSE)s.path(e.categoryId) else entryKindName(kind),if(journal)10 else 8,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=if(journal)15f/10 else if(objects)11f/8 else 13f/8,cssLineBox=true)
                 if(transfer!=null)YText(when{transfer.fromConfirmed&&transfer.toConfirmed->word("两端已确认","両側確認済");transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")},if(journal)10 else 8,color=t.warm)
                 else if(settlement?.confirmed==false)YText(if(kind==EntryKind.REFUND)word("待到账","未入金")else word("换算待确认","換算未確定"),if(journal)10 else 8,color=t.warm)
@@ -61,7 +69,7 @@ import java.time.YearMonth
             Column(Modifier.widthIn(max=170.dp),horizontalAlignment=Alignment.End) {
                 val incoming=if(kind==EntryKind.EXPENSE)false else if(accountDelta!=null)accountDelta>=0 else e.kind in listOf("INCOME","REFUND","BORROWING")
                 // Outside one account's view a transfer only moves money, so it carries no sign.
-                val sign=if(accountDelta==null&&kind==EntryKind.TRANSFER)"" else if(incoming)"+" else "−"
+                val sign=if(payment!=null||accountDelta==null&&kind==EntryKind.TRANSFER)"" else if(incoming)"+" else "−"
                 YText(sign+money.display(),if(objects)19 else 23,number=true,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,letterSpacing=if(journal)-1f else if(objects)-.6f else 0f,lineHeightMultiplier=if(journal)34f/23 else if(objects)27f/19 else 26f/23,cssLineBox=true)
                 YText(s.accounts.find{it.id==(accountId?:e.accountId)}?.name.orEmpty(),if(journal)10 else 8,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=if(journal)15f/10 else if(objects)11f/8 else 13f/8,cssLineBox=true)
             }

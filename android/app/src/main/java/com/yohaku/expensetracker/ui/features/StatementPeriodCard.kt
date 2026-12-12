@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.border
@@ -94,10 +96,10 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         }+if(todos.empty)"" else word(" · 还有 ${todos.count} 项待核","・未照合 ${todos.count} 件")
     }
     if(status==StatementPeriodStatus.SKIPPED)return word("已跳过本期","この期間はスキップ済み")
-    val pending=todos.rows.size+todos.components.size+todos.postings.size+todos.issues.size
+    val pending=todos.count
     val rowCount=evaluation.rows.size
     if(showCompletion) {
-        return if(rowCount>0)word("所列 ${rowCount} 笔已对上，请确认整期资料是否齐全","記載の ${rowCount} 件は照合済み。全期間の資料をご確認ください")
+        return if(rowCount>0)word("原件 ${rowCount} 行已对上，请确认整期资料是否齐全","原本 ${rowCount} 行は照合済み。全期間の資料をご確認ください")
             else if(evaluation.components.isNotEmpty())word("组成已核清，确认后本期完成","内訳は照合済み。確認で完了")
             else word("资料中没有交易，确认后本期完成","資料に取引はありません。確認で完了")
     }
@@ -111,7 +113,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     val blocked=evaluation.conflicts.any{it.date in gap.from.toString()..gap.to.toString()}
                     when {
                         cloudTask!=null->word("本机尚无这段明细","この期間の明細は端末に未保存です")
-                        gap.from==start && gap.to==end->if(blocked)word("可对照银行 App 逐笔核对，或上传银行明细","銀行アプリで一件ずつ照合するか、明細をアップロードしてください")
+                        gap.from==start && gap.to==end->if(blocked)word("可对照官方明细逐笔核对，或上传明细截图","公式明細で一件ずつ照合するか、明細の画像をアップロードしてください")
                             else word("本期还没有资料：补截图或确认无交易","この期間の資料がありません。画像を追加するか取引なしを確認")
                         blocked->word("还差 $range 的截图","$range の画像が必要")
                         else->word("还差 $range：补截图或确认无交易","$range の資料待ち。画像を追加するか取引なしを確認")
@@ -133,7 +135,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
 }
 
 @Composable internal fun StatementPeriodCard(s:BookSnapshot,account:AccountEntity,p:StatementDuePeriod,hasNext:Boolean,nextAccount:String?,year:Int,
-    onReview:(String,String)->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
+    onRequest:(String)->Unit,onReview:(String,String)->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
     tasks:List<Pair<CloudTaskView,StatementTaskLocation>>,taskLine:@Composable (CloudTaskView,StatementTaskLocation)->Unit,previous:Boolean=false,onImport:(StatementImportSeed)->Unit,onSkip:()->Unit,onRestore:()->Unit,onDone:()->Unit) {
     val facts=p.evaluation
     val from=facts.from
@@ -143,12 +145,12 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val needsInfo=p.cloudTask?.phase==CloudPhase.NEEDS_INFO && p.status==StatementPeriodStatus.MISSING && p.todos.empty
     val complete=p.closed && p.status==StatementPeriodStatus.COMPLETE
     val dates=periodTitle(p.start,p.end,year)
-    val uploadLabel=statementUploadLabel()
+    val uploadLabel=statementUploadLabel(account.type)
     @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(uploadLabel,{
         onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
             batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
     },modifier.testTag("statement-due-import-$id"),primary=primary)
-    ThemeAuditPanel(dates,Modifier.testTag("statement-due-$id"),caption=word("账期统计区间","照合期間の集計")) {
+    ThemeAuditPanel(dates,Modifier.testTag("statement-due-$id"),caption=word("账期统计区间","照合期間の集計"),showRule=false) {
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
@@ -159,7 +161,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             val summary=if(needsInfo && p.closed)word("云端待补资料，请查看任务中的补充要求。","クラウドで追加資料を求めています。タスクの依頼内容を確認してください。") else if(complete)null else p.summary(year,showCompletion)
             if(p.unfinished && !showCompletion && facts.rows.isNotEmpty()) {
                 val checked=facts.rows.count{it.resolved}
-                YText(word("本期所列明细已对上 $checked / ${facts.rows.size} 笔","この期間の記載明細 · 照合済み $checked / ${facts.rows.size} 件"),13,color=t.muted)
+                YText(word("本期原件已对上 $checked / ${facts.rows.size} 行","今回の原本明細 照合済み $checked / ${facts.rows.size} 行"),13,color=t.muted)
             }
             val singleGap=p.gaps.singleOrNull()
             val statusGap=singleGap?.takeIf{
@@ -183,11 +185,11 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 if(!samePeriod)YLink(word("重新核实这段时间","この日付範囲を再確認"),{onReview(status.row.from,status.row.to)})
             }
             if(complete) {
-                val manualIds=p.history.filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
-                    .flatMap{it.evaluation.postings}.map{it.posting.id}.toSet()
-                val n=facts.rows.count{it.resolved}+facts.postings.count{it.posting.id in manualIds && facts.rows.none{r->r.posting?.postingId==it.posting.id}}
-                YText(if(manualIds.isEmpty())word("整期资料已齐 · 已核 $n 笔","全期間の資料確認済み · 照合済み $n 件")
-                    else word("本期已完成 · 已核 $n 笔","この期間の照合が完了 · $n 件"),19,Modifier.testTag("statement-complete-$id"))
+                val manualIds=p.history.manuallyChecked()
+                val n=facts.rows.count{it.resolved}
+                val extra=facts.postings.count{it.posting.id in manualIds && facts.rows.none{r->r.posting?.postingId==it.posting.id}}
+                YText(word("本期已完成","この期間の照合が完了"),19,Modifier.testTag("statement-complete-$id"))
+                YText(word("原件 $n 行已对上","原本 $n 行照合済み")+if(extra>0)word(" · 另核账本 $extra 笔","・帳簿 $extra 件を追加確認")else "",14)
                 if(p.balanceDifferences.isNotEmpty()) {
                     val n=p.balanceDifferences.size
                     YText(word("余额有 $n 处差异","残高差 $n 件"),14,bold=true,color=t.warm)
@@ -289,7 +291,25 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 p.balanceDifferences.forEach{BalanceRow(account,it.reading)}
             }
             if(p.cardDues.isNotEmpty() || p.cardRequest!=null)YText(word("本期应付","当期の請求額"),14,bold=true)
-            p.cardDues.forEach{BalanceRow(account,it.reading)}
+            p.cardDues.forEach{gap->
+                BalanceRow(account,gap.reading,showTitle=false)
+                val batch=gap.batchId
+                val file=p.batches.find{it.batch.id==batch}?.file
+                val info=file?.statement_info
+                if(batch!=null&&info?.scope=="whole_period"){
+                    val saved=p.cardRequest?.takeIf{it.sourceBatchId==batch}
+                    val noMonth=info.original_period==null && info.closing_date==null && saved==null
+                    if(gap.reading.ledger==null)YText(when{
+                        noMonth->word("缺原件账期月份","原本の締め月が不明")
+                        info.payment_date==null->word("缺扣款日","引落日が不明")
+                        (saved?.basis?:info.amount_basis) in setOf(null,"unknown")->word("缺金额口径","金額の基準が不明")
+                        info.status!="confirmed"->word("原件金额未确定","原本の金額が未確定")
+                        facts.components.any{!it.resolved}||info.components_complete!=true->word("组成未核","内訳が未照合")
+                        else->word("账单未确认","請求が未確定")
+                    },13,color=t.warm)
+                    YLink(if(noMonth)word("选择账期","照合期間を選択")else word("核对本期应付","今回の請求を確認"),{onRequest(batch)},Modifier.testTag("period-request-$batch"))
+                }
+            }
             p.cardRequest?.let{PeriodFact(it.paymentDate,word("还款请求","支払請求"),financialAmount(Currency.valueOf(it.currency),it.amountMinor))}
         }
     }
@@ -326,7 +346,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
 @Composable internal fun StatementDeclarationConfirmSheet(evidence:StatementEvidence,vm:AppViewModel,accountId:String,
     from:String,to:String,onClose:()->Unit,onBatch:(String,String?,Int?)->Unit,onPosting:(DeclarationPosting)->Unit,
     whole:Boolean=true,onEdit:(DeclarationPosting)->Unit=onPosting,onAdd:((EntryKind)->Unit)?=null,
-    checked:List<String> = emptyList(),onCheck:(String,Boolean)->Unit={_,_->},onSaved:()->Unit=onClose) {
+    focusPosting:String?=null,checked:List<String> = emptyList(),onCheck:(String,Boolean)->Unit={_,_->},onSaved:()->Unit=onClose) {
     val snapshot=evidence.snapshot
     val account=snapshot.accounts.first{it.id==accountId}
     val files=remember(evidence){evidence.reviews.associate{it.batch.id to it.file.source}}
@@ -340,7 +360,21 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val mode=facts.mode()
     val manual=mode==StatementDeclarationMode.MANUAL
     val members=facts.postings.map{it.member()}
-    val checkedMembers=members.filter{Json.encodeToString(it) in checked}.toSet()
+    val linked=facts.rows.mapNotNull{it.posting?.postingId}.toSet()
+    val matched=facts.postings.filter{it.posting.id in linked}
+    val unmatched=facts.postings-matched.toSet()
+    // Store overrides, including explicit unchecks. Re-importing the source or changing the member resets that choice.
+    val keys=facts.postings.associate{post->
+        val key=post.explainedBy
+        post.member() to (Json.encodeToString(post.member())+"|$key|${facts.sourceTimes[key?.batchId]}|${post.posting.id in linked}")
+    }
+    val checkedMembers=members.filter{m->val key=keys.getValue(m)
+        ("+$key" in checked || m.postingId in linked && "-$key" !in checked)
+    }.toSet()
+    var expanded by remember(from,to){mutableStateOf(false)}
+    val requester=remember{BringIntoViewRequester()}
+    if(focusPosting!=null&&manual)LaunchedEffect(focusPosting){withFrameNanos{};requester.bringIntoView()}
+
     var confirming by remember(facts){mutableStateOf(false)}
     fun submit() {
         if(submitting)return
@@ -355,40 +389,35 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         },onComplete={submitting=false}){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen,checkedMembers)}
     }
     if(confirming) {
-        YSheet(if(whole)word("确认本期清单","期間の明細を確定") else word("确认这段时间的清单","この日付範囲の明細を確定"),{if(!submitting)confirming=false}) {
-            ThemeAuditPanel(account.name) {
+        YSheet(if(whole)word("确认本期清单","期間の明細を確定") else word("确认这段时间的清单","この日付範囲の明細を確定"),{if(!submitting)confirming=false},showCaption=false) {
+            ThemeAuditPanel(account.name,showCaption=false,showRule=false) {
                 YText(rangeText(from,to),16,bold=true)
-                YText(word("已对照银行 App 核对 ${members.size} 笔。请确认银行在这段时间没有其他交易。",
-                    "銀行アプリと ${members.size} 件を照合しました。この期間にほかの取引がないことを確認してください。"),14)
+                YText(word("已对照官方明细核对 ${members.size} 笔。请确认${account.name}在这段时间没有其他交易。",
+                    "公式明細と ${members.size} 件を照合しました。この期間に${account.name}のほかの取引がないことを確認してください。"),14)
             }
             YButton(facts.confirmLabel(whole),::submit,Modifier.testTag("manual-period-confirm"),primary=true,enabled=!busy && !submitting)
         }
         return
     }
-    YSheet(if(manual)word("对照银行 App 逐笔核对","銀行アプリと一件ずつ照合")else word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
-        ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet")) {
+    YSheet(if(manual)word("对照${account.name}官方明细逐笔核对","${account.name}の公式明細と一件ずつ照合")else word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()},showCaption=false) {
+        ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet"),showCaption=false,showRule=false) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 YText(periodTitle(LocalDate.parse(from),LocalDate.parse(to),LocalDate.now(vm.repository.clock).year),16,bold=true)
                 facts.previous?.let{old->YText(word("这次确认将替换同一起日的区间","今回の確認で同じ開始日の確認を置き換えます")+
                     " · "+rangeText(old.from,old.to),13,color=LocalYohaku.current.warm)}
                 if(changed)YText(word("资料已变化，请再核对以下清单。","資料が変わりました。以下の明細を再確認してください。"),13,color=LocalYohaku.current.warm)
                 val sources=facts.sourceTimes.keys.mapNotNull(files::get).distinct()
-                sources.singleOrNull()?.let{YText(it,13,color=LocalYohaku.current.muted)}
                 evidence.reviews.filter{it.batch.id in facts.sourceTimes}.forEach{review->
                     val info=review.file.statement_info
                     val total=info?.total
                     if(info?.scope=="whole_period" && total!=null){
-                        val listed=facts.rows.filter{it.key.batchId==review.batch.id && it.source.settlement.currency==total.currency}
-                            .sumOf{it.source.settlement.amount.toBigDecimal() * if(it.source.direction=="out")java.math.BigDecimal.ONE else java.math.BigDecimal.ONE.negate()}
-                        val difference=total.amount.toBigDecimal()-listed
-                        if(difference.signum()!=0)YText(word("原件整期应付","原本の期間請求総額")+" "+receiptCurrencyText(total.amount,total.currency)+
-                            " · "+word("本清单净额","この一覧の差引額")+" "+receiptCurrencyText(listed.toPlainString(),total.currency)+
-                            " · "+word("差额","差額")+" "+receiptCurrencyText(difference.toPlainString(),total.currency),13,color=LocalYohaku.current.warm)
+                        YText(word("原件整期应付","原本の今回請求額")+" "+receiptCurrencyText(total.amount,total.currency),14,bold=true)
+                        YText(word("本清单核对的是这段时间的交易，不与整期金额相减","この一覧は期間内の取引の照合で、請求額とは差し引きしません"),12,color=LocalYohaku.current.muted)
                     }
                 }
                 val importedCount=facts.rows.count{it.resolved}
-                if(!manual || facts.rows.isNotEmpty())YText(word("已核明细 $importedCount 笔","照合済み明細 $importedCount 件"),15,bold=true)
-                facts.rows.sortedBy{it.source.date}.forEach{item->
+                if(!manual || facts.rows.isNotEmpty())YText(word("已核原件 $importedCount 行","照合済み原本 $importedCount 行"),15,bold=true)
+                facts.rows.filter{!manual||it.posting==null}.sortedBy{it.source.date}.forEach{item->
                     val row=item.source
                     val amount=(if(row.direction=="out")"−" else "+")+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
                     PeriodFact(row.date,row.summary,amount)
@@ -401,7 +430,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     }
                     if(!item.resolved)YButton(word("核对这笔","この明細を照合"),{onBatch(item.key.batchId,item.key.rowId,null)})
                 }
-                facts.components.forEach{part->
+                facts.components.filter{!manual||!it.resolved||it.source.row_id==null}.forEach{part->
                     val amount=part.source.amount ?: part.link?.suppliedAmount
                     PeriodFact(rangeText(part.dates.start,part.dates.endInclusive),componentLabel(part.source.kind)+
                         part.source.source_ref?.let{" · "+it}.orEmpty(),amount?.let{receiptCurrencyText(it.amount,it.currency)})
@@ -410,9 +439,9 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                     if(reference.isNotBlank())YText(reference,12,color=LocalYohaku.current.muted)
                     if(!part.resolved)YButton(word("核实这项组成","この内訳を確認"),{onBatch(part.batchId,null,part.index)})
                 }
-                if(manual && checkedMembers.size<members.size)YLink(word("全部标为已对上","すべて照合済みにする"),{members.filterNot{it in checkedMembers}.forEach{onCheck(Json.encodeToString(it),true)}},Modifier.testTag("manual-check-all"))
-                if(manual)YText(word("已对上 ${checkedMembers.size} / ${members.size} 笔","照合済み ${checkedMembers.size} / ${members.size} 件"),16,bold=true)
-                (if(manual)facts.postings.sortedBy{it.date} else facts.conflicts).forEach{post->
+                if(manual && checkedMembers.size<members.size)YLink(word("全部标为已对上","すべて照合済みにする"),{members.filterNot{it in checkedMembers}.forEach{onCheck(keys.getValue(it),true)}},Modifier.testTag("manual-check-all"))
+                if(manual)YText(word("账本已勾选 ${checkedMembers.size} / ${members.size} 笔","帳簿のチェック済み ${checkedMembers.size} / ${members.size} 件"),16,bold=true)
+                @Composable fun postingRow(post:DeclarationPosting){
                     val event=snapshot.visibleById[post.posting.eventId]
                     val label=if(post.posting.confirmed)word("缺少对应原件","対応する原本なし")else word("账目尚未确认","記録が未確定")
                     val money=Money(Currency.valueOf(post.posting.currency),post.posting.deltaMinor)
@@ -422,13 +451,32 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                         sign+receiptCurrencyText(money.decimal.abs().toPlainString(),post.posting.currency))
                     if(manual){
                         val member=post.member()
-                        YText(post.date+" · "+name+" · "+sign+receiptCurrencyText(money.decimal.abs().toPlainString(),post.posting.currency),13,bold=true)
+                        val original=facts.rows.find{it.posting?.postingId==member.postingId}
+                        val file=original?.let{r->evidence.reviews.first{it.batch.id==r.key.batchId}.file}
+                        val modifier=if(member.postingId==focusPosting)Modifier.bringIntoViewRequester(requester).background(LocalYohaku.current.soft)else Modifier
+                        if(file!=null)YText(rowFacts(file,original.source),12,color=LocalYohaku.current.muted)
+                        YText(post.date+" · "+name+" · "+sign+receiptCurrencyText(money.decimal.abs().toPlainString(),post.posting.currency),13,modifier,bold=true)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                        YToggle(word("已对上","照合済み"),member in checkedMembers,{onCheck(Json.encodeToString(member),it)},
+                        YToggle(if(member in checkedMembers)word("✓ 我已核实","✓ 確認済み")else word("待我核实","未確認"),member in checkedMembers,{onCheck(keys.getValue(member),it)},
                             Modifier.weight(1f).testTag("manual-check-"+member.postingId))
                         YLink(word("编辑","編集"),{onEdit(post)},Modifier.testTag("manual-edit-"+member.postingId))}
                     }else if(event!=null)YButton(word("查看对应账目","対応記録を見る"),{onPosting(post)})
                 }
+                if(manual){
+                    if(matched.isNotEmpty()){
+                        val n=matched.size
+                        val suffix=if(matched.all{it.member() in checkedMembers})word("（已勾选）","（チェック済み）")else ""
+                        YLink(word("已与原件对上 · $n 笔","原本と照合済み・$n 件")+suffix+if(expanded)" ▴"else" ▾",{expanded=!expanded},Modifier.testTag("manual-matched"))
+                        if(expanded)matched.sortedBy{it.date}.forEach{postingRow(it)}
+                    }
+                    if(unmatched.isNotEmpty()){
+                        val left=unmatched.count{it.member() !in checkedMembers}
+                        val label=if(left==unmatched.size)word("待对照官方明细 · $left 笔","公式明細で確認・$left 件")
+                            else if(left==0)word("已对照官方明细 · ${unmatched.size} 笔","公式明細で確認済み・${unmatched.size} 件")else word("对照官方明细 · 还需核实 $left 笔","公式明細で確認・残り $left 件")
+                        YText(label,15,Modifier.testTag("manual-pending"),bold=true)
+                        unmatched.sortedBy{it.date}.forEach{postingRow(it)}
+                    }
+                }else facts.conflicts.forEach{postingRow(it)}
                 for(issue in facts.issues){
                     YText(issue.text,13,color=LocalYohaku.current.warm)
                     YButton(word("处理资料疑点","資料の疑問点を確認"),{onBatch(issue.batchId,null,null)})
@@ -439,7 +487,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         }
         if(onAdd!=null) {
             var adding by remember{mutableStateOf(false)}
-            YLink(word("银行有，账本没有 · 补记","銀行にだけある取引を記録"),{adding=!adding},Modifier.testTag("manual-add"))
+            YLink(word("官方明细有、账本没有 · 补记","公式明細にだけある取引を記録"),{adding=!adding},Modifier.testTag("manual-add"))
             if(adding)YActionRow {
                 YButton(word("补记支出","支出を記録"),{onAdd(EntryKind.EXPENSE)},Modifier.testTag("manual-add-expense"),inline=true)
                 if(account.type=="BANK")YButton(word("补记收入","収入を記録"),{onAdd(EntryKind.INCOME)},inline=true)
@@ -448,7 +496,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         val ready=facts.eligible(mode) && (!manual || checkedMembers.size==members.size)
         if(!ready)YText(if(manual && facts.eligible(mode))word("请先勾选每笔已对上的账目。","一致した記録すべてにチェックしてください。")
             else word("请先处理上述未核项目。","上記の未解決項目を先に確認してください。"),14,Modifier.testTag("no-activity-conflicts"))
-        YButton(if(manual && whole)word("核实本期清单","期間の明細を確認") else if(manual)word("核实这段时间的清单","この日付範囲の明細を確認") else facts.confirmLabel(whole),
+        YButton(if(manual && whole)word("核实本期清单","期間の明細を確認") else if(manual)word("确认这段时间的清单","この日付範囲の明細を確定") else facts.confirmLabel(whole),
             {if(manual)confirming=true else submit()},Modifier.testTag("no-activity-confirm"),primary=true,enabled=!submitting && !busy && ready)
     }
 }

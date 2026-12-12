@@ -111,24 +111,24 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
         if(r==null) {
             FinancialDraftNotice()
             val parent=f.currentArrangements.firstOrNull{it.targetPlanId==source.id}
-            if(parent!=null&&onParent!=null)ThemeAuditPanel(word("上一步已办理安排","前の手続き済み予定")) {
+            if(parent!=null&&onParent!=null)ThemeAuditPanel(word("上一步已办理安排","前の手続き済み予定"),showCaption=false) {
                 YText(source.name,14)
                 YText(word("先核对上一步，再确认本次可转本金与退款份额。返回后保留本页输入，不沿用旧预览或确认。","前の予定を確認してから、今回移せる元金・返金の持分を確認します。戻ると入力を保持し、古いプレビューや確認は引き継ぎません。"),11)
                 YButton(word("核对上一步安排","前の予定を確認"),{onParent(parent.targetPlanId)},Modifier.testTag("reconciliation-parent-${parent.targetPlanId}"))
             }
             if(changedBills.isNotEmpty())YText(word("原账单已更新，已采用最新待付金额与拆分；其他输入仍保留。","元の請求が更新されたため、最新の未払額・内訳を採用しました。他の入力は保持しています。"),11,Modifier.testTag("reconciliation-bills-refreshed"))
-            if(sourcePool!=null)ThemeAuditPanel(word("原循环还款计划与转出安排","元の循環返済プランと移行先")) {
+            if(sourcePool!=null)ThemeAuditPanel(word("原循环还款计划与转出安排","元の循環返済プランと移行先"),showCaption=false) {
                 YText(source.name,14)
                 f.poolArrangements(source.id).filter{change->!f.isPoolReturn(change,source.id)&&vm.repository.arrangementBaselineIssue(s,f,f.plans.first{it.id==change.targetPlanId})!=null}.forEach{change->
                     if(onParent!=null)YButton(word("先核对并入来源：","先に統合元を確認：")+f.plans.first{it.id==change.targetPlanId}.name,{onParent(change.targetPlanId)},Modifier.testTag("reconciliation-pool-source-${change.targetPlanId}"))
                 }
                 YText(word("核对生效日当时的循环还款计划来源和本次转出金额。后续正常新增仍归原循环还款计划；退款须明确分给本次新安排多少，其余保留原循环还款计划。原循环还款计划共同付款与新安排一起重算，仍有其他待核对安排时会保留提示。","適用日時点の循環返済プラン元データと今回の移行額を確認します。その後の通常利用は元の循環返済プランに残ります。返金のうち今回の移行先から減らす額を明示し、残りは元の循環返済プランに充当します。共同支払と移行先を再計算し、他に要確認の予定があれば通知を保持します。"),11)
             }
-            if(destinationPool!=null)ThemeAuditPanel(word("循环还款计划","共同支払循環返済プラン")) {
+            if(destinationPool!=null)ThemeAuditPanel(word("循环还款计划","共同支払循環返済プラン"),showCaption=false) {
                 YText(destinationPool.name,14)
                 YText(word("这里只核对本次并入的来源本金。以下循环还款计划账单属于全部共同义务，不是这一笔来源的专属余额；原循环还款计划与本次重核一并保存。","ここで確認する移行元金は今回統合した元データ分です。以下の循環返済プラン請求は全体の共同債務であり、この元データ専用の残高ではありません。再確認と元の循環返済プランを一緒に保存します。"),11)
             }
-            ThemeAuditPanel(target.name) {
+            ThemeAuditPanel(target.name,showCaption=false) {
                 YText(word("原办理记录保留。核对当前来源、退款与各期剩余义务；不重复付款，也不增加消费或欠款。","元の手続き記録を保持します。現在の元データ・返金・各回の残額を確認し、支払・支出・借入残高を重複作成しません。"),12)
                 RecordFacts(listOf((if(sourcePool==null)word("当前来源本金","元データ元金")else word("生效日原循环还款计划本金 / 转出前","移行前元金")) to (physical.grossMinor?.let{Money(c,it).display()}?:word("待核对清偿归属","返済の帰属を要確認")),word("原办理转入本金","当初の元金") to Money(c,f.arrangements.first{it.id==applied.id}.principalMinor).display()))
                 if(!physical.exists)YText(word("原来源已删除。可先恢复原记录；若平台也已取消，可将当前转入本金及各期待付核对为0。实际清偿不会被删除。","元の記録は削除済みです。先に復元するか、返済先でも取消済みなら移す元金・各回残額を0として確認できます。実際の返済は削除しません。"),11,color=LocalYohaku.current.warm)
@@ -255,7 +255,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
 }
 
 @Composable internal fun FinancialReconciliationHistory(r:ArrangementReconciliation,c:Currency,zone:ZoneId) {
-    ThemeAuditPanel(word("重核记录","再確認"),Modifier.testTag("reconciliation-history")) {
+    ThemeAuditPanel(word("重核记录","再確認"),Modifier.testTag("reconciliation-history"),showCaption=false) {
         FinancialTime(Instant.parse(r.recordedAt),zone,"reconciliation",record=true)
         RecordFacts(listOf(word("来源本金","元の元金") to (r.source.grossMinor?.let{Money(c,it).display()}?:word("未知","不明")),word("核对转入本金","移行元金") to Money(c,r.input.principalMinor!!).display(),word("来源未排期本金","未予定元金") to Money(c,r.unassignedOriginalMinor).display()))
         r.refunds.forEach{YText(it.fact.date+" · "+Money(c,it.fact.principalMinor).display()+" → "+Money(c,it.targetMinor).display(),12)}

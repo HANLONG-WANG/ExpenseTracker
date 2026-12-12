@@ -1,6 +1,16 @@
-# 余量 Android · 1.0.0
+# 余量 Android · 1.0.1
 
-原生 Kotlin / Compose 本地记账应用。当前版本 1.0.0/code6 发布核对、还款及账户页验收修复。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
+原生 Kotlin / Compose 本地记账应用。当前版本 1.0.1/code7 更新原件关联、期初核对、逐笔清单和还款草稿。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
+
+## 流水核对与还款（2026-12-12）
+
+[1.0.1 行为与验证说明](../docs/plans/jcb-recon-fix-plan.md)覆盖原件和账本对照、关联预览与撤销、期初三步校正、手动清单预勾、重复计数及扣款草稿。Room v53、备份格式与云端协议保持不变。备份不含云端原图。
+
+- 全量 JVM 共 297 项，296 项通过，本机 CSV 样本统计 1 项按条件跳过。8 个相关仪器测试类在默认参数下返回 `OK (42 tests)`，其中跨进程专项需要单独指定 `processPhase`，本轮未执行该专项。
+- API 36 模拟器使用 1080×2340、density 450、fontScale 1.0，按 `looks=all`、`visual=true` 检查三套主题的中日文界面，覆盖 82 个合成场景、492 张截图。已核对三种金额、草稿刷新、关联与解除、期初校正、手工核对、已记扣款和两端流水，修正重复提示、计数单位、双栏留白与标题折行。测试结束后恢复 1170×2532、density 480、fontScale 1.0。
+- 开发包及正式包构建成功，版本均为 1.0.1/code7，签名及 SHA-256 已核验。正式包沿用原发行证书。本轮未导入个人备份，未连接真实云端。
+
+第 1 轮审查修复后，18 项相关仪器测试通过。再次按三主题和中日文逐张检查 72 个场景的 432 张截图，验证同一会话内解除关联后不再沿用原选择、账期模式继续定位建账日前消费，以及对照块、补记、已记扣款与逐笔清单的显示。上述模拟器设置已恢复。
 
 ## 核对 / 还款 / 账户页验收修复（2026-12-11）
 
@@ -34,16 +44,16 @@
 
 ## 安装包
 
-- [正式APK 1.0.0](artifacts/yohaku-release-1.0.0.apk) · [SHA-256](artifacts/yohaku-release-1.0.0.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
-- [开发APK 1.0.0](artifacts/yohaku-dev-1.0.0.apk) · [SHA-256](artifacts/yohaku-dev-1.0.0.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
-- Android 10+（minSdk29）、target/compile SDK37、versionCode6、Room v53。三主题、中日文按账本保存。
+- [正式APK 1.0.1](artifacts/yohaku-release-1.0.1.apk) · [SHA-256](artifacts/yohaku-release-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
+- [开发APK 1.0.1](artifacts/yohaku-dev-1.0.1.apk) · [SHA-256](artifacts/yohaku-dev-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
+- Android 10+（minSdk29）、target/compile SDK37、versionCode7、Room v53。三主题、中日文按账本保存。
 - 开发包可覆盖原开发版本。正式包独立安装，与开发包并存，不自动转移开发包资料。覆盖升级不要先卸载；卸载或清除应用存储会删除账本与内部附件。提供手动本地完整备份/恢复，系统云备份仍关闭。
 - 当前仅专用API36模拟器验证，用户实机未连接。精简实机检查、密钥位置和完整安装升级说明见[发行说明](RELEASE.md)。
 
 ```sh
 adb devices
-adb -s <serial> install -r artifacts/yohaku-dev-1.0.0.apk
-adb -s <serial> install -r artifacts/yohaku-release-1.0.0.apk
+adb -s <serial> install -r artifacts/yohaku-dev-1.0.1.apk
+adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
 ```
 
 历史交付：[E 0.5.0 正式包](artifacts/yohaku-release-0.5.0.apk)、[E 0.5.0 开发包](artifacts/yohaku-dev-0.5.0.apk)、[D 0.4.0](artifacts/yohaku-phase-d-0.4.0.apk)、[C 0.3.0](artifacts/yohaku-phase-c-0.3.0.apk)、[B 0.2.0](artifacts/yohaku-phase-b-0.2.0.apk)、[A 0.1.0](artifacts/yohaku-phase-a-0.1.0.apk)。这些历史包不包含阶段E的真实通知/定位和完整资料管理。

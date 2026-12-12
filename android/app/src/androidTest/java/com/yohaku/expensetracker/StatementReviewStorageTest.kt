@@ -83,10 +83,19 @@ class StatementReviewStorageTest {
         val all=state().reviewStatements(db.fileWorkflowDao().statements(book).first(),emptyList())
         assertTrue(all.all{it.result.exact.isEmpty()})
         val id=all.first().result.differences.single().candidatePostingIds.single()
+        assertEquals(2,all.first().contenders.getValue(id).size)
         assertEquals(listOf(id),all.last().result.differences.single().candidatePostingIds)
         repo.acceptStatementDifference(repo.previewStatementDifference(book,b.file_id,b.rows.single().row_id,id,"指定"))
         val now=state().reviewStatements(db.fileWorkflowDao().statements(book).first(),db.fileWorkflowDao().decisions(book).first())
         assertTrue(now.last().decisions.single().active);assertTrue(now.first().result.exact.isEmpty())
+        assertEquals(listOf(a.file_id to a.rows.single().row_id),now.first().contenders[id])
+        val unlink=repo.previewStatementActions(book,b.file_id,listOf(StatementAction.Unlink(b.rows.single().row_id)))
+        assertEquals(1,db.fileWorkflowDao().decisions(book).first().size)
+        assertTrue(repo.commitStatementActions(unlink))
+        assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
+        val scope="batch:"+b.file_id
+        repo.undoLocalReview(book,scope,db.fileWorkflowDao().localUndo(book,scope)!!.token)
+        assertEquals(id,db.fileWorkflowDao().decisions(book).first().single().postingId)
     }
     @Test fun exactReservationsAndBookAccountDirectionAndPreviewRaceAreEnforced()=runBlocking {
         val event=repo.saveEntry(book,draft())

@@ -32,18 +32,31 @@ internal fun requestId(book:String,account:String,month:String,currency:String)=
 internal fun FinancialRequestEntity.facts():RequestFacts=FileProtocols.json.decodeFromString(factsJson)
 internal fun FinancialGraph.currentRequests()=requests.groupBy{it.requestId}.values.map{list->list.maxBy{it.version}}
 /** A source header can state the gross amount while bill details still await reconciliation. */
-internal data class StatementSourceTotal(val money:Money,val status:String?)
+internal data class StatementSourceTotal(val money:Money,val status:String?,val closing:String?=null,val month:String?=null)
 internal fun FinancialGraph.statementTotalsByDebitDate():Map<Pair<String,String>,StatementSourceTotal> =
     statementBatches.mapNotNull{batch->
         val info=FileProtocols.statement(batch.originalJson).statement_info?:return@mapNotNull null
         val total=info.total?:return@mapNotNull null
         val date=info.payment_date?:return@mapNotNull null
-        if(info.scope=="whole_period")(batch.accountId to date) to StatementSourceTotal(Money.parse(total.amount,Currency.valueOf(total.currency)),info.status) else null
+        if(info.scope=="whole_period")(batch.accountId to date) to StatementSourceTotal(Money.parse(total.amount,Currency.valueOf(total.currency)),info.status,info.closing_date,info.original_period?:info.closing_date?.take(7)) else null
     }.groupBy({it.first},{it.second}).mapNotNull{(key,values)->
         val money=values.map{it.money}.distinct().singleOrNull() ?: return@mapNotNull null
         val status=listOf("confirmed","provisional").firstOrNull{status->values.any{it.status==status}}
-        key to StatementSourceTotal(money,status)
+        val confirmed=values.filter{it.status==status}
+        key to StatementSourceTotal(money,status,confirmed.map{it.closing}.distinct().singleOrNull(),confirmed.map{it.month}.distinct().singleOrNull())
     }.toMap()
+
+internal fun BookSnapshot.recordedPeriodPayments(accountId:String,bills:Set<String>,requestId:String?,date:String?,payer:String?):List<EventEntity> {
+    val allocated=repaymentAllocations.filter{it.billId in bills}.map{it.eventId}.toSet()
+    return repayments.filter{p->p.debtAccountId==accountId && (p.eventId in allocated ||
+        requestId!=null && p.requestId==requestId ||
+        date!=null && p.periodPaymentDate==date && visibleById[p.eventId]?.accountId==payer)}
+        .mapNotNull{visibleById[it.eventId]}
+}
+
+internal fun PeriodComposition.periodLocalTotal(adjustmentMinor:Long)=bills.map{it.grossMinor()}.knownTotal()
+    ?.takeUnless{bills.isEmpty()&&unknown.any{it in setOf("BILLING_MONTH_REQUIRED","UNSCHEDULED_PURCHASE")}}
+    ?.let{Math.addExact(Math.addExact(it,adjustmentMinor),refunds.sumOf{r->r.minor})}
 
 internal fun FinancialStatementRow.grossMinor():Long? = if(!comparableAmount)null else
     Math.addExact(grossEstimateDifference,Math.addExact(outstanding.totalMinor,Math.addExact(outstanding.paidPrincipalMinor,outstanding.paidFeeMinor)))
@@ -182,18 +195,18 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         matched+=options.filter{it.key in resolved}.mapNotNull{it.sourceRow}
         pending.removeAll(matched)
         for((index,c) in parts.withIndex()) {
-            if(index in resolvedIndices)continue
+            if(index in resolvedIndices || c.row_id in pending)continue
             if(c.needsPeriodLink()&&active.none{it.index==index}||
                 !c.needsPeriodLink()&&(c.row_id==null||c.row_id !in matched))pending+="component:$index"
         }
         pending+=p.result.ledgerOnly
     }
     val complete=p!=null&&p.file.complete&&p.file.issues.isEmpty()&&p.file.statement_info?.components_complete==true
-    val details=complete&&p.file.statement_info?.status!="provisional"&&pending.isEmpty()&&composition.unknown.none{it !in setOf("STATEMENT_PARTIAL","STATEMENT_COMPONENT_PENDING","STATEMENT_PROVISIONAL")}&&rows.all{it.bill.id in verified}&&
+    val details=complete&&p.file.statement_info.status!="provisional"&&pending.isEmpty()&&composition.unknown.none{it !in setOf("STATEMENT_PARTIAL","STATEMENT_COMPONENT_PENDING","STATEMENT_PROVISIONAL")}&&rows.all{it.bill.id in verified}&&
         (rows.isNotEmpty()||p.file.rows.isEmpty()&&parts.isEmpty()||adjustments.isNotEmpty())
     val distinctAdjustments=adjustments.distinctBy{it.key}
     val adjustmentMinor=distinctAdjustments.sumOf{it.minor}
-    val local=rows.map{it.grossMinor()}.knownTotal()?.takeUnless{rows.isEmpty()&&composition.unknown.any{issue->issue in setOf("BILLING_MONTH_REQUIRED","UNSCHEDULED_PURCHASE")}}?.let{Math.addExact(Math.addExact(it,adjustmentMinor),composition.refunds.sumOf{r->r.minor})}
+    val local=composition.periodLocalTotal(adjustmentMinor)
     val covered=rows.filter{input.coverage=="period"||it.bill.id in input.billIds}
     val coveredSum=covered.map{it.grossMinor()}.knownTotal()?.let{Math.addExact(Math.addExact(it,adjustmentMinor),composition.refunds.filter{r->input.coverage=="period"||r.billId in input.billIds}.sumOf{r->r.minor})}
     val incomparable=input.coverage=="unknown"||input.basis=="unknown"||input.coverage=="period"&&

@@ -259,7 +259,7 @@ import kotlinx.serialization.encodeToString
         finance.arrangements.filter{change->finance.plans.any{it.id==change.originalPlanId&&it.accountId==account.id}}.forEach{change->
             val target=finance.plans.first{it.id==change.targetPlanId}
             val original=finance.plans.first{it.id==change.originalPlanId}
-            ThemeAuditPanel(original.name+" → "+target.name){
+            ThemeAuditPanel(original.name+" → "+target.name,showCaption=false){
                 vm.repository.arrangementBaselineIssue(s,finance,target)?.let{YText(confirmationReason(it),12)}
                 YActionRow {
                     original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}
@@ -359,6 +359,19 @@ import kotlinx.serialization.encodeToString
     var date by remember{mutableStateOf<YDateSelection?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.financialBillReview.collectAsStateWithLifecycle()
+    var openingDate by remember(bill.id){mutableStateOf<String?>(null)}
+    if(openingDate!=null){
+        val graph by vm.financialState.collectAsStateWithLifecycle()
+        graph?.let{f->
+            val owner=f.plans.first{it.id==bill.planId}
+            val account=s.accounts.first{it.id==owner.accountId}
+            OpeningCorrectionSheet(s,f,openingCheck(account,null,f,openingDate),vm){
+                openingDate=null
+                if(draftSession.consumed)onClose()
+            }
+        }
+        return
+    }
     if(review?.bill?.id==bill.id&&review?.bill?.bookId==s.book.id) {
         val r=review!!
         val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
@@ -382,7 +395,10 @@ import kotlinx.serialization.encodeToString
                 fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
                 RecordFacts(listOf(word("付款账户","引落口座") to (bank(r.original.paymentAccountId)+" → "+bank(r.bill.paymentAccountId))))
             }
-            ConfirmationImpactFacts(r.kind,r.periods,r.issues,r.retainedFacts,currency)
+            ConfirmationImpactFacts(r.kind,r.periods,r.issues-"plan.retainedBillExceedsPrincipal",r.retainedFacts,currency)
+            r.updates.filter{"plan.retainedBillExceedsPrincipal" in it.issues}.forEach{
+                RetainedIssue(s,r.before.finance,it.plan,it.amounts,vm,bill.date){date->vm.financialBillReview.value=null;openingDate=date}
+            }
             YActionRow {
                 YButton(word("确认本期金额","この回の金額を確定"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()}) {
                     saved=commitFinancialDraft(draftSession){if(vm.repository.commitFinancialBillConfirmation(r))bill.id else null}!=null

@@ -19,7 +19,7 @@ internal fun FinancialBillEntity.sameObligation(other:FinancialBillEntity?)=othe
     val previousMinor:Long?,val nextMinor:Long?,val planName:String,val previousDate:String?=null)
 @Serializable data class ConfirmationRetainedFact(val id:String,val reason:String,val date:String,val name:String,val amountMinor:Long?,val currency:String)
 internal data class ConfirmationPlanUpdate(val plan:FinancialPlanEntity,val bills:List<FinancialBillEntity>,
-    val periods:List<ConfirmationPeriodImpact>,val issues:List<String>,val arrangementIds:List<String>)
+    val periods:List<ConfirmationPeriodImpact>,val issues:List<String>,val arrangementIds:List<String>,val amounts:Map<String,Long>)
 
 internal fun LedgerRepository.confirmationUpdate(before:FinancialReviewState,after:FinancialReviewState,plan:FinancialPlanEntity,
     old:FinancialBillEntity,bill:FinancialBillEntity,unchanged:Boolean):ConfirmationPlanUpdate {
@@ -36,6 +36,7 @@ internal fun LedgerRepository.confirmationUpdate(before:FinancialReviewState,aft
     var changes=emptyList<FinancialBillEntity>()
     var calculatedDates=emptySet<String>()
     var issues=listOfNotNull(existingIssue)
+    var amounts=emptyMap<String,Long>()
     val retainedPlan=plan.origin in setOf("POOL_MEMBER","POOL_RETAINED")||
         plan.origin!="POOL"&&arrangements.any{it.originalPlanId==plan.id}
     if(input!=null&&!retainedPlan&&existingIssue==null) {
@@ -62,7 +63,7 @@ internal fun LedgerRepository.confirmationUpdate(before:FinancialReviewState,aft
                 val completed=mutableListOf<PredictedSchedulePeriod>()
                 val forecast=prepareFinancialPrediction(after,definition.copy(planId=plan.id),keepBefore=keepBefore,completedPeriods=completed)
                 issues=when(val result=forecast.calculation) {
-                    is Calculation.Incomplete->result.fields
+                    is Calculation.Incomplete->{amounts=result.amounts;result.fields}
                     is Calculation.Unsupported->listOf(result.reason)
                     is Calculation.CannotSettle->listOf("prediction.cannotSettle")
                     is Calculation.Ready->emptyList()
@@ -111,5 +112,5 @@ internal fun LedgerRepository.confirmationUpdate(before:FinancialReviewState,aft
             }
             ConfirmationPeriodImpact(row.id,row.number,row.date,reason,prior?.totalMinor,row.totalMinor.takeIf{row.active},finance.plans.first{it.id==row.planId}.name)
         }
-    return ConfirmationPlanUpdate(next,changes,effects,issues,arrangements.map{it.id})
+    return ConfirmationPlanUpdate(next,changes,effects,issues,arrangements.map{it.id},amounts)
 }

@@ -168,7 +168,7 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun PoolPaymentChangeHistory(change:PoolPaymentChange,c:Currency,s:BookSnapshot,zone:ZoneId) {
-    ThemeAuditPanel(word("月付款变更","月払いの変更"),Modifier.testTag("pool-payment-history")) {
+    ThemeAuditPanel(word("月付款变更","月払いの変更"),Modifier.testTag("pool-payment-history"),showCaption=false) {
         YText(word("办理时保存的条件与比较","手続き時点の条件・比較"),12,Modifier.testTag("pool-payment-history-summary"))
         PoolPaymentSettingFacts(change.setting,c)
         YText(word("生效日：","適用日：")+change.effectiveDate,12)

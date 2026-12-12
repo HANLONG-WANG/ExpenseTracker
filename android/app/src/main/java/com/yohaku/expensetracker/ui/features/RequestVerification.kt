@@ -28,19 +28,15 @@ import com.yohaku.expensetracker.ui.theme.word
             else word("平台高于本地", "返済先の方が多い")
         "$direction  ${signedMoney(currency, delta)}"
     } else null
-    val pending = when {
-        detailsVerified -> null
-        pendingCount > 0 -> word("另有明细待核（$pendingCount 项）", "未照合の明細あり（${pendingCount}件）")
-        else -> word("另有明细待核", "未照合の明細あり")
-    }
+    val pending = if(!detailsVerified && pendingCount>0)word("还有 $pendingCount 项待核","未照合 $pendingCount 件")else null
     val t = LocalYohaku.current
     @Composable fun criterion(total: Boolean, modifier: Modifier) {
         val label = if (total) word("合计相符", "合計の一致") else word("明细已核", "明細の照合")
         val status = if (total) totalStatus else if (detailsVerified) word("已完成", "完了") else word("未完成", "未完了")
         val note = if (total) difference else pending
         Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            YText("$label：$status", 14, bold = true)
-            if (note != null) YText(note, 12, color = t.muted)
+            YText("$label：$status", 14, bold = true,balanced=true)
+            if (note != null) YText(note, 12, color = t.muted,balanced=true)
         }
     }
     when (t.id) {
@@ -54,7 +50,12 @@ import com.yohaku.expensetracker.ui.theme.word
             listOf(true, false).forEach { total ->
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     val checked = if (total) totalsMatch else detailsVerified
-                    YText(if (checked) "☑" else "☐", 16, color = t.accent)
+                    val stamp=when{
+                        checked->"✓"
+                        total&&comparable!=null&&platform!=null->"✗"
+                        else->"…"
+                    }
+                    YText(stamp,16,Modifier.background(t.soft,RoundedCornerShape(4.dp)).padding(horizontal=6.dp),color=t.accent,bold=true)
                     criterion(total, Modifier.weight(1f))
                 }
             }

@@ -14,7 +14,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialPredictionReviewContent(r:FinancialPredictionReview,vm:AppViewModel) {
+@Composable internal fun FinancialPredictionReviewContent(r:FinancialPredictionReview,vm:AppViewModel,onOpening:(String)->Unit) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
     val currency=Currency.valueOf(r.plan.currency)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(15.dp)) {
@@ -22,7 +22,9 @@ import com.yohaku.expensetracker.ui.theme.*
         val previous=r.before.finance.plans.firstOrNull{it.id==r.plan.id}
         FinancialPlanChangeSummary(r.plan.name,FinancialDisplayFacts.plan(previous,r.plan,r.before.finance.bills.filter{it.planId==r.plan.id},r.bills),currency)
         when(val calculation=r.calculation) {
-            is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("预测需要补充或核对","予測に必要な情報・確認"))
+            is Calculation.Incomplete->if("plan.retainedBillExceedsPrincipal" in calculation.fields&&previous!=null)
+                RetainedIssue(r.before.ledger,r.before.finance,previous,calculation.amounts,vm,r.facts.retainedBills.singleOrNull()?.date,onOpening)
+            else FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("预测需要补充或核对","予測に必要な情報・確認"))
             is Calculation.Unsupported->FinancialCalculationResult(calculation,currency,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(calculation,currency,compact=true)
             is Calculation.Ready->Unit

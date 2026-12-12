@@ -28,24 +28,25 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
 }
 
 @Composable internal fun StatementDifferenceSheet(s:BookSnapshot,p:StatementReviewProjection,all:List<StatementReviewProjection>,row:StatementRow,
-    vm:AppViewModel,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,onAdd:(()->Unit)?=null,onCloud:(()->Unit)?=null) {
+    vm:AppViewModel,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,onUnlink:()->Unit,onAdd:(()->Unit)?=null,onCloud:(()->Unit)?=null) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val manual=p.decisions.find{it.saved.rowId==row.row_id}
     val occupied=all.flatMap{other->other.result.exact.filterNot{other.batch.id==p.batch.id&&it.rowId==row.row_id}.map{it.postingId}+
         other.decisions.filterNot{other.batch.id==p.batch.id&&it.saved.rowId==row.row_id}.map{it.saved.postingId}}.toSet()
     val candidates=p.file.rankedCandidates(row,s.reconciliationPostings(),s.accounts.first{it.id==p.batch.accountId}.openingDate).filter{it.postingId !in occupied}
-    var selected by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}})}
-    var note by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(manual?.saved?.note.orEmpty())}
+    var selected by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}})}
+    var note by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.note.orEmpty())}
     var review by remember(p.batch.id,row.row_id){mutableStateOf<StatementDifferenceReview?>(null)}
     var trial by remember(p.batch.id,row.row_id){mutableStateOf<StatementActionReview?>(null)}
     val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
     var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
     var confirmedDate by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted!=null)}
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
-    YSheet(word("待确认差异","差異の確認"),{if(!busy)onClose()}) {
-        ThemeAuditPanel(word("外部流水","外部明細")) {
+    YSheet(if(manual!=null)word("查看关联","関連を確認")else word("选择对应记录","対応する記録を選ぶ"),{if(!busy)onClose()},showCaption=false) {
+        if(manual?.active==false)ReviewWarning(word("原关联已失效：账本记录在关联后被修改过","記録が関連付け後に変更されたため、元の関連は無効です"))
+        ThemeAuditPanel(word("外部流水","外部明細"),caption=rowRef(p.file,row)) {
             RecordFacts(listOf(word("日期","日付") to row.date,word("方向","方向") to if(row.direction=="in")word("流入","入金")else word("流出","出金"),
-                word("实际入账金额","実計上額") to (receiptCurrencyText(row.settlement.amount,row.settlement.currency))))
+                (if(s.accounts.first{it.id==p.batch.accountId}.type=="BANK")word("入账金额","計上額")else word("金额","金額")) to (receiptCurrencyText(row.settlement.amount,row.settlement.currency))))
             YText(row.summary,12)
             row.original?.let{YText(word("原币辅助资料：","元通貨の補足：")+receiptCurrencyText(it.amount,it.currency),11,color=LocalYohaku.current.muted)}
             row.fees?.let{YText(word("文件手续费（辅助）：","明細手数料（補足）：")+receiptCurrencyText(it.amount,it.currency),11,color=LocalYohaku.current.muted)}
@@ -58,16 +59,17 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         val question=word("核对这行差额","この明細行の差額を照合")+" · "+row.date+" · "+row.summary+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
         StatementEvidenceLink(vm,p.evidenceTarget(question,row.row_id),onOpen=onClose)
         if(manual!=null) {
-            YText(if(manual.active)word("已确认差异。","差異確認済み。")else word("记账已改动或删除，需重新核对。","記録が変更・削除されたため再照合が必要です。"),12,color=LocalYohaku.current.warm)
+            ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,manual.original,s,separator="\n"))
             RecordFacts(listOf(word("原决定依据","旧判断の根拠") to "${manual.original.postedDate} · ${manual.original.currency} ${manual.original.amount}",
                 word("当前依据","現在の根拠") to (manual.current?.let{"${it.postedDate} · ${it.currency} ${it.amount}"}?:word("已不存在","存在しません"))))
             if(manual.saved.note.isNotBlank())YText(manual.saved.note,12)
-            YButton(word("解除此人工关联","この手動関連を解除"),{vm.execute(onSuccess=onClose){vm.repository.clearStatementDecision(s.book.id,p.batch.id,row.row_id);vm.haptic(Haptic.Removed)}},Modifier.testTag("statement-unlink-difference"),enabled=!busy)
+            YButton(word("解除关联","関連を解除"),onUnlink,Modifier.testTag("statement-unlink"),enabled=!busy)
         }
         val currentReview=review
         if(currentReview!=null) {
-            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount)) {
+            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount),caption=word("对照","照合")) {
                 val posting=currentReview.posting
+                ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,posting,s,separator="\n"))
                 RecordFacts(listOf(word("记账实际金额","記録の実金額") to receiptCurrencyText(posting.amount,posting.currency),
                     word("记账入账日","記録の計上日") to posting.postedDate,word("记账发生日","記録の利用日") to posting.occurredDate))
                 trial?.let{DeclarationImpact(it.affectedDeclarations,s);ReviewImpactPanel(it.impact)}
@@ -82,10 +84,10 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                 }
             }
         }else if(candidates.isNotEmpty()) {
-            YSelect(word("实际资金端候选","実際の資金側の候補"),selected,listOf(null to word("请选择","選択してください"))+candidates.map{post->post.postingId as String? to
-                (post.postedDate+" · "+receiptCurrencyText(post.amount.toPlainString(),post.currency)+" · "+s.visibleEvents.first{it.id==post.eventId}.merchant)},{selected=it},Modifier.testTag("statement-posting-candidate"))
+            YSelect(word("账本里的候选记录","帳簿の候補記録"),selected,listOf(null to word("请选择","選択してください"))+candidates.map{post->post.postingId as String? to
+                postingFacts(p.file,post,s)},{selected=it},Modifier.testTag("statement-posting-candidate"))
             YField(word("差异说明","差異のメモ"),note,{note=it},multiline=true)
-            YButton(word("预览人工差异决定","手動の差異判断を確認"),{var r:StatementDifferenceReview?=null;vm.execute(onSuccess={review=r}){r=vm.repository.previewStatementDifference(s.book.id,p.batch.id,row.row_id,selected!!,note)
+            YButton(word("预览关联","関連付けを確認"),{var r:StatementDifferenceReview?=null;vm.execute(onSuccess={review=r}){r=vm.repository.previewStatementDifference(s.book.id,p.batch.id,row.row_id,selected!!,note)
                 trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,listOf(StatementAction.Associate(row.row_id,selected!!,note)))}},Modifier.fillMaxWidth().testTag("statement-preview-difference"),primary=true,enabled=!busy&&selected!=null)
         }
         if(review==null)YActionRow {
@@ -140,14 +142,15 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             add(EntryKind.REFUND.name to word("原消费的退款","元購入の返金"))
         }
     }
-    YSheet(word("补记","追加記録"),onClose) {
+    YSheet(word("补记","追加記録"),onClose,showCaption=false) {
         YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
         YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
         if(kind!=null){
             YDateFields(listOf(YDateField("occurred",if(knownOccurred==null)word("交易发生日（建议）","利用日（候補）")else word("交易发生日","利用日"),occurred),
                 YDateField("posted",if(knownPosted==null)word("实际入账日（建议）","実計上日（候補）")else word("实际入账日","実計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
             if(knownOccurred==null||knownPosted==null) {
-                YText(word("原件缺少的日期已用另一日期预填为建议，请核实。","原本にない日付はもう一方の日付を候補として表示しています。ご確認ください。"),11,color=LocalYohaku.current.warm)
+                YText(if(knownPosted==null)word("原件只有消费日，入账日先按同一天填写，请核实。","原本には利用日のみのため、計上日も同じ日で仮入力しています。ご確認ください。")
+                    else word("原件只有入账日，消费日先按同一天填写，请核实。","原本には計上日のみのため、利用日も同じ日で仮入力しています。ご確認ください。"),11,color=LocalYohaku.current.warm)
                 YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
             }
         }
@@ -172,7 +175,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
                     bill.input?.let{YText(word("采用原件应付","原本の請求額を使用")+" · "+it.date+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
                     if(bill.missing.isNotEmpty()){
                         val gaps=bill.missing.map{if(s.book.language=="ja")it.second else it.first}
-                        YText(gaps.joinToString(" ")+word(" 暂按预测处理。"," 今回は見込みとして記録します。"),13)
+                        YText(gaps.joinToString(""){it.removeSuffix("。")+"。"}+word("暂按预测处理。","今回は見込みとして記録します。"),13)
                     }
                 }
                 if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
@@ -208,7 +211,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     FinancialReviewSection(s.accounts.first{it.id==seed.accountId}.name+" · "+word("原流水","元明細")) {
         YText(row.summary,13)
         RecordFacts(listOf(word("发生日 / 入账日","利用日・計上日") to (seed.occurredDate+" / "+seed.postedDate),
-            word("实际入账金额","実計上額") to receiptCurrencyText(row.settlement.amount,row.settlement.currency))+
+            (if(s.accounts.first{it.id==seed.accountId}.type=="BANK")word("入账金额","計上額")else word("金额","金額")) to receiptCurrencyText(row.settlement.amount,row.settlement.currency))+
             listOfNotNull(row.original?.let{word("原币金额","元通貨額") to receiptCurrencyText(it.amount,it.currency)}))
         YText(word("来源行","元の行")+" · "+(row.source_ref?:row.row_id),11)
     }
@@ -227,4 +230,4 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     }
 }
 
-@Composable private fun eventHintLabel(hint:String)=when(hint){"expense"->word("消费","支出");"income"->word("收入","収入");"transfer"->word("转账","振替");"repayment"->word("还款","返済");"refund"->word("退款","返金");else->word("借入","借入")}
+@Composable internal fun eventHintLabel(hint:String)=when(hint){"expense"->word("消费","支出");"income"->word("收入","収入");"transfer"->word("转账","振替");"repayment"->word("还款","返済");"refund"->word("退款","返金");else->word("借入","借入")}

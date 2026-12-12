@@ -29,10 +29,10 @@ internal data class OriginalPage(val source:StatementSource,val location:Stateme
     if(locations.isNullOrEmpty())return
     for(location in locations){
         val source=origins.flatMap{it.sources}.firstOrNull{it.file.id==location.file_id}
-        val label=listOfNotNull(source?.file?.name?:location.file_id,location.page?.let{word("第 ${it} 页","${it} 頁")},
+        val label=listOfNotNull(source?.file?.name,location.page?.let{word("第 ${it} 页","${it} 頁")},
             location.line?.let{word("第 ${it} 行","${it} 行")}).joinToString(" · ")
         if(source!=null)YLink(label,{onOpen(OriginalPage(source,location))},Modifier.testTag("statement-location-${location.file_id}-${location.page}-${location.line}"))
-        else YText(label+" · "+word("未关联原件","原本の関連なし"),11)
+        else if(label.isNotBlank())YText(label+" · "+word("本机无原图","端末に画像なし"),11)
     }
 }
 
@@ -78,7 +78,7 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
         read=verified.first
     }
     YSheet(word("流水原件","明細の原本"),onClose) {
-        ThemeAuditPanel(source.file.name,Modifier.testTag("statement-source-original")) {
+        ThemeAuditPanel(source.file.name,Modifier.testTag("statement-source-original"),showCaption=false) {
             YText(listOfNotNull(word("第 ${page} 页","${page} 頁"),value.location?.line?.takeIf{page==(value.location.page?:1)}?.let{word("第 ${it} 行","${it} 行")}).joinToString(" · "),13)
             YText("SHA-256 · "+source.file.sha256,10)
             error?.let{YText(localizedRepositoryMessage(it),12,color=LocalYohaku.current.warm)}
@@ -90,7 +90,7 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
                 }
             }
             if(read&&physical==null){
-                YText(word("本机缺少与摘要相符的原件。可从原任务取回，或返回本批次补图。","端末に一致する原本がありません。元の依頼から再取得するか、この資料に画像を追加できます。"),12,Modifier.testTag("statement-original-missing"))
+                YText(word("本机没有这份原件的图片（备份不含原图）","この端末には原本の画像がありません（バックアップに画像は含まれません）"),12,Modifier.testTag("statement-original-missing"))
                 vm.cloud?.let{cloud->YButton(word("从原任务取回","元の依頼から再取得"),{vm.execute(onSuccess={revision++}){cloud.fetchStatementSource(source)}},Modifier.testTag("statement-original-retrieve"))}
             }else if(read&&rendered==null&&error==null&&physical!=null){
                 val export=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument(source.file.mime?:"application/octet-stream")){uri->

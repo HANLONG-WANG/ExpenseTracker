@@ -143,7 +143,7 @@ class FinancialDraftFlowTest {
             tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-add-repayment")
             val paid=text("实际扣款总额","実出金総額")+" · JPY"
             textField(paid).performScrollTo().performTextReplacement("12.")
-            val repay=FinancialDraftContext("REPAY",loan)
+            val repay=FinancialDraftContext("REPAY",loan,repaymentAnchor=RepaymentAnchor.Unassigned)
             ui.waitUntil(10000){runBlocking{db.financialDao().draft(book,repay.slot())?.valuesJson?.contains("12.")==true}}
             tapTag("finance-flow-close");tapTag("finance-tab-overview");resume("REPAY")
             textField(paid).assertTextEquals("12.");haptics.clear();tapTag("financial-draft-discard")

@@ -21,11 +21,11 @@ import java.time.LocalDate
 
 @Serializable private data class PredictionPeriodDraft(val date:String,val start:String,val end:String,val override:Boolean=false,val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString())
 
-@Composable internal fun FinancialPredictionEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
-    FinancialDraftHost(s,FinancialDraftContext("PREDICTION",account.id,targetId=old?.id),vm,onClose){FinancialPredictionEditorContent(s,account,finance,old,vm,onClose,contract,onSaved)}
+@Composable internal fun FinancialPredictionEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,suggestedPrincipal:Long?=null) {
+    FinancialDraftHost(s,FinancialDraftContext("PREDICTION",account.id,targetId=old?.id),vm,onClose){FinancialPredictionEditorContent(s,account,finance,old,vm,onClose,contract,onSaved,suggestedPrincipal)}
 }
 
-@Composable private fun FinancialPredictionEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
+@Composable private fun FinancialPredictionEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,suggestedPrincipal:Long?=null) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val contractId by financialField<String?>("contractId"){if(draftSession.resumed)null else contract?.id}
     val sourceContract=s.contracts.firstOrNull{it.id==contractId}
@@ -39,7 +39,7 @@ import java.time.LocalDate
     var mode by financialField("mode"){old?.mode?:sourceContract?.mode?:if(account.type==AccountType.CREDIT.name)FinanceMode.SINGLE.name else FinanceMode.FIXED_LOAN.name}
     var source by financialField("source"){if(old?.sourceEventId!=null||sourceContract?.fundingEventId!=null)"EVENT"else"OPENING"}
     var eventId by financialField("eventId"){old?.sourceEventId?:sourceContract?.fundingEventId}
-    var principal by financialField("principal"){(old?.principalMinor?:sourceContract?.principalMinor)?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
+    var principal by financialField("principal"){(suggestedPrincipal?:old?.principalMinor?:sourceContract?.principalMinor)?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
     var agreement by financialField("agreement"){initialStart}
     var count by financialField("count"){saved?.terms?.paymentDates?.size?.toString()?:existingBills.size.takeIf{it>0}?.toString().orEmpty()}
     var firstPeriod by financialField("firstPeriod"){saved?.terms?.firstPeriodNumber?.toString().orEmpty()}
@@ -60,6 +60,14 @@ import java.time.LocalDate
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.financialPredictionReview.collectAsStateWithLifecycle()
     var refreshed by remember{mutableStateOf(false)}
+    var openingDate by remember(old?.id){mutableStateOf<String?>(null)}
+    if(openingDate!=null){
+        OpeningCorrectionSheet(s,finance,openingCheck(account,null,finance,openingDate),vm){
+            openingDate=null
+            if(draftSession.consumed)onClose()
+        }
+        return
+    }
     val activeReview=review?.takeIf{it.plan.bookId==s.book.id&&it.plan.accountId==account.id}
     fun clearRows(){encoded="[]";calendar=null}
     fun suggestDates(date:String,selectedMode:String) {
@@ -92,7 +100,10 @@ import java.time.LocalDate
         },Modifier.testTag("prediction-preview"),primary=true,enabled=!busy&&rows.isNotEmpty()&&arrangementConfirmed)
             }
         }) {
-        if(activeReview!=null)FinancialPredictionReviewContent(activeReview,vm)else {
+        if(activeReview!=null)FinancialPredictionReviewContent(activeReview,vm){date->
+            vm.financialPredictionReview.value=null
+            openingDate=date
+        }else {
         FinancialDraftNotice()
         if(refreshed)FinanceRefreshed()
         if(contract!=null&&contractId!=contract.id)YText(word("已恢复原有草稿，未覆盖为此合同的资料。如需新建，请先完成或放弃原草稿。","既存の下書きを再開し、この契約の情報で上書きしていません。新規作成するには既存の下書きを完了または破棄してください。"),12,color=LocalYohaku.current.warm)

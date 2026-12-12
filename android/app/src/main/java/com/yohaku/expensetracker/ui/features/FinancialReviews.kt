@@ -41,7 +41,7 @@ import com.yohaku.expensetracker.ui.theme.*
         is Calculation.CannotSettle->{
             val title=word("无法按此金额结清","この金額では完済できません")
             val facts=listOf(word("本金","元金") to Money(currency,result.principalMinor).display(),word("本期费用","当期手数料") to Money(currency,result.feeMinor).display(),word("设定付款","設定支払額") to Money(currency,result.paymentMinor).display())
-            if(compact)FinancialReviewSection(title){RecordFacts(facts)}else ThemeAuditPanel(title){RecordFacts(facts)}
+            if(compact)FinancialReviewSection(title){RecordFacts(facts)}else ThemeAuditPanel(title,showCaption=false){RecordFacts(facts)}
         }
         is Calculation.Ready->{
             YText(word("仅计算预览，不创建计划或付款。","計算プレビューのみ。プラン・支払は作成しません。"),11,color=LocalYohaku.current.muted)

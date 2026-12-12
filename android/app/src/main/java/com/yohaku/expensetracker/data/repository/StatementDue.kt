@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.YearMonth
 
-internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null)
+internal data class StatementPeriodTarget(val bookId:String,val accountId:String,val from:String?=null,val to:String?=null,val focusPosting:String?=null)
 internal data class StatementTaskLocation(val account:StatementPeriodTarget,val coverage:String?)
 
 // A range is evidence for one cycle only when both ends fit. A payment month alone on
@@ -65,9 +65,13 @@ internal enum class StatementGapReason { NO_FILE, PARTIAL, ISSUES }
 internal data class StatementGap(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason)
 internal data class StatementTodos(val rows:List<StatementRowKey>,val components:List<DeclarationComponent>,
     val postings:List<DeclarationPosting>,val issues:List<StatementIssue>) {
-    val count get()=rows.size+components.size+postings.size+issues.size
+    val independent=components.filterNot{c->c.source.row_id?.let{StatementRowKey(c.batchId,it)} in rows}
+    val count get()=rows.size+independent.size+postings.size+issues.size
     val empty get()=rows.isEmpty() && components.isEmpty() && postings.isEmpty() && issues.isEmpty()
 }
+internal fun List<StatementDeclarationStatus>.manuallyChecked()=filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
+    .flatMap{it.evaluation.postings}.map{it.posting.id}.toSet()
+
 internal data class StatementDuePeriod(val accountId:String,val start:LocalDate,val end:LocalDate,val card:Boolean,
     val paymentDate:LocalDate?,val status:StatementPeriodStatus,val gaps:List<StatementGap>,val todos:StatementTodos,
     val evaluation:StatementDeclarationEvaluation,val batches:List<StatementReviewProjection>,val history:List<StatementDeclarationStatus>,
@@ -155,8 +159,7 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             val componentBatchIds=independent.map{it.batchId}.toSet()
             val sources=(windows+accountFiles.filter{it.batch.id in componentBatchIds}).distinctBy{it.batch.id}
             // In an uncovered window an unexplained posting is a declaration conflict, not a missing original row.
-            val manuallyChecked=declarations.filter{it.valid && it.mode==StatementDeclarationMode.MANUAL}
-                .flatMap{it.evaluation.postings}.map{it.posting.id}.toSet()
+            val manuallyChecked=declarations.manuallyChecked()
             val pendingPosts=facts.conflicts.filter { p->
                 val date=LocalDate.parse(p.date)
                 p.posting.id !in manuallyChecked && (!p.posting.confirmed || p.explainedBy==null) && coverage.any{it.reason==null && date in it.from..it.to}

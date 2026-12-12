@@ -6,6 +6,7 @@ internal val iconPaths=mapOf(
     "audio" to listOf("M5 9v6m4-11v16m4-13v10m4-14v18m4-12v6"),
     "home" to listOf("m3 10 9-7 9 7v10H3Z","M9 20v-7h6v7"),
     "chart" to listOf("M4 20V5m0 15h17M9 16v-5m5 5V7m5 9V3"),
+    "calendar" to listOf("M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M3 10h18M7 14h2m2 0h2m2 0h2M7 17h2m2 0h2"),
     "life" to listOf("M5 7h14v13H5zM9 7V4h6v3M5 11h14M9 10v3m6-3v3"),
     "wallet" to listOf("M4 6h16v14H4zM4 6l13-3v3m-2 6h6v5h-6z","M17 14.5h1"),
     "transfer" to listOf("M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"),

@@ -30,8 +30,10 @@ import com.yohaku.expensetracker.ui.theme.*
     val confirmed=summary.next.count{it.bill.confirmed}+summary.nextRequests.count{it.platform}
     val predicted=summary.next.size+summary.nextRequests.size-confirmed
     YLead(a.name,word("当前欠款","現在の残債"),if(a.type=="LOAN")"MY BORROWING" else "CREDIT / IN CONTEXT",
-        Money(c,s.cashBalanceAt(a,today)).display(),word("已确认 $confirmed · 预测 $predicted","確定 $confirmed 件・予測 $predicted 件")+
-            (if(predicted>0)" · ≈" else ""),fitAmount=true,pageFlow=true,supportingText=pendingRepaymentLabel(s,a.id,today)?:issue?.let{cashIssue(it)}?:balanceGapLabel(a)?:
+        Money(c,s.cashBalanceAt(a,today)).display(),summary.nextDate?.let{
+            md(it)+word(" 扣款："," 引落：")+listOfNotNull(word("已确认 $confirmed 项","確定 $confirmed 件").takeIf{confirmed>0},
+                word("预测 $predicted 项","予測 $predicted 件").takeIf{predicted>0}).joinToString(" · ")
+        }.orEmpty(),fitAmount=true,pageFlow=true,supportingText=pendingRepaymentLabel(s,a.id,today)?:issue?.let{cashIssue(it)}?:balanceGapLabel(a)?:
             if(summary.unplanned.isNotEmpty())word("有消费未排期，请核对付款方式。","支払日未定の利用があります。支払方法を確認してください。")else "")
 }
 

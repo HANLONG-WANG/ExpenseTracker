@@ -1,5 +1,7 @@
 # 银行流水核对工作流开发计划
 
+> 1.0.1（2026-12-12）更新见[流水核对与还款修正](jcb-recon-fix-plan.md)。下文涉及原件关联、解除关联、期初、逐笔核对与计数、扣款确认及草稿恢复的旧交互，以新说明为准。
+
 验收主线为 MUFG 10-28 至 11-15 账期。11-07 的ロピア 5,330 円单笔详情只证明这一笔存在。导入保留单日、局部资料属性；用户对完交易，看过整期清单并明确确认后，整期取得人工覆盖。若后来出现第二笔，按新证据重新派生状态。
 
 以下 A 表示 android/app/src/main/java/com/yohaku/expensetracker，W 表示 docs/mcp-implementation-handoff-package/reference。按以下四个提交顺序交付。每阶段 Codex 实现、同步调用方及文档，Claude 在同一差异上串行编译、测试、复核，通过后提交。Codex 不跑 Gradle。Claude 使用 --no-parallel，每次只启动一个 Gradle 任务。默认参数跑相关数据和流程仪器用例；有 UI 改动的阶段仅为改动界面跑 looks=all、visual=true，查看三主题中日文截图。布局基准为 1080×2340、density 450、fontScale 1.0。每次验完恢复 android/README.md 的 1170×2532、480、1.0；390dp 几何断言留在原配置。各阶段检查根 README、android/README.md 及工作台交接说明，只更新已过时内容。

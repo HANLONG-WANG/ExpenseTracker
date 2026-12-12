@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker
 
 import android.database.sqlite.SQLiteDatabase
+import com.yohaku.expensetracker.data.files.*
+import kotlinx.serialization.encodeToString
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,12 +18,57 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.*
 
+internal suspend fun LedgerRepository.openingSample(theme:String,language:String,complete:Boolean):Pair<StatementFile,FinancialPredictionInput>{
+    val book=createBook("開始日の確認",Currency.JPY,theme,language,"2026-09-01")
+    val bank=saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-09-01")
+    val card=saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,5000),"2026-09-01")
+    val rule=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-09-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))
+    commitFinancialRule(previewFinancialRule(book,card,rule))
+    val previous=commitManualFinancialPlan(previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"前月",FinanceMode.SINGLE,listOf(KnownBillInput("2026-09-10",2000,2000,0,bank)),principalMinor=2000,opening=true)))!!
+    val prior=db.financialDao().bills(book,previous).single()
+    commitFinancialLedger(previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,2000),prior.date,allocations=listOf(RepaymentAllocationInput(billId=prior.id)))))!!
+    val input=FinancialPredictionInput(card,"秋の期首予測",FinanceMode.SINGLE,FinancialScheduleTerms("2026-09-01",listOf("2026-10-10")),openingPrincipalMinor=3000,paymentAccountId=bank,currentArrangementConfirmed=true)
+    val plan=commitFinancialPrediction(previewFinancialPrediction(book,input))!!
+    val rows=listOf("1700","1800").map{StatementRow(id(),"2026-08-31","out",FileMoney("JPY",it),"書店 $it")}
+    val source=StatementFile("yohaku.statement",1,id(),book,card,"JPY","2026-08-31","2026-09-30","occurred_date",complete,"秋カード ご利用明細",emptyList(),rows,
+        StatementInfo(total=FileMoney("JPY","3500"),payment_date="2026-10-10",original_period="2026-09",closing_date="2026-09-30",scope="whole_period",status="confirmed",
+            components_complete=complete,components=rows.map{StatementComponent("purchase",it.settlement,it.row_id)}))
+    saveStatement(book,previewStatement(book,FileProtocols.json.encodeToString(source)))
+    return source to input.copy(planId=plan)
+}
+
 @RunWith(AndroidJUnit4::class)
 class FinancialPredictionTest {
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
     private val clock=Clock.fixed(Instant.parse("2026-10-15T00:00:00Z"),ZoneId.of("Asia/Tokyo"))
     private fun rule(book:String,card:String,bank:String)=FinancialRuleVersion("",book,card,FinanceMode.INSTALLMENT,"2026-10-01","Asia/Tokyo",billing=BillingRule(31,true,1,27,bank),
         installment=InstallmentRule(listOf(3),InstallmentFeeMethod.PER_HUNDRED_TABLE,feeTable=listOf(InstallmentFee(3,"2.01")),principalRemainder=RemainderPlacement.LAST,feeRemainder=RemainderPlacement.FIRST,roundingMode="DOWN"))
+    @Test fun overdueOpeningCorrectionRetainsOtherPaidBillAndRechecksMarks()=runBlocking{
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try{
+            val repo=LedgerRepository(db,clock)
+            val (source,input)=repo.openingSample("journal","ja",false)
+            val book=source.book_id
+            val before=repo.financialReviewState(book)
+            val bill=before.finance.bills.single{it.planId==input.planId}
+            val paid=before.finance.bills.single{it.id!=bill.id}
+            suspend fun mark(reconfirm:Boolean=false)=repo.commitStatementActions(repo.previewStatementActions(book,source.file_id,listOf(StatementAction.Opening(source.rows.first().row_id,true,reconfirm))))
+            suspend fun marked()=repo.financialReviewState(book).ledger.reviewStatements(db.fileWorkflowDao().statements(book).first(),emptyList()).single().openingRows
+            assertTrue(mark());assertEquals(1,marked().size)
+            repo.saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,5500),"2026-09-01",source.account_id)
+            assertTrue(marked().isEmpty())
+            assertEquals(input.planId,repo.commitFinancialPrediction(repo.previewFinancialPrediction(book,input.copy(openingPrincipalMinor=3500))))
+            assertEquals(bill,db.financialDao().bill(book,bill.id))
+            assertTrue(repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(book,bill.id,KnownBillInput(bill.date,3500,3500,0,bill.paymentAccountId))))
+            val after=repo.financialReviewState(book)
+            assertEquals(3500L,after.finance.plans.single{it.id==input.planId}.principalMinor)
+            assertEquals(3500L,db.financialDao().bill(book,bill.id)!!.principalMinor)
+            assertEquals(paid,db.financialDao().bill(book,paid.id))
+            assertEquals(0L,after.ledger.billOutstanding(paid).totalMinor)
+            assertTrue(mark(reconfirm=true));assertEquals(1,marked().size)
+        }finally{db.close()}
+    }
+
     @Test fun purchasePredictionReopensAndRecalculatesWithoutChangingConfirmedFactsOrBalances()=runBlocking {
         val name="prediction-verification.db";context.deleteDatabase(name)
         var db=Room.databaseBuilder(context,YohakuDatabase::class.java,name).build()

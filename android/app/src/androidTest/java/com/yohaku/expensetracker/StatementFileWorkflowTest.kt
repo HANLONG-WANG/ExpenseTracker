@@ -88,7 +88,7 @@ class StatementFileWorkflowTest {
     }
     private fun click(tag:String) {
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
-        val node=ui.onNodeWithTag(tag);node.performScrollTo();ui.waitForIdle()
+        val node=ui.onNodeWithTag(tag);node.scrollIfScrollable();ui.waitForIdle()
         val scrolls=ui.onAllNodes(hasTestTag("sheet-scroll") and hasAnyDescendant(hasTestTag(tag)))
         if(scrolls.fetchSemanticsNodes().isNotEmpty()) {
             val scroll=scrolls.onLast()
@@ -275,6 +275,7 @@ class StatementFileWorkflowTest {
             }
             capture("request-status","status")
             checkStatus("request-status")
+            ui.onNodeWithTag("request-supplement").assertExists()
             click("request-bill-"+bill)
             capture("request-bill-details","composition")
             click("request-bill-"+bill)
@@ -313,6 +314,56 @@ class StatementFileWorkflowTest {
         }
     }
 
+    @Test fun openingCorrectionAcrossLooks(){
+        for((theme,language) in testLooks(this))for(complete in listOf(false,true)){
+            val (source,input)=runBlocking{repo.openingSample(theme,language,complete)}
+            val book=source.book_id
+            runBlocking{repo.updateBook(repo.dao.book(book)!!.copy(initialized=true));vm.preferences.select(book)}
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.openStatementBatch(source.file_id,StatementPeriodTarget(book,source.account_id,"2026-09-01","2026-09-30"))}
+            val prefix="$theme-$language-opening"
+            val tag="review-opening-"+source.rows.first().row_id
+            ui.revealOnPage(tag).assertIsEnabled();shot("$prefix-row")
+            ui.revealOnPage("review-group-6")
+            ui.revealOnPage(if(complete)"opening-complete" else "opening-partial")
+            ui.revealOnPage("opening-correct");shot("$prefix-panel-$complete")
+            if(!complete){
+                pageClick("statement-open-request")
+                ui.onNodeWithTag("request-explain").performScrollTo()
+                shot("$prefix-unknown")
+                click("request-explain");ui.onNodeWithTag("request-basis").assertIsDisplayed()
+                shot("$prefix-basis");click("sheet-close");click("sheet-close")
+                continue
+            }
+            pageClick("opening-correct");shot("$prefix-start")
+            click("opening-step-1");click("account-save-button")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==source.account_id}?.openingMinor==5500L}
+            shot("$prefix-mid")
+            click("sheet-close");pageClick("opening-correct")
+            ui.onNodeWithTag("opening-step-2").assertIsEnabled()
+            click("opening-step-2");click("prediction-preview");click("prediction-confirm")
+            ui.waitUntil(10000){vm.financialState.value?.plans?.find{it.id==input.planId}?.principalMinor==3500L}
+            click("opening-step-3");click("finance-bill-preview");click("finance-bill-confirm")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("opening-done").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("opening-done").assertTextContains(if(language=="ja")"目標額" else "达到目标",substring=true)
+            shot("$prefix-done");click("sheet-close")
+            pageClick(tag);ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            shot("$prefix-mark");click("review-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-next").fetchSemanticsNodes().isNotEmpty()}
+            ui.revealOnPage("review-next").assertTextContains(source.rows.last().summary,substring=true)
+            shot("$prefix-next");pageClick("review-next")
+            ui.revealOnPage("review-opening-"+source.rows.last().row_id).assertIsEnabled()
+            pageClick("statement-open-request");click("request-repay");click("debit-correct")
+            for(key in listOf("total","principal"))ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-actual-$key"))).performScrollTo().performTextReplacement("4000")
+            click("finance-bill-preview")
+            ui.onNodeWithTag("retained-issue").performScrollTo().assertTextContains("4,000",substring=true)
+            ui.onNodeWithTag("retained-opening").performScrollTo()
+            shot("$prefix-retained");click("retained-opening")
+            ui.onNodeWithTag("opening-target").assertExists()
+            click("sheet-close");click("sheet-close");click("finance-debit-unpaid");click("sheet-close")
+        }
+    }
+
     @Test fun stage4GroupsCandidatesAndTwoPeriodPreviewsAcrossLooks() {
         for((theme,language) in testLooks(this)){
             val b=runBlocking{repo.createBook("原件照合",Currency.JPY,theme=theme,language=language)}
@@ -336,12 +387,13 @@ class StatementFileWorkflowTest {
             val pageId=repo.id()
             fun row(date:String,amount:String,name:String,line:Int)=StatementRow(repo.id(),date,"out",FileMoney("JPY",amount),name,source_ref="p.1 · L$line",locations=listOf(StatementLocation(pageId,1,line)))
             val held=row("2026-10-12","980","書店 A",1)
-            val ambiguous=row("2026-10-12","980","書店 B",2)
+            val ambiguous=row("2026-10-12","980","書店 B オンライン月会費",2).copy(event_hint="expense")
             // A second free record keeps row B ambiguous after the explicit reservation.
             entry("2026-10-12","980","書店")
             val fee=row("2026-10-11","100","手数料",5)
             val twins=listOf(6,7).map{row("2026-10-04","127","QUICPay",it)}
-            val rows=listOf(held,ambiguous,row("2026-10-06","620","スーパー",3),
+            val rival=row("2026-10-12","980","文具店",8)
+            val rows=listOf(held,ambiguous,rival,row("2026-10-06","620","スーパー",3),
                 row("2026-10-10","3000","百貨店",4).copy(payment=StatementPayment("installment",installment_count=3)),fee)+twins
             val source=StatementFile("yohaku.statement",1,repo.id(),b,card,"JPY","2026-10-01","2026-10-31","posted_date",true,"10 月",emptyList(),rows,
                 StatementInfo(original_period="2026-10",closing_date="2026-10-15",components=listOf(StatementComponent("fee",fee.settlement,fee.row_id,source_ref=fee.source_ref))))
@@ -375,18 +427,49 @@ class StatementFileWorkflowTest {
                 page.performSemanticsAction(SemanticsActions.ScrollBy){it(0f,offset*instrumentation.targetContext.resources.displayMetrics.density)}
                 shot("$theme-$language-4a-group-$index")
             }
-            pageClick("review-compact-${rows[3].row_id}")
-            ui.revealOnPage("review-method-${rows[3].row_id}").assertIsEnabled()
-            pageClick("review-method-${rows[3].row_id}")
+            pageClick("review-compact-${rows[4].row_id}")
+            ui.revealOnPage("review-method-${rows[4].row_id}").assertIsEnabled()
+            pageClick("review-method-${rows[4].row_id}")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-4a-method");click("sheet-close")
             pageClick("review-compact-${ambiguous.row_id}")
             ui.revealOnPage("review-link-${ambiguous.row_id}").assertIsNotEnabled()
             ui.onNodeWithTag("review-candidate-${ambiguous.row_id}-$occupied:settlement").assertIsNotEnabled()
+            ui.revealOnPage("review-reference-${ambiguous.row_id}-${rival.row_id}").assertExists()
+            shot("$theme-$language-competition")
+            ui.revealOnPage("statement-supplement-${ambiguous.row_id}").assertIsEnabled()
+            shot("$theme-$language-candidate-add")
+            pageClick("statement-supplement-${ambiguous.row_id}")
+            val methodLabel=if(language=="ja")"今回の支払方法" else "本次付款方式"
+            click("select-trigger-$methodLabel");click("select-option-$methodLabel-1")
+            ui.onNodeWithText(if(language=="ja")"ご確認ください。今回は見込み" else "请核实。暂按预测",substring=true).performScrollTo()
+            shot("$theme-$language-method-missing");click("sheet-close")
+            ui.revealOnPage("review-reference-${ambiguous.row_id}-${held.row_id}")
+            shot("$theme-$language-occupied")
+            pageClick("review-reference-${ambiguous.row_id}-${held.row_id}")
+            ui.revealOnPage("statement-status-${held.row_id}").assertTextContains("書店",substring=true)
+            shot("$theme-$language-associated")
+            pageClick("statement-decision-${held.row_id}")
+            ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo()
+            shot("$theme-$language-association-details");click("statement-unlink")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists();shot("$theme-$language-unlink");click("review-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isEmpty()}
+            ui.revealOnPage("review-link-${held.row_id}").assertIsNotEnabled()
+            ui.onNodeWithTag("review-comparison").assertDoesNotExist()
+            shot("$theme-$language-after-unlink")
+            pageClick("review-undo");click("review-undo-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().decisions(b).first().any{it.rowId==held.row_id}}}
+            pageClick("review-reference-${held.row_id}-${ambiguous.row_id}")
             pageClick("review-candidate-${ambiguous.row_id}-$free:settlement")
+            ui.revealOnPage("review-comparison").assertExists()
             shot("$theme-$language-4a-candidates")
             pageClick("review-link-${ambiguous.row_id}")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("review-confirm").performScrollTo()
+            ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists()
+            ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo().assert(hasAnyDescendant(hasText("書店 B",substring=true)))
+            shot("$theme-$language-associate-preview")
             ui.onNodeWithTag("review-confirm").performScrollTo()
             val pendingLabel=if(language=="ja")"内訳・請求回を要確認"else "组成或期次待核"
             ui.onAllNodesWithText(pendingLabel,substring=true).assertCountEquals(1)
@@ -398,6 +481,14 @@ class StatementFileWorkflowTest {
             ui.onNodeWithTag("review-confirm").performScrollTo()
             shot("$theme-$language-4a-next-period");click("sheet-close")
             ui.revealOnPage("statement-sides");shot("$theme-$language-batch-actions")
+            runBlocking{repo.saveEntry(b,EntryDraft(id=occupied,accountId=card,categoryId=cat,date="2026-10-12",amount="1050",merchant="書店",cardPaymentChoice="SINGLE"))}
+            pageClick("review-compact-${held.row_id}")
+            pageClick("statement-decision-${held.row_id}")
+            shot("$theme-$language-invalidated")
+            click("statement-unlink");click("review-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isEmpty()}
+            ui.revealOnPage("review-undo").performClick();click("review-undo-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().decisions(b).first().any{it.rowId==held.row_id}}}
         }
     }
 
@@ -456,7 +547,7 @@ class StatementFileWorkflowTest {
             assertEquals(batch,vm.selectedStatementBatch.value)
             shot("$theme-$language-original-period")
             pageClick("statement-details-${diff.row_id}");click("statement-posting-candidate")
-            click("select-option-"+text("实际资金端候选","実際の資金側の候補")+"-1")
+            click("select-option-"+text("账本里的候选记录","帳簿の候補記録")+"-1")
             click("statement-preview-difference")
             assertTrue(runBlocking{db.fileWorkflowDao().decisions(book).first().isEmpty()})
             shot("$theme-$language-difference")
@@ -464,7 +555,7 @@ class StatementFileWorkflowTest {
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().decisions(book).first().size==1}}
             ui.waitUntil(10000){recorder.calls.isNotEmpty()}
             assertEquals(listOf(Triple(theme,Haptic.Done,1f)),recorder.calls.toList())
-            ui.revealOnPage("statement-status-${diff.row_id}").assertTextEquals(text("已确认差异","差異確認済み"))
+            ui.revealOnPage("statement-status-${diff.row_id}").assertTextContains(text("已关联","関連付け済み"),substring=true)
             ui.revealOnPage("review-next");shot("$theme-$language-next")
             pageClick("review-next")
             val missing=source.rows[3]
@@ -499,7 +590,7 @@ class StatementFileWorkflowTest {
                 runBlocking{repo.saveEntry(book,EntryDraft(id=original.id,accountId=account.account_id,categoryId=original.categoryId,amount="1300",date=original.date,merchant=original.merchant))}
                 ui.revealOnPage("statement-status-${diff.row_id}").assertTextEquals("記録が変わったため再照合")
                 pageClick("statement-decision-${diff.row_id}");shot("objects-ja-changed-decision")
-                click("statement-unlink-difference")
+                click("statement-unlink");click("review-confirm")
                 runBlocking{repo.saveEntry(book,EntryDraft(id=original.id,accountId=account.account_id,categoryId=original.categoryId,amount="1200",date=original.date,merchant=original.merchant))}
                 val partial=source.copy(file_id=repo.id(),complete=false,issues=listOf("转换缺行・要確認"),rows=listOf(source.rows.last().copy(row_id=repo.id(),settlement=FileMoney("JPY","999"))))
                 val partialPreview=runBlocking{repo.previewStatement(book,FileProtocols.json.encodeToString(partial))}

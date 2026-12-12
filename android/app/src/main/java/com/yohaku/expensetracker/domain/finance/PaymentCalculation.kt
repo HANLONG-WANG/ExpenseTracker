@@ -9,7 +9,7 @@ import java.time.temporal.ChronoUnit
 
 sealed interface Calculation<out T> {
     data class Ready<T>(val value: T): Calculation<T>
-    data class Incomplete(val fields: List<String>): Calculation<Nothing>
+    data class Incomplete(val fields: List<String>,val amounts:Map<String,Long> = emptyMap()): Calculation<Nothing>
     data class Unsupported(val reason: String): Calculation<Nothing>
     data class CannotSettle(val principalMinor: Long, val feeMinor: Long, val paymentMinor: Long): Calculation<Nothing>
 }

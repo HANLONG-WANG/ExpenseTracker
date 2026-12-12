@@ -361,7 +361,7 @@ data class YDateSelection(val group:String,val field:String)
                 YText(value,size,Modifier.weight(1f),lineHeightMultiplier=line/size,cssLineBox=true)
             }
             Box(Modifier.align(Alignment.TopEnd).offset(x=(-5).dp,y=9.dp).size(28.dp,29.dp).testTag("date-icon-"+label).then(if(objects)Modifier.background(Color(0xffe4cbaa),RoundedCornerShape(8.dp)) else Modifier),contentAlignment=Alignment.Center){
-                YIcon("life",Modifier.size(if(objects)15.dp else 17.dp),if(objects)Color(0xffb08b5c) else t.ink)
+                YIcon(if(objects)"calendar"else "life",Modifier.size(17.dp),if(objects)Color(0xffb08b5c) else t.ink)
             }
             if(objects)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-13).dp,y=(-6).dp).size(13.dp,3.dp).background(Color(0xffe5d4ba),RoundedCornerShape(5.dp)))
         }

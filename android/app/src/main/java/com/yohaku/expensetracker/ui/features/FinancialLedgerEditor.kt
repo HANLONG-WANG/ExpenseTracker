@@ -207,7 +207,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             val source=r.after.accounts.first{it.id==input.sourceAccountId}
             val cashBefore=Money(input.paid.currency,r.before.ledger.balance(source))
             val cashAfter=Money(input.paid.currency,r.after.balance(source))
-            RecordFacts(listOf(source.name+" · "+word("付款账户余额","支払口座残高") to (cashBefore.display()+" → "+cashAfter.display())))
+            RecordFacts(listOf(source.name+"\n"+word("付款账户余额","支払口座残高") to (cashBefore.display()+" → "+cashAfter.display())))
             val reusesDebit=cashBefore==cashAfter && r.before.ledger.storedPostingsByEvent[input.eventId].orEmpty().any{
                 it.accountId==source.id && it.currency==input.paid.currency.name && it.deltaMinor== -input.paid.minor
             }
@@ -266,7 +266,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 Column(Modifier.fillMaxWidth().testTag("repayment-review-row-$index").then(frame),verticalArrangement=Arrangement.spacedBy(4.dp)){
 
                 a.billId?.let{id->r.before.finance.bills.first{it.id==id}.let{b->
-                    YText(r.before.finance.plans.first{it.id==b.planId}.name+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date,12)
+                    YText(r.before.finance.plans.first{it.id==b.planId}.let{billDetailName(it.name,it.origin)}+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date,12)
                     val prior=before.rows.find{it.bill.id==id}
                     val next=after.rows.find{it.bill.id==id}
                     val outstandingBefore=r.before.ledger.billOutstanding(b).knownTotalMinor
@@ -369,7 +369,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val difference=payment.unexplainedMinor?.let{Money(Currency.valueOf(requireNotNull(payment.unexplainedCurrency)),it).display()}
     RecordFacts(buildList {
         payment.explainedInSourceMinor?.let{add(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額") to Money(source,it).display())}
-        add(word("付款待查差额","支払の未解明差額") to (difference?:word("依据待补","根拠待ち")))
+        add(word("付款与清偿之差","支払と充当の差額") to (difference?:word("尚未说明","未記入")))
         payment.paymentEvidence?.let{add(word("付款核对凭据","支払照合の根拠") to it)}
     })
 }

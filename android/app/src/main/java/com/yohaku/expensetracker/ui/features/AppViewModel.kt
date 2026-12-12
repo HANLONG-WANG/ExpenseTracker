@@ -49,6 +49,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val commands by lazy{cloud?.commands?:com.yohaku.expensetracker.data.command.CommandRepository(repository,preferences=preferences)}
     internal val commandStatementSource=MutableStateFlow<CommandStatementSource?>(null)
     val selectedStatementBatch=MutableStateFlow<String?>(null)
+    internal val openingCorrections=mutableMapOf<String,OpeningProgress>()
     internal val statementPeriod=MutableStateFlow<StatementPeriodTarget?>(null)
 
     internal val statementGuide=MutableStateFlow<StatementImportGuide?>(null)

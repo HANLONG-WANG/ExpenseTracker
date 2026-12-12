@@ -46,7 +46,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),content:@Composable ColumnScope.()->Unit) {
+@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),showCaption:Boolean=true,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=LocalConfiguration.current.screenWidthDp<=360
@@ -105,7 +105,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                             }
                         }
                         Column(Modifier.fillMaxWidth().padding(bottom=if(journal)27.dp else 30.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                            SheetCaption()
+                            if(showCaption)SheetCaption()
                             Column(Modifier.fillMaxWidth().testTag("sheet-body-content").padding(top=if(objects)14.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){CompositionLocalProvider(LocalSheetViewport provides viewport,LocalSheetFooter provides footer,LocalBringIntoViewSpec provides platformScroll){content()}}
                             SheetColophon()
                         }

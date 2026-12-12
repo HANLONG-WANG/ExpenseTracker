@@ -17,6 +17,7 @@ import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.YohakuTheme
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -32,7 +33,7 @@ class FinancialDraftEditorsTest {
     @Test fun everyFinancialEditorRestoresItsOwnUnfinishedInputAndDiscardDoesNotChangeFormalFacts() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
-        val repo=LedgerRepository(db);val vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock))
+        val repo=LedgerRepository(db,java.time.Clock.fixed(java.time.Instant.parse("2026-10-15T00:00:00Z"),java.time.ZoneId.of("Asia/Tokyo")));val vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock))
         try {
             val (s,f,l)=runBlocking {
                 val b=repo.createBook("下書きの全フォーム",Currency.JPY,"journal","ja")
@@ -42,12 +43,15 @@ class FinancialDraftEditorsTest {
                 val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
                 repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"既知",FinanceMode.SINGLE,listOf(KnownBillInput("2026-11-05",10000,10000,0,bank)),principalMinor=10000,opening=true)))
                 repo.commitExpectedIncome(repo.previewExpectedIncome(b,ExpectedIncomeInput("予定",Money(Currency.JPY,1000),"2026-10-30",bank)))
+                vm.preferences.select(b)
                 Triple(repo.snapshot(repo.dao.book(b)!!).first(),db.financialDao().graph(b).first()!!,db.creditLimitDao().graph(b).first()!!)
             }
             val a=s.accounts.first{it.type==AccountType.CREDIT.name};val loan=s.accounts.first{it.type==AccountType.LOAN.name};val plan=f.plans.single();val bill=f.bills.single();val income=s.expectedIncomes.single()
+            val resume=FinancialDraftContext("REPAY",a.id,billId=bill.id)
             var screen by mutableStateOf<String?>(null)
             val close={screen=null;Unit}
-            ui.setContent{YohakuTheme("journal","ja"){Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            var look by mutableStateOf("journal" to "ja")
+            ui.setContent{YohakuTheme(look.first,look.second){Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 when(screen) {
                     "RULE"->FinancialRuleEditor(s,a,FinanceMode.SINGLE,null,vm,close)
                     "MANUAL"->ManualFinancialPlanEditor(s,loan,vm,close,s.contracts.single())
@@ -55,6 +59,7 @@ class FinancialDraftEditorsTest {
                     "POOL"->FinancialPoolEditor(s,a,f,null,vm,close)
                     "ARRANGEMENT"->FinancialArrangementEditor(s,a,f,plan,vm,close,{},{})
                     "BORROW"->FinancialBorrowingEditor(s,loan,vm,close)
+                    "RESTORE"->FinancialRepaymentEditor(s,a,f,vm,close,resume=resume)
                     "REPAY"->FinancialRepaymentEditor(s,a,f,vm,close)
                     "BILL"->FinancialBillConfirmationEditor(s,a.id,bill,Currency.JPY,vm,close)
                     "LIMIT_CONFIG"->CreditLimitConfigEditor(s,a,null,vm,close)
@@ -86,6 +91,36 @@ class FinancialDraftEditorsTest {
                 }
                 ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()
                 ui.waitUntil(10000){screen==null&&!vm.busy.value}
+            }
+            for((theme,language) in testLooks(this)){
+                ui.runOnIdle{look=theme to language}
+                val base=RepaymentDraft(source=bill.paymentAccountId,paid="9000",date=bill.date,clearingDate=bill.date,principal="9000",interest="0",fee="0",
+                    rows=listOf(AllocationDraft(billId=bill.id,principal="9000",interest="0",fee="0")),debitObserved=true)
+                val withSnapshot=base.copy(suggestion=base.snapshot("previous"))
+                for((index,draft) in listOf(base,withSnapshot.copy(paid="4000",principal="4000",rows=listOf(base.rows.single().copy(principal="4000"))),withSnapshot).withIndex()){
+                    runBlocking{repo.storeFinancialDraft(resume,s.book.id,repo.json.encodeToString(mapOf("encoded" to repo.json.encodeToString(draft))),"old")}
+                    ui.runOnIdle{screen="RESTORE"}
+                    val tag=if(index==2)"debit-updated" else "debit-stale"
+                    ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+                    val field=ui.onNodeWithTag("field-"+(if(language=="ja")"実出金総額"else "实际扣款总额")+" · JPY")
+                    field.assertTextEquals(if(index==2)"10000" else draft.paid)
+                    if(visualEnabled()){
+                        val instrumentation=InstrumentationRegistry.getInstrumentation()
+                        instrumentation.uiAutomation.waitForIdle(350,5000)
+                        val dir=java.io.File(context.filesDir,"verification/repayment").apply{mkdirs()}
+                        java.io.File(dir,"$theme-$language-restore-$index.png").outputStream().use{instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+                    }
+                    if(index!=2){
+                        ui.onNodeWithTag(if(index==0)"debit-refresh" else "debit-keep").performScrollTo().performClick()
+                        ui.onNodeWithTag("debit-stale").assertDoesNotExist()
+                        field.assertTextEquals(draft.paid)
+                        val payload=vm.activeFinancialDraft.value!!.fields.getValue("encoded")
+                        val updated=repo.json.decodeFromString<RepaymentDraft>(repo.json.decodeFromString<String>(payload.toString()))
+                        assertEquals(if(index==0)"10000" else "4000",updated.rows.single().principal)
+                    }
+                    ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()
+                    ui.waitUntil(10000){screen==null&&!vm.busy.value}
+                }
             }
             assertTrue(runBlocking{db.financialDao().drafts(s.book.id,a.id).first().isEmpty()})
             assertTrue(runBlocking{db.financialDao().drafts(s.book.id,null).first().isEmpty()})

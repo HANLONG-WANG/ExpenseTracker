@@ -808,7 +808,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     }
 }
 
-@Composable internal fun AccountEditor(s:BookSnapshot,vm:AppViewModel,onClose:()->Unit,accountId:String?=null,debtOnly:Boolean?=null,openingProof:OpeningProof?=null) {
+@Composable internal fun AccountEditor(s:BookSnapshot,vm:AppViewModel,onClose:()->Unit,accountId:String?=null,debtOnly:Boolean?=null,openingProof:OpeningProof?=null,suggestedOpening:Long?=null) {
     val original=s.accounts.firstOrNull{it.id==accountId}
     if(accountId!=null&&original==null) {
         YSheet(word("编辑账户与期初信息","口座・期首情報を編集"),onClose) {
@@ -821,7 +821,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     var name by rememberSaveable(original?.id){mutableStateOf(original?.name.orEmpty())}
     var type by rememberSaveable(original?.id,debtOnly){mutableStateOf(original?.let{AccountType.valueOf(it.type)} ?: types.first())}
     var currency by rememberSaveable(original?.id){mutableStateOf(Currency.valueOf(original?.currency ?: s.book.currency))}
-    var opening by rememberSaveable(original?.id){mutableStateOf(original?.let{Money(currency,openingProof?.suggested?:it.openingMinor).decimal.toPlainString()} ?: "0")}
+    var opening by rememberSaveable(original?.id){mutableStateOf(original?.let{Money(currency,suggestedOpening?:openingProof?.suggested?:it.openingMinor).decimal.toPlainString()} ?: "0")}
     var date by rememberSaveable(original?.id){mutableStateOf(original?.openingDate ?: s.book.startDate)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     var saving by remember(original?.id){mutableStateOf(false)}
@@ -840,6 +840,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
         if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("在首页提醒核对","ホームで照合を知らせる"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
         if(type==AccountType.CREDIT)YSelect(word("卡片默认付款方式","カードの既定支払方法"),cardDefault,cardPaymentDefaults.map{it to cardPaymentLabel(it)},{cardDefault=it},Modifier.testTag("account-default-card-payment"))
         YField(if(type.debt)word("期初欠款","期首借入残高") else word("期初余额","期首残高"),opening,{opening=it},Modifier.padding(bottom=16.dp),numeric=true,displayLabel=(if(type.debt)word("期初未还本金","期首未返済元金") else word("期初实际余额","期首実残高"))+" · "+currency.name)
+        if(suggestedOpening!=null)YText(word("预填值来自期初校正，请核对后保存","期首の確認から入力した値です。確認して保存してください"),13)
         YDateFields(listOf(YDateField("date",word("余额 / 欠款对应日期","残高・借入の基準日"),date)),owner,{owner=it},{_,v->date=v})
         if(original!=null){
             val proposed=opening.toBigDecimalOrNull()?.let{runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()}
@@ -1024,7 +1025,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
         YLead(a.name,a.currency+" · "+if(AccountType.valueOf(a.type).debt)word("账户原币欠款","口座の元通貨借入残高") else word("账户原币余额","口座の元通貨残高"),"AVAILABLE BALANCE",amount,word("本位币参考","基準通貨参考")+" "+if(a.currency==s.book.currency)amount else "—",pageFlow=true,supportingText=if(debt)pendingRepaymentLabel(s,a.id,today.toString()).orEmpty()else "")
         balanceContent {
             if(onEvidence!=null && a.id !in balanceGapAccounts() && a.type in listOf("BANK","CREDIT","LOAN")) {
-                YLink(statementUploadLabel(),{onEvidence(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.testTag("account-evidence"))
+                YLink(statementUploadLabel(a.type),{onEvidence(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.testTag("account-evidence"))
             }
         }
         if(a.type!=AccountType.LOAN.name&&a.active)AccountTransferShortcut(onTransfer)

@@ -11,6 +11,19 @@ import kotlinx.serialization.json.Json
 import org.junit.Test
 
 class FinancialRepaymentStateTest {
+    @Test fun changedBillsRefreshOnlyUntouchedSuggestions() {
+        val first=RepaymentDraft(paid="100",date="2026-10-05",clearingDate="2026-10-05",principal="100")
+        val draft=first.copy(suggestion=first.snapshot("1"))
+        val next=first.copy(paid="150",principal="150")
+        val fresh=next.copy(suggestion=next.snapshot("2"))
+        assertTrue(draft.untouched)
+        assertEquals(fresh,draft.reallocated(fresh))
+        val edited=draft.copy(paid="90")
+        assertFalse(edited.untouched)
+        assertEquals("90",edited.reallocated(fresh).paid)
+        assertFalse(first.untouched)
+        assertEquals("100",first.reallocated(fresh).paid)
+    }
     private val plan=FinancialPlanEntity("b","plan","card","Plan","SINGLE","OPENING",null,"JPY",1000,true,0)
     private val bill=FinancialBillEntity("b","bill",plan.id,1,null,null,null,null,null,null,null,"2026-11-05",1000,0,1000,0)
     private fun row(principal:Long?=1000,fee:Long?=0,pendingPrincipal:Long?=0,pendingFee:Long?=0,pending:Long?=0,cash:Long?=1000)=FinancialStatementRow(plan,bill,

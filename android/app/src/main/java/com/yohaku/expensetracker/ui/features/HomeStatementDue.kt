@@ -45,8 +45,8 @@ internal fun rangeText(from:String,to:String)=if(from==to)from else "$from — $
 }
 
 @Composable internal fun StatementDeclarationMode.label()=when(this){
-    StatementDeclarationMode.MANUAL->word("对照银行 App 手工确认","銀行アプリと手動で照合")
-    StatementDeclarationMode.ALL_LISTED->word("与导入的银行明细核对","取り込んだ銀行明細と照合")
+    StatementDeclarationMode.MANUAL->word("对照官方明细手工确认","公式明細と手動で照合")
+    StatementDeclarationMode.ALL_LISTED->word("与导入的官方明细核对","取り込んだ公式明細と照合")
     StatementDeclarationMode.NO_ACTIVITY->word("确认无交易","取引なしを確認")
 }
 

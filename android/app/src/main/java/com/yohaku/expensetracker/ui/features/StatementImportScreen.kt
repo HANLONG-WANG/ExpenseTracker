@@ -87,7 +87,7 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
             StatementImportGuideOption(trial,guided,canGuide && !busy && !saving,{selected=it})
         }
     }
-    ThemeAuditPanel(word("转换说明","変換メモ"),Modifier.testTag("statement-conversion-issues")) {
+    ThemeAuditPanel(word("转换说明","変換メモ"),Modifier.testTag("statement-conversion-issues"),showCaption=false) {
         RecordFacts(listOf(word("资料覆盖","資料の範囲") to if(p.file.complete)word("完整","全件")else word("部分","一部"),
             word("核对方式","照合方法") to if(p.file.date_basis=="posted_date")word("按入账日对账","計上日で照合")else word("按利用日对账","利用日で照合")))
         YText(word("来源：","出典：")+p.file.source,11)
@@ -128,8 +128,8 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
     }
 }
 
-@Composable internal fun StatementInfoFacts(info:StatementInfo) {
-    YText(word("独立账单补充资料","独立した請求補足資料"),14)
+@Composable internal fun StatementInfoFacts(info:StatementInfo,showTitle:Boolean=true) {
+    if(showTitle)YText(word("独立账单补充资料","独立した請求補足資料"),14)
     fun money(value:FileMoney?)=value?.let{receiptCurrencyText(it.amount,it.currency)}
     val unknown=word("未知","不明")
     val scope=when(info.scope){"whole_period"->word("整期账单","請求期間全体");"single_installment"->word("单个期次","個別の支払回");else->word("范围未说明","範囲の記載なし")}

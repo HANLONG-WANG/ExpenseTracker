@@ -33,7 +33,8 @@ internal fun StatementFile.singlePurchaseBill(row:StatementRow,account:AccountEn
             if(info?.scope !in setOf("whole_period","single_installment"))add("看不出这是整期账单还是其中一笔。" to "期間全体の請求か、今回分だけかが不明です。")
             if(uncertainAmount)add("原件没写这笔本期要扣多少。" to "この利用分の今回の引落額が不明です。")
         }
-        if(methods!=listOf("single"))add("需核实本行的一次付方式" to "この明細の一括払いを要確認")
+        if(methods.isNotEmpty()&&methods!=listOf("single"))add("请核实原件的付款方式" to "原本の支払方法を確認してください")
+        if(methods.isEmpty())add("原件没写付款方式，暂按一次付计算，请核实" to "原本に支払方法の記載がないため一括払いとして計算しています。ご確認ください")
         if(info?.amount_basis=="remaining")add("需核实扣除还款前的应付金额" to "返済反映前の請求額を要確認")
         if(singleHeader && shares.isNotEmpty() && amount!=minor(info?.total))
             add("本行金额与单期合计不符" to "明細額とこの回の請求総額が不一致")

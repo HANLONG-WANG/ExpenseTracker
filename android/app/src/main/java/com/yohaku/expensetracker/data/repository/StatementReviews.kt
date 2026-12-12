@@ -16,7 +16,8 @@ fun ReconcilePosting.reviewFact()=ReviewedPostingFact(bookId,accountId,postingId
 data class ReviewedStatementDifference(val saved:StatementDecisionEntity,val original:ReviewedPostingFact,
     val current:ReviewedPostingFact?,val active:Boolean)
 data class StatementReviewProjection(val batch:StatementBatchEntity,val file:StatementFile,
-    val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>,val openingRows:Set<String> = emptySet())
+    val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>,val openingRows:Set<String> = emptySet(),
+    val contenders:Map<String,List<Pair<String,String>>> = emptyMap())
 
 internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
     private val reviewOpeningRows=review?.openingRows.orEmpty()
@@ -79,14 +80,14 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     val openingLinks=batches.associate{batch->batch.id to batch.links().reservedOpeningRows(files.getValue(batch.id))}
     val decided=openingLinks.flatMap{(batch,rows)->rows.map{batch to it}}.toSet()+reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
     data class Identity(val account:String,val currency:String,val basis:String,val date:String,val direction:String,val amount:java.math.BigDecimal)
-    val counts=files.values.flatMap{file->file.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
-        Identity(file.account_id,row.settlement.currency,file.date_basis,row.date,row.direction,row.settlement.amount.toBigDecimal().stripTrailingZeros())
-    }}.groupingBy{it}.eachCount()
-    val contested=postings.filter{p->
-        val amount=p.amount.stripTrailingZeros()
-        val posted=Identity(p.accountId,p.currency,"posted_date",p.postedDate,p.direction,amount)
-        (counts[posted]?:0)+(counts[posted.copy(basis="occurred_date",date=p.occurredDate)]?:0)>1
-    }.map{it.postingId}.toSet()
+    val byIdentity=files.values.flatMap{file->file.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
+        Identity(file.account_id,row.settlement.currency,file.date_basis,row.date,row.direction,row.settlement.amount.toBigDecimal().stripTrailingZeros()) to (file.file_id to row.row_id)
+    }}.groupBy({it.first},{it.second})
+    fun sameDay(p:ReconcilePosting):List<Pair<String,String>>{
+        val posted=Identity(p.accountId,p.currency,"posted_date",p.postedDate,p.direction,p.amount.stripTrailingZeros())
+        return byIdentity[posted].orEmpty()+byIdentity[posted.copy(basis="occurred_date",date=p.occurredDate)].orEmpty()
+    }
+    val contested=postings.filter{sameDay(it).size>1}.map{it.postingId}.toSet()
     val projected=batches.map { batch ->
         val file=files.getValue(batch.id)
         val manual=reviewed.filter{it.saved.batchId==batch.id}
@@ -99,12 +100,32 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
         occupied+=result.exact.map{it.postingId}
         StatementReviewProjection(batch,file,result,manual,openingRows)
     }
+    // Keep occupied candidates visible in both directions without changing availability.
+    val contenders=mutableMapOf<String,MutableList<Pair<String,String>>>()
+    val matched=projected.flatMap{p->p.result.exact.map{p.batch.id to it.rowId}}.toSet()
+    for(p in projected)for(diff in p.result.differences)for(id in diff.candidatePostingIds){
+        if(id !in occupied)contenders.getOrPut(id){mutableListOf()}.add(p.batch.id to diff.rowId)
+    }
+    // The batch also shows occupied entries whose original merchant matches verbatim.
+    data class Merchant(val account:String,val currency:String,val direction:String,val name:String)
+    val byMerchant=projected.flatMap{p->
+        p.file.rows.mapNotNull{row->
+            val key=p.batch.id to row.row_id
+            if(key in decided||key in matched||p.file.periodComponent(row)||row.summary.isBlank())null
+            else Merchant(p.batch.accountId,row.settlement.currency,row.direction,row.summary.trim().lowercase()) to key
+        }
+    }.groupBy({it.first},{it.second})
+    for(post in postings.filter{it.postingId in occupied}){
+        val name=Merchant(post.accountId,post.currency,post.direction,post.merchant.lowercase())
+        val rows=(sameDay(post).filterNot{it in matched}+byMerchant[name].orEmpty()).distinct()
+        if(rows.isNotEmpty())contenders[post.postingId]=rows.toMutableList()
+    }
     // A later overlapping batch can cover a posting absent from an earlier file.
     // Global reservations must be considered before calling anything ledger-only.
     return projected.map { projection ->
         val result=projection.result
         val differences=result.differences.map { it.copy(candidatePostingIds=it.candidatePostingIds.filterNot{candidate->candidate in occupied}) }
-        projection.copy(result=result.copy(
+        projection.copy(contenders=contenders,result=result.copy(
             ledgerOnly=result.ledgerOnly.filterNot{it in occupied||differences.any{d->it in d.candidatePostingIds}},uncovered=result.uncovered.filterNot{it in occupied},
             statementOnly=result.statementOnly+differences.filter{it.candidatePostingIds.isEmpty()}.map{it.rowId},
             differences=differences.filter{it.candidatePostingIds.isNotEmpty()}))

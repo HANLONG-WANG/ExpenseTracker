@@ -29,7 +29,8 @@ import java.time.temporal.ChronoUnit
     val label = word("截至时点", "基準日時")
     var advanced by remember { mutableStateOf(false) }
     val instant = saved?.toInstant() ?: defaultTime
-    val display = if (saved == null) word("未指定", "未指定") + " · " + zone.id
+    fun zoneName(id: ZoneId) = if (id == ZoneOffset.UTC) "UTC" else id.id
+    val display = if (saved == null) word("未指定", "未指定") + " · " + zoneName(zone)
         else FinancialDisplayFacts.time(instant, zone, LocalLanguage.current)
     fun setTime(date: LocalDateTime, selectedZone: ZoneId) {
         val next = ZonedDateTime.ofLocal(date, selectedZone, saved?.offset).toOffsetDateTime()
@@ -45,7 +46,7 @@ import java.time.temporal.ChronoUnit
                 (ZoneId.getAvailableZoneIds().map { ZoneId.of(it).rules.getOffset(instant) } +
                     listOfNotNull(saved?.offset, zone as? ZoneOffset)).distinct().sortedBy { it.totalSeconds }
             }
-            val options = listOf(bookZone to (word("账本时区", "帳簿のタイムゾーン") + " · " + bookZone.id)) +
+            val options = listOf(bookZone to (word("账本时区", "帳簿のタイムゾーン") + " · " + zoneName(bookZone))) +
                 offsets.filter { it != bookZone }.map { it to ("UTC" + if (it == ZoneOffset.UTC) "+00:00" else it.id) }
             YSelect(word("此时刻使用的时区", "この日時のタイムゾーン"), zone, options, { selected ->
                 zone = selected

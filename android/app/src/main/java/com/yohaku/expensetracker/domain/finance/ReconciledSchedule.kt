@@ -83,7 +83,7 @@ fun reconciledSchedule(
             laterActual=maxOf(laterActual,Math.negateExact(laterBalance))
         }
         val unpromised=Math.subtractExact(available,laterActual)
-        if(overdueReserved>unpromised)return Calculation.Incomplete(listOf("plan.retainedBillExceedsPrincipal"))
+        if(overdueReserved>unpromised)return Calculation.Incomplete(listOf("plan.retainedBillExceedsPrincipal"),mapOf("reserved" to overdueReserved,"available" to unpromised))
         val freePrincipal=Math.subtractExact(unpromised,overdueReserved)
         require(freePrincipal>=0)
         val paid=facts.filter{it.periodNumber==number}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}
@@ -146,7 +146,7 @@ fun reconciledSchedule(
         val unpaid=nominalPrincipal-paid
         if(date<asOf&&known==null)overdueReserved=Math.addExact(overdueReserved,unpaid)
         val forecast=if(date>=asOf)unpaid else 0L
-        if(forecast>freePrincipal)return Calculation.Incomplete(listOf("plan.retainedBillExceedsPrincipal"))
+        if(forecast>freePrincipal)return Calculation.Incomplete(listOf("plan.retainedBillExceedsPrincipal"),mapOf("reserved" to forecast,"available" to freePrincipal))
         if(forecast>0)planned+=PrincipalChange(date,-forecast)
         val remaining=position(date,true)
         if(known==null&&candidate.totalMinor==0L&&remaining==0L)continue

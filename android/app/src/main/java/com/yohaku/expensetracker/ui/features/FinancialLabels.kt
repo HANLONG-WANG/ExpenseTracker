@@ -182,7 +182,7 @@ import com.yohaku.expensetracker.ui.theme.word
     "plan.confirmedPrincipal"->word("本金拆分未确认，后续本金余额待核，请补本期本金。","元金内訳が未確定で返済後元金は要確認です。当期の元金を入力してください。")
     "plan.overduePrincipal"->word("已过期账单的本金拆分尚未知，不能准确分配后续本金","期日経過の請求の元金内訳が不明なため、後続元金を正確に配分できません")
     "plan.clearedExceedsSource"->word("已清偿及退款超过来源本金，请核对分配与平台账单","実返済・返金が対象元金を超えています。充当・返済先の請求を確認してください")
-    "plan.retainedBillExceedsPrincipal"->word("保留账单的未付本金超过实际剩余，请明确调整平台账单或记录已办理变更","保持する請求の未払元金が実残元金を超えています。請求を明示的に修正するか手続き済み変更を記録してください")
+    "plan.retainedBillExceedsPrincipal"->word("这份计划保留的账单未付本金超过了计划可用的本金。","このプランで保持する請求の未払元金が、充当できる元金を超えています。")
     "plan.noPrincipal"->word("来源已无可预测本金，请核查退款和平台账单","予測する元金がありません。返金・返済先の請求を確認してください")
     "plan.remainingFees"->word("期初既有分期的剩余费用或逐期实际覆盖","期首の既存分割の残手数料、または各回の実額")
     "manual.periods"->word("逐期本金与费用","各回の元金・手数料")

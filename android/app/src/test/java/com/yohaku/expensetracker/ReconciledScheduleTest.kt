@@ -67,6 +67,12 @@ class ReconciledScheduleTest {
         }
     }
 
+    @Test fun retainedPrincipalIssueExplainsTheComparedAmounts(){
+        val known=listOf(ConfirmedSchedulePeriod(1,20000,0,20000,LocalDate.parse("2026-05-27")))
+        val result=reconciledSchedule(15000,FinanceMode.REVOLVING,terms,listOf(EffectiveFinancialRule(1,revolving)),known,emptyList(),LocalDate.parse("2026-06-10")) as Calculation.Incomplete
+        assertEquals(mapOf("reserved" to 20000L,"available" to 15000L),result.amounts)
+    }
+
     @Test fun aLatePartialClearingChangesInterestOnItsRealDateAndDoesNotPayTheOverdueRemainder() {
         val known=listOf(ConfirmedSchedulePeriod(1,20000,1479,21479,LocalDate.parse("2026-05-27")))
         val facts=listOf(SchedulePrincipalFact("paid","2026-06-05",5000,1))

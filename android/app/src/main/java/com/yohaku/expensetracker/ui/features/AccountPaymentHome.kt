@@ -113,7 +113,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
                 declarations.forEach{YText(statementDeclarationLabel(it,includeDates=it.row.from!=nextReview.evaluation.from || it.row.to!=nextReview.evaluation.to),13)}
                 if(declarations.isEmpty())YText(StatementDeclarationMode.ALL_LISTED.label(),13)
             }
-            YText(word("还有 ${n} 期未完成","未完了の照合期間：${n} 件"),13)
+            if(n>0)YText(word("还有 ${n} 期未完成","未完了の照合期間：${n} 件"),13)
             YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(nextReview.target())},Modifier.testTag("account-review"))
         }
         review!=null->{
@@ -124,7 +124,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
             YButton(word("去对正","明細を照合"),{vm.openStatementBatch(review.batch.id)},Modifier.testTag("account-review"))
         }
         else->{
-            YButton(statementUploadLabel(),{vm.openStatementConversion(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},
+            YButton(statementUploadLabel(a.type),{vm.openStatementConversion(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},
                 Modifier.testTag("account-evidence"))
         }
     }
@@ -132,7 +132,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 
 @Composable internal fun AccountTransitPanel(s:BookSnapshot,a:AccountEntity) {
     val transit=remember(s,a.id){s.inTransitTransfers().filter{it.toAccountId==a.id||s.eventById[it.eventId]?.accountId==a.id}}
-    if(transit.isNotEmpty())ThemeAuditPanel(word("在途资金 · 尚未计入收款余额","送金中・入金残高に未反映")) {
+    if(transit.isNotEmpty())ThemeAuditPanel(word("在途资金 · 尚未计入收款余额","送金中・入金残高に未反映"),showCaption=false) {
         transit.forEach{t->YText(Money(Currency.valueOf(t.toCurrency),t.toMinor).display()+" · "+t.toDate,15,number=true)}
     }
 }

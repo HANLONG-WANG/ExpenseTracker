@@ -96,7 +96,7 @@ import java.time.*
         }
     }
     s.accounts.filter{it.id in unbalanced&&AccountType.valueOf(it.type).debt}.take(limit).forEach{debt->
-        ThemeAuditPanel(debt.name){BalanceGapActions(debt)}
+        ThemeAuditPanel(debt.name,showCaption=false){BalanceGapActions(debt)}
     }
     if(risks.isEmpty())YText(word("在上述范围的已知安排中，未见付款账户缺口。未安排及资料不足的部分另列。","上記範囲の既知予定では引落口座の不足は見られません。未設定・未補完分は別に表示。"),11,color=LocalYohaku.current.muted)
 }
@@ -167,6 +167,11 @@ import java.time.*
 
 @Composable internal fun billDisplayName(name:String,origin:String?)=if(origin=="OPENING")
     word("建账前欠款 · 本期部分","記録開始前の残高・今回分") else name
+
+@Composable internal fun billDetailName(name:String,origin:String?):String{
+    val generic=billDisplayName(name,origin)
+    return if(name.isNotBlank()&&name!=generic)"$generic（$name）"else generic
+}
 
 @Composable internal fun CashTimelineItem.displayName()=when {
     kind=="BILL"->billDisplayName(name,planOrigin)

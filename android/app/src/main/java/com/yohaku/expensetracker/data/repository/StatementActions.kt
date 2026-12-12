@@ -17,6 +17,7 @@ internal sealed interface StatementAction {
     data class Form(override val rowId:String,val prepared:PreparedLedgerChange,val seed:StatementSupplementSeed,
         val existingPosting:String?=null,val financial:FinancialLedgerReview?=null):StatementAction
     data class Bill(override val rowId:String,val posting:String):StatementAction
+    data class Unlink(override val rowId:String):StatementAction
     data class Associate(override val rowId:String,val posting:String,val note:String=""):StatementAction
     data class Amount(override val rowId:String,val posting:String):StatementAction
     data class Method(override val rowId:String,val posting:String,val choice:String,val periods:Int?,val paymentMonth:String="",val fee:String=""):StatementAction
@@ -24,7 +25,7 @@ internal sealed interface StatementAction {
         override val rowId get()=seed.row.row_id
     }
     data class Move(val posting:String,val month:String,override val rowId:String?=null):StatementAction
-    data class Opening(override val rowId:String,val included:Boolean):StatementAction
+    data class Opening(override val rowId:String,val included:Boolean,val reconfirm:Boolean=false):StatementAction
     data class Component(val index:Int,val billId:String?,override val rowId:String?,val suppliedAmount:String?=null):StatementAction
 }
 
@@ -155,6 +156,10 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             check(applySinglePurchaseBill(file,requireNotNull(row),event)){"原件或账单已变化，请重新核对 / 原本または請求が変わりました。再確認してください"}
             bind(action.posting)
         }
+        is StatementAction.Unlink->{
+            require(review.decisions.any{it.saved.rowId==action.rowId}){"关联已变化，请重新核对 / 関連が変わりました。再確認してください"}
+            files.clearDecision(bookId,batchId,action.rowId)
+        }
         is StatementAction.Associate->acceptStatementDifference(previewStatementDifference(bookId,batchId,action.rowId,action.posting,action.note))
         is StatementAction.Move->{
             val post=if(row!=null)target(action.posting) else {
@@ -216,7 +221,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 val account=s.accounts.single{it.id==file.account_id}
                 val evidence=requireNotNull(account.openingEvidence(file,source))
                 require(review.result.exact.none{it.rowId==source.row_id} && review.decisions.none{it.saved.rowId==source.row_id})
-                require(source.row_id !in links.reservedOpeningRows(file))
+                require(source.row_id !in links.reservedOpeningRows(file) || action.reconfirm && source.row_id in links.openingRows && source.row_id !in review.openingRows)
                 links.openingRows+(source.row_id to evidence)
             }else{
                 require(source.row_id in links.openingRows)
@@ -268,7 +273,13 @@ internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batc
             val financial=actions.filterIsInstance<StatementAction.Form>().singleOrNull()?.financial
             val debtId=financial?.repaymentInput?.debtAccountId?:financial?.contract?.accountId
             val bank=file.account_id.takeIf{id->after.ledger.accounts.any{it.id==id&&!AccountType.valueOf(it.type).debt}}
-            val impact=periodImpact(basis.state,after,debtId?:file.account_id,month,basis.today,basis.batches,
+            // A bank debit can pay an earlier card cycle. Prefer its explicitly selected bills.
+            val paymentMonth=financial?.repaymentInput?.allocations?.mapNotNull{a->
+                val f=basis.state.finance
+                val bill=f.bills.find{it.id==a.billId}?:return@mapNotNull null
+                basis.state.ledger.originalMonth(f,f.plans.first{it.id==bill.planId},bill)
+            }?.distinct()?.singleOrNull()
+            val impact=periodImpact(basis.state,after,debtId?:file.account_id,paymentMonth?:month,basis.today,basis.batches,
                 db.fileWorkflowDao().statements(bookId).first(),bank)
             val beforeBills=basis.state.finance.bills.filter{it.active}.associateBy{it.id}
             val afterBills=after.finance.bills.filter{it.active}.associateBy{it.id}
