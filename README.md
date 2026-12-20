@@ -139,6 +139,7 @@ docs/               产品规格、实现规格、开发计划与文件协议
 | [design/README.md](design/README.md) | 设计稿入口与本地预览方法 |
 | [docs/haptics.md](docs/haptics.md) | 三套主题的触感设计 |
 | [docs/plans/](docs/plans/) | 开发计划与各阶段记录 |
+| [docs/real-usage-findings-2026-12-19.md](docs/real-usage-findings-2026-12-19.md) | 真实账本核对实操中发现的 bug 与改进建议 |
 
 ## 许可
 
