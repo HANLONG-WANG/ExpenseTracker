@@ -45,11 +45,8 @@ object AmountExpression {
     }
 }
 
-/** Only the account amount shown in the main entry field accepts expressions. */
+/** The main entry field holds the price, so only the price accepts expressions. */
 fun EntryDraft.resolveAmountExpression(accountCurrency:Currency):EntryDraft {
-    val foreign=originalCurrency!=null&&originalCurrency!=accountCurrency
-    val text=if(foreign)accountAmount else amount
-    if(!AmountExpression.isExpression(text))return this
-    val resolved=AmountExpression.evaluate(text,accountCurrency).decimal.toPlainString()
-    return if(foreign)copy(accountAmount=resolved)else copy(amount=resolved)
+    if(!AmountExpression.isExpression(amount))return this
+    return copy(amount=AmountExpression.evaluate(amount,originalCurrency?:accountCurrency).decimal.toPlainString())
 }

@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
 import com.yohaku.expensetracker.domain.category.*
+import com.yohaku.expensetracker.domain.ledger.exactBaseAmount
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.*
@@ -26,7 +27,8 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     val activityBudgets:List<ActivityBudgetEntity> = emptyList(),val reserves:List<ActivityReserveEntity> = emptyList(),val reserveUses:List<ReserveUseEntity> = emptyList(),
     val friends:List<FriendEntity> = emptyList(),val participants:List<ActivityParticipantEntity> = emptyList(),val treats:List<TreatEntity> = emptyList(),val allocations:List<TreatAllocationEntity> = emptyList(),val analysisPreferences:AnalysisPreferencesEntity?=null,val merchants:List<MerchantEntity> = emptyList(),val merchantLocations:List<MerchantLocationEntity> = emptyList(),val eventMerchants:List<EventMerchantEntity> = emptyList(),val files:List<FileBlobEntity> = emptyList(),val attachments:List<AttachmentLinkEntity> = emptyList(),val stagedMedia:List<DraftMediaEntity> = emptyList(),val receipts:List<ReceiptEntity> = emptyList(),val receiptImages:List<ReceiptImageEntity> = emptyList(),val contracts:List<DebtContractEntity> = emptyList(),val repayments:List<FinancialRepaymentEntity> = emptyList(),val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val arrangements:List<FinancialArrangementEntity> = emptyList(),val billAdjustments:List<FinancialBillAdjustmentEntity> = emptyList(),val expectedIncomes:List<ExpectedIncomeEntity> = emptyList(),val eventSaveTimes:Map<String,Long> = emptyMap(),val templates:List<EntryTemplateEntity> = emptyList(),val eventPlaces:List<EventPlaceEntity> = emptyList(),
     /** Events whose latest save came from a template; remembered entry defaults skip them. */
-    val templateSavedEvents:Set<String> = emptySet(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList()) {
+    /** The latest save that may set entry defaults; null when none of a record's saves may. */
+    val defaultSaveTimes:Map<String,Long?> = emptyMap(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList()) {
     // Lookups are built once per snapshot; per-event scans over thousands of records made every screen quadratic.
     val visibleEvents by lazy{events.filter{it.deletedAt==null}}
     internal val eventById by lazy{events.associateBy{it.id}}
@@ -91,7 +93,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
             g.drafts.singleOrNull()?.let{json.decodeFromString<EntryDraft>(it.json)},g.postings,g.settlements,g.transfers,g.expenseComponents,g.budgets,g.activities,g.features.singleOrNull(),g.eventActivities,g.recurrences,g.occurrences,g.activityBudgets,g.reserves,g.reserveUses,g.friends,
             g.participants.sortedWith(compareBy(ActivityParticipantEntity::activityId,ActivityParticipantEntity::position,ActivityParticipantEntity::friendId)),
             g.treats,g.allocations,g.analysisPreferences.singleOrNull(),g.merchants,g.merchantLocations,g.eventMerchants,g.files,g.attachments,g.stagedMedia,g.receipts,g.receiptImages,g.contracts,g.repayments,g.repaymentAllocations,g.arrangements,g.billAdjustments,g.expectedIncomes,g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.maxOf{it.timestamp}},g.templates.sortedWith(compareBy<EntryTemplateEntity>{it.sortOrder}.thenBy{it.createdAt}.thenBy{it.id}),eventPlaces=g.eventPlaces,cardRules=g.cardRules.withBillingBases().sortedBy{it.id},
-            templateSavedEvents=g.savedRevisions.groupBy{it.eventId}.filterValues{rows->rows.maxBy{it.timestamp}.fromTemplate}.keys,
+            defaultSaveTimes=g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.filterNot{it.skipsDefaults}.maxOfOrNull{it.timestamp}},
             legacyDeferredFees=if(g.events.any{it.id in liveIds&&it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentFeeMinor==null})
                 legacyDeferredEstimates(db.financialDao().legacyDeferredRevisions(book.id))else emptyMap())
     }
@@ -183,7 +185,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         val amount=AmountExpression.money(draft.amount,draft.originalCurrency ?: Currency.valueOf(a.currency)); require(amount.minor>0){"金额应大于零 / 金額は0より大きくしてください"}
         val accountAmount=if(amount.currency.name==a.currency)amount else AmountExpression.money(draft.accountAmount,Currency.valueOf(a.currency))
         require(accountAmount.minor>0)
-        val base=if(a.currency==b.currency)accountAmount else Money.parse(draft.baseAmount,Currency.valueOf(b.currency))
+        val base=exactBaseAmount(Currency.valueOf(b.currency),accountAmount.currency,accountAmount,amount.currency,amount)?:Money.parse(draft.baseAmount,Currency.valueOf(b.currency))
         require(base.minor>0)
         LocalDate.parse(draft.settlementDate);LocalDate.parse(draft.rateDate)
         val date=LocalDate.parse(draft.date)
@@ -229,7 +231,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         val today=LocalDate.now(clock).toString()
         val merchantLocation=draft.merchantPlace?.let{requireNotNull(snapshot).merchantLocationForNewEntry(draft,today,id())}
         return PreparedLedgerChange(old,event,settlement,postings,activityId=draft.activityId,occurrenceId=draft.occurrenceId,reserveUses=uses,treat=treat,merchantConflict=merchantDecision.conflict,merchantId=merchant.id,eventPlace=draft.copy(merchantId=merchant.id).placeForNewEntry(bookId,event.id,today),
-            merchantLocation=merchantLocation,fromTemplate=old==null&&draft.fromTemplate,cardRuleChecked=event.cardPaymentChoice in listOf("BONUS","DEFERRED")||event.cardPaymentChoice==CardPaymentChoice.ACCOUNT_RULE.name&&!retainCardPayment(old,draft))
+            merchantLocation=merchantLocation,skipsDefaults=old==null&&draft.fromTemplate,cardRuleChecked=event.cardPaymentChoice in listOf("BONUS","DEFERRED")||event.cardPaymentChoice==CardPaymentChoice.ACCOUNT_RULE.name&&!retainCardPayment(old,draft))
     }
     /** Foundation for transfers/borrowing/repayments. UI is implemented in subsequent phases. */
     suspend fun saveMovement(bookId:String,kind:EntryKind,fromId:String,toId:String,fromAmount:Money,toAmount:Money,date:String):String=db.withTransaction {

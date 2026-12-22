@@ -21,7 +21,7 @@ internal fun prepareEntryCategories(snapshot:BookSnapshot,ids:List<String>,categ
     }
 }
 
-/** Caller holds mediaWrites and the outer transaction. Revision timestamps still drive recent defaults. */
+/** Caller holds mediaWrites and the outer transaction. Reclassifying is not an account choice, so earlier saves still drive the defaults. */
 internal suspend fun LedgerRepository.writeEntryCategoriesInTransaction(changes:List<PreparedCategoryChange>) {
     val timestamp=clock.millis()
     val merchants=changes.firstOrNull()?.let{dao.merchants(it.after.bookId)}.orEmpty()
@@ -34,7 +34,7 @@ internal suspend fun LedgerRepository.writeEntryCategoriesInTransaction(changes:
         if(after.kind==EntryKind.EXPENSE.name)synchronizeRefundMerchant(after)
         val savedDetails=json.encodeToString(details)
         val afterDetails=json.encodeToString(details.copy(merchantId=merchant?.id))
-        dao.putRevision(RevisionEntity(after.bookId,id(),after.id,after.revision,timestamp,json.encodeToString(before),json.encodeToString(after),savedDetails,afterDetails))
+        dao.putRevision(RevisionEntity(after.bookId,id(),after.id,after.revision,timestamp,json.encodeToString(before),json.encodeToString(after),savedDetails,afterDetails,skipsDefaults=true))
     }
 }
 

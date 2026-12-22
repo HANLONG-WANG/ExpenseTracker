@@ -29,7 +29,7 @@
 | ENTRY-017 | `ui/features/NativeApp.kt:513` | EntrySummary | `onCategory` | none | — | 导航/打开 |
 | ENTRY-018 | `ui/features/NativeApp.kt:524` | 金额 | `{changeAccountAmount(it)}` | none | — | 系统输入法负责逐键反馈 |
 | ENTRY-019 | `ui/features/NativeApp.kt:533` | EntryQuickAmount | `{changeAccountAmount(it)}` | Step | — | 按增量缩放强度 |
-| ENTRY-020 | `ui/features/NativeApp.kt:534` | 查看 / 手动填写换算 | `onRate` | none | — | 打开预览/查看 |
+| ENTRY-020 | `ui/features/EntryCurrencyControls.kt:85` | 手动填写汇率 | `onRate` | none | — | 打开预览/查看 |
 | ENTRY-021 | `ui/features/NativeApp.kt:537` | 本位币统计金额 | `{onChange(d.copy(baseAmount=it,referenceBaseLinked=false))}` | none | — | 系统输入法负责逐键反馈 |
 | ENTRY-022 | `ui/features/NativeApp.kt:543` | 到账账户 | `{id-> val next=eligible.first{it.id==id} onChange(if(a!=null` | Select | — | 组件内置：选中菜单项 |
 | ENTRY-023 | `ui/features/NativeApp.kt:548` | 添加第一个账户 | `onAccount` | none | — | 导航/打开/关闭 |
@@ -47,9 +47,9 @@
 | ENTRY-035 | `ui/features/NativeApp.kt:583` | EntrySaveArea | `{existingId?.let(onPreviewExisting)?:onSave()}` | none | Saved | 记账/修改/转账真正落库时（AppViewModel.entrySaved） |
 | ENTRY-036 | `ui/features/NativeApp.kt:583` | EntrySaveArea | `onCancelEdit` | none | — | 导航/打开/关闭 |
 | ENTRY-037 | `ui/features/NativeApp.kt:584` | 把这笔存为模板 | `onSaveTemplate` | none | — | 导航/打开 |
-| ENTRY-038 | `ui/features/EntryCurrencyControls.kt:17` | 消费 / 收付原币 | `{selected-> val currency=Currency.valueOf(selected!!) val ac` | Select | — | 组件内置：选中菜单项 |
-| ENTRY-039 | `ui/features/EntryCurrencyControls.kt:24` | 原币金额 | `{onChange(d.copy(amount=it,accountAmount=if(!d.settlementCon` | none | — | 系统输入法负责逐键反馈 |
-| ENTRY-040 | `ui/features/EntryCurrencyControls.kt:30` | 入账金额状态 | `{onChange(d.copy(settlementConfirmed=it=="confirmed"))}` | Select | — | 组件内置：选中菜单项 |
+| ENTRY-038 | `ui/features/EntryCurrencyControls.kt:31` | 消费 / 收付原币（主金额旁） | `if(!active){haptics.perform(Haptic.Select);onSelect(currency)}` | Select | — | 点当前币种不触发 |
+| ENTRY-039 | `ui/features/EntryCurrencyControls.kt:70` | 入账金额 | `{onChange(d.copy(accountAmount=it,…))}` | none | — | 系统输入法负责逐键反馈 |
+| ENTRY-040 | `ui/features/EntryCurrencyControls.kt:74` | 入账金额状态 | `{onChange(d.copy(settlementConfirmed=it=="confirmed"))}` | Select | — | 组件内置：选中菜单项 |
 | ENTRY-041 | `ui/features/EntryLifecycleSheet.kt:26` | title | `{if(!busy)onClose()}` | none | — | 关闭/返回不加触感 |
 | ENTRY-042 | `ui/features/EntryLifecycleSheet.kt:36` | 上一页 | `{eventPage--}` | Step | — |  |
 | ENTRY-043 | `ui/features/EntryLifecycleSheet.kt:38` | 下一页 | `{eventPage++}` | Step | — |  |
@@ -125,7 +125,7 @@
 | TRANSFER-RATES-026 | `ui/features/TransferPair.kt:101` | clickable | `onClick` | Select | — | 填入估算/参考值 |
 | TRANSFER-RATES-027 | `ui/features/ManualRateEditor.kt:25` | 换算资料 · 保留历史金额 | `onClose` | none | — | 关闭/返回不加触感 |
 | TRANSFER-RATES-028 | `ui/features/ManualRateEditor.kt:30` | 手动汇率 / 仅预填预计金额 | `{rate=it}` | none | — | 系统输入法负责逐键反馈 |
-| TRANSFER-RATES-029 | `ui/features/ManualRateEditor.kt:31` | 该笔本位币统计金额 | `{base=it}` | none | — | 系统输入法负责逐键反馈 |
+| TRANSFER-RATES-029 | `ui/features/EntryCurrencyControls.kt:95` | 本位币统计金额 | `{onChange(d.copy(baseAmount=it,referenceBaseLinked=false))}` | none | — | 系统输入法负责逐键反馈 |
 | TRANSFER-RATES-030 | `ui/features/ManualRateEditor.kt:32` | YDateFields | `{owner=it}` | Select | — | 组件内置：选日期=Select，换月=Step |
 | TRANSFER-RATES-031 | `ui/features/ManualRateEditor.kt:32` | YDateFields | `{_,value->date=value}` | Select | — | 组件内置：选日期=Select，换月=Step |
 | TRANSFER-RATES-032 | `ui/features/ManualRateEditor.kt:33` | 用此汇率重新估算入账 | `{estimate=it}` | ToggleOn/ToggleOff | — | 组件内置 |

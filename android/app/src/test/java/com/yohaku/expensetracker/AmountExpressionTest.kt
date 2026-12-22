@@ -18,9 +18,9 @@ class AmountExpressionTest {
     @Test fun rejectsInvalidAndNonpositiveResults() {
         listOf("(1+2","1/0","2-2","1+","abc").forEach{assertTrue(it,runCatching{AmountExpression.evaluate(it,Currency.JPY)}.isFailure)}
     }
-    @Test fun resolvesTheDisplayedAccountFieldOnly() {
+    @Test fun resolvesThePriceInItsOwnCurrency() {
         assertEquals("12",EntryDraft(amount="3*4").resolveAmountExpression(Currency.JPY).amount)
-        val foreign=EntryDraft(amount="10",originalCurrency=Currency.USD,accountAmount="1000+500")
-        assertEquals(foreign.copy(accountAmount="1500"),foreign.resolveAmountExpression(Currency.JPY))
+        val foreign=EntryDraft(amount="10/4",originalCurrency=Currency.USD,accountAmount="1500")
+        assertEquals(foreign.copy(amount="2.50"),foreign.resolveAmountExpression(Currency.JPY))
     }
 }

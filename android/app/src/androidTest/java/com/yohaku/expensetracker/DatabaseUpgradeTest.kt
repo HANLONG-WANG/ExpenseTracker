@@ -57,6 +57,36 @@ class DatabaseUpgradeTest {
         }finally{db.close();context.deleteDatabase(name)}
     }
 
+    @Test fun version53StatementSavesNoLongerActAsEntryDefaults()=runBlocking<Unit> {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="entry-defaults-v53.db"
+        context.deleteDatabase(name)
+        val current=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        var now=java.time.Instant.parse("2026-10-20T00:00:00Z")
+        val repo=LedgerRepository(current,object:java.time.Clock(){override fun getZone()=java.time.ZoneOffset.UTC;override fun withZone(zone:java.time.ZoneId)=this;override fun instant()=now})
+        val book=repo.createBook("默认账户",Currency.JPY,startDate="2026-10-01")
+        val bank=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
+        val category=repo.saveCategory(book,"日用",EntryKind.EXPENSE,null)
+        val draft=EntryDraft(accountId=bank,categoryId=category,amount="100",date="2026-10-10")
+        val manual=repo.saveEntry(book,draft);val chosenAt=repo.snapshot(repo.dao.book(book)!!).first().defaultSaveTimes.getValue(manual)
+        now=now.plusSeconds(60);repo.saveEntry(book,draft.copy(id=manual,rateSource="statement"))
+        val supplement=repo.saveEntry(book,draft.copy(rateSource="statement"))
+        current.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,null,SQLiteDatabase.OPEN_READWRITE).use{
+            restoreFixtureDatabase(it,53,"com.yohaku.expensetracker.data.db.YohakuDatabase/53.json")
+        }
+        val db=com.yohaku.expensetracker.data.backup.openYohakuDatabase(context,name)
+        try {
+            val s=LedgerRepository(db).let{it.snapshot(it.dao.book(book)!!).first()}
+            assertEquals(chosenAt,s.defaultSaveTimes.getValue(manual));assertNull(s.defaultSaveTimes.getValue(supplement))
+            // An undo journal written before the re-marking still matches the live revision.
+            val journal=CommandUndoJournal(LedgerRepository(db),book)
+            val live=journal.snapshot().values.single{(table,row)->table=="revisions"&&row["eventId"]==JsonPrimitive(supplement)}.second
+            val change=UndoRowChange("revisions",buildJsonObject{put("bookId",book);put("id",live.getValue("id"))},null,JsonObject(live+("fromTemplate" to JsonPrimitive(0))))
+            assertTrue(journal.conflicts(journal.migratedRecord(UndoRecord(emptyList(),emptyList(),emptyList(),listOf(change),version=3,databaseVersion=53))).none{it.type=="revisions"})
+        }finally{db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun version52KeepsTheLegacyDeclarationAndUndoVersion()=runBlocking<Unit> {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="declaration-v52.db"

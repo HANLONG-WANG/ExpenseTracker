@@ -160,6 +160,21 @@ class CommandLedgerExecutionTest {
         }finally{db.close();context.deleteDatabase(name)}
     }
 
+    @Test fun omittedAccountFollowsTheCategoryAndBookCurrencyPriceStaysExact()=runBlocking<Unit> {
+        val (book,bank)=setup();val food=r.saveCategory(book,"食事",EntryKind.EXPENSE,null);val daily=r.saveCategory(book,"日用",EntryKind.EXPENSE,null)
+        val cny=r.saveAccount(book,"人民币",AccountType.BANK,Currency.CNY,Money(Currency.CNY,100000),"2026-11-01")
+        r.saveEntry(book,EntryDraft(accountId=cny,categoryId=daily,originalCurrency=Currency.JPY,amount="500",accountAmount="20",date="2026-11-02"))
+        now=now.plusSeconds(2)
+        r.saveEntry(book,EntryDraft(accountId=bank,categoryId=food,amount="800",date="2026-11-02"))
+        cycle(book,listOf(
+            step("soap","entry.create","""{"category":"$daily","amount":{"currency":"JPY","minor":1000},"accountAmount":{"currency":"CNY","minor":4000}}"""),
+            step("lunch","entry.create","""{"category":"$food","amount":{"currency":"JPY","minor":900}}"""))) {_,s->
+            val soap=s.visibleEvents.single{it.amountMinor==1000L};val lunch=s.visibleEvents.single{it.amountMinor==900L}
+            assertEquals(cny,soap.accountId);assertEquals(1000L,soap.baseMinor);assertFalse(s.settlementByEvent.getValue(soap.id).confirmed)
+            assertEquals(bank,lunch.accountId);assertTrue(s.settlementByEvent.getValue(lunch.id).confirmed)
+        }
+    }
+
     @Test fun budgetExclusionEditsTemplatesExportsAndUndo()=runBlocking<Unit> {
         val (book,bank)=setup();val c=r.saveCategory(book,"食事",EntryKind.EXPENSE,null)
         val e=r.saveEntry(book,EntryDraft(accountId=bank,categoryId=c,amount="1200",date="2026-11-02"))
@@ -169,7 +184,7 @@ class CommandLedgerExecutionTest {
             step("template","template.save","""{"name":"旅行","kind":"EXPENSE","category":"$c","account":"$bank","currency":"JPY","amountMinor":200,"budgetExcluded":true}"""),
             step("entry","template.createEntry","""{"template":{"ref":"template","output":"template"}}"""))) {model,s->
             assertTrue(s.visibleEvents.all{it.budgetExcluded});assertTrue(s.templates.single().budgetExcluded)
-            assertEquals(setOf(s.visibleEvents.single{it.id!=e}.id),s.templateSavedEvents)
+            assertNull(s.defaultSaveTimes.getValue(s.visibleEvents.single{it.id!=e}.id))
             assertEquals(0L,s.budgetProjection("2026-11").spentMinor);assertEquals(1400L,s.monthExpense("2026-11"))
             assertEquals(98600L,s.balance(s.accounts.single{it.id==bank}))
             assertTrue(model.net.any{it.type=="entry"&&it.after.jsonObject["budgetExcluded"]==JsonPrimitive(true)})

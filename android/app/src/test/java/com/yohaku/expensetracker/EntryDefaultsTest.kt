@@ -14,15 +14,35 @@ class EntryDefaultsTest {
     private fun snapshot(events:List<EventEntity> = emptyList())=BookSnapshot(BookEntity("b","生活","JPY","2026-10-01"),listOf(bank,card,cash),emptyList(),events,emptyList(),null)
     @Test fun accountDefaultsUseLastSaveNotTransactionDateAndFallbackWhenUnavailable() {
         val edited=event("edited","cash").copy(date="2025-01-01")
-        val s=snapshot(listOf(edited,event("new","card",created=2),event("income","bank","INCOME",3))).copy(eventSaveTimes=mapOf("edited" to 10L,"new" to 5L))
+        val s=snapshot(listOf(edited,event("new","card",created=2),event("income","bank","INCOME",3))).copy(defaultSaveTimes=mapOf("edited" to 10L,"new" to 5L))
         assertEquals("cash",s.defaultEntryAccount(EntryKind.EXPENSE));assertEquals("bank",s.defaultEntryAccount(EntryKind.INCOME))
-        assertEquals("bank",s.copy(accounts=s.accounts.map{if(it.id=="cash")it.copy(active=false)else it}).defaultEntryAccount(EntryKind.EXPENSE))
+        // A disabled account gives way to the next most recent usable one, and to any usable one without history.
+        assertEquals("card",s.copy(accounts=s.accounts.map{if(it.id=="cash")it.copy(active=false)else it}).defaultEntryAccount(EntryKind.EXPENSE))
+        assertEquals("bank",snapshot().defaultEntryAccount(EntryKind.EXPENSE))
         val transfer=event("transfer","card","TRANSFER")
         val t=s.copy(events=s.events+transfer,transfers=listOf(TransferEntity("b","transfer","cash",100,"JPY","JPY","2026-10-10","2026-10-10",true,true,100,"JPY","","2026-10-10")))
         assertEquals("card",t.newTransferDraft("2026-10-10").accountId);assertEquals("cash",t.newTransferDraft("2026-10-10").toAccountId)
         assertEquals("bank",t.newTransferDraft("2026-10-10",fromId="bank").accountId)
         val explicit=t.newTransferDraft("2026-10-10",toAccountId="bank");assertEquals("bank",explicit.toAccountId);assertNotEquals(explicit.accountId,explicit.toAccountId)
         assertFalse(t.transferTargets().any{it.id=="card"})
+    }
+    @Test fun categoryRemembersItsOwnAccountAndPriceCurrencyBeforeItsGroupAndTheLastEntry() {
+        val yuan=bank.copy(id="yuan",currency="CNY")
+        fun category(id:String,parent:String?=null)=CategoryEntity("b",id,id,"EXPENSE",parent)
+        fun bought(id:String,account:String,category:String,time:Long,currency:String="JPY")=event(id,account,created=time).copy(categoryId=category,currency=currency)
+        val s=snapshot(listOf(bought("soap","yuan","daily",1),bought("lamp","cash","home",2),bought("lunch","card","food",3))).let{it.copy(accounts=it.accounts+yuan,
+            categories=listOf(category("home"),category("daily","home"),category("furniture","home"),category("food"),category("travel")))}
+        fun pick(d:EntryDraft)=s.withRememberedAccount(d)
+        val start=s.newEntryDraft(EntryKind.EXPENSE,"2026-10-20");assertEquals("card",start.accountId)
+        val daily=pick(start.copy(categoryId="daily"))
+        assertEquals("yuan",daily.accountId);assertEquals(Currency.JPY,daily.originalCurrency);assertFalse(daily.settlementConfirmed)
+        assertEquals("cash",pick(start.copy(categoryId="furniture")).accountId)
+        val travel=pick(daily.copy(categoryId="travel"));assertEquals("card",travel.accountId);assertTrue(travel.settlementConfirmed)
+        // The user's own account, a template, a plan and saved records are never replaced.
+        for(kept in listOf(start.copy(accountChosen=true),start.copy(fromTemplate=true),start.copy(occurrenceId="o"),start.copy(id="saved"),s.newEntryDraft(EntryKind.EXPENSE,"2026-10-20",accountId="bank")))
+            assertEquals(kept.accountId,pick(kept.copy(categoryId="daily")).accountId)
+        // Statement, template and bulk-correction saves are not choices.
+        assertEquals("cash",s.copy(defaultSaveTimes=mapOf("soap" to null)).withRememberedAccount(start.copy(categoryId="daily")).accountId)
     }
     @Test fun paymentMemoryIsPerCardAndOnlyCarriesInstallmentPeriods() {
         val s=snapshot(listOf(event("payment","card","TRANSFER").copy(cardPaymentChoice="INSTALLMENT",cardPaymentPeriods=6)))

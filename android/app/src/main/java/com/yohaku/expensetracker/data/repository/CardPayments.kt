@@ -230,7 +230,7 @@ internal suspend fun LedgerRepository.writeBillingMonthMove(ledger:BookSnapshot,
     val details=json.encodeToString(LedgerDetails.serializer(),ledger.entryDetails(move.event.id))
     dao.putEvent(move.event)
     dao.putRevision(RevisionEntity(move.event.bookId,id(),move.event.id,move.event.revision,clock.millis(),
-        json.encodeToString(EventEntity.serializer(),move.before),json.encodeToString(EventEntity.serializer(),move.event),details,details))
+        json.encodeToString(EventEntity.serializer(),move.before),json.encodeToString(EventEntity.serializer(),move.event),details,details,skipsDefaults=true))
     move.forecast?.let{writeFinancialPrediction(it,"SOURCE_BILLING_MONTH",move.event.id,"CARD_ENTRY")}
 }
 

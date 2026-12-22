@@ -232,9 +232,12 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     fun migratedRecord(record:UndoRecord):UndoRecord {
         // v49 only adds immutable request revisions. No legacy business row gains columns.
         // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
-        if(record.databaseVersion>=53)return record
+        if(record.databaseVersion>=54)return record
         fun row(table:String,value:JsonObject):JsonObject {
-            if(record.databaseVersion==52 && table!="statement_no_activity")return value
+            // v54 re-marks which saves may set entry defaults. The mark is not business data, so the live one is expected.
+            if(table=="revisions")return sql.query("SELECT fromTemplate FROM revisions WHERE bookId=? AND id=?",arrayOf(bookId,value.getValue("id").jsonPrimitive.content))
+                .use{c->if(c.moveToFirst())JsonObject(value+("fromTemplate" to JsonPrimitive(c.getInt(0))))else value}
+            if(record.databaseVersion>=53||record.databaseVersion==52 && table!="statement_no_activity")return value
             val defaults=buildMap<String,JsonElement> {
                 if(table=="statement_no_activity"){
                     put("mode",JsonNull)
@@ -265,7 +268,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
                 if(record.databaseVersion<39)put("budgetExcluded",JsonPrimitive(false))
                 putAll(value)
             })else value
-        val guards=if(record.databaseVersion==52)record.guards else record.guards.map{guard->guard.copy(after=when {
+        val guards=if(record.databaseVersion>=52)record.guards else record.guards.map{guard->guard.copy(after=when {
             record.databaseVersion<45&&guard.type=="account"&&guard.after is JsonObject->JsonObject(row("accounts",guard.after)+("statementReminderEnabled" to JsonPrimitive(true)))
             guard.type=="entry"->event(guard.after)
             guard.type=="entryDetails"&&guard.after is JsonObject->JsonObject(guard.after.mapValues{(key,value)->

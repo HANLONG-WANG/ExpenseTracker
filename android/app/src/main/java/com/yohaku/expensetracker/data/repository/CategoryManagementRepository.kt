@@ -85,7 +85,7 @@ suspend fun LedgerRepository.commitCategoryOperation(review:CategoryOperationRev
     val before=review.before;val next=review.after
     next.categories.filter{it!=before.categories.find{c->c.id==it.id}}.forEach{dao.putCategory(it)}
     next.events.filter{it!=before.events.find{e->e.id==it.id}}.forEach{e->
-        dao.putEvent(e);dao.putRevision(RevisionEntity(b,id(),e.id,e.revision,clock.millis(),json.encodeToString(before.events.first{it.id==e.id}),json.encodeToString(e)))
+        dao.putEvent(e);dao.putRevision(RevisionEntity(b,id(),e.id,e.revision,clock.millis(),json.encodeToString(before.events.first{it.id==e.id}),json.encodeToString(e),skipsDefaults=true))
     }
     next.templates.filter{it!=before.templates.find{t->t.id==it.id}}.forEach{dao.putTemplate(it)}
     next.recurrences.filter{it!=before.recurrences.find{r->r.id==it.id}}.forEach{dao.putRecurrence(it)}

@@ -72,7 +72,10 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
     require(input.keys.none{it in incompatible}){"包含不适用于此记录种类的字段 / この記録の種類に適用できない項目があります"}
     val date=v.date?:old?.date?:run.context.asOfDate
     val original=v.originalEvent?.let(run::resolve)?:old?.originalEventId
-    var d=old?:if(kind==EntryKind.REFUND)s.refundDraft(s.visibleEvents.single{it.id==original},date)else s.newEntryDraft(kind,date)
+    var d=old?:if(kind==EntryKind.REFUND)s.refundDraft(s.visibleEvents.single{it.id==original},date)else {
+        val account=v.account?.let(run::resolve)
+        s.newEntryDraft(kind,date,categoryId=v.category?.let(run::resolve)).let{if(account==null||kind==EntryKind.TRANSFER)it else s.withEntryAccount(it,account).copy(accountChosen=true)}
+    }
     if(old==null&&kind==EntryKind.REFUND&&v.amount!=null) {
         val source=s.events.single{it.id==original}
         val st=s.settlements.single{it.eventId==source.id}
@@ -107,7 +110,10 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
         if(money!=null) {
             val expected=when(key){"amount"->if(kind==EntryKind.TRANSFER)accountCurrency else if(kind==EntryKind.REFUND)Currency.valueOf(s.events.single{it.id==original}.currency)else null;"accountAmount","cardPaymentFee"->accountCurrency;"baseAmount","feeBaseAmount","reserveAmount"->bookCurrency;"toAmount"->targetCurrency;"feeAccountAmount"->feeCurrency;else->null}
             require(expected==null||money.currency==expected){"金额币种与账户或账本不符 / 金額の通貨が口座・帳簿と一致しません"}
-            if(key=="amount")put("originalCurrency",JsonPrimitive(money.currency.name))
+            if(key=="amount") {
+                put("originalCurrency",JsonPrimitive(money.currency.name))
+                if(old==null)put("currencyChosen",JsonPrimitive(true))
+            }
             if(key=="feeAmount")put("feeCurrency",JsonPrimitive(money.currency.name))
         }
         put(key,JsonPrimitive(money?.decimal?.toPlainString().orEmpty()))
@@ -142,16 +148,19 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
         if(!supplied&&!confirmed)d=if(allowIncomplete)refreshTransferEstimate(d,accountCurrency,targetCurrency,direction)
             else estimateTransfer(d,accountCurrency,targetCurrency,direction)
     }
-    if(allowIncomplete)return d
-    if(kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))d=d.resolveAmountExpression(accountCurrency)
     // Same-currency amounts are exact. Foreign amounts require explicit settlement/base or an
     // explicit manual conversion; no assumed public rate and no inferred actual confirmation.
-    val originalCurrency=d.originalCurrency?:accountCurrency
-    if(!preserveSettlementFact&&d.id==null&&"settlementConfirmed" !in input&&originalCurrency!=accountCurrency)d=d.copy(settlementConfirmed=false)
+    val originalCurrency=d.priceCurrency(accountCurrency)
+    if(kind!=EntryKind.TRANSFER&&!preserveSettlementFact&&d.id==null&&"settlementConfirmed" !in input) {
+        if(originalCurrency!=accountCurrency)d=d.copy(settlementConfirmed=false)
+        else if(old==null)d=d.copy(settlementConfirmed=true)
+    }
+    if(allowIncomplete)return d
+    if(kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))d=d.resolveAmountExpression(accountCurrency)
     if(kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME,EntryKind.REFUND)) {
         if(originalCurrency==accountCurrency)d=d.copy(accountAmount=d.amount)
         else if(d.accountAmount.isBlank()&&d.manualRate.isNotBlank())d=d.copy(accountAmount=AmountExpression.money(d.amount,originalCurrency).decimal.multiply(d.manualRate.toBigDecimal()).setScale(accountCurrency.scale,java.math.RoundingMode.HALF_UP).toPlainString())
-        if(accountCurrency==bookCurrency)d=d.copy(baseAmount=d.accountAmount)
+        d.exactBaseText(accountCurrency,bookCurrency)?.let{d=d.copy(baseAmount=it)}
     }else if(!v.useReferenceRates&&kind==EntryKind.TRANSFER&&((d.estimateDirection=="TO"&&d.toAmount.isBlank())||(d.estimateDirection=="FROM"&&d.amount.isBlank())))d=estimateTransfer(d,accountCurrency,requireNotNull(targetCurrency),d.estimateDirection)
     if(v.useReferenceRates) {
         fun rate(from:Currency,to:Currency)=run.context.referenceRates.firstOrNull{it.base==from&&it.quote==to}?:error("缺少指定币种的参考汇率，请补充明确金额 / 対象通貨の参考レートがありません。金額を入力してください")
@@ -159,8 +168,9 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
             if((d.estimateDirection=="TO"&&!d.toConfirmed)||(d.estimateDirection=="FROM"&&!d.fromConfirmed))d=applyReferenceTransfer(d,accountCurrency,requireNotNull(targetCurrency),rate(accountCurrency,targetCurrency),d.estimateDirection)
         }else {
             if(originalCurrency!=accountCurrency&&!d.settlementConfirmed&&"accountAmount" !in input)d=applyReferenceAccountAmount(d,accountCurrency,rate(originalCurrency,accountCurrency))
-            if(accountCurrency!=bookCurrency&&"baseAmount" !in input)d=applyReferenceBaseAmount(d,accountCurrency,bookCurrency,rate(accountCurrency,bookCurrency))
-            if(accountCurrency==bookCurrency)d=d.copy(baseAmount=d.accountAmount)
+            val exact=d.exactBaseText(accountCurrency,bookCurrency)
+            if(exact!=null)d=d.copy(baseAmount=exact)
+            else if("baseAmount" !in input)d=applyReferenceBaseAmount(d,accountCurrency,bookCurrency,rate(accountCurrency,bookCurrency))
         }
     }
     return d
@@ -168,7 +178,7 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
 
 internal class EntryWriteAdapter(private val action:String):LedgerAdapter() {
     override val capability=ledgerCapability("entry.$action",if(action=="create")entryValueSchema else patchSchema(descriptorSchema(EntryEditInput.serializer().descriptor),mapOf("set" to (if(action=="update")patchSchema(entryValueSchema,mapOf("cardBillingMonth" to nullableSchema(monthSchema())))else entryValueSchema),"targets" to entryWriteTargetsSchema)),if(action=="create")mapOf("entry" to "entry")else emptyMap(),
-        "Missing patch fields preserve the editor's full reconstructed values. Expense names uniquely matching a saved merchant (including disabled) auto-link and use its formal name; ambiguous/unmatched names stay unlinked. Income/transfer text does not auto-link; income accepts an explicit merchant ID. An explicit ID and conflicting name are rejected. budgetExcluded defaults false for new entries; true is valid only for EXPENSE and excludes it (including refunds/fees) from monthly/category budgets, preserving analysis, account balances and activity budgets. New records use editor account/card/activity/date defaults; the phone does not auto-fill amount/category; the assistant supplies grounded values and explains any classification assumptions. Money={currency,minor}; same-currency settlement/base copied exactly. treatTail may be patched independently: omission preserves it when replacing treatShares, null restores the default (the last selected friend in activity participant order), and a friend reference selects the tail recipient. Explicit null also clears supported optional associations/card/fee fields. useReferenceRates=false by default; true uses frozen local reference quotes and shared conversion functions, never overwriting actual amounts. Foreign actual confirmation is false unless explicit; transfers default pending at both ends. Refund date is the occurrence date; settlementDate is the posting date. Edits may retain an inactive account only in its original role. Selectors freeze at first preview.",
+        "Missing patch fields preserve the editor's full reconstructed values. Expense names uniquely matching a saved merchant (including disabled) auto-link and use its formal name; ambiguous/unmatched names stay unlinked. Income/transfer text does not auto-link; income accepts an explicit merchant ID. An explicit ID and conflicting name are rejected. budgetExcluded defaults false for new entries; true is valid only for EXPENSE and excludes it (including refunds/fees) from monthly/category budgets, preserving analysis, account balances and activity budgets. New records use editor card/activity/date defaults; an omitted account follows the last record of the same category, then its parent group, then the last record of this kind (template and statement-made saves do not count). the phone does not auto-fill amount/category; the assistant supplies grounded values and explains any classification assumptions. Money={currency,minor}; same-currency settlement/base copied exactly: baseAmount equals the account amount when the account uses the book currency, otherwise the price when amount uses the book currency, and any supplied baseAmount is then ignored; only a third currency needs baseAmount or a rate. treatTail may be patched independently: omission preserves it when replacing treatShares, null restores the default (the last selected friend in activity participant order), and a friend reference selects the tail recipient. Explicit null also clears supported optional associations/card/fee fields. useReferenceRates=false by default; true uses frozen local reference quotes and shared conversion functions, never overwriting actual amounts. Foreign actual confirmation is false unless explicit; transfers default pending at both ends. Refund date is the occurrence date; settlementDate is the posting date. Edits may retain an inactive account only in its original role. Selectors freeze at first preview.",
         (if(action=="create")"Create one new record; no targets field. "else"1–5000 fixed targets. ")+"For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
         (when(action){"create"->"Create one ordinary expense/income/transfer/refund; no existing record is edited.";"confirmActual"->"Confirm actual amounts on fixed existing records; set must explicitly set at least one of settlementConfirmed/fromConfirmed/toConfirmed/feeConfirmed to true, with the actual amount/date for that side.";else->"Batch-edit fixed existing ordinary records. A sole cardBillingMonth patch (YYYY-MM closing month, null restores rule calculation) explicitly corrects a credit purchase without a deferred-payment fee. Confirmed, allocated or arranged periods block the move. Omitted fields and attachments are preserved."})+" Uses shared entry preparation and financial refresh. Explicit negative-balance risk identifies the account and resulting balance.",
         when(action){"create"->"""{"kind":"EXPENSE","account":"account-id","category":"category-id","amount":{"currency":"JPY","minor":900}}""";"confirmActual"->"""{"targets":{"ids":["entry-id"]},"set":{"accountAmount":{"currency":"JPY","minor":900},"settlementDate":"2026-11-02","settlementConfirmed":true}}""";else->"""{"targets":{"ids":["entry-id"]},"set":{"note":"已核对"}}"""})

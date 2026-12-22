@@ -88,7 +88,8 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
     suspend fun save(d:EntryDraft):PreparedLedgerChange {
         val change=prepareEntryDraft(s,d)
         require(change.merchantConflict==null)
-        writeChange(change)
+        // The statement decides these facts, so they never become the user's entry defaults.
+        writeChange(change.copy(skipsDefaults=true))
         return change
     }
     suspend fun bind(postingId:String) {
@@ -143,7 +144,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             }
             if(action.financial!=null)check(commitFinancialLedger(action.financial)!=null)else {
                 val savedAt=nextEntrySaveTime(s)
-                writeChange(change.withSaveTime(savedAt),savedAt=savedAt)
+                writeChange(change.withSaveTime(savedAt).copy(skipsDefaults=true),savedAt=savedAt)
             }
             // A bill confirmed from this original would contradict another month chosen by the user.
             if(action.chosenMonth().let{it==null||it==file.statedClosingMonth(s.cardRules)})applySinglePurchaseBill(file,seed.row,change.event)

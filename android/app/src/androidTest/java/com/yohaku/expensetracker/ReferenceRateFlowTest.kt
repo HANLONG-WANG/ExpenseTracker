@@ -151,12 +151,9 @@ class ReferenceRateFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             val snapshot=(vm.state.value as AppState.Ready).snapshot!!
             ui.runOnIdle{vm.startEntry(snapshot);vm.changeEntry(book,vm.entry.value!!.copy(categoryId=category));vm.navigate("entry")}
-            val currencyLabel=text("消费 / 收付原币","取引の原通貨")
-            tapTag("select-trigger-$currencyLabel");tapTag("select-option-$currencyLabel-2")
-            assertTrue(vm.entry.value!!.settlementConfirmed)
-            val pendingStatus=text("入账金额状态","計上額の状態")
-            tapTag("select-trigger-$pendingStatus");tapTag("select-option-$pendingStatus-1")
-            val originalLabel=text("原币金额","原通貨額")+" · USD"
+            tapTag("entry-currency-USD")
+            assertFalse(vm.entry.value!!.settlementConfirmed)
+            val originalLabel=text("金额","金額")+" · USD"
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-$originalLabel")
             textField(originalLabel).performScrollTo().performTextReplacement("100")
             ui.waitUntil(10000){vm.entry.value?.accountAmount=="2500"}
@@ -164,16 +161,16 @@ class ReferenceRateFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-rate-entry-ime")
             }
-            textField(text("金额","金額")+" · JPY").performScrollTo().performTextReplacement("2400")
+            textField(text("入账金额","計上額")+" · JPY").performScrollTo().performTextReplacement("2400")
             quoted="30";tapTag("rate-refresh-USD-JPY")
             ui.waitUntil(10000){ui.onAllNodesWithText("1 USD = 30 JPY").fetchSemanticsNodes().isNotEmpty()}
             textField(originalLabel).performScrollTo().performTextReplacement("120")
             assertEquals("2400",vm.entry.value!!.accountAmount)
             val status=text("入账金额状态","計上額の状態")
             tapTag("select-trigger-$status");tapTag("select-option-$status-0")
-            ui.onNodeWithTag("rate-use-USD-JPY").assertIsNotEnabled()
+            ui.onNodeWithTag("rate-use-USD-JPY").assertDoesNotExist()
             val confirmedDraft=vm.entry.value!!
-            tapTag("select-trigger-$currencyLabel");tapTag("select-option-$currencyLabel-2")
+            tapTag("entry-currency-USD")
             assertEquals(confirmedDraft,vm.entry.value)
             shot("$theme-$language-rate-entry-confirmed")
             ui.entryAction("entry-save-button").performClick()
@@ -186,13 +183,62 @@ class ReferenceRateFlowTest {
             tapTag("select-trigger-$status");tapTag("select-option-$status-1")
             tapTag("date-field-1")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
-            tapTag("select-trigger-$currencyLabel")
-            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
-            tapTag("select-option-$currencyLabel-0")
+            tapTag("entry-currency-JPY")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
             assertFalse(vm.entry.value!!.settlementConfirmed)
             tapTag("select-trigger-$status");shot("$theme-$language-same-currency-pending")
             tapTag("select-option-$status-0");assertTrue(vm.entry.value!!.settlementConfirmed)
+            assertNull(vm.error.value)
+        }
+    }
+
+    @Test fun categoryAndAccountSwitchesKeepOnePriceWithoutNeedlessConversion() {
+        for((theme,language) in testLooks(this@ReferenceRateFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            quoted="0.04";offline=false
+            val ids=runBlocking {
+                rates.store.saveReferenceRateCache(ReferenceRateCache())
+                val b=repo.createBook("账户切换 $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val card=repo.saveAccount(b,text("日元卡","円カード"),AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val cny=repo.saveAccount(b,text("交通银行","交通銀行"),AccountType.BANK,Currency.CNY,Money(Currency.CNY,100000),"2026-10-01")
+                val home=repo.saveCategory(b,text("日用居家","生活用品"),EntryKind.EXPENSE,null)
+                val daily=repo.saveCategory(b,text("日用消耗","消耗品"),EntryKind.EXPENSE,home)
+                val food=repo.saveCategory(b,text("餐饮","食事"),EntryKind.EXPENSE,null)
+                repo.saveEntry(b,EntryDraft(accountId=cny,categoryId=daily,originalCurrency=Currency.JPY,amount="500",accountAmount="20",date="2026-10-10"))
+                repo.saveEntry(b,EntryDraft(accountId=card,categoryId=food,amount="800",date="2026-10-11"))
+                vm.preferences.select(b);listOf(b,card,cny,daily)
+            }
+            val (book,card,cny,daily)=ids
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.let{it.book.id==book&&it.events.size==2}==true&&!vm.busy.value}
+            val snapshot=(vm.state.value as AppState.Ready).snapshot!!
+            ui.runOnIdle{
+                vm.startEntry(snapshot);vm.markEntryBaseline();assertEquals(card,vm.entry.value!!.accountId)
+                vm.changeEntry(book,vm.entry.value!!.copy(categoryId=daily))
+                assertEquals(cny,vm.entry.value!!.accountId);assertEquals(Currency.JPY,vm.entry.value!!.originalCurrency)
+                assertFalse(vm.entryHasManualInput());vm.navigate("entry")
+            }
+            val priceField=text("金额","金額")+" · JPY";val account=text("付款账户","支払口座")
+            fun choose(id:String){tapTag("select-trigger-$account");tapTag("select-option-$account-${snapshot.accounts.indexOfFirst{it.id==id}}")}
+            textField(priceField).performScrollTo().performTextReplacement("1000")
+            ui.waitUntil(10000){vm.entry.value?.accountAmount=="40.00"}
+            ui.onNodeWithTag("rate-refresh-CNY-JPY").assertDoesNotExist()
+            ui.onNodeWithTag("field-"+text("本位币统计金额","基準通貨の集計額")+" · JPY").assertDoesNotExist()
+            ui.onNodeWithTag("entry-amount").performScrollTo();shot("$theme-$language-entry-yen-from-yuan")
+            ui.onNodeWithTag("entry-manual-rate").performScrollTo();shot("$theme-$language-entry-yen-from-yuan-lower")
+            choose(card)
+            assertEquals("1000",vm.entry.value!!.amount);assertTrue(vm.entry.value!!.settlementConfirmed)
+            ui.onNodeWithTag("currency-entry-note").assertDoesNotExist()
+            ui.onNodeWithTag("entry-amount").performScrollTo();shot("$theme-$language-entry-yen-card")
+            choose(cny);tapTag("entry-currency-CNY")
+            assertEquals("1000",vm.entry.value!!.amount);assertTrue(vm.entry.value!!.settlementConfirmed)
+            ui.waitUntil(10000){vm.entry.value?.baseAmount=="25000"}
+            ui.onNodeWithTag("entry-amount").performScrollTo();shot("$theme-$language-entry-yuan-from-yuan")
+            tapTag("entry-currency-JPY");ui.waitUntil(10000){vm.entry.value?.accountAmount=="40.00"}
+            ui.entryAction("entry-save-button").performClick()
+            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            val saved=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.let{s->s to s.events.single{it.amountMinor==1000L}}
+            assertEquals(1000L,saved.second.baseMinor);assertEquals(4000L,saved.first.settlementByEvent.getValue(saved.second.id).accountMinor)
             assertNull(vm.error.value)
         }
     }

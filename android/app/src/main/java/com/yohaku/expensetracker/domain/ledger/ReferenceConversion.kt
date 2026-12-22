@@ -18,7 +18,6 @@ fun applyReferenceAccountAmount(d:EntryDraft,accountCurrency:Currency,rate:Refer
 }
 fun applyReferenceBaseAmount(d:EntryDraft,accountCurrency:Currency,baseCurrency:Currency,rate:ReferenceRateSnapshot):EntryDraft {
     require(rate.base==accountCurrency&&rate.quote==baseCurrency)
-    val text=if((d.originalCurrency?:accountCurrency)==accountCurrency)d.amount else d.accountAmount
-    val amount=rate.convert(AmountExpression.money(text,accountCurrency))
+    val amount=rate.convert(AmountExpression.money(d.settlementText(accountCurrency),accountCurrency))
     return d.withReference(rate).copy(baseAmount=amount.decimal.toPlainString(),referenceExpectedBaseMinor=amount.minor,referenceBaseLinked=true)
 }

@@ -113,4 +113,14 @@ class CurrencyTransactionsTest {
         assertEquals(300L,snapshot().balance(snapshot().accounts.single()))
     }
 
+    @Test fun bookCurrencyPriceFromForeignAccountIsCountedAndRefundedAtItsPrice()=runBlocking<Unit> {
+        val bank=repo.saveAccount(book,"人民币",AccountType.BANK,Currency.CNY,Money(Currency.CNY,100000),"2026-09-01")
+        val event=repo.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="1000",originalCurrency=Currency.JPY,accountAmount="41.60",baseAmount="1003",date="2026-09-10"))
+        suspend fun snapshot()=repo.snapshot(repo.dao.book(book)!!).first()
+        assertEquals(1000L,snapshot().eventById.getValue(event).baseMinor)
+        val refund=snapshot().let{it.refundDraft(it.eventById.getValue(event),"2026-09-12")}.copy(amount="300",accountAmount="12.50",baseAmount="")
+        assertNotNull(repo.commitEntryReview(book,repo.previewEntry(book,refund)))
+        val after=snapshot();assertEquals(700L,after.netExpense(after.eventById.getValue(event)))
+        assertEquals(97090L,after.balance(after.accounts.first{it.id==bank}))
+    }
 }

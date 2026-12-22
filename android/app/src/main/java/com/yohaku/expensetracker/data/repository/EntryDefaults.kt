@@ -1,13 +1,35 @@
 package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.domain.ledger.changeEntryAccount
 import com.yohaku.expensetracker.domain.model.*
 
 fun EventEntity.isFinancialSource(account:AccountEntity)=accountId==account.id&&if(account.type==AccountType.CREDIT.name)kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)else kind==EntryKind.BORROWING.name
-fun BookSnapshot.lastSavedEntry(predicate:(EventEntity)->Boolean)=visibleEvents.filter{it.id !in templateSavedEvents&&predicate(it)}.maxWithOrNull(compareBy<EventEntity>{eventSaveTimes[it.id]?:it.createdAt}.thenBy{it.createdAt})
-fun BookSnapshot.defaultEntryAccount(kind:EntryKind):String? {
-    val eligible=entryAccounts(kind);val last=lastSavedEntry{it.kind==kind.name}
-    return eligible.firstOrNull{it.id==last?.accountId}?.id?:eligible.firstOrNull()?.id
+/** Null when every save of this record came from a template, a statement or a bulk correction. */
+private fun BookSnapshot.defaultSaveTime(e:EventEntity)=if(e.id in defaultSaveTimes)defaultSaveTimes[e.id] else e.createdAt
+fun BookSnapshot.lastSavedEntry(predicate:(EventEntity)->Boolean)=visibleEvents.filter{defaultSaveTime(it)!=null&&predicate(it)}.maxWithOrNull(compareBy<EventEntity>{defaultSaveTime(it)}.thenBy{it.createdAt})
+/** The last record this category would repeat: the category itself, then its parent group, then any category. */
+fun BookSnapshot.rememberedEntry(kind:EntryKind,categoryId:String?=null):EventEntity? {
+    val accounts=entryAccounts(kind).map{it.id}.toSet()
+    fun last(categories:Set<String>?)=lastSavedEntry{it.kind==kind.name&&it.accountId in accounts&&(categories==null||it.categoryId in categories)}
+    val category=categoryId?.let(categoryById::get)?:return last(null)
+    val root=category.parentId?:category.id
+    return last(setOf(category.id))?:last(categories.filter{it.id==root||it.parentId==root}.map{it.id}.toSet())?:last(null)
+}
+fun BookSnapshot.defaultEntryAccount(kind:EntryKind,categoryId:String?=null):String? = rememberedEntry(kind,categoryId)?.accountId?:entryAccounts(kind).firstOrNull()?.id
+/** The price currency last used with this account, such as yen paid from a yuan account. */
+private fun BookSnapshot.rememberedCurrency(kind:EntryKind,accountId:String?)=lastSavedEntry{it.kind==kind.name&&it.accountId==accountId}?.let{Currency.valueOf(it.currency)}
+private fun BookSnapshot.accountCurrency(id:String?)=Currency.valueOf(accounts.firstOrNull{it.id==id}?.currency?:book.currency)
+/** Every account switch in an ordinary entry goes through here, so amounts, currencies and card terms stay consistent. */
+fun BookSnapshot.withEntryAccount(d:EntryDraft,accountId:String?,remembered:Currency?=rememberedCurrency(d.kind,accountId)):EntryDraft {
+    val next=changeEntryAccount(d,accountId,accountCurrency(d.accountId),accountCurrency(accountId),Currency.valueOf(book.currency),remembered)
+    return if(accountId==d.accountId)next else withRememberedCardPayment(next)
+}
+/** Applies the remembered account and price currency until the user, a template, a plan or a statement decides them. */
+fun BookSnapshot.withRememberedAccount(d:EntryDraft):EntryDraft {
+    if(d.id!=null||d.kind !in listOf(EntryKind.EXPENSE,EntryKind.INCOME)||d.accountChosen||d.currencyChosen||d.occurrenceId!=null||d.fromTemplate||d.rateSource=="statement")return d
+    val last=rememberedEntry(d.kind,d.categoryId)
+    return withEntryAccount(d,last?.accountId?:entryAccounts(d.kind).firstOrNull()?.id,last?.let{Currency.valueOf(it.currency)})
 }
 fun BookSnapshot.transferSources(originalAccountId:String?=null)=accounts.filter{(it.active||it.id==originalAccountId)&&it.type!=AccountType.LOAN.name}
 fun BookSnapshot.transferTargets(originalAccountId:String?=null)=accounts.filter{(it.active||it.id==originalAccountId)&&!AccountType.valueOf(it.type).debt}

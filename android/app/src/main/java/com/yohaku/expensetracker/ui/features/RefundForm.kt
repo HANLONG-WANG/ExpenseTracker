@@ -25,9 +25,14 @@ import com.yohaku.expensetracker.ui.theme.*
             onChange(d.copy(accountId=id,accountAmount=if(next.currency==account?.currency)d.accountAmount else "",baseAmount=if(next.currency==account?.currency)d.baseAmount else ""))
         },columns=2)
         YField(word("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · "+(account?.currency?:"—"),d.accountAmount,{onChange(d.copy(accountAmount=it))},numeric=true)
-        YField(word("原消费月冲减金额","元の購入月から控除する額")+" · "+s.book.currency,
-            if(account?.currency==s.book.currency)d.accountAmount else d.baseAmount,
-            {onChange(d.copy(baseAmount=it))},numeric=true,readOnly=account?.currency==s.book.currency)
+        val exact=when(s.book.currency) {
+            account?.currency->d.accountAmount
+            original.currency->runCatching{original.refundBase(Money.parse(d.amount,Currency.valueOf(original.currency))).decimal.toPlainString()}.getOrDefault("")
+            else->null
+        }
+        YField(word("原消费月冲减金额","元の購入月から控除する額")+" · "+s.book.currency,exact?:d.baseAmount,
+            {onChange(d.copy(baseAmount=it))},numeric=true,readOnly=exact!=null)
+        if(exact!=null&&account?.currency!=s.book.currency)YText(word("按原消费计入统计的比例冲减，无需折算。","元の購入の集計額に応じて控除し、換算は不要です。"),11,color=LocalYohaku.current.muted)
         if(account?.currency==s.book.currency)YText(word("与到账金额相同，无需折算。","入金額と同額で、換算は不要です。"),11,color=LocalYohaku.current.muted)
         var owner by remember{mutableStateOf<YDateSelection?>(null)}
         YDateFields(listOf(YDateField("date",word("退款发生日期","返金発生日"),d.date),

@@ -144,10 +144,10 @@ class DraftEditingFlowTest {
         val foreign=runBlocking{repo.saveAccount(a,"人民币账户",AccountType.BANK,Currency.CNY,Money(Currency.CNY,10000),"2026-10-01")}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==foreign}==true}
         ui.runOnIdle{vm.startEntry(snapshot(a));vm.changeEntry(a,vm.entry.value!!.copy(accountId=foreign,categoryId=category,amount="100"));vm.navigate("entry")}
-        ui.onNodeWithTag("entry-base-caption").assertTextEquals("本位币参考 —")
+        ui.onNodeWithTag("entry-base-caption").assertDoesNotExist()
         ui.onNodeWithTag("entry-operators").assertExists()
         ui.onNodeWithTag("field-本位币统计金额 · JPY").performScrollTo().performTextReplacement("2100")
-        ui.onNodeWithTag("entry-base-caption").assertTextEquals("本位币参考 ¥2,100")
+        assertEquals("2100",vm.entry.value!!.baseAmount)
         assertEquals(1,snapshot(a).events.size)
         assertEquals(10000L,snapshot(a).balance(snapshot(a).accounts.first{it.id==foreign}))
         ui.runOnIdle{vm.leaveEntry(a,false)}

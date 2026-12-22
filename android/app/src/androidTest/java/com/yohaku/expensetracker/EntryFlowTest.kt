@@ -161,21 +161,21 @@ class EntryFlowTest {
             val snapshot=pair.first
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==snapshot.book.id}
             ui.runOnIdle{vm.editEntry(snapshot,snapshot.events.first{it.id==pair.second})}
-            val amountTag=if(language=="ja")"field-金額 · JPY" else "field-金额 · JPY"
-            val originalTag=if(language=="ja")"field-原通貨額 · USD" else "field-原币金额 · USD"
+            val amountTag=if(language=="ja")"field-計上額 · JPY" else "field-入账金额 · JPY"
+            val originalTag=if(language=="ja")"field-金額 · USD" else "field-金额 · USD"
             ui.waitUntil(10000){ui.onAllNodesWithTag(originalTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(originalTag).performScrollTo().assertTextEquals("100.00")
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000")
             refundTarget(ui.onNode(hasTestTag("currency-entry-note") and hasAnyDescendant(hasText(if(language=="ja")"二つの金額、同じ一件" else "两种金额，仍是一笔记录"))))
             refundShot("$theme-$language-currency-entry-note",false)
-            tap(if(language=="ja")"換算を確認・手入力" else "查看 / 手动填写换算")
+            tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
             val rateLabel=if(language=="ja")"手動レート・見込額の仮入力のみ" else "手动汇率 / 仅预填预计金额"
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("152")
             val saveRate=if(language=="ja")"換算情報を保持して記録へ" else "保存换算资料，返回记账"
             tap(saveRate)
             ui.waitUntil(10000){ui.onAllNodesWithTag(amountTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000")
-            tap(if(language=="ja")"換算を確認・手入力" else "查看 / 手动填写换算")
+            tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("150")
             val estimateLabel=if(language=="ja")"このレートで計上額を再見積もり" else "用此汇率重新估算入账"
             ui.onNodeWithTag("toggle-$estimateLabel").performScrollTo().performClick()

@@ -124,6 +124,10 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
                 val last=s.lastSavedEntry{it.kind==kind}
                 add("entryDefaults",kind,buildJsonObject{put("eventId",last?.id);put("accountId",last?.accountId);put("categoryId",last?.categoryId);put("cardPaymentChoice",last?.cardPaymentChoice);put("cardPaymentPeriods",last?.cardPaymentPeriods)})
             }
+            for((kind,category) in s.events.filter{it.id in entries&&it.kind in setOf("EXPENSE","INCOME")}.mapNotNull{e->e.categoryId?.let{e.kind to it}}.distinct()) {
+                val last=s.rememberedEntry(com.yohaku.expensetracker.domain.model.EntryKind.valueOf(kind),category)
+                add("entryCategoryDefaults",category,buildJsonObject{put("eventId",last?.id);put("accountId",last?.accountId);put("currency",last?.currency)})
+            }
         }
         val categoryIds=categories+s.categories.filter{it.id in categories}.mapNotNull{it.parentId}
         for(c in s.categories.filter{it.id in categoryIds})add("category",c.id,encoded(c))

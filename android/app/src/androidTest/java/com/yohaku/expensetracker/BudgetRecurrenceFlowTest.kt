@@ -287,17 +287,12 @@ class BudgetRecurrenceFlowTest {
             ui.runOnIdle{vm.navigate("recurring")}
             ui.confirmOccurrence(occurrence.id)
             sheetTarget(ui.onNodeWithTag("occurrence-confirm-edit")).performClick()
-            val original=text("消费 / 收付原币","取引の原通貨")
-            sheetTarget(ui.onNodeWithTag("select-trigger-$original")).performClick()
-            sheetTarget(ui.onNodeWithTag("select-option-$original-${Currency.entries.indexOf(Currency.USD)}")).performClick()
-            sheetTarget(ui.onNodeWithTag("field-"+text("原币金额","原通貨額")+" · USD")).performClick().performTextReplacement("20")
-            sheetTarget(ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY")).performClick().performTextReplacement("2300")
+            sheetTarget(ui.onNodeWithTag("entry-currency-USD")).performClick()
+            sheetTarget(ui.onNodeWithTag("field-"+text("金额","金額")+" · USD")).performClick().performTextReplacement("20")
+            sheetTarget(ui.onNodeWithTag("field-"+text("入账金额","計上額")+" · JPY")).performClick().performTextReplacement("2300")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            // 切换原币不改变入账状态（bug-reports-high #150）；按预计入账须由用户显式选择待确认。
-            val status=text("入账金额状态","計上額の状態")
-            sheetTarget(ui.onNodeWithTag("select-trigger-$status")).performClick()
-            sheetTarget(ui.onNodeWithTag("select-option-$status-1")).performClick()
-            ui.waitUntil(10000){vm.entry.value?.settlementConfirmed==false}
+            // 新记录的外币入账默认待确认。
+            assertFalse(vm.entry.value!!.settlementConfirmed)
             ui.entryAction("entry-save-button").assert(hasText(text("记录消费并解除预留","支出を記録して予定を解除"),substring=true))
             shot("$theme-$language-recurring-estimated-payment-footer",true,false)
             ui.entryAction("entry-save-button").performClick()
@@ -316,7 +311,7 @@ class BudgetRecurrenceFlowTest {
             tap(text("查看已存记录","保存済みの記録を見る"))
             tap(text("确认实际入账金额","実計上額を確認"))
             ui.waitUntil(10000){vm.entry.value?.id==pending.events.single().id}
-            sheetTarget(ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY")).performClick().performTextReplacement("2400")
+            sheetTarget(ui.onNodeWithTag("field-"+text("入账金额","計上額")+" · JPY")).performClick().performTextReplacement("2400")
             ui.entryAction("entry-save-button").performClick()
             tap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
@@ -324,7 +319,8 @@ class BudgetRecurrenceFlowTest {
             assertEquals(pending.events.single().id,actual.events.single().id);assertEquals(1,actual.events.size)
             assertEquals(47600L,actual.balance(actual.accounts.single()));assertEquals(2400L,actual.monthExpense("2026-10"))
             assertEquals(0L,actual.budgetProjection("2026-10").reserveMinor);assertEquals(97600L,actual.budgetProjection("2026-10").availableMinor)
-            assertTrue(actual.settlements.single().confirmed);assertEquals(2300L,actual.settlements.single().expectedAccountMinor)
+            // The first reference estimate (rate 1) stays as the original expectation.
+            assertTrue(actual.settlements.single().confirmed);assertEquals(20L,actual.settlements.single().expectedAccountMinor)
             assertEquals(occurrence.id,actual.occurrences.single().id);assertEquals(2000L,actual.occurrences.single().amountMinor)
         }
     }

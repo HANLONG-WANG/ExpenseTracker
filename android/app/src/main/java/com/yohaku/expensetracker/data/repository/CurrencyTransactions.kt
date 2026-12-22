@@ -12,6 +12,10 @@ data class RefundInput(val originalEventId:String,val originalAmount:Money,val a
     val accountAmount:Money,val baseAmount:Money,val date:String,val confirmed:Boolean,
     val id:String?=null,val note:String="",val rateSource:String="manual",val rateDate:String=date,val settlementDate:String=date)
 
+/** A price in the book currency is refunded at the share it was counted for, without any exchange rate. */
+fun EventEntity.refundBase(refund:Money)=refund.copy(minor=baseMinor.toBigDecimal().multiply(refund.minor.toBigDecimal())
+    .divide(amountMinor.toBigDecimal(),0,java.math.RoundingMode.HALF_UP).longValueExact())
+
 data class SettlementConfirmation(val eventId:String,val revision:Int,val accountAmount:Money,
     val baseAmount:Money,val date:String,val source:String="manual",val rateDate:String=date)
 

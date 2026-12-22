@@ -143,6 +143,7 @@ class StatementReviewStorageTest {
         assertFalse(repo.commitStatementActions(kept))
         assertFalse(repo.commitStatementActions(both))
         assertEquals(1,state().events.size)
+        assertTrue(state().defaultSaveTimes.getValue(state().events.single().id)==null)
         val scope="batch:${source.file_id}"
         repo.undoLocalReview(book,scope,db.fileWorkflowDao().localUndo(book,scope)!!.token)
         assertTrue(state().events.isEmpty())

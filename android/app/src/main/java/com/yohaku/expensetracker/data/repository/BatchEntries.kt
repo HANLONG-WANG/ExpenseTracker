@@ -15,14 +15,14 @@ internal fun PreparedLedgerChange.withSaveTime(savedAt:Long)=
 /** Batch preparation uses one ledger graph. Writes remain in the caller's atomic transaction.
  * Per-row authoritative lookups see earlier writes (refund ceilings/reserve use), without a graph
  * reload. Finance is refreshed after all source facts have been written, sharing that final graph. */
-internal suspend fun LedgerRepository.writeEntryBatchInTransaction(initial:BookSnapshot,drafts:List<EntryDraft>):List<PreparedLedgerChange> {
+internal suspend fun LedgerRepository.writeEntryBatchInTransaction(initial:BookSnapshot,drafts:List<EntryDraft>,skipsDefaults:Boolean=false):List<PreparedLedgerChange> {
     require(drafts.size in 1..5000)
     var snapshot=initial
     val changes=mutableListOf<PreparedLedgerChange>()
     val firstSavedAt=nextEntrySaveTime(initial)
     for((index,draft) in drafts.withIndex()) {
         currentCoroutineContext().ensureActive()
-        val prepared=prepareEntryDraft(snapshot,draft)
+        val prepared=prepareEntryDraft(snapshot,draft).let{if(skipsDefaults)it.copy(skipsDefaults=true)else it}
         val savedAt=Math.addExact(firstSavedAt,index.toLong())
         val change=prepared.withSaveTime(savedAt)
         writeChange(change,clearDraft=false,refreshFinance=false,savedAt=savedAt)
@@ -30,7 +30,7 @@ internal suspend fun LedgerRepository.writeEntryBatchInTransaction(initial:BookS
         // Only the reserve/default/refund facts needed by the next preparation are projected here.
         val e=change.event
         snapshot=snapshot.copy(events=snapshot.events.filter{it.id!=e.id}+e,
-            templateSavedEvents=if(change.fromTemplate)snapshot.templateSavedEvents+e.id else snapshot.templateSavedEvents-e.id,
+            defaultSaveTimes=snapshot.defaultSaveTimes+(e.id to if(change.skipsDefaults)snapshot.defaultSaveTimes[e.id] else savedAt),
             storedPostings=snapshot.storedPostings.filter{it.eventId!=e.id}+change.postings,
             postings=snapshot.postings.filter{it.eventId!=e.id}+change.postings.filter{it.confirmed},
             settlements=snapshot.settlements.filter{it.eventId!=e.id}+change.settlement,

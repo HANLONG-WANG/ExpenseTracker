@@ -663,15 +663,16 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
 
 @Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},mediaOption:@Composable ()->Unit={},locationContent:@Composable ()->Unit={},focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={}) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
-    val foreign=d.originalCurrency!=null&&d.originalCurrency.name!=currency
+    val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
+    val price=d.priceCurrency(accountCurrency)
+    val foreign=price!=accountCurrency
     val occurrence=s.occurrences.find{it.id==d.occurrenceId}
     val confirmingOccurrence=occurrence!=null&&d.id==null
     val existingId=d.occurrenceLinkEventId
-    val accountText=if(foreign)d.accountAmount else d.amount
-    fun changeAccountAmount(value:String) {
-        val clearBase=d.referenceBaseLinked
-        val next=if(foreign)d.copy(accountAmount=value,referenceAccountLinked=false)else d.copy(amount=value)
-        onChange(next.copy(baseAmount=if(clearBase)""else d.baseAmount))
+    // A price edit invalidates only the amounts that were converted from it.
+    fun changePrice(value:String) {
+        val estimated=foreign&&!d.settlementConfirmed&&d.referenceAccountLinked
+        onChange(d.copy(amount=value,accountAmount=if(estimated)""else d.accountAmount,baseAmount=if(d.referenceBaseLinked&&(!foreign||estimated))""else d.baseAmount))
     }
     val amountFocus=remember{androidx.compose.ui.focus.FocusRequester()}
     LaunchedEffect(focusAmount){if(focusAmount){withFrameNanos{};amountFocus.requestFocus();onAmountFocused()}}
@@ -686,30 +687,20 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     }
     EntryFieldColumn { activeDate ->
         Column(Modifier.fillMaxWidth().padding(bottom=4.dp)){
-            YField(word("金额","金額")+" · "+currency,accountText,{changeAccountAmount(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=Currency.valueOf(currency),amountSymbol=Currency.valueOf(currency).symbol.takeLast(1),displayLabel=(if(confirmingOccurrence&&d.settlementConfirmed)word("实际支付金额","実際の支払額")else if(!d.settlementConfirmed)word("预计入账金额","計上見込額")else if(foreign||currency!=s.book.currency)word("账户实际入账金额","口座の実際の計上額")else word("金额","金額"))+" · "+currency)
-            EntryCurrencyControls(d,currency,onChange)
-            if(foreign&&referenceService!=null)ReferenceRatePanel(referenceService,d.originalCurrency!!,Currency.valueOf(currency),d.referenceQueryDate?:d.date,
-                enabled=!d.settlementConfirmed,autoKey=d.amount+"/"+d.accountAmount+"/"+d.settlementConfirmed,
-                onAuto={q->if(d.id==null&&!d.settlementConfirmed&&d.accountAmount.isBlank()&&runCatching{Money.parse(d.amount,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceAccountAmount(d,Currency.valueOf(currency),q))},
-                onUse={q->onChange(applyReferenceAccountAmount(d,Currency.valueOf(currency),q))})
-            val baseText=if(currency==s.book.currency)accountText else d.baseAmount
-            val base=if(baseText.isBlank()){if(currency==s.book.currency)Money(Currency.valueOf(s.book.currency),0) else null} else runCatching{if(currency==s.book.currency)AmountExpression.money(baseText,Currency.valueOf(s.book.currency))else Money.parse(baseText,Currency.valueOf(s.book.currency))}.getOrNull()
-            YText(word("本位币参考","基準通貨の参考")+" "+(base?.display()?:"—"),if(t.id=="journal")11 else 9,Modifier.padding(top=16.dp).testTag("entry-base-caption"),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
-            if(foreign||currency!=s.book.currency)YLink(word("查看 / 手动填写换算","換算を確認・手入力"),onRate)
-        }
-        if(currency!=s.book.currency) {
-            YField(word("本位币统计金额","基準通貨の集計額")+" · "+s.book.currency,d.baseAmount,{onChange(d.copy(baseAmount=it,referenceBaseLinked=false))},numeric=true)
-            if(referenceService!=null)ReferenceRatePanel(referenceService,Currency.valueOf(currency),Currency.valueOf(s.book.currency),d.referenceQueryDate?:d.date,
-                autoKey=accountText+"/"+d.baseAmount,
-                onAuto={q->if(d.id==null&&d.baseAmount.isBlank()&&runCatching{AmountExpression.money(accountText,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceBaseAmount(d,Currency.valueOf(currency),Currency.valueOf(s.book.currency),q))},
-                onUse={q->onChange(applyReferenceBaseAmount(d,Currency.valueOf(currency),Currency.valueOf(s.book.currency),q))})
+            YField(word("金额","金額")+" · "+price.name,d.amount,{changePrice(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=price,amountSymbol=price.symbol.takeLast(1),
+                displayLabel=(if(foreign)if(d.kind==EntryKind.INCOME)word("收入金额","収入金額")else word("消费金额","支払金額")else if(!d.settlementConfirmed)word("预计入账金额","計上見込額")else if(confirmingOccurrence)word("实际支付金额","実際の支払額")else word("金额","金額"))+" · "+price.name,
+                labelAccessory={EntryCurrencyPicker(price){onChange(changeEntryOriginalCurrency(d,accountCurrency,it))}})
+            d.exactBaseText(accountCurrency,bookCurrency)?.let{text->
+                val base=if(text.isBlank())Money(bookCurrency,0)else runCatching{AmountExpression.money(text,bookCurrency)}.getOrNull()
+                YText(word("本位币参考","基準通貨の参考")+" "+(base?.display()?:"—"),if(t.id=="journal")11 else 9,Modifier.padding(top=16.dp).testTag("entry-base-caption"),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+            }
         }
         if(eligible.isNotEmpty())YSelect(if(d.kind==EntryKind.INCOME)word("到账账户","入金口座") else word("付款账户","支払口座"),d.accountId,eligible.map{it.id as String? to it.name},{id->
-            val next=eligible.first{it.id==id}
-            onChange(if(a!=null&&a.currency!=next.currency)d.copy(accountId=id,originalCurrency=d.originalCurrency?:Currency.valueOf(a.currency),accountAmount="",baseAmount="",settlementConfirmed=false,manualRate="",rateSource="manual",referenceExpectedFromMinor=null,referenceExpectedToMinor=null,referenceExpectedAccountMinor=null,referenceExpectedBaseMinor=null,referenceRates=emptyList())
-                else d.copy(accountId=id))
+            onChange(s.withEntryAccount(d,id))
         },columns=2)
         else {YText(if(d.kind==EntryKind.INCOME)word("还没有到账账户","入金口座がありません") else word("还没有付款账户","支払口座がありません"),14);YButton(word("添加第一个账户","最初の口座を追加"),onAccount,primary=true)}
+        EntrySettlementFields(d,accountCurrency,bookCurrency,referenceService,onRate,onChange)
+        EntryBaseFields(d,accountCurrency,bookCurrency,referenceService,onChange)
         if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,onChange)
         if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE) {
             s.features?.activeActivityId?.let{id->s.activities.find{it.id==id}?.let{YText(word("正在记录：","記録中：")+it.name,13);YLink(word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity)}}
@@ -721,7 +712,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     if(d.reserveId!=null)YField(word("使用金额 / 留空按本次支出","使用額・空欄なら今回の支出額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true)
                 }
                 YToggle(word("本人付款 · 活动内互请","自分の支払・シーンのごちそう"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))})
-                if(d.treatEnabled)TreatSplitFields(s,activityId,d.originalCurrency?:Currency.valueOf(currency),d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
+                if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
             }
         }
         if(d.kind==EntryKind.EXPENSE)locationContent()
@@ -746,7 +737,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             YText(if(existingId==null&&!d.settlementConfirmed)word("这笔消费按预计入账金额计入预算，保存后解除原周期预留，避免双算。账户实际金额仍待确认；已记过时请选择已有流水。","この支出は計上見込額で予算に含め、保存後に元の定期予定を解除して二重計算を防ぎます。口座の実額は確認待ちです。記録済みなら既存記録を選んでください。")else if(existingId==null)word("已手动记过时请选择对应流水，避免重复记账。实际确认后解除这次预留。","手動記録済みなら関連する記録を選択。重複せず、実際の確認後に予定を解除します。")else word("采用所选已有支出的金额和日期，不使用本表单输入，也不新增记录或附件；确认后解除这次预留。","選択した既存支出の金額・日付を使用します。このフォームの入力や添付は追加せず、確認後に予定を解除します。"),11,Modifier.testTag("occurrence-payment-note"),color=t.muted)
         }
         // Docked in the sheet footer normally; inline while the keyboard is up, where its own 12dp above and below keep the former 25dp / 14dp gaps.
-        val saveAmount=if(existingId!=null)null else runCatching{AmountExpression.money(accountText,Currency.valueOf(currency))}.getOrNull()?.takeIf{it.minor>0}?.display()
+        val saveAmount=if(existingId!=null)null else runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
         Box(Modifier.padding(top=13.dp)){EntrySaveArea(d.id!=null,busy,existingId!=null||a!=null,{existingId?.let(onPreviewExisting)?:onSave()},onCancelEdit,if(existingId!=null)word("预览关联已有支出","既存支出との関連を確認")else if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount)}
         if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))Box(Modifier.fillMaxWidth().padding(top=2.dp),contentAlignment=Alignment.Center){YLink(word("把这笔存为模板","この記録をテンプレートに保存"),onSaveTemplate,Modifier.testTag("entry-save-template"))}
     }

@@ -90,7 +90,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                     require("feeBaseAmount" !in v.set||d.kind==EntryKind.TRANSFER&&s.statementPosting(d.id!!,file.account_id,row,v.postingId).id==d.id+":fee")
                     entryDraft(v.set,run,s,d)
                 }
-                val change=r.writeEntryBatchInTransaction(s,listOf(draft)).single();ids=setOf(change.event.id)
+                val change=r.writeEntryBatchInTransaction(s,listOf(draft),skipsDefaults=true).single();ids=setOf(change.event.id)
                 if(action=="supplement") {
                     run.output(step.id,"entry",change.event.id,true)
                     val current=run.state(refresh=true).ledger

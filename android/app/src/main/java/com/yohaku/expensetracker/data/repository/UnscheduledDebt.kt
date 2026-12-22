@@ -116,7 +116,7 @@ internal suspend fun LedgerRepository.commitSinglePayments(review:SinglePaymentR
             val e=change.event
             dao.putEvent(e)
             val details=json.encodeToString(s.entryDetails(e.id))
-            dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,clock.millis(),json.encodeToString(change.original),json.encodeToString(e),details,details))
+            dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,clock.millis(),json.encodeToString(change.original),json.encodeToString(e),details,details,skipsDefaults=true))
             change.forecast?.let{writeFinancialPrediction(it,"SOURCE_UPDATED",e.id,"CARD_ENTRY")}
         }
     }

@@ -71,7 +71,12 @@ data class EntryDraft(
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
     val statementOrigin:StatementEntryOrigin?=null,
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val cardBillingMonth:String?=null
+    val cardBillingMonth:String?=null,
+    /** The user picked the account or the price currency; category defaults and account switches keep it. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val accountChosen:Boolean=false,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val currencyChosen:Boolean=false
 )
 
 @Serializable data class StatementEntryOrigin(val batchId:String,val rowId:String,val accountId:String,

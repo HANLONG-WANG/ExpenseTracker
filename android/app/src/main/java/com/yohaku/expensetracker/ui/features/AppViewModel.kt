@@ -371,7 +371,18 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun changeEntry(bookId:String,draft:EntryDraft) {
         if(savingEntry)return
         val snapshot=(state.value as? AppState.Ready)?.snapshot?.takeIf{it.book.id==bookId}
-        var next=if(entry.value?.accountId!=draft.accountId&&snapshot!=null)snapshot.withRememberedCardPayment(draft)else draft
+        val current=entry.value
+        var next=draft
+        if(current?.accountId!=draft.accountId) {
+            if(draft.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))next=next.copy(accountChosen=true)
+            if(snapshot!=null)next=snapshot.withRememberedCardPayment(next)
+        }
+        else if(current?.categoryId!=draft.categoryId&&snapshot!=null) {
+            next=snapshot.withRememberedAccount(draft)
+            // Defaults that follow the category are not something the user wrote.
+            if(next!=draft)entryBaseline=entryBaseline?.copy(accountId=next.accountId,originalCurrency=next.originalCurrency,settlementConfirmed=next.settlementConfirmed,
+                cardPaymentChoice=next.cardPaymentChoice,cardPaymentPeriods=next.cardPaymentPeriods)
+        }
         val today=LocalDate.now(repository.clock).toString()
         if(next.date!=today&&next.merchantLocated&&!next.merchantManuallyEdited)next=next.copy(merchant="",merchantId=null,merchantLocated=false)
         if(next.date!=today||next.kind!=EntryKind.EXPENSE)next=next.copy(capturedPlace=null,merchantPlace=null)
@@ -382,7 +393,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         if(savingEntry)return
         val current=entry.value?:return
         if(current.id!=null||current.occurrenceId!=null||current.kind==EntryKind.REFUND||current.kind==kind)return
-        val next=if(kind==EntryKind.TRANSFER)snapshot.newTransferDraft(current.date)else snapshot.withRememberedCardPayment(EntryDraft(kind=kind,date=current.date,accountId=snapshot.defaultEntryAccount(kind),activityId=if(kind==EntryKind.EXPENSE)snapshot.features?.takeIf{it.activityMode}?.activeActivityId else null))
+        val next=if(kind==EntryKind.TRANSFER)snapshot.newTransferDraft(current.date)else snapshot.withRememberedAccount(EntryDraft(kind=kind,date=current.date,activityId=if(kind==EntryKind.EXPENSE)snapshot.features?.takeIf{it.activityMode}?.activeActivityId else null))
         // Defaults of the new kind are clean; retained user content must stay outside that baseline.
         entryBaseline=next.copy(date=entryBaseline?.date?:current.date,mediaSession=current.mediaSession,mediaInitialized=current.mediaInitialized)
         entry.value=next.copy(note=current.note,mediaSession=current.mediaSession,mediaInitialized=current.mediaInitialized,attachmentIds=current.attachmentIds,receiptFileIds=current.receiptFileIds)

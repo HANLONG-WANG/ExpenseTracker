@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.files.StatementRow
+import com.yohaku.expensetracker.domain.ledger.exactBaseAmount
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.serialization.Serializable
 
@@ -36,7 +37,7 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
         originalCurrency==row.settlement.currency->row.settlement.amount
         else->""
     }
-    val baseAmount=when(s.book.currency){row.settlement.currency->row.settlement.amount;originalCurrency->originalAmount;else->""}
+    val baseAmount=exactBaseAmount(s.book.currency,row.settlement.currency,row.settlement.amount,originalCurrency,originalAmount).orEmpty()
     val funds=s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}
     val d=when(seed.kind) {
         EntryKind.EXPENSE,EntryKind.INCOME,EntryKind.REFUND -> {
@@ -93,7 +94,7 @@ fun BookSnapshot.statementActualDraft(seed:StatementActualSeed):EntryDraft {
         require(event.kind in listOf("EXPENSE","INCOME","REFUND")&&event.accountId==account.id)
         current.copy(amount=if(event.currency==account.currency)seed.row.settlement.amount else current.amount,
             accountAmount=seed.row.settlement.amount,settlementDate=seed.postedDate,settlementConfirmed=true,
-            baseAmount=if(seed.row.settlement.currency==book.currency)seed.row.settlement.amount else "",rateSource="statement",rateDate=seed.postedDate)
+            baseAmount=exactBaseAmount(book.currency,account.currency,seed.row.settlement.amount,event.currency,current.amount).orEmpty(),rateSource="statement",rateDate=seed.postedDate)
     }
 }
 

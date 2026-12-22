@@ -9,7 +9,7 @@ import kotlinx.serialization.encodeToString
 /** The exact same prepared change drives both the impact preview and transaction. */
 data class PreparedLedgerChange internal constructor(val before:EventEntity?,val event:EventEntity,
     val settlement:SettlementEntity,val postings:List<PostingEntity>,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:PreparedTreat?=null,val merchantId:String?=null,val media:PreparedMedia?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val cardRuleChecked:Boolean=false,val eventPlace:EventPlaceEntity?=null,val merchantConflict:EntryMerchantConflict?=null,
-    val merchantLocation:MerchantLocationEntity?=null,val fromTemplate:Boolean=false)
+    val merchantLocation:MerchantLocationEntity?=null,val skipsDefaults:Boolean=false)
 data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?,internal val statementTrial:StatementActionReview?=null, val affectedDeclarations:List<StatementNoActivityEntity> = emptyList())
 
 @kotlinx.serialization.Serializable
@@ -60,7 +60,7 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
         if(change.before!=null||e.cardPaymentChoice!=null)refreshCardEntryPrediction(e,change.before)
         refreshFinancialPools(change)
     }
-    dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,savedAt,change.before?.let{json.encodeToString(it)},json.encodeToString(e),beforeDetails?.let{json.encodeToString(it)},json.encodeToString(LedgerDetails(change.settlement,change.transfer,change.components,change.activityId,change.occurrenceId,change.reserveUses,change.treat?.treat,change.treat?.allocations.orEmpty(),merchantId,dao.attachments(e.bookId,e.id).map{it.fileId},dao.receipt(e.bookId,e.id)?.revision,contract=change.contract,repayment=change.repayment,repaymentAllocations=change.repaymentAllocations,postings=change.postings)),fromTemplate=change.fromTemplate))
+    dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,savedAt,change.before?.let{json.encodeToString(it)},json.encodeToString(e),beforeDetails?.let{json.encodeToString(it)},json.encodeToString(LedgerDetails(change.settlement,change.transfer,change.components,change.activityId,change.occurrenceId,change.reserveUses,change.treat?.treat,change.treat?.allocations.orEmpty(),merchantId,dao.attachments(e.bookId,e.id).map{it.fileId},dao.receipt(e.bookId,e.id)?.revision,contract=change.contract,repayment=change.repayment,repaymentAllocations=change.repaymentAllocations,postings=change.postings)),skipsDefaults=change.skipsDefaults))
     if(refreshFinance)followListedPeriods(e.bookId,listOf(e))
     if(clearDraft)clearDraft(e.bookId)
     return e.id
@@ -142,7 +142,11 @@ internal suspend fun LedgerRepository.prepareEntryDraft(snapshot:BookSnapshot,dr
         val account=snapshot.accounts.firstOrNull{it.id==draft.accountId} ?: error("请选择退款账户 / 返金先口座を選択してください")
         val originalAmount=Money.parse(draft.amount,Currency.valueOf(original.currency))
         val accountAmount=Money.parse(draft.accountAmount,Currency.valueOf(account.currency))
-        val base=if(account.currency==book.currency)accountAmount else Money.parse(draft.baseAmount,Currency.valueOf(book.currency))
+        val base=when(book.currency) {
+            account.currency->accountAmount
+            original.currency->original.refundBase(originalAmount)
+            else->Money.parse(draft.baseAmount,Currency.valueOf(book.currency))
+        }
         prepareRefund(bookId,RefundInput(original.id,originalAmount,account.id,accountAmount,base,draft.date,draft.settlementConfirmed,draft.id,draft.note,draft.rateSource,draft.rateDate,draft.settlementDate))
     }else prepareEntry(bookId,draft,snapshot)
 }
