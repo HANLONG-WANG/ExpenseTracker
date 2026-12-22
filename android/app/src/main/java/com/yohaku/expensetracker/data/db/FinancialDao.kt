@@ -94,4 +94,6 @@ data class FinancialGraph(
     @Relation(parentColumn="id",entityColumn="bookId") val statementDecisions:List<StatementDecisionEntity> = emptyList()
 ) {
     @delegate:Ignore @get:Ignore val rules:List<FinancialRuleEntity> by lazy { storedRules.resolvedModeRules() }
+    /** The same rule set as BookSnapshot.cardRules, for dating card statements. */
+    @delegate:Ignore @get:Ignore val billingRules:List<FinancialRuleEntity> by lazy { storedRules.withBillingBases() }
 }

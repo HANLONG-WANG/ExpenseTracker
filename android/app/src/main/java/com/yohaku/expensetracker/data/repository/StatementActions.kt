@@ -4,8 +4,6 @@ import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.domain.model.*
-import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
-import kotlinx.serialization.json.Json
 import com.yohaku.expensetracker.domain.reconcile.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
@@ -53,25 +51,26 @@ internal fun StatementFile.componentEvidence():List<StatementComponent> {
     }
 }
 
-/** Offer a correction only when the source period or the closing boundary supplies a destination. */
+/** A row's posting belongs to this statement's period; a listed-but-missing purchase can be carried to the next period
+ * for that original to confirm. The original, not the purchase date or the closing boundary, decides. */
 internal fun BookSnapshot.statementMoveTarget(file:StatementFile,post:ReconcilePosting,row:StatementRow?=null):String? {
     val event=visibleById[post.eventId]?:return null
-    if(!post.credit||post.direction!="out"||event.accountId!=post.accountId||event.historicalIncluded||
-        event.cardPaymentMode !in setOf("SINGLE","INSTALLMENT")||event.cardPaymentChoice in setOf("BONUS","DEFERRED"))return null
+    if(!post.credit||post.direction!="out"||event.accountId!=post.accountId||!event.movableCardPurchase())return null
     val current=post.billingMonth?:return null
-    if(row!=null)return file.sourcePeriod(row)?.takeIf{it!=current}
-    val info=file.statement_info
-    val month=YearMonth.parse(info?.original_period?:info?.closing_date?.take(7)?:file.to.take(7))
-    if(current!=month.toString())return null
-    val date=LocalDate.parse(file.postingDate(post))
-    val pastClose=info?.closing_date?.let{date>LocalDate.parse(it)}?:run {
-        val rule=cardRules.cardRule(post.accountId,event.date,requireNotNull(event.cardPaymentMode))?:return null
-        val billing=Json.decodeFromString<FinancialRuleVersion>(rule.json).billing?:return null
-        val day=billing.closingDay?:return null
-        val close=month.atDay(minOf(day,month.lengthOfMonth()))
-        date>close||date==close&&billing.closingDayInCurrentBill==false
-    }
-    return month.plusMonths(1).toString().takeIf{pastClose}
+    val month=file.statedClosingMonth(cardRules)?:return null
+    if(row!=null)return month.takeIf{it!=current}
+    return YearMonth.parse(month).plusMonths(1).toString().takeIf{current==month}
+}
+
+/** The month the user picked in this form, which this save must not replace with the original's. */
+private fun StatementAction.Form.chosenMonth()=prepared.event.cardBillingMonth?.takeIf{it!=prepared.before?.cardBillingMonth}
+
+private suspend fun LedgerRepository.applyStatementActions(basis:StatementActionBasis,batchId:String,actions:List<StatementAction>) {
+    val s=basis.state.ledger
+    val known=s.statementBillingLinks(s.reviewStatements(basis.batches,basis.decisions))
+    actions.forEach{applyStatementAction(s.book.id,batchId,it)}
+    syncStatementBillingMonths(s.book.id,known,
+        except=actions.filterIsInstance<StatementAction.Form>().filter{it.chosenMonth()!=null}.map{it.prepared.event.id}.toSet())
 }
 
 internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId:String,action:StatementAction) {
@@ -146,7 +145,8 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 val savedAt=nextEntrySaveTime(s)
                 writeChange(change.withSaveTime(savedAt),savedAt=savedAt)
             }
-            applySinglePurchaseBill(file,seed.row,change.event)
+            // A bill confirmed from this original would contradict another month chosen by the user.
+            if(action.chosenMonth().let{it==null||it==file.statedClosingMonth(s.cardRules)})applySinglePurchaseBill(file,seed.row,change.event)
             bind(match.id)
         }
         is StatementAction.Bill->{
@@ -168,6 +168,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             }
             require(s.statementMoveTarget(file,post,row)==action.month){"请核对原件账期与结账日 / 原本の請求月と締日を確認してください"}
             moveCardBillingMonth(bookId,post.eventId,action.month)
+            if(review.decisions.any{it.active&&it.saved.rowId==action.rowId&&it.saved.postingId==action.posting})bind(action.posting)
         }
         is StatementAction.Add->{
             val seed=action.seed
@@ -267,8 +268,8 @@ internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batc
             val basis=statementBasis(bookId)
             val batch=basis.batches.single{it.id==batchId}
             val file=FileProtocols.statement(batch.originalJson)
-            val month=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:file.to.take(7))
-            actions.forEach{applyStatementAction(bookId,batchId,it)}
+            val month=YearMonth.parse(file.closingMonth(basis.state.ledger.cardRules)?:file.to.take(7))
+            applyStatementActions(basis,batchId,actions)
             val after=financialReviewState(bookId)
             val financial=actions.filterIsInstance<StatementAction.Form>().singleOrNull()?.financial
             val debtId=financial?.repaymentInput?.debtAccountId?:financial?.contract?.accountId
@@ -299,7 +300,7 @@ internal suspend fun LedgerRepository.commitStatementActions(review:StatementAct
     if(!isCurrentLocalReview(bookId,scope,review.token)||statementBasis(bookId)!=review.basis)return@withTransaction false
     val applied=checkDeclarationWrite(review.basis.state.ledger,review.basis.state.finance,{it==review.affectedDeclarations}){
         withLocalReviewUndo(bookId,scope,review.batchId) {
-            review.actions.forEach{applyStatementAction(bookId,review.batchId,it)}
+            applyStatementActions(review.basis,review.batchId,review.actions)
         }
         true
     } ?: return@withTransaction false

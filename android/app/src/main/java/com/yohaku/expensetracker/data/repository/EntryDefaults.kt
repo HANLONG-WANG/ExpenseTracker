@@ -23,7 +23,8 @@ val cardPaymentDefaults=listOf("SINGLE","ACCOUNT_RULE","REVOLVING")
 fun EntryDraft.clearCardPayment()=copy(cardBillingMonth=null,cardPaymentChoice=null,cardPaymentPeriods="",cardPaymentMonth="",cardPaymentFee="",cardPaymentRecheck=false)
 fun BookSnapshot.withRememberedCardPayment(d:EntryDraft):EntryDraft {
     if(accounts.none{it.id==d.accountId&&it.type==AccountType.CREDIT.name}||d.kind !in listOf(EntryKind.EXPENSE,EntryKind.TRANSFER))return d.clearCardPayment()
-    if(d.id!=null)return d
+    // A saved record keeps its payment choice on another card, but not the month read from the old card's original.
+    if(d.id!=null)return d.copy(cardBillingMonth=null)
     val last=lastSavedEntry{it.accountId==d.accountId&&it.kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)}
     return d.clearCardPayment().copy(cardPaymentChoice=last?.cardPaymentChoice?:accounts.first{it.id==d.accountId}.defaultCardPayment,cardPaymentPeriods=last?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
 }

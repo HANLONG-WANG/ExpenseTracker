@@ -112,8 +112,7 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     if(requestBatch!=null && account!=null){
         val graph by vm.financialState.collectAsStateWithLifecycle()
         val source=evidence.reviews.find{it.batch.id==requestBatch}
-        val info=source?.file?.statement_info
-        var month by rememberSaveable(requestBatch){mutableStateOf(info?.original_period?:info?.closing_date?.take(7)?:period?.cardRequest?.originalPeriod)}
+        var month by rememberSaveable(requestBatch){mutableStateOf(source?.file?.closingMonth(s.cardRules)?:period?.cardRequest?.originalPeriod)}
         if(month==null)YSheet(word("选择账期","照合期間を選択"),{requestBatch=null}){
             periods.forEach{p->YButton(periodTitle(p.start,p.end),{
                 month=statementCycles(account,s.cardRules).first{it.start==p.start}.closingMonth.toString()

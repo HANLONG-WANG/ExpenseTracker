@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.data.repository
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.domain.reconcile.covers
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.YearMonth
@@ -56,9 +57,7 @@ internal fun statementCycles(account:AccountEntity,rules:List<FinancialRuleEntit
 }
 
 private fun cardBilling(rules:List<FinancialRuleEntity>,accountId:String,start:LocalDate)=
-    rules.billingBase(accountId,start.toString())?.definition()?.billing ?: listOf(FinanceMode.SINGLE,FinanceMode.REVOLVING,FinanceMode.INSTALLMENT).firstNotNullOfOrNull{mode->
-        rules.cardRule(accountId,start.toString(),mode.name)?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).billing}?.takeIf{it.issues().isEmpty()}
-    }
+    rules.cardBillings(accountId,start.toString()).firstOrNull{it.issues().isEmpty()}
 
 internal enum class StatementPeriodStatus { SKIPPED, PENDING, MISSING, COMPLETE }
 internal enum class StatementGapReason { NO_FILE, PARTIAL, ISSUES }
@@ -161,8 +160,11 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             // In an uncovered window an unexplained posting is a declaration conflict, not a missing original row.
             val manuallyChecked=declarations.manuallyChecked()
             val pendingPosts=facts.conflicts.filter { p->
-                val date=LocalDate.parse(p.date)
-                p.posting.id !in manuallyChecked && (!p.posting.confirmed || p.explainedBy==null) && coverage.any{it.reason==null && date in it.from..it.to}
+                // The same coverage as on the original's own page: another cycle's document never proves this one incomplete.
+                val covered=accountFiles.any{it.file.complete&&it.file.issues.isEmpty()&&
+                        it.file.covers(if(it.file.date_basis=="posted_date")p.posting.date else p.date,p.billingMonth,p.carriedTo!=null,it.file.statedClosingMonth(snapshot.cardRules).takeIf{account.type=="CREDIT"})} ||
+                    declarations.any{it.valid && p.periodDate in it.row.from..it.row.to}
+                p.posting.id !in manuallyChecked && (!p.posting.confirmed || p.explainedBy==null) && covered
             }
             val todos=StatementTodos(facts.rows.filterNot{it.resolved}.map{it.key},facts.components.filterNot{it.resolved},
                 pendingPosts,facts.issues)
@@ -175,8 +177,7 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
             }
             val readings=balances[account.id]
             val batchReadings=accountFiles.flatMap{p->
-                val info=p.file.statement_info
-                val originalPeriod=info?.original_period ?: info?.closing_date?.take(7)
+                val originalPeriod=p.file.closingMonth(snapshot.cardRules)
                 readings?.batches?.get(p.batch.id)?.readings.orEmpty().filter{r->
                     if(r.basis==BalanceBasis.DUE && originalPeriod!=null)originalPeriod==cycle.closingMonth.toString()
                     else r.date in from..to

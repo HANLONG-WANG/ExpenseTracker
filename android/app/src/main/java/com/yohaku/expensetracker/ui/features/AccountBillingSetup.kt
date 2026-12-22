@@ -24,6 +24,7 @@ import kotlinx.serialization.encodeToString
     YField(word("付款月距结账月","締月から支払月までの月数"),billing.paymentMonthOffset?.toString().orEmpty(),{onChange(billing.copy(paymentMonthOffset=it.toIntOrNull()))},numeric=true)
     YToggle(word("结账日当天计入本期","締日当日を当期に含む"),billing.closingDayInCurrentBill==true,{onChange(billing.copy(closingDayInCurrentBill=it))})
     YToggle(word("周末顺延至周一","土日は月曜に繰り下げ"),billing.shiftWeekend==true,{onChange(billing.copy(shiftWeekend=it))})
+    YToggle(word("周末和日本节假日顺延至下个银行营业日","土日・祝日は翌銀行営業日へ繰り下げ"),billing.shiftHolidays==true,{onChange(billing.copy(shiftHolidays=it))})
     YSelect(word("付款银行","引落口座"),billing.paymentAccountId,listOf(null to word("选择账户","口座を選択"))+
         s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange(billing.copy(paymentAccountId=it))})
     BillingExample(billing,date,s)
@@ -169,7 +170,8 @@ import kotlinx.serialization.encodeToString
                     exception.paymentMonthOffset?.let{word("付款月偏移","支払月の繰越") to it.toString()},
                     exception.paymentAccountId?.let{id->word("例外银行","個別の引落口座") to s.accounts.firstOrNull{it.id==id}?.name.orEmpty()},
                     exception.closingDayInCurrentBill?.let{word("当天计入本期","締日当日を含む") to if(it)word("是","はい")else word("否","いいえ")},
-                    exception.shiftWeekend?.let{word("周末顺延","土日の繰り下げ") to if(it)word("是","はい")else word("否","いいえ")}
+                    exception.shiftWeekend?.let{word("周末顺延","土日の繰り下げ") to if(it)word("是","はい")else word("否","いいえ")},
+                    exception.shiftHolidays?.let{word("节假日顺延","祝日の繰り下げ") to if(it)word("是","はい")else word("否","いいえ")}
                 ))
             }
             YToggle(financeLabel(mode.name)+" · "+word("应用新版账期","新しい共通条件を適用"),mode.name in selected,

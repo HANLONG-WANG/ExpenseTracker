@@ -710,7 +710,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 else d.copy(accountId=id))
         },columns=2)
         else {YText(if(d.kind==EntryKind.INCOME)word("还没有到账账户","入金口座がありません") else word("还没有付款账户","支払口座がありません"),14);YButton(word("添加第一个账户","最初の口座を追加"),onAccount,primary=true)}
-        if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardPaymentFields(d,onChange)
+        if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,onChange)
         if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE) {
             s.features?.activeActivityId?.let{id->s.activities.find{it.id==id}?.let{YText(word("正在记录：","記録中：")+it.name,13);YLink(word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity)}}
             YSelect(word("活动 / 可选","シーン・任意"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))})
@@ -735,6 +735,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 if(a!=null)HistoricalOpeningToggle(a.openingDate,d.historicalIncluded){onChange(d.copy(historicalIncluded=it))}
                 if(d.kind==EntryKind.EXPENSE)BudgetExcludedToggle(d.budgetExcluded,topDivider=false){onChange(d.copy(budgetExcluded=it))}
             }
+            if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,onChange)
             mediaOption()
         }
         mediaContent()

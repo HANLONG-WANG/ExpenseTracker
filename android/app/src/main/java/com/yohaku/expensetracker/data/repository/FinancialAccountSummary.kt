@@ -93,7 +93,7 @@ private fun BookSnapshot.comparableScope(f:FinancialGraph,plan:FinancialPlanEnti
         if(financialSourcePrincipal(source.id,plan.accountId)?.minor?.let{it>0}!=true)return false
         if(plan.origin=="CARD_ENTRY"&&source.cardPaymentMode!=plan.mode)return false
         if(plan.origin=="CARD_ENTRY"&&source.cardPaymentPeriods?.let{it!=input.terms.paymentDates.size}==true)return false
-        if(source.cardPaymentChoice=="DEFERRED"&&source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.take(7))return false
+        if(source.cardPaymentChoice=="DEFERRED"&&source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.let{f.rules.deferredMonth(source,it)})return false
     }else {
         val account=accounts.first{it.id==plan.accountId}
         val others=f.allocatedOpeningPrincipal(account.id,plan.id)?:return false
@@ -127,7 +127,7 @@ internal fun BookSnapshot.statementRows(f:FinancialGraph,plans:List<FinancialPla
         val projection=definitions[b.planId]?.projections?.firstOrNull{it.number==b.number&&it.date==b.predictedDate}
         val usable=!outdated||b.planId in comparable&&basis!=null&&projection!=null
         val source=plan.sourceEventId?.let(visibleById::get)
-        val deferral=source?.takeIf{it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentMonth==b.date.take(7)&&!b.confirmed}
+        val deferral=source?.takeIf{it.cardPaymentChoice=="DEFERRED"&&!b.confirmed&&it.cardPaymentMonth==f.rules.deferredMonth(it,b.date)}
         val remaining=billOutstanding(b,feeUnknown=b.hasUnknownPredictedFee()||deferral!=null&&deferral.cardPaymentFeeMinor==null)
         val principalEvidenced=plan.sourceEventId?.let{settlementByEvent[it]?.confirmed}!=false&&
             (!outdated||deferral!=null&&financialSourcePrincipal(deferral.id,plan.accountId)?.minor==b.predictedPrincipalMinor)

@@ -54,7 +54,7 @@ internal fun BookSnapshot.originalMonth(finance:FinancialGraph,plan:FinancialPla
     val billing=rule?.definition()?.billing?:return null
     val offset=billing.paymentMonthOffset?:return null
     val predicted=LocalDate.parse(bill.predictedDate?:bill.date)
-    val month=if(billing.shiftWeekend==true)billing.paymentDay?.let{billing.contractualMonth(predicted,it)} else null
+    val month=if(billing.shiftWeekend==true||billing.shiftHolidays==true)billing.paymentDay?.let{billing.contractualMonth(predicted,it)} else null
     return (month?:YearMonth.from(predicted)).minusMonths(offset.toLong())
 }
 
@@ -78,7 +78,7 @@ internal fun BookSnapshot.componentTargets(finance:FinancialGraph,file:Statement
         bill.active && (c.payment?.installment_number==null||c.payment.installment_number==bill.number) &&
             (c.kind!="installment"||plan.mode in setOf("INSTALLMENT","FIXED_LOAN")) &&
             (c.kind!="revolving"||plan.mode in setOf("REVOLVING","CREDIT_LINE")) &&
-            (file.statement_info?.original_period==null||month==null||file.statement_info.original_period==month.toString())
+            file.closingMonth(cardRules).let{period->period==null||month==null||period==month.toString()}
     }.sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number}.thenBy{it.id})
 }
 
@@ -95,7 +95,7 @@ internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:Str
     val sourceMonths=finance.requests.filter{it.sourceBatchId!=null}.associate{it.sourceBatchId to it.originalPeriod}
     val allEvidence=batches.filter{it.bookId==ledger.book.id&&it.accountId==accountId}.flatMap{batch->
         val file=FileProtocols.statement(batch.originalJson)
-        val statementMonth=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:assignedPeriods[batch.id]?.toString()?:sourceMonths[batch.id]?:file.to.take(7))
+        val statementMonth=YearMonth.parse(file.closingMonth(cardRules)?:assignedPeriods[batch.id]?.toString()?:sourceMonths[batch.id]?:file.to.take(7))
         if(statementMonth==month){
             if(!file.complete||file.issues.isNotEmpty())incomplete+="STATEMENT_PARTIAL"
             if(file.statement_info?.components_complete==false)incomplete+="STATEMENT_COMPONENT_PENDING"
@@ -190,9 +190,10 @@ internal fun periodImpact(before:FinancialReviewState,after:FinancialReviewState
             bank(before,id,date,left.flatMap{it.unknown}.distinct()),bank(after,id,date,right.flatMap{it.unknown}.distinct())))
     }
     // Display metadata only. Persisted command evidence and its digest retain the original schema.
-    val headers=afterBatches.filter{it.accountId==accountId}.mapNotNull{FileProtocols.statement(it.originalJson).statement_info}.filter{it.scope=="whole_period"}
+    val headers=afterBatches.filter{it.accountId==accountId}.map{FileProtocols.statement(it.originalJson)}.filter{it.statement_info?.scope=="whole_period"}
+        .map{it.closingMonth(after.ledger.cardRules) to requireNotNull(it.statement_info)}
     fun dates(period:YearMonth,schedule:List<Pair<String?,String>>):Pair<String?,String?>{
-        val info=headers.filter{(it.original_period?:it.closing_date?.take(7))==period.toString()}
+        val info=headers.filter{it.first==period.toString()}.map{it.second}
         val closing=info.mapNotNull{it.closing_date}.distinct().singleOrNull()
         val payments=info.mapNotNull{it.payment_date}.ifEmpty{schedule.map{it.second}}
         return closing to payments.distinct().singleOrNull()

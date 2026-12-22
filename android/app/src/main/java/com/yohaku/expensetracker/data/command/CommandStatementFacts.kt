@@ -5,7 +5,6 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.SchemaRange
-import com.yohaku.expensetracker.domain.reconcile.sourcePeriod
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -112,7 +111,7 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
     }
     private val date=LocalDate.parse(run.context.asOfDate)
     private val files=initialBatches.associate{it.id to FileProtocols.statement(it.originalJson)}
-    private fun month(file:StatementFile)=YearMonth.parse(file.statement_info?.original_period?:file.statement_info?.closing_date?.take(7)?:file.to.take(7))
+    private fun month(file:StatementFile,rules:List<com.yohaku.expensetracker.data.db.FinancialRuleEntity>)=YearMonth.parse(file.closingMonth(rules)?:file.to.take(7))
 
     suspend fun add(step:CommandStep,effect:StepEffect,before:FinancialReviewState,after:FinancialReviewState,
         beforeBatches:List<StatementBatchEntity>,afterBatches:List<StatementBatchEntity>,decisions:List<com.yohaku.expensetracker.data.db.StatementDecisionEntity>) {
@@ -176,12 +175,12 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
                     put("input",if(step.command=="statement.accept")JsonObject(step.input-"note")else step.input);put("fact",zh)
                 }
             })
-            val fact=CommandBatchFact(identity,rowId,index,component?.original_period?:row?.let{file.sourcePeriod(it)}?:file.statement_info?.original_period,
+            val fact=CommandBatchFact(identity,rowId,index,component?.let{file.componentMonth(it,before.ledger.cardRules)}?:row?.let{file.rowPeriod(it,before.ledger.cardRules)}?:file.closingMonth(before.ledger.cardRules),
                 component?.source_ref?:row?.source_ref,locations,listOfNotNull(label,zh,targetLabel,change?.first).filter{it.isNotBlank()}.joinToString(" · "),
                 listOfNotNull(label,ja,targetLabel,change?.second).filter{it.isNotBlank()}.joinToString(" · "),listOf(step.id),row?.let{file.rows.indexOf(it)+1})
             group+=fact
         }
-        actions.getOrPut(id){linkedMapOf()}[step.id]=periodImpact(before,after,file.account_id,month(file),date,beforeBatches,afterBatches)
+        actions.getOrPut(id){linkedMapOf()}[step.id]=periodImpact(before,after,file.account_id,month(file,before.ledger.cardRules),date,beforeBatches,afterBatches)
         guards[step.id]=digest(run.semantic(buildJsonObject{
             put("targetRevision",targetEvent?.revision);put("batch",owner.batch.fingerprint);put("links",encoded(owner.batch.links()))
             put("candidates",encoded(candidates));put("exact",exact);put("manual",manual?.saved?.postingId);put("active",manual?.active)
@@ -199,7 +198,7 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
             val version=initialBatches.single{it.id==batch}.fingerprint
             val origins=run.ledger.db.cloudDao().statementOrigins(run.bookId,batch).first().flatMap{it.statementOrigins(batch)}
             val retained=items.groupBy{it.id}.values.map{duplicates->duplicates.first().copy(stepIds=duplicates.flatMap{it.stepIds}.distinct())}
-            val impact=periodImpact(initial,final,file.account_id,month(file),date,initialBatches,finalBatches)
+            val impact=periodImpact(initial,final,file.account_id,month(file,initial.ledger.cardRules),date,initialBatches,finalBatches)
             val requirement=requirement("batch/$batch",ConfirmationKind.USER_FACT,buildJsonObject{
                 put("dependencies",dependencies);put("account",file.account_id);put("version",version);put("facts",encoded(retained))
                 val plans=initial.finance.plans.filter{it.accountId==file.account_id&&it.active}.associateBy{it.id}

@@ -227,8 +227,12 @@ fun monthlyDate(first:LocalDate, offset:Long, ruleDay:Int?=null):LocalDate {
     return dayInMonth(month.plusMonths(offset),day)
 }
 
-fun BillingRule.paymentCandidate(date:LocalDate):LocalDate =
-    if(shiftWeekend==true && date.dayOfWeek.value>=6) date.plusDays((8-date.dayOfWeek.value).toLong()) else date
+/** Holiday shifting moves to the next Japanese bank business day, which also skips weekends. */
+fun BillingRule.paymentCandidate(date:LocalDate):LocalDate = when {
+    shiftHolidays==true -> JapaneseBankCalendar.nextBusinessDay(date)
+    shiftWeekend==true && date.dayOfWeek.value>=6 -> date.plusDays((8-date.dayOfWeek.value).toLong())
+    else -> date
+}
 
 /** Keep the contractual month even when its weekend debit moves into the following month.
  * A manually chosen first payment remains the first date. */
@@ -245,7 +249,18 @@ internal fun BillingRule.contractualMonth(payment:LocalDate,day:Int):YearMonth? 
     return listOf(month.minusMonths(1),month).firstOrNull{paymentCandidate(dayInMonth(it,day))==payment}
 }
 
-data class BillDates(val closingDate: LocalDate, val paymentDate: LocalDate, val monthEndAdjusted: Boolean)
+/** The contractual month of an actual debit. Banks only move a debit forward, so a date up to a week past
+ * last month's payday still belongs to last month even when it is not the date the rule would predict. */
+internal fun BillingRule.debitMonth(payment:LocalDate):YearMonth {
+    val day=requireNotNull(paymentDay)
+    contractualMonth(payment,day)?.let{return it}
+    val month=YearMonth.from(payment)
+    val previous=month.minusMonths(1)
+    return if(payment<dayInMonth(month,day) && payment<=dayInMonth(previous,day).plusDays(7))previous else month
+}
+
+/** [paymentMonth] is contractual; [paymentDate] can fall in the next month after a business-day shift. */
+data class BillDates(val closingDate: LocalDate, val paymentDate: LocalDate, val monthEndAdjusted: Boolean, val paymentMonth: YearMonth)
 fun billingDates(transactionDate: LocalDate, rule: BillingRule, actualPaymentDate: LocalDate? = null): BillDates {
     require(rule.issues().isEmpty())
     var month = YearMonth.from(transactionDate)
@@ -255,7 +270,7 @@ fun billingDates(transactionDate: LocalDate, rule: BillingRule, actualPaymentDat
     val scheduled = dayInMonth(paymentMonth, rule.paymentDay!!)
     val candidate = rule.paymentCandidate(scheduled)
     return BillDates(dayInMonth(month, rule.closingDay), actualPaymentDate ?: candidate,
-        rule.closingDay > month.lengthOfMonth() || rule.paymentDay!! > paymentMonth.lengthOfMonth())
+        rule.closingDay > month.lengthOfMonth() || rule.paymentDay!! > paymentMonth.lengthOfMonth(), paymentMonth)
 }
 
 sealed interface RuleReadiness {

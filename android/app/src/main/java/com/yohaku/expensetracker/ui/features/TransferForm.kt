@@ -58,7 +58,7 @@ import com.yohaku.expensetracker.ui.haptics.*
                 feeCurrency=preservedFeeCurrency,feeAccountAmount=if(d.feePosition==TransferFeePosition.DEDUCTED_TO)""else d.feeAccountAmount,feeBaseAmount=if(d.feePosition==TransferFeePosition.DEDUCTED_TO)""else d.feeBaseAmount)else d.copy(toAccountId=id))
         },columns=2)
         if(eligible.none{sourceAccount->targets.any{it.id!=sourceAccount.id}})YButton(word("添加资金账户","資金口座を追加"),onAccount,primary=true)
-        if(from?.type==AccountType.CREDIT.name){YText(word("从信用卡充值：计入该卡账单，不计消费","カードからチャージ：カードの請求に計上し、支出には含めません"),11,color=LocalYohaku.current.muted);CardPaymentFields(d,::change)}
+        if(from?.type==AccountType.CREDIT.name){YText(word("从信用卡充值：计入该卡账单，不计消费","カードからチャージ：カードの請求に計上し、支出には含めません"),11,color=LocalYohaku.current.muted);CardPaymentFields(s,d,::change)}
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             YField(word("实际扣款总额","実際の出金総額")+" · "+(from?.currency?:"—"),d.amount,{if(knownPair)vm.changeTransferAmount(s.book.id,d.copy(amount=it),source,target,"TO")else change(d.copy(amount=it))},Modifier.weight(1f),numeric=true,compactNumber=true,
                 displayLabel=(if(d.fromConfirmed)word("实际扣款总额","実際の出金総額")else word("预计扣款总额","出金総額の見込み"))+" · "+(from?.currency?:"—"))
@@ -112,7 +112,7 @@ import com.yohaku.expensetracker.ui.haptics.*
         YDateFields(dates,owner,{owner=it},{index,value->change(when{index=="date"->d.copy(date=value);index=="toDate"->d.copy(toDate=value);index=="feeDate"->d.copy(feeDate=value);else->d.copy(referenceQueryDate=value)})})
         if(d.feePosition==TransferFeePosition.SEPARATE)YToggle(word("手续费已经实际扣收","手数料は引落済み"),d.feeConfirmed,{change(d.copy(feeConfirmed=it))})
         YField(word("名称 / 说明","名称 / 内容"),d.merchant,{change(d.copy(merchant=it))})
-        EntryNotes(d.id,d.note,{change(d.copy(note=it))}){MediaPreserveToggle(d,vm)}
+        EntryNotes(d.id,d.note,{change(d.copy(note=it))}){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,::change);MediaPreserveToggle(d,vm)}
         TransferStateNote(d.fromConfirmed,d.toConfirmed)
         YText(word("只记录账务，不向银行提交转账。转账本金不计消费，两端按各自实际确认更新。","記録のみで銀行に送金指示しません。元金は支出に含めず、各側の実際の確認で残高を更新します。"),11,color=LocalYohaku.current.muted)
         EntryMediaPanel(s,d,vm)

@@ -18,6 +18,7 @@ import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
+import java.time.YearMonth
 
 @Serializable private data class PredictionPeriodDraft(val date:String,val start:String,val end:String,val override:Boolean=false,val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString())
 
@@ -75,7 +76,10 @@ import java.time.LocalDate
         val billing=row?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?.billing
         if(billing!=null&&billing.issues().isEmpty()) {
             val dates=billingDates(LocalDate.parse(date),billing)
-            firstDate=dates.paymentDate.toString();firstEnd=dates.closingDate.toString()
+            // A purchase listed by another period's original starts there.
+            val month=eventId?.let(s.visibleById::get)?.takeIf{it.date==date}?.cardBillingMonth?.let(YearMonth::parse)
+            firstDate=(month?.let{billing.paymentCandidate(dayInMonth(it.plusMonths(requireNotNull(billing.paymentMonthOffset).toLong()),requireNotNull(billing.paymentDay)))}?:dates.paymentDate).toString()
+            firstEnd=(month?.let{dayInMonth(it,requireNotNull(billing.closingDay))}?:dates.closingDate).toString()
         }
     }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState()

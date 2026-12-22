@@ -11,7 +11,7 @@ fun predictionCandidates(mode:FinanceMode,count:Int,start:LocalDate,firstDate:Lo
     val n=if(mode==FinanceMode.SINGLE)1 else count
     require(n in 1..1200){"请输入1至1200期 / 1〜1200回を入力してください"}
     val payment=if(mode==FinanceMode.SINGLE&&rule?.billing?.issues()?.isEmpty()==true)
-        event?.takeIf{it.cardPaymentChoice in listOf("BONUS","DEFERRED")}?.let{recordedSinglePaymentDate(it,rule)}?:billingDates(start,rule.billing).paymentDate
+        event?.let{recordedSinglePaymentDate(it,rule)}?:billingDates(start,rule.billing).paymentDate
         else firstDate
     return monthlyCandidates(n,start,payment,firstEnd,rule,mode)
 }
@@ -21,10 +21,8 @@ internal fun monthlyCandidates(count:Int,start:LocalDate,payment:LocalDate,first
     val paymentDay=if(mode==FinanceMode.FIXED_LOAN && rule!=null)start.dayOfMonth else rule?.billing?.paymentDay
     val interest=rule?.revolving?.interest
     val fixedMonth=if(mode==FinanceMode.CREDIT_LINE && rule?.revolving?.percentagePayment!=null && paymentDay!=null){
-        val month=java.time.YearMonth.from(payment)
-        // With forward business-day adjustment a delayed month-end can fall in the next month.
-        if(rule.billing?.shiftHolidays==true && dayInMonth(month,paymentDay)>payment)month.minusMonths(1)
-        else rule.billing?.contractualMonth(payment,paymentDay)?:month
+        // A forward business-day shift can carry a month-end debit into the next month.
+        rule.billing?.debitMonth(payment)?:java.time.YearMonth.from(payment)
     }else null
     return List(count){i->
         val previous=monthlyDate(firstEnd,i-1L,rule?.billing?.closingDay)
@@ -54,8 +52,8 @@ internal fun FinancialGraph.poolBillingCandidate(account:AccountEntity,mode:Fina
     val fixed=billing?.paymentDay?.takeIf{mode==FinanceMode.CREDIT_LINE && it in 1..31}?.let{day->
         val from=LocalDate.parse(asOf)
         val month=java.time.YearMonth.from(from)
-        billing.paymentCandidate(dayInMonth(month,day)).takeUnless{it<from}
-            ?:billing.paymentCandidate(dayInMonth(month.plusMonths(1),day))
+        // Last month's payday can still be ahead after a year-end shift.
+        listOf(month.minusMonths(1),month,month.plusMonths(1)).map{billing.paymentCandidate(dayInMonth(it,day))}.first{it>=from}
     }
     val creditPay=fixed?.takeIf{mode==FinanceMode.CREDIT_LINE && (dates==null || dates.paymentDate<LocalDate.parse(asOf))}
     return PoolBillingCandidate(selected,start,basis?.end?.let(LocalDate::parse)?:creditPay?:dates?.closingDate?:fixed,

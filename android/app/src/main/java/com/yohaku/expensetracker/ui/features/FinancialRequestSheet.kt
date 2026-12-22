@@ -12,7 +12,7 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
-import java.time.DayOfWeek
+import com.yohaku.expensetracker.domain.finance.JapaneseBankCalendar
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
@@ -27,7 +27,7 @@ import java.time.YearMonth
     "unspecified"->word("原件未说明","原本に記載なし")
     "platform"->word("原件扣款日","原本の引落日")
     "manual"->word("手动核实","手動で確認")
-    "weekend"->word("周末顺延候选","週末繰延の候補")
+    "weekend"->word("非营业日顺延候选","休業日繰延の候補")
     "schedule"->word("计划候选","予定日の候補")
     else->word("待核对","要確認")
 }
@@ -40,7 +40,7 @@ import java.time.YearMonth
     val history=f.requests.filter{it.requestId==id}.sortedByDescending{it.version}
     val current=history.firstOrNull()
     val sources=all.filter{p->val info=p.file.statement_info
-        p.file.account_id==account.id&&info?.scope=="whole_period"&&(info.original_period?:info.closing_date?.take(7))==month}
+        p.file.account_id==account.id&&info?.scope=="whole_period"&&p.file.closingMonth(s.cardRules)==month}
     val source=if(batchId!=null)all.find{it.batch.id==batchId} else if(current!=null)all.find{it.batch.id==current.sourceBatchId} else sources.lastOrNull()
     val info=source?.file?.statement_info
     val currency=Currency.valueOf(account.currency)
@@ -145,8 +145,8 @@ import java.time.YearMonth
             }
             YText(requestTerm(v.dateSource),12)
             val day=runCatching{LocalDate.parse(v.paymentDate)}.getOrNull()
-            if(info?.payment_date==null&&day?.dayOfWeek in setOf(DayOfWeek.SATURDAY,DayOfWeek.SUNDAY)){
-                val next=requireNotNull(day).plusDays(if(day.dayOfWeek==DayOfWeek.SATURDAY)2 else 1).toString()
+            if(info?.payment_date==null&&day!=null&&JapaneseBankCalendar.isBankHoliday(day)){
+                val next=JapaneseBankCalendar.nextBusinessDay(day).toString()
                 YLink(requestTerm("weekend")+" · "+next,{v=v.copy(paymentDate=next,dateSource="weekend")})
             }
             YSelect(word("付款银行","引落口座"),v.paymentAccountId,listOf(null to word("未指定","未指定"))+

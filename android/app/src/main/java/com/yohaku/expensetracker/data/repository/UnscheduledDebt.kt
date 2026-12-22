@@ -80,11 +80,18 @@ internal suspend fun LedgerRepository.previewSinglePayments(bookId:String,accoun
     val eligible=s.debtAttentionItems(account,before.finance,s.financialAccountSummary(before.finance,accountId,today),today)
         .filter{it.reason=="CARD_PAYMENT_CHOICE_REQUIRED"}.mapNotNull{it.event?.id}.toSet()
     require(ids.isNotEmpty()&&ids.distinct().size==ids.size&&eligible.containsAll(ids)){"消费已变化，请重新核对 / 利用記録が変わりました。再確認してください"}
-    val events=ids.associateWith{id->
+    val chosen=ids.associateWith{id->
         val old=s.visibleById.getValue(id)
         before.requireFinancialSourceAvailable(id)
         old.copy(cardPaymentChoice="SINGLE",cardPaymentMode="SINGLE",cardPaymentRuleId=null,revision=Math.addExact(old.revision,1))
     }
+    // A purchase an original already lists is scheduled in that original's period from the start.
+    val listed=s.copy(events=s.events.map{chosen[it.id]?:it}).let{next->
+        val owner=next.storedPostings.associate{it.id to it.eventId}
+        next.statementBillingLinks(next.reviewStatements(basis.batches,basis.decisions)).groupBy{owner.getValue(it.postingId)}
+            .mapValues{(_,links)->links.map{it.month}.distinct().singleOrNull()}
+    }
+    val events=chosen.mapValues{(id,event)->event.copy(cardBillingMonth=listed[id])}
     val after=before.copy(ledger=s.copy(events=s.events.map{events[it.id]?:it}))
     val changes=events.map{(id,event)->
         val old=s.visibleById.getValue(id)

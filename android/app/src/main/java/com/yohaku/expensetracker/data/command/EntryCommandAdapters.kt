@@ -87,6 +87,8 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
     val special=refs.keys+moneyFields+setOf("treatShares","treatTail","cardPaymentPeriods","useReferenceRates")
     input.filterKeys{it !in special}.forEach{(key,value)->put(key,if(value==JsonNull&&key=="cardPaymentMonth")JsonPrimitive("")else value)}
     if("date" in input&&d.id==null)for(key in listOf("settlementDate","toDate","feeDate","rateDate"))if(key !in input)put(key,JsonPrimitive(date))
+    // A statement month belongs to the card it was read from.
+    if(old!=null&&fields["accountId"]?.jsonPrimitive?.contentOrNull!=old.accountId)put("cardBillingMonth",JsonNull)
     if("cardPaymentPeriods" in input)put("cardPaymentPeriods",JsonPrimitive(v.cardPaymentPeriods?.toString().orEmpty()))
     val selectedAccount=s.accounts.singleOrNull{it.id==fields["accountId"]?.jsonPrimitive?.contentOrNull}
     if(allowIncomplete&&selectedAccount==null&&fields["accountId"]==JsonNull) {

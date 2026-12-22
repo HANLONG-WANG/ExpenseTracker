@@ -23,3 +23,7 @@ internal fun List<FinancialRuleEntity>.resolvedModeRules():List<FinancialRuleEnt
         row.copy(json = Json.encodeToString(rule.copy(billing = requireNotNull(base.definition().billing).withExceptions(rule.billing))))
     }
 }
+
+/** Mode rules with inherited billing resolved, plus the bases that cards without a mode rule still rely on. */
+internal fun List<FinancialRuleEntity>.withBillingBases():List<FinancialRuleEntity> =
+    resolvedModeRules().filter{it.mode!=BILLING_BASE}+filter{it.mode==BILLING_BASE}

@@ -14,6 +14,8 @@ data class ReconcilePosting(
     val postedDate: String, val occurredDate: String,
     val merchant:String="", val kind:String?=null,val paymentMethod:String?=null,val periods:Int?=null,
     val billingMonth:String?=null,val credit:Boolean=false,val revision:Int?=null,
+    /** The billing month was set explicitly to a period other than the one its date gives. */
+    val carried:Boolean=false,
 )
 data class StatementMatch(val rowId: String, val postingId: String)
 data class StatementDifference(val rowId: String, val candidatePostingIds: List<String>)
@@ -36,10 +38,16 @@ fun StatementFile.paymentConflict(row:StatementRow,p:ReconcilePosting):Boolean {
     val payments=listOfNotNull(row.payment)+rowComponents(row).mapNotNull{it.payment}
     return payments.any{it.method!=null&&it.method!=p.paymentMethod || it.installment_count!=null&&it.installment_count!=p.periods}
 }
-fun StatementFile.sourcePeriod(row:StatementRow)=rowComponents(row).firstNotNullOfOrNull{it.original_period}?:statement_info?.original_period
+/** Whether this file speaks for a card purchase. A carried one belongs to its billing month wherever its date falls;
+ * the others need the file's own date range, because several files can split one cycle. */
+fun StatementFile.covers(date:String,month:String?,carried:Boolean,billingMonth:String?)=when {
+    billingMonth==null || month==null -> date in from..to
+    carried -> month==billingMonth
+    else -> month==billingMonth && date in from..to
+}
+/** The original decides a card purchase's period, so a match is not limited to the ledger's predicted billing month. */
 fun StatementFile.consistent(row:StatementRow,p:ReconcilePosting):Boolean {
-    val period=sourcePeriod(row)
-    return (row.event_hint==null || p.kind==null || row.event_hint==p.kind) && !periodComponent(row) && !paymentConflict(row,p) && (!p.credit || period==null || p.billingMonth==period) &&
+    return (row.event_hint==null || p.kind==null || row.event_hint==p.kind) && !periodComponent(row) && !paymentConflict(row,p) &&
         (row.occurred_date==null || row.occurred_date==p.occurredDate) && (row.posted_date==null || row.posted_date==p.postedDate)
 }
 
@@ -67,10 +75,12 @@ fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosti
 }
 
 /** One row occupies one posting globally. Caller supplies postings occupied by other batches.
- * Only this file's account and explicit date semantics define coverage. No cross-account inference.
+ * Only this file's account defines coverage. No cross-account inference. [billingMonth] is the card original's
+ * proven closing month, see [covers].
  */
 fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
-    occupiedPostingIds: Set<String> = emptySet(), contestedExact:Set<String> = emptySet(), openingDate:String?=null): StatementMatchingResult {
+    occupiedPostingIds: Set<String> = emptySet(), contestedExact:Set<String> = emptySet(), openingDate:String?=null,
+    billingMonth:String?=null): StatementMatchingResult {
     val scoped = postings.filter { it.bookId == file.book_id && it.accountId == file.account_id && it.currency == file.account_currency }
     fun date(p: ReconcilePosting) = if (file.date_basis == "posted_date") p.postedDate else p.occurredDate
     val available = scoped.filter { it.postingId !in occupiedPostingIds }.sortedBy { it.postingId }
@@ -99,7 +109,7 @@ fun matchStatement(file: StatementFile, postings: List<ReconcilePosting>,
     }
     val unmatched = scoped.filter { it.postingId !in used }
     val ambiguous=differences.flatMap{it.candidatePostingIds}.toSet()
-    val covered = unmatched.filter { date(it) >= file.from && date(it) <= file.to && file.complete && file.issues.isEmpty() && it.postingId !in ambiguous }
+    val covered = unmatched.filter { file.covers(date(it),it.billingMonth.takeIf{_->it.credit},it.carried,billingMonth) && file.complete && file.issues.isEmpty() && it.postingId !in ambiguous }
     return StatementMatchingResult(exact, statementOnly, differences, covered.map { it.postingId },
         unmatched.filter { it !in covered && (!file.complete || file.issues.isNotEmpty() || it.postingId !in ambiguous) }.map { it.postingId })
 }

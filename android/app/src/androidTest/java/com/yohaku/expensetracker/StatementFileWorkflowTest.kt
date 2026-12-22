@@ -476,6 +476,7 @@ class StatementFileWorkflowTest {
             val unchanged=if(language=="ja")"変更なし"else "不变"
             ui.onAllNodesWithText(unchanged,substring=true).assertCountEquals(3)
             shot("$theme-$language-4a-impact");click("sheet-close")
+            ui.revealOnPage("review-move-$only:settlement");shot("$theme-$language-4a-ledger-only")
             pageClick("review-move-$only:settlement")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("review-confirm").performScrollTo()
@@ -489,6 +490,15 @@ class StatementFileWorkflowTest {
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isEmpty()}
             ui.revealOnPage("review-undo").performClick();click("review-undo-confirm")
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().decisions(b).first().any{it.rowId==held.row_id}}}
+            // A listed purchase the user keeps in another period stays open until it follows the original.
+            val market=rows.single{it.summary=="スーパー"}
+            val elsewhere=runBlocking{repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,date=market.date,amount="620",merchant="スーパー",cardPaymentChoice="SINGLE",cardBillingMonth="2026-12"))}
+            pageClick("review-compact-${market.row_id}")
+            ui.revealOnPage("statement-period-conflict-${market.row_id}").assertTextContains("2026-12",substring=true)
+            shot("$theme-$language-4a-period-conflict")
+            pageClick("review-align-${market.row_id}")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()};click("review-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&runBlocking{repo.dao.event(b,elsewhere)!!.cardBillingMonth=="2026-10"}}
         }
     }
 

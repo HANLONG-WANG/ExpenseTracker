@@ -6,7 +6,6 @@ import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.first
-import com.yohaku.expensetracker.domain.reconcile.sourcePeriod
 import com.yohaku.expensetracker.data.files.FileProtocols
 
 /** Explicit outbound DTOs. No Entity serializer, file path, draft/media payload or credentials. */
@@ -206,7 +205,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("ledgerOnlyPostingIds",encoded(p.result.ledgerOnly.filter{it in allowedPostings}))
                     if(wholeRange&&file.statement_info?.scope=="whole_period"){
                         put("wholeHeader",true)
-                        val period=file.statement_info.original_period?:file.statement_info.closing_date?.take(7)
+                        val period=file.closingMonth(s.cardRules)
                         if(period!=null){
                             val id=requestId(bookId,file.account_id,period,file.account_currency)
                             val current=f.currentRequests().find{it.requestId==id}
@@ -224,7 +223,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                         put("paymentDate",file.statement_info.payment_date);put("total",encoded(file.statement_info.total))
                         put("amountBasis",file.statement_info.amount_basis);put("amountAsOf",file.statement_info.amount_as_of)
                     }
-                    put("componentsComplete",file.statement_info?.components_complete);put("periodFrom",file.statement_info?.period_from);put("periodThrough",file.statement_info?.period_to);put("originalPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
+                    put("componentsComplete",file.statement_info?.components_complete);put("periodFrom",file.statement_info?.period_from);put("periodThrough",file.statement_info?.period_to);put("originalPeriod",file.closingMonth(s.cardRules));put("printedPeriod",file.statement_info?.original_period);put("components",JsonArray(components))
                 })
             }
             val batchLinks=batch.links()
@@ -234,7 +233,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             scopedRows.forEach{row->
                 workflows+=ContextItem(row.row_id,"statement_row",row.summary,buildJsonObject {
                     put("batchId",batch.id);put("sourceVersion",batch.fingerprint);put("accountId",file.account_id);put("dateBasis",file.date_basis);put("from",file.from);put("through",file.to);put("complete",file.complete);put("issues",encoded(file.issues))
-                    put("payment",encoded(row.payment));put("originalPeriod",file.sourcePeriod(row))
+                    put("payment",encoded(row.payment));put("originalPeriod",file.rowPeriod(row,s.cardRules))
                     put("locations",encoded(row.locations));put("sourceRef",row.source_ref)
                     val exact=p.result.exact.find{it.rowId==row.row_id}
                     val decision=p.decisions.find{it.saved.rowId==row.row_id}
@@ -245,7 +244,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
                     put("openingEligible",s.accounts.first{it.id==file.account_id}.openingEvidence(file,row)!=null)
                     put("associationKind",when{openingValid->"opening";opening->"stale";exact!=null->"exact";decision?.active==true->"reviewed";decision!=null->"stale";else->"none"})
                     put("reservedPostingId",decision?.saved?.postingId?.takeIf{it in allowedPostings})
-                    put("associated",linked!=null || openingValid);put("postingId",linked?.takeIf{it in allowedPostings})
+                    put("associated",linked!=null || openingValid);put("periodConflict",row.row_id in p.periodConflicts);put("postingId",linked?.takeIf{it in allowedPostings})
                     put("candidatePostingIds",encoded(p.result.differences.find{it.rowId==row.row_id}?.candidatePostingIds.orEmpty().filter{it in allowedPostings}))
                     put("date",row.date);put("direction",row.direction);put("settlement",encoded(row.settlement));put("original",row.original?.let{encoded(it)}?:JsonNull)
                 })

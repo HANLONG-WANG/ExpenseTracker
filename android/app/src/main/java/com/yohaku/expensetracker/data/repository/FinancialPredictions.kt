@@ -72,7 +72,8 @@ internal fun predictionEvidenceIssue(s:BookSnapshot,finance:FinancialGraph,plan:
         val source=s.visibleEvents.firstOrNull{it.id==id}?:return "plan.sourceChanged"
         if(plan.origin=="CARD_ENTRY") {
             if(source.cardPaymentMode!=plan.mode)return "plan.sourceChanged"
-            if(source.cardPaymentChoice=="DEFERRED"&&(source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.take(7)||
+            // The chosen month is contractual: a year-end debit can fall in the following month.
+            if(source.cardPaymentChoice=="DEFERRED"&&(source.cardPaymentMonth!=input.terms.paymentDates.singleOrNull()?.let{finance.rules.deferredMonth(source,it)}||
                 source.cardPaymentFeeMinor!=input.terms.additionalFees.singleOrNull()?.minor))return "plan.sourceChanged"
         }
         if(source.date!=input.terms.agreementDate||s.financialSourcePrincipal(id,plan.accountId)?.minor!=plan.principalMinor||source.accountId!=plan.accountId||source.historicalIncluded)return "plan.sourceChanged"

@@ -133,12 +133,23 @@ class FileProtocolsTest {
         assertEquals(listOf("b","z","a"),file.rankedCandidates(row,listOf(other,far,near)).map{it.postingId})
         val card=posting(file,"card").copy(credit=true,paymentMethod="single",billingMonth="2026-10")
         val byMode=row.copy(payment=StatementPayment("installment",installment_count=3))
-        val byMonth=file.copy(rows=listOf(row),statement_info=StatementInfo(original_period="2026-11"))
-        for(source in listOf(file.copy(rows=listOf(byMode)),byMonth)) {
-            val result=matchStatement(source,listOf(card))
-            assertTrue(result.exact.isEmpty())
-            assertEquals(listOf("card"),result.differences.single().candidatePostingIds)
-        }
+        val result=matchStatement(file.copy(rows=listOf(byMode)),listOf(card))
+        assertTrue(result.exact.isEmpty())
+        assertEquals(listOf("card"),result.differences.single().candidatePostingIds)
+        // The original decides the period: a purchase the issuer listed in a later cycle still matches exactly.
+        val later=file.copy(rows=listOf(row),statement_info=StatementInfo(original_period="2026-11"))
+        assertEquals(listOf("card"),matchStatement(later,listOf(card),billingMonth="2026-11").exact.map{it.postingId})
+    }
+    @Test fun cardCoverageFollowsBillingMonthNotPurchaseDate() {
+        val file=FileProtocols.statement(sample("statement.valid"))
+        val inPeriod=posting(file,"in","500",date="2026-10-08").copy(credit=true,billingMonth="2026-10")
+        val carried=inPeriod.copy(postingId="carried",billingMonth="2026-11")
+        // Carried here from an earlier cycle, so its date is outside the file. An uncarried one belongs to another file of the cycle.
+        val late=inPeriod.copy(postingId="late",postedDate="2026-09-20",occurredDate="2026-09-20",carried=true)
+        val otherFile=late.copy(postingId="other-file",carried=false)
+        val result=matchStatement(file,listOf(inPeriod,carried,late,otherFile),billingMonth="2026-10")
+        assertEquals(listOf("in","late"),result.ledgerOnly.sorted())
+        assertEquals(listOf("carried","other-file"),result.uncovered.sorted())
     }
 
     @Test fun exactMatchesTakePriorityAndDifferencesNeverBecomeExact() {

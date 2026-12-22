@@ -20,7 +20,10 @@ internal data class DeclarationRow(val key:StatementRowKey,val source:StatementR
     val resolved:Boolean)
 internal data class DeclarationComponent(val batchId:String,val index:Int,val source:StatementComponent,
     val dates:ClosedRange<String>,val link:StatementComponentLink?,val resolved:Boolean)
-internal data class DeclarationPosting(val posting:PostingEntity,val date:String,val explainedBy:StatementRowKey?,val direction:String) {
+/** [periodDate] places the posting in a cycle. It differs from [date] only for a purchase carried to another
+ * statement month that no original lists yet, which is awaited in that month's cycle. */
+internal data class DeclarationPosting(val posting:PostingEntity,val date:String,val explainedBy:StatementRowKey?,val direction:String,
+    val billingMonth:String?=null,val carriedTo:String?=null,val periodDate:String=date) {
     fun member()=ManualStatementMember(posting.id,posting.accountId,direction,posting.currency,
         kotlin.math.abs(posting.deltaMinor),date,posting.confirmed)
 }
@@ -70,7 +73,7 @@ private class SourceDates(val file:StatementFile,val account:AccountEntity,val r
         when {
             date!=null -> date..date
             part.original_period!=null -> months.getOrPut(part.original_period) {
-                val month=YearMonth.parse(part.original_period)
+                val month=YearMonth.parse(file.componentMonth(part,rules))
                 val cycle=statementCycles(account,rules).takeWhile{YearMonth.from(it.start)<=month}
                     .firstOrNull{it.closingMonth==month}
                 if(cycle!=null)cycle.start.toString()..cycle.end.toString()
@@ -119,11 +122,19 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
         reviews=indexed.map{it.review}
         batches=indexed.groupBy{it.review.batch.accountId}
         val owners=indexed.flatMap{it.rows}.mapNotNull{r->r.posting?.let{it.postingId to r.key}}.toMap()
+        val cycles=mutableMapOf<Pair<String,String>,StatementCycle?>()
+        fun cycle(account:AccountEntity,month:String)=cycles.getOrPut(account.id to month){
+            statementCycles(account,snapshot.cardRules).takeWhile{YearMonth.from(it.start)<=YearMonth.parse(month)}.firstOrNull{it.closingMonth.toString()==month}
+        }
         postings=snapshot.storedPostings.mapNotNull { post ->
             val event=snapshot.visibleById[post.eventId] ?: return@mapNotNull null
             val account=accounts[post.accountId] ?: return@mapNotNull null
             val date=if(account.type=="CREDIT")event.date else post.date
-            DeclarationPosting(post,date,owners[post.id],if((post.deltaMinor>0)==(account.type=="CREDIT"))"out" else "in")
+            val own=account.type=="CREDIT"&&event.accountId==account.id
+            val carried=if(own&&owners[post.id]==null)snapshot.cardRules.carriedMonth(event)else null
+            val target=carried?.let{cycle(account,it)}
+            DeclarationPosting(post,date,owners[post.id],if((post.deltaMinor>0)==(account.type=="CREDIT"))"out" else "in",
+                if(own)snapshot.cardRules.billingMonth(event)?.toString()else null,carried.takeIf{target!=null},target?.let{date.coerceIn(it.start.toString(),it.end.toString())}?:date)
         }.sortedBy{it.posting.id}.groupBy{it.posting.accountId}
     }
 
@@ -144,7 +155,7 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
             if(batch.dates.changesList(from,to))times[id]=batch.review.batch.createdAt
         }
         return StatementDeclarationEvaluation(snapshot.book.id,accountId,from,to,rows,parts,
-            postings[accountId].orEmpty().filter{it.date in from..to},issues,times,
+            postings[accountId].orEmpty().filter{it.periodDate in from..to},issues,times,
             accountDeclarations.singleOrNull{it.accountId==accountId && it.from==from})
     }
 

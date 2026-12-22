@@ -226,6 +226,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         return
     }
     fun rowGroup(file:StatementFile,row:StatementRow):Int {
+        if(row.row_id in reviewRows.openPeriodConflicts)return 7
         if(file.periodComponent(row))return 5
         if(opening!=null && row.row_id !in exactByRow && row.row_id !in decisionsByRow &&
             (row.row_id in active.batch.links().reservedOpeningRows(file) || activeAccount.openingEvidence(file,row)!=null ||
@@ -328,7 +329,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             row.row_id in differences->word("待核对","要照合")
             else->word("没有对应的记账","対応する記録なし")
         }
-        val linked=postings[exact?.postingId?:manual?.saved?.postingId]?.let{s.visibleById[it.eventId]}
+        val linkedPost=postings[exact?.postingId?:manual?.saved?.postingId]
+        val linked=linkedPost?.let{s.visibleById[it.eventId]}
         val repay=row.direction=="out" && activeAccount.type==AccountType.BANK.name &&
             (manual==null || manual.active) && (linked?.kind=="REPAYMENT" ||
                 ((linked?.kind=="EXPENSE" || linked==null && group==1) && suspectedRepayment(row)))
@@ -346,6 +348,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         },ledger={
             YText(status,12,Modifier.testTag("statement-status-${row.row_id}"),color=LocalYohaku.current.warm)
+            if(row.row_id in p.periodConflicts)YText(word("账本归属 ${linkedPost?.billingMonth} 期，原件列在 ${file.statedClosingMonth(s.cardRules)} 期。","帳簿は ${linkedPost?.billingMonth} 締め、原本は ${file.statedClosingMonth(s.cardRules)} 締めです。")+
+                (if(group!=7)word("账单已确认或已还款，保留账本归属。","請求の確定・支払済みのため帳簿の締め月を維持します。")else ""),12,Modifier.testTag("statement-period-conflict-${row.row_id}"),color=LocalYohaku.current.warm)
             if(manual!=null&&!manual.active){
                 val old=manual.original
                 YText(word("原确认","前回の確認")+" · "+old.occurredDate+" / "+old.postedDate+" · "+old.currency+" "+old.amount,12)
@@ -416,7 +420,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     stage(if(balanceLink)StatementAction.Opening(row.row_id,false)else StatementAction.Component(requireNotNull(linkedOpening),null,row.row_id))
                 })else if(activeAccount.active)YLink(word("期初里没有这笔 · 补记","期首に含まれていない・追加記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
             }
-            if(group==6)Unit else if(group==5){
+            if(group==6)Unit else if(group==7)linkedPost?.let{post->s.statementMoveTarget(file,post,row)?.let{month->
+                YButton(word("按原件归到 $month 期","原本に合わせ $month 締めにする"),{stage(StatementAction.Move(post.postingId,month,row.row_id))},Modifier.testTag("review-align-${row.row_id}"),primary=true,compact=true,enabled=!busy)
+            }.also{if(manual!=null)YLink(word("查看关联","関連を確認"),{rowId=row.row_id},Modifier.testTag("statement-decision-${row.row_id}"))}}else if(group==5){
                 periodIndices.filter{components[it].row_id==row.row_id}.forEach{index->ComponentFields(index)}
                 if(row !in settledRows)YLink(word("另发云端办理","別のクラウド手続きを依頼"),{cloudRequest(p,row)})
             }else if(exact==null){
@@ -493,8 +499,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }
     val nextPart=checklist?.components?.firstOrNull{!it.resolved}
     val otherRow=remaining.firstOrNull{it.key.batchId!=batchId}
-    val labels=listOf(word("明细有、账本无","明細のみ"),word("仅账本有","帳簿のみ"),word("金额或日期接近","金額・日付が近い記録"),
-        word("卡付款方式不同","カードの支払方法が異なる"),word("往期分期、结转或息费","過去の分割・繰越・利息と手数料"),word("建账日之前","記録開始日より前"))
+    // A card original with a known closing month lists the period's purchases; what it lacks is "not in this original".
+    val closing=remember(file,s){file.statedClosingMonth(s.cardRules).takeIf{activeAccount.type==AccountType.CREDIT.name}}
+    val carried=remember(s,active,closing){closing?.let{month->s.visibleEvents.filter{e->
+        val by=e.cardBillingMonth
+        e.accountId==file.account_id && by!=null && by>month && e.movableCardPurchase() && e.id !in active.periodConflicts.values &&
+            s.cardRules.ruleBillingMonth(e.accountId,e.date,e.cardPaymentMode?:"SINGLE")?.let{it.toString()<=month}==true
+    }.sortedBy{it.date}}.orEmpty()}
+    // A carried purchase waits only until some original lists it.
+    val listedEvents=remember(evidence,closing){s.statementBillingLinks(evidence.reviews).mapNotNull{link->postings[link.postingId]?.takeIf{it.billingMonth==link.month}?.eventId}.toSet()}
+    val labels=listOf(word("明细有、账本无","明細のみ"),if(closing!=null)word("本期原件未包含","今期の原本にない記録")else word("仅账本有","帳簿のみ"),word("金额或日期接近","金額・日付が近い記録"),
+        word("卡付款方式不同","カードの支払方法が異なる"),word("往期分期、结转或息费","過去の分割・繰越・利息と手数料"),word("建账日之前","記録開始日より前"),word("归属账期不一致","締め月が原本と異なる"))
     val parts=labels.mapIndexed{i,label->label to when(i+1){
         2->active.result.ledgerOnly.size.takeIf{file.complete && file.issues.isEmpty()}
         5->groups[5].orEmpty().size
@@ -580,7 +595,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     checklist!=null && (nextPart!=null || otherRow!=null || checklist.issues.isNotEmpty() || conflicts.isNotEmpty())->Unit
                     active.result.ledgerOnly.isNotEmpty()->{
                         val n=active.result.ledgerOnly.size
-                        YLink(word("还剩 $n 笔仅账本记录","帳簿のみの記録が残り $n 件"),{
+                        YLink(if(closing!=null)word("还剩 $n 笔本期原件未包含","今期の原本にない記録が残り $n 件")else word("还剩 $n 笔仅账本记录","帳簿のみの記録が残り $n 件"),{
                             val firstGroup=groups[1].orEmpty()
                             scope.launch{listState.animateScrollToItem(3+(if(hasBalances)1 else 0)+(if(firstGroup.isEmpty())0 else 1+firstGroup.size))}
                         })
@@ -621,16 +636,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             val file=p.file
             if(hasBalances)item("balance-comparison"){StatementItem{StatementBalances(s,activeAccount,p,vm){rowId=it}}}
             val standalone=(reviewRows.pendingParts+verified.filter{matchedOpen && file.rows.none{row->row.row_id==components[it].row_id && file.periodComponent(row)}}).distinct()-listOfNotNull(currentPart).toSet()
-            for(index in 1..6){
+            for(index in 1..7){
                 if(index==6&&opening!=null&&(opening.listed.isNotEmpty()||active.batch.links().openingRows.isNotEmpty()))
                     item("opening-check"){StatementItem{OpeningCheckPanel(opening){correctingOpening=true}}}
                 val group=groups[index].orEmpty().filterNot{it==focused}
                 val label=labels[index-1]
-                val count=when(index){2->p.result.ledgerOnly.size;5->group.size+standalone.size;else->group.size}
+                val count=when(index){2->p.result.ledgerOnly.size+carried.size;5->group.size+standalone.size;else->group.size}
                 if(count==0)continue
                 item{StatementItem{
                     val unit=when(index){
-                        2->word("账本 $count 笔","帳簿 $count 件")
+                        2->listOfNotNull(word("账本 ${p.result.ledgerOnly.size} 笔","帳簿 ${p.result.ledgerOnly.size} 件").takeIf{p.result.ledgerOnly.isNotEmpty()},
+                            word("已顺延 ${carried.size} 笔","繰越 ${carried.size} 件").takeIf{carried.isNotEmpty()}).joinToString(" · ")
                         5->listOfNotNull(word("原件 ${group.size} 行","原本 ${group.size} 行").takeIf{group.isNotEmpty()},
                             word("${standalone.size} 项组成","内訳 ${standalone.size} 件").takeIf{standalone.isNotEmpty()}).joinToString(" · ")
                         else->word("原件 $count 行","原本 $count 行")
@@ -645,12 +661,28 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 if(index==2)items(p.result.ledgerOnly,key={"ledgerOnly-"+it}){id->StatementItem{
                     val post=postings.getValue(id)
                     val event=s.visibleById.getValue(post.eventId)
-                    ReviewCompactRow(null,file.postingDate(post),event.merchant.ifBlank{event.note},
-                        (if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),"review-ledger-$id",{onRecord(event)}) {
-                        s.statementMoveTarget(file,post)?.let{next->YLink(word("移至下期","次期に移す")+" · "+next,
-                            {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))}
+                    val byDate=s.cardRules.carriedMonth(event)?.let{s.cardRules.ruleBillingMonth(event.accountId,event.date,requireNotNull(event.cardPaymentMode))}
+                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        ReviewCompactRow(null,file.postingDate(post),event.merchant.ifBlank{event.note}+
+                            (byDate?.let{word(" · 从 $it 期顺延"," · $it 期から繰越")}?:""),
+                            (if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),"review-ledger-$id",{onRecord(event)})
+                        val held=graph?.let{s.billingMonthHold(it,event.id)}
+                        if(held!=null)YText(localizedRepositoryMessage(held),11,color=LocalYohaku.current.muted)
+                        else s.statementMoveTarget(file,post)?.let{next->
+                            YLink(word("顺延到下期 · 待 $next 期原件确认（推荐）","翌期へ繰越・$next 期の原本で確認（推奨）"),
+                                {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))
+                            YText(word("卡公司晚入账时会列在下期原件。不是这张卡的消费或金额有误，请点开记录修改。","計上が遅れると翌期の原本に載ります。このカードの利用でない・金額違いなら記録を開いて修正してください。"),11,color=LocalYohaku.current.muted)
+                        }
                     }
                 }}
+                if(index==2&&carried.isNotEmpty()){
+                    item("carried-header"){StatementItem{YText(word("已顺延到之后的账期 · ${carried.size} 笔","後の期へ繰越済み・${carried.size} 件"),13,color=LocalYohaku.current.muted)}}
+                    items(carried,key={"carried-"+it.id}){event->StatementItem{
+                        ReviewCompactRow(null,event.date,event.merchant.ifBlank{event.note}+(if(event.id in listedEvents)word(" · 已由 ${event.cardBillingMonth} 期原件确认"," · ${event.cardBillingMonth} 期の原本で確認済み")
+                                else word(" · 待 ${event.cardBillingMonth} 期原件确认"," · ${event.cardBillingMonth} 期の原本で確認")),
+                            "−"+s.accountMoney(event).display(),"review-carried-${event.id}",{onRecord(event)})
+                    }}
+                }
                 if(index==5)items(standalone,key={"component-$it"}){i->StatementItem{
                     val c=components[i]
                     if(i in verified)ThemeAuditPanel(word("原件组成","原本の内訳"),showCaption=false){ComponentFields(i)}
@@ -848,7 +880,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
         originalPage?.let{StatementSourceSheet(it,vm){originalPage=null}}
         if(requestOpen&&graph!=null){
-            val supplied=file.statement_info?.let{it.original_period?:it.closing_date?.take(7)}
+            val supplied=file.closingMonth(s.cardRules)
             var periodAccepted by remember(batchId){mutableStateOf(false)}
             val saved=graph.requests.find{it.sourceBatchId==batchId}?.originalPeriod
             val month=supplied?:saved?:chosenPeriod.takeIf{periodAccepted}

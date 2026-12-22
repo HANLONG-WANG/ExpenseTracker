@@ -252,7 +252,7 @@ internal fun BookSnapshot.compareBalances(projections:List<StatementReviewProjec
                         detail.comparableMinor?.takeIf{detail.detailsVerified||detail.composition.bills.isNotEmpty()&&detail.composition.bills.all{it.bill.confirmed}}?.toBigInteger()
                     }
                     info.amount_basis in setOf("remaining","unknown")->null
-                    info.scope=="whole_period" && info.original_period!=null->finance.dueOn(a,info.payment_date,info.original_period,this)
+                    info.scope=="whole_period" && p.file.closingMonth(cardRules)!=null->finance.dueOn(a,info.payment_date,requireNotNull(p.file.closingMonth(cardRules)),this)
                     info.scope=="single_installment"->{
                         val link=p.batch.componentLinks().values.distinctBy{it.billId to it.revision}.singleOrNull()
                         finance.bills.find{it.id==link?.billId && it.revision==link.revision && it.active && it.confirmed &&

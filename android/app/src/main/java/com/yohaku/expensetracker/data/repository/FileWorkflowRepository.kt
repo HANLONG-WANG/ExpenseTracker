@@ -160,7 +160,8 @@ internal fun LedgerRepository.previewDeclaration(snapshot:BookSnapshot,preview:S
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 }
 
-/** Archive the original without changing ledger entries. Duplicate retrieval precedes declaration invalidation. */
+/** Archive the original. Amounts, dates and records are untouched; purchases it lists take its closing month.
+ * Duplicate retrieval precedes declaration invalidation. */
 suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImportPreview,
     acceptOverlap: Boolean = false, task: FileProtocols.StatementTask? = null, reuseIdentical:Boolean=false,
     targetBatchId:String?=preview.replacedFile?.file_id): String = db.withTransaction {
@@ -174,7 +175,8 @@ suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImp
     val createdAt=clock.millis()
     val files=db.fileWorkflowDao()
     val old=fresh.replacedFile
-    if(old==null) {
+    val known=statementBillingLinks(snapshot(requireNotNull(dao.book(bookId))).first())
+    val saved=if(old==null) {
         revokeDeclarationsForSource(fresh.file,createdAt,deleting=false)
         files.insertStatement(fresh.batch(createdAt))
         fresh.file.file_id
@@ -188,6 +190,8 @@ suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImp
         files.updateStatement(fresh.batch(createdAt,previous))
         previous.id
     }
+    syncStatementBillingMonths(bookId,known)
+    saved
 }
 
 /** Derived once per immutable snapshot, shared by review matching and the row views. */
@@ -205,7 +209,7 @@ internal fun BookSnapshot.buildReconciliationPostings(): List<ReconcilePosting> 
             if (out) "out" else "in", p.date, event.date, event.merchant, event.kind.lowercase(),
             if(event.cardPaymentChoice in setOf("BONUS","DEFERRED"))event.cardPaymentChoice?.lowercase() else event.cardPaymentMode?.lowercase(),
             event.cardPaymentPeriods, if(account.type=="CREDIT"&&event.accountId==account.id)cardRules.billingMonth(event)?.toString() else null,
-            account.type=="CREDIT",event.revision)
+            account.type=="CREDIT",event.revision,account.type=="CREDIT"&&event.accountId==account.id&&cardRules.carriedMonth(event)!=null)
     }
 }
 fun BookSnapshot.matchStatements(batches: List<StatementBatchEntity>): Map<String, StatementMatchingResult> {

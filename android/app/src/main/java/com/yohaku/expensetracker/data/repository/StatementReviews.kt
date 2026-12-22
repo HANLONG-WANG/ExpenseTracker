@@ -17,7 +17,9 @@ data class ReviewedStatementDifference(val saved:StatementDecisionEntity,val ori
     val current:ReviewedPostingFact?,val active:Boolean)
 data class StatementReviewProjection(val batch:StatementBatchEntity,val file:StatementFile,
     val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>,val openingRows:Set<String> = emptySet(),
-    val contenders:Map<String,List<Pair<String,String>>> = emptyMap())
+    val contenders:Map<String,List<Pair<String,String>>> = emptyMap(),
+    /** Rows whose linked card purchase is recorded in another statement month, with that purchase's event. */
+    val periodConflicts:Map<String,String> = emptyMap())
 
 internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
     private val reviewOpeningRows=review?.openingRows.orEmpty()
@@ -42,9 +44,11 @@ internal class StatementReviewRows(review:StatementReviewProjection?,graph:Finan
         return if(part.row_id in reviewOpeningRows && !part.needsPeriodLink())true else if(part.needsPeriodLink() || index in openingPurchases)index in verified else part.row_id in postingByRow
     }
     private val partsByRow=components.indices.groupBy{components[it].row_id}
+    /** The user can still align these; once the bill is settled the difference is only stated. */
+    val openPeriodConflicts=review?.periodConflicts.orEmpty().filterValues{graph==null||!graph.periodSettled(it)}.keys
     val rows=review?.file?.rows.orEmpty().partition{row->
         val parts=partsByRow[row.row_id].orEmpty()
-        row.row_id in reviewOpeningRows || row.row_id in postingByRow || (review?.file?.periodComponent(row)==true || parts.any{it in openingPurchases}) &&
+        if(row.row_id in openPeriodConflicts)false else row.row_id in reviewOpeningRows || row.row_id in postingByRow || (review?.file?.periodComponent(row)==true || parts.any{it in openingPurchases}) &&
             parts.isNotEmpty() && parts.all(::componentResolved)
     }
     // The batch page handles open rows and period links. The declaration checks all component evidence separately.
@@ -96,7 +100,8 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
         val openingRows=file.rows.filter{row->links.openingRows[row.row_id]?.let{account?.openingEvidence(file,row)==it}==true}.map{it.row_id}.toSet()
         val reservedOpening=openingLinks.getValue(batch.id)
         val excluded=manual.map{it.saved.rowId}.toSet()+reservedOpening
-        val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied,contested,accounts.find{it.id==batch.accountId}?.openingDate)
+        val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied,contested,account?.openingDate,
+            file.statedClosingMonth(cardRules).takeIf{account?.type=="CREDIT"})
         occupied+=result.exact.map{it.postingId}
         StatementReviewProjection(batch,file,result,manual,openingRows)
     }
@@ -122,10 +127,15 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     }
     // A later overlapping batch can cover a posting absent from an earlier file.
     // Global reservations must be considered before calling anything ledger-only.
+    val byPosting=postings.associateBy{it.postingId}
+    val conflicts=statementBillingLinks(projected).mapNotNull{link->
+        val post=byPosting.getValue(link.postingId)
+        if(post.billingMonth==link.month)null else link.batchId to (link.rowId to post.eventId)
+    }.groupBy({it.first},{it.second})
     return projected.map { projection ->
         val result=projection.result
         val differences=result.differences.map { it.copy(candidatePostingIds=it.candidatePostingIds.filterNot{candidate->candidate in occupied}) }
-        projection.copy(contenders=contenders,result=result.copy(
+        projection.copy(contenders=contenders,periodConflicts=conflicts[projection.batch.id].orEmpty().toMap(),result=result.copy(
             ledgerOnly=result.ledgerOnly.filterNot{it in occupied||differences.any{d->it in d.candidatePostingIds}},uncovered=result.uncovered.filterNot{it in occupied},
             statementOnly=result.statementOnly+differences.filter{it.candidatePostingIds.isEmpty()}.map{it.rowId},
             differences=differences.filter{it.candidatePostingIds.isNotEmpty()}))

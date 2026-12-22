@@ -35,10 +35,11 @@ internal fun FinancialGraph.currentRequests()=requests.groupBy{it.requestId}.val
 internal data class StatementSourceTotal(val money:Money,val status:String?,val closing:String?=null,val month:String?=null)
 internal fun FinancialGraph.statementTotalsByDebitDate():Map<Pair<String,String>,StatementSourceTotal> =
     statementBatches.mapNotNull{batch->
-        val info=FileProtocols.statement(batch.originalJson).statement_info?:return@mapNotNull null
+        val file=FileProtocols.statement(batch.originalJson)
+        val info=file.statement_info?:return@mapNotNull null
         val total=info.total?:return@mapNotNull null
         val date=info.payment_date?:return@mapNotNull null
-        if(info.scope=="whole_period")(batch.accountId to date) to StatementSourceTotal(Money.parse(total.amount,Currency.valueOf(total.currency)),info.status,info.closing_date,info.original_period?:info.closing_date?.take(7)) else null
+        if(info.scope=="whole_period")(batch.accountId to date) to StatementSourceTotal(Money.parse(total.amount,Currency.valueOf(total.currency)),info.status,info.closing_date,file.closingMonth(billingRules)) else null
     }.groupBy({it.first},{it.second}).mapNotNull{(key,values)->
         val money=values.map{it.money}.distinct().singleOrNull() ?: return@mapNotNull null
         val status=listOf("confirmed","provisional").firstOrNull{status->values.any{it.status==status}}
@@ -141,7 +142,11 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
             val post=posts[linked]
             val equal=post!=null&&row.date==file.postingDate(post)&&file.consistent(row,post)&&post.amount.compareTo(row.settlement.amount.toBigDecimal())==0
             val linkedParts=parts.indices.filter{parts[it].row_id==row.row_id && (parts[it].needsPeriodLink() || active.any{a->a.index==it && a.kind=="purchase" && rows.any{r->r.bill.id==a.billId && r.plan.origin=="OPENING"}})}
+            // A purchase recorded in another period is not part of this one's composition.
+            val elsewhere=post?.takeIf{it.credit&&!file.periodComponent(row)}?.let{visibleById[it.eventId]}?.takeIf{it.accountId==file.account_id&&it.movableCardPurchase()}
+                ?.let{recordedMonth(f,it)?.toString()}?.let{it!=input.originalPeriod}==true
             if(row.row_id in p.openingRows)matched+=row.row_id
+            else if(elsewhere)pending+=row.row_id
             else if(equal) {
                 matched+=row.row_id
                 val candidate=rows.singleOrNull{it.plan.sourceEventId==post.eventId&&it.plan.mode=="SINGLE"}
@@ -180,7 +185,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         // the same row. A repeated external reference is one adjustment within this revision.
         for((index,c) in parts.withIndex()){
             if(c.kind !in setOf("credit","other")||c.amount==null||c.row_id in matched||
-                c.original_period?.let{it!=input.originalPeriod}==true||componentEvidence.any{it.index==index&&it.billId!=null})continue
+                file.componentMonth(c,cardRules)?.let{it!=input.originalPeriod}==true||componentEvidence.any{it.index==index&&it.billId!=null})continue
             val row=file.rows.find{it.row_id==c.row_id}
             if(c.row_id!=null&&(p.result.exact.any{it.rowId==c.row_id}||p.decisions.any{it.saved.rowId==c.row_id}||
                     p.result.differences.any{it.rowId==c.row_id}))continue
@@ -258,7 +263,7 @@ internal suspend fun LedgerRepository.previewRequest(bookId:String,input:Financi
     val file=detail.source?.file
     if(input.sourceBatchId!=null){
         val info=requireNotNull(file?.statement_info)
-        val original=info.original_period?:info.closing_date?.take(7)?:f.requests.firstOrNull{it.sourceBatchId==input.sourceBatchId}?.originalPeriod
+        val original=file.closingMonth(s.cardRules)?:f.requests.firstOrNull{it.sourceBatchId==input.sourceBatchId}?.originalPeriod
         require(file.account_id==a.id&&info.scope=="whole_period"&&(original==null||original==input.originalPeriod))
         require(info.amount_basis==null||info.amount_basis=="unknown"||info.amount_basis==input.basis)
         require(info.amount_as_of==null||info.amount_as_of==input.asOf)

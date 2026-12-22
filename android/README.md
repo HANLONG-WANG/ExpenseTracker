@@ -991,7 +991,7 @@ Room 44→45 新增按账户核对提醒开关和每次流水领取的原件清�
 
 批次页在原件标题下提供账期及批次切换。摘要显示区间、已对上与待处理总数及构成，上传入口位于摘要末尾。可从紧凑行选择当前明细或组成，处理后点击「下一项」。「来源与原件」按归档日期和结果版本识别资料。仅疑似还款的银行支出行提供「核对实际还款」链接。核对批次支持同日同额选候选、独立确认关联与改额、按原消费纠正付款方式及实际结账月。仅完整且无问题的交易区间列账本独有，缺页可补图。选择分类后可逐行或合并补记，提交前核对两期与付款银行，再次打开可撤销本批最近一次本地变更。原件组成可关联到具体账单版本。
 
-原件和消费归期不同，或仅账本有的消费日期已过本期结账边界时，行内可预览移期。方式冲突直接显示双方的方式和分期次数。预览数字旁标明未知部分，原因在表下列一次，前后相同显示“不变”。
+原件和消费归期不同，或卡消费未被本期原件列出时，行内可预览移期。方式冲突直接显示双方的方式和分期次数。预览数字旁标明未知部分，原因在表下列一次，前后相同显示“不变”。
 
 相关验证为 FileProtocolsTest、StatementReviewStorageTest、CardPaymentTest、DatabaseUpgradeTest、BackupRoundTripTest；三主题双语验收在 S24 基准上以 `looks=all`、`visual=true` 运行 `StatementFileWorkflowTest#stage4GroupsCandidatesAndTwoPeriodPreviewsAcrossLooks`。截图在应用外部文件目录的 `phase-d-statements-standard/`，后缀为 `4a-batch`、`4a-group-1` 至 `4a-group-5`、`4a-candidates`、`4a-method`、`4a-impact` 和 `4a-next-period`。
 
@@ -1038,3 +1038,9 @@ S24 Ultra 使用 1080×2340、density 450、font_scale 1.0。窄屏使用 960×2
 平台可用额按观测时点、对象和范围保存。只录总额时，占用未知；明确核实的零占用才可作为零。核对同一范围的上限、实际占用、共享限制和恢复条件后，预览并追加占用基准版本。基准日前的补记逐笔询问是否已含，已含只补入锚点，有依据未含才修订占用，待核时保留原观察。额度不计入现金、资产或预算。
 
 Room v50 的 basisJson 随基准记录核实依据。默认设备验证 CreditLimitTest；在 S24 使用 looks=all、visual=true 运行 CreditLimitFlowTest#datedObservationAdoptionAndLateEntryAcrossLooks，检查 phase-c-limits/{theme}-{language}-stage9-{total-only,backdated,adoption-preview}.png。
+
+### 原件决定卡消费分期、归属账单月、日本节假日顺延（2026-12-22）
+
+卡原件的结账月由 `StatementFile.statedClosingMonth` 确定（结账日，否则扣款日按本卡规则倒推），与某期原件行对上的普通一次付／分期消费由 `syncStatementBillingMonths` 写入该期 `cardBillingMonth`。能否改归属月统一由 `billingMonthMove` 判断，表单、手动顺延、云端补丁和自动写入共用。核对页“本期原件未包含”可顺延到下期，期间待办同步转到下期，原期列出已顺延项及其确认状态。记账表单“备注和其他”提供“归属账单月”。规则“周末和日本节假日顺延至下个银行营业日”对所有卡模式开放，日历见 `JapaneseBankCalendar`；指定付款月按合同月比较，年末顺延到次年不算过时。
+
+验证：JVM `JapaneseBankCalendarTest`、`StatementClosingMonthTest`、`FileProtocolsTest`；仪器 `StatementBillingMonthTest` 覆盖各保存路径、手选月份优先、已确认账单拒绝改月、无法排期时仍可导入、顺延后的两期待办、关联重新冻结、换卡与换付款方式、规则追溯变更、归期差异提示、他卡手续费、批量设一次付、年末指定月及导出期次一致。界面以 S24 尺寸 `looks=all visual=true` 运行 `CardPaymentFlowTest#cardPaymentEntryOverview…`（`phase-c-card/*-card-billing-month.png`）与 `StatementFileWorkflowTest#stage4Groups…`（`phase-d-statements-standard/*-4a-{ledger-only,period-conflict}.png`）。

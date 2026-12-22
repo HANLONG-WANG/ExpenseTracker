@@ -49,6 +49,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         val file=FileProtocols.statement(batch.originalJson);val row=file.rows.single{it.row_id==v.row}
         batch.requireNoOpeningLink(file,row.row_id)
         val basis=ObjectEffect("statementRow",v.batch+":"+v.row,encoded(row),encoded(row))
+        val known=if(action=="unlink")emptySet() else r.statementBillingLinks(s)
         var ids=emptySet<String>()
         var acceptedPosting:String?=null
         var acceptedNote=""
@@ -104,6 +105,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                 }
             }
         }
+        if(action!="unlink")r.syncStatementBillingMonths(run.bookId,known)
         val after=run.state(refresh=true)
         val entries=(s.events+after.ledger.events).filter{it.id in ids}
         val accounts=(s.storedPostings+after.ledger.storedPostings).filter{it.eventId in ids}.map{it.accountId}.toSet()+file.account_id

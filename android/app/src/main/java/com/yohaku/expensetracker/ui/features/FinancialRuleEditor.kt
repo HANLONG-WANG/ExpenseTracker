@@ -102,10 +102,10 @@ import java.time.LocalDate
             RuleText(draft,"monthOffset",word("还款月距结账月的月数（0为当月）","締月から支払月までの月数（0は当月）"),{k,v->change(k,v);trial=null},numeric=true)
             YSelect(word("付款账户","引落口座"),draft["bank"],listOf("" to word("未填写","未入力"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id to (it.name+" · "+it.currency)},{change("bank",it);trial=null},columns=2)
             RuleBoolean(draft,"shiftWeekend",word("周末顺延至周一","土日は月曜に繰り下げ"),{k,v->change(k,v);trial=null})
-            if(mode==FinanceMode.CREDIT_LINE)RuleBoolean(draft,"shiftHolidays",word("节假日顺延至下个营业日","祝日は翌営業日へ繰り下げ"),{k,v->change(k,v);trial=null})
+            RuleBoolean(draft,"shiftHolidays",word("周末和日本节假日顺延至下个银行营业日","土日・祝日は翌銀行営業日へ繰り下げ"),{k,v->change(k,v);trial=null})
             BillingExample(runCatching{draft.build(s.book.id,account.id,currency).billing}.getOrNull(),draft["effective"],s)
             }
-            YText(word("31日遇短月按月末。未配置营业日历时，本期实际扣款日期需手动确认。","31日がない月は月末です。営業日カレンダー未設定の場合、当期の引落日は手動確認してください。"),11,color=LocalYohaku.current.muted)
+            YText(word("31日遇短月按月末。节假日顺延按日本祝日、振替休日和年末年初（12/31–1/3）计算，平台原件日期优先。","31日がない月は月末です。祝日の繰り下げは日本の祝日・振替休日・年末年始（12/31〜1/3）で計算し、原本の日付を優先します。"),11,color=LocalYohaku.current.muted)
         }
         ModeBusinessFields(mode,draft,currency){k,v->change(k,v);trial=null}
         YButton(word("高级设置 · 计息、取整与分配","詳細設定・計息、端数処理と充当")+if(advanced)" −"else " +",{advanced=!advanced},Modifier.testTag("finance-advanced"))

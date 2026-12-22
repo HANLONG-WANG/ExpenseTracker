@@ -32,7 +32,7 @@ JSON Schema检查结构/类型；应用还检查唯一性、日期区间、语�
 
 | 位置 | 可选字段及含义 |
 | --- | --- |
-| `statement_info` | `original_period` 是原件标注的账期月份 YYYY-MM；实际账期起止用 `period_from / period_to`，与顶层交易区间分别填写；`closing_date` 是结账日，`payment_date` 是扣款日。独立保存原件的 `principal / fees / total` 货币对象。 |
+| `statement_info` | `original_period` 是原件标注的账期月份 YYYY-MM（照原件抄，日本卡常印付款月）；实际账期起止用 `period_from / period_to`，与顶层交易区间分别填写；`closing_date` 是结账日，`payment_date` 是扣款日，原件有就必须填写。手机按 `closing_date`，其次 `payment_date` 与本卡规则确定结账月，两者都没有才使用 `original_period`。独立保存原件的 `principal / fees / total` 货币对象。 |
 | 账单范围与状态 | `scope` 为 `whole_period / single_installment / unspecified`。`status` 为 `confirmed / provisional / unspecified`。原件未说明用 unspecified，缺省表示此文件未提供该事实。只有原件明确指向某个期次才标单期。 |
 | 覆盖 | 顶层 `complete` 只管 from–to 的所有真实交易。`statement_info.components_complete` 单独指本期应付组成齐全（true）、有缺（false）或未知（null/省略）。交易齐全仍可能缺往期分期、息费。 |
 | `rows[]` | `payment.method` 为 single、installment、revolving、bonus、deferred、other；`payment.installment_number / installment_count` 分别是从 1 起的期序及总期数，期序不能大于总期数。`current_share` 是本期份额；`settlement` 仍是本行真实收支。 |

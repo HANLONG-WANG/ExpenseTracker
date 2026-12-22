@@ -5,7 +5,6 @@ import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.domain.finance.FinanceMode
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.reconcile.rowComponents
-import com.yohaku.expensetracker.domain.reconcile.sourcePeriod
 
 /** A whole-period total is never assigned to an individual purchase. */
 internal data class StatementSingleBill(val input:KnownBillInput?,val missing:List<Pair<String,String>>)
@@ -48,30 +47,32 @@ internal fun StatementFile.singlePurchaseBill(row:StatementRow,account:AccountEn
 internal val EventEntity.ordinarySinglePurchase get()=kind=="EXPENSE" && cardPaymentMode=="SINGLE" &&
     cardPaymentChoice !in setOf("BONUS","DEFERRED")
 
-internal suspend fun LedgerRepository.applySinglePurchaseBill(file:StatementFile,row:StatementRow,event:EventEntity):Boolean {
-    if(!event.ordinarySinglePurchase || row.direction!="out")return false
-    val state=financialReviewState(event.bookId)
+internal suspend fun LedgerRepository.applySinglePurchaseBill(file:StatementFile,row:StatementRow,source:EventEntity):Boolean {
+    if(!source.ordinarySinglePurchase || row.direction!="out")return false
+    var state=financialReviewState(source.bookId)
+    val event=state.ledger.visibleById.getValue(source.id)
     val account=state.ledger.accounts.single{it.id==event.accountId}
     if(account.type!="CREDIT" || account.id!=file.account_id)return false
     val input=file.singlePurchaseBill(row,account,event.date).input ?: return false
-    val plan=state.finance.plans.singleOrNull{it.active && it.sourceEventId==event.id}
-    if(plan!=null) {
-        if(plan.origin!="CARD_ENTRY" || plan.mode!="SINGLE")return false
-        val bill=state.finance.bills.singleOrNull{it.active && it.planId==plan.id} ?: return false
-        if(bill.confirmed || state.finance.repaymentAllocations.any{it.billId==bill.id})return false
+    fun plan()=state.finance.plans.singleOrNull{it.active && it.sourceEventId==event.id}
+    fun bill()=plan()?.let{p->state.finance.bills.singleOrNull{it.active && it.planId==p.id}}
+    plan()?.let{p->
+        val bill=bill() ?: return false
+        if(p.origin!="CARD_ENTRY" || p.mode!="SINGLE" || bill.confirmed || state.finance.repaymentAllocations.any{it.billId==bill.id})return false
+    }
+    // Take the original's period first: a confirmed bill no longer moves.
+    val month=file.statedClosingMonth(state.ledger.cardRules)
+    if(month!=null && month!=event.cardBillingMonth) {
+        val move=billingMonthMove(state,event.id,month) as? BillingMonthMove.Allowed ?: return false
+        writeBillingMonthMove(state.ledger,move)
+        state=financialReviewState(event.bookId)
+    }
+    val bill=bill()
+    if(bill!=null) {
         val review=previewFinancialBillConfirmation(event.bookId,bill.id,input.copy(paymentAccountId=bill.paymentAccountId))
         check(commitFinancialBillConfirmation(review))
     }else if(!state.financialSourceOwned(event.id)){
-        val month=file.sourcePeriod(row) ?: file.statement_info?.closing_date?.take(7)
-        if(month!=null && event.cardBillingMonth!=month) {
-            val original=state.ledger.visibleById.getValue(event.id)
-            val updated=original.copy(cardBillingMonth=month,revision=Math.addExact(original.revision,1))
-            val details=json.encodeToString(LedgerDetails.serializer(),state.ledger.entryDetails(event.id))
-            dao.putEvent(updated)
-            dao.putRevision(RevisionEntity(event.bookId,id(),event.id,updated.revision,clock.millis(),
-                json.encodeToString(EventEntity.serializer(),original),json.encodeToString(EventEntity.serializer(),updated),details,details))
-        }
-        val payer=state.finance.rules.billingBase(account.id,event.date)?.definition()?.billing?.paymentAccountId
+        val payer=state.finance.billingRules.billingBase(account.id,event.date)?.definition()?.billing?.paymentAccountId
             ?.takeIf{id->state.ledger.accounts.any{it.id==id && it.active && !AccountType.valueOf(it.type).debt}}
         val review=previewManualFinancialPlan(event.bookId,ManualFinancialPlanInput(account.id,
             event.merchant.ifBlank{row.summary},FinanceMode.SINGLE,listOf(input.copy(paymentAccountId=payer)),sourceEventId=event.id))

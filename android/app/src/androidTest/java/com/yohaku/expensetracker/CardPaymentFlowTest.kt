@@ -107,10 +107,18 @@ class CardPaymentFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-payment-ime")
             }
+            tapTag("entry-notes-toggle")
+            val billingMonth=text("归属账单月","請求締め月")
+            ui.onNodeWithTag("card-billing-month").performScrollTo()
+            tapTag("select-trigger-$billingMonth")
+            ui.onNodeWithTag("select-option-$billingMonth-0").performScrollTo().assertTextContains(text("按消费日 · 2026-10","利用日どおり · 2026-10"),substring=true)
+            shot("$theme-$language-card-billing-month")
+            tapTag("select-option-$billingMonth-0")
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val saved=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val event=saved.visibleEvents.single{it.cardPaymentMode=="INSTALLMENT"}
+            assertNull(event.cardBillingMonth)
             assertEquals(3,event.cardPaymentPeriods);assertEquals(3,saved.events.size);assertEquals(5400L,saved.balance(saved.accounts.first{it.id==card}));assertEquals(5400L,saved.monthExpense("2026-10"))
             val pending=runBlocking {
                 val bank=saved.accounts.single{it.name=="引落銀行"}.id

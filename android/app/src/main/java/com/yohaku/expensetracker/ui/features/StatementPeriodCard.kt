@@ -110,7 +110,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             val range=shortRange(gap.from,gap.to,year)
             when(gap.reason) {
                 StatementGapReason.NO_FILE->{
-                    val blocked=evaluation.conflicts.any{it.date in gap.from.toString()..gap.to.toString()}
+                    val blocked=evaluation.conflicts.any{it.periodDate in gap.from.toString()..gap.to.toString()}
                     when {
                         cloudTask!=null->word("本机尚无这段明细","この期間の明細は端末に未保存です")
                         gap.from==start && gap.to==end->if(blocked)word("可对照官方明细逐笔核对，或上传明细截图","公式明細で一件ずつ照合するか、明細の画像をアップロードしてください")
@@ -298,7 +298,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 val info=file?.statement_info
                 if(batch!=null&&info?.scope=="whole_period"){
                     val saved=p.cardRequest?.takeIf{it.sourceBatchId==batch}
-                    val noMonth=info.original_period==null && info.closing_date==null && saved==null
+                    val noMonth=file.closingMonth(s.cardRules)==null && saved==null
                     if(gap.reading.ledger==null)YText(when{
                         noMonth->word("缺原件账期月份","原本の締め月が不明")
                         info.payment_date==null->word("缺扣款日","引落日が不明")
@@ -443,7 +443,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 if(manual)YText(word("账本已勾选 ${checkedMembers.size} / ${members.size} 笔","帳簿のチェック済み ${checkedMembers.size} / ${members.size} 件"),16,bold=true)
                 @Composable fun postingRow(post:DeclarationPosting){
                     val event=snapshot.visibleById[post.posting.eventId]
-                    val label=if(post.posting.confirmed)word("缺少对应原件","対応する原本なし")else word("账目尚未确认","記録が未確定")
+                    val label=if(post.carriedTo!=null)word("已顺延到本期，待原件确认","今期へ繰越・原本で確認待ち")else if(post.posting.confirmed)word("缺少对应原件","対応する原本なし")else word("账目尚未确认","記録が未確定")
                     val money=Money(Currency.valueOf(post.posting.currency),post.posting.deltaMinor)
                     val sign=if((post.posting.deltaMinor>0)==(account.type=="CREDIT"))"−" else "+"
                     val name=event?.let{it.merchant.ifBlank{it.note}.ifBlank{entryKindName(EntryKind.valueOf(it.kind))}}.orEmpty()
