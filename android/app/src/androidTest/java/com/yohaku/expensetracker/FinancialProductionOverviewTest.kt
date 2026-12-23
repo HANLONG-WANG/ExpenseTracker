@@ -181,6 +181,8 @@ class FinancialProductionOverviewTest {
         val facts=runBlocking{repo.snapshot(repo.dao.book(b)!!).first()}
         val savedBills=runBlocking{repo.db.financialDao().bills(b,plan)}
         for((theme,language) in testLooks(this@FinancialProductionOverviewTest)) {
+            // Unsaved input is kept as a draft on purpose; every look starts without the previous look's drafts.
+            runBlocking{repo.db.financialDao().bookDrafts(b).forEach{repo.discardFinancialDraft(b,it.slot)}}
             runBlocking{repo.updateAppearance(b,theme,language);app.preferences.select(b)}
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 tap("nav-accounts");tap("account-$card")

@@ -856,6 +856,9 @@ class DraftEditingFlowTest {
             val nameTag=if(ja)"field-カテゴリ名" else "field-分类名称"
             val save=if(ja)"カテゴリを保存" else "保存分类"
             val before=snapshot(a)
+            // The editor stays up until its save has settled; opening the next one earlier lets that close hit the new editor.
+            fun editorClosed(){ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("theme-sheet").fetchSemanticsNodes().isEmpty()}}
+            fun enterName(value:String){ui.waitUntil(10000){ui.onAllNodesWithTag(nameTag).fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag(nameTag).performTextReplacement(value)}
             ui.onNodeWithTag("category-manage-parent-$root").performScrollTo()
             val context=InstrumentationRegistry.getInstrumentation().targetContext
             val rect=ui.onNodeWithTag("category-manage-parent-$root").fetchSemanticsNode().boundsInRoot
@@ -864,8 +867,8 @@ class DraftEditingFlowTest {
             if(context.resources.configuration.fontScale==1f)assertEquals(when(theme){"journal"->96f;"objects"->97f;else->87f},rect.height/density,1f)
             ui.onNodeWithTag("category-manage-parent-$root").performClick()
             ui.onNodeWithText(if(ja)"子カテゴリがあるため親カテゴリを保持。" else "已有子分类，保持为一级分类。").assertExists()
-            ui.onNodeWithTag(nameTag).performTextReplacement("取消的用途")
-            ui.onNodeWithText("×").performClick()
+            enterName("取消的用途")
+            ui.onNodeWithText("×").performClick();editorClosed()
             assertEquals(before.categories.first{it.id==root}.name,snapshot(a).categories.first{it.id==root}.name)
             if(!snapshot(a).categories.first{it.id==category}.favorite){
                 ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
@@ -874,21 +877,24 @@ class DraftEditingFlowTest {
             }
             ui.onNodeWithTag("category-manage-child-$category").performScrollTo().performClick()
             ui.onNodeWithTag("category-parent-fixed").assertExists()
-            ui.onNodeWithTag(nameTag).performTextReplacement("一杯 $variant")
+            enterName("一杯 $variant")
             ui.onNodeWithTag(if(ja)"toggle-よく使うカテゴリ" else "toggle-常用分类").assertDoesNotExist()
             captureScreen("category-editor",variant)
             tap(save)
             ui.waitUntil(10000){snapshot(a).categories.first{it.id==category}.name=="一杯 $variant"}
+            editorClosed()
             assertTrue(snapshot(a).categories.first{it.id==category}.favorite)
             ui.onNodeWithTag("category-manage-add-$root").performScrollTo().performClick()
-            ui.onNodeWithTag(nameTag).performTextReplacement("軽食 $variant")
+            enterName("軽食 $variant")
             tap(save)
             ui.waitUntil(10000){snapshot(a).categories.any{it.name=="軽食 $variant"}}
+            editorClosed()
             assertEquals(root,snapshot(a).categories.first{it.name=="軽食 $variant"}.parentId)
             ui.onAllNodesWithText(if(ja)"＋ 親カテゴリを追加" else "＋ 添加一级分类").onLast().performScrollTo().performClick()
-            ui.onNodeWithTag(nameTag).performTextReplacement("兼职 $variant")
+            enterName("兼职 $variant")
             tap(save)
             ui.waitUntil(10000){snapshot(a).categories.any{it.name=="兼职 $variant"}}
+            editorClosed()
             val incomeId=snapshot(a).categories.first{it.name=="兼职 $variant"}.id
             if(ui.onAllNodesWithTag("category-favorite-$incomeId").fetchSemanticsNodes().isEmpty())ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("category-favorite-$incomeId").performScrollTo().performClick()

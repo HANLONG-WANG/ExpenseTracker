@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
@@ -296,9 +297,12 @@ class ThemeControlsTest {
             ui.onNodeWithTag("date-field-0").performScrollTo().performClick();ui.waitForIdle()
             // The whole calendar is on screen without scrolling by hand.
             fun assertWholeCalendarVisible(){
-                val frame=ui.onNodeWithTag("calendar-frame");val whole=frame.getUnclippedBoundsInRoot()
-                val shown=frame.fetchSemanticsNode().boundsInRoot.height/InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
-                assertEquals("$t/$l calendar is not cut off",(whole.bottom-whole.top).value,shown,1f)
+                // Both boxes are measured in the root, after the journal's tilt; only one of them is clipped by the scrolling page.
+                val frame=ui.onNodeWithTag("calendar-frame").fetchSemanticsNode().layoutInfo.coordinates
+                val root=frame.findRootCoordinates()
+                val whole=root.localBoundingBoxOf(frame,clipBounds=false);val shown=root.localBoundingBoxOf(frame,clipBounds=true)
+                assertEquals("$t/$l calendar top is not cut off",whole.top,shown.top,1f)
+                assertEquals("$t/$l calendar bottom is not cut off",whole.bottom,shown.bottom,1f)
             }
             assertWholeCalendarVisible()
             capture("$t-$l-calendar-shortcuts")
