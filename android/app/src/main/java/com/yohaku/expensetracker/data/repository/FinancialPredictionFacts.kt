@@ -22,6 +22,9 @@ import kotlinx.serialization.Serializable
         val applied=repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.filter{it.billId==bill.id}
         val principal=applied.fold(0L){sum,a->Math.addExact(sum,a.principalMinor!!)}
         val fee=applied.fold(0L){sum,a->Math.addExact(sum,Math.addExact(a.interestMinor!!,a.feeMinor!!))}
+        applied.firstNotNullOfOrNull{it.finalBillFeeMinor}?.let{finalFee->
+            return@map bill.copy(feeMinor=finalFee,totalMinor=Math.addExact(requireNotNull(bill.principalMinor),finalFee)).period()
+        }
         val fullyKnown=Math.addExact(principal,fee)==bill.totalMinor&&
             (bill.principalMinor==null||bill.principalMinor==principal)&&(bill.feeMinor==null||bill.feeMinor==fee)
         // A fully cleared amount has an explicit actual split; the original bill's nulls stay null.

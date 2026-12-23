@@ -51,7 +51,9 @@ data class FinancialRepaymentEntity(
 data class FinancialRepaymentAllocationEntity(
     val bookId:String,val id:String,val eventId:String,val billId:String?,val contractId:String?,
     val principalMinor:Long?,val interestMinor:Long?,val feeMinor:Long?,
-    val creditedMinor:Long?=null,val creditedCurrency:String?=null,val creditEvidence:String?=null
+    val creditedMinor:Long?=null,val creditedCurrency:String?=null,val creditEvidence:String?=null,
+    /** Platform settlement of this period, including charges already paid in earlier allocations. */
+    val finalBillFeeMinor:Long?=null
 )
 
 @Entity(tableName="financial_contract_plans",primaryKeys=["bookId","planId"],foreignKeys=[

@@ -15,7 +15,8 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class RepaymentAllocationInput(
     val billId:String?=null,val contractId:String?=null,@SchemaRange(minimum=0) val principalMinor:Long?=null,@SchemaRange(minimum=0) val interestMinor:Long?=null,@SchemaRange(minimum=0) val feeMinor:Long?=null,
-    @SchemaRange(minimum=0,property="minor") val credited:Money?=null,val creditEvidence:String?=null
+    @SchemaRange(minimum=0,property="minor") val credited:Money?=null,val creditEvidence:String?=null,
+    @SchemaRange(minimum=0) val finalBillFeeMinor:Long?=null
 )
 @Serializable data class DebitCandidate(val eventId:String,@SchemaRange(minimum=1) val revision:Int)
 @Serializable data class FinancialRepaymentInput(

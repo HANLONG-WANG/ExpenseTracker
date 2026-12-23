@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "944c85906fa2c96805af9d31ff5757f676ba19d697f0a14f8722312753a23132",
+    "catalogDigest": "ab9cd9407a94cf53ff50f79b0f6d077628f09a5293e50cf8440d75aef090358f",
     "commands": [
         {
             "comparisonFields": [
@@ -16197,6 +16197,17 @@
                                         }
                                     ]
                                 },
+                                "finalBillFeeMinor": {
+                                    "anyOf": [
+                                        {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
                                 "interestMinor": {
                                     "anyOf": [
                                         {
@@ -16751,7 +16762,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires clearingDate and an exact component sum. With complete allocations, omitted components default to their sums and received to principal plus interest and fee. Only confirm EARLY/SETTLEMENT on a fully paid credit card SINGLE/INSTALLMENT bill may specify finalBillFeeMinor (total lifetime interest plus fees actually paid for that bill, including prior payments). This replaces the remaining charge forecast, never principal; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1
@@ -16889,6 +16900,17 @@
                                     ]
                                 },
                                 "feeMinor": {
+                                    "anyOf": [
+                                        {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "finalBillFeeMinor": {
                                     "anyOf": [
                                         {
                                             "minimum": 0,
@@ -17453,7 +17475,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires received/principal/interest/fee/clearingDate and exact component sum; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
+            "prerequisites": "Actual cash source and debt account, matching currencies/date; payment positive; allocation targets belong to debt account and cannot exceed remaining obligations. Confirm requires clearingDate and an exact component sum. With complete allocations, omitted components default to their sums and received to principal plus interest and fee. Only confirm EARLY/SETTLEMENT on a fully paid credit card SINGLE/INSTALLMENT bill may specify finalBillFeeMinor (total lifetime interest plus fees actually paid for that bill, including prior payments). This replaces the remaining charge forecast, never principal; principal-only debt reduction. Preview and export keep the signed unexplained debit remainder on the payment in its currency. Compare net debit against receipt or known components. Omitted sourceFee defaults to zero for same-currency payments. Across currencies the difference requires a known sourceFee and documented conversion. Only evidenced fees affect spending. Pending targets offset funding independently within a documented cash bound; unknown allocation does not clear principal or consume another target.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore complete recorded pre-batch rows, including contracts, allocations, arrangements, drafts and limit history; remove only unchanged execution-owned rows without external references. Any conflict blocks the entire batch.",
             "version": 1

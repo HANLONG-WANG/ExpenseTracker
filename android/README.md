@@ -46,7 +46,7 @@
 
 - [正式APK 1.0.1](artifacts/yohaku-release-1.0.1.apk) · [SHA-256](artifacts/yohaku-release-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
 - [开发APK 1.0.1](artifacts/yohaku-dev-1.0.1.apk) · [SHA-256](artifacts/yohaku-dev-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
-- Android 10+（minSdk29）、target/compile SDK37、versionCode7、Room v54。三主题、中日文按账本保存。
+- Android 10+（minSdk29）、target/compile SDK37、versionCode7、Room v55。三主题、中日文按账本保存。
 - 开发包可覆盖原开发版本。正式包独立安装，与开发包并存，不自动转移开发包资料。覆盖升级不要先卸载；卸载或清除应用存储会删除账本与内部附件。提供手动本地完整备份/恢复，系统云备份仍关闭。
 - 当前仅专用API36模拟器验证，用户实机未连接。精简实机检查、密钥位置和完整安装升级说明见[发行说明](RELEASE.md)。
 
@@ -1046,3 +1046,11 @@ Room v50 的 basisJson 随基准记录核实依据。默认设备验证 CreditLi
 卡原件的结账月由 `StatementFile.statedClosingMonth` 确定（结账日，否则扣款日按本卡规则倒推），与某期原件行对上的普通一次付／分期消费由 `syncStatementBillingMonths` 写入该期 `cardBillingMonth`。能否改归属月统一由 `billingMonthMove` 判断，表单、手动顺延、云端补丁和自动写入共用。核对页“本期原件未包含”可顺延到下期，期间待办同步转到下期，原期列出已顺延项及其确认状态。记账表单“备注和其他”提供“归属账单月”。规则“周末和日本节假日顺延至下个银行营业日”对所有卡模式开放，日历见 `JapaneseBankCalendar`；指定付款月按合同月比较，年末顺延到次年不算过时。
 
 验证：JVM `JapaneseBankCalendarTest`、`StatementClosingMonthTest`、`FileProtocolsTest`；仪器 `StatementBillingMonthTest` 覆盖各保存路径、手选月份优先、已确认账单拒绝改月、无法排期时仍可导入、顺延后的两期待办、关联重新冻结、换卡与换付款方式、规则追溯变更、归期差异提示、他卡手续费、批量设一次付、年末指定月及导出期次一致。界面以 S24 尺寸 `looks=all visual=true` 运行 `CardPaymentFlowTest#cardPaymentEntryOverview…`（`phase-c-card/*-card-billing-month.png`）与 `StatementFileWorkflowTest#stage4Groups…`（`phase-d-statements-standard/*-4a-{ledger-only,period-conflict}.png`）。
+
+### 信用卡多期提前还款
+
+从“记录还款”选择“提前还款”，尚未核实的未来默认付款日改为今天。可按计划或扣款日批量选择，增删改分配后按列汇总本金、利息和平台费用。平台实收自动显示三项合计，同币种实扣再加付款端费用。手填、已核实和关联流水的金额保留，组成和实扣可分别恢复自动计算。普通部分还款和同一期分次实扣仍可按原规则推导。
+
+选择免息费结清的期次可批量把本次息费设为零。平台实际收取不同金额时逐期修改并启用按实付息费结清。仅平台确认、一次付或分期、剩余本金全部付清且无其他待确认付款时生效。Room 54→55 新增可空 finalBillFeeMinor，保留原始账单和以前的实付息费，备份、撤销与云端办理共用。历史分配没有此声明，维持原行为。要删除或改动已计入该期结清的前序本金、息费，须先撤销该期结清。单独修改备注仍可保存。
+
+回归用 FinancialRepaymentStateTest、CommandFinanceExecutionTest#earlyDeferredFeeAndWaiverUseActualChargesAndUndoTogether、DatabaseUpgradeTest#version49UndoRestoresOriginalAllocationAndDetectsNewEvidence、BackupRoundTripTest。S24 基准使用 looks=all visual=true 检查 FinancialRepaymentFlowTest#earlyPaymentCombinesNextDebitAndWaivedInstallmentsAcrossLooks 和 CommandFlowTest#repaymentPreviewShowsCashClearingAndTargetsBeforeCompleteFactsAcrossLooks。

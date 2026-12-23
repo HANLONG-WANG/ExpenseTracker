@@ -33,6 +33,7 @@ suspend fun LedgerRepository.previewEntryLifecycle(bookId:String,eventId:String?
         }
     }
     val ids=events.map{it.id}.toSet()
+    if(operation==EntryLifecycleOperation.TRASH)s.requireSettlementShares(ids)
     val draft=dao.storedDraft(bookId)
     val financialDrafts=db.financialDao().bookDrafts(bookId)
     val decisions=db.fileWorkflowDao().decisions(bookId).first()

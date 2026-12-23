@@ -40,6 +40,21 @@ internal fun BookSnapshot.pendingCredits():Map<String,Long?> {
     return result
 }
 
+/** A final charge covers all earlier payments on the same bill. A note or a change to
+ * another bill is harmless, but the credited principal and total charges must still match. */
+internal fun BookSnapshot.requireSettlementShares(
+    changing:Set<String>,replacement:List<FinancialRepaymentAllocationEntity> = emptyList()
+) {
+    if(repaymentAllocations.none{it.finalBillFeeMinor!=null && it.eventId !in changing})return
+    val applied=appliedRepaymentAllocations()
+    val closed=applied.filter{it.finalBillFeeMinor!=null && it.eventId !in changing}.mapNotNull{it.billId}.toSet()
+    fun shares(rows:List<FinancialRepaymentAllocationEntity>)=rows.filter{it.billId in closed}
+        .groupBy{it.billId}.mapValues{(_,parts)->parts.sumOf{it.principalMinor!!} to parts.sumOf{addExact(it.interestMinor!!,it.feeMinor!!)}}
+    require(shares(applied.filter{it.eventId in changing})==shares(replacement)){
+        "这笔付款已计入后续提前结清，请先撤销对应期次的结清，再调整本金或息费 / この支払は繰上完済に含まれています。元金や利息・手数料の変更前に該当回の完済を取り消してください"
+    }
+}
+
 /** Shared by save and restore, with the candidate event excluded from the other applied payments.
  * A restored payment is bounded by other live payments only: arrangement transfers made while it was in the
  * trash assumed it absent, so restoring marks that arrangement stale and its reconciliation returns the principal. */
@@ -50,6 +65,16 @@ internal fun BookSnapshot.validateRepaymentAllocationCapacity(f:FinancialGraph,e
         val movedPrincipal=transfers.fold(0L){sum,a->addExact(sum,a.principalMinor)};val movedFee=transfers.fold(0L){sum,a->addExact(sum,a.feeMinor)}
         val principal=rows.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}
         val fee=rows.fold(0L){sum,a->addExact(sum,addExact(a.interestMinor!!,a.feeMinor!!))}
+        val finalFee=rows.singleOrNull()?.finalBillFeeMinor
+        if(finalFee!=null){
+            require(outstanding.principalMinor==principal && finalFee==addExact(outstanding.paidFeeMinor,fee) &&
+                appliedRepaymentAllocations(eventId).none{it.billId==id&&it.finalBillFeeMinor!=null} &&
+                repaymentAllocations.none{it.billId==id&&it.eventId!=eventId&&it.eventId in visibleById&&repayments.any{p->p.eventId==it.eventId&&!p.clearingApplied}}){
+                "提前结清需付清本期剩余本金、核对全部实付息费并处理待确认付款 / 繰上完済には残元金全額と支払済み利息・手数料の確認、未確定支払の処理が必要です"
+            }
+            return@forEach
+        }
+        require(rows.none{it.finalBillFeeMinor!=null})
         require(addExact(principal,fee)<=addExact(outstanding.totalMinor,addExact(movedPrincipal,movedFee))&&outstanding.principalMinor?.let{principal<=addExact(it,movedPrincipal)}!=false&&outstanding.feeMinor?.let{fee<=addExact(it,movedFee)}!=false){"该账期累计分配超过剩余义务，请先调整还款关联 / この回の合計充当額が残額を超えています。返済の関連付けを先に調整してください"}
     }
     allocations.filter{it.contractId!=null}.groupBy{it.contractId}.forEach{(id,values)->

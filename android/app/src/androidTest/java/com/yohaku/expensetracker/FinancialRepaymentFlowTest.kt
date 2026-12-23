@@ -177,6 +177,72 @@ class FinancialRepaymentFlowTest {
         }
     }
 
+    @Test fun earlyPaymentCombinesNextDebitAndWaivedInstallmentsAcrossLooks() {
+        for((theme,language) in testLooks(this)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,card,plan)=runBlocking {
+                val b=repo.createBook("繰上返済",Currency.JPY,theme,language,startDate="2026-10-01")
+                val bank=repo.saveAccount(b,"ゆうちょ",AccountType.BANK,Currency.JPY,Money(Currency.JPY,60000),"2026-10-01")
+                val c=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,30000),"2026-10-01")
+                repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(c,"書籍",FinanceMode.SINGLE,
+                    listOf(KnownBillInput("2026-10-25",10000,10000,0,bank)),10000,true)))
+                val p=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(c,"家電",FinanceMode.INSTALLMENT,
+                    listOf("2026-11-25","2026-12-25").map{KnownBillInput(it,10400,10000,400,bank)},20000,true)))!!
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b)
+                Triple(b,c,p)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$card")
+            tapTag("finance-overview-repay")
+            tapTag("repay-early")
+            tapTag("repay-pick-bills")
+            tapTag("repay-picker-by-plan")
+            tapTag("repay-picker-all-$plan")
+            shot("$theme-$language-early-picker")
+            tapTag("repay-picker-apply")
+            val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
+            paid.assertTextEquals("30800")
+            tapTag("finance-repay-details")
+            val received=textField(text("平台实际收到","返済先の実受取額")+" · JPY")
+            received.assertTextEquals("30800")
+            textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("30000")
+            textField(text("实付利息","実支払利息")+" · JPY").assertTextEquals("800")
+            if(visualEnabled()){
+                showSection("field-group-"+text("平台实际收到","返済先の実受取額")+" · JPY")
+                shot("$theme-$language-early-amounts")
+            }
+            textField(text("分配利息","充当利息"),"finance-repay-allocation-1").performScrollTo().performTextReplacement("250")
+            received.assertTextEquals("30650");paid.assertTextEquals("30650")
+            tapTag("repay-waive");tapTag("repay-picker-by-plan");tapTag("repay-picker-all-$plan")
+            tapTag("repay-picker-apply")
+            received.assertTextEquals("30000");paid.assertTextEquals("30000")
+            tapTag("finance-repay-cleared")
+            if(visualEnabled())showSection("finance-repay-allocation-summary")
+            shot("$theme-$language-early-summary")
+            tapTag("finance-repay-preview")
+            ui.waitUntil(10000){vm.financialLedgerReview.value!=null||vm.error.value!=null}
+            assertNull(vm.error.value)
+            val review=vm.financialLedgerReview.value!!
+            assertEquals("2026-10-15",review.repaymentInput!!.date)
+            assertEquals(2,review.repaymentInput!!.allocations.count{it.finalBillFeeMinor==0L})
+            assertTrue(review.before.finance.bills.all{review.after.billOutstanding(it).settled})
+            if(visualEnabled())showSection("finance-repay-review-targets")
+            shot("$theme-$language-early-review")
+            tapTag("finance-ledger-confirm")
+            ui.waitUntil(15000){!vm.busy.value && vm.financialLedgerReview.value==null}
+            runBlocking {
+                val saved=repo.financialReviewState(book)
+                val id=saved.ledger.repayments.single().eventId
+                assertEquals(0L,saved.ledger.monthExpense("2026-10"))
+                assertTrue(saved.ledger.financialAccountSummary(saved.finance,card,"2026-10-15").debits.none{it.needsFunding})
+                assertTrue(repo.commitEntryLifecycle(repo.previewEntryLifecycle(book,id,EntryLifecycleOperation.TRASH)))
+                val deleted=repo.financialReviewState(book)
+                assertEquals(30800L,deleted.finance.bills.sumOf{deleted.ledger.billOutstanding(it).totalMinor})
+            }
+        }
+    }
+
     @Test fun overdueGroupAndPaymentHistoryAcrossLooks() {
         for((theme,language) in testLooks(this)) {
             val due="2026-10-14"
@@ -549,7 +615,7 @@ class FinancialRepaymentFlowTest {
                 tapTag("finance-repay-add-allocation")
                 val ancestor="finance-repay-allocation-$i"
                 tapTag("select-trigger-"+text("目标账单","対象の請求"),ancestor)
-                ui.onNode(hasText("二期契約 · ${i+1} · ${bills[i].date}") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
+                ui.onNode(hasText("二期契約 · ${i+1} · ${bills[i].date}",substring=true) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
                 for((label,value) in listOf(text("分配本金","充当元金") to "500.00",text("分配利息","充当利息") to "3.00",text("分配费用","充当手数料") to "2.00"))textField(label,ancestor).performScrollTo().performTextReplacement(value)
             }
             tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}

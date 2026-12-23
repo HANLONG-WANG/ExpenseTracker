@@ -232,8 +232,10 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     fun migratedRecord(record:UndoRecord):UndoRecord {
         // v49 only adds immutable request revisions. No legacy business row gains columns.
         // v47 adds observations; v48 adds the selection to command_plans (outside undo ownership).
-        if(record.databaseVersion>=54)return record
-        fun row(table:String,value:JsonObject):JsonObject {
+        if(record.databaseVersion>=55)return record
+        fun row(table:String,original:JsonObject):JsonObject {
+            val value=if(table=="financial_repayment_allocations")JsonObject(mapOf("finalBillFeeMinor" to JsonNull)+original) else original
+            if(record.databaseVersion>=54)return value
             // v54 re-marks which saves may set entry defaults. The mark is not business data, so the live one is expected.
             if(table=="revisions")return sql.query("SELECT fromTemplate FROM revisions WHERE bookId=? AND id=?",arrayOf(bookId,value.getValue("id").jsonPrimitive.content))
                 .use{c->if(c.moveToFirst())JsonObject(value+("fromTemplate" to JsonPrimitive(c.getInt(0))))else value}
@@ -268,7 +270,8 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
                 if(record.databaseVersion<39)put("budgetExcluded",JsonPrimitive(false))
                 putAll(value)
             })else value
-        val guards=if(record.databaseVersion>=52)record.guards else record.guards.map{guard->guard.copy(after=when {
+        val guards=record.guards.map{guard->guard.copy(after=when {
+            record.databaseVersion>=52 && guard.type!="entryDetails" && !guard.type.startsWith("finance:") && !guard.type.startsWith("planning:")->guard.after
             record.databaseVersion<45&&guard.type=="account"&&guard.after is JsonObject->JsonObject(row("accounts",guard.after)+("statementReminderEnabled" to JsonPrimitive(true)))
             guard.type=="entry"->event(guard.after)
             guard.type=="entryDetails"&&guard.after is JsonObject->JsonObject(guard.after.mapValues{(key,value)->
@@ -455,6 +458,10 @@ internal class RestoreExecutionAdapter:CommandAdapter {
         val accounts=CommandUndoJournal(run.ledger,run.bookId).restore(run)
         val after=run.state(refresh=true)
         val ids=run.undoRecord.rows.filter{it.table=="events"}.map{it.after.getValue("id").jsonPrimitive.content}.toSet()
+        val changedPayments=ids+run.undoRecord.rows.filter{it.table=="financial_repayment_allocations"}
+            .map{it.after.getValue("eventId").jsonPrimitive.content}
+        if(before.ledger.repaymentAllocations.any{it.finalBillFeeMinor!=null})
+            before.ledger.requireSettlementShares(changedPayments,after.ledger.appliedRepaymentAllocations().filter{it.eventId in changedPayments})
         val events=(before.ledger.events+after.ledger.events).filter{it.id in ids}
         return if(run.undoRecord.rows.any{it.table in setOf("budgets","activities","activity_budgets","activity_reserves","recurrences","occurrences","expected_incomes","treats","book_features")})
             planningEffect(step,run,before,run.undoRecord.rows.filter{it.table=="budgets"}.map{it.after.getValue("month").jsonPrimitive.content}.toSet())

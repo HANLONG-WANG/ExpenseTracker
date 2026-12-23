@@ -135,6 +135,9 @@ suspend fun LedgerRepository.previewRepayment(bookId:String,input:FinancialRepay
 internal suspend fun LedgerRepository.prepareRepayment(state:FinancialReviewState,requested:FinancialRepaymentInput):FinancialLedgerReview {
     val s=state.ledger
     val unit=Currency.valueOf(requireNotNull(s.accounts.find{it.id==requested.debtAccountId}){"请选择本账本债务账户 / この帳簿の債務口座を選択してください"}.currency)
+    require(requested.platformConfirmed || requested.allocations.none{it.finalBillFeeMinor!=null}){
+        "提前结清需确认平台明细 / 繰上完済には返済先の明細の確認が必要です"
+    }
     if(requested.platformConfirmed)require(!requested.cashOnly && listOf(requested.received,requested.principal,requested.interest,requested.fee,requested.clearingDate).all{it!=null} && requested.allocations.all{it.principalMinor!=null&&it.interestMinor!=null&&it.feeMinor!=null}){
         "请填写平台实收、本金、利息、费用和清偿日 / 受取額・元金・利息・手数料・返済日を入力してください"
     }
@@ -243,6 +246,10 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         val billPlan=bill?.let{b->f.plans.first{it.id==b.planId}}
         if(billPlan?.origin=="POOL"&&contractId!=null)require(f.contracts.firstOrNull{it.id==contractId}?.mode==billPlan.mode||f.poolArrangements(billPlan.id).any{change->json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson).contractId==contractId}){"此合同尚未并入该循环池，请先核对归属 / この契約はこの循環プールに未統合です。帰属を先に確認してください"}
         contractId?.let{id->require(f.contracts.any{it.id==id&&it.accountId==debt.id}){"合同不属于本债务账户 / 契約はこの債務口座のものではありません"}}
+        if(a.finalBillFeeMinor!=null)require(input.platformConfirmed && debt.type=="CREDIT" &&
+            input.type in setOf(RepaymentType.EARLY,RepaymentType.SETTLEMENT) && billPlan?.mode in setOf("SINGLE","INSTALLMENT")){
+            "请在提前还款或结清时确认该期平台明细 / 繰上返済・完済時に返済先の明細を確認してください"
+        }
         val credit=a.credited
         require((credit==null)==a.creditEvidence.isNullOrBlank()){"请同时填写目标可抵额和归属依据 / 対象の充当可能額と帰属の根拠を併記してください"}
         if(credit!=null){
@@ -254,7 +261,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         }
         val allocationId=previous[bill?.id to contractId]?.id?:"$eventId:allocation:$revision:$index"
         FinancialRepaymentAllocationEntity(debt.bookId,allocationId,eventId,bill?.id,contractId,a.principalMinor,a.interestMinor,a.feeMinor,
-            credit?.minor,credit?.currency?.name,a.creditEvidence?.trim()?.takeIf{it.isNotEmpty()})
+            credit?.minor,credit?.currency?.name,a.creditEvidence?.trim()?.takeIf{it.isNotEmpty()},a.finalBillFeeMinor)
     }
     require(allocations.map{it.billId to it.contractId}.distinct().size==allocations.size){"同一义务被重复分配 / 同じ債務に重複充当されています"}
     require(repaymentAllocationsWithinAmounts(allocations,input.principal?.minor,input.interest?.minor,input.fee?.minor,input.received?.minor,
@@ -266,11 +273,12 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         if(rows.none{it.creditedMinor!=null})continue
         val other=s.repaymentAllocations.filter{it.billId==billId&&it.eventId!=eventId}.sumOf{credits[it.id]?:0}
         val bill=f.bills.first{it.id==billId}
-        val cap=s.billOutstanding(bill,eventId).knownTotalMinor
+        val cap=if(rows.any{it.finalBillFeeMinor!=null})null else s.billOutstanding(bill,eventId).knownTotalMinor
         require(cap==null||rows.sumOf{it.creditedMinor?:it.componentTotal()?:0}<=subtractExact(cap,other)){
             "目标可抵额超过本期剩余义务 / 対象の充当可能額がこの回の残額を超えています"
         }
     }
+    if(input.eventId!=null)s.requireSettlementShares(setOf(eventId),if(applied)allocations else emptyList())
     if(applied)s.validateRepaymentAllocationCapacity(f,eventId,allocations,json)
     return allocations
 }

@@ -116,6 +116,39 @@ function fields(value:unknown,path:string,rows:[string,string][],refs:string[]) 
   rows.push([path,typeof value==='string'?value:JSON.stringify(value)]);
 }
 
+function RepaymentPreview({input,ja}:{input:Step["input"];ja:boolean}) {
+  const allocations=Array.isArray(input.allocations)?input.allocations.filter(row=>row&&typeof row==="object"):[];
+  const ref=(value:unknown)=>typeof value==="string"?value:JSON.stringify(value);
+  const parts=["principalMinor","interestMinor","feeMinor"];
+  const subtotal=allocations.length&&allocations.every(row=>parts.every(k=>Number.isSafeInteger(row[k])))?
+    allocations.reduce((n,row)=>n+parts.reduce((sum,k)=>sum+BigInt(row[k]),BigInt(0)),BigInt(0)):null;
+  const labels=[
+    ["paid",ja?"実出金額":"实际扣款"],["received",ja?"受取額":"平台实收"],
+    ["principal",ja?"元金":"本金"],["interest",ja?"利息":"利息"],
+    ["fee",ja?"返済先手数料":"平台费用"],["sourceFee",ja?"出金側手数料":"付款端费用"]
+  ];
+  const amount=(v:unknown)=>{
+    if(!v||typeof v!=="object"||!("currency" in v)||!("minor" in v))return null;
+    const scale=v.currency==="JPY"?0:2;
+    return String(v.currency)+" "+(Number(v.minor)/10**scale).toFixed(scale);
+  };
+  return <>
+    <p>{String(input.date)} · {ja?"充当先":"分配目标"} {allocations.length}</p>
+    <p>{ref(input.sourceAccountId)} → {ref(input.debtAccountId)}</p>
+    <ul>{labels.map(([key,label])=>amount(input[key])&&<li key={key}>{label}　{amount(input[key])}</li>)}</ul>
+    {subtotal!==null&&<p><strong>{ja?"充当合計":"分配合计"}　{String(subtotal)}</strong> {ja?"（債務通貨の最小単位）":"（债务币种最小单位）"}</p>}
+    {!!allocations.length&&<details>
+      <summary>{ja?"各回の内訳（債務通貨の最小単位）":"逐期分配（债务币种最小单位）"}</summary>
+      <ol>{allocations.map((row,i)=><li key={i}>
+        {ref(row.billId??row.contractId)}<br/>
+        {labels.slice(2,5).map(([key,label])=>label+" "+(row[key+"Minor"]??"—")).join(" · ")}
+        {row.finalBillFeeMinor!=null&&<strong style={{display:"block"}}>{ja?"完済時の利息・手数料累計":"结清累计息费"} {row.finalBillFeeMinor}</strong>}
+      </li>)}</ol>
+    </details>}
+    <small>{ja?"自動計算額と返済後の残高は端末で確認してください。":"自动合计与清偿后的余额请在手机上核对。"}</small>
+  </>;
+}
+
 export function CommandPlanPreview({steps,language,raw,declarations=[]}:{steps:Step[];language:string;raw:string;declarations?:{stepId:string;accountName:string;previousTo?:string}[]}) {
   const ja=language.startsWith('ja');
   return <div>{steps.map((step,index)=>{
@@ -127,7 +160,7 @@ export function CommandPlanPreview({steps,language,raw,declarations=[]}:{steps:S
     return <section className="preview-section" key={step.id} style={{overflowWrap:'anywhere'}}>
       <h3>{index+1}. {labels[step.command]?.[ja?1:0]??step.command}</h3>
       <small>{step.id} · {step.command} v{step.command_version}</small>
-      {step.command==='statement.confirmNoActivity'?<>
+      {step.command.startsWith('financialRepayment.')?<RepaymentPreview input={step.input} ja={ja}/>:step.command==='statement.confirmNoActivity'?<>
         <p><strong>{declaration?.accountName??String(step.input.account)}</strong><br/>{String(step.input.from)} — {String(step.input.to)}</p>
         {declaration?.previousTo?<p>{ja?'置き換える確認期間':'将替换的声明区间'}<br/>{String(step.input.from)} — {declaration.previousTo}</p>:
          <p>{ja?'同じ開始日の確認があれば端末で置き換える期間を確認します。':'如有同起日声明，手机将核对被替换区间。'}</p>}

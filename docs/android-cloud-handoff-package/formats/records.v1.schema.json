@@ -430,6 +430,13 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "finalBillFeeMinor": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0
                         }
                       }
                     }
@@ -474,6 +481,31 @@
                   "requestVersion": {
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "clearingSource": {
+                    "enum": [
+                      "NONE",
+                      "DERIVED",
+                      "PLATFORM"
+                    ]
+                  },
+                  "periodPaymentDate": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "periodCreditMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "platformConfirmationDate": {
+                    "type": [
+                      "string",
                       "null"
                     ]
                   }

@@ -234,6 +234,16 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val prior=before.requests.find{it.request.requestId==req.request.requestId}
                 RecordFacts(listOf((req.request.originalPeriod+" · "+word("整期仍需备款","期間の準備残額")) to (value(prior?.minor)+" → "+value(req.minor))))
             }
+            if(r.change?.repayment?.clearingSource==ClearingSource.NONE)
+                YText(word("本次只记扣款，不会减少欠款。","今回は出金のみ記録し、債務は減りません。"),13,color=LocalYohaku.current.warm)
+            val settledFees=input.allocations.filter{it.finalBillFeeMinor!=null}
+            if(settledFees.isNotEmpty()){
+                val saved=settledFees.mapNotNull{a->before.rows.find{it.bill.id==a.billId}?.let{row->
+                    r.before.ledger.billOutstanding(row.bill,input.eventId).feeMinor?.let{(it-a.interestMinor!!-a.feeMinor!!).coerceAtLeast(0)}
+                }}.sum()
+                YText(word("按实际息费结清 ${settledFees.size} 期","実際の利息・手数料で ${settledFees.size} 回分を完済"),13)
+                if(saved>0)YText(word("减免息费，不计支出","免除された利息・手数料（支出に含めません）")+" · "+value(saved),13,color=LocalYohaku.current.accent)
+            }
             r.clearingNote?.let{YText(word(it.substringBefore(" / "),it.substringAfter(" / ")),13,color=LocalYohaku.current.warm)}
             for(prior in r.priorPayments){
                 val payment=requireNotNull(prior.repayment)
@@ -284,6 +294,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 if(a.credited!=null && input.paid.currency!=currency && input.received==null && input.explainedInSource==null)
                     YText(word("实际换算待核，此目标暂保留备款。","実際の換算額を要確認。この対象の準備額を維持します。"),12,color=LocalYohaku.current.warm)
                 a.credited?.let{RecordFacts(listOf(word("目标可抵额","対象の充当可能額") to it.display(),word("归属依据","帰属の根拠") to a.creditEvidence.orEmpty()))}
+                a.finalBillFeeMinor?.let{YText(word("本期结清 · 累计实付息费","完済・この回の支払利息と手数料の累計")+" · "+value(it),12)}
                 YText(repaymentComposition(value(a.principalMinor),value(a.interestMinor),value(a.feeMinor)),12)
                 }
             }

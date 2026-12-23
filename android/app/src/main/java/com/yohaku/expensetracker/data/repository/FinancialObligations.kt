@@ -20,7 +20,13 @@ fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?
     val adjustments=billAdjustments.filter{it.billId==bill.id}
     val moved=adjustments.fold(0L){sum,a->addExact(sum,a.principalMinor)}
     val cancelled=adjustments.fold(0L){sum,a->addExact(sum,a.feeMinor)}
-    return FinancialBillOutstanding(bill,bill.principalMinor?.let{subtractExact(subtractExact(it,principal),moved)},bill.feeMinor?.takeUnless{feeUnknown}?.let{subtractExact(subtractExact(it,fee),cancelled)},subtractExact(bill.totalMinor,addExact(addExact(principal,fee),addExact(moved,cancelled))),principal,fee,payments.sumOf{it.feeMinor!!},feeUnknown)
+    val finalFee=payments.firstNotNullOfOrNull{it.finalBillFeeMinor}
+    val remainingPrincipal=bill.principalMinor?.let{subtractExact(subtractExact(it,principal),moved)}
+    val remainingFee=finalFee?.let{subtractExact(it,fee)}
+        ?:bill.feeMinor?.takeUnless{feeUnknown}?.let{subtractExact(subtractExact(it,fee),cancelled)}
+    val total=if(finalFee!=null)addExact(requireNotNull(remainingPrincipal),requireNotNull(remainingFee))
+        else subtractExact(bill.totalMinor,addExact(addExact(principal,fee),addExact(moved,cancelled)))
+    return FinancialBillOutstanding(bill,remainingPrincipal,remainingFee,total,principal,fee,payments.sumOf{it.feeMinor!!},feeUnknown&&finalFee==null)
 }
 fun BookSnapshot.contractRemaining(contract:DebtContractEntity,excludeEventId:String?=null):Long =
     appliedRepaymentAllocations(excludeEventId).filter{it.contractId==contract.id}.fold(contract.principalMinor){left,p->subtractExact(left,p.principalMinor!!)}

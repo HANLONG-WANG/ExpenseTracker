@@ -25,6 +25,27 @@ class RepaymentAllocationValidationTest {
         val event=base.events.single();val repayment=base.repayments.single()
         return base.copy(events=rows.map{event.copy(id=it.eventId)},repayments=rows.map{repayment.copy(eventId=it.eventId,platformConfirmed=true,clearingSource=com.yohaku.expensetracker.domain.finance.ClearingSource.PLATFORM,clearingDate="2026-10-15")},repaymentAllocations=rows)
     }
+    @Test fun settlementReplacesOnlyTheRemainingChargesAndFollowsThePayment() {
+        val bill=x.bill.copy(confirmedFeeMinor=100,confirmedTotalMinor=1100)
+        val graph=x.graph.copy(bills=listOf(bill))
+        val first=allocation("first",principal=400).copy(interestMinor=25)
+        val last=allocation("last",principal=600).copy(feeMinor=15,finalBillFeeMinor=40)
+        val s=restored(listOf(first,last))
+        s.validateRepaymentAllocationCapacity(graph,last.eventId,listOf(last),Json)
+        val due=s.billOutstanding(bill)
+        assertTrue(due.settled);assertEquals(40L,due.paidFeeMinor)
+        assertEquals(675L,s.billOutstanding(bill,last.eventId).totalMinor)
+        s.requireSettlementShares(setOf(last.eventId))
+        s.requireSettlementShares(setOf(first.eventId),listOf(first))
+        assertThrows(IllegalArgumentException::class.java){s.requireSettlementShares(setOf(first.eventId))}
+        assertThrows(IllegalArgumentException::class.java){
+            s.requireSettlementShares(setOf(first.eventId),listOf(first.copy(interestMinor=10)))
+        }
+        assertThrows(IllegalArgumentException::class.java){
+            s.validateRepaymentAllocationCapacity(graph,last.eventId,listOf(last.copy(principalMinor=500)),Json)
+        }
+    }
+
     @Test fun crossCurrencyTargetWithUnknownSplitNeedsReceiptOrDocumentedConversion() {
         val base=x.pending(x.snapshot(),500)
         val row=base.repaymentAllocations.single().copy(principalMinor=null,interestMinor=null,feeMinor=null,

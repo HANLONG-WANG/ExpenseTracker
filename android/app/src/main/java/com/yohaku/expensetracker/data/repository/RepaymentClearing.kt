@@ -36,6 +36,7 @@ internal fun repaymentSuggestion(row:FinancialStatementRow,stale:Boolean):Repaym
             val adjusted=row.bill.feeMinor?.minus(row.outstanding.paidFeeMinor)!=row.outstanding.feeMinor
             when {
                 remaining==0L->0L
+                row.bill.confirmed && row.plan.mode=="SINGLE" && basis?.additionalFeeUnknown==true->remaining
                 basis?.additionalFeeUnknown==true||adjusted&&additional>0->null
                 else->additional.takeIf{it in 0L..remaining}
             }
@@ -47,6 +48,14 @@ internal fun repaymentSuggestion(row:FinancialStatementRow,stale:Boolean):Repaym
 internal fun BookSnapshot.repaymentDebitCandidates(source:String?,date:String,paid:Money):List<EventEntity> =
     postings.filter{it.accountId==source && it.date==date && it.currency==paid.currency.name && it.deltaMinor== -paid.minor}
         .mapNotNull{visibleById[it.eventId]}.filter{it.kind in setOf("EXPENSE","REPAYMENT")}.distinctBy{it.id}
+
+internal fun FinancialRepaymentInput.withAllocationTotals(currency:Currency):FinancialRepaymentInput {
+    if(allocations.isEmpty() || allocations.any{it.principalMinor==null||it.interestMinor==null||it.feeMinor==null})return this
+    val p=principal?:Money(currency,allocations.map{it.principalMinor}.knownTotal()!!)
+    val i=interest?:Money(currency,allocations.map{it.interestMinor}.knownTotal()!!)
+    val f=fee?:Money(currency,allocations.map{it.feeMinor}.knownTotal()!!)
+    return copy(principal=p,interest=i,fee=f,received=received?:Money(currency,Math.addExact(p.minor,Math.addExact(i.minor,f.minor))))
+}
 
 internal data class RepaymentClearing(val input:FinancialRepaymentInput,val source:ClearingSource,val missing:String?=null)
 

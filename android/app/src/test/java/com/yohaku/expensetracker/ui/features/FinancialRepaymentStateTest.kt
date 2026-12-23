@@ -75,6 +75,22 @@ class FinancialRepaymentStateTest {
         assertEquals(jpy(120),foreignParts.unexplainedPayment("CNY"))
         assertEquals(jpy(120),foreign.copy(explainedInSource=jpy(50000),paymentEvidence="银行换算单").unexplainedPayment("CNY"))
     }
+    @Test fun independentTargetsFollowOnlyAutomaticAmounts() {
+        val unit=Currency.JPY
+        val a=AllocationDraft("a",principal="10000",interest="0",fee="0")
+        val b=AllocationDraft("b",principal="8000",interest="100",fee="300")
+        val draft=RepaymentDraft(date=bill.date,clearingDate=bill.date,sourceFee="50",paidManual=false)
+        val both=draft.allocate(listOf(a,b),unit).followReceipt(unit)
+        assertEquals("18400",both.receipt(unit));assertEquals("18450",both.paid)
+        assertEquals("10050",both.allocate(listOf(a),unit).followReceipt(unit).paid)
+        val changed=both.copy(paid="12000",paidManual=true).allocate(listOf(a,b.copy(principal="5000",fee="0")),unit).followReceipt(unit)
+        assertEquals("12000",changed.paid);assertEquals("15100",changed.receipt(unit))
+        val mixed=changed.copy(interest="75",enteredComponents=setOf("interest")).allocate(listOf(a,b.copy(fee="")),unit)
+        assertEquals("75",mixed.interest);assertEquals("18000",mixed.principal);assertEquals("",mixed.receipt(unit))
+        assertEquals("18400",mixed.allocate(listOf(a,b),unit,reset=true).receipt(unit))
+        assertEquals("18450",both.copy(debitObserved=true).allocate(listOf(a),unit).followReceipt(unit).paid)
+    }
+
     @Test fun dateGroupPrefillsEveryTargetWithoutGuessingUnknownAmounts() {
         val context=FinancialDraftContext("REPAY","card")
         assertNotEquals(context.slot(),context.copy(paymentDate="2026-11-05").slot())

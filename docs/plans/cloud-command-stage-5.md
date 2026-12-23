@@ -8,7 +8,7 @@
 
 按[用户决定 7.1](financial-account-ui-plan.md#71-用户决定2026-11-04)，本轮不添加 `CommandPreviewScreen` 金融对象导航回调或 `CommandFlowTest` 对象跳转流程；用户自行进入对应账户查看。已核对 `ui/features/command/`：现有金融预览显示的是业务对象、步骤和事实，没有引用被移除的旧 tab 标签或页尾入口，因此阶段 1 未修改云端 UI 代码；金融 UI 阶段 2 在 `CommandFinanceViews.kt` / `CommandEffectViews.kt` 同步循环还款计划和共同月付款术语，协议、校验和对象跳转边界不变。阶段 1/2 的路径文案更新不代表完整云端设备验收；阶段 3 的相关复验另见下段。
 
-金融账户 UI 阶段 3 同步：`financialRepayment.save` / `.confirm` 的步骤预览先显示付款账户、实扣、清偿状态、余额和分配目标，再显示完整资料；信息来自该步骤快照。save 仍只记实际付款及待确认组成，confirm 仍需手机端明确勾选平台事实；UI 建议值不成为命令默认值。无新增金融对象跳转。相关验证为 `CommandFinanceExecutionTest#manualBorrowingContractAllocationAndRepayment`、`CommandFlowTest#financeCombinationPreviewAcrossLooks` 和新增还款预览方法；结果见 Android README 的金融 UI 阶段 3。
+金融账户 UI 阶段 3 同步：`financialRepayment.save` / `.confirm` 的步骤预览先显示付款账户、实扣、清偿状态、余额和分配目标，再显示完整资料；信息来自该步骤快照。save 仍只记实际付款及待确认组成，confirm 仍需手机端明确勾选平台事实；UI 建议值不成为命令默认值。后续多期提前结清支持由完整分配计算确认合计，平台事实仍需手机确认，详见命令协议。无新增金融对象跳转。相关验证为 `CommandFinanceExecutionTest#manualBorrowingContractAllocationAndRepayment`、`CommandFlowTest#financeCombinationPreviewAcrossLooks` 和新增还款预览方法；结果见 Android README 的金融 UI 阶段 3。
 
 ## 命令清单与适配对应
 

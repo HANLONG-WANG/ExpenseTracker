@@ -178,6 +178,26 @@ class CommandFinanceExecutionTest {
         assertEquals("EXPENSE",r.financialReviewState(book).ledger.visibleById.getValue(debit).kind)
     }
 
+    @Test fun earlyDeferredFeeAndWaiverUseActualChargesAndUndoTogether()=runBlocking<Unit>{
+        val (book,bank)=setup()
+        val card=card(book,"カード",10000)
+        r.commitFinancialRule(r.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))))
+        val category=r.saveCategory(book,"買物",EntryKind.EXPENSE,null)
+        val event=r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,amount="30000",date="2026-11-02",cardPaymentChoice="DEFERRED",cardPaymentMonth="2027-02"))
+        val plan=r.commitManualFinancialPlan(r.previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"分割",FinanceMode.INSTALLMENT,
+            listOf(KnownBillInput("2026-12-10",10400,10000,400,bank)),10000,true)))!!
+        val f=r.financialReviewState(book).finance
+        val deferred=f.bills.single{it.planId==f.plans.single{p->p.sourceEventId==event}.id}
+        val installment=f.bills.single{it.planId==plan}
+        val payment=FinancialRepaymentInput(bank,card,Money(Currency.JPY,40300),"2026-11-02",clearingDate="2026-11-02",type=RepaymentType.EARLY,
+            allocations=listOf(RepaymentAllocationInput(deferred.id,null,30000,0,300,finalBillFeeMinor=300),RepaymentAllocationInput(installment.id,null,10000,0,0,finalBillFeeMinor=0)))
+        cycle(book,listOf(CommandStep("repay","financialRepayment.confirm",1,JsonObject(encoded(payment).jsonObject-"platformConfirmed")))){_,saved->
+            val p=saved.ledger.repayments.single()
+            assertEquals(40300L,p.receivedMinor);assertEquals(40000L,p.principalMinor);assertEquals(300L,p.feeMinor)
+            assertTrue(saved.ledger.financialAccountSummary(saved.finance,card,p.clearingDate!!).rows.all{it.outstanding.settled&&it.cashRequiredMinor==0L})
+        }
+    }
+
     @Test fun pendingRepaymentRejectsOverAllocationLocallyAndThroughCloudCommand()=runBlocking<Unit> {
         val (b,bank)=setup();val debt=card(b,"待确认",2000)
         val plan=checkNotNull(r.commitManualFinancialPlan(r.previewManualFinancialPlan(b,ManualFinancialPlanInput(debt,"两期",FinanceMode.SINGLE,

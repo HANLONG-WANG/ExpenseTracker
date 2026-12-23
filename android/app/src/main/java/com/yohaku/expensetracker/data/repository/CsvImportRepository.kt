@@ -95,6 +95,7 @@ suspend fun LedgerRepository.undoCsvBatch(bookId:String,batchId:String)=db.withT
     require(selected.isNotEmpty()){"本批次没有可撤销的记录 / このバッチに取り消せる記録はありません"}
     // Follow the same refund linkage as deleting a purchase from its detail page.
     val events=(selected+selected.flatMap{s.linkedLifecycleRefunds(it,false)}).distinctBy{it.id}
+    s.requireSettlementShares(events.map{it.id}.toSet())
     val group=trashEntrySet(bookId,events)
     db.csvImportDao().putBatch(batch.copy(undoGroupId=group))
 }

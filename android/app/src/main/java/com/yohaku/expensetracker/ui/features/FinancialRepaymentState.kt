@@ -10,7 +10,7 @@ import com.yohaku.expensetracker.domain.model.Money
 
 private fun Long.plain(currency:Currency)=Money(currency,this).decimal.toPlainString()
 
-@Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="",val credited:String="",val creditEvidence:String="")
+@Serializable internal data class AllocationDraft(val billId:String?=null,val contractId:String?=null,val principal:String="",val interest:String="",val fee:String="",val credited:String="",val creditEvidence:String="",val settleBill:Boolean=false)
 internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:EventEntity?) =
     scope.rows.sortedBy{it.bill.id}.joinToString("|") {
         "${it.bill.id}:${it.bill.revision}:${it.outstanding.totalMinor}:${it.rollingMinor}"
@@ -29,17 +29,43 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
     val debitObserved:Boolean=false,val confirmationChoice:Boolean?=null,val suggestedReceipt:Boolean=false,
     val explainedInSource:String="",val paymentEvidence:String="",val receiptEntered:Boolean=false,
     val platformDate:String?=null,val cashOnly:Boolean=false,val periodOnly:Boolean=false,val enteredComponents:Set<String> = emptySet(),val eventRevision:Int?=null,val requestVersion:Int?=null,
-    val suggestion:RepaymentSuggestionSnapshot?=null
+    val suggestion:RepaymentSuggestionSnapshot?=null,
+    val allocationsEdited:Boolean=false,val paidManual:Boolean?=null,val dateManual:Boolean=false
 ) {
     fun snapshot(basis:String)=RepaymentSuggestionSnapshot(basis,paid,principal,interest,fee,rows)
-    val paidEdited get()=suggestion?.paid!=paid
-    val untouched get()=suggestion!=null && suggestion==snapshot(suggestion.basis)
-    fun reallocated(fresh:RepaymentDraft)=copy(paid=if(paidEdited)paid else fresh.paid,
+    val paidEdited get()=paidManual?:(suggestion?.paid!=paid)
+    val untouched get()=!debitObserved && !paidEdited && !allocationsEdited && enteredComponents.isEmpty() && !receiptEntered && suggestion!=null && suggestion==snapshot(suggestion.basis)
+    fun reallocated(fresh:RepaymentDraft)=copy(paid=if(paidEdited || debitObserved || existing!=null)paid else fresh.paid,
         principal=fresh.principal,interest=fresh.interest,fee=fresh.fee,rows=fresh.rows,singleTarget=fresh.singleTarget,
         interestManual=fresh.interestManual,interestDerived=fresh.interestDerived,enteredComponents=emptySet(),
-        requestVersion=fresh.requestVersion,suggestion=fresh.suggestion)
+        requestVersion=fresh.requestVersion,suggestion=fresh.suggestion,allocationsEdited=false)
+    // Automatic receipt is display-only until the user attests the split. Keeping it out of
+    // received preserves the partial-payment and joint-period inference paths.
+    val manualReceipt get()=receiptEntered || received.isNotBlank()
+    fun receipt(currency:Currency):String = when {
+        manualReceipt->received
+        periodOnly || rows.isEmpty()->""
+        else->sumAmounts(currency,listOf(principal,interest,fee))
+    }
+    fun allocate(selected:List<AllocationDraft>,currency:Currency,reset:Boolean=false):RepaymentDraft {
+        val locked=if(reset)emptySet() else enteredComponents
+        fun column(name:String,old:String,part:(AllocationDraft)->String)=
+            if(name in locked)old else sumAmounts(currency,selected.map(part))
+        return copy(rows=selected,singleTarget=false,periodOnly=false,allocationsEdited=true,
+            principal=column("principal",principal){it.principal},interest=column("interest",interest){it.interest},
+            fee=column("fee",fee){it.fee},enteredComponents=locked,interestDerived=false,interestManual="interest" in locked,
+            received=if(reset)"" else received,receiptEntered=!reset&&receiptEntered)
+    }
+    fun followReceipt(currency:Currency):RepaymentDraft {
+        if(paidEdited || debitObserved || existing!=null)return this
+        return copy(paid=sumAmounts(currency,listOf(receipt(currency),sourceFee.ifBlank{"0"})),paidManual=false)
+    }
+    fun earlyDate(today:String):RepaymentDraft {
+        if(dateManual || debitObserved || existing!=null || date<=today)return this
+        return copy(date=today,clearingDate=if(clearingDate==date)today else clearingDate)
+    }
     fun withReceiptInterest(currency:Currency):RepaymentDraft {
-        if(interestManual || (!interestDerived && interest.isNotBlank()) || suggestedReceipt)return this
+        if(allocationsEdited || interestManual || (!interestDerived && interest.isNotBlank()) || suggestedReceipt)return this
         fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
         val receivedMinor=minor(received)
         val principalMinor=minor(principal)
@@ -50,6 +76,11 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
     }
     fun canShareComposition():Boolean=rows.isEmpty()||rows.singleOrNull()?.let{it.principal==principal&&it.interest==interest&&it.fee==fee}==true
     fun withSingleAllocation():RepaymentDraft=if(singleTarget==true)copy(rows=rows.map{it.copy(principal=principal,interest=interest,fee=fee)})else this
+}
+
+internal fun sumAmounts(currency:Currency,values:List<String>):String {
+    if(values.isEmpty() || values.any{it.isBlank()})return ""
+    return runCatching{values.fold(0L){sum,v->Math.addExact(sum,Money.parse(v,currency).minor)}.plain(currency)}.getOrDefault("")
 }
 
 /** Reuses per-bill evidence; unknown amounts stay unfilled. */

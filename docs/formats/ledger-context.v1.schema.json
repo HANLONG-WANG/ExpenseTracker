@@ -60,6 +60,15 @@
                   "type": "string"
                 }
               },
+              "pendingCreditedMinor": { "type": ["integer", "null"] },
+              "outstandingMinor": { "type": ["integer", "null"] },
+              "outstandingPrincipalMinor": { "type": ["integer", "null"] },
+              "outstandingFeeMinor": { "type": ["integer", "null"] },
+              "paidFeeMinor": { "type": "integer", "minimum": 0 },
+              "feeUnknown": { "type": "boolean" },
+              "suggestedPrincipalMinor": { "type": ["integer", "null"] },
+              "suggestedInterestMinor": { "type": ["integer", "null"] },
+              "suggestedFeeMinor": { "type": ["integer", "null"] },
               "cashRequiredMinor": {
                 "type": [
                   "integer",
@@ -192,5 +201,5 @@
     "items",
     "contextDigest"
   ],
-  "description": "financial_request exposes originalPeriod, version, paymentDate, dateSource, payer, coverage, amountSource, basis, asOf, localMinor, comparableMinor, totalsMatch and detailsVerified. nextRequestIds identifies period funding replacing covered bills. financial_bill exposes pendingCreditedMinor and outstandingMinor alongside cashRequiredMinor. Remaining funding deducts each evidenced target credit once, including a documented credit whose principal/charges are not yet known."
+  "description": "financial_request exposes originalPeriod, version, paymentDate, dateSource, payer, coverage, amountSource, basis, asOf, localMinor, comparableMinor, totalsMatch and detailsVerified. nextRequestIds identifies period funding replacing covered bills. financial_bill exposes pendingCreditedMinor, outstandingMinor, outstandingPrincipalMinor, outstandingFeeMinor, paidFeeMinor and feeUnknown alongside cashRequiredMinor. suggestedPrincipalMinor, suggestedInterestMinor and suggestedFeeMinor are payment suggestions net of attributable pending credits, not platform confirmation. Remaining funding deducts each evidenced target credit once, including a documented credit whose principal/charges are not yet known."
 }

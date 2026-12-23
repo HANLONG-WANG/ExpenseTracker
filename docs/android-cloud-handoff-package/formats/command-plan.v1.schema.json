@@ -11490,6 +11490,17 @@
                                     }
                                 ]
                             },
+                            "finalBillFeeMinor": {
+                                "anyOf": [
+                                    {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
                             "interestMinor": {
                                 "anyOf": [
                                     {
@@ -12124,6 +12135,17 @@
                                 ]
                             },
                             "feeMinor": {
+                                "anyOf": [
+                                    {
+                                        "minimum": 0,
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "finalBillFeeMinor": {
                                 "anyOf": [
                                     {
                                         "minimum": 0,

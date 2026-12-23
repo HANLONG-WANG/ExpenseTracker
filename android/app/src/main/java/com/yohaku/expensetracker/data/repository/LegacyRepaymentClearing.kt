@@ -16,7 +16,7 @@ internal fun FinancialReviewState.savedRepaymentInput(payment:FinancialRepayment
     val base=Currency.valueOf(ledger.book.currency)
     fun money(n:Long?,currency:Currency=unit)=n?.let{Money(currency,it)}
     val allocations=ledger.repaymentAllocations.filter{it.eventId==event.id}.map{
-        RepaymentAllocationInput(it.billId,it.contractId,it.principalMinor,it.interestMinor,it.feeMinor,money(it.creditedMinor),it.creditEvidence)
+        RepaymentAllocationInput(it.billId,it.contractId,it.principalMinor,it.interestMinor,it.feeMinor,money(it.creditedMinor),it.creditEvidence,it.finalBillFeeMinor)
     }
     return FinancialRepaymentInput(event.accountId,payment.debtAccountId,Money(source,event.amountMinor),event.date,
         money(payment.receivedMinor),money(payment.principalMinor),money(payment.interestMinor),money(payment.feeMinor),money(payment.feeBaseMinor,base),

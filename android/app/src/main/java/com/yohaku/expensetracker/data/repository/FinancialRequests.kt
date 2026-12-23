@@ -98,7 +98,24 @@ internal fun BookSnapshot.requestFunding(f:FinancialGraph,rows:List<FinancialSta
     val uncertainPeriod=platform && r.basis=="remaining" && periodPayments.any{p->
         visibleById.getValue(p.eventId).date<=OffsetDateTime.parse(r.asOf).toLocalDate().toString()
     }
-    val gross=if(unknownCutoff||uncertainPeriod)null else if(platform)remainingRequest(requireNotNull(r.amountMinor),paid,facts.reflected)
+    // An older platform total may still include the original installment charges. Reconcile
+    // only a fully explained change; keep unrelated differences in the platform total.
+    val platformDue=if(platform && !unknownCutoff && !uncertainPeriod) {
+        val due=remainingRequest(requireNotNull(r.amountMinor),paid,facts.reflected)
+        val finalRows=appliedRepaymentAllocations().filter{it.finalBillFeeMinor!=null && it.billId in ids &&
+            facts.reflected.none{p->p.eventId==it.eventId && p.billId==it.billId}}
+        if(finalRows.isEmpty() || due==null)due else {
+            val delta=finalRows.sumOf{a->
+                val bill=selected.first{it.bill.id==a.billId}.bill
+                val prior=billOutstanding(bill,a.eventId)
+                requireNotNull(a.finalBillFeeMinor)-prior.paidFeeMinor-(prior.feeMinor?:0L)
+            }
+            val local=selected.map{it.rollingMinor}.knownTotal()?.let{it+facts.adjustments.sumOf{a->a.minor}}
+            val original=r.amountMinor-(paid.orEmpty()-facts.reflected.toSet()).sumOf{it.minor}
+            if(local!=null && original+delta==local)local.coerceAtLeast(0) else due
+        }
+    }else null
+    val gross=if(platform)platformDue
         else if(selected.isEmpty()&&!facts.detailsVerified&&facts.adjustments.isEmpty())null
         else selected.map{it.rollingMinor}.knownTotal()?.let{Math.addExact(it,facts.adjustments.sumOf{a->a.minor}).coerceAtLeast(0)}
     val amount=gross?.let{(it-periodPayments.sumOf{p->requireNotNull(p.periodCreditMinor)}).coerceAtLeast(0)}

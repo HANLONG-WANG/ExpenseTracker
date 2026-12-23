@@ -206,6 +206,8 @@ suspend fun LedgerRepository.previewFinancialBillConfirmation(bookId:String,bill
     val old=state.finance.bills.firstOrNull{it.id==billId}?:error("账单不存在 / 請求がありません")
     require(old.active){"此预测已退出当前计划 / この予測は現在のプランから除外されています"}
     validateKnownBill(input);requirePaymentAccount(bookId,input.paymentAccountId)
+    if(state.ledger.appliedRepaymentAllocations().any{it.billId==old.id&&it.finalBillFeeMinor!=null})
+        require(input.principalMinor==old.principalMinor){"请先核对提前结清记录，再调整本金 / 元金を変更する前に繰上完済の記録を確認してください"}
     val next=old.copy(paymentAccountId=input.paymentAccountId,confirmedDate=input.date,confirmedPrincipalMinor=input.principalMinor,
         confirmedFeeMinor=input.feeMinor,confirmedTotalMinor=input.totalMinor,confirmedAt=clock.millis(),revision=Math.addExact(old.revision,1))
     val unchanged=old.totalMinor==next.totalMinor&&old.principalMinor==next.principalMinor&&old.feeMinor==next.feeMinor&&

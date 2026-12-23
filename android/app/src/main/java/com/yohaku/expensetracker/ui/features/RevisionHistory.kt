@@ -147,7 +147,8 @@ private sealed interface HistoryRead{
                     if(br?.paymentType!=dr.paymentType)field(word("还款类型","返済種別"),br?.let{repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(it.paymentType))}.orEmpty(),repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(dr.paymentType)))
                     @Composable fun allocationSummary(rows:List<FinancialRepaymentAllocationEntity>)=rows.map{row->
                         val target=listOfNotNull(row.billId,row.contractId).joinToString(" · "){id->s.contracts.firstOrNull{it.id==id}?.name?:id.take(8)}
-                        target+" · "+repaymentComposition(repaid(row.principalMinor),repaid(row.interestMinor),repaid(row.feeMinor))
+                        target+" · "+repaymentComposition(repaid(row.principalMinor),repaid(row.interestMinor),repaid(row.feeMinor))+
+                            row.finalBillFeeMinor?.let{word(" · 结清累计息费 ","・完済時の利息・手数料累計 ")+repaid(it)}.orEmpty()
                     }.joinToString("\n")
                     if(change.beforeDetails?.repaymentAllocations!=change.afterDetails?.repaymentAllocations)field(word("清偿分配","返済の充当"),allocationSummary(change.beforeDetails?.repaymentAllocations.orEmpty()),allocationSummary(change.afterDetails?.repaymentAllocations.orEmpty()))
                 }
