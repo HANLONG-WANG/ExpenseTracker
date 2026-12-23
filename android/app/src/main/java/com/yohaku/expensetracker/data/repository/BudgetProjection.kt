@@ -20,15 +20,31 @@ fun BookSnapshot.budgetLimit(month:String,categoryId:String?=null):Long? {
     if(latest!=null)return latest.amountMinor
     return if(categoryId==null&&month>=book.startDate.take(7))book.budgetMinor else null
 }
+/** Unpaid recurring costs that count against this month's budget. */
+fun BookSnapshot.budgetPending(month:String,categoryIds:Set<String>?=null)=pendingOccurrences().filter{o->
+    o.scheduledDate.startsWith(month)&&(categoryIds==null||o.categoryId in categoryIds)&&!activities.any{it.id==o.activityId&&it.deletedAt==null&&it.excludeMonthly}}
+
+/** The one budget figure shown everywhere: limit − spent − what is still to pay. [unknownCount] costs have no amount yet,
+ * so [leftMinor] is an upper bound while it is above zero. */
+data class BudgetHeadline(val limitMinor:Long?,val spentMinor:Long,val knownReserveMinor:Long,val unknownCount:Int) {
+    val leftMinor get()=limitMinor?.let{Math.subtractExact(Math.subtractExact(it,spentMinor),knownReserveMinor)}
+}
+fun BookSnapshot.budgetHeadline(month:String,categoryId:String?=null):BudgetHeadline {
+    val projection=budgetProjection(month,categoryId)
+    val pending=budgetPending(month,categoryId?.let(::budgetCategoryIds))
+    return BudgetHeadline(projection.limitMinor,projection.spentMinor,
+        pending.fold(projection.activityReserveMinor){sum,o->Math.addExact(sum,o.baseMinor?:0L)},pending.count{it.baseMinor==null})
+}
+private fun BookSnapshot.budgetCategoryIds(id:String)=setOf(id)+categories.filter{it.parentId==id}.map{it.id}
 fun BookSnapshot.budgetProjection(month:String,categoryId:String?=null):BudgetProjection {
     YearMonth.parse(month)
-    val ids=categoryId?.let{id->setOf(id)+categories.filter{it.parentId==id}.map{it.id}}
+    val ids=categoryId?.let(::budgetCategoryIds)
     val expenses=visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.date.startsWith(month)&&(ids==null||it.categoryId in ids)}
     val all=expenses.fold(0L){sum,e->Math.addExact(sum,netExpense(e))}+
         if(ids==null)visibleComponents().filter{it.date.startsWith(month)}.sumOf{it.baseMinor}else 0L
     val independent=expenses.filter{excludedFromMonthly(it)}.fold(0L){sum,e->Math.addExact(sum,netExpense(e))}+
         if(ids==null)visibleComponents().filter{it.date.startsWith(month)&&excludedFromMonthly(visibleById.getValue(it.eventId))}.sumOf{it.baseMinor}else 0L
-    val pending=pendingOccurrences().filter{o->o.scheduledDate.startsWith(month)&&(ids==null||o.categoryId in ids)&&!activities.any{it.id==o.activityId&&it.deletedAt==null&&it.excludeMonthly}}
+    val pending=budgetPending(month,ids)
     val fixed=if(pending.any{it.baseMinor==null})null else pending.fold(0L){sum,o->Math.addExact(sum,o.baseMinor!!)}
     val activityReserve=if(categoryId!=null)0L else reserves.filter{r->r.date.startsWith(month)&&activities.any{it.id==r.activityId&&!it.excludeMonthly&&!it.ended}}.fold(0L){sum,r->
         val duplicate=pending.firstOrNull{it.id==r.occurrenceId}?.baseMinor?:0L

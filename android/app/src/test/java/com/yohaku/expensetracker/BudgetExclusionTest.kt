@@ -31,6 +31,14 @@ class BudgetExclusionTest {
         assertEquals(1,s.provisionalExpenseCount("2026-10"));assertEquals(1,s.monthlySummary("2026-10","").provisionalExpenseCount)
         assertEquals(100L,s.monthlySummary("2026-10","").budgets.first().spentMinor)
     }
+    @Test fun headlineSubtractsKnownPendingAndCountsCostsWithoutAmount() {
+        fun due(id:String,minor:Long?,activity:String?=null)=OccurrenceEntity("b",id,"rule","2026-10-25",id,"bank","c","JPY",minor,minor,minor==null,activityId=activity)
+        val s=snapshot().copy(occurrences=listOf(due("rent",800),due("power",null),due("hotel",900,"independent")))
+        val h=s.budgetHeadline("2026-10")
+        assertEquals(BudgetHeadline(5000,100,800,1),h);assertEquals(4100L,h.leftMinor)
+        assertNull(s.budgetProjection("2026-10").availableMinor)
+        assertNull(s.budgetHeadline("2026-10","c").leftMinor)
+    }
     @Test fun calendarUsesSeparateActualAndBudgetDailyTotalsAndPaceExcludesStandaloneSpending() {
         val s=snapshot()
         assertEquals(1650L,s.dailyExpense(s.visibleEvents)[date]);assertEquals(100L,s.dailyExpense(s.visibleEvents,budgetOnly=true)[date])
