@@ -67,6 +67,20 @@ class ActivityManagementStorageTest {
         assertTrue(r.mediaFile(file).exists());assertEquals(independent,snapshot(other))
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
     }
+    @Test fun deletionListsMonthsThatOnlyHoldReservedOrPlannedMoney()=runBlocking {
+        val b=r.createBook("旅行",Currency.JPY);r.setActivityMode(b,true)
+        val a=r.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-10-01")
+        val c=r.saveCategory(b,"食事",EntryKind.EXPENSE,null);r.dao.putBudget(BudgetEntity(b,"2026-10",c,c,10000))
+        val activity=r.saveActivity(b,"秋の旅","2026-10-01","2026-11-30",null,false)
+        r.saveRecurrence(b,RecurrenceInput("入場料",a,c,null,null,true,RecurrenceFrequency.MONTHLY,"2026-10-17",endDate="2026-10-31",activityId=activity))
+        assertTrue(r.commitReserve(r.previewReserve(b,ReserveInput(activity,"交通","2026-11-20",Money(Currency.JPY,2000),a,Money(Currency.JPY,2000)))))
+        val review=r.previewActivityDeletion(b,activity)
+        assertEquals(listOf("2026-10","2026-11"),review.budgetMonths.map{it.first.month})
+        val (planned,reserved)=review.budgetMonths
+        assertNull(planned.first.fixedReserveMinor);assertEquals(0L,planned.second.fixedReserveMinor)
+        assertEquals(2000L,reserved.first.activityReserveMinor);assertEquals(0L,reserved.second.activityReserveMinor)
+        assertEquals(1,review.categoryBudgets.single{it.month=="2026-10"}.before.pendingCount)
+    }
     @Test fun originalFactsCanBeCorrectedButDeletedActivityCannotReceiveNewFactsOrBeResurrected()=runBlocking {
         val x=seed();assertTrue(r.commitActivityDeletion(r.previewActivityDeletion(x.b,x.activity)))
         val old=EntryDraft(id=x.event,accountId=x.a,categoryId=x.c,amount="6000",date="2026-10-14",activityId=x.activity,treatEnabled=true,treatFriends=listOf(x.friend))

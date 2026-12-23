@@ -44,6 +44,7 @@ import java.time.YearMonth
     YPageHeader(pageName("budget"))
     BudgetOverview(s,vm,month,{month=it},onRecurring,onCategories)
     YList(Modifier.padding(top=10.dp).testTag("budget-monthly")) {
+        YListRow(word("固定支出","固定費"),Modifier.testTag("budget-recurring"),onClick={onRecurring(month)})
         YListRow(word("月计划","月の計画"),Modifier.testTag("budget-monthly-plan"),onClick={vm.navigate("monthly-plan")})
         YListRow(word("月度评语","月の振り返り"),Modifier.testTag("budget-monthly-history"),onClick={vm.navigate("monthly-history")})
     }
