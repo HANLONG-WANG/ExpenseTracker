@@ -64,7 +64,7 @@ import java.io.File
     Column(Modifier.fillMaxSize().scanPaper().safeDrawingPadding().padding(16.dp).testTag("scan-review"),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScanHeading(if (state.editing) word("调整轮廓", "輪郭を調整") else word("确认小票", "レシートを確認"),
-            if (state.editing) "03" else "02", word("关闭", "閉じる"), "scan-review-close", onCancel)
+            word("关闭", "閉じる"), "scan-review-close", onCancel)
         ScanFrame(Modifier.weight(1f).fillMaxWidth().testTag("scan-result-frame")) {
             if (images != null && !busy && (!failed || editable)) {
                 if (state.editing) ScanContourCanvas(images.original, requireNotNull(state.frame), requireNotNull(state.draft), onChange, Modifier.fillMaxSize())
@@ -76,12 +76,11 @@ import java.io.File
         }
         if (!busy && (!failed || editable)) {
             if (state.editing) ScanCaption(
-                if (failed) word("处理失败，可调整轮廓后重新处理", "補正できませんでした。輪郭を調整して再補正してください")
-                else if (geometryUnavailable) word("轮廓不足以处理，请调整左右边缘和上下端线", "輪郭を補正できません。左右の縁と上下の端を調整してください")
+                if (failed) word("处理失败，请调整边框后再应用", "補正できませんでした。枠を調整して適用してください")
+                else if (geometryUnavailable) word("按这个边框无法裁剪，请调整左右边缘和上下端线", "この枠では補正できません。左右の縁と上下の端を調整してください")
                 else if (state.notDetected && !state.hasResult) word("没找到小票，请拖动边框", "レシートが見つかりません。枠をドラッグしてください")
                 else word("拖动控制点贴合边缘 · 拖动时放大", "点を縁に合わせる・ドラッグ中に拡大"),
                 Modifier.fillMaxWidth().testTag("scan-review-hint"), attention = failed || geometryUnavailable || (state.notDetected && !state.hasResult))
-            else ScanCaption(word("检查边缘与文字，确认后使用", "縁と文字を確かめてから使用してください"), Modifier.fillMaxWidth())
         }
         ScanReviewActions(state, busy, failed && !editable, source, onUse, onLeave, onEdit, onRender, onRestore, onCancelEdit)
     }
@@ -98,7 +97,7 @@ import java.io.File
 ) {
     val t = LocalYohaku.current
     val primary: @Composable (Modifier) -> Unit = { modifier ->
-        YButton(if (state.editing) word("重新处理", "再補正") else word("使用", "使用する"),
+        YButton(if (state.editing) word("应用调整", "調整を適用") else word("使用", "使用する"),
             if (state.editing) onRender else onUse, modifier.testTag(if (state.editing) "scan-render" else "scan-use"),
             primary = true, enabled = !busy && !failed && (state.editing || state.hasResult))
     }
@@ -109,19 +108,14 @@ import java.io.File
     val edit: @Composable (Modifier) -> Unit = { modifier ->
         YButton(word("调整轮廓", "輪郭を調整"), onEdit, modifier.testTag("scan-edit"), enabled = !busy && !failed && state.initialized)
     }
-    val cancelEdit: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (state.hasResult) YButton(word("取消调整", "調整をキャンセル"), onCancelEdit, Modifier.weight(1f).testTag("scan-cancel-edit"), enabled = !busy)
-            if (!state.hasResult || source == ScanPhotoSource.CAMERA) leave(Modifier.weight(1f))
-        }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(if (t.id == "objects") 10.dp else 8.dp)) {
         if (state.editing) {
-            if (t.id == "magazine") primary(Modifier.fillMaxWidth())
-            YButton(word("恢复自动结果", "自動補正に戻す"), onRestore, Modifier.fillMaxWidth().testTag("scan-restore"), enabled = !busy && state.automatic != null)
-            if (t.id == "objects") primary(Modifier.fillMaxWidth())
-            cancelEdit()
-            if (t.id == "journal") primary(Modifier.fillMaxWidth())
+            primary(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                YButton(word("恢复自动结果", "自動補正に戻す"), onRestore, Modifier.weight(1f).fillMaxHeight().testTag("scan-restore"), enabled = !busy && state.automatic != null)
+                if (state.hasResult) YButton(word("取消调整", "調整をキャンセル"), onCancelEdit, Modifier.weight(1f).fillMaxHeight().testTag("scan-cancel-edit"), enabled = !busy)
+                if (!state.hasResult || source == ScanPhotoSource.CAMERA) leave(Modifier.weight(1f).fillMaxHeight())
+            }
         } else when (t.id) {
             "journal" -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { edit(Modifier.weight(1f)); leave(Modifier.weight(1f)) }
@@ -145,7 +139,6 @@ import java.io.File
 
 @Composable internal fun ScanReviewWaiting(failed: Boolean, retry: () -> Unit, cancel: () -> Unit, cancellable: Boolean = true) {
     Column(Modifier.fillMaxSize().scanPaper().safeDrawingPadding().padding(16.dp).testTag("scan-review-waiting"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScanCaption(word("小票 · 准备照片", "レシート・写真を準備"), Modifier.fillMaxWidth())
         ScanFrame(Modifier.weight(1f).fillMaxWidth()) {
             ScanStatus(if (failed) word("照片读取或保存失败，请重试", "写真を読み込み・保存できませんでした。再試行してください") else word("正在准备照片…", "写真を準備中…"), processing = !failed,
                 action = if (failed) { { YButton(word("重试", "再試行"), retry, Modifier.testTag("scan-waiting-retry")) } } else null)

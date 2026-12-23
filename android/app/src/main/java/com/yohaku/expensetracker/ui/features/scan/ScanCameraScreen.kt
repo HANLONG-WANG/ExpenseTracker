@@ -114,7 +114,7 @@ private fun Context.activity(): Activity = when (this) {
     }
     val currentPermission = permissionOverride ?: permission
     Column(Modifier.fillMaxSize().scanPaper().safeDrawingPadding().padding(horizontal = 16.dp).testTag("scan-camera")) {
-        ScanHeading(word("扫描小票", "レシートを撮影"), "01", word("返回", "戻る"), "scan-back", onBack)
+        ScanHeading(word("扫描小票", "レシートを撮影"), word("返回", "戻る"), "scan-back", onBack)
         Spacer(Modifier.height(12.dp))
         if (!hasCamera) {
             ScanFrame(Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp)) {
@@ -122,12 +122,12 @@ private fun Context.activity(): Activity = when (this) {
             }
         } else if (currentPermission != CameraPermission.GRANTED) {
             ScanFrame(Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp)) {
-                ScanStatus(word("允许使用相机，即可扫描小票。", "カメラを許可すると、レシートを撮影できます。"), Modifier.testTag("scan-permission"), action = {
+                ScanStatus(word("扫描小票需要使用相机", "レシートの撮影にはカメラが必要です"), Modifier.testTag("scan-permission"), action = {
                     if (currentPermission == CameraPermission.PERMANENTLY_DENIED) {
                         YButton(word("前往系统设置", "設定を開く"), {
                             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                         }, Modifier.testTag("scan-open-settings"), primary = true)
-                    } else YButton(word("允许相机 / 重试", "カメラを許可 / 再試行"), ::askPermission, Modifier.testTag("scan-request-permission"), primary = true)
+                    } else YButton(word("允许使用相机", "カメラを許可"), ::askPermission, Modifier.testTag("scan-request-permission"), primary = true)
                 })
             }
         } else {
@@ -268,18 +268,23 @@ private fun Context.activity(): Activity = when (this) {
                 Box(modifier.testTag("scan-auto-capture")) { YToggle(word("自动拍摄", "自動撮影"), autoCapture, { scope.launch { preferences.setScanAutoCapture(it) } }) }
             }
             val process: @Composable (Modifier) -> Unit = { modifier ->
-                Box(modifier.testTag("scan-auto-process")) { YToggle(word("自动处理", "自動補正"), autoProcess ?: true, { scope.launch { preferences.setScanAutoProcess(it) } }) }
+                Box(modifier.testTag("scan-auto-process")) { YToggle(word("自动裁剪", "自動で切り抜き"), autoProcess ?: true, { scope.launch { preferences.setScanAutoProcess(it) } }) }
             }
             if (stacked) Column { capture(Modifier); process(Modifier) }
             else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { capture(Modifier.weight(1f)); process(Modifier.weight(1f)) }
         }
         if (captureError) ScanCaption(word("拍摄失败，可再次按快门", "撮影に失敗しました。もう一度撮影してください"), Modifier.testTag("scan-capture-error"), attention = true)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            YButton(if (torch) word("补光：开", "ライト：オン") else word("补光：关", "ライト：オフ"), { torch = !torch; source.torch(torch) }, Modifier.weight(1f).testTag("scan-torch"), enabled = torchAvailable && ready && !busy)
-            ScanShutter(ready && active && !busy && autoProcess != null, busy, ::shoot)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                YText(if (autoProcess == false) word("拍后原图直出", "撮影後そのまま") else word("拍后自动裁剪展平", "撮影後に自動補正"), 10, color = t.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                // Without a flash there is nothing to switch.
+                if (torchAvailable) {
+                    val on = word("已开启", "オン"); val off = word("已关闭", "オフ")
+                    YIconAction("bolt", word("补光", "ライト"), { torch = !torch; source.torch(torch) }, Modifier.testTag("scan-torch").semantics { stateDescription = if (torch) on else off },
+                        enabled = ready && !busy, active = torch)
+                }
             }
+            ScanShutter(ready && active && !busy && autoProcess != null, busy, ::shoot)
+            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -328,6 +333,9 @@ private fun Context.activity(): Activity = when (this) {
     }
 }
 
+/** Lets device tests read the live outline; screen readers have nothing to say about it. */
+internal val ScanContourPoints = SemanticsPropertyKey<Int>("ScanContourPoints")
+
 @Composable internal fun ScanContourOverlay(frame: ScanCameraFrame?, modifier: Modifier = Modifier) {
     val t = LocalYohaku.current
     val outline = frame?.outline.orEmpty()
@@ -346,7 +354,7 @@ private fun Context.activity(): Activity = when (this) {
         }
         lastTick = 0L
     }
-    Canvas(modifier.testTag("scan-outline").semantics { contentDescription = "contour:${outline.size}" }) {
+    Canvas(modifier.testTag("scan-outline").semantics { this[ScanContourPoints] = outline.size }) {
         val (points, alpha) = drawing
         if (points.isNotEmpty()) {
             val path = Path().apply {

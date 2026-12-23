@@ -33,7 +33,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun ScanHeading(title: String, step: String, action: String, tag: String, onAction: () -> Unit) {
+@Composable internal fun ScanHeading(title: String, action: String, tag: String, onAction: () -> Unit) {
     val t = LocalYohaku.current
     when (t.id) {
         "journal" -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -41,7 +41,6 @@ import com.yohaku.expensetracker.ui.theme.*
             Column(Modifier.weight(1f).drawBehind {
                 drawLine(t.warm, Offset.Zero.copy(y = size.height), Offset(size.width, size.height - 2.dp.toPx()), 1.dp.toPx())
             }.padding(bottom = 6.dp)) {
-                YText(word("小票手帖", "レシートノート"), 11, color = t.warm)
                 YText(title, 22, lineHeightMultiplier = 1.3f)
             }
             YButton(action, onAction, Modifier.testTag(tag))
@@ -50,16 +49,11 @@ import com.yohaku.expensetracker.ui.theme.*
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ScanSymbol(Modifier.size(40.dp), false)
             Column(Modifier.weight(1f)) {
-                YText(word("小票收纳", "レシートの整理"), 10, color = t.muted)
                 YText(title, 19, lineHeightMultiplier = 1.3f)
             }
             YButton(action, onAction, Modifier.testTag(tag))
         }
         else -> Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                YText(word("YOHAKU / 小票", "YOHAKU / レシート"), 10, letterSpacing = 1.2f)
-                YText(step, 12, number = true)
-            }
             Row(Modifier.fillMaxWidth().border(1.dp, t.line).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 YText(title, 22, Modifier.weight(1f), lineHeightMultiplier = 1.3f)
                 YButton(action, onAction, Modifier.testTag(tag))
