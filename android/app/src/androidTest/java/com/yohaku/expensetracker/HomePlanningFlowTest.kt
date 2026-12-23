@@ -96,8 +96,8 @@ class HomePlanningFlowTest {
             runBlocking{assertTrue(repo.commitBudget(repo.previewBudget(book,"2026-10",null,null)))}
             ui.runOnIdle{vm.navigate("budget")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.budgetLimit("2026-10")==null&&!vm.busy.value}
-            ui.onNodeWithTag("lead-amount").assertTextContains(if(language=="ja")"未設定・未補足"else"未设置 / 待补齐",substring=true)
-            shot("$theme-$language-unset-budget","lead-cover")
+            ui.onNodeWithTag("budget-hero-title").assertTextEquals(if(language=="ja")"今月の支出"else"本月已花")
+            shot("$theme-$language-unset-budget","budget-hero")
             assertEquals(168900L,runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.balance(final.accounts.single()))
 
         }

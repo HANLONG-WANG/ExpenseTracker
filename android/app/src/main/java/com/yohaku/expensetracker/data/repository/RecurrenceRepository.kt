@@ -16,7 +16,7 @@ data class RecurrenceInput(val name:String,val accountId:String,val categoryId:S
 suspend fun LedgerRepository.saveRecurrence(bookId:String,input:RecurrenceInput):String=db.withTransaction {
     val book=dao.book(bookId)?:error("账本不存在 / 帳簿がありません")
     require(input.name.isNotBlank()){ "请输入名称 / 名前を入力してください" }
-    val old=input.id?.let{dao.recurrence(bookId,it)?:error("周期规则不存在 / 定期ルールがありません")}
+    val old=input.id?.let{dao.recurrence(bookId,it)?:error("固定支出不存在 / 固定費がありません")}
     val account=dao.account(bookId,input.accountId)?:error("账户不属于本账本 / 別の帳簿の口座です")
     val category=dao.category(bookId,input.categoryId)?:error("分类不属于本账本 / 別の帳簿のカテゴリです")
     require((account.active||old?.accountId==account.id)&&account.type!=AccountType.LOAN.name&&(categoryEnabled(bookId,category.id)||old?.categoryId==category.id)&&category.kind==EntryKind.EXPENSE.name){"请选择未归档的支出分类和可用的消费付款账户 / アーカイブされていない支出カテゴリと有効な支払口座を選択してください"}
@@ -63,7 +63,7 @@ suspend fun LedgerRepository.ensureOccurrences(bookId:String,month:String,recurr
     }
 }
 suspend fun LedgerRepository.cancelOccurrence(bookId:String,id:String)=db.withTransaction {
-    val old=dao.occurrence(bookId,id)?:error("周期实例不存在 / 定期予定がありません")
+    val old=dao.occurrence(bookId,id)?:error("这期固定支出不存在 / 固定費の予定がありません")
     dao.putOccurrence(old.copy(status="CANCELLED"))
 }
 fun RecurrenceEntity.includesScheduledDate(value:String,activity:ActivityEntity?):Boolean {
@@ -76,7 +76,7 @@ private fun OccurrenceEntity.pendingFrom(rule:RecurrenceEntity)=
 
 /** Explicitly undo a user's cancellation; old releases also lacked cancellation reasons. */
 suspend fun LedgerRepository.restoreOccurrence(bookId:String,id:String)=db.withTransaction {
-    val old=dao.occurrence(bookId,id)?:error("周期实例不存在 / 定期予定がありません")
+    val old=dao.occurrence(bookId,id)?:error("这期固定支出不存在 / 固定費の予定がありません")
     require(old.status=="CANCELLED"){"这次待办未被取消 / この予定は取消されていません"}
     val rule=dao.recurrence(bookId,old.recurrenceId)!!
     require(rule.includesScheduledDate(old.scheduledDate,rule.activityId?.let{dao.activity(bookId,it)})){"请先启用规则并确认该日期仍在安排范围内 / ルールを有効にし、この日が予定の範囲内か確認してください"}
@@ -84,7 +84,7 @@ suspend fun LedgerRepository.restoreOccurrence(bookId:String,id:String)=db.withT
     dao.putOccurrence(if(recorded)old.copy(status="COMPLETED")else old.pendingFrom(rule))
 }
 suspend fun LedgerRepository.unlinkOccurrence(bookId:String,id:String)=db.withTransaction {
-    val old=dao.occurrence(bookId,id)?:error("周期实例不存在 / 定期予定がありません")
+    val old=dao.occurrence(bookId,id)?:error("这期固定支出不存在 / 固定費の予定がありません")
     val rule=dao.recurrence(bookId,old.recurrenceId)!!
     dao.putOccurrence(if(rule.includesScheduledDate(old.scheduledDate,rule.activityId?.let{dao.activity(bookId,it)}))old.pendingFrom(rule).copy(eventId=null)else old.copy(status="WITHDRAWN",eventId=null))
 }
@@ -106,11 +106,11 @@ suspend fun LedgerRepository.previewOccurrenceLink(bookId:String,occurrenceId:St
 
 /** One shared preparation for the screen and batch commands; no per-item ledger reload. */
 internal fun prepareOccurrenceLink(snapshot:BookSnapshot,occurrenceId:String,eventId:String):OccurrenceLinkReview {
-    val occurrence=snapshot.occurrences.firstOrNull{it.id==occurrenceId}?:error("周期实例不存在 / 定期予定がありません")
+    val occurrence=snapshot.occurrences.firstOrNull{it.id==occurrenceId}?:error("这期固定支出不存在 / 固定費の予定がありません")
     val event=snapshot.events.firstOrNull{it.id==eventId}?:error("支出不存在 / 支出がありません")
     require(event.kind==EntryKind.EXPENSE.name&&event.deletedAt==null)
-    require(occurrence.status=="PENDING"||occurrence.status=="COMPLETED"&&occurrence.eventId==eventId){"周期实例已完成或取消 / 定期予定は完了・取消済みです"}
-    require(snapshot.occurrences.none{it.eventId==eventId&&it.id!=occurrenceId&&it.status=="COMPLETED"}){"支出已关联其他周期实例 / 他の定期予定に関連済みです"}
+    require(occurrence.status=="PENDING"||occurrence.status=="COMPLETED"&&occurrence.eventId==eventId){"这期固定支出已完成或取消 / 固定費の予定は完了・取消済みです"}
+    require(snapshot.occurrences.none{it.eventId==eventId&&it.id!=occurrenceId&&it.status=="COMPLETED"}){"支出已关联别的固定支出 / 他の固定費の予定に関連済みです"}
     val next=snapshot.copy(occurrences=snapshot.occurrences.map{if(it.id==occurrence.id)it.copy(status="COMPLETED",eventId=event.id)else it})
     val month=occurrence.scheduledDate.take(7)
     return OccurrenceLinkReview(snapshot,occurrence,event,snapshot.budgetProjection(month),next.budgetProjection(month))
@@ -156,7 +156,7 @@ suspend fun LedgerRepository.commitOccurrencePayment(bookId:String,review:Ledger
 fun RecurrenceEntity.editInput()=RecurrenceInput(name,accountId,categoryId,
     amountMinor?.let{Money(Currency.valueOf(currency),it)},null,estimated,RecurrenceFrequency.valueOf(frequency),anchorDate,endDate,id,active,activityId,merchant,merchantId,note,cardPaymentChoice,cardPaymentPeriods)
 suspend fun LedgerRepository.setRecurrenceActive(bookId:String,id:String,active:Boolean)=db.withTransaction {
-    val rule=requireNotNull(dao.recurrence(bookId,id)){"周期规则不存在 / 定期ルールがありません"}
+    val rule=requireNotNull(dao.recurrence(bookId,id)){"固定支出不存在 / 固定費がありません"}
     val book=requireNotNull(dao.book(bookId))
     saveRecurrence(bookId,rule.editInput().copy(active=active,baseAmount=rule.baseMinor?.let{Money(Currency.valueOf(book.currency),it)}))
 }
@@ -166,7 +166,7 @@ suspend fun LedgerRepository.updateOccurrenceCategories(bookId:String,ids:List<S
     val category=requireNotNull(dao.category(bookId,categoryId))
     require(category.kind==EntryKind.EXPENSE.name&&categoryEnabled(bookId,categoryId)){"请选择启用的支出分类 / 有効な支出カテゴリを選択してください"}
     val all=dao.occurrences(bookId).associateBy{it.id}
-    val next=ids.map{requireNotNull(all[it]){"周期实例不存在 / 定期予定がありません"}.copy(categoryId=categoryId)}
+    val next=ids.map{requireNotNull(all[it]){"这期固定支出不存在 / 固定費の予定がありません"}.copy(categoryId=categoryId)}
     next.forEach{dao.putOccurrence(it)}
 }
 

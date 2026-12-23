@@ -55,6 +55,12 @@ class AnalysisFlowTest {
         assertTrue("$tag must be below the sticky header",visible.top>=header.bottom)
         target.performClick()
     }
+    /** The drag handle's own accessibility action, which moves a row by one place. */
+    private fun moveUp(id:String) {
+        val label=if((vm.state.value as AppState.Ready).snapshot!!.book.language=="ja")"上へ" else "上移"
+        ui.runOnIdle{assertTrue(ui.onNodeWithTag("reorder-$id").fetchSemanticsNode().config[SemanticsActions.CustomActions].first{it.label.contains(label)}.action())}
+        ui.waitForIdle()
+    }
     private fun shot(name:String,sheet:Boolean,reset:Boolean=true) {
         if (!visualEnabled()) return
         if(reset)ui.onNodeWithTag(if(sheet)"sheet-scroll"else"page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
@@ -79,72 +85,66 @@ class AnalysisFlowTest {
                 val merchant=repo.saveMerchant(book,"喫茶店")
                 val purchase=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=child,amount="5000",date="2026-10-02",merchant="喫茶店",merchantId=merchant))
                 repo.saveEntry(book,EntryDraft(accountId=account,categoryId=parent,amount="2000",date="2026-10-01",merchant="日常"))
-                repo.saveRefund(book,RefundInput(purchase,Money(Currency.JPY,1000),account,Money(Currency.JPY,1000),Money(Currency.JPY,1000),"2026-11-02",true))
+                val refund=repo.saveRefund(book,RefundInput(purchase,Money(Currency.JPY,1000),account,Money(Currency.JPY,1000),Money(Currency.JPY,1000),"2026-11-02",true))
                 val income=repo.saveCategory(book,"収入",EntryKind.INCOME,null)
                 repo.saveEntry(book,EntryDraft(kind=EntryKind.INCOME,accountId=account,categoryId=income,amount="400",date="2026-10-03"))
                 repo.saveEntry(book,EntryDraft(accountId=account,categoryId=parent,amount="600",date="2026-09-01",merchant="上月消费"))
-                vm.preferences.select(book);Triple(book,parent,merchant)
+                vm.preferences.select(book);listOf(book,parent,merchant,refund)
             }
-            val (book,parent,merchant)=values
+            val (book,parent,merchant,refund)=values
             println("Analysis UI combination: $theme $language book=$book")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("analysis")}
-            ui.onNodeWithTag("analysis-category-$parent").assertDoesNotExist()
+            // The charts are there on the first visit, before anything was chosen.
+            ui.onNodeWithTag("analysis-category-$parent").performScrollTo().assertExists()
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
-            ui.onNodeWithText(text("预算按完整自然月展示，消费筛选不会改写月预算。","予算は暦月全体を表示。支出の絞込は月予算を変更しません。")).performScrollTo().assertExists()
+            ui.onNodeWithTag("budget-hero").assertExists()
             ui.onNodeWithTag("analysis-tab-future").performScrollTo().performClick()
             ui.onNodeWithText(text("这个期间没有已知资金安排。","この期間の既知の資金予定はありません。")).performScrollTo().assertExists()
-            ui.onNodeWithText(text("没有活动资金预留或未完成转账。","シーンの資金確保・未完了の振替はありません。")).performScrollTo().assertExists()
             ui.onNodeWithTag("analysis-tab-spend").performScrollTo().performClick()
             ui.onNodeWithTag("lead-amount").assertTextContains("¥6,000",substring=true)
             shot("$theme-$language-first-choice",false)
-            ui.onNodeWithTag("analysis-choice-CATEGORIES").performScrollTo()
-            shot("$theme-$language-choice-cards",false,false)
-            ui.onNodeWithTag("analysis-choice-CATEGORIES").performScrollTo().performClick()
-            ui.onNodeWithTag("analysis-module-CATEGORIES").assertIsOn()
-            ui.onNodeWithTag("analysis-preview-TREND").performScrollTo().performClick()
-            ui.onNodeWithTag("analysis-trend-chart").performScrollTo().assertExists()
+            ui.pressMenu("analysis-more","analysis-customize")
+            for(module in listOf("CATEGORIES","TREND","MERCHANTS"))ui.onNodeWithTag("analysis-module-$module").assertIsOn()
+            for(module in listOf("ACTIVITIES","COMPARISON"))ui.onNodeWithTag("analysis-module-$module").assertIsOff()
+            sheetTap("analysis-preview-TREND")
+            ui.onNode(hasTestTag("analysis-trend-chart") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).performScrollTo().assertExists()
             assertNull((vm.state.value as AppState.Ready).snapshot!!.analysisPreferences)
             shot("$theme-$language-custom-preview",true,false)
             ui.onNodeWithTag("sheet-close").performClick()
             assertNull((vm.state.value as AppState.Ready).snapshot!!.analysisPreferences)
             ui.onNodeWithTag("lead-amount").assertExists()
-            tap(text("选择分析模块","分析項目を選ぶ"))
-            AnalysisModule.entries.forEach{module->ui.onNodeWithTag("analysis-module-${module.name}").performScrollTo().performClick();ui.onNodeWithTag("analysis-module-${module.name}").assertIsOn()}
-            sheetTap("analysis-up-MERCHANTS")
+            ui.pressMenu("analysis-more","analysis-customize")
+            for(module in listOf("ACTIVITIES","COMPARISON"))sheetTap("analysis-module-$module")
             AnalysisModule.entries.forEach{ui.onNodeWithTag("analysis-module-${it.name}").assertIsOn()}
+            repeat(2){moveUp("MERCHANTS")}
             sheetTap("analysis-pin-TREND")
             restoration.emulateSavedInstanceStateRestore()
             ui.onNodeWithTag("analysis-module-MERCHANTS").assertIsOn()
-            ui.onNodeWithTag("analysis-up-MERCHANTS").assertIsNotEnabled()
-            ui.onNodeWithTag("analysis-pin-TREND").assertIsOn()
-            ui.onNodeWithTag("analysis-order-first").assertTextEquals(text("趋势","推移"))
+            ui.onNodeWithTag("analysis-pin-TREND").assertIsSelected()
+            assertTrue(ui.onNodeWithTag("analysis-module-TREND").getUnclippedBoundsInRoot().top<ui.onNodeWithTag("analysis-module-MERCHANTS").getUnclippedBoundsInRoot().top)
             assertNull((vm.state.value as AppState.Ready).snapshot!!.analysisPreferences)
             shot("$theme-$language-custom-selected",true)
-            ui.onNodeWithTag("analysis-order-summary").performScrollTo()
-            shot("$theme-$language-custom-order",true,false)
             ui.onNodeWithTag("analysis-preferences-save").performScrollTo().performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.analysisPreferences!=null&&!vm.busy.value}
             val selected=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
-            assertEquals(AnalysisModule.MERCHANTS,repo.analysisModules(selected).first());assertEquals(setOf(AnalysisModule.TREND),repo.analysisPins(selected))
+            assertEquals(listOf(AnalysisModule.TREND,AnalysisModule.MERCHANTS),repo.analysisModules(selected).take(2));assertEquals(setOf(AnalysisModule.TREND),repo.analysisPins(selected))
             shot("$theme-$language-analysis",false)
             ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isEmpty()}
             ui.onNodeWithTag("analysis-trend-chart").performScrollTo()
-            ui.onNodeWithTag("trend-selected-value").assertTextEquals("2026-10 · ¥6,000")
-            shot("$theme-$language-trend",false,false)
-            ui.onNodeWithTag("trend-point-2026-10").performTouchInput{click()}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithText(text("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),substring=true).performScrollTo().assertExists()
-            ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithTag("select-trigger-"+text("趋势粒度","推移の単位")).performScrollTo().performClick()
-            ui.onNodeWithTag("select-option-"+text("趋势粒度","推移の単位")+"-1").performScrollTo().performClick()
-            ui.onNodeWithTag("analysis-trend-chart").performScrollTo()
+            // One month opens day by day, days without spending included.
             ui.onNodeWithTag("trend-point-2026-10-01").assertContentDescriptionEquals("2026-10-01 · ¥2,000")
-            ui.onNodeWithTag("trend-point-2026-10-02").assertContentDescriptionEquals("2026-10-02 · ¥4,000")
+            ui.onNodeWithTag("trend-point-2026-10-05").assertContentDescriptionEquals("2026-10-05 · ¥0")
+            ui.onNodeWithTag("trend-selected-value",useUnmergedTree=true).assertTextEquals("¥4,000")
             shot("$theme-$language-daily-trend",false,false)
-
+            ui.press("trend-mode-1")
+            ui.onNodeWithTag("trend-selected-value",useUnmergedTree=true).assertTextEquals("¥6,000")
+            shot("$theme-$language-trend",false,false)
+            ui.press("trend-open")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("event-$refund").performScrollTo().assertExists()
+            ui.onNodeWithTag("sheet-close").performClick()
             ui.onNodeWithTag("analysis-merchant-list").performScrollTo()
-            if(theme=="objects")ui.onNodeWithTag("analysis-merchants-total").assertTextEquals("¥6,000")
             if(theme=="journal") {
                 val layouts=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
                 ui.onNodeWithTag("analysis-merchant-index-0",useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layouts)}
@@ -152,32 +152,25 @@ class AnalysisFlowTest {
             }
             shot("$theme-$language-merchants-module",false,false)
             ui.onNodeWithTag("analysis-merchant-id:$merchant").performClick()
-            ui.onNodeWithText(text("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),substring=true).performScrollTo().assertExists()
+            ui.onNodeWithTag("event-$refund").performScrollTo().assertExists()
             ui.onNodeWithTag("sheet-close").performClick()
             ui.onNodeWithTag("analysis-category-list").performScrollTo()
             shot("$theme-$language-categories-module",false,false)
             ui.onNodeWithTag("analysis-category-$parent").performScrollTo().performClick()
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥6,000")
-            ui.onNodeWithText(text("未细分 · 直接记入一级","内訳未分類・親への直接記録")).performScrollTo().assertIsDisplayed()
+            // A category without any spending is not offered as a filter.
+            ui.onNodeWithTag("analysis-child-"+selected.categories.single{it.parentId==parent&&it.name=="零用途"}.id).assertDoesNotExist()
             sheetTap("analysis-child-UNSPECIFIED")
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥2,000")
             shot("$theme-$language-category-unspecified",true)
-            sheetTap("analysis-child-back")
-            val emptyId=selected.categories.single{it.parentId==parent&&it.name=="零用途"}.id
-            sheetTap("analysis-child-$emptyId")
-            ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥0")
-            ui.onNodeWithText(text("此区间没有记录","この期間の記録はありません")).assertExists()
-            sheetTap("analysis-child-back")
             val childId=selected.categories.single{it.parentId==parent&&it.name=="咖啡"}.id
             sheetTap("analysis-child-$childId")
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥4,000")
-            ui.onNodeWithTag("sheet-title").assertTextEquals("生活 / 咖啡")
-            ui.onNodeWithText(text("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),substring=true).performScrollTo().assertExists()
+            ui.onNodeWithTag("event-$refund").performScrollTo().assertExists()
             shot("$theme-$language-category-child",true)
-            sheetTap("analysis-child-back")
+            sheetTap("analysis-child-ALL")
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥6,000")
-            ui.waitUntil(10000){ui.onAllNodesWithText(text("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),substring=true).fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithText(text("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),substring=true).performScrollTo().assertExists()
+            ui.onNodeWithTag("event-$refund").performScrollTo().assertExists()
             shot("$theme-$language-category",true)
             val purchase=selected.events.single{it.merchant=="喫茶店"&&it.kind=="EXPENSE"}
             ui.onNodeWithTag("event-${purchase.id}").performScrollTo().performClick()
@@ -193,8 +186,8 @@ class AnalysisFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithText("¥4,000").fetchSemanticsNodes().size>=2&&!vm.busy.value}
             assertEquals(5,runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.events.size)
             ui.runOnIdle{vm.navigate("merchants")}
-            ui.onNodeWithTag("merchant-card-$merchant").performScrollTo().performClick()
-            ui.onNodeWithTag("merchant-open-$merchant").performScrollTo().performClick()
+            ui.press("merchant-card-$merchant");ui.press("merchant-open-$merchant")
+            assertEquals("merchants/$merchant",vm.route.value)
             runBlocking{repo.saveMerchantLocation(book,merchant,"入口",35.0,139.0)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.merchantLocations?.size==1}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -224,11 +217,10 @@ class AnalysisFlowTest {
             println("Analysis activity UI: $theme $language")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("analysis")}
-            ui.onNodeWithTag("analysis-activity-$empty").assertExists()
-            ui.onNodeWithTag("analysis-activity-period-$empty").assertTextContains("¥0",substring=true)
+            ui.onNodeWithTag("analysis-activity-period-$empty").assertDoesNotExist()
             ui.onNodeWithTag("analysis-activity-period-$activity").assertTextContains("¥4,000",substring=true)
             ui.onNodeWithTag("analysis-activity-period-daily").assertTextContains("¥2,000",substring=true)
-            ui.onNodeWithTag("analysis-activity-$activity").performScrollTo()
+            ui.onNodeWithTag("analysis-activity-list").performScrollTo()
             shot("$theme-$language-activity-module",false,false)
             ui.onNodeWithTag("analysis-activity-period-$activity").performScrollTo().performClick()
             ui.onNodeWithTag("event-$purchase").assertExists()
@@ -241,7 +233,8 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("event-$daily").assertExists()
             ui.onNodeWithTag("event-$purchase").assertDoesNotExist()
             ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithTag("analysis-activity-open-$activity").performScrollTo().performClick()
+            ui.press("analysis-activity-period-$activity");ui.press("analysis-activity-open-$activity")
+            assertEquals("life/$activity",vm.route.value)
             ui.onNodeWithTag("page-back").assertExists()
             ui.onNode(hasText("¥7,000") and hasAnyAncestor(hasTestTag("activity-cover"))).assertExists()
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -281,15 +274,16 @@ class AnalysisFlowTest {
             ui.runOnIdle{vm.navigate("analysis")}
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value}
-            ui.onNode(hasText("¥60,000") and hasAnyAncestor(hasTestTag("budget-equation"))).assertExists()
+            ui.onNode(hasText("¥60,000") and hasAnyAncestor(hasTestTag("budget-hero"))).assertExists()
             ui.onNodeWithTag("independent-budget-note").assertExists()
             shot("$theme-$language-budget-tab",false)
-            ui.onNodeWithTag("budget-equation").performScrollTo()
-            shot("$theme-$language-budget-equation",false,false)
             ui.onNodeWithTag("budget-category-$parent").performScrollTo()
             shot("$theme-$language-budget-categories",false,false)
             ui.onNodeWithTag("budget-category-$parent").performClick()
-            ui.onNodeWithTag("lead-amount").assertTextContains("¥40,000",substring=true)
+            ui.onNodeWithTag("budget-amount").assertTextEquals("50000")
+            ui.press("budget-category-records")
+            // The spending tab opens on exactly that category.
+            ui.onNodeWithTag("analysis-condition-category").assertExists()
             ui.onNodeWithTag("analysis-tab-future").performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value}
             val current=(vm.state.value as AppState.Ready).snapshot!!
@@ -302,10 +296,11 @@ class AnalysisFlowTest {
             shot("$theme-$language-future-funds",false,false)
             ui.onNodeWithTag("future-fund-transfer-$transfer").performScrollTo()
             shot("$theme-$language-future-transit",false,false)
-            ui.onNodeWithTag("future-transfer-open-$transfer").performScrollTo().performClick()
+            ui.press("future-fund-transfer-$transfer")
             ui.onNodeWithTag("record-edit-button").assertExists()
             ui.onNodeWithTag("sheet-close").performClick()
             ui.onNodeWithTag("analysis-filter").performScrollTo().performClick()
+            ui.press("analysis-range-custom")
             ui.onNodeWithTag("date-field-1").performScrollTo().performClick()
             ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick()
             ui.onNode(hasText("30") and hasClickAction()).performScrollTo().performClick()
@@ -316,16 +311,17 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("cash-occurrence:${unknown.id}").performScrollTo()
             shot("$theme-$language-future-new-month",false,false)
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
-            ui.onNodeWithTag("analysis-budget-month").performScrollTo().performClick()
-            ui.onNode(hasText("2026-11") and hasClickAction()).performClick()
+            ui.press("month-next")
             ui.waitUntil(10000){!vm.busy.value}
-            assertTrue(ui.onAllNodes(hasText(text("未设置 / 待补齐","未設定・未補足")) and hasAnyAncestor(hasTestTag("budget-equation"))).fetchSemanticsNodes().isNotEmpty())
+            ui.onNodeWithTag("month-current").assertTextEquals("2026-11")
+            ui.onNodeWithTag("budget-unknown-reserve").assertExists()
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(3,after.events.size);assertEquals(174000L,after.balance(after.accounts.first{it.name=="銀行"}));assertEquals(0L,after.balance(after.accounts.first{it.name=="受取口座"}))
             assertEquals(3,after.pendingOccurrences().size);assertEquals(25000L,after.budgetProjection("2026-10").fundReserveMinor)
             assertEquals(60000L,after.budgetProjection("2026-10").availableMinor)
             assertNull(after.budgetProjection("2026-11").availableMinor)
-            ui.onNodeWithTag("analysis-budget-manage").performScrollTo().performClick()
+            ui.press("budget-unknown-reserve")
+            assertEquals("recurring",vm.route.value)
             ui.onNodeWithText("2026-11").assertExists()
         }
     }
@@ -352,10 +348,10 @@ class AnalysisFlowTest {
             println("Analysis comparison UI: $theme $language")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("analysis")}
-            ui.onNodeWithTag("analysis-customize").assertExists()
+            ui.onNodeWithTag("analysis-more").assertExists()
             shot("$theme-$language-analysis-actions",false)
-            ui.onNodeWithTag("comparison-current-period").assertTextEquals("2026-10-01 — 2026-10-14")
-            ui.onNodeWithTag("comparison-previous-period").assertTextContains("2026-09-01 — 2026-09-14",substring=true)
+            ui.onNodeWithTag("comparison-current-period").assertTextEquals("10/1 – 10/14")
+            ui.onNodeWithTag("comparison-previous-period").assertTextEquals("9/1 – 9/14")
             ui.onNodeWithTag("comparison-change-category:$parent",useUnmergedTree=true).assertTextEquals("+¥1,000")
             ui.onNodeWithTag("comparison-cause-category:$parent").performScrollTo()
             shot("$theme-$language-comparison",false,false)
@@ -369,7 +365,8 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("event-$later").assertDoesNotExist()
             shot("$theme-$language-comparison-previous",true)
             ui.onNodeWithTag("sheet-close").performClick()
-            for(key in listOf("category:$parent","merchant:id:$merchant","activity:$activity")) {
+            for((view,key) in listOf("category:$parent","merchant:id:$merchant","activity:$activity").withIndex()) {
+                ui.press("comparison-view-$view")
                 ui.onNodeWithTag("comparison-cause-$key").performScrollTo().performClick()
                 ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥4,000")
                 ui.onNodeWithTag("event-$current").assertExists()
@@ -408,6 +405,7 @@ class AnalysisFlowTest {
             val snapshot=(vm.state.value as AppState.Ready).snapshot!!
             fun fillHistoricalFilter() {
                 ui.onNodeWithTag("analysis-filter").performScrollTo().performClick()
+                sheetTap("analysis-range-custom")
                 for((owner,day) in listOf(0 to "1",1 to "30")) {
                     sheetTap("date-field-$owner")
                     sheetTapNode(ui.onNodeWithContentDescription(text("上一月","前の月")))
@@ -427,33 +425,31 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("select-trigger-"+text("商户","お店")).assertTextContains("历史店",substring=true)
             ui.onNodeWithTag("select-trigger-"+text("活动","シーン")).assertTextContains("历史旅",substring=true)
             ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithText("2026-10-01 — 2026-10-31").assertExists()
+            ui.onNodeWithTag("analysis-period").assertTextEquals(text("2026年10月","2026年10月"))
             fillHistoricalFilter()
             sheetTap("analysis-filter-apply")
             ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
-            ui.onNodeWithText("2026-09-01 — 2026-09-30").assertExists()
-            ui.onNodeWithTag("analysis-choice-CATEGORIES").performScrollTo().performClick()
+            ui.onNodeWithTag("analysis-period").assertTextEquals(text("2026年9月","2026年9月"))
+            for(condition in listOf("category","merchant","activity"))ui.onNodeWithTag("analysis-condition-$condition").assertExists()
+            ui.pressMenu("analysis-more","analysis-customize")
             sheetTap("analysis-preview-CATEGORIES")
-            ui.onNodeWithTag("analysis-preview-period").assertTextEquals("2026-09-01 — 2026-09-30")
-            ui.onNodeWithTag("analysis-preview-context").assertTextEquals("历史用途 · 历史店 · 历史旅")
-            ui.onNode(hasText("¥1,234") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertExists()
-            ui.onNodeWithTag("analysis-category-$category").assertHasNoClickAction()
+            ui.onAllNodes(hasText("¥1,234",substring=true) and hasAnyAncestor(hasTestTag("analysis-preview-content"))).onFirst().assertExists()
+            ui.onNode(hasTestTag("analysis-category-$category") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertHasNoClickAction()
             ui.onNodeWithTag("analysis-preview-content").performScrollTo()
             shot("$theme-$language-historical-category-preview",true,false)
             sheetTap("analysis-preview-MERCHANTS")
-            ui.onNodeWithTag("analysis-merchant-id:$merchant").assertHasNoClickAction()
+            ui.onNode(hasTestTag("analysis-merchant-id:$merchant") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertHasNoClickAction()
             sheetTap("analysis-preview-TREND")
             restoration.emulateSavedInstanceStateRestore()
-            ui.onNodeWithTag("analysis-preview-period").assertTextEquals("2026-09-01 — 2026-09-30")
-            ui.onNodeWithTag("trend-point-2026-09").assertContentDescriptionEquals("2026-09 · ¥1,234")
-            ui.onNodeWithTag("trend-point-2026-10").assertDoesNotExist()
+            ui.onNode(hasTestTag("trend-point-2026-09-02") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertContentDescriptionEquals("2026-09-02 · ¥1,234")
+            ui.onNodeWithTag("trend-point-2026-10-02").assertDoesNotExist()
             ui.onNodeWithTag("analysis-preview-content").performScrollTo()
             shot("$theme-$language-historical-trend-preview",true,false)
             sheetTap("analysis-preview-ACTIVITIES")
-            ui.onNodeWithTag("analysis-activity-period-$activity").assertTextContains("¥1,234",substring=true).assertHasNoClickAction()
+            ui.onNode(hasTestTag("analysis-activity-period-$activity") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertTextContains("¥1,234",substring=true).assertHasNoClickAction()
             ui.onNodeWithTag("analysis-activity-open-$activity").assertDoesNotExist()
             sheetTap("analysis-preview-COMPARISON")
-            ui.onNodeWithTag("comparison-current-period").assertTextEquals("2026-09-01 — 2026-09-30")
+            ui.onNode(hasTestTag("comparison-current-period") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertTextEquals("9/1 – 9/30")
             ui.onAllNodes(hasTestTag("comparison-cause-category:$category") and hasClickAction()).assertCountEquals(0)
             ui.onNodeWithTag("sheet-close").performClick()
             assertNull((vm.state.value as AppState.Ready).snapshot!!.analysisPreferences)

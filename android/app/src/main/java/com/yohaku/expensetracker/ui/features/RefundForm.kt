@@ -101,7 +101,7 @@ import com.yohaku.expensetracker.ui.theme.*
             }else RecordFacts(listOf(
                 word("原币金额","原通貨額") to Money(Currency.valueOf(e.currency),e.amountMinor).display(),
                 (if(review.change.settlement.confirmed)word("实际账户金额","口座の実額")else word("预计账户金额","口座の見込額")) to Money(Currency.valueOf(review.change.settlement.accountCurrency),review.change.settlement.accountMinor).display(),
-            )+(if(occurrence!=null)listOf(word("原周期预计","元の定期見込み") to (occurrence.amountMinor?.let{Money(Currency.valueOf(occurrence.currency),it).display()}?:word("金额未定","金額未定")))
+            )+(if(occurrence!=null)listOf(word("原固定支出预计","元の固定費の見込み") to (occurrence.amountMinor?.let{Money(Currency.valueOf(occurrence.currency),it).display()}?:word("金额未定","金額未定")))
                 else review.change.settlement.expectedMoney().takeIf{it.currency.name!=review.change.settlement.accountCurrency||it.minor!=review.change.settlement.accountMinor}?.let{listOf(word("原预计入账","元の計上見込み") to it.display())}.orEmpty())+
                 listOf(word("入账日期","計上日") to review.change.settlement.settlementDate),audit=true)
         }

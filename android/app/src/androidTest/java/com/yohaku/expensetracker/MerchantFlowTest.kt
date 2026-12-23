@@ -166,12 +166,12 @@ class MerchantFlowTest {
             }
             // The original-name UI retains its source even after editing the final name.
             val originalCard=shown().events.first{it.kind=="EXPENSE"}.id
-            tag("merchant-card-recorded-$originalCard").performScrollTo().performClick()
+            ui.press("merchant-keep-$originalCard")
             clearHeader(tag("field-"+label("商户名称","お店の名前"))).performTextReplacement("星巴克")
-            tag("merchant-original-group").assertTextContains("星巴克咖啡",substring=true)
             shot("$theme-$language-h2-original-editor")
             settledSheetTap("merchant-save")
-            waitForSheet(label("归入同名记录","同名の記録を取り込む"),editorAbsent=true)
+            waitForSheet(label("归入同名记录","同名の記録をまとめる"),editorAbsent=true)
+            tag("merchant-adoption-message").assertTextEquals("星巴克咖啡 → 星巴克")
             tag("recorded-place-0").performScrollTo()
             shot("$theme-$language-h2-original-places")
             settledSheetTap("merchant-adoption-confirm")
@@ -188,16 +188,16 @@ class MerchantFlowTest {
             assertFinancialUnchanged()
             expand(source);tag("merchant-open-$source").performScrollTo().performClick()
             shot("$theme-$language-h2-created-profile")
-            tap(label("编辑资料","情報を編集"))
+            ui.pressMenu("merchant-more","merchant-edit")
             clearHeader(tag("field-"+label("商户名称","お店の名前"))).performTextReplacement("星巴克 中关村")
             settledSheetTap("merchant-save")
-            waitForSheet(label("归入同名记录","同名の記録を取り込む"),editorAbsent=true)
+            waitForSheet(label("更新商户名","お店の名前を更新"),editorAbsent=true)
             settledSheetTap("merchant-adoption-confirm")
             ui.waitUntil(10000){!vm.busy.value&&shown().merchants.single().name=="星巴克 中关村"}
             assertEquals(source,stored().merchants.single().id)
             val target=runBlocking{repo.saveMerchant(book,"目标咖啡",note="目标备注",active=false)}
             ui.waitUntil(10000){shown().merchants.size==2}
-            tap(label("编辑资料","情報を編集"))
+            ui.pressMenu("merchant-more","merchant-edit")
             clearHeader(tag("field-"+label("商户名称","お店の名前"))).performTextReplacement("目标咖啡")
             settledSheetTap("merchant-save")
             waitForSheet(label("合并商户","お店を統合"),editorAbsent=true)
@@ -220,18 +220,18 @@ class MerchantFlowTest {
             assertEquals(setOf("星巴克咖啡" to "星巴克","星巴克" to "星巴克 中关村","星巴克 中关村" to "目标咖啡"),names)
             assertEquals(chain.map{it.id}.toSet(),runBlocking{history.forObject(book,MerchantObjectType.REFUND,refund,20)}.map{it.id}.toSet())
             val merge=chain.single{it.type==MerchantOperationType.MERGE}.id
-            tag("merchant-related-history").performScrollTo().performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$merge").fetchSemanticsNodes().isNotEmpty()}
+            ui.pressMenu("merchant-more","merchant-related-history")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$merge").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-h2-related-history")
-            settledSheetTap("merchant-history-detail-$merge")
+            settledSheetTap("merchant-history-row-$merge")
             settledSheetTap("merchant-history-source")
             val adoption=chain.single{it.type==MerchantOperationType.CREATE_FROM_ORIGINAL_NAME}.id
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$adoption").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$adoption").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-h2-source-chain")
             closeHistory()
             tag("event-$imported").performScrollTo().performClick()
             tag("record-merchant-history").performScrollTo().performClick()
-            ui.waitUntil(10000){chain.all{ui.onAllNodesWithTag("merchant-history-detail-${it.id}").fetchSemanticsNodes().isNotEmpty()}}
+            ui.waitUntil(10000){chain.all{ui.onAllNodesWithTag("merchant-history-row-${it.id}").fetchSemanticsNodes().isNotEmpty()}}
             shot("$theme-$language-h2-record-history")
             tag("sheet-close").performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("record-merchant-history").fetchSemanticsNodes().isNotEmpty()}
@@ -281,9 +281,9 @@ class MerchantFlowTest {
             assertEquals(operation,undone.copy(undoneAt=null,undoneByOperationId=null))
             assertFinancialUnchanged()
             ui.runOnIdle{vm.navigate("merchants")}
-            tag("merchant-history-open").performScrollTo().performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-${operation.id}").fetchSemanticsNodes().isNotEmpty()}
-            settledSheetTap("merchant-history-detail-${operation.id}")
+            ui.pressMenu("merchants-more","merchant-history-open")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-${operation.id}").fetchSemanticsNodes().isNotEmpty()}
+            settledSheetTap("merchant-history-row-${operation.id}")
             tag("merchant-history-undone").assertExists()
             shot("$theme-$language-h2-cloud-undone")
             closeHistory()
@@ -307,12 +307,15 @@ class MerchantFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==ids.first}
             ui.runOnIdle{vm.navigate("merchants")}
+            ui.press("merchant-duplicates-open")
             ui.onNodeWithTag("merchant-duplicate-group").performScrollTo().assertIsDisplayed()
             shot("$theme-$language-duplicate-identification")
+            ui.onNodeWithTag("sheet-close").performClick()
             ui.onNodeWithTag("merchant-card-one").assertTextContains(if(language=="ja")"0 件"else"0 笔",substring=true)
             ui.onNodeWithTag("merchant-card-two").assertTextContains(if(language=="ja")"0 件"else"0 笔",substring=true)
-            ui.onNodeWithTag("merchant-card-recorded-${ids.second}").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
-                .assertTextContains(if(language=="ja")"同名のお店が複数あります。統合するか名前を変えて区別してください"else"存在多个同名商户，需先合并或改名区分",substring=true)
+            ui.onNodeWithTag("merchant-card-recorded-${ids.second}").performScrollTo().assertIsDisplayed()
+                .assert(hasAnyDescendant(hasText(if(language=="ja")"同名のお店が複数あります。統合するか名前を変えて区別してください"else"存在多个同名商户，需先合并或改名区分")))
+            ui.onNodeWithTag("merchant-keep-${ids.second}").assertDoesNotExist()
             shot("$theme-$language-ambiguous-original")
         }
     }
@@ -347,36 +350,34 @@ class MerchantFlowTest {
             tag("merchant-card-$source").performScrollTo().performClick();tag("merchant-entry-$source").assertDoesNotExist()
             expand(target);expand(source);tag("merchant-expanded-$target").assertDoesNotExist()
             tag("merchant-open-$source").performScrollTo().performClick()
-            tap(text("编辑资料","情報を編集"))
+            ui.pressMenu("merchant-more","merchant-edit")
             val field="field-"+text("商户名称","お店の名前")
-            tag("merchant-name-impact").assertTextEquals(text("不影响其他记录","ほかの記録には影響しません"))
+            tag("merchant-name-impact").assertDoesNotExist()
             clearHeader(tag(field)).performTextReplacement("新名字")
-            // The adopted record already says 新名字; only the source record's text changes.
-            tag("merchant-name-impact").assertTextContains("1",substring=true)
+            tag("merchant-name-impact").assertExists()
             sheetTap("merchant-save")
-            waitForSheet(text("归入同名记录","同名の記録を取り込む"),editorAbsent=true)
-            // The two saved locations also carry the renamed merchant in the impact snapshot.
-            tag("merchant-name-impact").assertTextEquals(text("正常记录 2\n新关联 1 · 改名 1\n保存地点 2","通常の記録 2\n新規関連 1 · 名前変更 1\n保存場所 2"))
+            waitForSheet(text("更新商户名","お店の名前を更新"),editorAbsent=true)
+            tag("merchant-adoption-message").assertTextContains("新名字",substring=true)
             shot("$theme-$language-adoption-confirm")
-            sheetTap("merchant-adoption-cancel");waitForSheet(text("商户资料","お店の情報"));tag(field).assertTextContains("新名字");assertNotEquals("新名字",snapshot().merchants.single{it.id==source}.name)
+            sheetTap("merchant-adoption-cancel");waitForSheet(text("编辑商户","お店を編集"));tag(field).assertTextContains("新名字");assertNotEquals("新名字",snapshot().merchants.single{it.id==source}.name)
             sheetTap("merchant-save");sheetTap("merchant-adoption-confirm")
             ui.waitUntil(10000){!vm.busy.value&&snapshot().merchants.single{it.id==source}.name=="新名字"}
             tag("event-$event").assertTextContains("新名字",substring=true)
             assertEquals(source,snapshot().eventMerchants.single{it.eventId==adopted}.merchantId)
-            tap(text("编辑资料","情報を編集"))
+            ui.pressMenu("merchant-more","merchant-edit")
             clearHeader(tag(field)).performTextReplacement("ＴＡＲＧＥＴ ＣＡＦＥ")
             clearHeader(tag("field-"+text("备注","メモ"))).performTextReplacement("编辑后的备注")
             sheetTap("merchant-save");waitForSheet(text("合并商户","お店を統合"),editorAbsent=true);shot("$theme-$language-merge-confirm")
-            sheetTap("merchant-merge-cancel");waitForSheet(text("商户资料","お店の情報"));tag(field).assertTextContains("ＴＡＲＧＥＴ ＣＡＦＥ");assertEquals(4,snapshot().merchants.size);assertEquals("新名字",snapshot().merchants.single{it.id==source}.name)
+            sheetTap("merchant-merge-cancel");waitForSheet(text("编辑商户","お店を編集"));tag(field).assertTextContains("ＴＡＲＧＥＴ ＣＡＦＥ");assertEquals(4,snapshot().merchants.size);assertEquals("新名字",snapshot().merchants.single{it.id==source}.name)
             sheetTap("merchant-save");sheetTap("merchant-merge-confirm")
             ui.waitUntil(10000){!vm.busy.value&&snapshot().merchants.size==3}
             assertFalse(snapshot().merchants.any{it.id==source});assertEquals("编辑后的备注",snapshot().merchants.single{it.id==target}.note)
             tag("event-$event").assertTextContains("Target cafe",substring=true)
-            tag("merchant-merge").performScrollTo().performClick()
+            ui.pressMenu("merchant-more","merchant-merge")
             clearHeader(tag("field-"+text("搜索商户","お店を検索"))).performTextReplacement("书店")
             tag("merchant-merge-target-$target").assertDoesNotExist()
             shot("$theme-$language-merge-choice")
-            sheetTap("merchant-merge-target-$third");tag("merchant-name-impact").assertTextContains("2",substring=true)
+            sheetTap("merchant-merge-target-$third");tag("merchant-merge-message").assertTextContains("街角书店",substring=true)
             sheetTap("merchant-merge-confirm")
             ui.waitUntil(10000){!vm.busy.value&&snapshot().merchants.size==2}
             tag("event-$event").assertTextContains("街角书店",substring=true)
@@ -408,7 +409,7 @@ class MerchantFlowTest {
             ui.onNodeWithTag("merchant-open-$merchant").performScrollTo().performClick()
             ui.onNodeWithTag("event-$event").assertExists()
             assertEquals(1,ui.onAllNodesWithTag("event-$refund").fetchSemanticsNodes().size)
-            tap(text("编辑地点","場所を編集"))
+            ui.press("merchant-location-edit-"+(vm.state.value as AppState.Ready).snapshot!!.merchantLocations.single().id)
             val keyboard=InstrumentationRegistry.getArguments().getString("phaseBKeyboard")=="true"
             val name=clearHeader(ui.onNodeWithTag("field-"+text("地点名称","場所の名前")))
             if(keyboard){name.performTouchInput{click()};ui.waitUntil(10000){imeVisible()}}
@@ -428,7 +429,6 @@ class MerchantFlowTest {
                 ui.waitUntil(5000){!imeVisible()};Thread.sleep(6000)
                 ui.onNodeWithTag("place-picker-locate").performScrollTo();shot("$theme-$language-place-picker")
             }
-            ui.onNodeWithTag("field-"+text("纬度 / 可留空","緯度・空欄可")).assertDoesNotExist()
             ui.waitUntil(10000){ui.onAllNodes(hasTestTag("merchant-location-save") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             if(keyboard)ui.waitUntil(10000){imeVisible()}
             val save=clearHeader(ui.onNodeWithTag("merchant-location-save"))
@@ -468,8 +468,8 @@ class MerchantFlowTest {
             expand(merchant)
             ui.onNodeWithTag("merchant-open-$merchant").performScrollTo().performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("theme-toast").fetchSemanticsNodes().isEmpty()}
-            ui.onNodeWithTag("merchant-delete").performScrollTo();shot("$theme-$language-detail-actions")
-            tap(text("编辑资料","情報を編集"))
+            ui.press("merchant-more");shot("$theme-$language-detail-actions")
+            ui.press("merchant-edit")
             ui.onNodeWithTag("field-"+text("商户名称","お店の名前")).performScrollTo().performTextReplacement("新资料名")
             if(keyboard)ui.waitUntil(10000){imeVisible()}
             InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(100,5000)
@@ -495,10 +495,9 @@ class MerchantFlowTest {
             assertNull(after.merchantLocations.first{it.id==nameOnly}.latitude)
             val editingDraft=after.editingEntryDraft(after.events.first{it.id!=event&&it.kind==EntryKind.EXPENSE.name})
             ui.runOnIdle{vm.entry.value=editingDraft}
-            ui.onNodeWithTag("merchant-delete").performScrollTo().performClick()
-            // Two linked expenses lose their ID; the refund follows its purchase and is counted separately.
-            ui.onNodeWithTag("merchant-name-impact").assertTextContains(text("正常记录 2","通常の記録 2"),substring=true)
-            ui.onNodeWithTag("merchant-name-impact").assertTextContains(text("退款 1","返金 1"),substring=true)
+            ui.pressMenu("merchant-more","merchant-delete")
+            // Two linked expenses and the refund that follows its purchase keep their names.
+            ui.onNodeWithText(text("保留 3 笔记录和商户名","3 件の記録とお店の名前は残ります")).assertExists()
             shot("$theme-$language-delete-confirm")
             clearHeader(ui.onNodeWithTag("merchant-delete-confirm")).assertIsEnabled().performClick()
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.merchants?.isEmpty()==true}
@@ -528,14 +527,14 @@ class MerchantFlowTest {
             fun snapshot()=(vm.state.value as AppState.Ready).snapshot!!
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("merchants")}
-            ui.onNodeWithTag("merchant-card-recorded-$event").performScrollTo().performClick()
+            ui.press("merchant-keep-$event")
             clearHeader(ui.onNodeWithTag("field-"+text("商户名称","お店の名前"))).performTextReplacement("星巴克")
             clearHeader(ui.onNodeWithTag("field-"+text("备注","メモ"))).performTextReplacement("来源备注")
-            ui.onNodeWithTag("merchant-original-group").assertTextContains("星巴克咖啡",substring=true)
+            ui.onNodeWithTag("merchant-name-target").assertTextContains("星巴克",substring=true)
             shot("$theme-$language-original-group-editor")
             clearHeader(ui.onNodeWithTag("merchant-save")).performClick()
-            waitForSheet(text("归入同名记录","同名の記録を取り込む"),editorAbsent=true)
-            ui.onNodeWithTag("merchant-adoption-message").assertTextContains(text("停用","停止"),substring=true)
+            waitForSheet(text("归入同名记录","同名の記録をまとめる"),editorAbsent=true)
+            ui.onNodeWithText(text("「星巴克」已停用","「星巴克」は停止中です")).assertExists()
             ui.onNodeWithTag("recorded-place-0").performScrollTo();shot("$theme-$language-original-assignment-places")
             clearHeader(ui.onNodeWithTag("merchant-adoption-confirm")).performClick()
             ui.waitUntil(10000){!vm.busy.value&&snapshot().eventMerchants.any{it.eventId==event&&it.merchantId==target}}
@@ -547,9 +546,9 @@ class MerchantFlowTest {
             runBlocking{repo.dao.putEventPlace(EventPlaceEntity(book,event,35.01,139.01,5.0))}
             ui.waitUntil(10000){snapshot().eventPlaces.isNotEmpty()}
             ui.onNodeWithTag("merchant-organize-places").performScrollTo().performClick()
-            waitForSheet(text("整理待处理位置","未整理の場所を整理"),editorAbsent=true)
+            waitForSheet(text("确认记账位置","記録した場所を確認"),editorAbsent=true)
             ui.onNodeWithTag("recorded-place-0").performScrollTo();shot("$theme-$language-pending-place-review")
-            clearHeader(ui.onNodeWithTag("toggle-"+text("保留地点","場所を保存"))).performClick()
+            clearHeader(ui.onNodeWithTag("toggle-"+text("保留这个地点","この場所を保存"))).performClick()
             clearHeader(ui.onNodeWithTag("merchant-adoption-confirm")).performClick()
             ui.waitUntil(10000){!vm.busy.value&&snapshot().eventPlaces.isEmpty()}
             assertEquals(1,snapshot().merchantLocations.size)
@@ -617,7 +616,7 @@ class MerchantFlowTest {
             val (book,id)=values
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate(if(template)"templates"else"recurring")}
-            if(template)ui.onNodeWithTag("edit-template-$id").performScrollTo().performClick()else tap("编辑规则")
+            if(template)ui.press("template-$id")else{ui.press("recurrence-rule-$id");ui.press("recurrence-more")}
             val input=ui.onNodeWithTag("field-商户 / 买了什么")
             input.performScrollTo().assertTextEquals("Raw")
             if(userEdited)input.performTextReplacement("My choice")
@@ -694,25 +693,25 @@ class MerchantFlowTest {
             fun closeSheet(backToRecord:Boolean=false){tag("sheet-close").performClick();ui.waitUntil(10000){if(backToRecord)ui.onAllNodesWithTag("record-merchant-history").fetchSemanticsNodes().isNotEmpty()else ui.onAllNodesWithTag("theme-sheet").fetchSemanticsNodes().isEmpty()}}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("merchants")}
-            tag("merchant-history-open").performScrollTo().performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$merge").fetchSemanticsNodes().isNotEmpty()}
+            ui.pressMenu("merchants-more","merchant-history-open")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$merge").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-history-list")
             for((id,summary,scene) in listOf(
                 Triple(ids[9],text("新建：駅前珈琲","新規：駅前珈琲"),"create"),
                 Triple(ids[10],text("原名 星巴克咖啡 → 星巴克","元の名前 星巴克咖啡 → 星巴克"),"create-original"),
                 Triple(ids[11],text("删除：星巴克","削除：星巴克"),"delete"))) {
-                sheetTap("merchant-history-detail-$id")
+                sheetTap("merchant-history-row-$id")
                 ui.onNode(hasText(summary) and hasAnyAncestor(hasTestTag("merchant-history-detail"))).assertExists()
                 ui.onNode(hasText(if(scene=="delete")text("已删除","削除済み")else text("尚未创建","未作成")) and hasAnyAncestor(hasTestTag("merchant-history-profile"))).assertExists()
                 clearHeader(tag("merchant-history-profile"))
                 shot("$theme-$language-history-$scene-detail")
                 sheetTap("merchant-history-back")
             }
-            sheetTap("merchant-history-detail-$original")
+            sheetTap("merchant-history-row-$original")
             tag("merchant-history-undone").assertExists()
             shot("$theme-$language-history-undone")
             sheetTap("merchant-history-back")
-            sheetTap("merchant-history-detail-$undo")
+            sheetTap("merchant-history-row-$undo")
             tag("merchant-history-undo-origin").assertExists()
             shot("$theme-$language-history-cloud-undo")
             sheetTap("merchant-history-back")
@@ -721,34 +720,34 @@ class MerchantFlowTest {
             tag("merchant-history-more").assertDoesNotExist()
             closeSheet()
             expand(target);tag("merchant-open-$target").performScrollTo().performClick()
-            tag("merchant-related-history").performScrollTo().performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$merge").fetchSemanticsNodes().isNotEmpty()}
+            ui.pressMenu("merchant-more","merchant-related-history")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$merge").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-history-related")
-            sheetTap("merchant-history-detail-$merge")
+            sheetTap("merchant-history-row-$merge")
             shot("$theme-$language-history-merge-detail")
             sheetTap("merchant-history-source")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$rename").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$rename").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-history-source")
-            sheetTap("merchant-history-detail-$rename")
+            sheetTap("merchant-history-row-$rename")
             tag("merchant-history-detail").assertExists()
             clearHeader(tag("merchant-history-profile"))
             shot("$theme-$language-history-profile")
             sheetTap("merchant-history-back");sheetTap("merchant-history-back")
             clearHeader(tag("merchant-impact-$purged"))
-            tag("merchant-impact-$purged").onChildren().filter(hasText("修改前 · 駅前カフェ") or hasText("変更前 · 駅前カフェ")).assertCountEquals(1)
+            ui.onNode(hasText("駅前カフェ → 街角喫茶",substring=true) and hasAnyAncestor(hasTestTag("merchant-impact-$purged"))).assertExists()
             shot("$theme-$language-history-purged-impact")
             closeSheet()
             tag("event-$event").performScrollTo().performClick()
             tag("record-merchant-history").performScrollTo().assertIsDisplayed()
             shot("$theme-$language-record-history-entry")
             tag("record-merchant-history").performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$merge").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$merge").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-record-history")
             closeSheet(backToRecord=true)
             // The refund entrance uses REFUND, not EVENT, even though both are event rows.
             ui.onNode(hasTestTag("event-$refund") and hasAnyAncestor(hasTestTag("refund-history"))).performScrollTo().performClick()
             tag("record-merchant-history").performScrollTo().performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-detail-$merge").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-row-$merge").fetchSemanticsNodes().isNotEmpty()}
             closeSheet(backToRecord=true)
             ui.runOnIdle{vm.navigate("home")}
         }
@@ -763,7 +762,7 @@ class MerchantFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("merchants")}
-            ui.onNodeWithTag("merchant-history-open").performScrollTo().performClick()
+            ui.pressMenu("merchants-more","merchant-history-open")
             ui.waitUntil(10000){ui.onAllNodesWithTag("merchant-history-empty").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-history-empty")
             ui.onNodeWithTag("sheet-close").performClick()

@@ -16,7 +16,7 @@ fun BookSnapshot.transferConversionIssue(event:EventEntity):String? = when {
     event.kind !in convertible||event.deletedAt!=null->"只有收入或支出可以改为转账 / 振替にできるのは収入・支出のみです"
     event.historicalIncluded->"期初已包含的记录没有资金变动，不能改为转账 / 期首残高に含む記録は振替にできません"
     settlements.any{st->st.originalEventId==event.id&&visibleById[st.eventId]!=null}->"这笔支出已有退款，请先处理退款 / 返金がある支出です。先に返金を整理してください"
-    occurrences.any{it.eventId==event.id&&it.status in listOf("PENDING","COMPLETED")}->"这笔记录关联了周期账单，请先解除关联 / 定期の支払いに関連付いています。先に関連を解除してください"
+    occurrences.any{it.eventId==event.id&&it.status in listOf("PENDING","COMPLETED")}->"这笔记录关联了固定支出，请先解除关联 / 固定費に関連付いています。先に関連を解除してください"
     expectedIncomes.any{it.eventId==event.id&&it.status=="ARRIVED"}->"这笔收入已作为预计收入到账，不能改为转账 / 収入予定の入金として記録済みのため振替にできません"
     accounts.firstOrNull{it.id==event.accountId}?.type==AccountType.LOAN.name->"借款账户的记录不能改为转账 / ローン口座の記録は振替にできません"
     else->null

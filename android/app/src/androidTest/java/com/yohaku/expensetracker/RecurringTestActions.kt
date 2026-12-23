@@ -9,13 +9,13 @@ internal fun ComposeTestRule.showProcessedOccurrence(id:String) {
 }
 internal fun ComposeTestRule.occurrenceMenu(id:String) {
     showProcessedOccurrence(id)
-    onNodeWithTag("occurrence-more-$id").performScrollTo().performClick()
+    press("occurrence-more-$id")
 }
 internal fun ComposeTestRule.occurrenceDetails(id:String) {
     showProcessedOccurrence(id)
-    onNodeWithTag("occurrence-details-$id").performScrollTo().performClick()
+    press("occurrence-details-$id")
 }
 internal fun ComposeTestRule.confirmOccurrence(id:String) {
     if(onAllNodesWithTag("confirm-occurrence-$id").fetchSemanticsNodes().isEmpty())occurrenceMenu(id)
-    onNodeWithTag("confirm-occurrence-$id").performScrollTo().performClick()
+    press("confirm-occurrence-$id")
 }

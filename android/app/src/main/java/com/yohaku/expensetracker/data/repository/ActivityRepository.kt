@@ -66,10 +66,10 @@ internal fun BookSnapshot.prepareReserve(input:ReserveInput,resolvedId:String):R
     require(account==null||!AccountType.valueOf(account.type).debt){"预留请选择资金账户 / 確保には資金口座を選んでください"}
     require(account?.currency!=book.currency||input.accountAmount==input.amount){"同币种的预留金额必须一致 / 同じ通貨の確保額は一致させてください"}
     val old=input.id?.let{reserves.find{r->r.id==it}?:error("预留不存在 / 確保がありません")}
-    val occurrence=input.occurrenceId?.let{occurrences.find{o->o.id==it}?:error("周期实例不存在 / 定期予定がありません")}
+    val occurrence=input.occurrenceId?.let{occurrences.find{o->o.id==it}?:error("这期固定支出不存在 / 固定費の予定がありません")}
     require(occurrence==null||occurrence.activityId==activity.id&&(occurrence.status=="PENDING"||old?.occurrenceId==occurrence.id))
     require(old==null||old.activityId==activity.id&&old.active)
-    require(reserves.none{it.id!=old?.id&&it.occurrenceId!=null&&it.occurrenceId==input.occurrenceId}){"这个周期已有预留 / この定期予定は確保済みです"}
+    require(reserves.none{it.id!=old?.id&&it.occurrenceId!=null&&it.occurrenceId==input.occurrenceId}){"这期固定支出已有预留 / この回の固定費は確保済みです"}
     val reserve=ActivityReserveEntity(book.id,resolvedId,activity.id,input.name.trim(),input.date,input.amount.minor,account?.id,input.accountAmount?.minor,account?.currency,input.occurrenceId,old?.releasedMinor?:0)
     val next=copy(reserves=reserves.filter{it.id!=reserve.id}+reserve)
     require(next.reserveRemaining(reserve)>=0){"预留不能小于已使用及释放金额 / 確保額は使用・解放済み額以上にしてください"}

@@ -60,8 +60,8 @@ import com.yohaku.expensetracker.ui.theme.*
                 else word("「${c.name}」将被删除，${value.recordCount} 条记录移到「$moved」，不可撤销","「${c.name}」を削除し、記録 ${value.recordCount} 件を「$moved」へ移します。元に戻せません"),
                 t.type.section,Modifier.testTag("category-operation-consequence"),color=t.danger,lineHeightMultiplier=1.5f)
             if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12,color=t.warm)
-            val counts=listOf(word("子分类","子カテゴリ") to ids.size-1,word("记录（含回收站）","記録（ごみ箱を含む）") to value.recordCount,word("周期账单","定期支払") to value.recurrenceCount,
-                word("周期安排","定期予定") to value.occurrenceCount,word("记账模板","記録テンプレート") to value.templateCount,word("草稿","下書き") to value.draftCount).filter{it.second>0}
+            val counts=listOf(word("子分类","子カテゴリ") to ids.size-1,word("记录（含回收站）","記録（ごみ箱を含む）") to value.recordCount,word("固定支出","固定費") to value.recurrenceCount,
+                word("固定支出期次","固定費の予定") to value.occurrenceCount,word("记账模板","記録テンプレート") to value.templateCount,word("草稿","下書き") to value.draftCount).filter{it.second>0}
             if(value.operation!=CategoryOperation.DELETE_EMPTY&&counts.isNotEmpty())RecordFacts(counts.map{(label,n)->label to n.toString()},audit=true)
             value.projections.forEach{p->
                 YText("${p.month} · ${s.path(p.categoryId)}",12)

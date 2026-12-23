@@ -256,11 +256,9 @@ class LocationEntryFlowTest {
             val saved=repo.snapshot(repo.dao.book(b)!!).first()
             assertTrue(saved.merchants.isEmpty());assertEquals(35.0,saved.eventPlaces.single().latitude,0.0)
             ui.runOnIdle{vm.navigate("merchants")}
-            ui.onNode(hasText("新店") and hasClickAction()).performScrollTo().performClick()
-            ui.onNodeWithTag("merchant-original-group").assertTextContains("新店",substring=true)
+            ui.press("merchant-keep-"+saved.events.single().id)
             visible("merchant-save").performClick()
             ui.onNodeWithTag("recorded-place-0").assertExists()
-            ui.onNodeWithText("记了 1 次；关闭保留即放弃这些临时位置。").assertExists()
             ui.onNodeWithTag("recorded-place-0").performScrollTo();shot("recorded-place")
             visible("merchant-adoption-confirm").performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.merchants?.size==1&&!vm.busy.value}

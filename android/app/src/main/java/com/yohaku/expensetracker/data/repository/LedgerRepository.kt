@@ -110,8 +110,8 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
     suspend fun updateBook(book:BookEntity) { require(book.name.isNotBlank());LocalDate.parse(book.startDate);require(book.budgetMinor==null||book.budgetMinor>=0); db.withTransaction {
         val old=dao.book(book.id) ?: error("账本不存在 / 帳簿がありません")
         require(old.currency==book.currency || dao.eventCount(book.id)==0){"已有记录，本位币不可更改 / 記録済みの基準通貨は変更できません"}
-        if(old.currency!=book.currency)require(dao.recurrences(book.id).isEmpty()&&dao.activityCount(book.id)==0&&!db.financialDao().hasBookData(book.id)&&snapshot(old).first().expectedIncomes.isEmpty()){"已有周期、活动或金融资料，本位币不可直接改写 / 定期・シーン・金融情報の基準通貨は直接変更できません"}
-        if(old.currency!=book.currency&&old.initialized)require(dao.budgets(book.id).none{it.amountMinor!=null}&&dao.recurrences(book.id).isEmpty()){ "已有预算或周期资料，本位币不可直接改写 / 予算・定期情報の基準通貨は直接変更できません" }
+        if(old.currency!=book.currency)require(dao.recurrences(book.id).isEmpty()&&dao.activityCount(book.id)==0&&!db.financialDao().hasBookData(book.id)&&snapshot(old).first().expectedIncomes.isEmpty()){"已有固定支出、活动或金融资料，本位币不可直接改写 / 固定費・シーン・金融情報の基準通貨は直接変更できません"}
+        if(old.currency!=book.currency&&old.initialized)require(dao.budgets(book.id).none{it.amountMinor!=null}&&dao.recurrences(book.id).isEmpty()){ "已有预算或固定支出资料，本位币不可直接改写 / 予算・固定費情報の基準通貨は直接変更できません" }
         if(book.budgetMinor!=old.budgetMinor||!old.initialized&&book.currency!=old.currency) {
             if(!old.initialized&&book.currency!=old.currency)dao.clearBudgets(book.id)
             val month=if(old.initialized)java.time.YearMonth.now(clock).toString()else book.startDate.take(7)
@@ -204,9 +204,9 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         val previousSettlement=old?.let{dao.settlement(bookId,it.id)}
         val settlement=SettlementEntity(bookId,event.id,accountAmount.minor,a.currency,draft.settlementConfirmed,draft.settlementDate,draft.rateSource,draft.rateDate,
             previousSettlement?.expectedAccountMinor ?: draft.referenceExpectedAccountMinor ?: accountAmount.minor,previousSettlement?.expectedBaseMinor ?: draft.referenceExpectedBaseMinor ?: base.minor,manualRate=draft.manualRate,expectedAccountCurrency=previousSettlement?.expectedMoney()?.currency?.name?:a.currency,referenceRatesJson=draft.referenceRates.takeIf{it.isNotEmpty()}?.let{json.encodeToString(it)})
-        val occurrence=draft.occurrenceId?.let{dao.occurrence(bookId,it)?:error("周期实例不属于本账本 / 別の帳簿の定期予定です")}
-        require(occurrence==null||draft.kind==EntryKind.EXPENSE&&(occurrence.status=="PENDING"||occurrence.status=="COMPLETED"&&occurrence.eventId==old?.id)){"周期实例已完成或取消，请编辑已关联记录 / 定期予定は完了・取消済みです。関連記録を編集してください"}
-        if(old!=null&&dao.eventOccurrences(bookId,old.id).any{it.status in listOf("PENDING","COMPLETED")})require(draft.kind==EntryKind.EXPENSE){"请先解除周期关联再改变类型 / 種類を変える前に定期予定との関連を解除してください"}
+        val occurrence=draft.occurrenceId?.let{dao.occurrence(bookId,it)?:error("这期固定支出不属于本账本 / 別の帳簿の固定費の予定です")}
+        require(occurrence==null||draft.kind==EntryKind.EXPENSE&&(occurrence.status=="PENDING"||occurrence.status=="COMPLETED"&&occurrence.eventId==old?.id)){"这期固定支出已完成或取消，请编辑已关联记录 / 固定費の予定は完了・取消済みです。関連記録を編集してください"}
+        if(old!=null&&dao.eventOccurrences(bookId,old.id).any{it.status in listOf("PENDING","COMPLETED")})require(draft.kind==EntryKind.EXPENSE){"请先解除固定支出关联再改变类型 / 種類を変える前に固定費の予定との関連を解除してください"}
         if(draft.activityId!=null) {
             val activity=dao.activity(bookId,draft.activityId)
             require(activity!=null){"活动不属于本账本 / 別の帳簿のシーンです"}

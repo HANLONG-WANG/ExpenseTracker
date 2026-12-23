@@ -71,22 +71,23 @@ class ActivityManagementFlowTest {
                 repo.saveEntry(b,EntryDraft(accountId=a,categoryId=c,amount="3000",date="2026-11-01",activityId=act))
                 assertTrue(repo.commitReserve(repo.previewReserve(b,ReserveInput(act,"交通","2026-10-20",Money(Currency.JPY,2000)))))
                 prefs.select(b);ui.waitUntil(10000){current()?.book?.id==b}
-                ui.runOnIdle{vm.openActivity.value=act;vm.navigate("life")}
-                tap("activity-delete-preview")
+                ui.runOnIdle{vm.navigate("life/$act")}
+                ui.pressMenu("activity-more","activity-delete-preview")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-activity-deletion").fetchSemanticsNodes().isNotEmpty()}
                 shot("$theme-$language-preview")
                 assertNull(repo.dao.activity(b,act)!!.deletedAt)
-                tap("activity-category-impact")
+                tap("activity-deletion-months")
                 ui.onNodeWithTag("confirm-activity-deletion").performScrollTo();shot("$theme-$language-confirm")
                 recorder.clear();tap("confirm-activity-deletion")
                 ui.waitUntil(10000){current()?.activities?.firstOrNull{it.id==act}?.deletedAt!=null&&!vm.busy.value}
                 ui.waitUntil(10000){recorder.calls.isNotEmpty()}
                 assertEquals(listOf(Triple(theme,Haptic.Removed,1f)),recorder.calls.toList())
-                tap("deleted-activity-$act");shot("$theme-$language-history")
+                assertEquals("life",vm.route.value)
+                tap("activity-deleted");tap("deleted-activity-$act");shot("$theme-$language-history")
                 assertEquals(2,current()!!.events.size);assertEquals(11000L,current()!!.balance(current()!!.accounts.single()))
                 assertEquals(6000L,current()!!.budgetProjection("2026-10").spentMinor);assertEquals(3000L,current()!!.friendBalances(act).single().iGive)
-                ui.onAllNodesWithTag("activity-delete-preview").assertCountEquals(0)
-                tap("page-back")
+                ui.onAllNodesWithTag("activity-more").assertCountEquals(0)
+                tap("page-back");tap("activity-deleted")
                 ui.onNodeWithTag("restore-activity-$act").performScrollTo();shot("$theme-$language-restore")
                 recorder.clear();tap("restore-activity-$act")
                 ui.waitUntil(10000){current()?.availableActivities?.any{it.id==act}==true&&!vm.busy.value}

@@ -109,7 +109,7 @@ import java.time.YearMonth
         s.accounts.forEach{a->YText("${a.name} · ${a.currency}\n"+monthlyAmount(a.currency,a.beforeMinor)+" → "+monthlyAmount(a.currency,a.afterMinor)+word(" · 变化 ","・変動 ")+monthlyAmount(a.currency,a.changeMinor),13)}
     }
     MonthlyPanel(word("一并上传的账本结构","一緒に送る帳簿構成"),"monthly-upload-structure") {
-        YText(word("包含当前账户余额、分类、商户与地点、朋友、模板、预算、周期、金融规则与计划、额度、活动、偏好和 CSV 批次摘要及月计划。下列是本次快照的项目名称；不含凭据、草稿、交易明细或评语历史。","現在の口座残高、カテゴリ、お店・場所、友人、テンプレート、予算、定期予定、金融条件・プラン、利用枠、シーン、設定、CSV概要と月の計画を含みます。以下は今回の構成項目名です。認証情報・下書き・個別取引・過去のコメントは含みません。"),12)
+        YText(word("包含当前账户余额、分类、商户与地点、朋友、模板、预算、固定支出、金融规则与计划、额度、活动、偏好和 CSV 批次摘要及月计划。下列是本次快照的项目名称；不含凭据、草稿、交易明细或评语历史。","現在の口座残高、カテゴリ、お店・場所、友人、テンプレート、予算、固定費、金融条件・プラン、利用枠、シーン、設定、CSV概要と月の計画を含みます。以下は今回の構成項目名です。認証情報・下書き・個別取引・過去のコメントは含みません。"),12)
         var expanded by remember{mutableStateOf(false)}
         YLink(if(expanded)word("收起结构项目","構成項目を閉じる")else word("查看全部结构项目名称","すべての構成項目名を見る"),{expanded=!expanded})
         if(expanded)bundle.context.items.forEach{item->

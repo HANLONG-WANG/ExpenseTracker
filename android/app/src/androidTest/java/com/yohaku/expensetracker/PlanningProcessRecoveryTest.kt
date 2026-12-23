@@ -90,10 +90,10 @@ class PlanningProcessRecoveryTest {
             assertEquals("CANCELLED",s.occurrences.single{it.id==c.getString("cancelled")}.status)
             assertEquals("WITHDRAWN",s.occurrences.single{it.id==c.getString("future")}.status)
             ui.showProcessedOccurrence("${c.getString("future")}")
-            ui.onNodeWithTag("occurrence-status-${c.getString("future")}",useUnmergedTree=true).assertTextEquals(text("规则已撤下","ルール対象外"))
+            ui.onNodeWithTag("occurrence-status-${c.getString("future")}",useUnmergedTree=true).assertTextContains(text("已不在安排内","予定の対象外"),substring=true)
             ui.occurrenceMenu("${c.getString("future")}")
-            ui.onNodeWithTag("edit-occurrence-${c.getString("future")}").performScrollTo().performClick()
-            ui.onNodeWithTag("toggle-"+text("启用此周期规则","この定期ルールを有効にする")).performScrollTo().performClick()
+            ui.press("edit-occurrence-${c.getString("future")}")
+            ui.press("recurrence-paused")
             ui.onNodeWithTag("recurrence-save").performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.single()?.active==true}
             assertEquals("CANCELLED",runBlocking{snapshot(c.getString("book"))}.occurrences.single{it.id==c.getString("cancelled")}.status)

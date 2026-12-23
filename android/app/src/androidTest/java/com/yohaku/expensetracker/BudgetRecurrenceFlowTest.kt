@@ -130,7 +130,7 @@ class BudgetRecurrenceFlowTest {
             ui.runOnIdle{vm.navigate("templates")}
             ui.onNodeWithTag("template-$template").assertExists()
             shot("$theme-$language-template-management",false)
-            ui.onNodeWithTag("edit-template-$template").performScrollTo().performClick()
+            ui.press("template-$template")
             val noteField=ui.onNodeWithTag("field-"+text("备注","メモ"))
             noteField.performScrollTo().performTextReplacement("改訂")
             restoration.emulateSavedInstanceStateRestore()
@@ -167,9 +167,6 @@ class BudgetRecurrenceFlowTest {
             shot("$theme-$language-planning-overview-home-daily",false,false)
             ui.onNodeWithTag("home-open-recurring").performScrollTo().performClick()
             ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText("¥20,000")))
-            val selector=ui.onNodeWithTag("recurring-month").getUnclippedBoundsInRoot()
-            val summary=ui.onNodeWithTag("recurring-reserve-summary").getUnclippedBoundsInRoot()
-            assertEquals(15f,(summary.top-selector.bottom).value,1f)
             ui.onNodeWithTag("recurring-reserve-summary").performScrollTo()
             shot("$theme-$language-planning-overview-recurring",false,false)
             ui.onNodeWithTag("month-next").performScrollTo().performClick()
@@ -186,17 +183,6 @@ class BudgetRecurrenceFlowTest {
     }
     @Test fun budgetCategoryLayoutsKeepParentChildFactsAndEditing() {
         val estimated=InstrumentationRegistry.getArguments().getString("estimatedLayout")=="true"
-        fun assertSpacing(adjustTag:String) {
-            val equation=ui.onNodeWithTag("budget-equation").getUnclippedBoundsInRoot()
-            val adjust=ui.onNodeWithTag(adjustTag).getUnclippedBoundsInRoot()
-            val independent=ui.onNodeWithTag("independent-budget-note").getUnclippedBoundsInRoot()
-            if(estimated) {
-                val note=ui.onNodeWithTag("budget-estimate-note").getUnclippedBoundsInRoot()
-                assertEquals(20f,(note.top-equation.bottom).value,1f)
-                assertEquals(35f,(adjust.top-note.bottom).value,1f)
-            }else assertEquals(35f,(adjust.top-equation.bottom).value,1f)
-            assertEquals(23f,(independent.top-adjust.bottom).value,1f)
-        }
         for((theme,language) in testLooks(this@BudgetRecurrenceFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
             val ids=runBlocking {
@@ -214,9 +200,9 @@ class BudgetRecurrenceFlowTest {
             val book=ids[0];val parent=ids[1];val child=ids[2]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("budget")}
-            assertSpacing("budget-edit-total")
+            if(estimated)ui.onNodeWithTag("budget-estimate-note").assertExists()
             shot("$theme-$language-budget-category-layout-top",false)
-            ui.onNodeWithTag("budget-equation").performScrollTo()
+            ui.onNodeWithTag("budget-hero").performScrollTo()
             shot("$theme-$language-budget-category-layout-equation",false,false)
             val parentNode=ui.onNodeWithTag("budget-category-$parent")
             parentNode.performScrollTo().assertTextContains("¥117,000",substring=true)
@@ -231,35 +217,22 @@ class BudgetRecurrenceFlowTest {
             ui.runOnIdle{vm.navigate("budget")}
             ui.onNodeWithTag("budget-category-${ids[3]}").performScrollTo().assertTextContains(text("已花","支出"),substring=true)
             shot("$theme-$language-budget-category-layout-tail",false,false)
-            ui.onNodeWithText(text("收入到账不会自动增加预算。未单独设置的后续月份沿用最近一次设置。","入金しても予算は自動で増えません。未設定の後続月は直近の設定を引き継ぎます。")).performScrollTo()
-            shot("$theme-$language-budget-category-layout-reserves",false,false)
             ui.onNodeWithTag("budget-category-$child").performScrollTo().performClick()
-            tap(text("预览预算调整","予算変更を確認"))
-            ui.onNodeWithTag("budget-review-panel").assert(hasAnyDescendant(hasText("¥60,000 → ¥60,000")))
-            tap(text("返回继续编辑","戻って編集"))
-            ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY").assertTextEquals("60000")
+            ui.onNodeWithTag("budget-amount").assertTextEquals("60000").performTextReplacement("70000")
+            ui.onNode(hasText("¥57,000 → ¥67,000") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists()
+            ui.onNodeWithTag("sheet-close").performClick()
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(3000L,after.budgetProjection("2026-10",parent).spentMinor)
             assertEquals(3000L,after.budgetProjection("2026-10",child).spentMinor)
             assertEquals(3000L,after.budgetProjection("2026-10").spentMinor);assertEquals(1,after.events.size)
             ui.runOnIdle{vm.navigate("analysis")}
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
-            assertSpacing("analysis-budget-adjust")
-            ui.onNodeWithTag("analysis-budget-adjust").performScrollTo()
-            shot("$theme-$language-budget-category-layout-analysis-adjust",false,false)
-            ui.onNodeWithTag("analysis-budget-adjust").performClick()
-            ui.waitUntil(10000){vm.route.value=="budget"&&vm.openBudgetMonth.value==null}
-            ui.onNodeWithTag("budget-edit-total").assertExists()
-            ui.runOnIdle{vm.navigate("analysis")}
-            ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
             ui.onNodeWithTag("budget-category-$parent").performScrollTo().assertTextContains("¥117,000",substring=true)
             shot("$theme-$language-budget-category-layout-analysis",false,false)
             ui.onNodeWithTag("budget-category-${ids[3]}").performScrollTo()
             shot("$theme-$language-budget-category-layout-analysis-tail",false,false)
-            ui.onNodeWithTag("analysis-budget-manage").performScrollTo().assertExists()
-            shot("$theme-$language-budget-category-layout-analysis-end",false,false)
             ui.onNodeWithTag("budget-category-$child").performScrollTo().performClick()
-            ui.onNodeWithTag("lead-amount").assertTextContains("¥57,000",substring=true)
+            ui.onNodeWithTag("budget-amount").assertTextEquals("60000")
             ui.runOnIdle{vm.navigate("home")}
         }
     }
@@ -344,15 +317,14 @@ class BudgetRecurrenceFlowTest {
             shot("$theme-$language-recurring-payment-direct-link",true,false)
             ui.onNodeWithTag("entry-save-button").performClick()
             ui.waitUntil(10000){vm.occurrenceLinkReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithTag("occurrence-link-review-panel").assert(hasAnyDescendant(hasText("2026-10-02")))
-            ui.onNodeWithTag("occurrence-link-review-panel").assert(hasAnyDescendant(hasText("¥3,000")))
+            ui.onNode(hasText("2026-10-02",substring=true) and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists()
             tap(text("返回付款表单","支払フォームに戻る"))
             assertEquals(event,vm.entry.value!!.occurrenceLinkEventId);assertEquals("2300",vm.entry.value!!.amount)
             assertEquals(2000L,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().budgetProjection("2026-10").reserveMinor})
             restoration.emulateSavedInstanceStateRestore()
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.occurrenceLinkReview.value!=null&&!vm.busy.value}
-            tap(text("确认关联已有记录","既存記録との関連を確定"))
+            ui.press("occurrence-link-confirm")
             ui.waitUntil(10000){vm.entry.value==null&&vm.occurrenceLinkReview.value==null&&!vm.busy.value}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(1,after.events.size);assertEquals(event,after.events.single().id);assertEquals(1,after.postings.size)
@@ -421,22 +393,16 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("home")}
             ui.onNodeWithTag("cover-left").performScrollTo().performClick()
-            ui.onNodeWithTag("budget-edit-total").performScrollTo().performClick()
-            sheetTarget(ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY")).performClick().performTextReplacement("120000")
+            ui.press("budget-edit-total")
+            sheetTarget(ui.onNodeWithTag("budget-amount")).performClick().performTextReplacement("120000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            tap(text("预览预算调整","予算変更を確認"))
-            ui.waitUntil(10000){vm.budgetReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithTag("budget-review-panel").assertExists()
-            shot("$theme-$language-budget-review",true)
-            sheetTarget(ui.onNode(hasText(text("返回继续编辑","戻って編集")) and hasClickAction())).performClick()
-            ui.waitUntil(10000){vm.budgetReview.value==null&&!vm.busy.value}
-            ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY").assertTextEquals("120000")
-            assertEquals(100000L,runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.budgetLimit("2026-10"))
+            ui.onNode(hasText("¥70,000 → ¥90,000") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists()
+            shot("$theme-$language-budget-editor",true)
             restoration.emulateSavedInstanceStateRestore()
-            ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY").assertTextEquals("120000")
-            tap(text("预览预算调整","予算変更を確認"))
-            tap(text("确认预算调整","予算変更を確定"))
-            ui.waitUntil(10000){vm.budgetReview.value==null&&!vm.busy.value}
+            ui.onNodeWithTag("budget-amount").assertTextEquals("120000")
+            assertEquals(100000L,runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.budgetLimit("2026-10"))
+            ui.press("budget-save")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("budget-amount").fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
             assertEquals(120000L,runBlocking{repo.dao.bookOverviews("2026-10").first()}.last().monthlyBudgetMinor)
             ui.runOnIdle{vm.navigate("books")}
             ui.onNodeWithTag("book-edit-$book").performScrollTo().performClick()
@@ -447,11 +413,11 @@ class BudgetRecurrenceFlowTest {
             tap(text("确认保存账本与预算","帳簿と予算を保存"))
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.name==renamed&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("budget")}
-            tap(text("查看固定支出预留","固定費の予定を見る"))
-            ui.onNodeWithTag("recurrence-add").performScrollTo().performClick()
+            ui.press("budget-reserve-toggle");ui.press("budget-reserve-recurring")
+            ui.press("recurrence-add")
             ui.onNodeWithTag("field-"+text("名称","名称")).performScrollTo().performTextReplacement("房租")
-            ui.onNodeWithTag("field-"+text("金额 / 未定可留空","金額・未定なら空欄")+" · JPY").performScrollTo().performTextReplacement("20000")
-            tap(text("保存周期规则","定期ルールを保存"))
+            ui.onNodeWithTag("recurrence-amount").performScrollTo().performTextReplacement("20000")
+            ui.press("recurrence-save")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.size==1&&!vm.busy.value}
             val planned=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertFalse(planned.recurrences.single().estimated)
@@ -468,7 +434,7 @@ class BudgetRecurrenceFlowTest {
             ui.entryAction("entry-save-button").assert(hasText(text("确认付款并解除预留","支払を確認して予定を解除"),substring=true)).performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             ui.onNodeWithTag("impact-reserve").assertExists()
-            ui.onNodeWithText(text("原周期预计","元の定期見込み")).assertExists()
+            ui.onNodeWithText(text("原固定支出预计","元の固定費の見込み")).assertExists()
             shot("$theme-$language-payment-review",true)
             tap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
@@ -481,27 +447,26 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.any{it.scheduledDate.startsWith("2026-11")}==true&&!vm.busy.value}
             val nextOccurrence=(vm.state.value as AppState.Ready).snapshot!!.occurrences.single{it.scheduledDate=="2026-11-14"}
             ui.occurrenceMenu(nextOccurrence.id)
-            sheetTarget(ui.onNodeWithTag("link-occurrence-${nextOccurrence.id}"))
-            shot("$theme-$language-recurring-more",true)
-            tap(text("关联已有支出","既存の支出に関連付け"))
+            shot("$theme-$language-recurring-more",false,false)
+            ui.press("link-occurrence-${nextOccurrence.id}")
             ui.onNodeWithTag("occurrence-link-context").assertExists()
-            ui.onNodeWithTag("occurrence-link-context").assert(hasAnyDescendant(hasText("2026-11-14")))
+            ui.onNodeWithTag("occurrence-link-context").assertTextContains("2026-11-14",substring=true)
             restoration.emulateSavedInstanceStateRestore()
-            ui.onNodeWithTag("occurrence-link-context").assertExists();ui.onNodeWithTag("occurrence-link-context").assert(hasAnyDescendant(hasText("2026-11-14")))
+            ui.onNodeWithTag("occurrence-link-context").assertExists();ui.onNodeWithTag("occurrence-link-context").assertTextContains("2026-11-14",substring=true)
             ui.onNodeWithTag("event-$existing").performScrollTo().assert(hasText("银行")).assert(hasText("−¥30,000"))
             shot("$theme-$language-recurring-link-selection",true)
             sheetTarget(ui.onNodeWithTag("event-$existing"))
             shot("$theme-$language-recurring-link-selection-row",true,false)
             ui.onNodeWithTag("event-$existing").performClick()
             ui.waitUntil(10000){vm.occurrenceLinkReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithTag("occurrence-link-review-panel").assertExists()
+            ui.onNodeWithTag("occurrence-link-confirm").assertExists()
             shot("$theme-$language-recurring-link-review",true)
             sheetTarget(ui.onNode(hasText(text("返回选择","選択に戻る")) and hasClickAction())).performClick()
             ui.waitUntil(10000){vm.occurrenceLinkReview.value==null&&!vm.busy.value}
             val cancelledLink=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(2,cancelledLink.events.size);assertEquals(149000L,cancelledLink.balance(cancelledLink.accounts.first{it.id==account}));assertEquals(20000L,cancelledLink.budgetProjection("2026-11").reserveMinor)
             ui.onNodeWithTag("event-$existing").performScrollTo().performClick()
-            tap(text("确认关联已有记录","既存記録との関連を確定"))
+            ui.press("occurrence-link-confirm")
             ui.waitUntil(10000){vm.occurrenceLinkReview.value==null&&!vm.busy.value}
             val linked=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(2,linked.visibleEvents.size);assertEquals(149000L,linked.balance(linked.accounts.first{it.id==account}))
@@ -516,26 +481,17 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("budget-category-$child").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
             ui.onNodeWithTag("budget-category-$child").assertTextContains(text("已花","支出"),substring=true)
             ui.onNodeWithTag("budget-category-$child").performScrollTo().performClick()
-            sheetTarget(ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY")).performClick().performTextReplacement("60000")
+            sheetTarget(ui.onNodeWithTag("budget-amount")).performClick().performTextReplacement("60000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            tap(text("预览预算调整","予算変更を確認"))
-            val warning=text("子预算合计超过父预算。保留输入，父预算仍覆盖所有子级。","子予算合計が親予算を超えています。入力を保持し、親はすべての子を含みます。")
-            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithText(warning).performScrollTo().assertExists()
-            shot("$theme-$language-category-budget-review",true)
-            sheetTarget(ui.onNode(hasText(text("返回继续编辑","戻って編集")) and hasClickAction())).performClick()
-            ui.waitUntil(10000){vm.budgetReview.value==null&&!vm.busy.value}
-            ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY").assertTextEquals("60000")
-            assertNull(runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.budgetLimit("2026-10",child))
-            tap(text("预览预算调整","予算変更を確認"))
-            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithText(warning).fetchSemanticsNodes().isNotEmpty()}
-            tap(text("确认预算调整","予算変更を確定"))
-            ui.waitUntil(10000){vm.budgetReview.value==null&&!vm.busy.value}
+            ui.onNodeWithTag("budget-editor-over").performScrollTo().assertTextContains("¥10,000",substring=true)
+            shot("$theme-$language-category-budget-over",true)
+            ui.press("budget-save")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("budget-amount").fetchSemanticsNodes().isEmpty()&&!vm.busy.value}
             val limited=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(50000L,limited.budgetLimit("2026-10",parent));assertEquals(60000L,limited.budgetLimit("2026-10",child))
             assertEquals(51000L,limited.budgetProjection("2026-10",parent).spentMinor)
             assertEquals(2,limited.events.size);assertEquals(149000L,limited.balance(limited.accounts.first{it.id==account}))
-            ui.onNodeWithTag("budget-category-$child").assertTextContains("¥60,000",substring=true)
+            ui.onNodeWithTag("budget-children-over-$parent",useUnmergedTree=true).assertExists()
             shot("$theme-$language-budget",false)
             ui.onNodeWithTag("budget-category-$parent").performScrollTo()
             shot("$theme-$language-category-limits",false,false)
@@ -573,24 +529,24 @@ class BudgetRecurrenceFlowTest {
             val book=ids[0];val known=ids[1];val unknown=ids[2];val paid=ids[3];val rule=ids[4]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
-            ui.onNodeWithTag("occurrence-status-$known",useUnmergedTree=true).assertTextEquals(text("金额已确认","金額確定"))
+            ui.onNodeWithTag("occurrence-status-$known",useUnmergedTree=true).assertDoesNotExist()
             ui.showProcessedOccurrence("$unknown")
-            ui.onNodeWithTag("occurrence-status-$unknown",useUnmergedTree=true).assertTextEquals(text("金额未定","金額未定"))
+            ui.onNodeWithTag("occurrence-$unknown").assert(hasAnyDescendant(hasText(text("金额未定","金額未定"),substring=true)))
             ui.showProcessedOccurrence("$paid")
-            ui.onNodeWithTag("occurrence-status-$paid",useUnmergedTree=true).assertTextEquals(text("已记账","記録済み"))
+            ui.onNodeWithTag("occurrence-status-$paid",useUnmergedTree=true).assertTextContains(text("已记账","記録済み"),substring=true)
             ui.onNodeWithTag("confirm-occurrence-$paid").assertDoesNotExist()
             ui.occurrenceMenu("$unknown")
-            ui.onNodeWithTag("cancel-occurrence-$unknown").performScrollTo().performClick()
+            ui.press("cancel-occurrence-$unknown")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.single{it.id==unknown}?.status=="CANCELLED"&&!vm.busy.value}
             ui.showProcessedOccurrence("$unknown")
-            ui.onNodeWithTag("occurrence-status-$unknown",useUnmergedTree=true).assertTextEquals(text("已取消","取消済み"))
+            ui.onNodeWithTag("occurrence-status-$unknown",useUnmergedTree=true).assertTextContains(text("本期不付","今回は払わない"),substring=true)
             ui.onNodeWithTag("confirm-occurrence-$unknown").assertDoesNotExist()
             ui.occurrenceMenu("$paid")
-            ui.onNodeWithTag("edit-occurrence-$paid").performScrollTo().performClick()
-            val amount=sheetTarget(ui.onNodeWithTag("field-"+text("金额 / 未定可留空","金額・未定なら空欄")+" · JPY"))
+            ui.press("edit-occurrence-$paid")
+            val amount=sheetTarget(ui.onNodeWithTag("recurrence-amount"))
             amount.performClick();amount.performTextReplacement("4000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            sheetTarget(ui.onNodeWithTag("toggle-"+text("启用此周期规则","この定期ルールを有効にする"))).performClick()
+            sheetTarget(ui.onNodeWithTag("recurrence-paused")).performClick()
             shot("$theme-$language-rule-editor",true,false)
             sheetTarget(ui.onNodeWithTag("recurrence-save")).performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.single{it.id==rule}?.active==false&&!vm.busy.value}
@@ -603,7 +559,7 @@ class BudgetRecurrenceFlowTest {
             assertEquals(95000L,after.budgetProjection("2026-10").availableMinor)
             ui.runOnIdle{vm.navigate("home");vm.navigate("recurring")}
             ui.showProcessedOccurrence("$paid")
-            ui.onNodeWithTag("occurrence-status-$paid",useUnmergedTree=true).assertTextEquals(text("已记账","記録済み"))
+            ui.onNodeWithTag("occurrence-status-$paid",useUnmergedTree=true).assertTextContains(text("已记账","記録済み"),substring=true)
             if (visualEnabled()) ui.waitUntil(10000){vm.notice.value==null}
             ui.onNodeWithTag("occurrence-$paid").performScrollTo();shot("$theme-$language-recurring-paid",false,false)
         }
@@ -620,14 +576,14 @@ class BudgetRecurrenceFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
-            ui.onNodeWithTag("recurrence-add").performScrollTo().performClick()
+            ui.press("recurrence-add")
             val name=sheetTarget(ui.onNodeWithTag("field-名称"));name.performClick();name.performTextReplacement("未定の支払")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
+            // Leaving the amount open is a choice, not an empty field.
+            ui.onNodeWithTag("recurrence-unknown-amount").assertDoesNotExist()
+            ui.press("recurrence-amount-kind-2")
             ui.onNodeWithTag("recurrence-unknown-amount").assertExists()
-            ui.onNodeWithTag("toggle-"+text("金额为预计","金額は見込み")).assertDoesNotExist()
-            val frequency=text("频率","頻度")
-            sheetTarget(ui.onNodeWithTag("select-trigger-$frequency")).performClick()
-            sheetTarget(ui.onNodeWithTag("select-option-$frequency-1")).performClick()
+            ui.press("recurrence-frequency-1")
             shot("$theme-$language-rule-editor-unknown",true)
             sheetTarget(ui.onNodeWithTag("recurrence-save")).performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.size==1&&!vm.busy.value}
@@ -636,13 +592,14 @@ class BudgetRecurrenceFlowTest {
             assertEquals(3,before.pendingOccurrences().size);assertNull(before.budgetProjection("2026-10").reserveMinor);assertTrue(before.events.isEmpty())
             val occurrence=before.occurrences.first()
             ui.occurrenceMenu("${occurrence.id}")
-            ui.onNodeWithTag("edit-occurrence-${occurrence.id}").performScrollTo().performClick()
-            val amount=sheetTarget(ui.onNodeWithTag("field-"+text("金额 / 未定可留空","金額・未定なら空欄")+" · JPY"));amount.performClick();amount.performTextReplacement("2000")
+            ui.press("edit-occurrence-${occurrence.id}")
+            val amount=sheetTarget(ui.onNodeWithTag("recurrence-amount"));amount.performClick();amount.performTextReplacement("2000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
             ui.onNodeWithTag("recurrence-unknown-amount").assertDoesNotExist()
-            sheetTarget(ui.onNodeWithTag("toggle-"+text("金额为预计","金額は見込み"))).performClick()
-            sheetTarget(ui.onNodeWithTag("toggle-"+text("设置结束日期","終了日を設定"))).performClick()
-            sheetTarget(ui.onNodeWithTag("date-field-1")).performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
+            ui.press("recurrence-amount-kind-0")
+            ui.press("recurrence-more")
+            ui.press("toggle-"+text("有结束日期","終了日あり"))
+            sheetTarget(ui.onNode(hasTestTag("date-field-0") and hasText(text("结束日期","終了日"),substring=true))).performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             sheetTarget(ui.onNode(hasContentDescription("2026-10-28") and hasClickAction())).performClick()
             shot("$theme-$language-rule-editor-confirmed",true)
             sheetTarget(ui.onNodeWithTag("recurrence-save"))
@@ -676,29 +633,29 @@ class BudgetRecurrenceFlowTest {
             val book=ids[0];val account=ids[1];val rule=ids[2];val paid=ids[3];val cancelled=ids[4];val future=ids[5]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
-            ui.onNodeWithText(text("预留不是已花；确认后才成为记账。","予定は支出済みではありません。確認して記録。")).assertExists()
+            ui.onNodeWithTag("recurring-group-due").assertDoesNotExist()
             ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText("¥4,000")))
             shot("$theme-$language-recurring-main",false)
             ui.occurrenceMenu("$cancelled")
-            ui.onNodeWithTag("cancel-occurrence-$cancelled").performScrollTo().performClick()
+            ui.press("cancel-occurrence-$cancelled")
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.single{it.id==cancelled}?.status=="CANCELLED"}
             ui.occurrenceMenu("$future")
-            ui.onNodeWithTag("edit-occurrence-$future").performScrollTo().performClick()
-            val amount=sheetTarget(ui.onNodeWithTag("field-"+text("金额 / 未定可留空","金額・未定なら空欄")+" · JPY"));amount.performClick();amount.performTextReplacement("4000")
+            ui.press("edit-occurrence-$future")
+            val amount=sheetTarget(ui.onNodeWithTag("recurrence-amount"));amount.performClick();amount.performTextReplacement("4000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            sheetTarget(ui.onNodeWithTag("toggle-"+text("启用此周期规则","この定期ルールを有効にする"))).performClick()
+            sheetTarget(ui.onNodeWithTag("recurrence-paused")).performClick()
             sheetTarget(ui.onNodeWithTag("recurrence-save")).performClick()
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.single{it.id==rule}?.active==false}
             ui.showProcessedOccurrence("$future")
-            ui.onNodeWithTag("occurrence-status-$future",useUnmergedTree=true).assertTextEquals(text("规则已撤下","ルール対象外"));ui.onNodeWithTag("confirm-occurrence-$future").assertDoesNotExist()
+            ui.onNodeWithTag("occurrence-status-$future",useUnmergedTree=true).assertTextContains(text("已不在安排内","予定の対象外"),substring=true);ui.onNodeWithTag("confirm-occurrence-$future").assertDoesNotExist()
             ui.occurrenceDetails(cancelled)
             ui.onNodeWithTag("restore-occurrence-$cancelled").assertDoesNotExist()
-            ui.onNodeWithText(text("先启用规则，并确认这次日期仍在安排范围内。","ルールを有効にし、予定日が範囲内か確認してください。")).assertExists()
+            ui.onNodeWithText(text("规则已停用或改了日期，先改回来才能恢复。","停止中か日付が変わっています。元に戻すと復元できます。")).assertExists()
             ui.onNodeWithTag("occurrence-details-$cancelled").performClick()
             ui.onNodeWithTag("occurrence-$future").performScrollTo();shot("$theme-$language-recurring-reactivation-stopped",false,false)
             ui.occurrenceMenu("$future")
-            ui.onNodeWithTag("edit-occurrence-$future").performScrollTo().performClick()
-            sheetTarget(ui.onNodeWithTag("toggle-"+text("启用此周期规则","この定期ルールを有効にする"))).performClick()
+            ui.press("edit-occurrence-$future")
+            sheetTarget(ui.onNodeWithTag("recurrence-paused")).performClick()
             sheetTarget(ui.onNodeWithTag("recurrence-save")).performClick()
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.single{it.id==future}?.status=="PENDING"}
             val resumed=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -706,7 +663,7 @@ class BudgetRecurrenceFlowTest {
             assertEquals("CANCELLED",resumed.occurrences.single{it.id==cancelled}.status);assertEquals("COMPLETED",resumed.occurrences.single{it.id==paid}.status);assertEquals(2000L,resumed.occurrences.single{it.id==paid}.amountMinor)
             assertEquals(47000L,resumed.balance(resumed.accounts.single{it.id==account}));assertEquals(1,resumed.events.size)
             ui.showProcessedOccurrence("$future")
-            ui.onNodeWithTag("occurrence-status-$future",useUnmergedTree=true).assertTextEquals(text("金额已确认","金額確定"))
+            ui.onNodeWithTag("occurrence-status-$future",useUnmergedTree=true).assertDoesNotExist()
             ui.occurrenceDetails(cancelled)
             ui.onNodeWithTag("restore-occurrence-$cancelled").performScrollTo();shot("$theme-$language-recurring-reactivation-manual",false,false)
             ui.onNodeWithTag("restore-occurrence-$cancelled").performClick()
@@ -738,7 +695,7 @@ class BudgetRecurrenceFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
-            ui.onNodeWithTag("recurrence-add").performScrollTo().performClick()
+            ui.press("recurrence-add")
             sheetTarget(ui.onNodeWithTag("field-名称")).performTextReplacement("ガス代")
             val category=text("分类","カテゴリ")
             sheetTarget(ui.onNodeWithTag("select-trigger-$category")).performClick()
@@ -747,6 +704,7 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("category-select-picker").assertDoesNotExist()
             sheetTarget(ui.onNodeWithTag("select-trigger-$category")).assertTextContains(text("水电燃气","水道光熱"),substring=true)
             shot("$theme-$language-rule-editor-category-chosen",true,false)
+            ui.press("recurrence-more")
             sheetTarget(ui.onNodeWithTag("entry-merchant-list")).performClick()
             // Two records put the gas company ahead of the merchants saved before it.
             ui.onNodeWithTag("merchant-choice-count").assertTextContains("11",substring=true)

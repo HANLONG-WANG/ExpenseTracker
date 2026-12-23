@@ -61,7 +61,7 @@ class AnalysisProjectionTest {
         val second=repo.createBook("別",Currency.JPY)
         assertEquals(listOf(AnalysisModule.MERCHANTS,AnalysisModule.CATEGORIES,AnalysisModule.TREND),repo.analysisModules(snapshot()))
         assertEquals(setOf(AnalysisModule.TREND),repo.analysisPins(snapshot()))
-        assertTrue(repo.analysisModules(repo.snapshot(repo.dao.book(second)!!).first()).isEmpty())
+        assertEquals(defaultAnalysisModules,repo.analysisModules(repo.snapshot(repo.dao.book(second)!!).first()))
         val shop=repo.saveMerchant(book,"珈琲の原名")
         val event=expense("1000","2026-10-01",merchant="珈琲の原名",merchantId=shop)
         repo.saveMerchant(book,"珈琲の新資料",id=shop)

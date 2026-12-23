@@ -172,17 +172,15 @@ class EntryFlowTest {
             refundTarget(ui.onNode(hasTestTag("currency-entry-note") and hasAnyDescendant(hasText(if(language=="ja")"二つの金額、同じ一件" else "两种金额，仍是一笔记录"))))
             refundShot("$theme-$language-currency-entry-note",false)
             tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
-            val rateLabel=if(language=="ja")"手動レート・見込額の仮入力のみ" else "手动汇率 / 仅预填预计金额"
+            val rateLabel=if(language=="ja")"レート" else "汇率"
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("152")
-            val saveRate=if(language=="ja")"換算情報を保持して記録へ" else "保存换算资料，返回记账"
-            tap(saveRate)
+            ui.press("manual-rate-save")
             ui.waitUntil(10000){ui.onAllNodesWithTag(amountTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000")
             tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("150")
-            val estimateLabel=if(language=="ja")"このレートで計上額を再見積もり" else "用此汇率重新估算入账"
-            ui.onNodeWithTag("toggle-$estimateLabel").performScrollTo().performClick()
-            tap(saveRate)
+            ui.press("manual-rate-estimate")
+            ui.press("manual-rate-save")
             ui.waitUntil(10000){ui.onAllNodesWithTag(amountTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000").performTextReplacement("15100")
             val stateLabel=if(language=="ja")"計上額の状態" else "入账金额状态"

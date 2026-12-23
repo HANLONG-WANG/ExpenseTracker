@@ -66,14 +66,14 @@ internal class OccurrenceAdapter(private val action:String):LedgerAdapter() {
         when(action) {
             "resolve"->{val v=commandJson.decodeFromJsonElement<OccurrenceResolveCommand>(step.input);val id=run.resolve(v.recurrence);val rule=s.recurrences.single{it.id==id}
                 val old=s.occurrences.firstOrNull{it.recurrenceId==id&&it.scheduledDate==v.date}
-                require(old!=null||rule.includesScheduledDate(v.date,s.activities.find{it.id==rule.activityId})){"该日期不在周期安排内 / この日は定期予定の範囲外です"}
+                require(old!=null||rule.includesScheduledDate(v.date,s.activities.find{it.id==rule.activityId})){"该日期不在这项固定支出的日期范围内 / この日は固定費の期間外です"}
                 if(old==null)r.ensureOccurrences(run.bookId,v.date.take(7),id)
                 val occurrence=old?:r.dao.occurrences(run.bookId).single{it.recurrenceId==id&&it.scheduledDate==v.date}
                 run.output(step.id,"occurrence",occurrence.id,old==null)}
             "update"->{val v=commandJson.decodeFromJsonElement<OccurrenceCategoryCommand>(step.input);r.updateOccurrenceCategories(run.bookId,v.occurrences.map(run::resolve),run.resolve(v.category))}
             "link"->{val v=commandJson.decodeFromJsonElement<OccurrenceLinksCommand>(step.input);r.linkOccurrenceBatch(run.bookId,v.links.map{run.resolve(it.occurrence) to run.resolve(it.entry)})}
             "pay"->{val v=commandJson.decodeFromJsonElement<OccurrencePayCommand>(step.input);val o=s.occurrences.single{it.id==run.resolve(v.occurrence)}
-                require(o.status=="PENDING"&&s.visibleEvents.none{it.id==o.eventId&&it.kind==EntryKind.EXPENSE.name}){"周期实例已完成或取消 / 定期予定は完了・取消済みです"}
+                require(o.status=="PENDING"&&s.visibleEvents.none{it.id==o.eventId&&it.kind==EntryKind.EXPENSE.name}){"这期固定支出已完成或取消 / 固定費の予定は完了・取消済みです"}
                 var base=s.occurrencePaymentDraft(o,resumeStored=true)
                 require(base.occurrenceLinkEventId==null){"支付草稿已选择关联已有记录，请改用 occurrence.link / 支払下書きは既存記録を選択済みです。occurrence.link を使ってください"}
                 val amount=commandJson.decodeFromJsonElement<EntryValues>(v.set).amount

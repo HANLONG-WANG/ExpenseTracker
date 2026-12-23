@@ -71,16 +71,16 @@ import java.time.LocalDate
 }
 
 @Composable internal fun cashIssue(code:String)=when(code) {
-    "REVOLVING_OCCURRENCE_UNCOVERED"->word("这笔周期消费尚未记账，循环还款预测尚未覆盖其扣款。","この定期支払は未記帳のため、リボ返済予測に含まれていません。")
-    "CARD_PAYMENT_CHOICE_REQUIRED"->word("周期付款尚未指定信用卡付款方式，请编辑周期规则。","定期支払のカード支払方法が未指定です。定期ルールを編集してください。")
+    "REVOLVING_OCCURRENCE_UNCOVERED"->word("这笔固定支出尚未记账，循环还款预测尚未覆盖其扣款。","この固定費は未記帳のため、リボ返済予測に含まれていません。")
+    "CARD_PAYMENT_CHOICE_REQUIRED"->word("固定支出尚未指定信用卡付款方式，请补上。","固定費のカード支払方法が未指定です。固定費を編集してください。")
     "CARD_AUTOMATIC_RULE_INCOMPLETE"->word("自动循环还款设置未补齐，请核对消费日期有效的卡规则。","自動リボ設定が未補完です。利用日に有効なカード条件を確認してください。")
     "CARD_SINGLE_RULE_INCOMPLETE"->word("一次付尚无已确定账单，请核对原件或消费日适用的规则。","一括払いの請求が未確定です。原本または利用日時点の条件をご確認ください。")
     "CARD_BONUS_RULE_INCOMPLETE"->word("奖金月付款规则未补齐，请核对适用期间和付款日期。","ボーナス払い条件が未補完です。利用期間と支払日を確認してください。")
     "CARD_INSTALLMENT_RULE_INCOMPLETE"->word("分期规则未补齐，请核对期数、费用和付款日期。","分割払い条件が未補完です。回数・手数料・支払日を確認してください。")
-    "CARD_INSTALLMENT_PERIODS_UNSUPPORTED"->word("周期付款的分期回数未填写或不受卡规则支持，请核对分期规则及周期付款。","定期支払の分割回数が未指定またはカード条件の対象外です。分割条件と定期支払を確認してください。")
+    "CARD_INSTALLMENT_PERIODS_UNSUPPORTED"->word("固定支出的分期回数未填写或不受卡规则支持，请核对分期规则及固定支出。","固定費の分割回数が未指定またはカード条件の対象外です。分割条件と固定費を確認してください。")
     "CARD_PAYMENT_ACCOUNT_REQUIRED"->word("卡规则未指定有效资金付款账户，请补齐付款账户。","カード条件に有効な資金引落口座がありません。引落口座を設定してください。")
     "CARD_PAYMENT_ACCOUNT_INACTIVE"->word("卡规则的付款账户已停用，请重新指定付款账户。","カード条件の引落口座が停止中です。引落口座を指定し直してください。")
-    "CARD_ACCOUNT_INACTIVE"->word("信用卡账户已停用，请核对账户及周期付款。","カード口座が停止中です。口座と定期支払を確認してください。")
+    "CARD_ACCOUNT_INACTIVE"->word("信用卡账户已停用，请核对账户及固定支出。","カード口座が停止中です。口座と固定費を確認してください。")
     "PAYMENT_ACCOUNT_INACTIVE"->word("所选资金账户已停用，请重新确认实际收付款账户。","選択した資金口座は停止中です。実際の入出金口座を再確認してください。")
     "INCOME_RECEIPT_CHANGED"->word("关联的实际收入已删除或改变，请核对到账。","関連する実収入が削除・変更されています。入金を確認してください。")
     "REFERENCE_CONVERSION"->word("折算按参考汇率估计，扣后余额暂估，请核对实际汇率和费用。","参考レート換算のため残高は見込みです。実際のレートと手数料を確認してください。")

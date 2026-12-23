@@ -65,7 +65,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
     if(confirmingOccurrence) {
         ThemeAuditPanel(occurrence!!.name,Modifier.testTag("occurrence-payment-context")) {
             RecordFacts(listOf(
-                word("周期安排日期","定期予定日") to occurrence.scheduledDate,
+                word("应付日期","支払予定日") to occurrence.scheduledDate,
                 word("原预计金额","元の見込み額") to (occurrence.amountMinor?.let{Money(Currency.valueOf(occurrence.currency),it).display()}?:word("金额未定","金額未定"))
             ),audit=true)
         }

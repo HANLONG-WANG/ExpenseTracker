@@ -302,7 +302,7 @@ class ReferenceRateFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("settings")};tapTag("settings-reference-rates")
-            ui.waitUntil(10000){requests.size==1&&ui.onAllNodesWithText("1 JPY = 0.04 CNY").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){requests.size==1&&ui.onAllNodesWithContentDescription("1 JPY = 0.04 CNY").fetchSemanticsNodes().isNotEmpty()}
             assertEquals(Triple(Currency.JPY,Currency.CNY,"2026-10-15"),requests.single())
             ui.onNodeWithTag("rates-automatic").assertIsOn();tapTag("rates-automatic")
             ui.waitUntil(10000){!runBlocking{rates.store.automaticReferenceRatesEnabled()}}
@@ -314,13 +314,13 @@ class ReferenceRateFlowTest {
             ui.onNodeWithTag("date-field-0").assert(hasText("2026-10-11",substring=true))
             ui.waitForIdle();assertEquals(1,requests.size)
             quoted="150";tapTag("rate-refresh-USD-JPY")
-            ui.waitUntil(10000){requests.size==2&&ui.onAllNodesWithText("1 USD = 150 JPY").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){requests.size==2&&ui.onAllNodesWithContentDescription("1 USD = 150 JPY").fetchSemanticsNodes().isNotEmpty()}
             assertEquals(Triple(Currency.USD,Currency.JPY,"2026-10-11"),requests.last())
-            ui.onNodeWithText(text("所选日期暂无当日值，使用最近可用日期：","選択日の値がなく、直近の利用可能日：")+"2026-10-09").assertExists()
-            ui.onNodeWithText("1 USD = 150 JPY").performScrollTo();shot("$theme-$language-settings-query")
+            ui.onNodeWithTag("rate-nearest-day").assertTextEquals(text("最近可用 10/09","直近の公表日 10/09"))
+            ui.onNodeWithContentDescription("1 USD = 150 JPY").performScrollTo();shot("$theme-$language-settings-query")
             offline=true;tapTag("rate-refresh-USD-JPY")
-            ui.waitUntil(10000){requests.size==3&&ui.onAllNodes(hasText(text("更新失败，保留最近缓存；请核对日期或手填。","更新できません。直近のキャッシュを保持します。日付を確認するか手入力してください。"),substring=true)).fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithText("1 USD = 150 JPY").assertExists();shot("$theme-$language-settings-offline")
+            ui.waitUntil(10000){requests.size==3&&ui.onAllNodesWithText(text("更新失败，显示的是 10/09 的汇率","更新できません。10/09 のレートを表示中")).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithContentDescription("1 USD = 150 JPY").assertExists();shot("$theme-$language-settings-offline")
             tapTag("rates-automatic");ui.waitUntil(10000){runBlocking{rates.store.automaticReferenceRatesEnabled()}}
             ui.runOnIdle{vm.back()};tapTag("settings-reference-rates")
             ui.onNodeWithTag("rates-automatic").assertIsOn()
