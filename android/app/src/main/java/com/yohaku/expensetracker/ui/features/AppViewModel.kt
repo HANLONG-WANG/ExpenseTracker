@@ -409,25 +409,12 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         }
     }
     val openBudgetMonth=MutableStateFlow<String?>(null)
-    val openActivity=MutableStateFlow<String?>(null)
+    val openRecurrence=MutableStateFlow<String?>(null)
+    val openAnalysis=MutableStateFlow<AnalysisFilter?>(null)
     val openActivityFriend=MutableStateFlow<Pair<String,String>?>(null)
-    val budgetReview=MutableStateFlow<BudgetChangeReview?>(null)
-    val budgetReviewRefreshed=MutableStateFlow(false)
     val occurrenceLinkReview=MutableStateFlow<OccurrenceLinkReview?>(null)
     val occurrenceLinkRefreshed=MutableStateFlow(false)
     fun materializeMonth(bookId:String,month:String)=execute{repository.ensureOccurrences(bookId,month)}
-    fun previewBudget(bookId:String,month:String,categoryId:String?,amount:String,currency:Currency)=execute {
-        budgetReview.value=repository.previewBudget(bookId,month,categoryId,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)})
-        budgetReviewRefreshed.value=false
-    }
-    fun confirmBudget(onDone:()->Unit={}) {
-        val review=budgetReview.value?:return
-        var saved=false
-        execute(onSuccess={if(saved){haptic(Haptic.Done);budgetReview.value=null;onDone()}}) {
-            saved=repository.commitBudget(review)
-            if(!saved){budgetReview.value=repository.previewBudget(review.setting.bookId,review.setting.month,review.setting.categoryId,review.setting.amountMinor?.let{Money(Currency.valueOf(review.snapshot.book.currency),it)});budgetReviewRefreshed.value=true;haptic(Haptic.Warning)}
-        }
-    }
     fun previewOccurrenceLink(bookId:String,occurrenceId:String,eventId:String)=execute {
         occurrenceLinkReview.value=repository.previewOccurrenceLink(bookId,occurrenceId,eventId);occurrenceLinkRefreshed.value=false
     }

@@ -49,7 +49,7 @@ import java.time.LocalDate
                     if(onTimelineItem!=null)YLink(word("查看并处理安排","予定を確認・対応"),{onTimelineItem(item)},Modifier.testTag("cash-open-${item.id}"))
                     else when(item.kind) {
                         "REQUEST","BILL","CARD_RECURRENCE"->YLink(word("查看账单与调整方案","請求・支払方法を見る"),{onFinancial(item.sourceId)},Modifier.testTag("cash-open-${item.id}"))
-                        "RECURRENCE"->YLink(word("查看周期账单","定期支払を見る"),onRecurring)
+                        "RECURRENCE"->YLink(word("查看固定支出","固定費を見る"),onRecurring)
                         "RESERVE"->YLink(word("查看活动预留","シーンの確保を見る"),{onActivity(item.sourceId)})
                         "ACTUAL","TRANSFER"->s.visibleEvents.firstOrNull{it.id==item.sourceId}?.let{e->YLink(word("查看实际记录","実際の記録を見る"),{onRecord(e)})}
                     }

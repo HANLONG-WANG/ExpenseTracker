@@ -48,6 +48,7 @@
 | 33. `activityReserve.save` | date：D；amount.minor≥1；accountAmount.minor：C≥1（指定account时） | ActivityRepository.kt previewReserve |
 | 34. `activityReserve.release` | amount.minor≥1 | ActivityRepository.kt previewRelease |
 | 35. `activityParticipant.add` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
+| 35b. `activityParticipant.remove`（2026-12-23） | 与 add 相同：activity/friend 必填引用 | 对应注册 adapter.validate/execute |
 | 36. `activityTreat.save` | date：D；total.minor/base.minor≥1 | TreatRepository.kt prepareTreat |
 | 37. `activityTreat.lifecycle` | 无本次约束；保持现有输入校验 | 对应注册 adapter.validate/execute |
 | 38. `recurrence.save` | anchorDate/endDate：D；amount.minor≥1；baseAmount.minor：C≥1（已知外币金额时）；cardPaymentPeriods：C≥1 | RecurrenceRepository.kt saveRecurrence；TemplateRepository.kt fixedCardPayment |

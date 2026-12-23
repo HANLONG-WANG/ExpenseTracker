@@ -21,7 +21,6 @@ internal val permanentAlternatives=linkedMapOf(
     "activity.emptyTrash" to "保留活动历史或 activity.lifecycle RESTORE / シーン履歴を保持、または activity.lifecycle RESTORE を使ってください",
     "activityBudget.delete" to "用 activity.save 完整保存分类预算，作为活动编辑 / activity.save でカテゴリ予算全体を編集してください",
     "activityReserve.delete" to "用 activityReserve.release 释放剩余预留 / activityReserve.release で残りの確保を解放してください",
-    "activityParticipant.remove" to "保留参与历史；需要时 friend.setActive false 停用朋友 / 参加履歴を保持し、必要なら friend.setActive false で友達を停止してください",
     "activityTreat.purge" to "用 activityTreat.lifecycle TRASH/RESTORE，保留分摊历史 / activityTreat.lifecycle TRASH・RESTORE で分担履歴を保持してください",
     "recurrence.delete" to "用 recurrence.setActive false 停用规则 / recurrence.setActive false でルールを停止してください",
     "occurrence.delete" to "用 occurrence.lifecycle CANCEL/RESTORE / occurrence.lifecycle CANCEL・RESTORE を使ってください",

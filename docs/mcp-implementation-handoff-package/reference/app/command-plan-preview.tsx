@@ -57,6 +57,7 @@ const labels:Record<string,[string,string]>={
   "activityReserve.save":["保存活动预留","シーンの確保を保存"],
   "activityReserve.release":["释放预留","確保を解放"],
   "activityParticipant.add":["添加活动参与人","シーンの参加者を追加"],
+  "activityParticipant.remove":["移出活动参与人","シーンの参加者を外す"],
   "activityTreat.save":["记录他人请客","友達のごちそうを記録"],
   "activityTreat.lifecycle":["请客记录回收与恢复","ごちそう記録の削除・復元"],
   "recurrence.save":["保存周期规则","定期ルールを保存"],

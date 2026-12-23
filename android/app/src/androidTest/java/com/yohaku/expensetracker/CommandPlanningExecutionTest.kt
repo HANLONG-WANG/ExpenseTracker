@@ -80,6 +80,7 @@ class CommandPlanningExecutionTest {
             step("treat","activityTreat.save","""{"activity":${ref("activity","activity")},"payer":${ref("friend","friend")},"name":"晚餐","date":"2026-11-02","total":{"currency":"JPY","minor":6000},"base":{"currency":"JPY","minor":6000},"shares":[{"friend":null},{"friend":${ref("friend","friend")}}]}"""),
             step("hideTreat","activityTreat.lifecycle","""{"treat":${ref("treat","treat")},"operation":"TRASH"}"""),
             step("restoreTreat","activityTreat.lifecycle","""{"treat":${ref("treat","treat")},"operation":"RESTORE"}"""),
+            step("leave","activityParticipant.remove","""{"activity":${ref("activity","activity")},"friend":${ref("friend","friend")}}"""),
             step("end","activity.end","""{"activity":${ref("activity","activity")}}"""),
             step("trash","activity.lifecycle","""{"activity":${ref("activity","activity")},"operation":"TRASH"}"""),
             step("restore","activity.lifecycle","""{"activity":${ref("activity","activity")},"operation":"RESTORE"}"""))) {m,s->
@@ -89,6 +90,7 @@ class CommandPlanningExecutionTest {
             val a=s.activities.single();assertTrue(a.ended);assertNull(a.deletedAt);assertNull(s.features!!.activeActivityId)
             assertEquals(2000L,s.reserves.single().releasedMinor);assertEquals(0L,s.activityHeld(a.id));assertFalse(s.reserves.single().active)
             assertEquals(3000L,s.friendBalances(a.id).single().theyGive);assertTrue(s.events.isEmpty())
+            assertTrue(s.participants.isEmpty());assertEquals(JsonNull,m.steps.single{it.stepId=="leave"}.objects.single{it.type=="activityParticipant"}.after)
             assertNull(r.commandExports(b,RecordScope()).records)
             val selected=r.commandExports(b,RecordScope(mode="dates",from="2026-11-01",through="2026-11-05")).records!!
             assertEquals(s.treats.single().id,selected.activityTreats.single().id)

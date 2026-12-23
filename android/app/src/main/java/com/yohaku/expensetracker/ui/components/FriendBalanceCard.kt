@@ -8,59 +8,85 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.theme.*
 
-/** Final activityFriends composition from experience.js, scoped to one activity. */
-@Composable internal fun FriendBalanceCard(name:String,iGive:String,theyGive:String,note:String,fill:Float?,index:Int=0,onOpen:(()->Unit)?=null) {
+/** Who has put in more: the difference first, then both sides drawn against each other. [status] marks someone no longer in the activity. */
+@Composable internal fun FriendBalanceCard(name:String,currency:Currency,iGive:Long,theyGive:Long,status:String="",menu:(@Composable ()->Unit)?=null,onOpen:()->Unit) {
     val t=LocalYohaku.current
-    val narrow=LocalConfiguration.current.screenWidthDp<=360
-    @Composable fun footer(modifier:Modifier) {
-        Column(modifier){YText(note,if(t.id=="journal")14 else if(t.id=="objects")12 else 10,color=if(t.id=="journal")t.warm else t.ink)
-            onOpen?.let{YLink(word("查看与这位朋友的明细","この友達との明細を見る"),it)}}
+    val journal=t.id=="journal";val objects=t.id=="objects"
+    fun money(n:Long)=Money(currency,n).display()
+    val difference=Math.subtractExact(iGive,theyGive)
+    val none=iGive==0L&&theyGive==0L
+    val share=if(none)null else (iGive.toDouble()/(iGive.toDouble()+theyGive.toDouble())).toFloat()
+    val conclusion=when{none->word("还没有往来","やり取りはまだありません");difference==0L->word("已平衡","差額なし");difference>0->word("你多付","あなたが多く負担");else->word("对方多付","相手が多く負担")}
+    val shape=RoundedCornerShape(if(objects)20.dp else 0.dp)
+    val frame=when(t.id) {
+        "journal"->Modifier.padding(vertical=8.dp).rotate(-.4f).background(Color(0xfffff8e7)).border(1.dp,t.line).padding(start=15.dp,end=if(menu==null)15.dp else 4.dp,top=10.dp,bottom=14.dp)
+        "objects"->Modifier.padding(vertical=6.dp).background(Color(0xfffffaec),shape).border(1.dp,Color(0xffead8b7),shape).padding(start=15.dp,end=if(menu==null)15.dp else 5.dp,top=10.dp,bottom=14.dp)
+        else->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=10.dp,bottom=16.dp)
     }
-    when(t.id) {
-        "magazine"->Column(Modifier.fillMaxWidth().testTag("friend-balance-card").padding(vertical=16.dp).drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx());drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=21.dp,bottom=21.dp)) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){YText("WITH $name",13,Modifier.weight(1f),letterSpacing=.3f);YText(word("仅本活动","このシーンのみ"),9,color=t.muted)}
-            Row(Modifier.fillMaxWidth().padding(vertical=25.dp),horizontalArrangement=Arrangement.spacedBy(if(narrow)7.dp else 10.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)){YText(word("我请","自分から"),9,color=t.muted);YText(iGive,if(narrow)21 else 26,Modifier.padding(top=9.dp),number=true,letterSpacing=-1f)}
-                YText("↔",17,Modifier.width(20.dp),color=t.muted)
-                Column(Modifier.weight(1f)){YText(word("对方请","相手から"),9,color=t.muted);YText(theyGive,if(narrow)21 else 26,Modifier.padding(top=9.dp),number=true,letterSpacing=-1f)}
-            }
-            footer(Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=13.dp))
+    Column(Modifier.fillMaxWidth().testTag("friend-balance-card").clickable(role=Role.Button,onClickLabel=word("查看与${name}的往来","${name}とのやり取りを見る"),onClick=onOpen).then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            if(objects)Box(Modifier.size(32.dp).background(Color(0xffd2d7bd),RoundedCornerShape(11.dp,11.dp,15.dp,11.dp)),contentAlignment=Alignment.Center){YText(name.takeLast(1),17,lineHeightMultiplier=1.1f)}
+            YText(name,if(journal)18 else 15,Modifier.weight(1f))
+            if(status.isNotEmpty())YText(status,if(journal)13 else 12,color=t.muted)
+            menu?.invoke()
         }
-        "journal"->Column(Modifier.fillMaxWidth().testTag("friend-balance-card").padding(vertical=16.dp).rotate(-.5f).background(Color(0xfffff8e7)).border(1.dp,t.line).drawBehind{drawRect(Color(0xff999b8b),Offset(size.width-44.dp.toPx(),(-4).dp.toPx()),androidx.compose.ui.geometry.Size(24.dp.toPx(),5.dp.toPx()),style=Stroke(1.dp.toPx()))}.padding(start=if(narrow)13.dp else 16.dp,end=if(narrow)13.dp else 16.dp,top=23.dp,bottom=18.dp)) {
-            YText(word("和$name 的请客页","$name のごちそうページ"),21,Modifier.padding(top=4.dp,bottom=22.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(narrow)9.dp else 13.dp)) {
-                Column(Modifier.weight(1f)){YText(word("我替对方","自分から"),13,color=t.muted);YText(iGive,if(narrow)21 else 28,Modifier.padding(top=9.dp),number=true,color=t.accent)}
-                Column(Modifier.weight(1f).drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(start=12.dp)){YText(word("对方替我","相手から"),13,color=t.muted);YText(theyGive,if(narrow)21 else 28,Modifier.padding(top=9.dp),number=true,color=t.accent)}
+        Column(Modifier.padding(end=if(menu==null)0.dp else if(t.id=="magazine")0.dp else 10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                YText(conclusion,if(journal)15 else 13,Modifier.padding(bottom=if(difference==0L)0.dp else 4.dp),color=if(difference==0L)t.muted else t.ink)
+                if(difference!=0L)YText(money(kotlin.math.abs(difference)),if(journal)29 else 26,number=true,color=if(difference<0)t.warm else t.accent,lineHeightMultiplier=1.2f)
             }
-            footer(Modifier.fillMaxWidth().padding(top=20.dp).drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(top=15.dp))
+            if(share!=null)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                val mine=word("你 ","あなた ")+money(iGive);val theirs=word("对方 ","相手 ")+money(theyGive)
+                val size=if(journal)14 else 12
+                if(objects) {
+                    FriendCup(share,Color(0xff8d9e70));YText(mine,size,Modifier.weight(1f),number=true)
+                    FriendCup(1f-share,Color(0xffb98d66));YText(theirs,size,Modifier.weight(1f),number=true)
+                }else Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    ShareLine(share,Modifier.fillMaxWidth().height(if(journal)12.dp else 6.dp).semantics{contentDescription="$mine | $theirs"})
+                    Row{YText(mine,size,Modifier.weight(1f),number=true,color=t.muted);YText(theirs,size,number=true,color=t.muted)}
+                }
+            }
         }
-        else->Column(Modifier.fillMaxWidth().testTag("friend-balance-card").padding(vertical=16.dp).background(Color(0xfffffaec),RoundedCornerShape(20.dp)).border(1.dp,Color(0xffead8b7),RoundedCornerShape(20.dp)).padding(start=if(narrow)13.dp else 16.dp,end=if(narrow)13.dp else 16.dp,top=21.dp,bottom=21.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)) {
-                Box(Modifier.size(38.dp).background(Color(0xffd2d7bd),RoundedCornerShape(13.dp,13.dp,18.dp,13.dp)),contentAlignment=Alignment.Center){YText(name.takeLast(1),21)}
-                Column(Modifier.weight(1f)){YText(name,15);YText(word("这一趟","今回の旅"),9,Modifier.padding(top=5.dp))}
+    }
+}
+
+/** One line shared by two people: solid against hairline in print, two hatchings in pencil. */
+@Composable private fun ShareLine(share:Float,modifier:Modifier) {
+    val t=LocalYohaku.current
+    Canvas(modifier) {
+        val cut=size.width*share
+        if(t.id=="journal") {
+            fun hatch(from:Float,to:Float,color:Color,lean:Float)=clipRect(from,0f,to,size.height) {
+                var x=from-size.height;while(x<to+size.height){drawLine(color,Offset(x,size.height),Offset(x+lean*size.height,0f),1.3.dp.toPx());x+=5.dp.toPx()}
             }
-            Row(Modifier.fillMaxWidth().padding(top=18.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){FriendCup(fill?:0f,Color(0xff8d9e70));YText(word("我请","自分から"),9);YText(iGive,if(narrow)21 else 23,number=true,letterSpacing=-1f)}
-                YText("＋",20,Modifier.width(20.dp),color=Color(0xffafad90))
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){FriendCup(fill?.let{1f-it}?:0f,Color(0xffb98d66));YText(word("对方请","相手から"),9);YText(theyGive,if(narrow)21 else 23,number=true,letterSpacing=-1f)}
-            }
-            footer(Modifier.fillMaxWidth().drawBehind{drawLine(Color(0xffd4bf9c),Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(top=16.dp))
+            hatch(0f,cut,t.accent,.7f);hatch(cut,size.width,t.warm,-.7f)
+            drawRect(t.line,style=Stroke(1.dp.toPx()))
+        }else {
+            drawLine(t.line,Offset(0f,size.height/2),Offset(size.width,size.height/2),1.dp.toPx())
+            if(share>0)drawRect(t.accent,Offset(0f,size.height*.2f),Size(cut,size.height*.6f))
+            if(share<1)drawRect(t.warm,Offset(cut,size.height*.2f),Size(size.width-cut,size.height*.6f))
         }
+        drawLine(t.ink,Offset(cut.coerceIn(1f,size.width-1f),0f),Offset(cut.coerceIn(1f,size.width-1f),size.height),1.5.dp.toPx())
     }
 }
 
 /** Original cupDrawing from themes.js. Fill represents the pair's relative contributions. */
 @Composable private fun FriendCup(fill:Float,color:Color) {
     val surface=LocalYohaku.current.surface
-    Canvas(Modifier.size(80.dp)) {
+    Canvas(Modifier.size(46.dp)) {
         val scale=size.width/90f
         with(drawContext.canvas){save();scale(scale,scale)
             drawOval(androidx.compose.ui.geometry.Rect(9f,70f,75f,84f),Paint().apply{this.color=Color(0x14604a3a)})

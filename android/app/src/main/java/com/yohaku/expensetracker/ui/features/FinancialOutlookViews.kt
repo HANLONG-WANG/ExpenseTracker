@@ -422,7 +422,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,LocalDate.parse(through),attempt)
     YPageHeader(pageName("forecast"))
-    AnalysisFutureView(s,AnalysisFilter(today.toString(),through),vm,{vm.navigate("recurring")},{vm.openActivity.value=it;vm.navigate("life")},onRecord,onFinancial,read,onItem,{attempt++}) {
+    AnalysisFutureView(s,AnalysisFilter(today.toString(),through),vm,{vm.navigate("recurring")},{vm.navigate("life/$it")},onRecord,onFinancial,read,onRisk,onItem,{attempt++}) {
         YDateFields(listOf(YDateField("through",word("预测截至日期","予測終了日"),through)),owner,{owner=it},{_,v->through=maxOf(v,today.toString())})
         if(read is FinancialOutlookRead.Ready) {
             val value=read as FinancialOutlookRead.Ready

@@ -17,6 +17,14 @@ data class AnalysisReport(val filter:AnalysisFilter,val facts:List<AnalysisFact>
     val events get()=facts.map{it.event}.distinctBy{it.id}
     fun groups(key:(AnalysisFact)->String)=facts.groupBy(key).map{(id,values)->AnalysisGroup(id,values.fold(0L){s,f->Math.addExact(s,f.net)},values.map{it.event.id}.distinct().size)}.sortedByDescending{it.amount}
 }
+/** Every day or month of the period in order; a quiet one is a zero, so neighbours in the list are neighbours in time. */
+fun AnalysisReport.trend(daily:Boolean):List<AnalysisGroup> {
+    val found=groups{if(daily)it.date else it.date.take(7)}.associateBy{it.key}
+    val first=LocalDate.parse(filter.start);val last=LocalDate.parse(filter.end)
+    val keys=if(daily)generateSequence(first){it.plusDays(1)}.takeWhile{it<=last}.map{it.toString()}
+        else generateSequence(YearMonth.from(first)){it.plusMonths(1)}.takeWhile{it<=YearMonth.from(last)}.map{it.toString()}
+    return keys.map{found[it]?:AnalysisGroup(it,0,0)}.toList()
+}
 fun BookSnapshot.merchantKey(event:EventEntity):String {
     if(event.kind==EntryKind.REFUND.name) {
         val original=settlementByEvent[event.id]?.originalEventId?.let{originalId->eventById[originalId]?.takeIf{it.kind==EntryKind.EXPENSE.name&&it.purgedAt==null}}

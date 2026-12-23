@@ -155,7 +155,8 @@
 - `activity.save`：name/start/end 必填；activity 省略新建；budget=null、categoryBudgets=[]、excludeMonthly=false、ended=false 是默认值；编辑须给出要保留的完整值。categoryBudgets 是 `{category,amount}` 列表，不能重复分类；替换此列表可迁移活动分类预算。`activity.end` 保留原设置后结束、释放未用预留、清当前活动。结束后关联规则只在活动期间生成实例，撤下已生成的期间外待办，期间内仍可补记。
 - `activity.lifecycle` TRASH 使用手机同一删除影响：停止规则、取消待付实例、停用预留、转换模板和匹配的新记账草稿。RESTORE 仅恢复活动显示及历史预算归属，不自动重启上述对象。旧活动没有到期清理期限。要精确恢复删除前全部状态，应由用户从本机方案历史整批撤销。PURGE/EMPTY 永远禁止。
 - `activityReserve.save`：activity/name/date/amount；reserve 省略新建，account/accountAmount 成对，只能使用启用的资金账户，账户币种与账本相同时两金额必须一致；occurrence 可选；编辑保留原释放金额。`activityReserve.release` 给 reserve 和明确 amount，不能超过剩余。两者都不写实际支出，预览显示预算/活动余量前后值，修改预留月份时包含原月和新月。
-- `activityParticipant.add`：activity/friend；朋友须已启用且属本账本，可先 friend.save 后引用。不会重复加入；不提供物理删除参与历史。
+- `activityParticipant.add`：activity/friend；朋友须已启用且属本账本，可先 friend.save 后引用。不会重复加入。
+- `activityParticipant.remove`：activity/friend；朋友须是当前参与人。只影响今后的新互请可以选谁，已有互请、份额和朋友差额保持不变，编辑已有互请时仍可保留原成员；可随方案撤销，或再次 add 加回。手机上未保存的草稿若已选这位朋友则整批不执行。
 - `activityTreat.save`：他人付款的请客，activity/payer/total/base/date/name/shares；treat 省略新建。复用手机份额计算，total 与 base 同币种时金额必须相等，外币折算须有依据。shares 中 friend:null 表示本人；mode 默认 EQUAL，PERCENT 用逐人 percent 字符串合计100，AMOUNTS 用逐人 minor 合计 total，后两者必须明确本人份额。各模式都按本人、所选朋友的活动参与人顺序分摊。tail 省略时取活动参与人顺序中最后一位被选中的朋友，显式 null 为本人。保存、TRASH 和 RESTORE 均须开启活动功能。已有互请只可在未回收时保存；`activityTreat.lifecycle` 的 TRASH 用于未回收的互请，RESTORE 用于已回收的互请。恢复前须先恢复已删除的活动。本人付款的互请继续用 entry.update，不伪造他人付款。
 - `recurrence.save` 完整保存规则；name/account/category/frequency/anchorDate 必填，amount/baseAmount 默认未知，estimated=true、active=true，其余可选项为空/null。只生成待办，不入账。`recurrence.setActive` 明确启停，保留其他字段。完成/取消实例的历史字段不随规则保存覆盖，分类迁移需另用 occurrence.update。
 - `occurrence.resolve` 用 recurrence 引用和 date 选择确定实例；必要时物化该规则所在月份，输出 occurrence。新规则后的实例操作先用它，不能推测实例UUID。

@@ -49,15 +49,29 @@ import java.time.LocalDate
         Column(Modifier.padding(start=if(narrow)46.dp else 53.dp),content=details)
     }
 }
-@Composable internal fun FutureFundCard(id:String,name:String,value:String,note:String) {
+/** Money already spoken for: the amount leads, its state is a small label, the whole card opens where it can be changed. */
+@Composable internal fun FutureFundCard(id:String,name:String,value:String,state:String,note:String,openLabel:String,onOpen:()->Unit) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
+    val shape=RoundedCornerShape(if(objects)14.dp else 0.dp)
     val frame=when(t.id) {
         "magazine"->Modifier.background(t.soft).drawBehind{drawLine(t.ink,Offset.Zero,Offset(0f,size.height),2.dp.toPx())}
         "journal"->Modifier.background(Color(0xffe7ebdc)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}
-        else->Modifier.background(Color(0xffe8ebda),RoundedCornerShape(14.dp))
+        else->Modifier.background(Color(0xffe8ebda),shape)
     }
-    Column(Modifier.fillMaxWidth().testTag("future-fund-$id").then(frame).padding(18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-        Row(horizontalArrangement=Arrangement.spacedBy(9.dp),verticalAlignment=Alignment.Top){YText(name,12,Modifier.weight(1f),weight=if(journal)FontWeight.Normal else FontWeight.Medium);YText(value,19,number=true)}
-        YText(note,9,color=t.muted,lineHeightMultiplier=1.9f)
+    val label=when(t.id) {
+        "journal"->Modifier.rotate(-2f).border(1.dp,t.warm).padding(horizontal=7.dp,vertical=1.dp)
+        "objects"->Modifier.background(Color(0xfffffaec),RoundedCornerShape(50)).padding(horizontal=10.dp,vertical=3.dp)
+        else->Modifier.border(1.dp,t.ink).padding(horizontal=7.dp,vertical=1.dp)
+    }
+    Row(Modifier.fillMaxWidth().testTag("future-fund-$id").clickable(role=androidx.compose.ui.semantics.Role.Button,onClickLabel=openLabel,onClick=onOpen).then(frame).padding(horizontal=16.dp,vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                YText(name,if(journal)16 else 13,Modifier.weight(1f,fill=false),weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.4f)
+                YText(state,if(journal)13 else 11,label,color=if(journal)t.warm else t.accent,lineHeightMultiplier=1.4f)
+            }
+            YText(value,22,number=true,lineHeightMultiplier=1.3f)
+            YText(note,if(journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
+        }
+        YMark("next",Modifier.size(15.dp),if(journal)t.warm else t.muted)
     }
 }

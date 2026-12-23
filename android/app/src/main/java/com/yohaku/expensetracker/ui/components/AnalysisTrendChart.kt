@@ -3,7 +3,7 @@ package com.yohaku.expensetracker.ui.components
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -16,50 +16,82 @@ import com.yohaku.expensetracker.ui.theme.*
 
 internal data class TrendPoint(val date:String,val amount:Long,val money:String)
 
-/** theme-trend bars from the source design, scaled to actual signed net spending. */
-@Composable internal fun AnalysisTrendChart(points:List<TrendPoint>,selected:String,onPoint:(String)->Unit) {
+/**
+ * Bars over an unbroken run of days or months. A bar only moves the selection; the line above the chart opens its records.
+ * One month always fits the width; longer runs scroll and start at the newest end.
+ */
+@Composable internal fun AnalysisTrendChart(points:List<TrendPoint>,selected:String,onPoint:(String)->Unit,modes:(@Composable ()->Unit)?=null,onOpen:((String)->Unit)?=null) {
     val t=LocalYohaku.current
     val objects=t.id=="objects";val journal=t.id=="journal"
     val frame=when(t.id) {
-        "magazine"->Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx());drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=7.dp,bottom=13.dp)
-        "journal"->Modifier.background(Color(0xfff6f0e0)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}.padding(horizontal=12.dp,vertical=15.dp)
-        else->Modifier.drawBehind{drawRoundRect(Color(0x18a8b192),Offset(0f,4.dp.toPx()),cornerRadius=CornerRadius(24.dp.toPx()))}.background(Color(0xffe4e8dc),RoundedCornerShape(24.dp)).padding(start=15.dp,end=15.dp,top=17.dp,bottom=10.dp)
+        "magazine"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(bottom=10.dp)
+        "journal"->Modifier.background(Color(0xfff6f0e0)).drawBehind{
+            // Squared paper from the back of the notebook.
+            val step=16.dp.toPx();var x=step;while(x<size.width){drawLine(Color(0x12718695),Offset(x,0f),Offset(x,size.height),1f);x+=step}
+            var y=step;while(y<size.height){drawLine(Color(0x12718695),Offset(0f,y),Offset(size.width,y),1f);y+=step}
+            drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=paperDash()))
+        }.padding(horizontal=12.dp,vertical=10.dp)
+        else->Modifier.drawBehind{drawRoundRect(Color(0x18a8b192),Offset(0f,4.dp.toPx()),cornerRadius=CornerRadius(24.dp.toPx()))}.background(Color(0xffe4e8dc),RoundedCornerShape(24.dp)).padding(horizontal=15.dp,vertical=12.dp)
     }
+    val daily=points.firstOrNull()?.date?.length==10
     val low=minOf(0L,points.minOf{it.amount}).toDouble()
-    val high=maxOf(0L,points.maxOf{it.amount}).toDouble()
+    val top=points.maxBy{it.amount}
+    val high=maxOf(0L,top.amount).toDouble()
     val range=(high-low).coerceAtLeast(1.0)
     Column(Modifier.fillMaxWidth().testTag("analysis-trend-chart").then(frame)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top=22.dp,bottom=8.dp)) {
-            val width=maxOf(maxWidth,58.dp*points.size)
-            Row(Modifier.horizontalScroll(rememberScrollState()).width(width).height(145.dp),horizontalArrangement=Arrangement.spacedBy(13.dp)) {
-                points.forEach{point->
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            val point=points.firstOrNull{it.date==selected}
+            Row(Modifier.weight(1f).then(if(point!=null&&onOpen!=null)Modifier.testTag("trend-open").clickable(role=Role.Button,onClickLabel=word("查看明细","明細を見る")){onOpen(point.date)} else Modifier).heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                if(point!=null) {
+                    YText(trendLabel(point.date),if(journal)14 else 12,color=t.muted,lineHeightMultiplier=1.3f)
+                    YText(point.money,if(journal)20 else 18,Modifier.weight(1f,fill=false).testTag("trend-selected-value"),number=true,lineHeightMultiplier=1.3f)
+                    if(onOpen!=null)YMark("next",Modifier.size(14.dp),if(journal)t.warm else t.muted)
+                }
+            }
+            modes?.invoke()
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top=4.dp)) {
+            val slot=if(daily)8.dp else 26.dp
+            val width=maxOf(maxWidth,slot*points.size)
+            val scroll=rememberScrollState()
+            LaunchedEffect(points.size,scroll.maxValue){scroll.scrollTo(scroll.maxValue)}
+            Row(Modifier.horizontalScroll(scroll).width(width).height(156.dp)) {
+                points.forEachIndexed{index,point->
                     val active=point.date==selected
-                    Column(Modifier.weight(1f).fillMaxHeight().testTag("trend-point-${point.date}").clickable(role=Role.Button){onPoint(point.date)}.semantics{contentDescription=point.date+" · "+point.money},verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().testTag("trend-point-${point.date}").clickable(role=Role.Button){onPoint(point.date)}.semantics{contentDescription=point.date+" · "+point.money;this.selected=active},horizontalAlignment=Alignment.CenterHorizontally) {
+                        Canvas(Modifier.fillMaxWidth().weight(1f).padding(top=17.dp)) {
                             val zero=if(high==0.0&&low==0.0)size.height else(size.height*high/range).toFloat()
                             val y=(size.height*(high-point.amount)/range).toFloat()
-                            if(low<0||point.amount==0L)drawLine(t.line,Offset(0f,zero),Offset(size.width,zero),1.dp.toPx())
+                            drawLine(if(journal)t.ink.copy(alpha=.5f) else t.line,Offset(0f,zero),Offset(size.width,zero),1.dp.toPx())
+                            // The tallest day sets the scale, so its level is marked right across.
+                            if(high>0)drawLine(t.muted.copy(alpha=.45f),Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))
                             if(point.amount!=0L) {
-                                val barWidth=(if(objects)24 else if(journal)20 else 14).dp.toPx().coerceAtMost(size.width)
-                                val left=(size.width-barWidth)/2;val top=minOf(y,zero);val bottom=maxOf(y,zero)
-                                val path=Path().apply{addRoundRect(RoundRect(left,top,left+barWidth,bottom,topLeftCornerRadius=CornerRadius((if(objects)14 else if(journal)2 else 0).dp.toPx()),topRightCornerRadius=CornerRadius((if(objects)14 else if(journal)4 else 0).dp.toPx()),bottomLeftCornerRadius=CornerRadius((if(objects)5 else 0).dp.toPx()),bottomRightCornerRadius=CornerRadius((if(objects)5 else 0).dp.toPx())))}
-                                if(journal)rotate(-1f,Offset(size.width/2,(top+bottom)/2)) {
+                                val barWidth=(size.width*.68f).coerceAtMost((if(objects)26 else if(journal)22 else 16).dp.toPx()).coerceAtLeast(2.dp.toPx())
+                                val left=(size.width-barWidth)/2;val barTop=minOf(y,zero-1.dp.toPx());val bottom=maxOf(y,zero)
+                                val round=if(objects)minOf(barWidth/2,13.dp.toPx()) else 0f
+                                val path=Path().apply{addRoundRect(RoundRect(left,barTop,left+barWidth,bottom,topLeftCornerRadius=CornerRadius(round),topRightCornerRadius=CornerRadius(round),bottomLeftCornerRadius=CornerRadius(round/3),bottomRightCornerRadius=CornerRadius(round/3)))}
+                                if(journal) {
                                     if(active)drawPath(path,Color(0xffcfd9d3))
                                     clipPath(path) {
-                                        var x=left-(bottom-top)*.27f
-                                        while(x<left+barWidth){drawLine(t.accent.copy(alpha=if(active)1f else .25f),Offset(x,bottom),Offset(x+(bottom-top)*.27f,top),2.dp.toPx());x+=5.dp.toPx()}
+                                        var x=left-(bottom-barTop)*.27f
+                                        while(x<left+barWidth){drawLine(t.accent.copy(alpha=if(active)1f else .4f),Offset(x,bottom),Offset(x+(bottom-barTop)*.27f,barTop),1.6.dp.toPx());x+=4.dp.toPx()}
                                     }
-                                    drawPath(path,t.accent.copy(alpha=.375f),style=Stroke(1.dp.toPx()))
-                                }else drawPath(path,if(objects)if(active)Color(0xff8d9f79)else Color(0xffbac7a9)else if(active)t.accent else Color(0xffced9c3))
-                            }
+                                    drawPath(path,if(active)t.warm else t.accent.copy(alpha=.45f),style=Stroke(1.dp.toPx()))
+                                }else drawPath(path,if(objects)if(active)Color(0xff7c9065)else Color(0xffb2c09f)else if(active)t.ink else Color(0xffb9c8ac))
+                            }else if(active)drawCircle(if(journal)t.warm else t.accent,2.dp.toPx(),Offset(size.width/2,zero))
                         }
-                        val label=if(point.date.length==7)point.date.replace("-","\n")else point.date.take(7)+"\n"+point.date.takeLast(2)
-                        YText(label,if(objects)10 else 9,number=!objects,color=if(active)t.accent else t.muted,textAlign=androidx.compose.ui.text.style.TextAlign.Center,lineHeightMultiplier=1.3f)
+                        val labelled=!daily||active||points.size<=10||point.date.takeLast(2).toInt().let{it==1||it%5==0&&it<30}
+                        // A neighbour of the selected day gives way so two labels never touch.
+                        val crowded=daily&&!active&&points.size>10&&kotlin.math.abs(index-points.indexOfFirst{it.date==selected})==1
+                        Box(Modifier.height(22.dp).wrapContentWidth(unbounded=true),contentAlignment=Alignment.Center) {
+                            if(labelled&&!crowded)YText(if(daily)point.date.takeLast(2).trimStart('0') else point.date.takeLast(2).trimStart('0')+word("月","月"),if(journal)13 else 11,Modifier.clearAndSetSemantics{},number=true,color=if(active)t.accent else t.muted,lineHeightMultiplier=1.2f,maxLines=1)
+                        }
                     }
                 }
             }
+            if(high>0)YText(top.money,if(journal)13 else 11,Modifier.align(if(points.indexOf(top)<points.size/2)Alignment.TopEnd else Alignment.TopStart).testTag("trend-maximum").clearAndSetSemantics{},number=true,color=t.muted,lineHeightMultiplier=1.2f)
         }
-        points.firstOrNull{it.date==selected}?.let{YText(it.date+" · "+it.money,12,Modifier.testTag("trend-selected-value"),number=true)}
-        YText(word("按真实记录日期显示净消费；退款归原消费期间。点击柱形查看金额。","記録日ごとの純支出。返金は元の購入期間へ。棒を押して金額を確認。"),11,Modifier.padding(top=10.dp),color=t.muted,lineHeightMultiplier=1.9f)
     }
 }
+
+@Composable internal fun trendLabel(date:String)=if(date.length==7)word("${date.take(4)}年${date.takeLast(2).toInt()}月","${date.take(4)}年${date.takeLast(2).toInt()}月") else "${date.substring(5,7).toInt()}/${date.takeLast(2).toInt()}"

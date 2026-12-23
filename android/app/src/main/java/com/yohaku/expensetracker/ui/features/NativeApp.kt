@@ -217,7 +217,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         else->openFinancial(item.sourceId)
                     }
                     "RECURRENCE"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
-                    "RESERVE"->{vm.openActivity.value=item.sourceId;vm.navigate("life")}
+                    "RESERVE"->vm.navigate("life/"+item.sourceId)
                     "ACTUAL","TRANSFER","RECORD"->snapshot.visibleEvents.firstOrNull{it.id==item.sourceId}?.let{openRecord(it)}
                     "OPENING"->{vm.openAccountPage(item.sourceId,"account-detail")}
                     "EXPECTED_INCOME"->{incomeTarget=item.sourceId;sheet="income-actions"}
@@ -284,7 +284,12 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 if(occurrenceConfirmation!=null){if(occurrenceConfirmation!!.confirmingNegative)vm.dismissOccurrenceNegative()else vm.dismissOccurrenceConfirmation()} else if(negativeBalanceReview!=null)vm.dismissNegativeBalance() else if(occurrenceLinkReview!=null)vm.occurrenceLinkReview.value=null else if(entryReview!=null)vm.dismissEntryReview() else if(sheet!=null)sheet=null else if(openEntry){requestLeave()} else vm.back()
             }
             LaunchedEffect(baseRoute){if(baseRoute!="recurring")recurringInitialMonth=null}
-            val contentScroll=rememberSaveable(baseRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            // A detail is its own page ("merchants/id"): it opens at the top, and the list behind it keeps its place.
+            val pageGroup=baseRoute.substringBefore('/')
+            val pageItem=baseRoute.substringAfter('/',"").ifEmpty{null}
+            val groupScroll=rememberSaveable(pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            val itemScroll=rememberSaveable(baseRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            val contentScroll=if(pageItem==null)groupScroll else itemScroll
             // The entry sheet leaves composition while a sub-sheet covers it or its draft waits on another page,
             // so its place is kept per draft here: only a different draft starts from the top.
             val entryScroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
@@ -335,7 +340,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {
                 head()
                 Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                    when(baseRoute) {
+                    when(pageGroup) {
                         "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,::openGroup,{openAttention(it)},{vm.navigate("reminders")})})
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
                         "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"})
@@ -363,23 +368,23 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "command-preview"->key(book.id){CommandPreviewScreen(snapshot,vm)}
                         "reference-rates"->ReferenceRatesScreen(vm)
                         "trash"->TrashScreen(snapshot,vm)
-                        "budget"->BudgetScreen(snapshot,vm,{vm.navigate("recurring")},{vm.navigate("categories")})
+                        "budget"->BudgetScreen(snapshot,vm,{recurringInitialMonth=it;vm.navigate("recurring")},{vm.navigate("categories")})
                         "recurring"->RecurringScreen(snapshot,vm,{vm.previewOccurrence(snapshot,it)},{openRecord(it)},{vm.navigate("accounts")},{vm.navigate("categories")},recurringInitialMonth)
-                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{id->openFinancial(id,target="plans")},onTimelineItem={item->
+                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{recurringInitialMonth=it;vm.navigate("recurring")},{id->openFinancial(id,target="plans")},{openRisk(it)},onTimelineItem={item->
                             val bill=vm.financialState.value?.bills?.firstOrNull{item.id=="bill:${it.id}"}
                             if(bill!=null)openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")else openTimelineItem(item)
                         })
                         "receipts"->ReceiptsScreen(snapshot,vm,{openRecord(it)})
                         "templates"->TemplatesScreen(snapshot,vm)
-                        "merchants"->MerchantsScreen(snapshot,vm,{openRecord(it)},{requestEntry(merchantId=it)})
-                        "friends"->FriendsScreen(snapshot,vm)
-                        "life"->ActivityScreen(snapshot,vm,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
+                        "merchants"->MerchantsScreen(snapshot,pageItem,vm,{openRecord(it)},{requestEntry(merchantId=it)})
+                        "friends"->FriendsScreen(snapshot,pageItem,vm)
+                        "life"->ActivityScreen(snapshot,pageItem,vm,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
                     }
                 }
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
-                YBottomNav(baseRoute,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
+                YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
             }
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
                 if(recordMerchantHistory)MerchantHistorySheet(snapshot.book.id,vm,MerchantHistoryScope(
@@ -557,8 +562,8 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     "monthly-plan"->word("月度计划","月の計画");"monthly-submit"->word("提交月度评语","振り返りを送信");"monthly-history"->word("月度评语历史","月の振り返り履歴")
     "command-submit"->word("云端办理","クラウド手続き");"command-history"->word("方案历史","プラン履歴");"command-preview"->word("方案预览","プランの確認")
     "reference-rates"->word("参考汇率","参考レート");"trash"->word("回收站","ごみ箱")
-    "budget"->word("预算","予算");"recurring"->word("周期账单","定期支払")
+    "budget"->word("预算","予算");"recurring"->word("固定支出","固定費")
     "templates"->word("记账模板","記録テンプレート")
     "receipts"->word("小票图片","レシート画像");"merchants"->word("商户与地点","お店と場所")
-    "friends"->word("朋友名册","友人リスト");else->""
+    "friends"->word("朋友","友達");else->""
 }

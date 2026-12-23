@@ -95,7 +95,7 @@ ZIP包括根目录 `manifest.json` 和 `images/<receipt_id>/<image_id>` 小票�
 
 当前91个命令覆盖账本、记录、规划、金融/额度、文件/偏好及月计划，执行方式有transactional、post-commit和interactive；全部以本次任务能力附件为准，不能只依据早期四命令样例。金融规则使用领域字段及显式未知值；非一次付预测必须明确原合同起始期数。不完整规则允许保存；缺少可计算预测的资料时显示缺项并阻止整批执行。
 
-command-plan schema 由注册表完整生成，含全部91条命令的 inputSchema、步骤分支及严格顶层结构；每个办理/月评任务均附 `yohaku-command-plan-v1.schema.json`。先用它校验结构，业务可执行性仍以手机预览为准。日期/月份和已强制的固定范围由字段注解及共用 helper 生成并由本机解释。月评评语写message、建议写steps，不能新增review或代填USER_FACT；无步骤回答仍须正确book_id及两个digest。普通办理实际必带协议/能力/方案schema/结构四份，按选择另附records/源文件；月评初次为协议/能力/方案schema/结构/月汇总五份。阶段8修正实际确认示例、枚举、过时说明并补任务放弃边界，触感反馈及扫描偏好增量已通过上述入口生成并核验能力样例和方案 schema（含 catalogDigest）；该测试还检查完整方案 schema 的全部命令分支、所有命令示例以及生成文件一致性。
+command-plan schema 由注册表完整生成，含全部命令的 inputSchema、步骤分支及严格顶层结构；每个办理/月评任务均附 `yohaku-command-plan-v1.schema.json`。先用它校验结构，业务可执行性仍以手机预览为准。日期/月份和已强制的固定范围由字段注解及共用 helper 生成并由本机解释。月评评语写message、建议写steps，不能新增review或代填USER_FACT；无步骤回答仍须正确book_id及两个digest。普通办理实际必带协议/能力/方案schema/结构四份，按选择另附records/源文件；月评初次为协议/能力/方案schema/结构/月汇总五份。阶段8修正实际确认示例、枚举、过时说明并补任务放弃边界，触感反馈及扫描偏好增量已通过上述入口生成并核验能力样例和方案 schema（含 catalogDigest）；该测试还检查完整方案 schema 的全部命令分支、所有命令示例以及生成文件一致性。
 
 助手往返首轮修订：结构导出增加可兼容旧快照的asOfDate/zoneId，book.values补initialized/setupStep；任务context.source_files标明初次用户源文件名称，非新增附件。协议集中说明合理推断/日期/额度可空值及完整建卡示例、月计划即时更新和日期范围未补跨范围退款的限制。entry.update.targets导出oneOf和ids的minItems/maxItems/uniqueItems，本机解释同一约束。能力复用说明按各命令区分，需验收方再次生成能力样例。
 

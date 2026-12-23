@@ -14,39 +14,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.features.ThemeSection
-
-@Composable internal fun BudgetEquation(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) {
-    val t=LocalYohaku.current
-    val frame=when(t.id) {
-        // The facts close with their own sum line, so magazine no longer boxes the table.
-        "magazine"->Modifier
-        "journal"->Modifier.rotate(-.3f).background(Color(0xfffff9e9)).drawBehind{var y=size.height-30.dp.toPx();while(y>0){drawLine(Color(0x13718695),Offset(0f,y),Offset(size.width,y),1.dp.toPx());y-=30.dp.toPx()};drawRect(t.line,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}.padding(17.dp)
-        else->Modifier.drawBehind{drawRoundRect(Color(0x24b9996f),Offset(0f,3.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(17.dp.toPx()))}.background(Color(0xfffff8e8),RoundedCornerShape(17.dp)).border(1.dp,Color(0xffe3cda8),RoundedCornerShape(17.dp)).padding(horizontal=15.dp,vertical=19.dp)
-    }
-    Column(modifier.fillMaxWidth().testTag("budget-equation").then(frame),content=content)
-}
-
-@Composable internal fun IndependentBudgetNote(amount:String) {
-    val t=LocalYohaku.current
-    val frame=when(t.id) {
-        "magazine"->Modifier.background(t.soft).drawBehind{drawLine(t.accent,Offset.Zero,Offset(0f,size.height),2.dp.toPx())}
-        "journal"->Modifier.rotate(.4f).background(Color(0xffe8ebdd)).drawBehind{drawRect(t.line,style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}
-        else->Modifier.background(Color(0xffe6e9d8),RoundedCornerShape(16.dp))
-    }
-    Box(Modifier.fillMaxWidth().padding(top=8.dp,bottom=8.dp)) {
-    Column(Modifier.fillMaxWidth().testTag("independent-budget-note").then(frame).padding(start=if(t.id=="magazine")20.dp else if(t.id=="journal")19.dp else 18.dp,end=if(t.id=="journal")19.dp else 18.dp,top=if(t.id=="journal")19.dp else 18.dp,bottom=if(t.id=="journal")19.dp else 18.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            YText(word("不计入预算的支出","予算に含めない支出"),if(t.id=="journal")15 else 12,Modifier.weight(1f),weight=if(t.id=="journal")FontWeight.Normal else FontWeight.Medium)
-            YText(amount,22,number=true)
-        }
-        YText(word("这部分仍是真实消费，但不占用月总预算或月分类预算。","実際の支出ですが、月全体・月カテゴリの予算に含めません。"),if(t.id=="journal")12 else 10,Modifier.padding(top=13.dp,bottom=5.dp),color=t.muted,lineHeightMultiplier=1.9f)
-    }
-    }
-}
 
 @Composable internal fun <T> BudgetLimitList(items:List<T>,amounts:List<String>,content:@Composable (T,Modifier)->Unit) {
     val t=LocalYohaku.current
@@ -66,7 +38,7 @@ import com.yohaku.expensetracker.ui.features.ThemeSection
     }
 }
 
-/** Main figure is what is left when a limit exists, otherwise what was spent; the caption names both. */
+/** Main figure is what is left when a limit exists, otherwise what was spent; below it, spent over limit. */
 @Composable internal fun BudgetLimitRow(id:String,name:String,icon:String,child:Boolean,spent:Long,limit:Long?,spentText:String,limitText:String,remaining:String,onEdit:(()->Unit)?,modifier:Modifier=Modifier) {
     val t=LocalYohaku.current
     val narrow=LocalConfiguration.current.screenWidthDp<=360
@@ -74,7 +46,8 @@ import com.yohaku.expensetracker.ui.features.ThemeSection
     val over=limit!=null&&spent>limit
     val mainLabel=when{limit==null->word("已花","支出");over->word("已超出","超過");else->word("还剩","残り")}
     val main=if(limit==null)spentText else remaining
-    val caption=if(limit==null)word("未设分类预算","カテゴリ予算なし")else word("已花 ","支出 ")+spentText+" / "+word("预算 ","予算 ")+limitText
+    val caption=if(limit==null)"" else "$spentText / $limitText"
+    val described=word("已花 $spentText，预算 $limitText","支出 $spentText、予算 $limitText")
     val mainColor=if(over)t.warm else if(limit==null)t.muted else t.ink
     val frame=if(objects)Modifier.drawBehind{drawRoundRect(Color(0x20d4c3a8),Offset(0f,4.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(17.dp.toPx()))}.background(t.surface,RoundedCornerShape(17.dp)).padding(horizontal=14.dp,vertical=16.dp)
         // Magazine rows are already separated by their progress track; a hairline under it would read as a second bar.
@@ -85,28 +58,28 @@ import com.yohaku.expensetracker.ui.features.ThemeSection
             Box(Modifier.fillMaxWidth()) {
                 CategoryIconBadge(icon,CategoryBadge.SMALL,Modifier.align(Alignment.TopEnd).offset(x=1.dp,y=(-4).dp))
                 Column(Modifier.fillMaxWidth().padding(top=25.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    YText((if(child)"↳ "else "")+name,11,weight=FontWeight.Medium)
+                    YText((if(child)"↳ "else "")+name,13,weight=FontWeight.Medium)
                     Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                        YText(mainLabel,9,Modifier.alignByBaseline(),color=t.muted)
+                        YText(mainLabel,12,Modifier.alignByBaseline(),color=t.muted)
                         YText(main,if(limit==null)18 else 23,Modifier.alignByBaseline(),number=true,weight=FontWeight.Medium,color=mainColor)
                     }
-                    YText(caption,9,color=t.muted,lineHeightMultiplier=1.6f)
-                    limit?.let{BudgetTrack(spent,it,modifier=Modifier.padding(top=5.dp),height=6)}
+                    limit?.let{BudgetTrack(spent,it,modifier=Modifier.padding(top=5.dp).semantics{contentDescription=described},height=6)}
+                    if(caption.isNotEmpty())YText(caption,12,Modifier.clearAndSetSemantics{},color=t.muted,lineHeightMultiplier=1.5f)
                 }
             }
         }else {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(narrow)6.dp else 8.dp),verticalAlignment=Alignment.CenterVertically) {
                 // Children step in under their parent instead of the old ↳ prefix.
                 Box(Modifier.padding(start=if(child)14.dp else 0.dp).width(if(t.id=="magazine")28.dp else 36.dp),contentAlignment=Alignment.CenterStart){CategoryIconBadge(icon,CategoryBadge.SMALL)}
-                YText(name,if(t.id=="journal")15 else 12,Modifier.weight(1f),weight=if(t.id=="journal")FontWeight.Normal else FontWeight.Medium)
+                YText(name,if(t.id=="journal")16 else 14,Modifier.weight(1f),weight=if(t.id=="journal")FontWeight.Normal else FontWeight.Medium)
                 Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                    YText(mainLabel,if(t.id=="journal")11 else 9,Modifier.alignByBaseline(),color=t.muted)
+                    YText(mainLabel,if(t.id=="journal")13 else 12,Modifier.alignByBaseline(),color=t.muted)
                     YText(main,if(limit==null)(if(narrow)14 else 16) else if(narrow)17 else 20,Modifier.alignByBaseline(),number=true,color=mainColor)
                 }
             }
             Column(Modifier.fillMaxWidth().padding(start=28.dp+(if(narrow)6.dp else 8.dp)),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                YText(caption,if(t.id=="journal")11 else 9,color=t.muted)
-                limit?.let{BudgetTrack(spent,it)}
+                limit?.let{BudgetTrack(spent,it,modifier=Modifier.semantics{contentDescription=described})}
+                if(caption.isNotEmpty())YText(caption,if(t.id=="journal")13 else 12,Modifier.clearAndSetSemantics{},color=t.muted)
             }
         }
     }
@@ -124,6 +97,11 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
     val (budgeted,unbudgeted)=roots.partition{it.limit!=null||children(it).any{c->c.limit!=null}}
     val measurer=rememberTextMeasurer()
     val density=LocalDensity.current
+    @Composable fun figures(item:MonthlyBudgetItem,limit:Long,height:Int?=null) {
+        val spoken=word("已花 ${money(item.spent)}，预算 ${money(limit)}","支出 ${money(item.spent)}、予算 ${money(limit)}")
+        BudgetTrack(item.spent,limit,modifier=Modifier.semantics{contentDescription=spoken},height=height)
+        YText(money(item.spent)+" / "+money(limit),if(t.id=="journal")13 else 12,Modifier.clearAndSetSemantics{},color=t.muted,number=true,lineHeightMultiplier=1.4f)
+    }
     @Composable fun amount(item:MonthlyBudgetItem,size:Int=14) {
         YText(if(item.limit==null)word("已花 ","支出 ")+money(item.spent)else (if(item.spent>item.limit)word("超出 ","超過 ")else word("还剩 ","残り "))+money(kotlin.math.abs(item.limit-item.spent)),size,number=true,color=if(item.limit!=null&&item.spent>item.limit)t.warm else t.ink)
     }
@@ -142,9 +120,10 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
                     if(!narrow&&!compact)amount(root,16)
                 }
                 if(narrow||compact)amount(root,16)
-                YText(word("已花 ","支出 ")+money(root.spent)+" / "+word("预算 ","予算 ")+(root.limit?.let{money(it)}?:word("未设置","未設定")),if(t.id=="journal")11 else 10,color=t.muted)
-                root.limit?.let{BudgetTrack(root.spent,it)}
+                root.limit?.let{figures(root,it)}
             }
+            val assigned=children.sumOf{it.limit?:0L}
+            root.limit?.takeIf{assigned>it}?.let{YText(word("子分类合计超出 ","子カテゴリの合計が超過 ")+money(assigned-it),if(t.id=="journal")14 else 12,Modifier.testTag("budget-children-over-${root.id}"),color=t.warm)}
             if(children.isNotEmpty()) {
                 val allUnset=children.all{it.limit==null}
                 val inset=when(t.id) {
@@ -153,7 +132,6 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
                     else->Modifier.padding(start=18.dp).drawBehind{drawLine(t.ink,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=14.dp)
                 }
                 Column(Modifier.fillMaxWidth().testTag("budget-children-${root.id}").then(inset),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    if(allUnset)YText(word("子分类未单独设预算","子カテゴリの個別予算なし"),10,color=t.muted)
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val cellWidth=with(density){((maxWidth-10.dp)/2-if(t.id=="objects")18.dp else 0.dp).toPx()}
                         val longName=children.any{measurer.measure(it.name,TextStyle(fontFamily=t.body,fontSize=(if(t.id=="journal")15 else 12).sp),softWrap=false).size.width>cellWidth}
@@ -165,13 +143,10 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
                                         val cell=if(t.id=="objects")Modifier.background(if(dashed)Color.Transparent else t.surface,RoundedCornerShape(11.dp)).then(if(dashed)Modifier.drawBehind{drawRoundRect(t.line,cornerRadius=androidx.compose.ui.geometry.CornerRadius(11.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}else Modifier).padding(9.dp)
                                             else Modifier.drawBehind{if(dashed||t.id=="journal")drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(bottom=6.dp)
                                         Column(Modifier.weight(1f).fillMaxHeight().testTag("budget-category-${child.id}").clickable{onClick(child.id)}.then(cell),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                            YText(child.name,if(t.id=="journal")15 else 12)
-                                            amount(child,if(t.id=="journal")14 else 12)
-                                            if(child.limit!=null) {
-                                                BudgetTrack(child.spent,child.limit,height=3)
-                                                YText(word("已花 ","支出 ")+money(child.spent)+" / "+word("预算 ","予算 ")+money(child.limit),9,color=t.muted)
-                                            }else if(allUnset)YText((if(root.spent==0L)0 else child.spent*100/root.spent).toString()+"%",10,color=t.muted)
-                                            else YText(word("未设预算","予算なし"),10,color=t.muted)
+                                            YText(child.name,if(t.id=="journal")15 else 13)
+                                            amount(child,if(t.id=="journal")15 else 13)
+                                            if(child.limit!=null)figures(child,child.limit,3)
+                                            else if(allUnset&&root.spent>0)YText((child.spent*100/root.spent).toString()+"%",12,color=t.muted,number=true)
                                         }
                                     }
                                     if(pair.size==1&&!narrow&&!longName)Spacer(Modifier.weight(1f))
@@ -180,7 +155,7 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
                         }
                     }
                     val direct=root.spent-children.sumOf{it.spent}
-                    if(direct>0)YText(word("未细分 ","内訳未分類 ")+money(direct),11,Modifier.testTag("budget-unspecified-${root.id}"),color=t.muted)
+                    if(direct>0)YText(word("其他（未细分） ","その他（内訳なし） ")+money(direct),if(t.id=="journal")13 else 12,Modifier.testTag("budget-unspecified-${root.id}"),color=t.muted)
                 }
             }
         }
@@ -200,12 +175,12 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
             unbudgeted.forEach{root->
                 val children=children(root)
                 Column(Modifier.fillMaxWidth().testTag("budget-group-${root.id}").then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(14.dp)).padding(12.dp)else Modifier.padding(vertical=8.dp)),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth().testTag("budget-category-${root.id}").clickable{onClick(root.id)},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().testTag("budget-category-${root.id}").clickable{onClick(root.id)}.heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         CategoryIconBadge(root.icon,CategoryBadge.SMALL)
-                        YText(root.name,13,Modifier.weight(1f));YText(word("已花 ","支出 ")+money(root.spent),12,number=true,color=t.muted)
+                        YText(root.name,if(t.id=="journal")16 else 14,Modifier.weight(1f));YText(word("已花 ","支出 ")+money(root.spent),14,number=true,color=t.muted)
                     }
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        children.forEachIndexed{i,c->YText(c.name+" "+money(c.spent)+if(i<children.lastIndex)" ·"else"",11,Modifier.testTag("budget-category-${c.id}").clickable{onClick(c.id)},color=t.muted)}
+                        children.forEach{c->YLink(c.name+" "+money(c.spent),{onClick(c.id)},Modifier.testTag("budget-category-${c.id}"))}
                     }
                 }
             }

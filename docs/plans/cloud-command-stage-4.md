@@ -22,6 +22,7 @@
 | `activityReserve.save` | activity/name/date/amount；reserve 省略新建；account/accountAmount/occurrence 默认 null；输出 reserve | previewReserve/commitReserve；模式开启、未结束活动、正金额、启用的资金账户与其金额成对、同币种金额相等、实例关系唯一；总额不能低于已用+已释放 | 完整预留、相关实例/账户、活动余量及修改前后月份的预算 |
 | `activityReserve.release` | reserve、amount 必填 | previewRelease/commitReserve；正数且不超过剩余预留 | 释放前后原行、可用与预留；无实际入账 |
 | `activityParticipant.add` | activity、friend 必填 | addParticipant；本账本未删除活动、启用朋友；已有关系不重复增加 | 参与关系及顺序，朋友/活动依据；新关系移除不删除既有朋友 |
+| `activityParticipant.remove`（2026-12-23 增补） | activity、friend 必填 | removeParticipant；须开启活动功能且是当前参与人；未保存草稿的互请含该朋友时拒绝 | 参与关系行；已有互请、份额、朋友差额不变 |
 | `activityTreat.save` | activity/payer/total/base/date/name/shares；mode=EQUAL，treat 省略新建；输出 treat | previewOtherTreat/commitOtherTreat，复用均分/比例/金额分摊和尾差；付款朋友在参与人中，本人份额须正；结束活动仅补录期间事实 | 请客/完整分摊、参与人、互请往来前后金额；不入资金账 |
 | `activityTreat.lifecycle` | treat、TRASH/RESTORE 必填 | 他人付款记录软删除/恢复；本人付款请从 entry 编辑 | 请客完整行、分摊关系与往来 |
 | `recurrence.save` | name/account/category/frequency/anchorDate；amount/baseAmount=null，estimated/active=true，其余可选字段为空/null；完整保存；输出 recurrence | saveRecurrence；消费付款账户、支出分类、日期/固定付款选项；刷新已有月份及当前月待办，保留完成/取消历史 | 完整规则、实例、预算及逐期资金预测 |
@@ -47,7 +48,7 @@
 | 预算页清空金额 | 允许，`putBudget(amountMinor=null)`，不是删除行 | budget.save amount:null；账本组合用 budget.saveBook |
 | `clearBudgets` 等物理清表 | forbidden；出现在初始化币种调整、分类物理合并等内部实现，不提供云端清表入口；book.update/budget.saveBook 若改币种将触发该清表也拒绝 | 明确月份/分类清空额度，保留空值历史 |
 | 活动删除 | `deletedAt` 软删除，允许；同时改变预留/规则/实例/模板/草稿 | activity.lifecycle TRASH；恢复显示用 RESTORE |
-| 活动/预留/参与关系/活动预算的独立物理删除 | forbidden；部分没有独立本机按钮，仍不能包装成云端命令 | 活动回收，预留 release，保留参与历史/停用朋友；活动分类预算作为活动编辑完整替换 |
+| 活动/预留/活动预算的独立物理删除（参与关系已于 2026-12-23 改由 activityParticipant.remove 办理） | forbidden；部分没有独立本机按钮，仍不能包装成云端命令 | 活动回收，预留 release；活动分类预算作为活动编辑完整替换 |
 | 他人请客删除 | removeOtherTreat 仅设 deletedAt，允许 | activityTreat.lifecycle TRASH/RESTORE |
 | 请客物理删除、清分摊表 | 不提供独立云端删除；普通请客/记录编辑中的从属行替换仍作为完整对象编辑登记 | activityTreat.save / entry.update 或软删除 |
 | 周期规则物理删除 | forbidden；本机目前保存/启停，没有独立删除入口，账本整体清理仍能物理删除 | recurrence.setActive false |

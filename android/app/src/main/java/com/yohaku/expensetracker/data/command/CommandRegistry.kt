@@ -27,7 +27,7 @@ class CommandRegistry {
         EntryWriteAdapter("create"),EntryWriteAdapter("update"),EntryWriteAdapter("confirmActual"),EntryLifecycleAdapter(),
         TemplateAdapter("save"),TemplateAdapter("move"),TemplateEntryAdapter(),
         BudgetAdapter(),BudgetAdapter(true),ActivityAdapter("setMode"),ActivityAdapter("setCurrent"),ActivityAdapter("save"),ActivityAdapter("end"),ActivityAdapter("lifecycle"),
-        ReserveAdapter(),ReserveAdapter(true),ParticipantAdapter(),TreatAdapter(),TreatAdapter(true),
+        ReserveAdapter(),ReserveAdapter(true),ParticipantAdapter(),ParticipantAdapter(true),TreatAdapter(),TreatAdapter(true),
         RecurrenceAdapter(),RecurrenceAdapter(true),OccurrenceAdapter("resolve"),OccurrenceAdapter("update"),OccurrenceAdapter("lifecycle"),OccurrenceAdapter("link"),OccurrenceAdapter("unlink"),OccurrenceAdapter("pay"),
         ExpectedIncomeAdapter("save"),ExpectedIncomeAdapter("cancel"),ExpectedIncomeAdapter("arrive")) + financeCommandAdapters() + fileCommandAdapters() + followupCommandAdapters()
     val capabilities:List<CommandCapability> get()=adapters.map{it.capability}

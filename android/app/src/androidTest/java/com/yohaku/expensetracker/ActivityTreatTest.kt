@@ -113,6 +113,24 @@ class ActivityTreatTest {
         repo.deleteEntry(book,event);repo.restoreEntry(book,event)
         assertEquals("Tea",snapshot().treatDisplayName(snapshot().treats.single{it.eventId==event}))
     }
+    @Test fun removedParticipantKeepsRecordedSharesAndCanJoinAgain()=runBlocking<Unit> {
+        val id=repo.saveEntry(book,draft("100").copy(treatEnabled=true,treatFriends=listOf(a,b)))
+        repo.commitOtherTreat(repo.previewOtherTreat(book,OtherTreatInput(activity,a,Money(Currency.JPY,3000),Money(Currency.JPY,3000),"2026-10-15","午饭",listOf(a))))
+        val before=snapshot()
+        repo.saveDraft(book,draft("500").copy(treatEnabled=true,treatFriends=listOf(a)))
+        assertThrows(IllegalArgumentException::class.java){runBlocking{repo.removeParticipant(book,activity,a)}}
+        repo.clearDraft(book);repo.removeParticipant(book,activity,a)
+        val removed=snapshot()
+        assertEquals(listOf(b),removed.treatFriends(activity).map{it.id})
+        assertEquals(before.friendBalances(activity).toSet(),removed.friendBalances(activity).toSet())
+        assertThrows(IllegalArgumentException::class.java){runBlocking{repo.saveEntry(book,draft("500").copy(treatEnabled=true,treatFriends=listOf(a)))}}
+        // Correcting the note keeps both members and every yen of the uneven split.
+        repo.saveEntry(book,removed.editingEntryDraft(removed.eventById.getValue(id)).copy(note="更正"))
+        assertEquals(before.allocations.toSet(),snapshot().allocations.toSet())
+        repo.addParticipant(book,activity,a)
+        assertEquals(listOf(b,a),snapshot().treatFriends(activity).map{it.id})
+        assertEquals(before.friendBalances(activity).toSet(),snapshot().friendBalances(activity).toSet())
+    }
     @Test fun rejectsConflictingSameCurrencyOtherTreat()=runBlocking<Unit> {
         val input=OtherTreatInput(activity,a,Money(Currency.JPY,1000),Money(Currency.JPY,10000),"2026-10-15","",listOf(a))
         assertThrows(IllegalArgumentException::class.java){runBlocking{repo.previewOtherTreat(book,input)}}

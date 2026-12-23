@@ -160,7 +160,8 @@ import kotlinx.serialization.json.*
             (facts(before)?:created)+" → "+(facts(after)?:removed)
         }
         "activityMode"->fieldValue(before?.get("activityMode")?.let{it to null},"activityMode",currency,s,model)+" → "+fieldValue(after?.get("activityMode")?.let{it to null},"activityMode",currency,s,model)
-        "activityParticipant"->(after?:before)?.get("friendId")?.jsonPrimitive?.contentOrNull?.let{resolveName(it,s,model)}.orEmpty()
+        "activityParticipant"->(after?:before)?.get("friendId")?.jsonPrimitive?.contentOrNull?.let{resolveName(it,s,model)}.orEmpty()+
+            if(after==null)word(" 移出 · 已有互请和差额保留，之后不再出现在新互请里"," を外す・既存のごちそうと差額は残り、新しいごちそうの候補から外れます")else ""
         "creditLimit","creditLimitGroup"->{
             fun available(v:JsonObject?)=amount(v,"availableMinor",(v?.get("total") as? JsonObject)?.get("availableMinor"))?:unknown
             word("可用 ","利用可能 ")+available(before)+" → "+available(after)

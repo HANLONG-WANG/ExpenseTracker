@@ -1,14 +1,16 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.*
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.BudgetEntity
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
@@ -17,118 +19,105 @@ import com.yohaku.expensetracker.domain.category.*
 import java.time.YearMonth
 
 @Composable internal fun MonthChooser(month:String,onMonth:(String)->Unit,previousTag:String="month-previous",nextTag:String="month-next",monthTag:String="month-current",previousEnabled:Boolean=true) {
+    val previous=word("上个月","前の月");val next=word("下个月","次の月")
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-        YButton("‹",{onMonth(YearMonth.parse(month).minusMonths(1).toString())},Modifier.testTag(previousTag),enabled=previousEnabled,haptic=Haptic.Step)
+        YButton("‹",{onMonth(YearMonth.parse(month).minusMonths(1).toString())},Modifier.testTag(previousTag).semantics{contentDescription=previous},enabled=previousEnabled,haptic=Haptic.Step)
         YText(month,19,Modifier.weight(1f).testTag(monthTag),number=true,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-        YButton("›",{onMonth(YearMonth.parse(month).plusMonths(1).toString())},Modifier.testTag(nextTag),haptic=Haptic.Step)
+        YButton("›",{onMonth(YearMonth.parse(month).plusMonths(1).toString())},Modifier.testTag(nextTag).semantics{contentDescription=next},haptic=Haptic.Step)
     }
 }
-@Composable internal fun BudgetValues(projection:BudgetProjection) {
-    val currency=projection.currency
-    val unknown=word("未设置 / 待补齐","未設定・未補足")
-    fun value(amount:Long?)=amount?.let{Money(currency,it).display()}?:unknown
-    RecordFacts(listOf(
-        word("总预算","全体予算") to value(projection.limitMinor),
-        word("预算内已花","予算内の支出") to Money(currency,projection.spentMinor).display(),
-        word("不计入预算的净消费","予算に含めない純支出") to Money(currency,projection.independentMinor).display(),
-        word("全部净消费","すべての純支出") to Money(currency,projection.allExpenseMinor).display(),
-        word("预算余额","予算残額") to value(projection.remainingMinor),
-        word("待付固定支出预留","固定費の未払い予定") to value(projection.fixedReserveMinor),
-        word("本月活动预算预留","今月のシーン予算の確保") to value(projection.activityReserveMinor),
-        word("全部活动资金预留","全シーンの資金確保") to value(projection.fundReserveMinor),
-        word("预留后可支配","予定を除いた残額") to value(projection.availableMinor)
-    ),audit=true)
-}
 @Composable internal fun BudgetChanges(before:BudgetProjection,after:BudgetProjection) {
-    val unknown=word("未设置 / 待补齐","未設定・未補足")
+    val unknown=word("未设置 / 未定","未設定・未定")
     fun value(n:Long?,currency:Currency=before.currency)=n?.let{Money(currency,it).display()}?:unknown
     RecordFacts(listOf(
         word("预算","予算") to (value(before.limitMinor)+" → "+value(after.limitMinor,after.currency)),
         word("预算内消费","予算内の支出") to (value(before.spentMinor)+" → "+value(after.spentMinor,after.currency)),
-        word("待付预留","未払い予定") to (value(before.reserveMinor)+" → "+value(after.reserveMinor,after.currency)),
-        word("预留后可支配","予定を除いた残額") to (value(before.availableMinor)+" → "+value(after.availableMinor,after.currency))
+        word("待付","支払予定") to (value(before.reserveMinor)+" → "+value(after.reserveMinor,after.currency)),
+        word("还能花","使える額") to (value(before.availableMinor)+" → "+value(after.availableMinor,after.currency))
     ),audit=true)
 }
-@Composable internal fun BudgetScreen(s:BookSnapshot,vm:AppViewModel,onRecurring:()->Unit,onCategories:()->Unit) {
+@Composable internal fun BudgetScreen(s:BookSnapshot,vm:AppViewModel,onRecurring:(String)->Unit,onCategories:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
-    com.yohaku.expensetracker.ui.features.command.MonthlyPanel(word("月计划与评语","月の計画・振り返り"),"budget-monthly") {
-        YActionRow {
-            YLink(word("编辑月度计划","月の計画を編集"),{vm.navigate("monthly-plan")},Modifier.testTag("budget-monthly-plan"))
-            YLink(word("月度评语与历史","月の振り返り・履歴"),{vm.navigate("monthly-history")},Modifier.testTag("budget-monthly-history"))
-        }
-    }
     var month by rememberSaveable(s.book.id){mutableStateOf(YearMonth.from(today).toString())}
     val requestedMonth by vm.openBudgetMonth.collectAsStateWithLifecycle()
     LaunchedEffect(requestedMonth){requestedMonth?.let{month=it;vm.openBudgetMonth.value=null}}
-    var editor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    var editorAmount by rememberSaveable(s.book.id){mutableStateOf("")}
-    fun openEditor(categoryId:String?) {
-        editorAmount=s.budgetLimit(month,categoryId)?.let{Money(Currency.valueOf(s.book.currency),it).decimal.toPlainString()}.orEmpty()
-        editor=categoryId?:""
-    }
-    val review by vm.budgetReview.collectAsStateWithLifecycle()
-    val refreshed by vm.budgetReviewRefreshed.collectAsStateWithLifecycle()
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(s.book.id,month,s.recurrences){vm.materializeMonth(s.book.id,month)}
-    val projection=s.budgetProjection(month)
-    val missing=word("未设置 / 待补齐","未設定・未補足")
-    fun value(amount:Long?)=amount?.let{Money(projection.currency,it).display()}?:missing
     YPageHeader(pageName("budget"))
-    YLead(word("本月预算余额","今月の予算残額"),value(projection.remainingMinor),amountIsText=projection.remainingMinor==null)
-    MonthChooser(month,{month=it})
-    val provisional=s.provisionalExpenseCount(month)
-    Box(Modifier.padding(top=5.dp,bottom=if(provisional>0)5.dp else 20.dp)) {
-    BudgetEquation {
-        RecordFacts(listOf(word("月预算","月予算") to value(projection.limitMinor),word("预算内已花","予算内支出") to ("− "+value(projection.spentMinor)),word("预算内待付预留","予算内予定の確保") to ("− "+value(projection.reserveMinor)),word("预留后还能花","確保後に使える") to value(projection.availableMinor)),total=true)
+    BudgetOverview(s,vm,month,{month=it},onRecurring,onCategories)
+    YList(Modifier.padding(top=10.dp).testTag("budget-monthly")) {
+        YListRow(word("月计划","月の計画"),Modifier.testTag("budget-monthly-plan"),onClick={vm.navigate("monthly-plan")})
+        YListRow(word("月度评语","月の振り返り"),Modifier.testTag("budget-monthly-history"),onClick={vm.navigate("monthly-history")})
     }
-    }
-    if(provisional>0)BudgetEstimateNote(provisional)
-    Box(Modifier.padding(top=if(provisional>0)15.dp else 0.dp)) {YButton(word("调整本月预算","この月の予算を変更"),{openEditor(null)},Modifier.testTag("budget-edit-total"),primary=true)}
-    IndependentBudgetNote(Money(projection.currency,projection.independentMinor).display())
-    ThemeSection(word("月分类预算","月のカテゴリ予算"),word("管理分类","カテゴリ管理"),onCategories,previousBottomPadding=8)
-    YText(word("一级预算含二级与未细分消费；二级预算是其中专项，不重复相加。","親予算は子と内訳未分類を含む。子予算は内訳で、二重加算しません。"),11,color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f)
-    val roots=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.EXPENSE.name&&it.parentId==null}
-    if(roots.isEmpty())YEmpty(word("先创建自己的支出分类。","自分の支出カテゴリから。"),onCategories,word("创建分类","カテゴリを作成"))
-    val ordered=roots.flatMap{root->listOf(root)+s.categories.filter{it.active&&it.parentId==root.id}}
-    BudgetLimitList(ordered.map{c->val p=s.budgetProjection(month,c.id);MonthlyBudgetItem(c.id,c.parentId,c.name,resolveCategoryIcon(c.id,s.categories),p.spentMinor,p.limitMinor)},Currency.valueOf(s.book.currency)){openEditor(it)}
-    roots.forEach{root->
-        val parentLimit=s.budgetLimit(month,root.id)
-        val childLimits=s.categories.filter{it.active&&it.parentId==root.id}.mapNotNull{s.budgetLimit(month,it.id)}.sum()
-        if(parentLimit!=null&&childLimits>parentLimit)YText(word("已设置的子预算合计超过 ${root.name} 的父预算。金额保留，父预算仍包含所有子级。","設定済みの子予算合計が ${root.name} の親予算を超えています。金額を保持し、親にはすべての子を含みます。"),11,color=LocalYohaku.current.warm)
-    }
-    ThemeSection(word("预留来源明细","確保の内訳"))
-    RecordFacts(listOf(word("待付固定支出预留","固定費の未払い予定") to value(projection.fixedReserveMinor),word("本月活动预算预留","今月のシーン予算の確保") to value(projection.activityReserveMinor),word("全部活动资金预留","全シーンの資金確保") to value(projection.fundReserveMinor)),audit=true)
-    YButton(word("查看固定支出预留","固定費の予定を見る"),onRecurring)
-    YText(word("收入到账不会自动增加预算。未单独设置的后续月份沿用最近一次设置。","入金しても予算は自動で増えません。未設定の後続月は直近の設定を引き継ぎます。"),11,color=LocalYohaku.current.muted)
-    if(editor!=null&&review==null)BudgetEditor(s,month,editor!!.ifEmpty{null},editorAmount,{editorAmount=it},vm,{editor=null})
-    review?.takeIf{it.setting.bookId==s.book.id}?.let{r->YSheet(word("预算变化预览","予算の変化を確認"),{vm.budgetReview.value=null}) {
-        if(refreshed)YText(word("资料已变化，请确认重新计算的结果。","情報が変わりました。再計算した結果を確認してください。"),12,color=LocalYohaku.current.warm)
-        ThemeAuditPanel(r.setting.month+" · "+(r.setting.categoryId?.let{s.path(it)}?:word("总预算","全体予算")),Modifier.testTag("budget-review-panel")) {
-            BudgetChanges(r.before,r.after)
-        }
-        r.setting.categoryId?.let{id->
-            val category=s.categories.first{it.id==id};val parent=s.categories.first{it.id==(category.parentId?:id)}
-            val next=s.copy(budgets=s.budgets.filter{it.month!=r.setting.month||it.scope!=r.setting.scope}+r.setting)
-            val limit=next.budgetLimit(r.setting.month,parent.id)
-            val childTotal=s.categories.filter{it.parentId==parent.id&&it.active}.mapNotNull{next.budgetLimit(r.setting.month,it.id)}.sum()
-            if(limit!=null&&childTotal>limit)YText(word("子预算合计超过父预算。保留输入，父预算仍覆盖所有子级。","子予算合計が親予算を超えています。入力を保持し、親はすべての子を含みます。"),12,color=LocalYohaku.current.warm)
-        }
-        YText(word("后续未单独设置的月份会沿用此金额；不改变账户余额。","後続の未設定月はこの金額を引き継ぎます。口座残高は変わりません。"),11,color=LocalYohaku.current.muted)
-        YActionRow {
-            YButton(word("确认预算调整","予算変更を確定"),{vm.confirmBudget{editor=null}},primary=true,enabled=!busy)
-            YLink(word("返回继续编辑","戻って編集"),{vm.budgetReview.value=null})
-        }
-    }}
 }
-@Composable private fun BudgetEditor(s:BookSnapshot,month:String,categoryId:String?,amount:String,onAmount:(String)->Unit,vm:AppViewModel,onClose:()->Unit) {
-    val currency=remember(s.book.id,month,categoryId){Currency.valueOf(s.book.currency)}
+
+/** The month's budget as one thing: the budget page and the analysis tab show exactly this. */
+@Composable internal fun BudgetOverview(s:BookSnapshot,vm:AppViewModel,month:String,onMonth:(String)->Unit,onRecurring:(String)->Unit,onCategories:()->Unit) {
+    var editor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
+    var reservesOpen by rememberSaveable(s.book.id){mutableStateOf(false)}
+    LaunchedEffect(s.book.id,month,s.recurrences){vm.materializeMonth(s.book.id,month)}
+    val currency=Currency.valueOf(s.book.currency)
+    fun money(minor:Long)=Money(currency,minor).display()
+    val projection=s.budgetProjection(month)
+    val headline=s.budgetHeadline(month)
+    MonthChooser(month,onMonth)
+    BudgetHero(headline,currency,reservesOpen,{reservesOpen=!reservesOpen},{onRecurring(month)},{editor=""}) {
+        val fixed=headline.knownReserveMinor-projection.activityReserveMinor
+        YList {
+            YListRow(word("固定支出","固定費"),Modifier.testTag("budget-reserve-recurring"),value=money(fixed),onClick={onRecurring(month)})
+            if(projection.activityReserveMinor>0)YListRow(word("活动预留","シーンの確保"),value=money(projection.activityReserveMinor))
+        }
+    }
+    s.provisionalExpenseCount(month).takeIf{it>0}?.let{BudgetEstimateNote(it)}
+    if(projection.independentMinor!=0L)Row(Modifier.testTag("independent-budget-note"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        YText(word("另有不计入预算 ","ほかに予算に含めない支出 ")+money(projection.independentMinor),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
+        YInfo(word("不计入预算","予算に含めない支出"),word("也是真实花掉的钱，只是不占用月预算和分类预算。","実際に使ったお金ですが、月予算とカテゴリ予算には数えません。"))
+    }
+    if(headline.limitMinor!=null)YButton(word("调整本月预算","この月の予算を変更"),{editor=""},Modifier.testTag("budget-edit-total"),primary=true)
+    ThemeSection(word("分类预算","カテゴリ予算"),word("管理分类","カテゴリ管理"),onCategories,info=word("一级分类已经包含它的子分类和未细分的消费，不会重复相加。","親カテゴリには子カテゴリと内訳のない支出が含まれ、二重には数えません。"))
+    val roots=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.EXPENSE.name&&it.parentId==null}
+    if(roots.isEmpty())YEmpty(word("还没有支出分类","支出カテゴリはまだありません"),onCategories,word("创建分类","カテゴリを作成"))
+    val ordered=roots.flatMap{root->listOf(root)+s.categories.filter{it.active&&it.parentId==root.id}}
+    BudgetLimitList(ordered.map{c->val p=s.budgetProjection(month,c.id);MonthlyBudgetItem(c.id,c.parentId,c.name,resolveCategoryIcon(c.id,s.categories),p.spentMinor,p.limitMinor)},currency){editor=it}
+    editor?.let{scope->key(month,scope){BudgetEditor(s,month,scope.ifEmpty{null},vm){editor=null}}}
+}
+
+@Composable private fun BudgetEditor(s:BookSnapshot,month:String,categoryId:String?,vm:AppViewModel,onClose:()->Unit) {
+    val currency=Currency.valueOf(s.book.currency)
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YSheet(if(categoryId==null)word("调整月预算","月予算を変更")else s.path(categoryId),onClose) {
-        YText(month,18,number=true)
-        YField(word("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · "+currency.name,amount,onAmount,numeric=true)
-        val previous=s.budgetLimit(YearMonth.parse(month).minusMonths(1).toString(),categoryId)
-        YButton(word("沿用上月金额","前月の金額を引継ぐ"),{onAmount(previous?.let{Money(currency,it).decimal.toPlainString()}.orEmpty())},enabled=!busy&&previous!=null,haptic=Haptic.Select)
-        if(categoryId!=null)YText(word("父级覆盖子级与未细分消费，子级只是专项限制。","親は子と未分類分を含み、子は個別の上限です。"),11,color=LocalYohaku.current.muted)
-        YButton(word("预览预算调整","予算変更を確認"),{vm.previewBudget(s.book.id,month,categoryId,amount,currency)},primary=true,enabled=!busy)
+    val review=rememberFormReview(s)
+    fun text(minor:Long?)=minor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()
+    fun money(minor:Long)=Money(currency,minor).display()
+    var amount by rememberSaveable{mutableStateOf(text(s.budgetLimit(month,categoryId)))}
+    fun parsed()=amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)}
+    val entered=runCatching{parsed()}
+    val next=entered.getOrNull().let{limit->s.copy(budgets=s.budgets.filter{it.month!=month||it.scope!=categoryId.orEmpty()}+BudgetEntity(s.book.id,month,categoryId.orEmpty(),categoryId,limit?.minor))}
+    val previous=s.budgetLimit(YearMonth.parse(month).minusMonths(1).toString(),categoryId)
+    val t=LocalYohaku.current
+    YSheet((if(categoryId==null)word("月预算","月予算")else s.path(categoryId))+" · "+month,onClose) {
+        YField(word("预算金额","予算額")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="budget-amount")
+        previous?.let{YChip(word("上月 ","前月 ")+money(it),text(it)==amount,{amount=text(it)},Modifier.testTag("budget-previous"))}
+        if(entered.isSuccess) {
+            val before=s.budgetHeadline(month,categoryId);val after=next.budgetHeadline(month,categoryId)
+            val none=word("不设预算","予算なし")
+            val estimate=if(after.unknownCount>0)word("约 ","約 ")else ""
+            fun shown(n:Long?)=n?.let{estimate+money(it)}?:none
+            RecordFacts(listOf(word("还能花","使える額") to if(before.leftMinor==after.leftMinor)shown(after.leftMinor)else shown(before.leftMinor)+" → "+shown(after.leftMinor)),total=true)
+            categoryId?.let{id->
+                val category=s.categories.first{it.id==id};val parent=category.parentId?:id
+                val limit=next.budgetLimit(month,parent)
+                val children=s.categories.filter{it.parentId==parent&&it.active}.sumOf{next.budgetLimit(month,it.id)?:0L}
+                if(limit!=null&&children>limit)YText(word("子分类合计超出 ","子カテゴリの合計が超過 ")+s.path(parent)+" "+money(children-limit),t.type.label,Modifier.testTag("budget-editor-over"),color=t.warm)
+            }
+        }
+        FormChangedNote(review)
+        YText(word("之后的月份沿用此金额，除非单独设置","以降の月も、個別に設定しない限りこの金額を使います"),t.type.label,color=t.muted)
+        YButton(word("保存","保存"),{var saved=false;vm.execute({if(saved){vm.haptic(Haptic.Done);onClose()}else vm.haptic(Haptic.Warning)}) {
+            val limit=parsed()
+            saved=review.save({vm.repository.previewBudget(s.book.id,month,categoryId,limit)},{it.snapshot}){vm.repository.commitBudget(it)}
+        }},Modifier.testTag("budget-save"),primary=true,enabled=!busy)
+        categoryId?.let{id->YLink(word("查看这类消费","このカテゴリの支出を見る"),{
+            onClose()
+            val range=YearMonth.parse(month)
+            vm.openAnalysis.value=AnalysisFilter(range.atDay(1).toString(),range.atEndOfMonth().toString(),id);vm.navigate("analysis")
+        },Modifier.testTag("budget-category-records"),arrow=true)}
     }
 }

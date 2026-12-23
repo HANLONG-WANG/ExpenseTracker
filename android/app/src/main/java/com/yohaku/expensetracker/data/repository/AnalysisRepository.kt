@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.*
 
 enum class AnalysisModule { CATEGORIES, MERCHANTS, TREND, ACTIVITIES, COMPARISON }
-fun LedgerRepository.analysisModules(snapshot:BookSnapshot):List<AnalysisModule> = snapshot.analysisPreferences?.let{json.decodeFromString<List<String>>(it.modulesJson).map(AnalysisModule::valueOf)}.orEmpty()
+/** Shown until the user arranges their own view. */
+val defaultAnalysisModules=listOf(AnalysisModule.TREND,AnalysisModule.CATEGORIES,AnalysisModule.MERCHANTS)
+fun LedgerRepository.analysisModules(snapshot:BookSnapshot):List<AnalysisModule> = snapshot.analysisPreferences?.let{json.decodeFromString<List<String>>(it.modulesJson).map(AnalysisModule::valueOf)}.orEmpty().ifEmpty{defaultAnalysisModules}
 fun LedgerRepository.analysisPins(snapshot:BookSnapshot):Set<AnalysisModule> = snapshot.analysisPreferences?.let{json.decodeFromString<List<String>>(it.pinnedJson).map(AnalysisModule::valueOf).toSet()}.orEmpty()
 suspend fun LedgerRepository.saveAnalysisPreferences(bookId:String,modules:List<AnalysisModule>,pinned:Set<AnalysisModule>)=db.withTransaction {
     require(dao.book(bookId)!=null);require(modules.distinct()==modules&&pinned.all{it in modules})

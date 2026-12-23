@@ -24,7 +24,50 @@ suspend fun LedgerRepository.saveFriend(bookId:String,name:String,id:String?=nul
 suspend fun LedgerRepository.addParticipant(bookId:String,activityId:String,friendId:String)=db.withTransaction {
     require(dao.activity(bookId,activityId)?.let{it.deletedAt==null}==true&&dao.friend(bookId,friendId)?.active==true){"请选择本账本的活动和朋友 / この帳簿のシーンと友達を選択してください"}
     val current=dao.participants(bookId,activityId)
-    if(current.none{it.friendId==friendId})dao.putParticipant(ActivityParticipantEntity(bookId,activityId,friendId,current.size))
+    if(current.none{it.friendId==friendId})dao.putParticipant(ActivityParticipantEntity(bookId,activityId,friendId,(current.maxOfOrNull{it.position}?:-1)+1))
+}
+/** The member list only decides who a new treat can include. Treats, shares and differences already recorded stay as they are. */
+suspend fun LedgerRepository.removeParticipant(bookId:String,activityId:String,friendId:String)=db.withTransaction {
+    require(dao.features(bookId)?.activityMode==true){"请先开启本账本活动功能 / この帳簿のシーン機能を有効にしてください"}
+    require(dao.activity(bookId,activityId)?.let{it.deletedAt==null}==true){"请选择本账本的活动 / この帳簿のシーンを選択してください"}
+    require(dao.participants(bookId,activityId).any{it.friendId==friendId}){"这位朋友不在活动里 / この友達はシーンに参加していません"}
+    val draft=dao.storedDraft(bookId)?.let{json.decodeFromString<EntryDraft>(it.json)}
+    require(draft==null||!draft.treatEnabled||draft.activityId!=activityId||friendId !in draft.treatFriends){"未保存的记账草稿里选了这位朋友，请先保存或放弃草稿 / 未保存の下書きでこの友達を選んでいます。先に保存するか破棄してください"}
+    dao.removeParticipant(bookId,activityId,friendId)
+}
+/** Treats recorded with this friend in the activity, recoverable ones included. */
+fun BookSnapshot.sharedTreats(activityId:String,friendId:String)=treats.filter{t->t.activityId==activityId&&
+    (t.payerFriendId==friendId||t.payerFriendId==null&&allocations.any{it.treatId==t.id&&it.friendId==friendId})}
+/** Friends a treat may include: current members, plus whoever the treat being edited already has. */
+fun BookSnapshot.treatFriends(activityId:String,treatId:String?=null):List<FriendEntity> {
+    val old=treatId?.let{id->treats.firstOrNull{it.id==id&&it.activityId==activityId}}
+    val kept=old?.let{t->listOfNotNull(t.payerFriendId)+allocations.filter{it.treatId==t.id}.mapNotNull{it.friendId}}.orEmpty()
+    return (participants.filter{it.activityId==activityId}.map{it.friendId}+kept).distinct().mapNotNull{id->friends.find{it.id==id}}
+}
+/** Everyone's share of [total], in the order of [keys] ("ME" first). */
+internal fun treatPortions(total:Money,keys:List<String>,mode:TreatSplitMode,weights:Map<String,String>):List<Long> = when(mode) {
+    TreatSplitMode.EQUAL->apportion(total.minor,keys.map{BigDecimal.ONE})
+    TreatSplitMode.PERCENT->{
+        val values=keys.map{weights[it]?.toBigDecimalOrNull()?:error("请填写每人比例 / 全員の割合を入力してください")}
+        require(values.all{it.signum()>=0}&&values.fold(BigDecimal.ZERO,BigDecimal::add).compareTo(BigDecimal("100"))==0){"比例合计必须为100% / 割合の合計は100%にしてください"}
+        val tail=weights["__tail"]?.let{keys.indexOf(it)}?:keys.lastIndex
+        require(tail>=0){"零头归属人必须参与本次互请 / 端数を受け取る人は参加者から選択してください"}
+        apportionWithTail(total.minor,values,tail)
+    }
+    TreatSplitMode.AMOUNTS->{
+        val values=keys.map{Money.parse(weights[it].orEmpty(),total.currency).minor}
+        require(values.fold(0L,Math::addExact)==total.minor){"每人金额加起来必须等于总金额 / 全員の金額の合計は全体額に一致させてください"}
+        values
+    }
+}
+/** Differences in the activity as they would be with this treat, while its form is still open. */
+fun BookSnapshot.previewTreatBalances(input:OtherTreatInput):List<FriendBalance> {
+    val keys=listOf("ME")+treatFriends(input.activityId,input.id).map{it.id}.filter{it in input.friendIds}
+    val portions=treatPortions(input.total,keys,input.mode,input.weights)
+    val bases=apportion(input.base.minor,portions.map{it.toBigDecimal()})
+    val treat=TreatEntity(book.id,input.id?:"",input.activityId,null,input.payerId,input.total.minor,input.total.currency.name,input.base.minor,input.date,input.name,input.mode.name,"{}")
+    return copy(treats=treats.filter{it.id!=treat.id}+treat,allocations=allocations.filter{it.treatId!=treat.id}+
+        keys.mapIndexed{i,key->TreatAllocationEntity(book.id,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])}).friendBalances(input.activityId)
 }
 internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:String,event:EventEntity?,input:OtherTreatInput?,friendIds:List<String>,mode:TreatSplitMode,weights:Map<String,String>):PreparedTreat {
     val book=dao.book(bookId)?:error("账本不存在 / 帳簿がありません")
@@ -42,29 +85,18 @@ internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:Stri
     require(!activity.ended||date in activity.startDate..activity.endDate){"已结束活动只补录活动期间的事实 / 終了済みシーンは期間内の事実のみ記録できます"}
     if(event!=null)require(event.kind==EntryKind.EXPENSE.name)
     val selected=friendIds.toSet();require(selected.isNotEmpty()){ "请选择参与朋友 / 参加する友達を選択してください" }
-    val participants=dao.participants(bookId,activityId).map{it.friendId}
+    val oldShares=old?.takeIf{it.activityId==activityId}?.let{dao.allocations(bookId,it.id)}.orEmpty()
+    val participants=(dao.participants(bookId,activityId).map{it.friendId}+oldShares.mapNotNull{it.friendId}).distinct()
     require(participants.containsAll(selected)){"参与朋友必须属于这个活动 / 参加する友達はこのシーンに属する必要があります"}
     require(payer==null||payer in selected){"付款朋友必须是本次参与者 / 支払った友達を参加者に含めてください"}
     val keys=listOf("ME")+participants.filter{it in selected}
-    val portions=when(mode) {
-        TreatSplitMode.EQUAL->apportion(total.minor,keys.map{BigDecimal.ONE})
-        TreatSplitMode.PERCENT->{
-            val values=keys.map{weights[it]?.toBigDecimalOrNull()?:error("请填写每人比例 / 全員の割合を入力してください")}
-            require(values.all{it.signum()>=0}&&values.fold(BigDecimal.ZERO,BigDecimal::add).compareTo(BigDecimal("100"))==0){"比例合计必须为100% / 割合の合計は100%にしてください"}
-            val tail=weights["__tail"]?.let{keys.indexOf(it)}?:keys.lastIndex
-            require(tail>=0){"尾差归属人必须参与本次互请 / 端数の受取人は参加者から選択してください"}
-            apportionWithTail(total.minor,values,tail)
-        }
-        TreatSplitMode.AMOUNTS->{
-            val values=keys.map{Money.parse(weights[it].orEmpty(),total.currency).minor}
-            require(values.fold(0L,Math::addExact)==total.minor){"份额合计必须等于整单 / 取り分の合計は全体額に一致させてください"}
-            values
-        }
-    }
+    val portions=treatPortions(total,keys,mode,weights)
     require(payer==null||portions.first()>0){"别人付款的记录必须包含本人实际份额 / 他人の支払は自分の取り分を含めてください"}
     val bases=apportion(base.minor,portions.map{it.toBigDecimal()})
     require(old==null||old.bookId==bookId&&(event!=null||old.activityId==activityId)&&(event!=null&&old.eventId==event.id||event==null&&old.eventId==null))
     val treat=TreatEntity(bookId,old?.id?:id(),activityId,event?.id,payer,total.minor,total.currency.name,base.minor,date,event?.merchant?:input!!.name.trim(),mode.name,json.encodeToString(weights),(old?.revision?:0)+1)
+    // Editing something other than the split leaves every recorded share alone, whoever has since left the activity.
+    if(old!=null&&old.copy(date=treat.date,name=treat.name,revision=treat.revision)==treat&&oldShares.mapNotNull{it.friendId}.toSet()==selected)return PreparedTreat(treat,oldShares)
     return PreparedTreat(treat,keys.mapIndexed{i,key->TreatAllocationEntity(bookId,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])})
 }
 internal suspend fun LedgerRepository.writeTreat(change:PreparedTreat) {

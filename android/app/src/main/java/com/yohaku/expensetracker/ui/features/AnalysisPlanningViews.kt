@@ -1,67 +1,53 @@
 package com.yohaku.expensetracker.ui.features
 
-import com.yohaku.expensetracker.ui.haptics.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
-import com.yohaku.expensetracker.domain.category.*
-import java.time.YearMonth
+import java.time.LocalDate
 
-@Composable internal fun AnalysisBudgetView(s:BookSnapshot,filter:AnalysisFilter,onScope:(String)->Unit,onManage:(String)->Unit) {
-    val haptics=LocalHaptics.current
-    val first=YearMonth.parse(filter.start.take(7));val last=YearMonth.parse(filter.end.take(7))
-    val months=generateSequence(first){it.plusMonths(1)}.takeWhile{it<=last}.map{it.toString()}.toList()
-    var selected by rememberSaveable(s.book.id,filter.start,filter.end){mutableStateOf(months.first())}
-    val p=s.budgetProjection(selected,filter.categoryId)
-    val unknown=word("未设置 / 待补齐","未設定・未補足")
-    fun money(value:Long?)=value?.let{Money(p.currency,it).display()}?:unknown
-    YLead(selected+" · "+(filter.categoryId?.let{s.path(it)}?:word("本月预算余额","今月の予算残額")),money(p.remainingMinor),amountIsText=p.remainingMinor==null)
-    if(months.size>1)YSelect(word("预算月份","予算の月"),selected,months.map{it to it},{selected=it},Modifier.testTag("analysis-budget-month"))else YText(selected,19,number=true)
-    YText(word("预算按完整自然月展示，消费筛选不会改写月预算。","予算は暦月全体を表示。支出の絞込は月予算を変更しません。"),12,color=LocalYohaku.current.muted)
-    val provisional=if(filter.categoryId==null)s.provisionalExpenseCount(selected)else 0
-    Box(Modifier.padding(top=5.dp,bottom=if(provisional>0)5.dp else 20.dp)) {BudgetEquation {RecordFacts(listOf(word("月预算","月予算") to money(p.limitMinor),word("预算内已花","予算内支出") to ("− "+money(p.spentMinor)),word("预算内待付预留","予算内予定の確保") to ("− "+money(p.reserveMinor)),word("预留后还能花","確保後に使える") to money(p.availableMinor)),total=true)}}
-    if(provisional>0)BudgetEstimateNote(provisional)
-    Box(Modifier.padding(top=if(provisional>0)15.dp else 0.dp)) {YButton(word("调整月预算","月予算を変更"),{onManage(selected)},Modifier.testTag("analysis-budget-adjust"),primary=true)}
-    IndependentBudgetNote(money(p.independentMinor))
-    ThemeSection(word("月分类预算","月のカテゴリ予算"),previousBottomPadding=8)
-    YText(word("一级含二级与未细分消费，不重复相加。选择分类查看其预算；通过管理入口调整。","親には子と内訳未分類を含み、二重加算しません。カテゴリを選んで予算を確認。変更は管理から。"),11,color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f)
-    val roots=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.EXPENSE.name&&it.parentId==null}
-    if(roots.isEmpty())YEmpty(word("先创建自己的支出分类。","自分の支出カテゴリから。"))
-    val ordered=roots.flatMap{root->listOf(root)+s.categories.filter{it.active&&it.parentId==root.id}}
-    BudgetLimitList(ordered.map{c->val p=s.budgetProjection(selected,c.id);MonthlyBudgetItem(c.id,c.parentId,c.name,resolveCategoryIcon(c.id,s.categories),p.spentMinor,p.limitMinor)},Currency.valueOf(s.book.currency)){haptics.perform(Haptic.Select);onScope(it)}
-    ThemeSection(word("预留来源明细","確保の内訳"))
-    RecordFacts(listOf(word("待付固定支出预留","固定費の未払い予定") to money(p.fixedReserveMinor),word("本月活动预算预留","今月のシーン予算の確保") to money(p.activityReserveMinor),word("全部活动资金预留","全シーンの資金確保") to money(p.fundReserveMinor)),audit=true)
-    YButton(word("管理月预算","月予算を管理"),{onManage(selected)},Modifier.testTag("analysis-budget-manage"),primary=true)
-}
-
-@Composable internal fun AnalysisFutureView(s:BookSnapshot,filter:AnalysisFilter,vm:AppViewModel,onRecurring:()->Unit,onActivity:(String)->Unit,onTransfer:(EventEntity)->Unit,onFinancial:(String)->Unit={},outlook:FinancialOutlookRead?=null,onTimelineItem:((CashTimelineItem)->Unit)?=null,onOutlookRetry:(()->Unit)?=null,beforeTimeline:@Composable ()->Unit={}) {
+@Composable internal fun AnalysisFutureView(s:BookSnapshot,filter:AnalysisFilter,vm:AppViewModel,onRecurring:()->Unit,onActivity:(String)->Unit,onTransfer:(EventEntity)->Unit,onFinancial:(String)->Unit={},outlook:FinancialOutlookRead?=null,onRisk:((String)->Unit)?=null,onTimelineItem:((CashTimelineItem)->Unit)?=null,onOutlookRetry:(()->Unit)?=null,beforeTimeline:@Composable ()->Unit={}) {
     val currency=Currency.valueOf(s.book.currency)
-    YText(word("预计收入单独列出，不会抵掉当前缺口。","見込み収入は別に示し、現在の不足額から差し引きません。"),12,color=LocalYohaku.current.muted)
-    CashTimelineView(s,filter,vm,onRecurring,onActivity,onTransfer,onFinancial,outlook,onTimelineItem,onOutlookRetry,beforeTimeline)
+    var attempt by remember{mutableIntStateOf(0)}
+    val read=outlook?:rememberFinancialOutlook(s,vm,LocalDate.parse(filter.end),attempt).value
+    (read as? FinancialOutlookRead.Ready)?.let{FutureConclusion(it,onRisk)}
+    CashTimelineView(s,filter,vm,onRecurring,onActivity,onTransfer,onFinancial,read,onTimelineItem,onOutlookRetry?:{attempt++},beforeTimeline)
     ExpectedIncomeSection(s,vm,onTransfer)
-    YButton(word("管理周期账单","定期支払を管理"),onRecurring)
-    ThemeSection(word("活动资金与未完成转账","シーン資金と未完了の振替"))
-    YText(word("这里列出账本全部仍有效的资金安排，日期注明各自计划时间。","帳簿の有効な資金予定をすべて表示。日付はそれぞれの予定日です。"),11,color=LocalYohaku.current.muted)
+    YLink(word("管理固定支出","固定費を管理"),onRecurring,Modifier.testTag("future-manage-recurring"),arrow=true)
     val reserves=s.reserves.filter{it.active&&s.reserveRemaining(it)>0}
-    reserves.forEach{r->
-        FutureFundCard("reserve-${r.id}",s.activities.first{it.id==r.activityId}.name+" · "+r.name,Money(currency,s.reserveRemaining(r)).display(),r.date+" · "+word("活动资金预留，不是已花。","シーンの資金確保。支出済みではありません。"))
-        YLink(word("查看活动安排","シーンの予定を見る"),{onActivity(r.activityId)},Modifier.testTag("future-reserve-open-${r.id}"))
+    if(reserves.isNotEmpty()) {
+        ThemeSection(word("活动里已留的钱","シーンで確保中のお金"),info=word("留出来准备用的钱，还没有花掉。","使う予定で取り分けたお金で、まだ支出ではありません。"))
+        if(reserves.size>1)YText(word("合计 ","合計 ")+Money(currency,reserves.fold(0L){sum,r->Math.addExact(sum,s.reserveRemaining(r))}).display(),LocalYohaku.current.type.body,Modifier.testTag("future-reserve-total"),number=true)
+        reserves.forEach{r->FutureFundCard("reserve-${r.id}",r.name,Money(currency,s.reserveRemaining(r)).display(),word("已留","確保中"),s.activities.first{it.id==r.activityId}.name+" · "+r.date,word("查看活动","シーンを見る")){onActivity(r.activityId)}}
     }
     val transfers=s.transfers.filter{!(it.fromConfirmed&&it.toConfirmed)&&s.visibleEvents.any{e->e.id==it.eventId}}
+    if(transfers.isNotEmpty())ThemeSection(word("未完成的转账","未完了の振替"))
     transfers.forEach{transfer->
         val event=s.visibleEvents.first{it.id==transfer.eventId}
         val from=s.accounts.first{it.id==event.accountId};val to=s.accounts.first{it.id==transfer.toAccountId}
         val state=when{transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")}
-        FutureFundCard("transfer-${event.id}",event.merchant.ifBlank{from.name+" → "+to.name},state,from.name+" · "+Money(Currency.valueOf(transfer.fromCurrency),event.amountMinor).display()+" → "+to.name+" · "+Money(Currency.valueOf(transfer.toCurrency),transfer.toMinor).display()+"\n"+transfer.fromDate+" → "+transfer.toDate)
-        YLink(word("查看转账状态","振替の状況を見る"),{onTransfer(event)},Modifier.testTag("future-transfer-open-${event.id}"))
+        val sent=Money(Currency.valueOf(transfer.fromCurrency),event.amountMinor);val received=Money(Currency.valueOf(transfer.toCurrency),transfer.toMinor)
+        FutureFundCard("transfer-${event.id}",from.name+" → "+to.name,sent.display(),state,(if(sent==received)"" else word("到账 ","入金 ")+received.display()+" · ")+shortPeriod(transfer.fromDate,transfer.toDate).replace(" – "," → "),word("查看转账","振替を見る")){onTransfer(event)}
     }
-    if(reserves.isEmpty()&&transfers.isEmpty())YEmpty(word("没有活动资金预留或未完成转账。","シーンの資金確保・未完了の振替はありません。"))
+}
+
+/** What the plans add up to, before any list: the nearest shortage, a gap in the facts, or enough money. */
+@Composable private fun FutureConclusion(read:FinancialOutlookRead.Ready,onRisk:((String)->Unit)?) {
+    val risk=read.risks.filter{it.firstRiskDate!=null}.minByOrNull{it.firstRiskDate!!}
+    val unknown=read.timeline.steps.count{it.item.amountMinor==null}
+    val excluding=word("不含预计收入","収入予定は含まない")
+    val through=trendLabel(read.timeline.through)
+    if(risk!=null) {
+        val account=risk.opening.account
+        YLead(trendLabel(risk.firstRiskDate!!)+" · "+account.name+word(" 不足"," 不足"),outlookAmount(account.currency,risk.firstGapMinor,risk.firstGapEstimated),
+            Modifier.testTag("future-conclusion").then(if(onRisk!=null)Modifier.clickable(role=Role.Button,onClickLabel=word("处理这个缺口","この不足に対応する")){onRisk(account.id)} else Modifier),status=excluding+if(unknown>0)word(" · 另有 $unknown 项金额未知","・ほかに金額不明 $unknown 件")else "")
+    } else if(unknown>0||read.risks.any{it.incompleteDate!=null})
+        YLead(word("到 $through","$through まで"),if(unknown>0)word("有 $unknown 项金额未知，无法判断","金額不明が $unknown 件あり、判断できません")else word("资料不完整，无法判断","情報が足りず、判断できません"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
+    else YLead(word("到 $through","$through まで"),word("资金足够","資金は足りています"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
 }
