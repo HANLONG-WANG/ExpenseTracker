@@ -455,7 +455,7 @@ class MediaFlowTest {
         ui.runOnIdle{vm.openCommandPlan(row.planId)}
         ui.waitUntil(10000){ui.onAllNodesWithTag("command-draft-field-media").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("command-step-capture").assert(hasAnyDescendant(hasText("小票自动拍摄",substring=true)))
-        ui.onNodeWithTag("command-step-process").assert(hasAnyDescendant(hasText("小票自动处理",substring=true)))
+        ui.onNodeWithTag("command-step-process").assert(hasAnyDescendant(hasText("小票自动裁剪",substring=true)))
         ui.onNodeWithTag("command-draft-field-media").assert(hasAnyDescendant(hasText("拍照",substring=true)))
         runBlocking{commands.confirm(row.planId,commandChecks(commands.confirmation(commands.plan(row.planId))!!))}
         ui.waitUntil(10000){ui.onAllNodesWithTag("command-followup-continue-draft-DRAFT").fetchSemanticsNodes().isNotEmpty()}

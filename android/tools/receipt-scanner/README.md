@@ -88,7 +88,7 @@
 - `ScanCapturePolicy.kt`：纯 JVM 的平滑、提示、自动拍摄判定。`ScanFrameProcessor` 在一个专属分析线程创建、使用和关闭原有 `ReceiptScanner`。
 - `ScanMotionMonitor.kt`：加速度计去重力后与陀螺仪共同判断手机静止；有哪个用哪个，都没有时只看画面。后台暂停传感器并清空进度，返回后不沿用旧帧。
 - `ScanCaptureSession.kt`：原始 JPEG 写入 `cache/receipt-capture/<uuid>/original.jpg`。采用 **CameraX 写入 EXIF 方向**，不额外重新编码；`targetRotation` 在快门时刷新，引擎解码应用 EXIF。成功时先释放相机，再调用 `onCaptured(File, autoProcess)`；此后文件所有权交给确认流程，入库成功/放弃后删除文件及其父目录。返回、拍照失败、晚到的拍照回调会清理本次未交接目录。`ScanFlow` 接续确认/调整状态恢复，`ScanTemporaryFiles` 统一目录生成、写入、删除及启动时的过期清理。
-- 跨设备的两个 DataStore 偏好：`scanAutoCapture` 默认 false、`scanAutoProcess` 默认 true；进入完整备份，旧备份缺字段采用上述默认。自动处理仅控制出口布尔值，相机页不执行 detect/render/process。通过 `preferences.scanAutoCapture` / `preferences.scanAutoProcess` 发布这两个偏好。
+- 跨设备的两个 DataStore 偏好：`scanAutoCapture` 默认 false、`scanAutoProcess` 默认 true；进入完整备份，旧备份缺字段采用上述默认。自动裁剪仅控制出口布尔值，相机页不执行 detect/render/process。通过 `preferences.scanAutoCapture` / `preferences.scanAutoProcess` 发布这两个偏好。
 - 本机倍率偏好 `scanZoom2x`（键 `scan_zoom_2x`）默认 false。倍率受这台设备的相机能力限制，完整备份和云端命令均不携带；本机恢复备份时保留原选择。不支持 2× 时隐藏控件并使用 1×。
 - 分析与叠加映射分别统计异常帧。偶发失败后继续取景，该阶段成功一帧即清零连续计数。创建引擎失败或同一阶段连续 3 帧异常时停止分析，显示识别失败并提供重试。累计失败数保留在会话内，每个阶段的警告日志最多每 5 秒一次；正常几何不足不计入失败帧。相机绑定失败、CameraState 报告的设备错误及补光或变焦请求失败时走相机错误页（变焦后的中心对焦失败只记警告，相机保持连续自动对焦），无后置相机单独提示。
 - Debug 角落显示分析帧率、累计丢弃异常帧数与当前结果的 `actualEps`；Logcat `ScanCamera` 输出各阶段耗时、平滑耗时和到达分析器至叠加的延迟。release 不显示/输出这些调试信息；节流后的异常警告仍保留。
@@ -164,7 +164,7 @@ ScanFlowRequest(target = "draft-id", photo = capturedFile, source = ScanPhotoSou
 
 - `MediaPanels.rememberReceiptCamera` 由 `MainActivity` 的 `ReceiptCameraHost` 持有，表单拍照使用 `ReceiptTarget.Draft(session)`，无小票的记录详情使用 `ReceiptTarget.Record(eventId)`。请求以 JSON 保存账本、目标、来源路径、主题/语言及表单保存选项；`ScanFlow` 同时保存相机/确认状态。Activity 重建或进程恢复后，入库使用原请求，不读取当前页面来改派目标。Host 先挂载应用/表单，后挂载扫描弹窗，恢复时扫描保持在最上层。
 - 扫描输出通过 FileProvider 的 `receipt-capture/` 路径进入现有 `importFiles(receipt=true)` / `importRecordReceipts`，入库成功后才清理会话目录，失败保留输出和原图，并在扫描等待页重试。`processed=true` 的新照片和 `processed=false` 的原图都按保存开关入库：开时保留输出原字节，关时按现有小票优化规则保存。详情补票仍用全局保存偏好。相机权限只在扫描相机页申请。
-- 表单每张缩略图下增加独立一行「处理这张 / 補正する」，删除仍在右上角，前移/后移另占一行，沿用各主题现有颜色与外框。入口使用 `Draft(session, replaceFileId)` 和 `EXISTING_IMAGE`；**无论自动处理开关如何，都进入确认/调整页**。新文件暂存与草稿原位置替换在同一媒体导入事务中完成，入库失败不移除旧图；旧文件沿用暂存/引用清理，编辑已存记录保存后生成新小票修订，旧图片字节和历史修订保留。扫描状态并入 `busy`，禁用其他媒体变更和表单提交。
+- 表单每张缩略图下增加独立一行「裁剪 / 切り抜き」，删除仍在右上角，前移/后移另占一行，沿用各主题现有颜色与外框。入口使用 `Draft(session, replaceFileId)` 和 `EXISTING_IMAGE`；**无论自动裁剪开关如何，都进入确认/调整页**。新文件暂存与草稿原位置替换在同一媒体导入事务中完成，入库失败不移除旧图；旧文件沿用暂存/引用清理，编辑已存记录保存后生成新小票修订，旧图片字节和历史修订保留。扫描状态并入 `busy`，禁用其他媒体变更和表单提交。
 - `AppPreferences` 增加两个偏好的命令读取与原子应用；`FollowupCommandAdapters` 注册 `preferences.scanAutoCapture` / `preferences.scanAutoProcess`，`enabled` 必填、全账本共享、默认分别 false / true，沿用偏好执行/撤销/冲突/中断恢复。不授予权限，不自动打开相机。名称及开关值覆盖 `CommandBusinessNames`、`CommandFollowupViews`、`CommandEffectViews`、`MonthlyScreens`。`CommandRegistry` 已通过既有 adapter 汇总导出 90 个命令，无额外硬编码注册。
 - `entry.prepareDraft(media=RECEIPT_CAMERA)` 预览与续办明确引导用户在表单点「拍照」，由同一个入口打开扫描。云端不能直接指定本机图片路径或代替用户保存表单。
 - 应用 assets 协议、`docs/formats/` 和 `docs/android-cloud-handoff-package/` 的协议/schema/capabilities 示例及数量说明同步；schema 和能力示例通过 `CommandCapabilitiesTest` 的 `-Dyohaku.updateCapabilities=true` 生成，不手工拼接。产品设计、实现规格、Android README、覆盖审计与 schema 审计同步。许可文件与模型来源、实测包体积及最终三主题设计已完成文档收尾。
@@ -175,7 +175,7 @@ ScanFlowRequest(target = "draft-id", photo = capturedFile, source = ScanPhotoSou
 
 倍率控件位于取景框底部中央。杂志使用直角墨色反白，手账使用不规则圆角与暖色纸边，小物使用粗描边与向下偏移的底影。
 
-自动拍摄进度沿取景框外缘留白前进，不遮盖小票文字；定稿后加粗为杂志 4dp、手账 3dp 朱红分段线、小物 6dp 圆角线。快门旁状态为「拍后自动裁剪展平 / 拍后原图直出」，日文为「撮影後に自動補正 / 撮影後そのまま」。开关名称仍为「自动拍摄」「自动处理」，云端对应命令未改名。
+自动拍摄进度沿取景框外缘留白前进，不遮盖小票文字；定稿后加粗为杂志 4dp、手账 3dp 朱红分段线、小物 6dp 圆角线。开关名称为「自动拍摄」「自动裁剪」，快门旁不再重复说明；云端对应命令未改名。
 
 ## 验证
 

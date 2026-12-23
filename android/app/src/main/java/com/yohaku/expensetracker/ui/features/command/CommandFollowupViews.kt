@@ -129,7 +129,7 @@ internal val workflowTypes=setOf("preference","analysisPreference","statementNoA
 internal val workflowFieldLabels=mapOf(
     "from" to ("起日" to "開始日"),"to" to ("止日" to "終了日"),"confirmedAt" to ("确认时间" to "確認日時"),
     "componentLinksJson" to ("组成与期次关联" to "内訳と請求回の関連"),"suppliedAmount" to ("补录的组成金额" to "補記した内訳額"),
-    "scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"scanAutoProcess" to ("小票自动处理" to "レシートの自動処理"),
+    "scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"scanAutoProcess" to ("小票自动裁剪" to "レシートの自動切り抜き"),
     "activeBook" to ("当前账本" to "現在の帳簿"),"automaticRates" to ("自动汇率" to "自動レート取得"),"photoOriginal" to ("照片保存方式" to "写真の保存方法"),"haptics" to ("触感反馈" to "触覚フィードバック"),"location" to ("记账时定位" to "記録時の位置情報"),"reminders" to ("提醒" to "通知"),
     "monthlyReview" to ("月度评语提醒" to "月の振り返り通知"),"enabled" to ("开启重要提醒" to "通知を有効にする"),"deadline" to ("变更截止提醒" to "変更期限の通知"),"recurring" to ("周期账单提醒" to "定期請求の通知"),"budget" to ("预算提醒" to "予算の通知"),"funds" to ("资金缺口提醒" to "資金不足の通知"),"repaymentDays" to ("还款提前天数" to "返済の何日前"),"deadlineDays" to ("截止提前天数" to "期限の何日前"),"recurringDays" to ("周期提前天数" to "定期支払の何日前"),"time" to ("提醒时间" to "通知時刻"),
     "modulesJson" to ("分析模块顺序" to "分析項目の順序"),"pinnedJson" to ("置顶分析模块" to "固定する分析項目"),"sourceSummary" to ("流水摘要" to "明細の摘要"),"sourceDate" to ("流水日期" to "明細の日付"),"summary" to ("流水摘要" to "明細の摘要"),"direction" to ("资金方向" to "資金の方向"),"postedDate" to ("实际入账日" to "実計上日"),"occurredDate" to ("发生日" to "利用日"),"postingJson" to ("关联入账依据" to "関連計上の根拠"),

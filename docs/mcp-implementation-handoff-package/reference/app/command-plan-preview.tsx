@@ -14,7 +14,7 @@ const labels:Record<string,[string,string]>={
   "csvBatch.undo":["将导入批次移入回收站","取込バッチをごみ箱へ移動"],
   "book.select":["切换当前账本","現在の帳簿を切替"],
   "preferences.scanAutoCapture":["小票自动拍摄","レシートの自動撮影"],
-  "preferences.scanAutoProcess":["小票自动处理","レシートの自動処理"],
+  "preferences.scanAutoProcess":["小票自动裁剪","レシートの自動切り抜き"],
   "preferences.analysis":["分析模块与置顶","分析項目と固定表示"],
   "preferences.reminders":["提醒设置","通知設定"],
   "preferences.automaticRates":["自动汇率","自動レート取得"],

@@ -96,9 +96,11 @@
 - 账户编辑（含首次设置）保存待编辑 ID；Activity 重建后从当前账本快照解析账户，保留未提交字段并更新原账户。目标不存在时显示提示并禁止保存，不作为新增；仅明确新增入口使用空 ID。
 - `BookGraph.savedRevisions` 只投影 revision 的 eventId/timestamp/fromTemplate，在同一 Room 快照构造 `BookSnapshot.eventSaveTimes`（全部保存）与 `defaultSaveTimes`（可作默认值依据的最近一次保存，没有则为 null）；`lastSavedEntry` 按后者、createdAt 排序并跳过 null，删除记录不参与记忆。`revisions.fromTemplate` 列（Kotlin 名 `skipsDefaults`，默认 0）标记不代表用户选择的保存：从模板新建（本机与云端 `template.createEntry` 同路径）、按流水补记或确认实际金额、批量改分类、分类合并、归属账单月与付款方式的批量修正。它们不改变账户与信用卡付款方式记忆，记录原先的保存位置保留；之后手动编辑则恢复参与。Room v54 迁移按修订里的 `rateSource="statement"` 回填已有的流水补记与确认。新建收支由 `rememberedEntry` 依次按分类、父分类组、kind 取上一笔的账户与原币，云端 `entry.create` / `entry.prepareDraft` 未指定账户时相同；`EntryDraft.accountChosen` / `currencyChosen` 记录用户已手动选择，不再被分类覆盖。转账记忆两端。未指定账户时，不可用的记忆账户回退到合资格账户；显式收支账户必须通过当前种类的账户资格校验，失败时提示且不创建草稿、不回退。收入只允许启用的资金账户；风险处理与金融总览补记实际收入都携带指定账户，经过已有草稿确认和界面重建后仍保留。转账沿用原有回退策略且两端不同。
 - 信用卡可作为转出账户，贷款不可；转入仍须资金账户。`prepareTransfer` 的 CREDIT source posting 为正数，含 INCLUDED_FROM 手续费的 source 总额作为账单本金；本金不计消费。复用 `cardPayment`、`cardRuleChecked`、提交时规则校验和 `refreshCardEntryPrediction`，金融预测/手动来源、未安排欠款及池刷新纳入信用卡转账。额度和对账已有 posting 方向口径，现金时间线只计资金端及实际扣款账户的账单，不再次扣除信用卡本金。
+- 新转账两端默认已确认（`newTransferDraft`），取消勾选「已转出」「已到账」即为在途或计划；两端都未确认时保存键写「保存为计划」。云端 `entry.create` 未写确认标志的转账仍为未确认，由助手显式给出。只在同币种、无手续费、两端金额相同且不影响已核对流水时直接保存，其余先预览；关闭未确认的预览先提示「尚未保存」。同币种未填的一端跟随另一端，换汇时未确认的一端随金额、手续费与确认状态按参考汇率重算，已确认的一端不改。
+- 「改为转账」（`data/repository/EntryConversion.kt`）：支出成为转出端、收入成为转入端，沿用原事件 ID、备注和附件；另一端可从相反类型、同币种同金额、入账日相差 7 天内的记录中选择，保存时该记录随同一事务移入回收站（`EntryDraft.replacesEventId`）。两端原有的流水核对关联迁移到转账分录；事实不变则保持有效，有变化则等待重新核对。已有退款、关联周期账单、已到账的预计收入、期初已包含的记录和借款账户不能改，并说明原因。
 - 新建信用卡支出/转账按卡记住最近保存 choice，INSTALLMENT 带期数，DEFERRED 不带月份/费用；编辑不重套记忆。信用卡对账漏记的转出行也可选择转账。
 - `saveEntry` 统一构建 `previewEntry`，复用其 AccountBalanceChange：非 debt 且 after < 0 且 after < before 时弹出确认；确认后普通记录提交同一份预览，需要影响审核的仍进入审核。提交时快照或规则变化则重新预览并重新检查负余额，不重复生成交易。
-- 新建/编辑/周期/退款在附件初始化之后记录内存基线。仅改分类/自动商户且没有其他输入的草稿，离开时直接放弃；未选分类也须保护备注、附件、小票等输入。恢复草稿不建立这份离开确认基线。切换 tab 保留 date/note/mediaSession/附件/小票和返回目标；新类型默认值形成新基线，保留内容及手动日期仍视为输入。这份离开确认基线不持久化；商户编辑基线另见 §1.13，`merchantLocated` 仅为兼容默认 false 的草稿 JSON 字段，无 schema 迁移。
+- 新建/编辑/周期/退款在附件初始化之后记录内存基线。仅改分类/自动商户且没有其他输入的草稿，离开时直接放弃；×、系统返回与编辑时的「取消」都经 `requestLeave()`，有改动先询问，离开后回到进入前的页面；未选分类也须保护备注、附件、小票等输入。恢复草稿不建立这份离开确认基线。切换 tab 保留 date/note/mediaSession/附件/小票和返回目标；新类型默认值形成新基线，保留内容及手动日期仍视为输入。这份离开确认基线不持久化；商户编辑基线另见 §1.13，`merchantLocated` 仅为兼容默认 false 的草稿 JSON 字段，无 schema 迁移。
 - 定位以 repository clock 的今天为界，非今天不请求/展示当前候选，也不接受自动商户回填；改日期清除自动定位内容，手动内容保留。商户联想和搜索使用 NFKC + 不区分大小写，支出精确匹配唯一商户时自动关联（含停用）；输入改名先清除旧 ID，收入/转账不按文字自动关联。
 
 ### 1.7 周期规则固定内容与记账模板（2026-11-01）
@@ -109,6 +111,7 @@
 ### 1.8 记账位置与地图选点（2026-11-19）
 
 - `EntryDraft.capturedPlace`（纬度/经度/精度）：`EntryLocation` 定位成功且为今天的新建支出时写入；`changeEntry` 在日期非今天或非支出时清空；`hasManualInput` 忽略它。
+- 改交易日期时，非当天的草稿清空 `capturedPlace` 与 `merchantPlace`；已保存的记录改到别的日期时，同一事务删除当初按「今天」记下的 `event_places`。
 - `placeForNewEntry`：先在保存事务解析商户，再判断新建、支出、最终 `merchantId==null`、商户非空、日期为今天且有暂存定位时，`PreparedLedgerChange.eventPlace` 在同一事务写入 `event_places`。新建时若已解析为正式商户就不新增临时位置；已有待整理位置不会被普通保存删除，永久清理沿用级联表清理。
 - 今天新建支出且无定位候选时，已关联商户可勾选记录地点。`EntryDraft.merchantPlace` 绑定商户、勾选时的位置和用户填写的地点名，默认空，勾选即算手动输入。重新定位期间暂停写入；重新获得定位后，仅当仍在原地点的 100 米内且无候选时沿用该选择。保存时复用本账本的候选匹配，有候选就跳过地点写入；否则校验名称，与支出同事务写入半径 100 米的 `merchant_locations`。
 - `recordedPlaces(name)`：`normalizedMerchantName` 相同且仍有临时位置的支出，包含已关联及可恢复回收站，按日期从新到旧，以簇首点100米内贪心合并，且不跨最终商户；坐标取精度最好的点。使用 `MerchantPlaceDecision` + `commitMerchantOperation` 在一个事务里完成位置保留/放弃、商户关联与对应临时位置清理。距离统一用 `distanceMeters`（haversine）。
@@ -289,11 +292,11 @@
 - 后置相机支持至少 2× 时，取景框底部提供 1× / 2× 两档。CameraX `setZoomRatio` 对预览、分析、拍照统一生效。切换时移除分析器、在分析线程重置平滑器，旧倍率的在途结果作废，自动快门清零。倍率生效后对取景框中心对焦并恢复分析。DataStore 的 `scan_zoom_2x` 默认 false，仅供本机使用。倍率与镜头能力有关，完整备份及云端命令均不携带，恢复备份时保留当前设备的选择。
 - 显示层按屏幕帧时钟逐点追踪 128 点轮廓。每次新结果在固定 110ms 内减速滑到位，出现和消失各用约 150ms，到位后停止请求动画帧。分析端平滑为自适应：只在识别噪声范围内平滑，真实移动直接跟随。自动拍摄仍依据分析帧判断稳定性。
 - 几何方向以 EXIF 转正后的图像上方为准，纠斜限制在 ±45°：主方向偏离竖直超过 45° 取其垂直轴，恰好边界保留原轴；source（预览/照片）、upright（裁剪/展平）、轮廓拟合及编辑显示遵守相同规则，宽短可见区域仍拟合图像左右边。默认轮廓保持图像方向；原有 40px source 纵向采样跨度和 100px ribbon 跨度是绝对长度，不要求高于宽。
-- 确认页处理在后台线程执行；无候选及几何不足（专用 `ScanGeometryUnavailable`，包括边界采样、端线/边缘退化、展平网格折叠）由 detect/process 返回带原因的 NotDetected，直接进入默认居中轮廓调整。手动 render 的几何不足保留当前草稿并提示继续调整；真实模型/解码/文件、参数或程序错误显示重试。左右各五点及上下端线在转正显示坐标中编辑，重新处理逆变换回 EXIF 归一化原图，只重跑几何与 SyntheticDoc，不重跑 EdgeSAM；自动结果独立保留以精确恢复。位图/模型不进入 saved state，路径/轮廓/当前模式可恢复，缺失结果按保存状态重新计算。
+- 确认页处理在后台线程执行；无候选及几何不足（专用 `ScanGeometryUnavailable`，包括边界采样、端线/边缘退化、展平网格折叠）由 detect/process 返回带原因的 NotDetected，直接进入默认居中轮廓调整。手动 render 的几何不足保留当前草稿并提示继续调整；真实模型/解码/文件、参数或程序错误显示重试。左右各五点及上下端线在转正显示坐标中编辑，应用调整时逆变换回 EXIF 归一化原图，只重跑几何与 SyntheticDoc，不重跑 EdgeSAM；自动结果独立保留以精确恢复。位图/模型不进入 saved state，路径/轮廓/当前模式可恢复，缺失结果按保存状态重新计算。
 - `ScanTemporaryFiles` 管理 `cache/receipt-capture/<uuid>/`：相机原 JPEG、借用图片副本及处理结果归属会话；确认在同一主线程回调保存选中路径并交接会话所有权，不移动文件或删除恢复点；入库成功后清理会话，失败保留原图和选中结果并提供重试，取消/重拍清理会话。应用启动清理超过 24 小时未更新的残留，保留近期可恢复会话。已有图片的源文件不被覆盖或删除。
 - EP：预览 encoder 为 QNN HTP FP16 → QNN GPU → CPU，拍照 encoder/SyntheticDoc 为 GPU → CPU，decoder 固定 CPU；CPU 六线程，不使用 XNNPACK。HTP 不用于精确输出。应用启动安排 WorkManager 唯一 KEEP 任务，延迟 15 秒、电量不低、后台优先级；串行预热缺失/失效的 HTP encoder、GPU encoder/SyntheticDoc。前台只加载就绪缓存，不等编译，GPU 也未就绪时用 CPU；预热结束后下次预览可尝试 HTP。
 - 模型由 assets 校验 SHA256/长度后复制到 `filesDir/receipt-scanner/models/`；context 位于 `noBackupFilesDir/receipt-scanner/contexts/`，按模型/EP 分开，键包含模型哈希、ORT/QNN 版本、设备指纹、ABI、EP/HTP 配置、固定提示维度及实现版本。`ready.json` 原子发布，旧键/残缺缓存重编译，加载/执行失败删除缓存、记录日志并降级；模型和缓存不进入完整备份。参数与哈希见 [扫描模块说明](../android/tools/receipt-scanner/README.md)。
-- `scanAutoCapture` 默认 false、`scanAutoProcess` 默认 true，跨账本持久化并进入完整备份；旧备份缺字段时使用上述默认。自动处理关闭时相机原图直出（`processed=false`），处理结果（`processed=true`）与原图都照常按「原样保存」开关入库；「处理这张」以 `EXISTING_IMAGE` 借用图片，始终进入确认/调整页。结果在同一导入事务内暂存为新文件，并在草稿 `receiptFileIds` 原位置替换旧 ID；入库失败保留旧图，旧文件沿用现有暂存/引用清理规则，编辑已存记录保存时生成新小票修订。扫描状态并入 busy，期间不可变更其他媒体或提交表单。
+- `scanAutoCapture` 默认 false、`scanAutoProcess` 默认 true，跨账本持久化并进入完整备份；旧备份缺字段时使用上述默认。自动裁剪关闭时相机原图直出（`processed=false`），处理结果（`processed=true`）与原图都照常按「原样保存」开关入库；「裁剪」以 `EXISTING_IMAGE` 借用图片，始终进入确认/调整页。结果在同一导入事务内暂存为新文件，并在草稿 `receiptFileIds` 原位置替换旧 ID；入库失败保留旧图，旧文件沿用现有暂存/引用清理规则，编辑已存记录保存时生成新小票修订。扫描状态并入 busy，期间不可变更其他媒体或提交表单。
 - 导入时可按全局“照片保存方式”设置优化（默认节省空间），也可在本次表单切换原样保存；在记录详情页为没有小票的记录补加小票时直接使用全局设置。节省空间模式下，所有 MIME 为 `image/*` 的图片都重新编码，不按截图、PNG、GIF 等格式豁免：小票短边 ≤ 2000px、JPEG 质量90；图片附件长边 ≤ 2560px、JPEG 质量85；等比缩小且不放大，EXIF 方向烘焙到像素，输出 sRGB SDR，去掉 gainmap，透明区域合成白底，不保留 EXIF/XMP、GPS、机型或动态视频。优化后 MIME 为 `image/jpeg`、扩展名 `.jpg`；原样保存及非图片保持字节不变。源文件完整读入后若格式不支持或损坏而无法解码，原样保存并提示数量；读取、写入或数据库失败不走回退。
 - 在 `mediaWrites` 锁内流式写临时文件并计算源字节大小/SHA，保持严格小于100,000,000字节；ImageDecoder 在头部回调使用 `setTargetSize` 直接解到目标尺寸、软件分配器和 sRGB。编码输出重新计算实际 size/checksum，再由每文件独立事务写 blob/草稿引用；失败清理临时和未提交文件，取消正常传播。无去重、历史重写或数据库迁移。
 - 记录详情页补小票：仅在记录未删除且当前没有小票图片时显示选图（`image/*` 多选）和拍照入口，不显示保存方式开关而直接读全局设置。`importRecordReceipts` 在 `mediaWrites` 锁内逐张写文件（每张独立失败），再在一个事务内写入成功文件的 blob 和小票新修订，事务前后都确认仍无小票图片；事务失败时删除已写文件。不新增事件修订。

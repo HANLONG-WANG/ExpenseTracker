@@ -105,11 +105,11 @@
 | UI01 | 启动、首次设置 `startup/onboarding` | 三主题启动；账本/本位币→资金账户→已有债务/计划→检查；允许跳过；新账本无分类/流水 | `completion.js`、`experience.js` | P03,P05 |
 | UI02 | 外壳、底部导航、账本切换 | 顶部品牌与当前账本；四页导航+中央记账；真实系统栏、返回栈、草稿提示 | `app.html`、`app.js`、`themes.js` | P02,P03,P05 |
 | UI03 | 首页 `home` | 预算余量、预留后可花、日均/剩余天数、今日消费、独立活动与全部净消费、实际资金、近期安排 | `experience.js`、`completion.js` | P05,P10,P18 |
-| UI04 | 分类选择与分类管理 `categories` | 中央记账先选分类；支出/收入独立两级树、未细分、常用/最近、搜索/新建/编辑、预算 | `capture.js`、`hierarchy.js`、`completion.js` | P06,P10 |
+| UI04 | 分类选择与分类管理 `categories` | 中央记账先选分类；支出/收入独立两级树、未细分、常用（收藏与最近合并）、搜索/新建/编辑/归档、预算 | `capture.js`、`hierarchy.js`、`completion.js` | P06,P10 |
 | UI05 | 收支录入、草稿、原记录编辑 | 原币/入账/统计金额；账户/日期/商户/活动；无拆分类；编辑原ID；商户并发/旧草稿归属确认（`EntryReviewSheet`、主题 `YSheet`/`ThemeAuditPanel`）；切主题保留；空账户创建后继续 | `capture.js`、`experience.js`、`completion.js` | P06,P07,P08 |
 | UI06 | 流水 `ledger`、记录详情 | 类型与时间列表、搜索商户/备注/金额/小票商品名（`LedgerSearch.kt`，商品命中时行内提示）、列表/日历切换（每日净支出、日均预算进度、选中日流水与「记在这一天」）、实际金额、原币、关联资料、编辑/退款/删除入口、修改记录 | `views.js`、`capture.js`、`completion.js` | P06,P07,P23 |
 | UI07 | 退款 | 全额/部分/分次、待到账/已到账、原币与实际到账、原消费月净额影响、关联编辑 | `completion.js`、`capture.js` | P08 |
-| UI08 | 转账/换汇 | 同币/异币自动判断；实扣/实收、预计反推、费用位置、在途/到账、双侧核对；全宽单日历 | `experience.js`、`completion.js`、`themes.js` | P09,P19 |
+| UI08 | 转账/换汇 | 同币/异币自动判断；实扣/实收、按参考汇率联动、费用位置、由支出或收入改为转账、在途/到账、双侧核对；全宽单日历 | `experience.js`、`completion.js`、`themes.js` | P09,P19 |
 | UI09 | 分析 `analysis/budget` | 自选排序；分类一级/二级/未细分、商户下钻、时间/活动筛选、原消费/退款、预算与趋势原因 | `views.js`、`experience.js`、`hierarchy.js`、`completion.js` | P10,P12 |
 | UI10 | 未来风险 `forecast` | 预算与扣款账户分开；已确定/预计/资料不足；不含/含预计收入；逐日安排及处理入口 | `experience.js`、`completion.js` | P18 |
 | UI11 | 生活、活动 `life/activity` | 活动列表、总/分类预算、跨月排除、主动预留/使用/释放、参与者、消费与互请入口；已删除活动历史列表内恢复；活动事实下可就地恢复已删除的朋友付款互请（与云端 RESTORE 共用业务） | `views.js`、`experience.js`、`completion.js` | P11 |
@@ -690,3 +690,10 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - CSV 导入为四步向导（`YSteps`），步骤按钮固定在底部并隐藏底部导航；第一步是真实列的表格预览，最后一步用筛选片查看问题、重复和全部，未处理完时按钮跳到第一条问题行。
 - `ErrorSheet`：写给用户的双语信息直接显示，技术异常标题为「没有保存成功」，原文在「详情」里。
 - 新共用组件在 `ui/components/Choices.kt`：`YIconButton`、`YRadioRow`、`YSegments`、`YChip`、`YStatusTag`、`YMenuButton`、`YProgress`；`YSelect` 增加 `unavailable`（置灰并写原因）。`SetupIntro`、`HomeFinancialOutlook` 和日均面板已删除。
+
+记账、分类、流水与小票整改（2026-12-23，UI 审查第 2 块第一批，待视觉验收）：上文关于分类封面、步骤页脚、常用分类面板、币种封面、附件与定位面板、小票三步条、详情中段按钮的描述以本条为准。行为说明见 [Android README](../android/README.md#记账分类流水与小票整改2026-12-23)。
+
+- 页面文件：选分类 `CategoryPicker`、分类管理与编辑 `CategoryScreens`、归档与合并 `CategoryOperationSheet`、收支表单 `EntryForm`、转账 `TransferForm` / `TransferPair`、退款与变化预览 `RefundForm`、草稿冲突与离开确认 `EntrySheets`、记录详情 `RecordDetail`、停靠保存区 `EntrySaveArea`。
+- 新共用组件：`YIconAction` / `YTool`（`IconActions`，图标按钮与工具行）、`EntryChoiceRow`（可选记录）、`RadiusSlider`、`ReceiptPaper`、`SheetDock` / `PageDock`（弹层与整页的底部停靠区）、`EntryDateNotice`（日期早于期初或规则生效日）。
+- 三主题：工具行分别是上下细线、虚线纸签加胶带、带厚度的抽屉面；可选记录分别是方框校样记号、手绘圈和木扣；转账两端分别是粗细线之间的对开栏、贴胶带的整张纸和两只翻盖小袋。
+- 商品编辑、修改记录、换算明细、手续费默认收起，标题旁写出已有内容。
