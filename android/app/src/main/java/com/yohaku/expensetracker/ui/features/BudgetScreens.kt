@@ -62,7 +62,7 @@ import java.time.YearMonth
     BudgetHero(headline,currency,reservesOpen,{reservesOpen=!reservesOpen},{onRecurring(month)},{editor=""}) {
         val fixed=headline.knownReserveMinor-projection.activityReserveMinor
         YList {
-            YListRow(word("固定支出","固定費"),Modifier.testTag("budget-reserve-recurring"),value=money(fixed),onClick={onRecurring(month)})
+            YListRow(word("固定支出","固定費"),Modifier.testTag("budget-reserve-recurring"),value=pendingLabel(currency,fixed,headline.unknownCount,LocalLanguage.current=="ja"),onClick={onRecurring(month)})
             if(projection.activityReserveMinor>0)YListRow(word("活动预留","シーンの確保"),value=money(projection.activityReserveMinor))
         }
     }

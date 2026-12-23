@@ -4,6 +4,7 @@ import com.yohaku.expensetracker.data.command.monthlySummary
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.platform.desktop.widgetBudget
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -30,6 +31,17 @@ class BudgetExclusionTest {
         assertEquals(1650L,s.monthExpense("2026-10"));assertEquals(850L,s.activitySpent("ordinary"));assertEquals(700L,s.activitySpent("independent"))
         assertEquals(1,s.provisionalExpenseCount("2026-10"));assertEquals(1,s.monthlySummary("2026-10","").provisionalExpenseCount)
         assertEquals(100L,s.monthlySummary("2026-10","").budgets.first().spentMinor)
+    }
+    @Test fun homeAndWidgetSpentLeaveOutWhatTheBudgetLeavesOut() {
+        val s=snapshot().let{it.copy(book=it.book.copy(budgetMinor=null))}
+        val m=widgetBudget(s,LocalDate.parse(date))
+        assertEquals(s.budgetHeadline("2026-10").spentMinor,m.amountMinor);assertEquals(100L,m.amountMinor)
+        assertEquals(100L,s.spentOn(date));assertEquals(100L,m.todayMinor)
+    }
+    @Test fun missingPendingAmountIsNeverShownAsZero() {
+        assertEquals("¥800",pendingLabel(Currency.JPY,800,0,false))
+        assertEquals("¥800 起",pendingLabel(Currency.JPY,800,1,false));assertEquals("¥800〜",pendingLabel(Currency.JPY,800,1,true))
+        assertEquals("未定",pendingLabel(Currency.JPY,0,1,false))
     }
     @Test fun headlineSubtractsKnownPendingAndCountsCostsWithoutAmount() {
         fun due(id:String,minor:Long?,activity:String?=null)=OccurrenceEntity("b",id,"rule","2026-10-25",id,"bank","c","JPY",minor,minor,minor==null,activityId=activity)

@@ -6,7 +6,7 @@ import com.yohaku.expensetracker.domain.model.Currency
 import java.time.LocalDate
 
 enum class WidgetBudgetState { NORMAL, NO_BUDGET, OVER_BUDGET }
-/** 与首页封面同一口径：还能花＝预算−已花−待付；[unknownCount] 笔待付还没有金额时，[amountMinor] 只是上限。 */
+/** 与首页封面同一口径：还能花＝预算−已花−待付；[unknownCount] 笔待付还没有金额时，[amountMinor] 只是估计。 */
 data class WidgetBudget(
     val state:WidgetBudgetState,val currency:Currency,val amountMinor:Long,
     val limitMinor:Long?,val spentMinor:Long,val pendingMinor:Long,val unknownCount:Int,val todayMinor:Long,val dailyMinor:Long?,val daysLeft:Int

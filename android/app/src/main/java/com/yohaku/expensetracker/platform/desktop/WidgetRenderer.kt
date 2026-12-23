@@ -78,17 +78,18 @@ internal class WidgetRenderer(private val context:Context) {
         if(headerEnd!=null)text(R.id.widget_header_end,headerEnd,inner/2,tint=muted)
         text(R.id.widget_header,header,if(theme=="journal")mainWidth else if(headerEnd!=null)inner/2 else inner,if(theme=="journal")13f else 11f,if(theme=="journal")warm else if(theme=="objects")color("#8a6a4c")else muted)
         text(R.id.widget_caption,caption,mainWidth,if(theme=="journal")12f else 11f,if(theme=="objects")color("#8a6a4c")else muted)
-        // 还有待付没填金额时，数字只是上限。
-        val about=if(normal&&m.unknownCount>0)word("约 ","約 ")else ""
+        // 还有待付没填金额时，还能花和已超出都只是估计。
+        val about=if(m.limitMinor!=null&&m.unknownCount>0)word("约 ","約 ")else ""
         text(R.id.widget_amount,about+money(m.amountMinor),mainWidth,if(wide)38f else 33f,if(over)if(theme=="objects")color("#8f3f2a")else warm else if(theme=="journal")color("#3b5b70")else if(theme=="objects"&&normal)warm else ink,true)
+        val pending=pendingLabel(m.currency,m.pendingMinor,m.unknownCount,ja)
         val firstLabel=if(normal)word("待付","支払い待ち")else word("月预算","月予算")
-        val firstValue=if(normal)money(m.pendingMinor)else if(over)money(m.limitMinor)else word("未设置","未設定")
+        val firstValue=if(normal)pending else if(over)money(m.limitMinor)else word("未设置","未設定")
         val secondLabel=if(normal)word("每天约","1日約")else if(over)word("已花","支出")else word("今天已花","今日の支出")
         val secondValue=money(if(normal)m.dailyMinor else if(over)m.spentMinor else m.todayMinor)
         if(theme=="journal"||theme=="magazine"&&!wide) {
             // 手账宽版把算式写出来：预算减已花、再减待付。
-            val sum=if(theme=="journal"&&wide&&m.limitMinor!=null)listOf(m.limitMinor,m.spentMinor,m.pendingMinor).filterIndexed{i,v->i<2||v>0}.joinToString(" − "){money(it).dropWhile{c->!c.isDigit()}}else null
-            if(sum!=null){text(R.id.widget_free,sum,mainWidth,13f,warm,true);rv.setContentDescription(R.id.widget_free,word("预算 ${money(m.limitMinor)}，已花 ${money(m.spentMinor)}，待付 ${money(m.pendingMinor)}","予算 ${money(m.limitMinor)}、支出 ${money(m.spentMinor)}、支払い待ち ${money(m.pendingMinor)}"))}
+            val sum=if(theme=="journal"&&wide&&m.limitMinor!=null)listOfNotNull(money(m.limitMinor),money(m.spentMinor),pending.takeIf{m.pendingMinor>0||m.unknownCount>0}).joinToString(" − "){it.dropWhile{c->!c.isDigit()}.ifEmpty{it}}else null
+            if(sum!=null){text(R.id.widget_free,sum,mainWidth,13f,warm,true);rv.setContentDescription(R.id.widget_free,word("预算 ${money(m.limitMinor)}，已花 ${money(m.spentMinor)}，待付 $pending","予算 ${money(m.limitMinor)}、支出 ${money(m.spentMinor)}、支払い待ち $pending"))}
             else text(R.id.widget_free,if(m.state==WidgetBudgetState.NO_BUDGET)word("未设月预算","月予算未設定")else "$firstLabel  $firstValue",mainWidth,if(theme=="journal")13f else 11f,if(theme=="journal")warm else ink)
             text(R.id.widget_daily,if(theme=="journal")if(normal)"$days · $secondLabel ${money(m.dailyMinor)}"else days else "$secondLabel  $secondValue",mainWidth,11f,muted)
         }else {

@@ -26,7 +26,10 @@ class BookManagementFlowTest {
     @get:Rule val ui=createComposeRule()
     private fun tap(tag:String) {
         ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
-        val node=ui.onNodeWithTag(tag).performScrollTo();ui.waitForIdle()
+        val node=ui.onNodeWithTag(tag)
+        // Menu entries float in their own window and have nothing to scroll.
+        if(ui.onAllNodes(hasTestTag(tag) and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty())node.performScrollTo()
+        ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().isNotEmpty()) {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val top=node.getUnclippedBoundsInRoot().top.value

@@ -1,5 +1,7 @@
 package com.yohaku.expensetracker
 
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.csv.*
 import org.junit.Test
 import org.junit.Assert.*
@@ -34,6 +36,14 @@ class CsvParserTest {
         assertEquals("SKIP",CsvParser.values(doc,settings.copy(types=settings.types+("收入" to "SKIP")))[1].kind)
         assertEquals("EXPENSE",CsvParser.values(doc,settings.copy(rule="SIGN"),mapOf(0 to CsvEdit(amount="-100")))[0].kind)
         assertTrue(CsvParser.values(doc,settings.copy(rule="EXPENSE")).all{it.kind=="EXPENSE"})
+    }
+    /** The opening balance is the amount before the opening day, so that day's records still move it. */
+    @Test fun onlyRowsBeforeTheOpeningDayAreInsideTheOpeningBalance() {
+        val account=AccountEntity("b","bank","銀行","BANK","JPY",10000,"2026-12-03")
+        val s=BookSnapshot(BookEntity("b","生活","JPY","2026-12-01"),listOf(account),emptyList(),emptyList(),emptyList(),null)
+        val doc=CsvParser.read("日期,金额,备注\n2026-12-02,500,\n2026-12-03,1000,\n2026-12-04,200,".toByteArray())
+        val settings=CsvParser.guess(doc).copy(accountId="bank",rule="EXPENSE")
+        assertEquals(listOf(true,false,false),previewCsv(s,doc,settings,emptyMap()).rows.map{it.historical})
     }
     /** Opt-in local analysis prints aggregate facts only; no personal CSV bytes enter test resources. */
     @Test fun localSampleStatistics() {

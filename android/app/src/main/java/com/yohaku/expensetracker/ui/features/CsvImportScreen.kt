@@ -219,7 +219,7 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
     val unavailable=s.accounts.filterNot{csvAccountAllowed(it,s.book)}.associate{it.id to if(!it.active)stopped else otherCurrency}
     val named=(accounts+s.accounts.filter{it.id in unavailable}).map{it.id to it.name}
     YSelect(word("目标账户","取り込み先の口座"),settings.accountId,listOf("" to word("请选择账户","口座を選択"))+named,{onChange(settings.copy(accountId=it))},columns=2,unavailable=unavailable,
-        info=word("收入只能进资金账户。账户开始记账那天及之前的记录算在期初余额里，不改变余额。","収入は資金口座のみです。口座の記帳開始日以前の記録は期首残高に含め、残高を変えません。"))
+        info=word("收入只能进资金账户。账户开始记账那天之前的记录算在期初余额里，不改变余额；当天起的记录会改变余额。","収入は資金口座のみです。口座の記帳開始日より前の記録は期首残高に含め、残高を変えません。開始日以降の記録は残高に反映します。"))
     YLink(word("新建账户","口座を新規作成"),onNewAccount,Modifier.testTag("csv-new-account"))
     settings.columns["account"]?.let{i->document.data.map{it.getOrElse(i){""}}.distinct().forEach{value->YSelect(word("账户 · ","口座・")+value.ifBlank{word("空值","空欄")},settings.accounts[value].orEmpty(),listOf("" to word("同目标账户","取り込み先と同じ"))+named,{onChange(settings.copy(accounts=settings.accounts+(value to it)))},columns=2,unavailable=unavailable)}}
     val groups=CsvParser.values(document,settings).filter{it.kind in listOf("EXPENSE","INCOME")}.groupBy{it.kind!! to it.category}

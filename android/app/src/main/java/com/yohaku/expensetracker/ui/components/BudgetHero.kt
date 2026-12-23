@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.yohaku.expensetracker.data.repository.BudgetHeadline
+import com.yohaku.expensetracker.data.repository.pendingLabel
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.theme.*
 
@@ -28,6 +29,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     fun money(n:Long)=Money(currency,n).display()
+    val pending=pendingLabel(currency,h.knownReserveMinor,h.unknownCount,LocalLanguage.current=="ja")
     val left=h.leftMinor
     val over=left!=null&&left<0
     val title=when{left==null->word("本月已花","今月の支出");over->word("已超出","予算超過");else->word("还能花","使える額")}
@@ -41,11 +43,11 @@ import com.yohaku.expensetracker.ui.theme.*
             style=TextStyle(color=if(over)t.warm else if(journal||objects)t.accent else t.ink,fontFamily=t.number,fontSize=t.type.number.sp,letterSpacing=(-1).sp,fontWeight=if(objects)FontWeight.Medium else FontWeight.Normal),
             autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=18.sp,maxFontSize=t.type.number.sp,stepSize=1.sp))
         h.limitMinor?.let{limit->
-            BudgetBar(h.spentMinor,h.knownReserveMinor,limit,word("预算 ${money(limit)}，已花 ${money(h.spentMinor)}，待付 ${money(h.knownReserveMinor)}","予算 ${money(limit)}、支出 ${money(h.spentMinor)}、支払予定 ${money(h.knownReserveMinor)}"),Modifier.padding(top=8.dp))
+            BudgetBar(h.spentMinor,h.knownReserveMinor,limit,word("预算 ${money(limit)}，已花 ${money(h.spentMinor)}，待付 $pending","予算 ${money(limit)}、支出 ${money(h.spentMinor)}、支払予定 $pending"),Modifier.padding(top=8.dp))
         }
         FlowRow(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(if(LocalConfiguration.current.screenWidthDp<=360)12.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(2.dp),itemVerticalAlignment=Alignment.CenterVertically) {
             if(left!=null)LegendFigure(BudgetPart.SPENT,word("已花","支出"),money(h.spentMinor))
-            if(h.knownReserveMinor>0||h.unknownCount>0)LegendFigure(BudgetPart.PENDING,word("待付","支払予定"),money(h.knownReserveMinor),Modifier.testTag("budget-reserve-toggle").semantics{stateDescription=if(reserveOpen)"open" else "closed"}.clickable(role=Role.Button,onClick=onReserve),if(reserveOpen)"up" else "down")
+            if(h.knownReserveMinor>0||h.unknownCount>0)LegendFigure(BudgetPart.PENDING,word("待付","支払予定"),pending,Modifier.testTag("budget-reserve-toggle").semantics{stateDescription=if(reserveOpen)"open" else "closed"}.clickable(role=Role.Button,onClick=onReserve),if(reserveOpen)"up" else "down")
             h.limitMinor?.let{LegendFigure(null,word("预算","予算"),money(it))}
         }
         if(reserveOpen)Column(Modifier.fillMaxWidth().testTag("budget-reserve-detail"),content=reserves)
