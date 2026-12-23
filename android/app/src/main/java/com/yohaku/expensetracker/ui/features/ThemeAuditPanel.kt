@@ -39,20 +39,9 @@ import com.yohaku.expensetracker.ui.theme.*
                     if(title!=null)YText(title,t.type.section,Modifier.weight(1f,fill=false).semantics{heading()},weight=FontWeight.Medium,lineHeightMultiplier=1.5f,cssLineBox=true,balanced=true)
                     if(title!=null&&info!=null)YInfo(title,info)
                 }
-                status?.let{PanelStatus(it)}
+                status?.let{YStatusTag(it,Modifier.testTag("panel-status"))}
             }
             content()
         }
     }
-}
-
-/** A boxed galley mark, a rubber stamp, a sewn-on label. */
-@Composable private fun PanelStatus(text:String) {
-    val t=LocalYohaku.current
-    val frame=when(t.id) {
-        "journal"->Modifier.rotate(-3f).drawBehind{drawRect(t.warm,style=Stroke(1.2.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),2.dp.toPx()))))}.padding(horizontal=8.dp,vertical=2.dp)
-        "objects"->Modifier.background(Color(0xffd8c09d),RoundedCornerShape(6.dp)).padding(horizontal=9.dp,vertical=4.dp)
-        else->Modifier.border(1.dp,t.ink).padding(horizontal=8.dp,vertical=3.dp)
-    }
-    YText(text,t.type.label,frame.testTag("panel-status"),color=if(t.id=="journal")t.warm else t.ink,lineHeightMultiplier=1.4f)
 }

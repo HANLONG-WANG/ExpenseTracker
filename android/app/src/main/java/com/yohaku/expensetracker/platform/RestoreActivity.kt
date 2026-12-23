@@ -26,7 +26,8 @@ class RestoreActivity:ComponentActivity() {
             BackHandler { }
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center){
                 YPageHeader(word("正在恢复","復元しています"))
-                YText(word("完成后将重新打开应用，请稍候。","完了後にアプリを開き直します。しばらくお待ちください。"))
+                YProgress(Modifier.padding(vertical=22.dp))
+                YText(word("完成后会自动重启","完了後に自動で再起動します"))
             }
         }}
         // Survives configuration changes; a recreated activity must not launch a second replacement.

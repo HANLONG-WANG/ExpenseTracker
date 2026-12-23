@@ -417,6 +417,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         }
     }
     val openBudgetMonth=MutableStateFlow<String?>(null)
+    val openRecurrence=MutableStateFlow<String?>(null)
     val openActivity=MutableStateFlow<String?>(null)
     val openActivityFriend=MutableStateFlow<Pair<String,String>?>(null)
     val budgetReview=MutableStateFlow<BudgetChangeReview?>(null)

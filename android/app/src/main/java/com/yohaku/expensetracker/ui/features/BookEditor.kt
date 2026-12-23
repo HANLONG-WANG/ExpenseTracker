@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.category.*
@@ -44,16 +46,13 @@ import java.time.*
         }
         return
     }
-    YSheet(if(original==null)word("创建独立账本","独立した帳簿を作成") else word("账本资料","帳簿情報"),onClose) {
+    YSheet(if(original==null)word("新建账本","帳簿を作成") else word("账本资料","帳簿情報"),onClose,info=if(original==null)word("每本账的账户、分类和记录互不相通。","帳簿ごとに口座・カテゴリ・記録は独立しています。")else null) {
         YField(word("账本名称","帳簿名"),name,{name=it})
-        if(original==null||!hasRecords)YSelect(word("统计本位币","基準通貨"),currency,Currency.entries.map{it to it.name},{currency=it})
-        else YText(word("本位币：","基準通貨：")+original.currency+word(" · 已有账务或预算资料，不可直接改写"," · 記録・予算情報があるため直接変更できません"))
-        if(original?.initialized==true) {
-            YText(month,11,number=true)
-            YField(word("月预算 / 可稍后设置","月予算・後から設定可"),budget,{budget=it},numeric=true)
-        }
-        YText(word("账户、分类、余额和记录全都独立。","口座、カテゴリ、残高、記録はすべて独立です。"),12)
-        YButton(word("保存账本","帳簿を保存"),{
+        val currencyLabel=word("统计本位币","基準通貨")
+        if(original==null||!hasRecords)YSelect(currencyLabel,currency,Currency.entries.map{it to it.name},{currency=it},info=word("用于预算和分析，账户可用其他币种。","予算と分析に使います。口座は別の通貨も持てます。"))
+        else LockedRow(currencyLabel,original.currency,word("已有记录或预算，不能再改。","記録または予算があるため変更できません。"))
+        if(original?.initialized==true)YField(word("月预算（可选）","月予算（任意）"),budget,{budget=it},numeric=true,displayLabel=YearMonth.parse(month).monthValue.let{word("$it 月预算（可选）","${it}月の予算（任意）")}+" · "+currency.name)
+        YButton(if(original==null)word("新建","作成")else word("保存","保存"),{
             if(saving)return@YButton
             saving=true
             val submittedName=name;val submittedCurrency=currency;val submittedBudget=budget
@@ -68,5 +67,16 @@ import java.time.*
                 }
             }
         },primary=true,enabled=!saving)
+    }
+}
+
+/** A value that can no longer change; the lock's reason is one tap away. */
+@Composable internal fun LockedRow(label:String,value:String,reason:String) {
+    val t=LocalYohaku.current
+    Row(Modifier.fillMaxWidth().testTag("locked-$label").heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        YText(label,t.type.body,Modifier.weight(1f),color=t.muted)
+        YText(value,t.type.body+2,number=true)
+        YIcon("lock",Modifier.size(16.dp),t.muted)
+        YInfo(label,reason)
     }
 }

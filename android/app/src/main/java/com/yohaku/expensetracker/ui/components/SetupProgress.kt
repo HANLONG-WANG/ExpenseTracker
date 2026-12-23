@@ -20,20 +20,22 @@ internal val paperTab=GenericShape{size,_->
     moveTo(0f,0f);lineTo(size.width*.94f,0f);lineTo(size.width,size.height*.93f);lineTo(size.width*.04f,size.height);close()
 }
 
-@Composable fun SetupProgress(step:Int) {
+@Composable fun SetupProgress(step:Int)=YSteps(step,listOf(word("账本","帳簿"),word("资金","資金"),word("欠款","借入"),word("确认","確認")),"setup-progress")
+
+/** Numbered steps of a guided flow; [step] counts from 1. */
+@Composable fun YSteps(step:Int,labels:List<String>,tag:String) {
     val t=LocalYohaku.current
     val narrow=LocalConfiguration.current.screenWidthDp<=360
-    val labels=listOf(word("账本","帳簿"),word("资金","資金"),word("欠款","借入"),word("检查","確認"))
     val frame=if(t.id=="magazine")Modifier.drawBehind{
         drawLine(t.line,Offset(0f,.5.dp.toPx()),Offset(size.width,.5.dp.toPx()),1.dp.toPx())
         drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx())
     }.padding(vertical=1.dp) else Modifier
     Box(Modifier.fillMaxWidth().padding(bottom=7.dp)) {
-        Row(Modifier.fillMaxWidth().testTag("setup-progress").then(frame),horizontalArrangement=Arrangement.spacedBy(if(t.id=="journal")6.dp else 8.dp),verticalAlignment=Alignment.CenterVertically){
+        Row(Modifier.fillMaxWidth().testTag(tag).then(frame),horizontalArrangement=Arrangement.spacedBy(if(t.id=="journal")6.dp else 8.dp),verticalAlignment=Alignment.CenterVertically){
             labels.forEachIndexed{i,label->
                 val current=step==i+1;val done=step>i+1
                 val description=if(current)word("当前步骤","現在のステップ") else if(done)word("已完成","完了") else word("尚未开始","未開始")
-                val marker=Modifier.weight(1f).testTag("setup-progress-step-${i+1}").semantics{selected=current;stateDescription=description}
+                val marker=Modifier.weight(1f).testTag("$tag-step-${i+1}").semantics{selected=current;stateDescription=description}
                 when(t.id){
                     "magazine"->{
                         val color=if(current)t.ink else if(done)t.accent else t.muted

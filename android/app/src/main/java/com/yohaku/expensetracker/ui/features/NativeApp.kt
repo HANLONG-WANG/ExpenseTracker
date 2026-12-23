@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 
 internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
+/** Shows a short success toast (Chinese, Japanese) for screens that do not own the view model. */
+internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{_,_->}}
 
 @Composable fun NativeApp(vm:AppViewModel,backupResult:String?=null,onDismissBackupResult:()->Unit={},haptics:HapticOutput=rememberSystemHapticOutput()) {
     val hapticsEnabled by vm.hapticsEnabled.collectAsStateWithLifecycle()
@@ -113,13 +115,16 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     val book=snapshot?.book
     YohakuTheme(book?.theme?:openingBook?.theme?:libraryAppearance?.theme?:firstSetup?.theme?:"magazine",book?.language?:openingBook?.language?:libraryAppearance?.language?:firstSetup?.language?:"zh") {
         val t=LocalYohaku.current
-        CompositionLocalProvider(LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic) {
+        CompositionLocalProvider(LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
         val currentHaptics by rememberUpdatedState(LocalHaptics.current)
         LaunchedEffect(vm){vm.haptics.collect{currentHaptics.perform(it)}}
+        val restored=backupResult?.startsWith("恢复完成，")==true
         var backupAnnounced by rememberSaveable(backupResult){mutableStateOf(false)}
         LaunchedEffect(backupResult,hapticsEnabled,state!=AppState.Loading){
-            if(backupResult!=null&&!backupAnnounced&&hapticsEnabled!=null&&state!=AppState.Loading){backupAnnounced=true;vm.haptic(if(backupResult.startsWith("恢复完成，"))Haptic.Done else Haptic.Error)}
+            if(backupResult!=null&&!backupAnnounced&&hapticsEnabled!=null&&state!=AppState.Loading){backupAnnounced=true;vm.haptic(if(restored)Haptic.Done else Haptic.Error)}
         }
+        // A finished restore needs no answer; only a failure stops the user.
+        LaunchedEffect(restored,book?.id){if(restored&&book!=null){vm.desktopNotice(book.id,"已恢复","復元しました",NoticeTone.SUCCESS);onDismissBackupResult()}}
         val accessibility=LocalAccessibilityManager.current
         LaunchedEffect(notice?.id){notice?.let{
             delay(accessibility?.calculateRecommendedTimeoutMillis(3000L,containsIcons=true,containsText=true,containsControls=false) ?: 3000L)
@@ -305,8 +310,11 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     sheet=null;vm.openStatementBatch(id)
                 }){
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val head:@Composable ()->Unit={YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
-                val pageBack:(()->Unit)?=if(baseRoute in listOf("home","analysis","life","accounts"))null else {{if(openEntry){requestLeave("home")}else vm.back()}}
+                // The import wizard has its own step buttons at the bottom.
+                var csvWizard by remember{mutableStateOf(false)}
+                val mainPage=baseRoute in listOf("home","analysis","life","accounts")
+                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
+                val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
                 CompositionLocalProvider(LocalPageBack provides pageBack) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
@@ -333,13 +341,22 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
                         requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
                 }
+                else if(baseRoute=="csv-import")CsvImportScreen(snapshot,vm,Modifier.weight(1f)){csvWizard=it}
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {
                 head()
                 Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                     when(baseRoute) {
-                        "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,::openGroup,{openAttention(it)},{vm.navigate("reminders")})})
+                        "home"->{
+                            var attempt by remember{mutableIntStateOf(0)}
+                            val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt)
+                            HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{openRecord(it)},today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},
+                                onFill={vm.openRecurrence.value=it.recurrenceId;recurringInitialMonth=it.scheduledDate.take(7);vm.navigate("recurring")},onConfirm={vm.previewOccurrence(snapshot,it)},
+                                onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},
+                                todo={HomeTodo(snapshot,vm,today,outlook,{vm.resumeEntry(snapshot)},{openRisk(it)},{vm.navigate("forecast")},{openAttention(it)},{vm.navigate("reminders")})},
+                                payments={HomePayments(snapshot,outlook,today,{attempt++},{openCalendar()},{vm.navigate("forecast")},::openTimelineItem,::openGroup)})
+                        }
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
-                        "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"})
+                        "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"},{editBookId=it;sheet="rename-book"})
                         "accounts"->{
                             var attempt by remember{mutableIntStateOf(0)}
                             val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt,includeSavedDates=true)
@@ -351,10 +368,9 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openFinancial(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
                         "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
                             {c->vm.execute{if(vm.repository.commitCategoryOperation(vm.repository.previewCategoryOperation(book.id,c.id,CategoryOperation.UNARCHIVE))){vm.haptic(Haptic.Restored);vm.reminders?.rebuildSafely(false)}else{vm.haptic(Haptic.Warning);editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"}}})
-                        "csv-import"->CsvImportScreen(snapshot,vm)
                         "backup"->BackupScreen()
                         "appearance"->AppearanceScreen(snapshot,{vm.appearance(book.id,theme=it)})
-                        "settings"->SettingsScreen(snapshot,{vm.navigate("appearance")},{vm.appearance(book.id,language=if(book.language=="zh")"ja" else "zh")},{vm.navigate("categories")},{vm.navigate("books")},{vm.navigate("trash")},{editBookId=book.id;sheet="rename-book"},{vm.navigate("reference-rates")},{vm.openStatementPeriod()},{vm.navigate("notification-settings")},{vm.navigate("cloud")},{vm.navigate("receipts")},{vm.navigate("backup")},{vm.navigate("csv-import")},{vm.navigate("merchants")},onTemplates={vm.navigate("templates")},vm=vm)
+                        "settings"->SettingsScreen(snapshot,{vm.navigate(it)},{vm.appearance(book.id,language=it)},{vm.openStatementPeriod()},vm)
                         "cloud"->financialPages.SaveableStateProvider("cloud/"+book.id){CloudScreen(snapshot,vm)}
                         "monthly-plan"->key(book.id){MonthlyPlanScreen(snapshot,vm)}
                         "monthly-submit"->key(book.id){MonthlySubmitScreen(snapshot,vm)}
@@ -380,7 +396,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
-                YBottomNav(baseRoute,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
+                if(baseRoute!="csv-import"||!csvWizard)YBottomNav(baseRoute,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
             }
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
                 if(recordMerchantHistory)MerchantHistorySheet(snapshot.book.id,vm,MerchantHistoryScope(
@@ -474,15 +490,17 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
                 "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},
                     onUse=if(openEntry&&route=="category-picker"&&editCategory==null){id->vm.entry.value?.let{vm.changeEntry(book.id,it.copy(categoryId=id));vm.finishCategoryPick()};sheet=null} else null)
-                "books"->YSheet(word("切换账本","帳簿を切替"),{sheet=null}) {
-                    ready.books.filter{!it.archived&&it.deletedAt==null}.forEach{b->YButton(b.name+(if(b.id==book.id)" ✓" else ""),{if(b.id==book.id)sheet=null else if(openEntry){requestLeave(switchBook=b.id)}else if(financialDraft?.hasInput==true){switchTarget=b.id;sheet="switch-financial"}else{vm.selectBook(b.id);sheet=null}},Modifier.fillMaxWidth(),haptic=Haptic.Select)}
-                    YButton(word("＋ 创建独立账本","＋ 独立した帳簿を作成"),{if(openEntry){requestLeave("new-book")}else sheet="new-book"},primary=true)
+                "books"->YSheet(pageName("books"),{sheet=null}) {
+                    ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null}.forEach{overview->val b=overview.book
+                        BookCard(overview,b.id==book.id){if(b.id==book.id)sheet=null else if(openEntry){requestLeave(switchBook=b.id)}else if(financialDraft?.hasInput==true){switchTarget=b.id;sheet="switch-financial"}else{vm.selectBook(b.id);sheet=null}}
+                    }
+                    YButton(word("新建账本","帳簿を作成"),{if(openEntry){requestLeave("new-book")}else sheet="new-book"},Modifier.testTag("books-create"),primary=true)
                 }
                 "save-template"->draft?.let{SaveTemplateSheet(snapshot,it,vm){sheet=null}}
                 "existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),busy,::resumeDraft,
                     {vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})
                 "new-book"->BookEditor(null,book,vm,{sheet=null})
-                "rename-book"->(ready.books.find{it.id==editBookId} ?: book).let{editing->BookEditor(editing,book,vm,{sheet=null},hasRecords=ready.overviews.firstOrNull{it.book.id==editing.id}?.let{it.recordCount>0||it.planningCount>0} ?: snapshot.events.isNotEmpty(),monthlyBudgetMinor=ready.overviews.firstOrNull{it.book.id==editing.id}?.monthlyBudgetMinor)}
+                "rename-book"->(ready.overviews.firstOrNull{it.book.id==editBookId}).let{editing->BookEditor(editing?.book?:book,book,vm,{sheet=null},hasRecords=editing?.hasPlanningOrRecords?:snapshot.events.isNotEmpty(),monthlyBudgetMinor=editing?.monthlyBudgetMinor)}
                 "leave-entry","switch-entry"->draft?.let{d->
                     val target=switchTarget.takeIf{sheet=="switch-entry"}
                     fun leave(keep:Boolean)=vm.leaveEntry(book.id,keep,if(target!=null||leaveTarget=="new-book")"home" else leaveTarget){
@@ -496,7 +514,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     val target=requireNotNull(switchTarget)
                     YButton(word("保留草稿并切换","下書きを残して切替"),{vm.execute(onSuccess={session.close();vm.navigate("home");sheet=null}){session.flush();vm.preferences.select(target)}},Modifier.testTag("financial-draft-switch-keep"),primary=true,enabled=!busy)
                     YActionRow {
-                        YButton(word("放弃草稿并切换","下書きを破棄して切替"),{vm.execute(onSuccess={session.close();vm.navigate("home");sheet=null}){session.discard();vm.preferences.select(target)}},Modifier.testTag("financial-draft-switch-discard"),enabled=!busy)
+                        YButton(word("放弃草稿并切换","下書きを破棄して切替"),{vm.execute(onSuccess={session.close();vm.navigate("home");sheet=null}){session.discard();vm.preferences.select(target)}},Modifier.testTag("financial-draft-switch-discard"),enabled=!busy,danger=true)
                         YButton(word("继续编辑","編集を続ける"),{sheet=null},Modifier.testTag("financial-draft-switch-continue"))
                     }
                 }}
@@ -506,11 +524,11 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             }
         }
         BookOperationConfirmation(vm)
-        if(backupResult!=null)YSheet(word("备份与恢复","バックアップと復元"),onDismissBackupResult) {
-            YText(if(LocalLanguage.current=="ja")backupResult.substringAfter(" / ",backupResult)else backupResult.substringBefore(" / "))
-            YButton(word("知道了","確認"),onDismissBackupResult,primary=true)
+        if(backupResult!=null&&!restored)YSheet(word("恢复失败","復元に失敗しました"),onDismissBackupResult) {
+            YText((if(LocalLanguage.current=="ja")backupResult.substringAfter(" / ",backupResult)else backupResult.substringBefore(" / ")).substringAfter("："),LocalYohaku.current.type.body+1,Modifier.testTag("restore-failure"))
+            YButton(word("关闭","閉じる"),onDismissBackupResult,primary=true)
         }
-        if(error!=null) YSheet(word("请检查","確認してください"),{vm.error.value=null}) {val language=LocalLanguage.current;YText(error!!.lineSequence().joinToString("\n"){line->if(language=="ja")line.substringAfter(" / ",line)else line.substringBefore(" / ")});YButton(word("知道了","確認"),{vm.error.value=null},primary=true)}
+        error?.let{ErrorSheet(it){vm.error.value=null}}
         notice?.takeIf{it.bookId==book?.id&&error==null}?.let{
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom=95.dp),contentAlignment=Alignment.BottomCenter){
                 YToast(word(it.zh,it.ja),Modifier.widthIn(max=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp*.9f),tone=it.tone)
@@ -521,22 +539,38 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
     }
 }
 
+/**
+ * Something the app refused or could not do. Messages written for the user come in both languages and are shown as they are;
+ * anything else is a technical text, so it goes behind "详情".
+ */
+@Composable internal fun ErrorSheet(message:String,onClose:()->Unit) {
+    val language=LocalLanguage.current
+    val lines=message.lines()
+    val written=lines.any{" / " in it}||message.any{it.code>0x2e80}
+    var details by remember(message){mutableStateOf(false)}
+    YSheet(if(written)word("还不能完成","まだ完了できません")else word("没有保存成功","保存できませんでした"),onClose) {
+        if(written)YText(lines.joinToString("\n"){if(language=="ja")it.substringAfter(" / ",it)else it.substringBefore(" / ")},LocalYohaku.current.type.body+1,Modifier.testTag("error-message"))
+        else YDisclosure(word("详情","詳細"),details,{details=!details},toggleTag="error-details"){YText(message,LocalYohaku.current.type.body,Modifier.testTag("error-message"))}
+        YButton(word("知道了","確認"),onClose,Modifier.testTag("error-close"),primary=true)
+    }
+}
+
 @Composable internal fun pageName(route:String,accountName:String?=null)=when(route){
-    "csv-import"->word("从 CSV 导入","CSV から移行")
-    "backup"->word("备份与恢复","バックアップと復元")
-    "appearance"->word("外观主题","テーマ")
-    "books"->word("切换账本","帳簿を切替");"book-management"->word("账本管理","帳簿の管理")
+    "csv-import"->word("CSV 导入","CSV 取り込み")
+    "backup"->word("备份","バックアップ")
+    "appearance"->word("主题","テーマ")
+    "books"->word("账本","帳簿");"book-management"->word("账本管理","帳簿の管理")
     "account-records"->word("账户流水","口座の記録");"account-detail","rules"->accountName?:word("账户","口座");"calendar"->word("付款日历","支払カレンダー")
-    "notification-settings"->word("重要提醒设置","大事な通知の設定");"reminders"->word("重要事项","大事なこと")
+    "notification-settings"->word("提醒","通知");"reminders"->word("重要事项","大事なこと")
     "forecast"->word("未来资金与预算风险","今後の資金と予算リスク");"ledger"->word("全部流水","すべての記録")
-    "categories"->word("分类管理","カテゴリ管理");"settings"->word("设置","設定")
+    "categories"->word("分类","カテゴリ");"settings"->word("设置","設定")
     "statements"->word("流水核对","明細の照合")
-    "cloud"->word("云端分析","クラウド分析")
+    "cloud"->word("云端","クラウド")
     "monthly-plan"->word("月度计划","月の計画");"monthly-submit"->word("提交月度评语","振り返りを送信");"monthly-history"->word("月度评语历史","月の振り返り履歴")
     "command-submit"->word("云端办理","クラウド手続き");"command-history"->word("方案历史","プラン履歴");"command-preview"->word("方案预览","プランの確認")
     "reference-rates"->word("参考汇率","参考レート");"trash"->word("回收站","ごみ箱")
     "budget"->word("预算","予算");"recurring"->word("周期账单","定期支払")
-    "templates"->word("记账模板","記録テンプレート")
-    "receipts"->word("小票图片","レシート画像");"merchants"->word("商户与地点","お店と場所")
+    "templates"->word("模板","テンプレート")
+    "receipts"->word("小票","レシート");"merchants"->word("商户与地点","お店と場所")
     "friends"->word("朋友名册","友人リスト");else->""
 }
