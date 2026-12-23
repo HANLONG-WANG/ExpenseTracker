@@ -47,22 +47,16 @@ import com.yohaku.expensetracker.ui.theme.*
         if(objects)Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom=6.dp).size(44.dp,6.dp).background(Color(0xffbb8c63),RoundedCornerShape(3.dp)))
         Row(Modifier.fillMaxWidth().testTag("category-archive-toggle-${kind.name}").semantics{stateDescription=stateLabel}.clickable(role=Role.Button){open=!open}.padding(vertical=12.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            when(t.id){
-                "journal"->YText(word("✉ 收进信封","✉ 封筒にしまう"),11,color=t.warm,letterSpacing=1f,lineHeightMultiplier=16f/11,cssLineBox=true)
-                "objects"->YText(word("收纳抽屉","しまう引き出し"),8,Modifier.rotate(-2f).background(Color(0xffd8c09d),RoundedCornerShape(5.dp)).padding(horizontal=8.dp,vertical=5.dp),color=t.muted,letterSpacing=1f,lineHeightMultiplier=12f/8,cssLineBox=true)
-                else->YText("ARCHIVE",8,color=t.muted,letterSpacing=2f,lineHeightMultiplier=1.4f,cssLineBox=true)
-            }
-            YText(word("已归档","アーカイブ"),if(journal)18 else 14,Modifier.weight(1f),weight=FontWeight.Medium,lineHeightMultiplier=if(journal)26f/18 else 20f/14,cssLineBox=true)
-            YText(if(t.id=="magazine")entries.size.toString().padStart(2,'0') else word("${entries.size} 项","${entries.size} 件"),if(journal)12 else 10,number=t.id=="magazine",color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
-            YText(if(open)"−" else "+",17,color=t.accent,lineHeightMultiplier=25f/17,cssLineBox=true)
+            YText(word("已归档","アーカイブ")+" "+entries.size,if(journal)18 else 14,Modifier.weight(1f),weight=FontWeight.Medium,lineHeightMultiplier=if(journal)26f/18 else 20f/14,cssLineBox=true)
+            YInfo(word("已归档","アーカイブ"),word("不出现在记账与预算选择中，历史记录照常保留。","記録・予算の選択には出ません。履歴はそのまま残ります。"))
+            OpenMark(open)
         }
         if(open){
-            YText(word("不出现在记账与预算选择中，历史记录照常保留。","記録・予算の選択には出ません。履歴はそのまま残ります。"),if(journal)12 else 10,Modifier.padding(bottom=6.dp),color=t.muted,lineHeightMultiplier=1.7f,cssLineBox=true)
             Column(verticalArrangement=Arrangement.spacedBy(if(objects)8.dp else 0.dp)){
                 entries.forEach{c->
                     val children=if(c.parentId==null)s.categories.filter{it.parentId==c.id} else emptyList()
                     ArchivedCategoryRow(c,if(c.parentId==null)c.name else s.path(c.id),
-                        if(c.parentId!=null)word("二级分类 · 一级仍在使用","子カテゴリ・親は使用中") else if(children.isEmpty())word("一级分类","親カテゴリ") else word("一级分类 · 连同 ${children.size} 个子分类","親カテゴリ・子 ${children.size} 件を含む"),
+                        if(children.isEmpty())null else word("连同 ${children.size} 个子分类","子カテゴリ ${children.size} 件を含む"),
                         resolveCategoryIcon(c.id,s.categories),{onEdit(c)},{onRestore(c)})
                     CategoryChildGrid(children) { child -> ArchivedChildRow(child,resolveCategoryIcon(child.id,s.categories)){onEdit(child)}}
                 }
@@ -71,7 +65,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable private fun ArchivedCategoryRow(c:CategoryEntity,title:String,caption:String,icon:String,onOpen:()->Unit,onRestore:()->Unit) {
+@Composable private fun ArchivedCategoryRow(c:CategoryEntity,title:String,caption:String?,icon:String,onOpen:()->Unit,onRestore:()->Unit) {
     val t=LocalYohaku.current
     val rule=when(t.id){
         "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))}
@@ -82,17 +76,17 @@ import com.yohaku.expensetracker.ui.theme.*
         CategoryIconBadge(icon,CategoryBadge.SMALL,Modifier.alpha(.55f))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
             YText(title,if(t.id=="journal")17 else 13,color=t.muted,weight=FontWeight.Medium,lineHeightMultiplier=if(t.id=="journal")25f/17 else 19f/13,cssLineBox=true)
-            YText(caption,if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
+            if(caption!=null)YText(caption,11,color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
         }
         val restore=word("取消归档","解除")
-        val fontSize=if(t.id=="journal")13 else 10
+        val fontSize=if(t.id=="journal")13 else 12
         val button=when(t.id){
             // Journal stamps the envelope; objects uses a raised tab; magazine keeps an underlined text action.
             "journal"->Modifier.rotate(-3f).border(1.dp,t.warm).padding(horizontal=8.dp,vertical=4.dp)
             "objects"->Modifier.background(Color(0xffd7b994),RoundedCornerShape(7.dp)).padding(horizontal=10.dp,vertical=7.dp)
             else->Modifier.drawBehind{drawLine(t.accent,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=6.dp)
         }
-        YText(restore,fontSize,Modifier.testTag("category-restore-${c.id}").clickable(role=Role.Button,onClick=onRestore).padding(4.dp).then(button),color=if(t.id=="journal")t.warm else t.accent,lineHeightMultiplier=1.5f,cssLineBox=true)
+        YText(restore,fontSize,Modifier.testTag("category-restore-${c.id}").clickable(role=Role.Button,onClick=onRestore).heightIn(min=44.dp).wrapContentHeight().padding(4.dp).then(button),color=if(t.id=="journal")t.warm else t.accent,lineHeightMultiplier=1.5f,cssLineBox=true)
     }
 }
 
@@ -102,8 +96,8 @@ import com.yohaku.expensetracker.ui.theme.*
         YText(if(t.id=="journal")"↳" else "└",if(t.id=="journal")13 else 10,color=t.line,lineHeightMultiplier=1.5f)
         CategoryIconBadge(icon,CategoryBadge.SMALL,Modifier.alpha(.45f))
         Column(Modifier.weight(1f)) {
-            YText(c.name,if(t.id=="journal")15 else 11,color=t.muted,lineHeightMultiplier=1.6f,cssLineBox=true)
-            if(!c.active)YText(word("单独归档","個別にアーカイブ"),if(t.id=="journal")11 else 9,color=t.muted,lineHeightMultiplier=1.5f)
+            YText(c.name,if(t.id=="journal")15 else 12,color=t.muted,lineHeightMultiplier=1.6f,cssLineBox=true)
+            if(!c.active)YText(word("单独归档","個別にアーカイブ"),11,color=t.muted,lineHeightMultiplier=1.5f)
         }
     }
 }

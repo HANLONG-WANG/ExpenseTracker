@@ -59,11 +59,11 @@ import java.time.YearMonth
             Column(Modifier.weight(1f)) {
                 val route=transfer?.let{tr->s.accounts.find{it.id==e.accountId}?.name.orEmpty()+" → "+s.accounts.find{it.id==tr.toAccountId}?.name.orEmpty()}
                 YText(paymentLabel?:e.merchant.ifBlank{route?:entryKindName(kind)},if(journal)15 else if(objects)12 else 13,balanced=paymentLabel!=null,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,lineHeightMultiplier=if(journal)22f/15 else if(objects)17f/12 else 19f/13,cssLineBox=true)
-                YText((if(showDate)(if(displayDate.take(4)==LocalDate.now().year.toString())displayDate.takeLast(5)else displayDate).replace('-','.')+" · " else "")+if(kind==EntryKind.EXPENSE)s.path(e.categoryId) else entryKindName(kind),if(journal)10 else 8,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=if(journal)15f/10 else if(objects)11f/8 else 13f/8,cssLineBox=true)
-                if(transfer!=null)YText(when{transfer.fromConfirmed&&transfer.toConfirmed->word("两端已确认","両側確認済");transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")},if(journal)10 else 8,color=t.warm)
-                else if(settlement?.confirmed==false)YText(if(kind==EntryKind.REFUND)word("待到账","未入金")else word("换算待确认","換算未確定"),if(journal)10 else 8,color=t.warm)
-                else if(kind==EntryKind.REFUND&&settlement?.confirmed==true)YText(word("已到账","入金済"),if(journal)10 else 8,color=t.accent)
-                if(settlement!=null&&settlement.accountCurrency!=e.currency)YText(Money(Currency.valueOf(e.currency),e.amountMinor).display(),if(journal)10 else 8,color=t.muted)
+                YText((if(showDate)(if(displayDate.take(4)==LocalDate.now().year.toString())displayDate.takeLast(5)else displayDate).replace('-','.')+" · " else "")+if(kind==EntryKind.EXPENSE)s.path(e.categoryId) else entryKindName(kind),if(journal)12 else 11,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
+                if(transfer!=null)YText(when{transfer.fromConfirmed&&transfer.toConfirmed->word("两端已确认","両側確認済");transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")},if(journal)12 else 11,color=t.warm)
+                else if(settlement?.confirmed==false)YText(if(kind==EntryKind.REFUND)word("待到账","未入金")else word("换算待确认","換算未確定"),if(journal)12 else 11,color=t.warm)
+                else if(kind==EntryKind.REFUND&&settlement?.confirmed==true)YText(word("已到账","入金済"),if(journal)12 else 11,color=t.accent)
+                if(settlement!=null&&settlement.accountCurrency!=e.currency)YText(Money(Currency.valueOf(e.currency),e.amountMinor).display(),if(journal)12 else 11,color=t.muted)
                 if(matchedProducts.isNotEmpty())ReceiptProductHint(matchedProducts,Modifier.padding(top=if(objects)6.dp else 5.dp).testTag("event-products-"+e.id))
             }
             Column(Modifier.widthIn(max=170.dp),horizontalAlignment=Alignment.End) {
@@ -71,7 +71,7 @@ import java.time.YearMonth
                 // Outside one account's view a transfer only moves money, so it carries no sign.
                 val sign=if(payment!=null||accountDelta==null&&kind==EntryKind.TRANSFER)"" else if(incoming)"+" else "−"
                 YText(sign+money.display(),if(objects)19 else 23,number=true,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,letterSpacing=if(journal)-1f else if(objects)-.6f else 0f,lineHeightMultiplier=if(journal)34f/23 else if(objects)27f/19 else 26f/23,cssLineBox=true)
-                YText(s.accounts.find{it.id==(accountId?:e.accountId)}?.name.orEmpty(),if(journal)10 else 8,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=if(journal)15f/10 else if(objects)11f/8 else 13f/8,cssLineBox=true)
+                YText(s.accounts.find{it.id==(accountId?:e.accountId)}?.name.orEmpty(),if(journal)12 else 11,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
             }
         }
         // Magazine hairlines sit between rows only.
@@ -86,20 +86,20 @@ import java.time.YearMonth
     when(t.id) {
         "journal"->Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             CategoryGlyph("receipt",Modifier.size(12.dp),t.accent,1.5f)
-            YText(names,10,Modifier.weight(1f,fill=false),color=t.accent,lineHeightMultiplier=15f/10,cssLineBox=true)
+            YText(names,12,Modifier.weight(1f,fill=false),color=t.accent,lineHeightMultiplier=1.4f,cssLineBox=true)
         }
         "objects"->Row(modifier.background(Color(0xfff2e6d0),RoundedCornerShape(50)).padding(horizontal=8.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             CategoryGlyph("receipt",Modifier.size(10.dp),Color(0xffa8804a),1.6f)
-            YText(names,8,Modifier.weight(1f,fill=false),color=Color(0xffa8804a),weight=androidx.compose.ui.text.font.FontWeight.Medium,lineHeightMultiplier=11f/8,cssLineBox=true)
+            YText(names,11,Modifier.weight(1f,fill=false),color=Color(0xffa8804a),weight=androidx.compose.ui.text.font.FontWeight.Medium,lineHeightMultiplier=1.4f,cssLineBox=true)
         }
         else->Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            YText("RECEIPT",7,color=t.ink,weight=androidx.compose.ui.text.font.FontWeight.SemiBold,letterSpacing=1.2f,lineHeightMultiplier=13f/7,cssLineBox=true)
-            YText(names,8,Modifier.weight(1f,fill=false),color=t.muted,lineHeightMultiplier=13f/8,cssLineBox=true)
+            CategoryGlyph("receipt",Modifier.size(12.dp),t.muted,1.4f)
+            YText(names,11,Modifier.weight(1f,fill=false),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
         }
     }
 }
 
-@Composable internal fun LedgerScreen(s:BookSnapshot,onSelect:(EventEntity)->Unit,onStart:(EntryKind)->Unit,onStartOn:(String)->Unit,today:LocalDate,modifier:Modifier=Modifier,head:@Composable ()->Unit={},receiptItems:List<ReceiptItemDocumentEntity> = emptyList()) {
+@Composable internal fun LedgerScreen(s:BookSnapshot,onSelect:(EventEntity)->Unit,onStart:()->Unit,onStartOn:(String)->Unit,today:LocalDate,modifier:Modifier=Modifier,head:@Composable ()->Unit={},receiptItems:List<ReceiptItemDocumentEntity> = emptyList()) {
     val t=LocalYohaku.current
     var calendar by rememberSaveable(s.book.id){mutableStateOf(false)}
     var type by rememberSaveable(s.book.id){mutableStateOf("ALL")}
@@ -125,34 +125,40 @@ import java.time.YearMonth
     val entries=remember(matches){matches.keys.toList()}
     val rows=rememberTransactionRows(s,entries,account,byDay=true)
     val productHits=remember(matches){matches.mapNotNull{(e,m)->m.products.takeIf{it.isNotEmpty()}?.let{e.id to it}}.toMap()}
+    fun clearFilters(){account=null;category=null;period="ALL";from=YearMonth.from(today).atDay(1).toString();to=today.toString();dateOwner=null}
     LazyPage(head,s.book.id,modifier,top={
         YPageHeader(pageName("ledger"))
-        LedgerEntryActions(onStart)
         LedgerViewTabs(calendar){calendar=it;dateOwner=null}
-        if(calendar)Column(Modifier.fillMaxWidth()){
-            LedgerFilterDisclosure(filtersOpen,{filtersOpen=!filtersOpen},word("筛选账户与分类","口座・カテゴリを絞る")){
-                YSelect(word("账户","口座"),account,listOf(null to word("全部账户","すべての口座"))+s.accounts.map{it.id as String? to it.name},{account=it},columns=2)
-                YSelect(word("分类","カテゴリ"),category,listOf(null to word("全部分类","すべてのカテゴリ"))+s.categories.map{it.id as String? to s.path(it.id)},{category=it})
-                LedgerClearFilters{account=null;category=null}
-            }
-            LedgerCalendar(s,scoped,category,account==null,today,onSelect,onStartOn)
-        }else{
-            Box(Modifier.padding(top=2.dp)){YSearch(word("搜索商户、备注、金额或商品","お店・メモ・金額・商品で検索"),query,{query=it})}
-            Box(Modifier.padding(top=2.dp)){YSelect(word("类型","種類"),type,listOf("ALL" to word("全部","すべて"),"EXPENSE" to word("支出","支出"),"INCOME" to word("收入","収入"),"TRANSFER" to word("转账 / 换汇","振替・両替"),"REFUND" to word("退款","返金")),{type=it})}
-            // The list follows the disclosure without the page's section gap; its rows are lazy items below.
-            Box(Modifier.fillMaxWidth().padding(top=1.dp)){LedgerFilterDisclosure(filtersOpen,{filtersOpen=!filtersOpen}){
-                YSelect(word("账户","口座"),account,listOf(null to word("全部账户","すべての口座"))+s.accounts.map{it.id as String? to it.name},{account=it},columns=2)
-                YSelect(word("分类","カテゴリ"),category,listOf(null to word("全部分类","すべてのカテゴリ"))+s.categories.map{it.id as String? to s.path(it.id)},{category=it})
+        val accounts=listOf(null to word("全部账户","すべての口座"))+s.accounts.map{it.id as String? to it.name}
+        val categoryOptions=listOf(null to word("全部分类","すべてのカテゴリ"))+s.categories.map{it.id as String? to s.path(it.id)}
+        val chips=listOfNotNull(
+            account?.let{id->LedgerFilter("account",s.accounts.firstOrNull{it.id==id}?.name.orEmpty()){account=null}},
+            category?.let{id->LedgerFilter("category",s.path(id)){category=null}},
+            if(calendar||period=="ALL")null else LedgerFilter("period",if(period=="MONTH")word("本月","今月")else "$from – $to"){period="ALL";dateOwner=null})
+        val filterButton=@Composable{LedgerFilterButton(chips.size,filtersOpen){filtersOpen=!filtersOpen}}
+        if(calendar)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){LedgerFilterChips(chips,null)};filterButton()}
+        else {
+            LedgerTypeChips(type){type=it}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Box(Modifier.weight(1f)){YSearch(word("搜索商户、备注、金额或商品","お店・メモ・金額・商品で検索"),query,{query=it})};filterButton()}
+            if(chips.isNotEmpty())LedgerFilterChips(chips,::clearFilters)
+        }
+        if(filtersOpen)Column(Modifier.fillMaxWidth().testTag("ledger-filter-panel"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            YSelect(word("账户","口座"),account,accounts,{account=it},columns=2)
+            YSelect(word("分类","カテゴリ"),category,categoryOptions,{category=it})
+            if(!calendar) {
                 YSelect(word("日期范围","日付範囲"),period,listOf("ALL" to word("全部日期","すべての日付"),"MONTH" to word("本月","今月"),"CUSTOM" to word("自定义区间","期間を指定")),{period=it;dateOwner=null})
                 if(period=="CUSTOM"){
                     YDateFields(listOf(YDateField("from",word("开始日期","開始日"),from),YDateField("to",word("结束日期","終了日"),to)),dateOwner,{dateOwner=it},{i,value->if(i=="from")from=value else to=value})
-                    if(from>to)YText(word("结束日期不能早于开始日期。","終了日は開始日以降にしてください。"),11,color=t.warm)
+                    if(from>to)YText(word("结束日期不能早于开始日期","終了日は開始日以降にしてください"),12,color=t.danger)
                 }
-                LedgerClearFilters{type="ALL";query="";account=null;category=null;period="ALL";from=YearMonth.from(today).atDay(1).toString();to=today.toString();dateOwner=null}
-            }}
+            }
         }
+        if(calendar)LedgerCalendar(s,scoped,category,account==null,today,onSelect,onStartOn)
     }){
-        if(!calendar)transactionItems(s,rows,onSelect,{YEmpty(if(s.visibleEvents.isEmpty())word("还没有记录","記録はまだありません") else word("没有符合筛选的记录","条件に合う記録はありません"))},accountId=account,gapBefore=true,matchedProducts=productHits)
+        if(!calendar)transactionItems(s,rows,onSelect,{
+            if(s.visibleEvents.isEmpty())YEmpty(word("还没有记录","記録はまだありません"),onStart,word("记一笔","記録する"))
+            else YEmpty(word("没有符合筛选的记录","条件に合う記録はありません"),{type="ALL";query="";clearFilters()},word("清除筛选","絞り込みを解除"))
+        },accountId=account,gapBefore=true,matchedProducts=productHits)
     }
 }
 
@@ -185,7 +191,7 @@ import java.time.YearMonth
         else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=22.dp,bottom=8.dp)
     }
     Row(Modifier.fillMaxWidth().testTag("ledger-day-$day").then(frame),verticalAlignment=Alignment.CenterVertically) {
-        YText(label,if(t.id=="journal")13 else 11,Modifier.weight(1f),color=if(t.id=="journal")t.warm else t.ink,letterSpacing=if(t.id=="magazine").5f else 0f)
-        if(spent.minor>0)YText(word("支出 ","支出 ")+spent.display(),if(t.id=="journal")12 else 10,number=true,color=t.muted)
+        YText(label,if(t.id=="journal")13 else 12,Modifier.weight(1f),color=if(t.id=="journal")t.warm else t.ink,letterSpacing=if(t.id=="magazine").5f else 0f)
+        if(spent.minor>0)YText(word("支出 ","支出 ")+spent.display(),if(t.id=="journal")12 else 11,number=true,color=t.muted)
     }
 }

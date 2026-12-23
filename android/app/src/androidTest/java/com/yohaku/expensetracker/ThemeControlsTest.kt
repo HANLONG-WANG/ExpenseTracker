@@ -348,8 +348,6 @@ class ThemeControlsTest {
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("startup-brand").assertExists()
             ui.onNodeWithText(if(l=="zh")"余量" else "ヨハク").assertExists()
-            ui.onNodeWithText("YOHAKU").assertExists()
-            ui.onNodeWithText(if(l=="zh")"给日常，留一点余量。" else "日々に、少し余白を。").performScrollTo().assertIsDisplayed()
             ui.onAllNodes(hasClickAction()).assertCountEquals(0)
             capture("$t-$l-startup-final")
         }
@@ -473,7 +471,7 @@ class ThemeControlsTest {
             ui.onNodeWithTag("retry-read").performScrollTo().performClick()
             assertEquals(before+1,retries)
             capture("$t-$l-read-error")
-            ui.onNodeWithText(if(l=="zh")"展开错误详情" else "エラー詳細を表示").performScrollTo().performClick()
+            ui.onNodeWithTag("read-error-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("read-error-details").performScrollTo().assertIsDisplayed()
             capture("$t-$l-read-error-details")
         }

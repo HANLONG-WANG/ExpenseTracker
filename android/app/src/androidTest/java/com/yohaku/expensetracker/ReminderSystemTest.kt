@@ -100,7 +100,7 @@ class ReminderSystemTest {
             assertEquals(2,notifications.size)
             val extras=notifications.first{it.tag=="book:$a"}.notification.extras
             val text=extras.getCharSequence("android.bigText")?.toString()?:extras.getCharSequenceArray("android.textLines")!!.joinToString()
-            assertTrue(text.startsWith("JPY ¥1,200"));assertFalse(text.contains("Beta"))
+            assertTrue(text.startsWith("¥1,200"));assertFalse(text.contains("Beta"))
             if (visualEnabled()) {
             val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
             automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
@@ -120,7 +120,7 @@ class ReminderSystemTest {
             repo.ensureOccurrences(a,recurrence.anchorDate.take(7))
             coordinator.rebuild(false)
             val updated=manager.activeNotifications.single{it.tag=="book:$a"}.notification
-            assertTrue(updated.extras.getCharSequence("android.bigText").toString().contains("JPY ¥1,500"))
+            assertTrue(updated.extras.getCharSequence("android.bigText").toString().contains("¥1,500"))
             assertEquals(sent,prefs.reminderDelivery())
             val occurrence=repo.dao.occurrences(a).single()
             repo.cancelOccurrence(a,occurrence.id)

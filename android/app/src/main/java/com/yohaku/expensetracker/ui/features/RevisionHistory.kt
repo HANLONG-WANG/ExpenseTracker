@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features
 import com.yohaku.expensetracker.ui.haptics.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -39,17 +40,19 @@ private sealed interface HistoryRead{
         }.onEach{retryPending=false}.catch{if(retryPending){retryPending=false;vm.haptic(Haptic.Error)};emit(HistoryRead.Failure(it.message ?: "读取失败 / 読込失敗"))}
     }.collectAsStateWithLifecycle(HistoryRead.Loading)
     when(val state=result){
-        HistoryRead.Loading->YText(word("正在读取修改记录…","変更履歴を読み込み中…"),11,color=LocalYohaku.current.muted)
+        HistoryRead.Loading->Unit
         is HistoryRead.Failure->ThemeAuditPanel(word("修改记录","変更履歴"),Modifier.testTag("revision-error")){
             YText(word("无法读取修改记录","変更履歴を読み込めません"),12)
-            YText(state.message,10,color=LocalYohaku.current.muted)
+            YText(bilingual(state.message),11,color=LocalYohaku.current.muted)
             YButton(word("重新读取","再読み込み"),{attempt++},primary=true)
         }
-        is HistoryRead.Ready->if(state.changes.isNotEmpty())ThemeAuditPanel(word("修改记录","変更履歴"),Modifier.testTag("revision-history")){
-            state.changes.forEach{change->Column(Modifier.fillMaxWidth().testTag("revision-${change.version}").padding(bottom=12.dp)){
+        is HistoryRead.Ready->if(state.changes.isNotEmpty()) {
+            var open by rememberSaveable(event.id){mutableStateOf(false)}
+            var shown by rememberSaveable(event.id){mutableStateOf<Int?>(null)}
+            YDisclosure(word("修改记录","変更履歴"),open,{open=!open},Modifier.testTag("revision-history"),summary=word("${state.changes.size} 次","${state.changes.size} 回"),toggleTag="revision-history-toggle"){
+            state.changes.forEach{change->
                 val b=change.before;val a=change.after
                 val date=Instant.ofEpochMilli(change.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                YText(word("第${change.version}版","第${change.version}版")+" · "+date,11,color=LocalYohaku.current.muted)
                 val fields=mutableListOf<Pair<String,String>>()
                 fun field(label:String,before:String,after:String){fields+=label to (before.ifBlank{"—"}+" → "+after.ifBlank{"—"})}
                 if(b.kind!=a.kind)field(word("类型","種類"),entryKindName(EntryKind.valueOf(b.kind)),entryKindName(EntryKind.valueOf(a.kind)))
@@ -65,16 +68,18 @@ private sealed interface HistoryRead{
                 if(b.budgetExcluded!=a.budgetExcluded)field(word("不计入预算","予算に含めない"),if(b.budgetExcluded)word("是","はい")else word("否","いいえ"),if(a.budgetExcluded)word("是","はい")else word("否","いいえ"))
                 if(b.historicalIncluded!=a.historicalIncluded)field(word("期初包含","期首に含む"),if(b.historicalIncluded)word("已包含","含む") else word("不包含","含まない"),if(a.historicalIncluded)word("已包含","含む") else word("不包含","含まない"))
                 val oldAttachments=change.beforeDetails?.attachmentIds.orEmpty();val newAttachments=change.afterDetails?.attachmentIds.orEmpty()
-                if(oldAttachments!=newAttachments)field(word("附件列表 / 顺序","添付一覧・順序"),oldAttachments.size.toString(),newAttachments.size.toString())
+                if(oldAttachments!=newAttachments) {
+                    if(oldAttachments.toSet()==newAttachments.toSet())fields+=word("附件","添付") to word("调整了顺序","順序を変更")
+                    else field(word("附件","添付"),oldAttachments.size.toString(),newAttachments.size.toString())
+                }
                 if(change.beforeDetails?.receiptRevision!=change.afterDetails?.receiptRevision)field(word("小票图片修订","レシート画像の版"),change.beforeDetails?.receiptRevision?.toString().orEmpty(),change.afterDetails?.receiptRevision?.toString().orEmpty())
                 if(b.cardBillingMonth!=a.cardBillingMonth)field(word("实际归属账期","実際の請求締め月"),b.cardBillingMonth.orEmpty(),a.cardBillingMonth.orEmpty())
-                if(b.cardPaymentChoice!=a.cardPaymentChoice||b.cardPaymentMode!=a.cardPaymentMode||b.cardPaymentPeriods!=a.cardPaymentPeriods||b.cardPaymentMonth!=a.cardPaymentMonth||b.cardPaymentFeeMinor!=a.cardPaymentFeeMinor) {
-                    field(word("记录的付款方式","記録した支払方法"),cardPaymentLabel(b.cardPaymentChoice),cardPaymentLabel(a.cardPaymentChoice))
-                    field(word("付款月","支払月"),b.cardPaymentMonth.orEmpty(),a.cardPaymentMonth.orEmpty())
-                    field(word("手续费（最小货币单位）","手数料（最小通貨単位）"),b.cardPaymentFeeMinor?.toString().orEmpty(),a.cardPaymentFeeMinor?.toString().orEmpty())
-                    field(word("采用的方式","適用した方式"),cardPaymentLabel(b.cardPaymentMode),cardPaymentLabel(a.cardPaymentMode))
-                    field(word("分期次数","分割回数"),b.cardPaymentPeriods?.toString().orEmpty(),a.cardPaymentPeriods?.toString().orEmpty())
-                }
+                if(b.cardPaymentChoice!=a.cardPaymentChoice)field(word("付款方式","支払方法"),cardPaymentLabel(b.cardPaymentChoice),cardPaymentLabel(a.cardPaymentChoice))
+                if(b.cardPaymentMonth!=a.cardPaymentMonth)field(word("付款月","支払月"),b.cardPaymentMonth.orEmpty(),a.cardPaymentMonth.orEmpty())
+                fun cardFee(e:EventEntity)=e.cardPaymentFeeMinor?.let{Money(Currency.valueOf(s.accounts.firstOrNull{it.id==e.accountId}?.currency?:e.currency),it).display()}.orEmpty()
+                if(b.cardPaymentFeeMinor!=a.cardPaymentFeeMinor)field(word("手续费","手数料"),cardFee(b),cardFee(a))
+                if(b.cardPaymentMode!=a.cardPaymentMode)field(word("采用的方式","適用した方式"),cardPaymentLabel(b.cardPaymentMode),cardPaymentLabel(a.cardPaymentMode))
+                if(b.cardPaymentPeriods!=a.cardPaymentPeriods)field(word("分期次数","分割回数"),b.cardPaymentPeriods?.toString().orEmpty(),a.cardPaymentPeriods?.toString().orEmpty())
                 if(b.cardPaymentRuleId!=a.cardPaymentRuleId) {
                     val finance by vm.financialState.collectAsStateWithLifecycle()
                     fun rule(id:String?)=finance?.rules?.firstOrNull{it.id==id}?.let{"v${it.version} · ${it.effectiveFrom}"}.orEmpty()
@@ -159,8 +164,10 @@ private sealed interface HistoryRead{
                     if(bc.fundingAccountId!=dc.fundingAccountId)field(word("实际到账账户","実際の入金先口座"),s.accounts.firstOrNull{it.id==bc.fundingAccountId}?.name.orEmpty(),s.accounts.firstOrNull{it.id==dc.fundingAccountId}?.name.orEmpty())
                     if(bc.receivedMinor!=dc.receivedMinor)field(word("实际到账","実入金額"),bc.receivedMinor?.let{Money(Currency.valueOf(s.accounts.first{a->a.id==bc.fundingAccountId}.currency),it).display()}?:unknown,dc.receivedMinor?.let{Money(Currency.valueOf(s.accounts.first{a->a.id==dc.fundingAccountId}.currency),it).display()}?:unknown)
                 }
-                RecordFacts(fields,audit=true)
-            }}
+                // The labels say what changed; the values open on demand.
+                YDisclosure(date,shown==change.version,{shown=if(shown==change.version)null else change.version},Modifier.testTag("revision-${change.version}"),summary=fields.joinToString(word("、","・")){it.first},toggleTag="revision-toggle-${change.version}"){RecordFacts(fields,audit=true)}
+            }
+            }
         }
     }
 }

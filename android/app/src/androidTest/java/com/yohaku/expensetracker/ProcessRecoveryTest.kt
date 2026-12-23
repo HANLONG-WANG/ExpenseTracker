@@ -71,8 +71,8 @@ class ProcessRecoveryTest {
     @Test fun verifyDraftAndCleanup(){
         val data=JSONObject(marker.readText());assertNotEquals(data.getInt("pid"),Process.myPid())
         ui.setContent{NativeApp(vm)}
-        waitFor("继续本账本未保存的记录")
-        ui.onNodeWithText("继续本账本未保存的记录").performScrollTo().performClick()
+        ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         waitFor("金额 · JPY")
         ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("777")
         ui.onNodeWithTag("field-商户 / 买了什么").assertTextEquals("喫茶と余白")

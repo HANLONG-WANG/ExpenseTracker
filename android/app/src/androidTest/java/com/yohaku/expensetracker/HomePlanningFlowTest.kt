@@ -63,17 +63,17 @@ class HomePlanningFlowTest {
             val book=ids[0];val account=ids[1];val category=ids[2]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
-            ui.onNodeWithTag("cover-available").assertTextContains("60,000",substring=true)
-            if(theme!="magazine")ui.onNodeWithTag("cover-reserved").assertTextContains("30,000",substring=true)
+            ui.onNodeWithTag("cover-left").assertTextContains("60,000",substring=true)
+            ui.onNodeWithTag("cover-pending").assertTextContains("30,000",substring=true)
             val known=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(25000L,known.budgetProjection("2026-10").fundReserveMinor)
             assertEquals(184000L,known.balance(known.accounts.single()))
             shot("$theme-$language-known")
             val expense=runBlocking{repo.saveEntry(book,EntryDraft(accountId=account,categoryId=category,amount="100",originalCurrency=Currency.USD,accountAmount="15000",settlementConfirmed=false,date="2026-10-04"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.events?.any{it.id==expense}==true}
-            ui.onNodeWithTag("cover-available").assertTextContains("45,000",substring=true)
+            ui.onNodeWithTag("cover-left").assertTextContains("45,000",substring=true)
             ui.onNodeWithTag("budget-estimate-note").assertTextContains("1",substring=true)
-            ui.onNode(hasText("¥31,000") and hasAnyAncestor(hasTestTag("home-spend-context"))).assertExists()
+            ui.onNodeWithTag("home-spend-context").assertTextContains("¥6,000",substring=true)
             shot("$theme-$language-estimated")
             ui.runOnIdle{vm.navigate("budget")}
             ui.onNodeWithTag("budget-estimate-note").performScrollTo().assertIsDisplayed().assertTextContains("1",substring=true)
@@ -81,13 +81,14 @@ class HomePlanningFlowTest {
             runBlocking{repo.confirmSettlement(book,SettlementConfirmation(expense,1,Money(Currency.JPY,15100),Money(Currency.JPY,15100),"2026-10-05"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.settlements?.firstOrNull{it.eventId==expense}?.confirmed==true}
             ui.onNodeWithTag("budget-estimate-note").assertDoesNotExist()
-            ui.onNodeWithTag("cover-available").assertTextContains("44,900",substring=true)
-            ui.onNode(hasText("¥31,100") and hasAnyAncestor(hasTestTag("home-spend-context"))).assertExists()
+            ui.onNodeWithTag("cover-left").assertTextContains("44,900",substring=true)
+            ui.onNodeWithTag("home-spend-context").assertTextContains("¥6,000",substring=true)
             shot("$theme-$language-confirmed")
             runBlocking{repo.saveRecurrence(book,RecurrenceInput("未知安排",account,category,null,null,true,RecurrenceFrequency.MONTHLY,"2026-10-21"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.pendingOccurrences()?.size==2&&!vm.busy.value}
-            ui.onNodeWithTag("cover-available").assertTextContains(if(language=="ja")"要補完"else"待补齐",substring=true)
-            if(theme!="magazine")ui.onNodeWithTag("cover-reserved").assertTextContains(if(language=="ja")"要補完"else"待补齐",substring=true)
+            // A cost without an amount leaves the figure an upper bound and is listed to be filled in.
+            ui.onNodeWithTag("cover-left").assertTextContains(if(language=="ja")"約"else"约",substring=true).assertTextContains("44,900",substring=true)
+            ui.onNodeWithTag("home-reserve").assert(hasAnyDescendant(hasText("未知安排",substring=true)))
             shot("$theme-$language-unknown")
             val final=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertNull(final.budgetProjection("2026-10").availableMinor)

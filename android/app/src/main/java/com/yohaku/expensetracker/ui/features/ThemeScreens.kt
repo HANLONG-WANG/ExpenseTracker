@@ -17,13 +17,11 @@ import com.yohaku.expensetracker.data.db.OccurrenceEntity
 import com.yohaku.expensetracker.data.repository.spentOn
 import com.yohaku.expensetracker.data.repository.cashBalanceAt
 import com.yohaku.expensetracker.data.repository.BookSnapshot
-import com.yohaku.expensetracker.data.repository.netExpense
 import com.yohaku.expensetracker.data.repository.budgetHeadline
 import com.yohaku.expensetracker.data.repository.budgetPending
 import com.yohaku.expensetracker.data.repository.budgetProjection
 import com.yohaku.expensetracker.data.repository.provisionalExpenseCount
 import com.yohaku.expensetracker.data.repository.pendingOccurrences
-import com.yohaku.expensetracker.data.repository.visibleComponents
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*

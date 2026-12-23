@@ -5,8 +5,6 @@ import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.command.*
 import androidx.room.Room
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -63,8 +61,8 @@ class CsvImportRoundTripTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&vm.hapticsEnabled.value==true}
             ui.runOnIdle{model.state.value=CsvUiState(fileName="fixture.csv",sha256=CsvParser.hash(bytes),document=document,settings=settings,preview=preview,step=3);vm.navigate("csv-import")}
-            ui.onNodeWithTag("csv-import").performScrollTo().performClick()
-            recorder.clear();ui.onNodeWithText("确认导入").performScrollTo().performClick()
+            ui.onNodeWithTag("csv-import").performClick()
+            recorder.clear();ui.onNodeWithTag("csv-confirm").performScrollTo().performClick()
             ui.waitUntil(10000){!model.state.value.busy&&model.state.value.imported==1&&recorder.calls.isNotEmpty()}
             assertEquals(listOf(Triple("journal",Haptic.Done,1f)),recorder.calls.toList())
             ui.runOnIdle{vm.navigate("home")};ui.waitForIdle()
@@ -116,8 +114,8 @@ class CsvImportRoundTripTest {
                 model.state.value=fixture
                 try {
                     ui.setContent {YohakuTheme(theme,language){
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp).testTag("csv-visual"),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                            CsvImportScreen(snapshot.copy(book=snapshot.book.copy(theme=theme,language=language)),vm,model)
+                        Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("csv-visual")) {
+                            CsvImportScreen(snapshot.copy(book=snapshot.book.copy(theme=theme,language=language)),vm,providedModel=model)
                         }
                     }}
                     val folder=File(context.getExternalFilesDir(null),"csv-visual").apply{mkdirs()}
@@ -130,11 +128,11 @@ class CsvImportRoundTripTest {
                     for((t,l) in testLooks(this@CsvImportRoundTripTest)) {
                         for(step in 0..3) {
                             ui.runOnIdle{theme=t;language=l;model.state.value=fixture.copy(step=step)}
-                            if(step in 1..2)ui.onNodeWithText(if(step==1)if(l=="ja")"次へ"else"下一步" else if(l=="ja")"プレビューを作成"else"生成预览").performScrollTo().assertIsDisplayed()
-                            else ui.onNodeWithTag("csv-open").performScrollTo().assertIsDisplayed()
+                            ui.onNodeWithTag("csv-open").performScrollTo().assertIsDisplayed()
+                            ui.onNodeWithTag(if(step<3)"csv-next" else "csv-import").assertIsDisplayed()
                             capture("csv-visual","$t-$l-step$step.png")
                         }
-                        ui.onNodeWithTag("csv-import").performScrollTo().assertIsEnabled().performClick()
+                        ui.onNodeWithTag("csv-import").assertIsEnabled().performClick()
                         capture("theme-sheet","$t-$l-confirm.png")
                         ui.onNodeWithContentDescription(if(l=="ja")"閉じる"else"关闭").performClick()
                     }
@@ -190,14 +188,14 @@ class CsvImportRoundTripTest {
                 model.state.value=CsvUiState(fileName="source.csv",document=original,settings=settings,preview=repo.csvPreview(book,original,settings,emptyMap()),step=3)
                 try {
                     ui.setContent {YohakuTheme(theme,language){
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
-                            CsvImportScreen(snapshot.copy(book=snapshot.book.copy(theme=theme,language=language)),vm,model)
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            CsvImportScreen(snapshot.copy(book=snapshot.book.copy(theme=theme,language=language)),vm,providedModel=model)
                         }
                     }}
                     val folder=File(context.getExternalFilesDir(null),"merchant-f-csv").apply{mkdirs()}
                     for((t,l) in testLooks(this@CsvImportRoundTripTest)) {
                         ui.runOnIdle{theme=t;language=l}
-                        ui.onNodeWithTag("csv-import").performScrollTo().assertIsNotEnabled()
+                        ui.onNodeWithTag("csv-import").assertIsNotEnabled()
                         ui.waitForIdle()
                         ui.onRoot().captureToImage().asAndroidBitmap().let{bitmap->
                             File(folder,"$t-$l-source-duplicates.png").outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()

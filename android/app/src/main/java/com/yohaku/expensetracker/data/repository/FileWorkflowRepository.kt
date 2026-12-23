@@ -249,7 +249,7 @@ suspend fun LedgerRepository.recordSavedReceiptExport(manifest: ReceiptBundleFil
 
 data class ReceiptBackfillTarget(val record: ReceiptItemsRecord, val currentRecordRevision: Int,
     val currentReceiptRevision: Int, val existingItemsRevision: Int?, val addedImageIds: Set<String>,
-    val totals: ReceiptTotals, val staleExport: Boolean)
+    val totals: ReceiptTotals, val staleExport: Boolean, val existingItemCount: Int = 0)
 data class ReceiptBackfillPreview(val file: ReceiptItemsFile, val originalJson: String,
     val targets: List<ReceiptBackfillTarget>)
 
@@ -280,7 +280,8 @@ suspend fun LedgerRepository.previewReceiptItems(bookId: String, originalJson: S
         val totals = receiptTotals(record, FileMoney(event.currency, Money(Currency.valueOf(event.currency), event.amountMinor).decimal.toPlainString()))
         ReceiptBackfillTarget(record, event.revision, receipt.revision, existing?.revision,
             currentImages - record.image_ids.toSet(), totals,
-            event.revision != exported.record_revision || receipt.revision != exported.receipt_revision)
+            event.revision != exported.record_revision || receipt.revision != exported.receipt_revision,
+            existing?.let { FileProtocols.json.decodeFromString<ReceiptItemsRecord>(it.recordJson).items.size } ?: 0)
     }
     return ReceiptBackfillPreview(file, originalJson, targets)
 }

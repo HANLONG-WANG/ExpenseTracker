@@ -413,7 +413,7 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
     }}
     val r=review.receipt
     if(r!=null) {
-        ReceiptBackfillSheet(s,r,busy,onClose={if(!busy)onClose()},onReselect={if(!busy)onClose()},onSave={stale,replacement->
+        ReceiptBackfillSheet(s,r,busy,onClose={if(!busy)onClose()},onSave={stale,replacement->
             vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("商品明细已保存，回执已排队 / 商品明細を保存し、受領通知を予約しました")}) {
                 try{cloud.saveClaimedReceiptItems(claim,r,stale,replacement)}catch(e:Exception){cloud.reportFailed(claim);throw e}
             }
@@ -470,30 +470,6 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
 @Composable internal fun cloudReady(vm:AppViewModel):Boolean {
     val info by (vm.cloud?.connection?:return false).collectAsStateWithLifecycle()
     return info?.bound==true&&!info!!.needsReconnect
-}
-
-/** Receipts leave as the same original-byte ZIP parts; registration happens only after the cloud confirms submission. */
-@Composable internal fun CloudReceiptHandoff(s:BookSnapshot,vm:AppViewModel,selected:List<String>,onQueued:()->Unit) {
-    val cloud=vm.cloud?:return
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    val ready=cloudReady(vm)
-    var open by rememberSaveable(s.book.id){mutableStateOf(false)}
-    var title by rememberSaveable(s.book.id){mutableStateOf("")}
-    var note by rememberSaveable(s.book.id){mutableStateOf("")}
-    val defaultTitle=word("${java.time.LocalDate.now()} 小票整理 · ${selected.size} 组","${java.time.LocalDate.now()} レシート整理・${selected.size} 組")
-    CloudHandoffStrip(word("交给云端整理","クラウドで整理"),if(ready)word("把选中的小票交给云端整理商品明细。","選んだレシートの商品明細をクラウドで整理します。")else word("小票由云端分析台整理。先连接分析台，再上传所选小票。","レシートはクラウド分析デスクで整理します。先に接続してから、選んだレシートを送信します。"),"receipt-cloud-handoff") {
-        if(ready)YButton(word("上传所选小票 ↗","選択したレシートを送信 ↗"),{title=defaultTitle;open=true},Modifier.fillMaxWidth().testTag("receipt-cloud-upload"),primary=true,enabled=!busy&&selected.isNotEmpty())
-        else YButton(word("连接云端分析台","クラウド分析デスクに接続"),{vm.navigate("cloud")},Modifier.fillMaxWidth().testTag("receipt-cloud-connect"),primary=true)
-    }
-    if(open)YSheet(word("确认交给云端","クラウドへ渡す内容"),{if(!busy)open=false}) {
-        ReceiptHandoffSummary("YOHAKU / CLOUD RECEIPTS",word("${selected.size} 组小票","${selected.size} 組のレシート"),"")
-        YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("receipt-cloud-title"))
-        YField(word("补充说明（可选）","補足（任意）"),note,{note=it},Modifier.testTag("receipt-cloud-note"),multiline=true)
-        YActionRow {
-            YButton(word("打包并上传","まとめて送信"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;note="";onQueued()}){cloud.prepareReceiptTask(s.book.id,selected.toSet(),title,note)}},Modifier.testTag("receipt-cloud-confirm"),primary=true,enabled=!busy&&title.isNotBlank())
-            YLink(word("返回小票工作台","レシート整理へ戻る"),{open=false})
-        }
-    }
 }
 
 @Composable private fun StatementImageHint() {

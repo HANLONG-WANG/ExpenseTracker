@@ -69,21 +69,21 @@ import java.util.Locale
     }
 }
 
-/** The fixed center marker; its tip (or crossing) sits exactly on the map center. */
-@Composable internal fun PlaceCenterPin(modifier:Modifier=Modifier) {
+/** The fixed center marker, hollow until a place is actually chosen; its tip (or crossing) sits exactly on the map center. */
+@Composable internal fun PlaceCenterPin(modifier:Modifier=Modifier,placed:Boolean=true) {
     val t=LocalYohaku.current
     when(t.id) {
-        "journal"->Canvas(modifier.size(30.dp)) { stitchedCross(t.warm) }
+        "journal"->Canvas(modifier.size(30.dp)) { if(placed)stitchedCross(t.warm) else drawCircle(t.warm,size.minDimension*.46f,style=Stroke(1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))) }
         "objects"->Canvas(modifier.size(34.dp,46.dp).offset(y=(-23).dp)) {
             val w=size.width
             drawCircle(Color(0x33634b3b),w*.18f,Offset(w/2,size.height-2.dp.toPx()))
             val drop=Path().apply{moveTo(w/2,size.height-3.dp.toPx());lineTo(w*.18f,w*.62f);lineTo(w*.82f,w*.62f);close()}
-            drawPath(drop,t.accent)
-            drawCircle(t.accent,w/2*.86f,Offset(w/2,w/2))
+            if(placed){drawPath(drop,t.accent);drawCircle(t.accent,w/2*.86f,Offset(w/2,w/2))}
+            else{drawPath(drop,t.accent,style=Stroke(1.6.dp.toPx()));drawCircle(t.surface,w/2*.86f,Offset(w/2,w/2));drawCircle(t.accent,w/2*.86f,Offset(w/2,w/2),style=Stroke(2.dp.toPx()))}
             drawCircle(Color.White,w/2*.38f,Offset(w/2,w/2))
         }
         else->Canvas(modifier.size(14.dp)) {
-            drawRect(t.ink)
+            if(placed)drawRect(t.ink)else{drawRect(t.surface);drawRect(t.ink,style=Stroke(1.5.dp.toPx()))}
             drawRect(t.surface,Offset(size.width*.32f,size.height*.32f),size*.36f)
         }
     }
@@ -93,18 +93,4 @@ private fun DrawScope.stitchedCross(color:Color) {
     drawLine(color,Offset(s*.18f,s*.2f),Offset(s*.82f,s*.8f),w,StrokeCap.Round)
     drawLine(color,Offset(s*.8f,s*.18f),Offset(s*.2f,s*.82f),w,StrokeCap.Round)
     drawCircle(color,s*.46f,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))
-}
-
-/** Coordinates read-out under the map. */
-@Composable internal fun PlaceCoordinates(latitude:Double,longitude:Double,radius:String,modifier:Modifier=Modifier) {
-    val t=LocalYohaku.current
-    val text=String.format(Locale.ROOT,"%.5f, %.5f",latitude,longitude)
-    when(t.id) {
-        "journal"->YText(word("图钉在 ","ピンの位置 ")+text+word(" · 半径 ${radius}m"," · 半径${radius}m"),12,modifier,color=t.accent)
-        "objects"->Row(modifier,verticalAlignment=Alignment.CenterVertically) {
-            YText(text,11,Modifier.background(t.soft,RoundedCornerShape(50)).padding(horizontal=10.dp,vertical=4.dp),color=t.ink,number=true)
-            YText("半径 ${radius}m",11,color=t.muted,number=true)
-        }
-        else->YText("PIN  $text   R ${radius}M",9,modifier,color=t.muted,number=true,letterSpacing=1.2f)
-    }
 }

@@ -210,7 +210,7 @@ class FinancialDraftFlowTest {
             ui.waitUntil(10000){vm.activeFinancialDraft.value==null}
         }
         fun switchBook(name:String,id:String) {
-            tapTag("header-book")
+            ui.runOnIdle{vm.navigate("books")}
             ui.onNodeWithText(name).performScrollTo().performClick()
             waitBook(id)
         }
@@ -221,7 +221,7 @@ class FinancialDraftFlowTest {
         textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
         ui.runOnIdle{vm.appearance(book,theme="journal")};ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme=="journal"}
         // Leaving the flow saves the draft. Cancelling book selection lets the user resume it.
-        closeFlow();tapTag("header-book");tapTag("page-back");waitBook(book)
+        closeFlow();ui.runOnIdle{vm.navigate("books")};tapTag("page-back");waitBook(book)
         tapTag("finance-edit-SINGLE")
         textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
         closeFlow();switchBook("切替先",other)

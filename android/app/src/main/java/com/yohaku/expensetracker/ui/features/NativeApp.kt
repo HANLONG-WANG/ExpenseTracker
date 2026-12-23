@@ -109,6 +109,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var leaveTarget by rememberSaveable{mutableStateOf("home")}
     var categoryParent by remember{mutableStateOf<String?>(null)}
     var categoryKind by remember{mutableStateOf(EntryKind.EXPENSE)}
+    var categoryName by remember{mutableStateOf("")}
     var editCategory by remember{mutableStateOf<CategoryEntity?>(null)}
     var switchTarget by remember{mutableStateOf<String?>(null)}
     val libraryAppearance=ready?.books?.firstOrNull{it.deletedAt==null}?:ready?.books?.firstOrNull()
@@ -127,7 +128,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
         LaunchedEffect(restored,book?.id){if(restored&&book!=null){vm.desktopNotice(book.id,"已恢复","復元しました",NoticeTone.SUCCESS);onDismissBackupResult()}}
         val accessibility=LocalAccessibilityManager.current
         LaunchedEffect(notice?.id){notice?.let{
-            delay(accessibility?.calculateRecommendedTimeoutMillis(3000L,containsIcons=true,containsText=true,containsControls=false) ?: 3000L)
+            // An undo has to be read and reached, not only read.
+            val time=if(it.undo==null)3000L else 6000L
+            delay(accessibility?.calculateRecommendedTimeoutMillis(time,containsIcons=true,containsText=true,containsControls=it.undo!=null) ?: time)
             vm.dismissNotice(it.id)
         }}
         Box(Modifier.fillMaxSize()){
@@ -318,15 +321,16 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 // The import wizard has its own step buttons at the bottom.
                 var csvWizard by remember{mutableStateOf(false)}
                 val mainPage=baseRoute in listOf("home","analysis","life","accounts")
+                val pageDock=remember{SheetFooter()}
                 val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
-                CompositionLocalProvider(LocalPageBack provides pageBack) {
+                CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
                 if(baseRoute=="ledger"){
                     val receiptItems by remember(snapshot.book.id){vm.repository.db.fileWorkflowDao().items(snapshot.book.id)}.collectAsStateWithLifecycle(emptyList())
-                    LedgerScreen(snapshot,{openRecord(it)},{requestEntry(it)},{requestEntry(date=it)},today,Modifier.weight(1f),head,receiptItems)
+                    LedgerScreen(snapshot,{openRecord(it)},{requestEntry()},{requestEntry(date=it)},today,Modifier.weight(1f),head,receiptItems)
                 }
                 else if(baseRoute=="statements")key(book.id){
                     val visit by vm.statementVisit.collectAsStateWithLifecycle()
@@ -371,8 +375,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "notification-settings"->NotificationSettingsScreen(snapshot,vm)
                         "reminders"->ImportantItemsScreen(snapshot,vm,::openTimelineItem,{members->openRepayment(members.first().sourceId,members.debitAnchor())},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")})
                         "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openFinancial(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
-                        "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
-                            {c->vm.execute{if(vm.repository.commitCategoryOperation(vm.repository.previewCategoryOperation(book.id,c.id,CategoryOperation.UNARCHIVE))){vm.haptic(Haptic.Restored);vm.reminders?.rebuildSafely(false)}else{vm.haptic(Haptic.Warning);editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"}}})
+                        "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;categoryName="";editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
+                            {vm.archiveCategory(it,false)})
                         "backup"->BackupScreen()
                         "appearance"->AppearanceScreen(snapshot,{vm.appearance(book.id,theme=it)})
                         "settings"->SettingsScreen(snapshot,{vm.navigate(it)},{vm.appearance(book.id,language=it)},{vm.openStatementPeriod()},vm)
@@ -391,7 +395,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                             val bill=vm.financialState.value?.bills?.firstOrNull{item.id=="bill:${it.id}"}
                             if(bill!=null)openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")else openTimelineItem(item)
                         })
-                        "receipts"->ReceiptsScreen(snapshot,vm,{openRecord(it)})
+                        "receipts"->ReceiptsScreen(snapshot,vm,{openRecord(it)},{requestEntry()})
                         "templates"->TemplatesScreen(snapshot,vm)
                         "merchants"->MerchantsScreen(snapshot,pageItem,vm,{openRecord(it)},{requestEntry(merchantId=it)})
                         "friends"->FriendsScreen(snapshot,pageItem,vm)
@@ -401,6 +405,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
+                pageDock.content?.invoke()
                 if(baseRoute!="csv-import"||!csvWizard)YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
             }
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
@@ -418,7 +423,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款","返金") else if(route=="category-picker")word("选分类","カテゴリを選ぶ") else if(draft?.id!=null)word("编辑记录","記録を編集") else if(activeDraft.occurrenceId!=null)word("确认周期账单","定期支払を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll){
                     if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{requestLeave()},onRules={vm.openAccountPage(it,"rules","rules")})
                     else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},onTrash={vm.navigate("trash")})
-                    else if(route=="category-picker")CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{categoryParent=it;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})
+                    else if(route=="category-picker")CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})
                     else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},bookName=book.name.takeIf{ready.books.count{b->!b.archived&&b.deletedAt==null}>1},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)})
                 }
             }
@@ -493,7 +498,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     {vm.execute({vm.startRefund(snapshot,original);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
 
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
-                "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},
+                "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},initialName=categoryName,
                     onUse=if(openEntry&&route=="category-picker"&&editCategory==null){id->vm.entry.value?.let{vm.changeEntry(book.id,it.copy(categoryId=id));vm.finishCategoryPick()};sheet=null} else null)
                 "books"->YSheet(pageName("books"),{sheet=null}) {
                     ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null}.forEach{overview->val b=overview.book
@@ -536,7 +541,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
         error?.let{ErrorSheet(it){vm.error.value=null}}
         notice?.takeIf{it.bookId==book?.id&&error==null}?.let{
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom=95.dp),contentAlignment=Alignment.BottomCenter){
-                YToast(word(it.zh,it.ja),Modifier.widthIn(max=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp*.9f),tone=it.tone)
+                YToast(word(it.zh,it.ja),Modifier.widthIn(max=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp*.9f),tone=it.tone,onUndo=it.undo?.let{undo->{vm.dismissNotice(it.id);undo()}})
             }
         }
         }
@@ -567,7 +572,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     "books"->word("账本","帳簿");"book-management"->word("账本管理","帳簿の管理")
     "account-records"->word("账户流水","口座の記録");"account-detail","rules"->accountName?:word("账户","口座");"calendar"->word("付款日历","支払カレンダー")
     "notification-settings"->word("提醒","通知");"reminders"->word("重要事项","大事なこと")
-    "forecast"->word("未来资金与预算风险","今後の資金と予算リスク");"ledger"->word("全部流水","すべての記録")
+    "forecast"->word("未来资金与预算风险","今後の資金と予算リスク");"ledger"->word("流水","記録")
     "categories"->word("分类","カテゴリ");"settings"->word("设置","設定")
     "statements"->word("流水核对","明細の照合")
     "cloud"->word("云端","クラウド")

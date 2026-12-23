@@ -65,7 +65,7 @@ class BookManagementFlowTest {
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
                 ui.runOnIdle{vm.navigate("books")}
                 tap("books-manage-lifecycle")
-                tap("book-archive-$b");tap("confirm-book-operation")
+                tap("book-menu-$b");tap("book-archive-$b");tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.let{it.snapshot==null&&it.books.singleOrNull()?.archived==true}==true}
                 ui.onAllNodesWithTag("book-choice-$b").assertCountEquals(0)
                 ui.onNodeWithTag("app-header").performScrollTo()
@@ -73,23 +73,23 @@ class BookManagementFlowTest {
                 shot("$theme-$language-library-header")
                 ui.onNodeWithTag("managed-book-$b").performScrollTo()
                 shot("$theme-$language-archived")
-                tap("book-trash-$b")
+                tap("book-menu-$b");tap("book-trash-$b")
                 shot("$theme-$language-trash-preview")
                 tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.books?.singleOrNull()?.deletedAt!=null}
                 assertNotNull(repo.dao.storedBook(b));assertNull(repo.dao.book(b))
-                if(ui.onAllNodesWithTag("book-restore-$b").fetchSemanticsNodes().isEmpty())tap("book-management-toggle-trash")
+                tap("analysis-tab-trash")
                 ui.onNodeWithTag("managed-book-$b").performScrollTo();shot("$theme-$language-trashed")
                 tap("book-restore-$b");tap("confirm-book-operation")
                 ui.waitUntil(10000){repoBookRestored(vm,b)}
-                if(ui.onAllNodesWithTag("book-archive-$b").fetchSemanticsNodes().isEmpty())tap("book-management-toggle-trash")
-                tap("book-archive-$b");tap("confirm-book-operation")
+                tap("analysis-tab-books")
+                tap("book-menu-$b");tap("book-archive-$b");tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.id==b&&!it.archived}==true}
                 val restored=repo.snapshot(repo.dao.book(b)!!).first()
                 assertEquals(event,restored.events.single().id);assertEquals(9500L,restored.balance(restored.accounts.single()))
-                tap("book-trash-$b");tap("confirm-book-operation")
+                tap("book-menu-$b");tap("book-trash-$b");tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.books?.singleOrNull()?.deletedAt!=null}
-                if(ui.onAllNodesWithTag("book-purge-$b").fetchSemanticsNodes().isEmpty())tap("book-management-toggle-trash")
+                tap("analysis-tab-trash")
                 tap("book-purge-$b")
                 assertNotNull(repo.dao.storedBook(b)) // Preview itself never deletes.
                 tap("confirm-book-operation")
@@ -121,7 +121,7 @@ class BookManagementFlowTest {
                 }
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.let{it.books.size==3&&it.snapshot?.book?.theme==theme&&it.snapshot.book.language==language}==true}
                 ui.runOnIdle{vm.navigate("book-management")}
-                if(ui.onAllNodesWithTag("empty-book-trash").fetchSemanticsNodes().isEmpty())tap("book-management-toggle-trash")
+                tap("analysis-tab-trash")
                 tap("empty-book-trash")
                 assertTrue(trash.all{repo.dao.storedBook(it)!=null})
                 shot("$theme-$language-empty-preview")

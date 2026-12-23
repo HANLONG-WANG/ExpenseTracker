@@ -92,10 +92,10 @@ class ManagementProcessRecoveryTest {
         assertNull(prefs.activeBook.first());assertTrue(repo.dao.book(a)!!.archived);assertNull(repo.dao.book(b))
         ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.let{it.snapshot==null&&it.books.size==2}==true}
-        ui.onNodeWithTag("book-archive-$a").performScrollTo().assertExists();shot("cold-library")
-        tap("book-management-toggle-trash");tap("book-restore-$b");tap("confirm-book-operation")
+        ui.onNodeWithTag("book-menu-$a").performScrollTo().assertExists();shot("cold-library")
+        tap("analysis-tab-trash");tap("book-restore-$b");tap("confirm-book-operation")
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b&&!vm.busy.value}
-        tap("book-archive-$a");tap("confirm-book-operation")
+        tap("analysis-tab-books");tap("book-menu-$a");tap("book-archive-$a");tap("confirm-book-operation")
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.books?.firstOrNull{it.id==a}?.archived==false&&!vm.busy.value}
         tap("book-open-$a")
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a&&!vm.busy.value}

@@ -13,8 +13,6 @@ import com.yohaku.expensetracker.MainActivity
 import com.yohaku.expensetracker.R
 import com.yohaku.expensetracker.YohakuApplication
 import com.yohaku.expensetracker.data.repository.*
-import com.yohaku.expensetracker.domain.model.Currency
-import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.domain.reminders.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel

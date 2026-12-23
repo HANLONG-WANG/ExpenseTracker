@@ -71,7 +71,7 @@ class StatementDueFlowTest {
             remoteJson=FileProtocols.json.encodeToString(remote),createdAt=1,updatedAt=1))
         return id
     }
-    private fun workspace() { tap("header-settings");tap("settings-statements") }
+    private fun workspace() { ui.runOnIdle{vm.navigate("settings")};tap("settings-statements") }
     private fun home(book:String) {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book && !vm.busy.value}
         ui.runOnIdle{vm.navigate("home")}

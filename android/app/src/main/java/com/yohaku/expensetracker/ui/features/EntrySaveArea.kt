@@ -18,14 +18,28 @@ import java.time.LocalDate
  * While the keyboard is up the dock gives its room back and the actions sit at the end of the form instead.
  * [date] is written on the button of a new record, so a default date is never saved unnoticed.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun EntrySaveArea(editing:Boolean,busy:Boolean,canSave:Boolean,onSave:()->Unit,onCancel:()->Unit,saveLabel:String?=null,amount:String?=null,date:String?=null){
-    val footer=LocalSheetFooter.current
     val label=(saveLabel?:if(editing)word("保存修改","変更を保存") else date?.let{entrySaveLabel(it)}?:word("保存记录","記録を保存"))+amount?.let{"  $it"}.orEmpty()
     val actions=@Composable{EntrySaveActions(editing,busy,canSave,onSave,onCancel,label)}
+    SheetDock(actions)
+}
+
+/** Main actions of a long sheet, docked below its scrolled body. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun SheetDock(actions:@Composable ()->Unit) {
+    val footer=LocalSheetFooter.current
     if(footer==null||WindowInsets.isImeVisible){Box(Modifier.padding(vertical=12.dp)){actions()};return}
     val latest by rememberUpdatedState(actions)
-    DisposableEffect(footer){footer.content={EntrySaveDock{latest()}};onDispose{footer.content=null}}
+    DisposableEffect(footer){footer.content={ActionDock("entry-save-dock"){latest()}};onDispose{footer.content=null}}
+}
+
+/** Actions a page pins above the bottom navigation while its content scrolls. */
+internal val LocalPageDock=staticCompositionLocalOf<SheetFooter?>{null}
+@Composable internal fun PageDock(tag:String,actions:@Composable ()->Unit) {
+    val dock=LocalPageDock.current
+    if(dock==null){actions();return}
+    val latest by rememberUpdatedState(actions)
+    DisposableEffect(dock){val mine:@Composable ()->Unit={ActionDock(tag,Modifier.padding(pageContentPadding())){latest()}};dock.content=mine;onDispose{if(dock.content===mine)dock.content=null}}
 }
 
 /** "保存到今天" / "保存到 10月12日": the date is part of the action. */
@@ -38,11 +52,11 @@ import java.time.LocalDate
     }
 }
 
-@Composable private fun EntrySaveDock(content:@Composable ()->Unit){
+@Composable private fun ActionDock(tag:String,modifier:Modifier=Modifier,content:@Composable ()->Unit){
     val t=LocalYohaku.current
     val paper=when(t.id){"journal"->Color(0xfffaf4e4);"objects"->Color(0xfffff9ed);else->t.bg}
     // A closed edge and clear space above the button: nothing of the form shows through, so a field is never mistaken for the action.
-    Box(Modifier.fillMaxWidth().testTag("entry-save-dock").drawBehind{
+    Box(modifier.fillMaxWidth().testTag(tag).drawBehind{
         val bleed=40.dp.toPx()
         drawRect(paper,Offset(-bleed,0f),Size(size.width+bleed*2,size.height))
         when(t.id) {
