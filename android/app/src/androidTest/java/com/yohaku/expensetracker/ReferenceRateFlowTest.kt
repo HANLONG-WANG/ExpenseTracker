@@ -117,7 +117,7 @@ class ReferenceRateFlowTest {
             tapTag("rate-row-toggle");ui.onNodeWithTag("rate-use-JPY-CNY").assertDoesNotExist()
             shot("$theme-$language-rate-confirmed")
             offline=true;tapTag("rate-refresh-JPY-CNY")
-            ui.waitUntil(10000){ui.onAllNodesWithText(text("网络不可用","ネットワーク未接続"),substring=true).fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithText(text("更新失败","更新できません"),substring=true).fetchSemanticsNodes().isNotEmpty()}
             assertEquals("395",vm.entry.value!!.toAmount);shot("$theme-$language-rate-offline")
             fun tapText(label:String){ui.onNode(hasText(label) and hasClickAction()).performScrollTo().performClick();ui.waitForIdle()}
             ui.entryAction("entry-save-button").performClick()

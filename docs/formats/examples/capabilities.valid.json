@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "ab9cd9407a94cf53ff50f79b0f6d077628f09a5293e50cf8440d75aef090358f",
+    "catalogDigest": "1e1010c8d960b977788e5fe8f79a2ee6cd043db359f6c1d1a3590a9ce6c67f12",
     "commands": [
         {
             "comparisonFields": [
@@ -9418,7 +9418,7 @@
                 "RISK"
             ],
             "defaults": "Both references required; adding an existing participant is unchanged.",
-            "description": "Add an activity participant using addParticipant; create a friend first with friend.save when necessary. There is no participant-removal UI; physical removal is forbidden.",
+            "description": "Add an activity participant using addParticipant; create a friend first with friend.save when necessary. Adding a removed participant again restores them for new treats.",
             "example": {
                 "activity": "activity-id",
                 "friend": "friend-id"
@@ -9461,6 +9461,67 @@
             "name": "activityParticipant.add",
             "outputs": {},
             "prerequisites": "Live activity and active friend in this book; existing participant ordering preserved.",
+            "unavailable": "Reject the entire batch on missing required facts, invalid relationships or a false/null domain commit. Unknown optional estimates stay unknown; never infer a payment or create an incomplete interactive draft.",
+            "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "full before/after business fields and typed relationships",
+                "fixed targets and identifying facts",
+                "absolute balances, budgets, credit limits and per-period forecasts",
+                "save/default ordering; every intermediate effect",
+                "generated IDs mapped by step/output/business key; audit timestamps ignored; recovery deadlines rechecked",
+                "activity and friend identity/active state, participant membership and position"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "Both references required.",
+            "description": "Stop offering a friend in new treats of this activity, exactly like the phone action. Recorded treats, shares and friend differences are kept unchanged, and editing a recorded treat may still keep its members. Undo with the plan undo, or add the friend again with activityParticipant.add. The friend itself is not changed; use friend.setActive to stop it everywhere.",
+            "example": {
+                "activity": "activity-id",
+                "friend": "friend-id"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "activity": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "activity"
+                    },
+                    "friend": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "friend"
+                    }
+                },
+                "required": [
+                    "activity",
+                    "friend"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "activityParticipant.remove",
+            "outputs": {},
+            "prerequisites": "Activity mode enabled; live activity; the friend is a current participant; no unsaved phone entry draft includes this friend in a treat of the activity.",
             "unavailable": "Reject the entire batch on missing required facts, invalid relationships or a false/null domain commit. Unknown optional estimates stay unknown; never infer a payment or create an incomplete interactive draft.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -22070,7 +22131,6 @@
         "activity.emptyTrash",
         "activityBudget.delete",
         "activityReserve.delete",
-        "activityParticipant.remove",
         "activityTreat.purge",
         "recurrence.delete",
         "occurrence.delete",
@@ -22115,7 +22175,6 @@
         "activity.emptyTrash": "保留活动历史或 activity.lifecycle RESTORE / シーン履歴を保持、または activity.lifecycle RESTORE を使ってください",
         "activity.purge": "用 activity.lifecycle TRASH/RESTORE / activity.lifecycle TRASH・RESTORE を使ってください",
         "activityBudget.delete": "用 activity.save 完整保存分类预算，作为活动编辑 / activity.save でカテゴリ予算全体を編集してください",
-        "activityParticipant.remove": "保留参与历史；需要时 friend.setActive false 停用朋友 / 参加履歴を保持し、必要なら friend.setActive false で友達を停止してください",
         "activityReserve.delete": "用 activityReserve.release 释放剩余预留 / activityReserve.release で残りの確保を解放してください",
         "activityTreat.purge": "用 activityTreat.lifecycle TRASH/RESTORE，保留分摊历史 / activityTreat.lifecycle TRASH・RESTORE で分担履歴を保持してください",
         "any.permanentDelete": "使用归档、停用或移入回收站；无替代功能时在手机界面处理 / アーカイブ・停止・ごみ箱を使用し、代替がない操作は端末で行ってください",

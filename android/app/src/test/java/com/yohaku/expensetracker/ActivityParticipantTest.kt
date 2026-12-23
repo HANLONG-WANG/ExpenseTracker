@@ -2,6 +2,7 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,5 +24,11 @@ class ActivityParticipantTest {
         assertEquals(setOf("a","c"),left.treatFriends("trip","mine").map{it.id}.toSet())
         assertEquals(s.friendBalances("trip"),left.copy(participants=all).friendBalances("trip"))
         assertEquals(listOf("a","c"),left.copy(participants=all).treatFriends("trip").map{it.id})
+        // The form's live preview gives what saving would give: the friend pays 600 for two, so 300 more is carried for me.
+        val before=s.friendBalances("trip").first{it.friend.id=="a"}.difference
+        val input=OtherTreatInput("trip","a",Money(Currency.JPY,600),Money(Currency.JPY,600),day,"晚饭",listOf("a"),TreatSplitMode.AMOUNTS,mapOf("ME" to "300","a" to "300"))
+        assertEquals(before-300,s.previewTreatBalances(input).first{it.friend.id=="a"}.difference)
+        assertEquals(listOf(100L,101L),treatPortions(Money(Currency.JPY,201),listOf("ME","a"),TreatSplitMode.PERCENT,mapOf("ME" to "50","a" to "50","__tail" to "a")))
+        assertThrows(IllegalArgumentException::class.java){treatPortions(Money(Currency.JPY,600),listOf("ME","a"),TreatSplitMode.AMOUNTS,mapOf("ME" to "300","a" to "200"))}
     }
 }

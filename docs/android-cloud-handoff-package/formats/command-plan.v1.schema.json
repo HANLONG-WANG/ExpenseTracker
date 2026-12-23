@@ -656,6 +656,40 @@
             ],
             "type": "object"
         },
+        "activityParticipant.remove": {
+            "additionalProperties": false,
+            "properties": {
+                "activity": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "activity"
+                },
+                "friend": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "friend"
+                }
+            },
+            "required": [
+                "activity",
+                "friend"
+            ],
+            "type": "object"
+        },
         "activityReserve.release": {
             "additionalProperties": false,
             "properties": {
@@ -20470,6 +20504,42 @@
                             },
                             "input": {
                                 "$ref": "#/$defs/activityParticipant.add"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "activityParticipant.remove"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/activityParticipant.remove"
                             }
                         },
                         "required": [

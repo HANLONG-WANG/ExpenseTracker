@@ -32,14 +32,14 @@ import java.time.LocalDate
             }
             Column(Modifier.width(if(narrow)38.dp else 42.dp).then(dateFrame),horizontalAlignment=if(t.id=="magazine")Alignment.Start else Alignment.CenterHorizontally) {
                 val dateInk=if(objects)Color(0xff9c7650)else if(journal)t.warm else t.ink
-                YText(word("${day.monthValue}月","${day.monthValue}月"),9,color=if(objects)dateInk else t.muted,lineHeightMultiplier=1.3f)
+                YText(word("${day.monthValue}月","${day.monthValue}月"),11,color=if(objects)dateInk else t.muted,lineHeightMultiplier=1.3f)
                 YText(day.dayOfMonth.toString(),if(journal)22 else 20,number=true,color=dateInk,lineHeightMultiplier=1.15f)
-                YText(weekday(day),9,color=if(objects)dateInk else t.muted,lineHeightMultiplier=1.3f)
+                YText(weekday(day),11,color=if(objects)dateInk else t.muted,lineHeightMultiplier=1.3f)
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 YText(name,if(narrow)12 else if(journal)15 else 13,weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.45f)
-                YText(account,if(!narrow&&journal)11 else 10,color=t.muted,lineHeightMultiplier=1.5f)
-                YText(note,if(!narrow&&journal)11 else 10,color=t.muted,lineHeightMultiplier=1.5f)
+                YText(account,if(!narrow&&journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
+                YText(note,if(!narrow&&journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
             }
             // Long amounts move below on narrow or large-text screens instead of squeezing the name.
             if(!narrow&&LocalDensity.current.fontScale<=1.1f)YText(amount,if(objects)14 else 16,number=true)
