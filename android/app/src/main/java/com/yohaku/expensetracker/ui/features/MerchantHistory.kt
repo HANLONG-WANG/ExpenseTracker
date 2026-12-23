@@ -3,7 +3,10 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.merchant.*
@@ -23,7 +26,7 @@ private const val HistoryPageSize=20
     MerchantOperationType.CREATE->word("创建商户","お店を作成")
     MerchantOperationType.CREATE_FROM_ORIGINAL_NAME->word("从原名创建","元の名前から作成")
     MerchantOperationType.ASSIGN_ORIGINAL_NAME->word("原名归入","元の名前を取り込み")
-    MerchantOperationType.RENAME->word("商户改名","お店の名前変更")
+    MerchantOperationType.RENAME->word("改名","名前変更")
     MerchantOperationType.MERGE->word("合并商户","お店を統合")
     MerchantOperationType.CHANGE_NOTE->word("修改备注","メモを変更")
     MerchantOperationType.CHANGE_ACTIVE->word("修改启停","有効状態を変更")
@@ -51,12 +54,13 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
         MerchantOperationSource.LOCAL->word("本机","端末")
         MerchantOperationSource.CLOUD->word("云端","クラウド")
         MerchantOperationSource.UPGRADE->word("升级整理","アップグレード整理")
-    },11,color=LocalYohaku.current.muted)
+    },12,color=LocalYohaku.current.muted)
     YText(merchantHistoryType(o.type),16,bold=LocalYohaku.current.id=="magazine")
     if(o.type==MerchantOperationType.CLOUD_UNDO)YText(word("撤销了 ","取り消した操作：")+
         (original?.let{merchantHistoryType(it.type)+" · "+historyNames(it)}?:word("此前的云端操作","以前のクラウド操作")),13)
     else YText(historyNames(o),14)
-    MerchantImpactCountsText(o.counts)
+    val counts=merchantImpactFacts(o.counts)
+    YText(if(counts.isEmpty())word("不影响其他记录","ほかの記録には影響しません")else counts.joinToString(" · "){"${it.first} ${it.second}"},12,color=LocalYohaku.current.muted)
     if(o.undoneByOperationId!=null)MerchantHistoryStamp(word("已撤销","取消済み")+(o.undoneAt?.let{" · "+historyTime(it)}?:""))
 }
 
@@ -75,41 +79,25 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
                     route.scope.objectId!=null->dao.forObject(bookId,requireNotNull(route.scope.objectType),route.scope.objectId,HistoryPageSize,offset)
                     else->dao.page(bookId,HistoryPageSize,offset)
                 }}) { rows->
-                    rows.forEachIndexed { index,o->
+                    rows.forEach { o->
                         val original by produceState<MerchantOperationEntity?>(null,o.id){value=o.undoOfOperationId?.let{dao.operation(bookId,it)}}
-                        MerchantHistoryPaper((index+1).toString().padStart(2,'0'),Modifier.testTag("merchant-history-row-${o.id}")) {
+                        MerchantHistoryPaper(Modifier.testTag("merchant-history-row-${o.id}").clickable(role=Role.Button,onClickLabel=word("查看详情","詳細を見る")){routes=routes+HistoryRoute(route.scope,o)}) {
                             HistorySummary(o,original)
-                            YLink(word("查看详情","詳細を見る"),{routes=routes+HistoryRoute(route.scope,o)},Modifier.testTag("merchant-history-detail-${o.id}"))
                         }
                     }
                 }
             }else {
                 val o=route.operation
                 val original by produceState<MerchantOperationEntity?>(null,o.id){value=o.undoOfOperationId?.let{dao.operation(bookId,it)}}
-                MerchantHistoryPaper("01",Modifier.testTag("merchant-history-detail")){HistorySummary(o,original)}
+                MerchantHistoryPaper(Modifier.testTag("merchant-history-detail")){HistorySummary(o,original)}
                 original?.let{prior->YLink(word("查看被撤销的操作","取り消された操作を見る"),{routes=routes+HistoryRoute(route.scope,prior)},Modifier.testTag("merchant-history-undo-origin"))}
                 if(o.type==MerchantOperationType.MERGE&&o.sourceMerchantId!=null)YButton(
                     word("来源商户的此前历史","統合元のお店の過去の履歴"),{routes=routes+HistoryRoute(MerchantHistoryScope(o.sourceMerchantId,o.sourceMerchantName))},Modifier.testTag("merchant-history-source"))
                 HistoryProfiles(if(o.sourceMerchantId==o.targetMerchantId)word("商户资料","お店の情報")else word("来源商户","変更元のお店"),o.sourceBefore,o.sourceAfter)
                 if(o.sourceMerchantId!=o.targetMerchantId)HistoryProfiles(word("目标商户","変更先のお店"),o.targetBefore,o.targetAfter)
                 ThemeSection(word("影响明细","影響の明細"))
-                YText(word("保留操作当时的快照；商户或对象删除后仍可查阅。","操作時点の情報を保存しています。お店や対象の削除後も確認できます。"),11,color=LocalYohaku.current.muted)
                 HistoryPages(o.id,load={dao.impacts(bookId,o.id,HistoryPageSize,it)}) { impacts->
-                    impacts.forEachIndexed { index,i->MerchantHistoryPaper((index+1).toString().padStart(2,'0'),Modifier.testTag("merchant-impact-${i.objectId}")) {
-                        YText(when(i.objectType){
-                            MerchantObjectType.MERCHANT->word("商户","お店")
-                            MerchantObjectType.EVENT->word("记录","記録")
-                            MerchantObjectType.REFUND->word("退款","返金")
-                            MerchantObjectType.TEMPLATE->word("模板","テンプレート")
-                            MerchantObjectType.RECURRENCE->word("周期规则","定期ルール")
-                            MerchantObjectType.SAVED_LOCATION->word("保存地点","保存場所")
-                            MerchantObjectType.PENDING_PLACE->word("待整理位置","未整理の位置")
-                            MerchantObjectType.DRAFT->word("草稿","下書き")
-                        },14)
-                        YText(word("对象编号：","対象番号：")+i.objectId,10,color=LocalYohaku.current.muted)
-                        HistoryObjectSide(word("修改前","変更前"),i.oldMerchantName,i.oldMerchantId,o)
-                        HistoryObjectSide(word("修改后","変更後"),i.newMerchantName,i.newMerchantId,o)
-                    }}
+                    impacts.forEach{HistoryImpact(it,o)}
                 }
             }
         }
@@ -120,7 +108,7 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
     if(before==null&&after==null)return
     MerchantHistoryPaper(modifier=Modifier.testTag("merchant-history-profile"),heading=title) {
         listOf(word("修改前","変更前") to before,word("修改后","変更後") to after).forEachIndexed{index,(label,p)->
-            YText(label,11,color=LocalYohaku.current.muted)
+            YText(label,12,color=LocalYohaku.current.muted)
             if(p==null)YText(if(index==0)word("尚未创建","未作成")else word("已删除","削除済み"),13)else {
                 YText(word("商户名称：","お店の名前：")+p.name,14)
                 YText(word("备注：","メモ：")+p.note.ifBlank{word("无","なし")},12)
@@ -129,10 +117,32 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
         }
     }
 }
-@Composable private fun HistoryObjectSide(label:String,name:String?,id:String?,o:MerchantOperationEntity) {
-    YText(label+" · "+(name?.ifBlank{word("空文字","空欄")}?:word("无文字快照","文字の保存なし")),13)
-    val merchant=if(id==o.sourceMerchantId)o.sourceMerchantName else if(id==o.targetMerchantId)o.targetMerchantName else null
-    YText(if(id==null)word("无正式商户关联","保存済みのお店との関連なし")else word("关联商户：","関連するお店：")+(merchant?.let{"$it · "}?:"")+id,11,color=LocalYohaku.current.muted)
+/** What changed for one object in one line; ids only matter when checking against a backup. */
+@Composable private fun HistoryImpact(i:MerchantOperationImpactEntity,o:MerchantOperationEntity) {
+    val t=LocalYohaku.current
+    var technical by remember(i.objectId){mutableStateOf(false)}
+    val type=when(i.objectType){
+        MerchantObjectType.MERCHANT->word("商户","お店")
+        MerchantObjectType.EVENT->word("记录","記録")
+        MerchantObjectType.REFUND->word("退款","返金")
+        MerchantObjectType.TEMPLATE->word("模板","テンプレート")
+        MerchantObjectType.RECURRENCE->word("固定支出","固定費")
+        MerchantObjectType.SAVED_LOCATION->word("保存地点","保存場所")
+        MerchantObjectType.PENDING_PLACE->word("待确认的记账位置","未確認の記録場所")
+        MerchantObjectType.DRAFT->word("草稿","下書き")
+    }
+    fun linked(id:String?)=if(id==null)null else if(id==o.sourceMerchantId)o.sourceMerchantName else if(id==o.targetMerchantId)o.targetMerchantName else null
+    val before=i.oldMerchantName?.ifBlank{null}?:"—";val after=i.newMerchantName?.ifBlank{null}?:"—"
+    MerchantHistoryPaper(Modifier.testTag("merchant-impact-${i.objectId}")) {
+        YText(type+" · "+if(before==after)before else "$before → $after",14)
+        if(i.oldMerchantId!=i.newMerchantId) {
+            val to=linked(i.newMerchantId)?:after
+            YText(if(i.newMerchantId==null)word("不再关联商户","お店との関連を解除")else if(before==after)word("名称未变，关联到「$to」","名前は同じまま「$to」に関連付け")else word("关联到「$to」","「$to」に関連付け"),12,color=t.muted)
+        }
+        YDisclosure(word("技术信息","技術情報"),technical,{technical=!technical},toggleTag="merchant-impact-technical-${i.objectId}") {
+            RecordFacts(listOf(word("编号","番号") to i.objectId,word("原关联商户","変更前のお店") to (i.oldMerchantId?:"—"),word("现关联商户","変更後のお店") to (i.newMerchantId?:"—")),audit=true)
+        }
+    }
 }
 
 /** Explicit 20-row pages bound each query; history is never part of BookSnapshot. */
@@ -153,13 +163,14 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
     content(rows)
     when {
         loading->YText(word("正在读取…","読み込み中…"),12)
-        error!=null->MerchantHistoryPaper(heading=word("读取失败","読込失敗")){
-            YText(word("历史读取失败：","履歴を読み込めません：")+error,12)
-            YButton(word("重新读取","再読み込み"),{retry++})
+        error!=null->Row(verticalAlignment=Alignment.CenterVertically) {
+            YText(word("读取失败","読み込めません"),14,Modifier.testTag("merchant-history-error"),color=LocalYohaku.current.warm)
+            YInfo(word("读取失败","読み込めません"),bilingual(error.orEmpty()))
+            Spacer(Modifier.weight(1f))
+            YLink(word("重试","再試行"),{retry++},Modifier.testTag("merchant-history-retry"))
         }
         rows.isEmpty()->MerchantHistoryPaper(modifier=Modifier.testTag("merchant-history-empty")){
             YText(word("这里还没有历史","まだ履歴はありません"),17)
-            YText(word("商户整理留下的变化会保存在这里。","お店の整理による変更をここに残します。"),12)
         }
         more->YButton(word("加载更多","さらに読み込む"),{page++},Modifier.testTag("merchant-history-more"))
     }

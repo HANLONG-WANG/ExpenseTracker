@@ -16,55 +16,38 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun MerchantLocationNotice() {
-    val t=LocalYohaku.current
-    val frame=when(t.id) {
-        "magazine"->Modifier.background(t.soft,RoundedCornerShape(4.dp))
-        "journal"->Modifier.rotate(.4f).background(t.soft).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}
-        else->Modifier.background(t.soft,RoundedCornerShape(14.dp))
-    }
-    Row(Modifier.fillMaxWidth().testTag("merchant-location-notice").then(frame).padding(17.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        YIcon("leaf",Modifier.size(24.dp),t.accent)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            YText(word("记住，常去的地方","いつもの場所を覚えて"),if(t.id=="journal")16 else 12)
-            YText(word("开启定位后，今天新记且未关联商户的支出会暂存位置；整理时可保留或放弃，确认后才清除临时位置。","位置情報をオンにすると、今日の新規支出で未関連のお店の位置を一時保存。場所の保存・破棄を確認してから一時位置を消去します。"),if(t.id=="journal")11 else 10,color=t.muted,lineHeightMultiplier=1.8f)
-        }
-    }
-}
 /** Two-column directory: editorial columns, receipt slips, or ruled handwritten entries. */
-@Composable internal fun MerchantPlaceCard(id:String,name:String,secondary:String,active:Boolean,expanded:Boolean?,onClick:()->Unit,modifier:Modifier=Modifier,ambiguous:Boolean=false) {
+@Composable internal fun MerchantPlaceCard(id:String,name:String,secondary:String,active:Boolean,expanded:Boolean,onClick:()->Unit,modifier:Modifier=Modifier) {
     val t=LocalYohaku.current
-    val state=if(expanded==true)word("已展开","展開済み")else word("可展开","折りたたみ")
-    val action=if(expanded==null)word("保存商户","お店を保存")else if(expanded)word("收起商户","お店を折りたたむ")else word("展开商户","お店を展開")
+    val state=if(expanded)word("已展开","展開済み")else word("可展开","折りたたみ")
+    val action=if(expanded)word("收起商户","お店を折りたたむ")else word("展开商户","お店を展開")
     val frame=when(t.id) {
-        "magazine"->Modifier.drawBehind{drawLine(if(expanded==true)t.accent else t.ink,Offset.Zero,Offset(size.width,0f),(if(expanded==true)4 else 2).dp.toPx())}
-        "journal"->Modifier.background(if(expanded==true)t.soft else Color.Transparent).drawBehind {
+        "magazine"->Modifier.drawBehind{drawLine(if(expanded)t.accent else t.ink,Offset.Zero,Offset(size.width,0f),(if(expanded)4 else 2).dp.toPx())}
+        "journal"->Modifier.background(if(expanded)t.soft else Color.Transparent).drawBehind {
             drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))
             drawLine(t.accent.copy(alpha=.4f),Offset(3.dp.toPx(),0f),Offset(3.dp.toPx(),size.height),1.dp.toPx())
         }
-        else->Modifier.shadow(2.dp,RoundedCornerShape(4.dp)).background(t.surface,RoundedCornerShape(4.dp)).then(if(expanded==true)Modifier.border(1.dp,t.accent,RoundedCornerShape(4.dp))else Modifier).drawBehind {
+        else->Modifier.shadow(2.dp,RoundedCornerShape(4.dp)).background(t.surface,RoundedCornerShape(4.dp)).then(if(expanded)Modifier.border(1.dp,t.accent,RoundedCornerShape(4.dp))else Modifier).drawBehind {
             drawLine(t.line,Offset(10.dp.toPx(),size.height-5.dp.toPx()),Offset(size.width-10.dp.toPx(),size.height-5.dp.toPx()),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(),3.dp.toPx())))
         }
     }
-    Column(modifier.testTag("merchant-card-$id").semantics{if(expanded!=null)stateDescription=state}.clickable(enabled=!ambiguous,role=Role.Button,onClickLabel=action,onClick=onClick).then(frame).padding(horizontal=10.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+    Column(modifier.testTag("merchant-card-$id").semantics{stateDescription=state}.clickable(role=Role.Button,onClickLabel=action,onClick=onClick).then(frame).padding(horizontal=10.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             YText(name,if(t.id=="journal")16 else 13,Modifier.weight(1f),bold=t.id=="magazine",maxLines=2,overflow=TextOverflow.Ellipsis)
-            // Same disclosure mark as the other expandable rows of the app.
-            if(expanded!=null)YText(if(expanded)"−" else "+",15,color=t.accent)
+            OpenMark(expanded)
         }
-        YText(secondary,10,color=t.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
-        if(ambiguous)YText(word("存在多个同名商户，需先合并或改名区分","同名のお店が複数あります。統合するか名前を変えて区別してください"),11,color=t.accent)
-        if(!active)YText(word("已停用","停止中"),10,color=t.accent)
+        YText(secondary,if(t.id=="journal")13 else 12,color=t.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+        if(!active)YText(word("已停用","停止中"),if(t.id=="journal")13 else 12,color=t.warm)
     }
 }
 
 @Composable internal fun MerchantExpanded(id:String,places:List<String>,note:String,active:Boolean,onOpen:()->Unit,onEntry:()->Unit) {
     Panel(Modifier.testTag("merchant-expanded-$id")) {
-        YText(places.joinToString(" · ").ifBlank{word("未保存地点","場所未保存")},12,color=LocalYohaku.current.muted)
+        if(places.isNotEmpty())YText(places.joinToString(" · "),12,color=LocalYohaku.current.muted)
         if(note.isNotBlank())YText(note,13)
         YActionRow {
-            YButton(word("记一笔","記録"),onEntry,Modifier.testTag("merchant-entry-$id"),enabled=active,haptic=Haptic.Compose)
-            YButton(word("查看商户资料","お店の情報を見る"),onOpen,Modifier.testTag("merchant-open-$id"))
+            YButton(word("记一笔","記録"),onEntry,Modifier.testTag("merchant-entry-$id"),primary=true,enabled=active,haptic=Haptic.Compose)
+            YButton(word("商户详情","お店の詳細"),onOpen,Modifier.testTag("merchant-open-$id"))
         }
     }
 }
@@ -132,8 +115,8 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-/** Editorial index / notebook margin / receipt slip. Only list items receive numbers; sections use headings. */
-@Composable internal fun MerchantHistoryPaper(number:String?=null,modifier:Modifier=Modifier,heading:String?=null,content:@Composable ColumnScope.()->Unit) {
+/** Editorial column / notebook margin / receipt slip. */
+@Composable internal fun MerchantHistoryPaper(modifier:Modifier=Modifier,heading:String?=null,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
     val frame=when(t.id) {
         "magazine"->Modifier.drawBehind {
@@ -150,7 +133,6 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     Column(modifier.fillMaxWidth().then(frame).padding(start=if(t.id=="journal")17.dp else 12.dp,end=12.dp,top=12.dp,bottom=17.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(heading!=null)YText(heading,15,color=if(t.id=="journal")t.warm else t.ink)
-        else if(number!=null)YText(when(t.id){"magazine"->"INDEX / $number";"journal"->word("手记 · $number","覚え書き · $number");else->"YOHAKU / No. $number"},10,color=t.muted)
         content()
     }
 }
@@ -162,5 +144,5 @@ import com.yohaku.expensetracker.ui.theme.*
         "journal"->Modifier.rotate(-1f).drawBehind{drawRect(t.warm,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),2.dp.toPx()))))}
         else->Modifier.background(t.soft,RoundedCornerShape(12.dp)).border(1.dp,t.line,RoundedCornerShape(12.dp))
     }
-    YText(text,11,Modifier.testTag("merchant-history-undone").then(frame).padding(8.dp),color=t.accent)
+    YText(text,12,Modifier.testTag("merchant-history-undone").then(frame).padding(8.dp),color=t.accent)
 }

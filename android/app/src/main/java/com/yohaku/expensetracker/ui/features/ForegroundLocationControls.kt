@@ -178,14 +178,14 @@ internal class EntryLocationState(val enabled:Boolean,val read:LocationRead,val 
     val request=rememberLocationRequest(vm);val locate=rememberLocationAction(request)
     var introduced by rememberSaveable(s.book.id){mutableStateOf(false)}
     LocationCandidatesPanel(Modifier.testTag("merchant-location-panel")) {
-        YToggle(word("记账时根据当前位置匹配商户","記録時に現在地からお店を選ぶ"),s.book.id in books,{enabled->
+        YToggle(word("按位置推荐商户","現在地からお店を提案"),s.book.id in books,{enabled->
             if(!enabled)request.stop()
             introduced=enabled
             vm.execute(onSuccess={if(enabled)locate()}){vm.preferences.setForegroundLocation(s.book.id,enabled)}
         },Modifier.testTag("merchant-location-enabled"),info=locationPrivacyText())
         if(introduced)YText(locationPrivacyText(),12,Modifier.testTag("location-privacy"),color=LocalYohaku.current.muted)
         (request.state as? LocationRead.Failure)?.let{LocationFailureNote(it)}
-        YLink(if(request.state is LocationRead.Locating)word("正在定位…","現在地を取得中…")else word("查看附近的商户","近くのお店を見る"),locate,Modifier.testTag("merchant-locate"))
+        if(s.book.id in books)YLink(if(request.state is LocationRead.Locating)word("正在定位…","現在地を取得中…")else word("查看附近的商户","近くのお店を見る"),locate,Modifier.testTag("merchant-locate"))
         (request.state as? LocationRead.Ready)?.fix?.let{fix->
             val candidates=s.merchantCandidates(fix.latitude,fix.longitude,fix.accuracyMeters)
             if(candidates.isEmpty())YText(word("附近没有已保存的地点","近くに保存した場所はありません"),12)
