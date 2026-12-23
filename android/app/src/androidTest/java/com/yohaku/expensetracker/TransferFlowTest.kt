@@ -57,8 +57,14 @@ class TransferFlowTest {
         if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
     }
     private fun choose(label:String,index:Int){target(ui.onNodeWithTag("select-trigger-$label")).performClick();target(ui.onNodeWithTag("select-option-$label-$index")).performClick()}
-    private fun date(index:Int,date:String,previous:Boolean=false,language:String) {
-        target(ui.onNodeWithTag("date-field-$index")).performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
+    private fun dateField(label:String)=ui.onNode(hasClickAction() and hasAnyDescendant(hasTestTag("date-icon-$label")),useUnmergedTree=true)
+    private fun toggle(side:String)=target(ui.onNodeWithTag("transfer-$side-confirmed")).performClick()
+    private fun openFee()=target(ui.onNodeWithTag("transfer-fee-toggle")).performClick()
+    private fun openManualRate(){target(ui.onNodeWithTag("rate-row-toggle")).performClick();target(ui.onNodeWithTag("entry-manual-rate")).performClick()}
+    private fun preview(language:String){ui.entryAction("entry-save-button").assert(hasText(if(language=="ja")"確認して保存" else "预览并保存",substring=true)).performClick();ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}}
+    private fun confirm(){target(ui.onNodeWithTag("entry-review-confirm")).performClick();ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}}
+    private fun date(label:String,date:String,previous:Boolean=false,language:String) {
+        target(dateField(label)).performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
         if(previous)target(ui.onNodeWithContentDescription(if(language=="ja")"前の月"else"上一月")).performClick()
         target(ui.onNodeWithContentDescription(date)).performClick()
     }
@@ -89,78 +95,59 @@ class TransferFlowTest {
             ui.onNodeWithTag("account-detail-transfer").performScrollTo().performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}
             assertEquals(source,vm.entry.value!!.accountId)
-            field(text("手填汇率","手入力レート")+" · 1 JPY = CNY","0.05")
-            field(text("实际扣款总额","実際の出金総額")+" · JPY","30000")
-            ui.onNodeWithTag("field-"+text("实际到账净额","実際の入金純額")+" · CNY").performScrollTo().assertTextEquals("1500.00")
-            field(text("手填汇率","手入力レート")+" · 1 JPY = CNY","0.06")
-            ui.onNodeWithTag("field-"+text("实际到账净额","実際の入金純額")+" · CNY").performScrollTo().assertTextEquals("1800.00")
-            field(text("手填汇率","手入力レート")+" · 1 JPY = CNY","0.05")
-            field(text("明确收取的手续费 / 可留空","確定手数料・空欄可")+" · JPY","750")
-            target(ui.onNodeWithTag("transfer-estimate-actions"))
+            assertTrue(vm.entry.value!!.fromConfirmed);assertFalse(vm.entry.value!!.toConfirmed)
+            val outAmount=text("转出金额","出金額")+" · JPY";val inAmount=text("到账金额","入金額")+" · CNY";val rate=text("手填汇率","手入力レート")+" · 1 JPY = CNY"
+            openManualRate();field(rate,"0.05")
+            field(outAmount,"30000")
+            ui.onNodeWithTag("field-$inAmount").performScrollTo().assertTextEquals("1500.00")
+            field(rate,"0.06")
+            ui.onNodeWithTag("field-$inAmount").performScrollTo().assertTextEquals("1800.00")
+            field(rate,"0.05")
             shot("$theme-$language-transfer-estimate",false)
-            target(ui.onNodeWithTag("transfer-estimate-to")).performClick()
+            openFee();field(text("手续费金额","手数料の金額")+" · JPY","750")
             ui.waitUntil(10000){vm.entry.value?.toAmount=="1462.50"&&!vm.busy.value}
-            val stateLabel=text("资金状态","資金の状態")
-            ui.onNodeWithTag("select-trigger-$stateLabel").performScrollTo().performClick()
-            tap(text("已转出，尚在途中","出金済・送金中"))
-            ui.onNodeWithTag("date-field-0").performScrollTo().performClick()
-            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
-            ui.onNodeWithTag("date-field-1").performScrollTo().performClick()
-            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
-            ui.onNodeWithTag("date-field-1").performScrollTo().performClick()
-            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
-            shot("$theme-$language-transfer-form")
             target(ui.onNodeWithTag("select-trigger-"+text("费用币种","手数料通貨")))
             shot("$theme-$language-fee-grid",false)
-            target(ui.onNodeWithTag("transfer-state-note")).assertTextEquals(text("仅转出账户扣款，收款账户等待确认到账。","出金口座のみ控除。入金口座は入金確認待ち。"))
-            shot("$theme-$language-transit-note",false)
-            target(ui.onNodeWithTag("field-"+text("实际到账净额","実際の入金純額")+" · CNY"))
-            shot("$theme-$language-transfer-amounts",false)
-            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")field(text("名称 / 说明","名称 / 内容"),"FX footer")
-            target(ui.onNode(hasText(text("保存这笔转账","この振替を保存")) and hasClickAction()))
-            shot("$theme-$language-transfer-form-footer",false)
-            tap(text("保存这笔转账","この振替を保存"))
-            ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithText(text("转账变化预览","振替の変化を確認")).assertExists()
-            ui.onAllNodesWithText(text("转出账户 / 金额","出金口座・金額")).assertCountEquals(1)
-            ui.onAllNodesWithText(text("转入账户 / 净额","入金口座・純額")).assertCountEquals(1)
+            target(dateField(text("转出日","出金日"))).performClick()
+            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
+            target(dateField(text("预计到账日","入金予定日"))).performClick()
+            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
+            target(dateField(text("预计到账日","入金予定日"))).performClick()
+            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
+            shot("$theme-$language-transfer-form")
+            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")field(text("名称","名称"),"FX footer")
+            preview(language)
+            ui.onNodeWithText(text("确认变化","変更内容を確認")).assertExists()
+            ui.onNodeWithText("银行 · ¥30,000").assertExists();ui.onNodeWithText("人民币 · CN¥1,462.50").assertExists()
             ui.onNodeWithText(text("原币金额","原通貨額")).assertDoesNotExist()
             ui.onNodeWithText(text("入账日期","計上日")).assertDoesNotExist()
-            ui.onNodeWithText(text("原预计转出","元の出金見込み")).assertExists()
+            ui.onNodeWithText(text("原预计到账","元の入金見込み")).assertDoesNotExist()
             shot("$theme-$language-transfer-review")
-            target(ui.onNodeWithText(text("原预计转出","元の出金見込み")))
-            shot("$theme-$language-transfer-review-fees",false)
-            target(ui.onNode(hasText(text("确认并保存","確認して保存")) and hasClickAction()))
+            target(ui.onNodeWithTag("entry-review-confirm"))
             shot("$theme-$language-transfer-review-footer",false)
-            tap(text("返回表单继续编辑","フォームに戻って編集"))
+            tap(text("返回修改","戻って修正"))
             assertEquals("30000",vm.entry.value!!.amount);assertEquals("1462.50",vm.entry.value!!.toAmount)
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertTrue(before.events.isEmpty());assertEquals(100000L,before.balance(before.accounts.first{it.id==source}))
-            tap(text("保存这笔转账","この振替を保存"))
-            ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
-            tap(text("确认并保存","確認して保存"))
-            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            preview(language);confirm()
             val transit=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(70000L,transit.balance(transit.accounts.first{it.id==source}))
             assertEquals(0L,transit.balance(transit.accounts.first{it.id==target}))
             assertEquals(1,transit.inTransitTransfers().size)
             val event=transit.visibleEvents.single()
             ui.revealOnPage("event-${event.id}").performClick()
-            ui.onNodeWithTag("record-edit-button").performScrollTo().performClick()
+            ui.entryAction("record-edit-button").performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("select-trigger-$stateLabel").performScrollTo().performClick()
-            tap(text("已转出，已到账","出金・入金済"))
-            field(text("实际到账净额","実際の入金純額")+" · CNY","1440.00")
-            ui.onNodeWithTag("field-"+text("实际扣款总额","実際の出金総額")+" · JPY").performScrollTo().assertTextEquals("30000")
-            tap(text("保存转账修改","振替の変更を保存"))
-            ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithText(text("转账变化预览","振替の変化を確認")).assertExists()
+            toggle("to")
+            field(inAmount,"1440.00")
+            ui.onNodeWithTag("field-$outAmount").performScrollTo().assertTextEquals("30000")
+            preview(language)
             ui.onNodeWithText("人民币 · CN¥1,440.00").assertExists()
+            ui.onNodeWithText(text("原预计到账","元の入金見込み")).assertExists()
             ui.onNodeWithText("CN¥1,462.50").assertExists()
-            ui.onNode(hasText("¥30,000") and hasAnyAncestor(hasTestTag("theme-sheet"))).assertExists()
+            ui.onNodeWithText("银行 · ¥30,000").assertExists()
             shot("$theme-$language-transfer-actual-review")
-            tap(text("确认并保存","確認して保存"))
-            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            confirm()
             val actual=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(event.id,actual.visibleEvents.single().id)
             assertEquals(70000L,actual.balance(actual.accounts.first{it.id==source}))
@@ -183,15 +170,14 @@ class TransferFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.startTransfer((vm.state.value as AppState.Ready).snapshot!!)}
-            field(text("实际扣款总额","実際の出金総額")+" · JPY","10000")
+            field(text("转出金额","出金額")+" · JPY","10000")
             assertEquals("",vm.entry.value!!.toAmount)
-            ui.onNodeWithTag("field-"+text("实际到账净额","実際の入金純額")+" · —").assertExists()
+            ui.onNodeWithTag("field-"+text("到账金额","入金額")+" · —").assertExists()
             val incoming=runBlocking{repo.saveAccount(book,"入金CNY",AccountType.BANK,Currency.CNY,Money(Currency.CNY,0),"2026-09-01")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.size==2&&!vm.busy.value}
             choose(text("转入账户","入金口座"),0)
             assertEquals(incoming,vm.entry.value!!.toAccountId);assertEquals("10000",vm.entry.value!!.amount)
-            field(text("手填汇率","手入力レート")+" · 1 JPY = CNY","0.05")
-            target(ui.onNodeWithTag("transfer-estimate-to")).performClick()
+            openManualRate();field(text("手填汇率","手入力レート")+" · 1 JPY = CNY","0.05")
             ui.waitUntil(10000){vm.entry.value?.toAmount=="500.00"&&!vm.busy.value}
             ui.runOnIdle{vm.leaveEntry(book,false,"ledger")}
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
@@ -212,34 +198,36 @@ class TransferFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             fun start(){ui.runOnIdle{val s=(vm.state.value as AppState.Ready).snapshot!!;vm.startTransfer(s,from)};val s=(vm.state.value as AppState.Ready).snapshot!!;choose(text("转入账户","入金口座"),s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt&&it.id!=from}.indexOfFirst{it.id==to})}
             start()
-            ui.onNodeWithText(text("账户转账","口座振替")).assertExists()
-            field(text("实际扣款总额","実際の出金総額")+" · JPY","10000")
-            field(text("明确收取的手续费 / 可留空","確定手数料・空欄可")+" · JPY","600")
-            target(ui.onNodeWithTag("transfer-estimate-to")).performClick()
+            field(text("转出金额","出金額")+" · JPY","10000")
+            ui.onNodeWithTag("transfer-arrival").assertExists();ui.onNodeWithTag("rate-row-toggle").assertDoesNotExist()
+            openFee();field(text("手续费金额","手数料の金額")+" · JPY","600")
             ui.waitUntil(10000){vm.entry.value?.toAmount=="9400"&&!vm.busy.value}
-            choose(text("资金状态","資金の状態"),0)
-            date(0,"2026-09-30",true,language);date(1,"2026-10-02",false,language)
+            assertTrue(vm.entry.value!!.fromConfirmed);assertTrue(vm.entry.value!!.toConfirmed)
+            date(text("到账日","入金日"),"2026-10-02",false,language);date(text("转出日","出金日"),"2026-09-30",true,language)
             shot("$theme-$language-same-currency")
-            tap(text("保存这笔转账","この振替を保存"));tap(text("确认并保存","確認して保存"))
-            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            preview(language);confirm()
             val first=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(90000L,first.balance(first.accounts.single{it.id==from}));assertEquals(9400L,first.balance(first.accounts.single{it.id==to}))
             assertEquals(600L,first.monthExpense("2026-09"));assertEquals(0L,first.monthExpense("2026-10"))
             assertEquals("2026-09-30",first.transfers.single().fromDate);assertEquals("2026-10-02",first.transfers.single().toDate)
-            start();field(text("实际扣款总额","実際の出金総額")+" · JPY","2000")
+            start();field(text("转出金额","出金額")+" · JPY","2000")
+            openFee();field(text("手续费金额","手数料の金額")+" · JPY","300")
             choose(text("手续费如何扣收","手数料の扱い"),2)
             choose(text("另扣手续费的账户","別途手数料の口座"),first.accounts.filter{it.active}.indexOfFirst{it.id==fee})
-            field(text("明确收取的手续费 / 可留空","確定手数料・空欄可")+" · JPY","300")
-            choose(text("资金状态","資金の状態"),0)
-            date(0,"2026-09-30",true,language);date(1,"2026-10-02",false,language);date(2,"2026-10-02",false,language)
-            target(ui.onNodeWithTag("date-field-2"))
+            date(text("到账日","入金日"),"2026-10-02",false,language);date(text("手续费预计扣收日","手数料の引落予定日"),"2026-10-02",false,language)
+            date(text("转出日","出金日"),"2026-09-30",true,language)
             shot("$theme-$language-three-dates",false)
-            target(ui.onNodeWithTag("toggle-"+text("手续费已经实际扣收","手数料は引落済み"))).performClick()
-            tap(text("保存这笔转账","この振替を保存"));tap(text("确认并保存","確認して保存"))
-            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            target(ui.onNodeWithTag("toggle-"+text("手续费已扣收","手数料は引落済み"))).performClick()
+            preview(language);confirm()
             val second=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(88000L,second.balance(second.accounts.single{it.id==from}));assertEquals(11400L,second.balance(second.accounts.single{it.id==to}));assertEquals(2200L,second.balance(second.accounts.single{it.id==fee}))
             assertEquals(600L,second.monthExpense("2026-09"));assertEquals(300L,second.monthExpense("2026-10"));assertEquals(2,second.events.size);assertEquals(5,second.postings.size)
+            // One amount between two accounts of the same currency needs no preview.
+            start();field(text("转出金额","出金額")+" · JPY","1000")
+            ui.entryAction("entry-save-button").performClick()
+            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            val direct=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
+            assertEquals(87000L,direct.balance(direct.accounts.single{it.id==from}));assertEquals(12400L,direct.balance(direct.accounts.single{it.id==to}));assertEquals(3,direct.events.size)
         }
     }
 
@@ -255,39 +243,31 @@ class TransferFlowTest {
             val book=ids[0];val from=ids[1];val to=ids[2]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.startTransfer((vm.state.value as AppState.Ready).snapshot!!,from)}
-            field(text("实际扣款总额","実際の出金総額")+" · JPY","10000")
+            field(text("转出金额","出金額")+" · JPY","10000")
+            openFee();field(text("手续费金额","手数料の金額")+" · JPY","600")
             choose(text("手续费如何扣收","手数料の扱い"),1)
-            field(text("明确收取的手续费 / 可留空","確定手数料・空欄可")+" · JPY","600")
-            target(ui.onNodeWithTag("transfer-estimate-to")).performClick()
             ui.waitUntil(10000){vm.entry.value?.toAmount=="9400"&&!vm.busy.value}
-            choose(text("资金状态","資金の状態"),2)
-            date(0,"2026-09-30",true,language);date(1,"2026-10-02",false,language)
+            toggle("from");toggle("to")
+            date(text("预计到账日","入金予定日"),"2026-10-02",false,language);date(text("预计转出日","出金予定日"),"2026-09-30",true,language)
             shot("$theme-$language-planned-state")
-            target(ui.onNodeWithTag("transfer-state-note")).assertTextEquals(text("只是计划，不修改实际余额。","予定のみ。実残高は変更しません。"))
-            shot("$theme-$language-planned-note",false)
-            tap(text("保存这笔转账","この振替を保存"));tap(text("确认并保存","確認して保存"))
-            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+            preview(language);confirm()
             fun snapshot()=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val planned=snapshot();val eventId=planned.events.single().id
             assertEquals(100000L,planned.balance(planned.accounts.single{it.id==from}));assertEquals(0L,planned.balance(planned.accounts.single{it.id==to}))
             assertEquals(0L,planned.monthExpense("2026-10"));assertFalse(planned.transfers.single().fromConfirmed);assertFalse(planned.transfers.single().toConfirmed);assertTrue(planned.postings.isEmpty());assertEquals(2,planned.storedPostings.size)
-            fun edit(){ui.onNodeWithTag("event-$eventId").performScrollTo().performClick();ui.onNodeWithTag("record-edit-button").performScrollTo().performClick();ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}}
-            fun save(){tap(text("保存转账修改","振替の変更を保存"));tap(text("确认并保存","確認して保存"));ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}}
-            edit();choose(text("资金状态","資金の状態"),3)
-            field(text("实际到账净额","実際の入金純額")+" · JPY","9300")
-            target(ui.onNodeWithTag("select-trigger-"+text("资金状态","資金の状態")))
+            fun edit(){ui.revealOnPage("event-$eventId").performClick();ui.entryAction("record-edit-button").performClick();ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}}
+            edit();toggle("to")
+            target(ui.onNodeWithTag("transfer-arrival")).performClick();field(text("到账金额","入金額")+" · JPY","9300")
             shot("$theme-$language-arrival-first-state",false)
-            target(ui.onNodeWithTag("transfer-state-note")).assertTextEquals(text("仅收款账户增加实际到账，转出账户等待确认扣款。","入金口座のみ実入金を反映。出金口座は引落確認待ち。"))
-            shot("$theme-$language-arrival-first-note",false);save()
+            preview(language);confirm()
             val received=snapshot()
             assertEquals(eventId,received.events.single().id);assertEquals(100000L,received.balance(received.accounts.single{it.id==from}));assertEquals(9300L,received.balance(received.accounts.single{it.id==to}))
             assertEquals(600L,received.monthExpense("2026-10"));assertEquals(0L,received.monthExpense("2026-09"));assertEquals(9400L,received.transfers.single().expectedToMinor)
             assertFalse(received.transfers.single().fromConfirmed);assertTrue(received.transfers.single().toConfirmed);assertEquals(1,received.postings.size);assertEquals(2,received.storedPostings.size)
-            edit();choose(text("资金状态","資金の状態"),0)
-            field(text("实际扣款总额","実際の出金総額")+" · JPY","10000");save()
-            edit()
-            target(ui.onNodeWithTag("transfer-state-note")).assertTextEquals(text("两端按各自实扣实收记账，转账本金不计消费。","両側を実額で記録。振替元金は支出に含めません。"))
-            shot("$theme-$language-confirmed-note",false);save()
+            edit();toggle("from");field(text("转出金额","出金額")+" · JPY","10000")
+            shot("$theme-$language-both-confirmed",false)
+            preview(language);confirm()
+            edit();preview(language);confirm()
             val confirmed=snapshot()
             assertEquals(eventId,confirmed.events.single().id);assertEquals(90000L,confirmed.balance(confirmed.accounts.single{it.id==from}));assertEquals(9300L,confirmed.balance(confirmed.accounts.single{it.id==to}))
             assertEquals(600L,confirmed.monthExpense("2026-10"));assertEquals(0L,confirmed.monthExpense("2026-09"));assertEquals(9400L,confirmed.transfers.single().expectedToMinor)

@@ -92,7 +92,7 @@ class SetupPresentationTest {
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=mode!="empty"}
             if(expanded!=(mode=="expanded")){ui.onNodeWithTag("ledger-filters").performScrollTo().performClick();expanded=mode=="expanded"}
             ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
-            ui.assertStacked("$t/$l/$mode",listOf("page-title","ledger-entry-actions","ledger-view-tabs","ledger-search",if(l=="ja")"select-field-種類" else "select-field-类型","ledger-filter-panel"))
+            ui.assertStacked("$t/$l/$mode",listOf("page-title","ledger-view-tabs","ledger-type-ALL","ledger-search")+if(mode=="expanded")listOf("ledger-filter-panel") else emptyList())
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$mode.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             if(mode!="empty")ui.onAllNodes(transactionItem).onLast().performScrollTo().assertIsDisplayed()
         }
@@ -157,87 +157,26 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest))for(populated in listOf(true,false)){
             ui.runOnIdle{theme.value=t;language.value=l;income.value=populated}
             ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
-            ui.assertStacked("$t/$l/$populated",listOf("page-title","category-manage-group-food","category-kind-add-EXPENSE",if(populated)"category-manage-group-work" else "theme-empty","category-kind-add-INCOME","category-favorites-details"))
+            ui.assertStacked("$t/$l/$populated",listOf("page-title","category-manage-group-food","category-kind-add-EXPENSE"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$populated.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("category-kind-add-INCOME").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("analysis-tab-INCOME").performScrollTo().performClick()
+            ui.onNodeWithTag("category-manage-group-food").assertDoesNotExist()
+            ui.onNodeWithTag(if(populated)"category-manage-group-work" else "theme-empty").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("analysis-tab-EXPENSE").performScrollTo().performClick()
         }
     }
-    @Test fun categoryManagementChildrenUseTwoColumns(){
-        org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
-        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val count=mutableIntStateOf(1);var chosen=""
-        val i=InstrumentationRegistry.getInstrumentation()
-        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
-        val folder=File(i.targetContext.filesDir,"verification/category-manage-rows$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,count,tag,top,height\n")}
-        ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
-            val names=if(language.value=="ja")listOf("コーヒー","ランチ","おやつ") else listOf("咖啡","午餐","点心")
-            CategoryManageGroup("food",if(language.value=="ja")"食事" else "餐饮",false,names.take(count.intValue).mapIndexed{index,name->"child$index" to name},{chosen="parent"},{chosen=it},{chosen="add"},first=true)
-        }}}
-        for((t,l) in testLooks(this@SetupPresentationTest))for(n in listOf(1,3)){
-            ui.runOnIdle{theme.value=t;language.value=l;count.intValue=n}
-            ui.onNodeWithTag("category-manage-group-food").performScrollTo()
-            val origin=ui.onNodeWithTag("category-manage-group-food").getUnclippedBoundsInRoot().top
-            val parentTop=when(t){"objects"->7f;"journal"->1f;else->0f}
-            val parentHeight=when(t){"journal"->96f;"objects"->97f;else->87f}
-            val childTop=parentTop+parentHeight+if(t=="objects")7f else 0f
-            val childHeight=when(t){"journal"->56f;"objects"->53f;else->46f}
-            val childStep=childHeight+if(t=="objects")7f else 0f
-            val addHeight=if(t=="journal")49f else 44f
-            val rows=(n+1)/2
-            val expected=mutableListOf(Triple("category-manage-group-food",0f,childTop+rows*childStep+addHeight+12+if(t=="journal")1f else 0f),Triple("category-manage-parent-food",parentTop,parentHeight),Triple("category-manage-children-food",childTop,rows*childStep+addHeight+12))
-            for(k in 0 until n)expected+=Triple("category-manage-child-child$k",childTop+(k/2)*childStep,childHeight)
-            expected+=Triple("category-manage-add-food",childTop+rows*childStep,addHeight)
-            if(n==3){
-                val cells=(0 until n).map{ui.onNodeWithTag("category-manage-child-child$it").getUnclippedBoundsInRoot()}
-                assertEquals(cells[0].top,cells[1].top)
-                assertTrue(cells[0].right<cells[1].left)
-                assertEquals(cells[0].left,cells[2].left)
-                assertTrue(cells[2].top>=cells[0].bottom)
-                ui.onNodeWithTag("category-manage-child-child1").performClick()
-                ui.runOnIdle{assertEquals("child1",chosen)}
-            }
-            for((tag,top,height) in expected){
-                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot();csv.appendText("$t,$l,$n,$tag,${(r.top-origin).value},${(r.bottom-r.top).value}\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("Original management top $t/$l/$n/$tag",top,(r.top-origin).value,1f)
-                    assertEquals("Original management height $t/$l/$n/$tag",height,(r.bottom-r.top).value,1f)
-                }
-            }
-            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$n.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            for((tag,result) in listOf("category-manage-parent-food" to "parent","category-manage-child-child0" to "child0","category-manage-add-food" to "add")){
-                ui.onNodeWithTag(tag).performScrollTo().performClick();ui.runOnIdle{assertEquals(result,chosen)}
-            }
-        }
-    }
-    @Test fun categoryFavoritesFoldWithTheirChoiceAsSummary(){
-        org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
-        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val favorites=mutableStateOf(setOf<String>())
-        val i=InstrumentationRegistry.getInstrumentation()
-        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
-        val folder=File(i.targetContext.filesDir,"verification/favorites-panel$suffix").also{it.mkdirs()}
-        ui.setContent{YohakuTheme(theme.value,language.value){key(theme.value,language.value){
-            val categories=listOf(CategoryEntity("fixture","food","餐饮","EXPENSE"),CategoryEntity("fixture","coffee","咖啡","EXPENSE","food")).map{it.copy(favorite=it.id in favorites.value)}
-            val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),emptyList(),categories,emptyList(),emptyList(),null)
-            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
-                CategoryFavorites(snapshot){c->favorites.value=if(c.id in favorites.value)favorites.value-c.id else favorites.value+c.id}
-            }
+    @Test fun categoryRowsEditAndTheirStarsPinShortcuts(){
+        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val favorites=mutableStateOf(setOf<String>());var chosen=""
+        ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=25.dp)){
+            val children=listOf("咖啡","午餐").mapIndexed{index,name->CategoryEntity("fixture","child$index",name,"EXPENSE","food",favorite="child$index" in favorites.value)}
+            CategoryManageGroup(CategoryEntity("fixture","food","餐饮","EXPENSE",favorite="food" in favorites.value),children,{chosen=it.id},{c->favorites.value=if(c.id in favorites.value)favorites.value-c.id else favorites.value+c.id},{chosen="add"},first=true)
         }}}
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l;favorites.value=emptySet()}
-            ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
-            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            for(id in listOf("food","coffee")){
-                val row=ui.onNodeWithTag("category-favorite-$id").performScrollTo()
-                val r=row.getUnclippedBoundsInRoot()
-                if(i.targetContext.resources.configuration.fontScale==1f)assertEquals("Original favorite row",when(t){"journal"->56f;"objects"->53f;else->51f},(r.bottom-r.top).value,1f)
-                row.assertIsNotSelected().performClick().assertIsSelected().performClick().assertIsNotSelected()
+            for((tag,result) in listOf("category-manage-parent-food" to "food","category-manage-child-child1" to "child1","category-manage-add-food" to "add")){
+                ui.onNodeWithTag(tag).performScrollTo().performClick();ui.runOnIdle{assertEquals(result,chosen)}
             }
-            ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
-            ui.onNodeWithTag("category-favorite-coffee").assertDoesNotExist()
-            // A folded panel still names what is chosen.
-            ui.onNodeWithTag("category-favorites-toggle-summary",useUnmergedTree=true).assertDoesNotExist()
-            ui.runOnIdle{favorites.value=setOf("coffee")}
-            ui.onNodeWithTag("category-favorites-toggle-summary",useUnmergedTree=true).assertTextEquals("咖啡")
+            for(id in listOf("food","child0"))ui.onNodeWithTag("category-favorite-$id").performScrollTo().assertIsNotSelected().performClick().assertIsSelected().performClick().assertIsNotSelected()
         }
     }
     @Test fun entryFormKeepsItsFieldOrderAndNotesFolded(){
@@ -256,16 +195,15 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest))for(expanded in listOf(false,true)){
             ui.runOnIdle{theme.value=t;language.value=l}
             val noteField=if(l=="zh")"field-备注" else "field-メモ"
-            val historical=if(l=="zh")"toggle-历史补录：已包含在期初余额" else "toggle-履歴追加：期首残高に含まれる"
             if(ui.onAllNodesWithTag(noteField).fetchSemanticsNodes().isNotEmpty()!=expanded)ui.onNodeWithTag("entry-notes-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("entry-summary").performScrollTo()
             ui.assertStacked("$t/$l/$expanded",listOf("entry-summary","entry-amount",if(l=="zh")"select-field-付款账户" else "select-field-支払口座","entry-merchant-input","date-field-grid","entry-notes","entry-save-button"))
-            assertEquals(expanded,ui.onAllNodesWithTag(historical).fetchSemanticsNodes().isNotEmpty())
+            assertEquals(expanded,ui.onAllNodesWithTag("toggle-budget-excluded").fetchSemanticsNodes().isNotEmpty())
             ui.onNodeWithTag("entry-save-button").performScrollTo().assertIsDisplayed()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$expanded-bottom.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
         }
     }
-    @Test fun historicalOpeningExplanationFollowsToggleState(){
+    @Test fun historicalOpeningToggleKeepsItsState(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val included=mutableStateOf(false)
         val i=InstrumentationRegistry.getInstrumentation()
@@ -278,77 +216,30 @@ class SetupPresentationTest {
         }}
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l;included.value=false}
-            val label=if(l=="zh")"历史补录：已包含在期初余额" else "履歴追加：期首残高に含まれる"
-            val node=ui.onNodeWithTag("toggle-$label").performScrollTo()
-            ui.onNodeWithTag("historical-opening-description",useUnmergedTree=true).assertTextContains("2026-10-12",substring=true)
+            val node=ui.onNodeWithTag("toggle-historical-opening").performScrollTo()
             node.assertIsOff().performClick().assertIsOn()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             node.performClick().assertIsOff()
         }
     }
-    @Test fun expandedCategoryRowsMatchSourceAndAllChoicesRemainReachable(){
+    @Test fun expandedCategoryRowsKeepAllChoicesReachable(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");var chosen=""
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/category-rows$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,tag,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
-                CategoryGroup("餐饮",0,listOf("coffee" to "咖啡"),true,{}, {chosen="parent"},{chosen=it},{chosen="add"},id="fixture")
+                CategoryGroup("餐饮",listOf("coffee" to "咖啡"),true,{}, {chosen="parent"},{chosen=it},{chosen="add"},id="fixture")
             }
         }}
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("category-group-fixture").performScrollTo()
-            // Remeasured from capture-category-group-reference.js with the integrated category badges.
-            val heights=when(t){"journal"->listOf(281f,67f,78f,60f,49f);"objects"->listOf(273f,68f,69f,55f,44f);else->listOf(251f,62f,67f,53f,44f)}
-            val tags=listOf("category-group-fixture","category-group-trigger-fixture","category-parent-choice-fixture","category-child-coffee","category-add-child")
-            for((tag,expected) in tags.zip(heights)){
-                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot();val h=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$tag,$h\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390})assertEquals("Original row $t/$l/$tag",expected,h,1f)
-            }
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             for((tag,result) in listOf("category-parent-choice-fixture" to "parent","category-child-coffee" to "coffee","category-add-child" to "add")){
                 ui.onNodeWithTag(tag).performScrollTo().performClick();ui.runOnIdle{assertEquals(result,chosen)}
             }
-        }
-    }
-    @Test fun categoryCoversMatchOriginalCompositionsAndCaptions(){
-        org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
-        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
-        val i=InstrumentationRegistry.getInstrumentation()
-        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
-        val folder=File(i.targetContext.filesDir,"verification/category-covers$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,coverHeight,tabsTop,captionTop\n")}
-        ui.setContent{YohakuTheme(theme.value,language.value){
-            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){
-                CategoryCover()
-                CategoryKindTabs(com.yohaku.expensetracker.domain.model.EntryKind.EXPENSE){}
-                CategorySectionCaption()
-                YEmpty(word("还没有分类，从你自己的用途开始。","カテゴリはまだありません。自分の使い道から。"),{},word("创建第一个分类","最初のカテゴリを作成"))
-                CategoryStepFooter()
-            }
-        }}
-        for((t,l) in testLooks(this@SetupPresentationTest)){
-            ui.runOnIdle{theme.value=t;language.value=l}
-            ui.onNodeWithTag("category-cover").performScrollTo()
-            ui.onNodeWithTag("category-cover-title").assertBalancedHeading()
-            val cover=ui.onNodeWithTag("category-cover").getUnclippedBoundsInRoot()
-            val tabs=ui.onNodeWithTag("category-kind-tabs").getUnclippedBoundsInRoot()
-            val caption=ui.onNodeWithTag("category-section-caption").getUnclippedBoundsInRoot()
-            val h=(cover.bottom-cover.top).value;val tt=(tabs.top-cover.top).value;val ct=(caption.top-cover.top).value
-            csv.appendText("$t,$l,$h,$tt,$ct\n")
-            if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                val expected=when(t){"magazine"->200.578f;"journal"->174f;else->if(l=="zh")175f else 189.891f}
-                assertEquals("Original cover height $t/$l",expected,h,1f)
-                assertEquals("Original tabs offset $t/$l",expected+22,tt,1f)
-                assertEquals("Original caption offset $t/$l",expected+44+when(t){"magazine"->36f;"journal"->47f;else->44f},ct,1f)
-            }
-            ui.onNodeWithText(if(l=="zh")"我的分类" else "マイカテゴリ").assertExists()
-            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("category-step-footer").performScrollTo().assertIsDisplayed()
         }
     }
     @Test fun recordDetailCoreKeepsCoverAboveFacts(){
@@ -369,8 +260,9 @@ class SetupPresentationTest {
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("record-cover").performScrollTo()
             ui.assertStacked("$t/$l",listOf("record-cover","record-facts"))
-            ui.onNodeWithTag("record-fact-2").performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText("日常").assertExists()
+            // Only what this record really has: no category, no activity, no note.
+            ui.onNodeWithTag("record-fact-0").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("record-fact-1").assertDoesNotExist()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
         }
     }

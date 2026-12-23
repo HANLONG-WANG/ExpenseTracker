@@ -655,7 +655,7 @@ class StatementFileWorkflowTest {
             assertEquals("1000",vm.entry.value!!.amount);assertEquals("15",vm.entry.value!!.feeAmount)
             assertFalse(vm.entry.value!!.fromConfirmed);assertTrue(vm.entry.value!!.feeConfirmed)
             shot("$theme-$language-separate-fee-editor")
-            ui.onNode(hasText(text("保存转账修改","振替の変更を保存"))and hasClickAction()).performScrollTo().performClick()
+            ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){!vm.busy.value&&vm.entryReview.value!=null}
             ui.onNode(hasText(text("确认并保存","確認して保存"))and hasClickAction()).performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value&&vm.entry.value==null&&vm.entryReview.value==null}
@@ -702,7 +702,7 @@ class StatementFileWorkflowTest {
         val transferFile=source(target,arrival);save(transferFile)
         ui.runOnIdle{vm.selectedStatementBatch.value=transferFile.file_id}
         pageClick("statement-actual-${arrival.row_id}");click("statement-confirm-actual-$transfer")
-        ui.onNode(hasText("振替の変更を保存")and hasClickAction()).performScrollTo().performClick();confirmNormalEntryReview()
+        ui.entryAction("entry-save-button").performClick();confirmNormalEntryReview()
         snapshot=state()
         assertEquals(2,snapshot.events.size);assertEquals(6850L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(1000L,snapshot.balance(snapshot.accounts.first{it.id==target}))
         val posted=snapshot.reconciliationPostings().filter{it.eventId==transfer}
@@ -757,10 +757,10 @@ class StatementFileWorkflowTest {
         ui.runOnIdle{vm.selectedStatementBatch.value=file.file_id;vm.navigate("statements")}
         fun choose(row:StatementRow,index:Int) {pageClick("statement-supplement-${row.row_id}");click("statement-supplement-kind");click("select-option-"+text("补记类型","記録の種類")+"-$index")}
         choose(outgoing,2);click("statement-start-supplement")
-        ui.onNode(hasText(text("继续已有草稿","既存の下書きを続ける"))and hasClickAction()).assertExists()
+        ui.onNodeWithTag("draft-resume").assertExists()
         assertEquals("77",state().draft!!.amount);assertEquals(1,state().events.size)
         shot("$theme-$language-existing-draft")
-        ui.onNode(hasText(text("放弃草稿，打开流水表单","下書きを破棄して明細フォームを開く"))and hasClickAction()).performScrollTo().performClick()
+        ui.onNodeWithTag("draft-replace").assert(hasText(text("放弃草稿，按流水记账","下書きを破棄して明細から記録"))).performClick()
         ui.waitUntil(10000){!vm.busy.value&&vm.entry.value?.kind==EntryKind.TRANSFER}
         assertEquals(ids[1],vm.entry.value!!.accountId);assertEquals("1000",vm.entry.value!!.amount);assertNull(vm.entry.value!!.toAccountId)
         ui.runOnIdle{vm.leaveEntry(book,false,"statements")}

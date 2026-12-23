@@ -31,8 +31,8 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     Column(Modifier.fillMaxWidth().testTag("refund-source").then(frame)) {
         YText(original.merchant.ifBlank{word("原消费","元の購入")},if(t.id=="journal")22 else 17,weight=FontWeight.Medium,lineHeightMultiplier=1.8f,cssLineBox=true)
-        YText(original.date+" · "+s.accountMoney(original).display(),10,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
-        YText(word("原币","原通貨")+" "+Money(Currency.valueOf(original.currency),original.amountMinor).display(),10,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+        YText(original.date+" · "+s.accountMoney(original).display(),11,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+        YText(word("原币","原通貨")+" "+Money(Currency.valueOf(original.currency),original.amountMinor).display(),11,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
     }
 }
 

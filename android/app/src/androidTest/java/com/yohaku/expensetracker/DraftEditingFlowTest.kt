@@ -2,6 +2,7 @@ package com.yohaku.expensetracker
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,40 +57,17 @@ class DraftEditingFlowTest {
     private fun waitFor(text:String){ui.waitUntil(10000){ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()}}
     private fun tap(text:String){waitFor(text);ui.onNodeWithText(text).performScrollTo().performClick()}
     private fun snapshot(id:String)=runBlocking {repo.snapshot(repo.dao.book(id)!!).first()}
-    @Test fun categoryCreationAndFixedParentBodiesMatchSource(){
-        val i=InstrumentationRegistry.getInstrumentation()
-        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
-        val folder=java.io.File(i.targetContext.filesDir,"verification/category-create$suffix").also{it.mkdirs()}
-        val csv=java.io.File(folder,"dimensions.csv").also{if (visualEnabled()) it.writeText("theme,language,fixed,tag,top,height\n")}
+    @Test fun categoryEditorOpensForNewAndForParentsWithChildren(){
         val root=snapshot(a).categories.first{it.id==category}.parentId!!
         for((theme,language) in testLooks(this@DraftEditingFlowTest))for(fixed in listOf(false,true)){
-            val ja=language=="ja"
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.navigate("categories")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
             if(fixed)ui.onNodeWithTag("category-manage-parent-$root").performScrollTo().performClick()
-            else ui.onAllNodesWithText(if(ja)"＋ 親カテゴリを追加" else "＋ 添加一级分类").onFirst().performScrollTo().performClick()
-            val origin=ui.onNodeWithTag("sheet-body-content").getUnclippedBoundsInRoot().top
-            val noteTop=if(theme=="objects")29f else 0f
-            val noteHeight=if(ja)41.78125f else 20.890625f
-            val nameHeight=if(theme=="journal")67f else 72f
-            val parentHeight=if(fixed)when(theme){"journal"->56.797f;"objects"->53f;else->55f} else if(theme=="objects")71f else 72f
-            val nameTop=noteTop+noteHeight+16
-            // capture-category-create/fixed-parent-reference.js; fixed fixture uses the auto-recommended tools-kitchen-2.
-            val iconTop=nameTop+nameHeight+16
-            val iconHeight=if(fixed)when(theme){"journal"->144.59375f;"objects"->149f;else->140f} else when(theme){"journal"->97.59375f;"objects"->95f;else->94f}
-            val parentTop=iconTop+iconHeight+if(fixed)20 else 16
-            // The P23 management link is a formal extension below the unchanged source fields.
-            val managementHeight=if(fixed)ui.onNodeWithTag("category-manage").getUnclippedBoundsInRoot().let{(it.bottom-it.top).value} else 0f
-            val saveTop=parentTop+parentHeight+(if(fixed)35+16+managementHeight else 31f)
-            val expected=listOf(Triple("category-editor-intro",noteTop,noteHeight),Triple(if(ja)"field-group-カテゴリ名" else "field-group-分类名称",nameTop,nameHeight),Triple("category-icon-field",iconTop,iconHeight),Triple(if(fixed)"category-parent-fixed" else if(ja)"select-field-階層" else "select-field-分类层级",parentTop,parentHeight),Triple("category-editor-save",saveTop,when(theme){"journal"->50f;"objects"->52f;else->48f}))
-            for((tag,top,height) in expected){
-                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-                if (visualEnabled()) csv.appendText("$theme,$language,$fixed,$tag,${(r.top-origin).value},${(r.bottom-r.top).value}\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("Original category create top $theme/$language/$tag",top,(r.top-origin).value,1f)
-                    assertEquals("Original category create height $theme/$language/$tag",height,(r.bottom-r.top).value,1f)
-                }
-            }
+            else ui.onNodeWithTag("category-kind-add-EXPENSE").performScrollTo().performClick()
+            // A parent that still has children cannot be moved under another one.
+            ui.onNodeWithTag("category-parent-fixed").run{if(fixed)assertExists() else assertDoesNotExist()}
+            ui.onNodeWithTag("category-parent").run{if(fixed)assertDoesNotExist() else assertExists()}
+            for(tag in listOf("category-archive","category-delete"))ui.onNodeWithTag(tag).run{if(fixed)assertExists() else assertDoesNotExist()}
             ui.onNodeWithTag("category-editor-save").performScrollTo().assertIsDisplayed()
             captureScreen("category-create","$theme-$language-$fixed")
             ui.onNodeWithText("×").performClick()
@@ -111,10 +89,10 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.editEntry(snapshot(a),snapshot(a).events.single())}
             ui.onNodeWithTag("entry-reselect").performScrollTo().performClick()
             ui.onNodeWithTag("field-カテゴリを検索").performScrollTo().performTextReplacement("飲み物")
-            ui.onNodeWithTag("category-child-$category").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("category-result-$category").performScrollTo().assertIsDisplayed().assert(hasText("$parentName / $childName"))
             captureScreen("long-category","$theme-picker")
-            ui.onNodeWithTag("category-child-$category").performClick()
-            ui.onNodeWithTag("field-お店 / 買ったもの").performScrollTo().performTextReplacement(merchant)
+            ui.onNodeWithTag("category-result-$category").performClick()
+            ui.onNodeWithTag("field-お店").performScrollTo().performTextReplacement(merchant)
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entry.value==null}
             val saved=snapshot(a)
@@ -194,7 +172,7 @@ class DraftEditingFlowTest {
         ui.runOnIdle{vm.startEntry(snapshot(a));vm.changeEntry(a,vm.entry.value!!.copy(categoryId=category));vm.navigate("entry")}
         ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
         ui.onNodeWithText("这笔还未保存").assertDoesNotExist()
-        tap("喫茶と余白");tap("↺ 编辑记录")
+        tap("喫茶と余白");ui.entryAction("record-edit-button").performClick()
         ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"&&!vm.busy.value}
         assertEquals(1,snapshot(a).events.single().revision)
         ui.onNodeWithText("×").performClick()
@@ -209,7 +187,7 @@ class DraftEditingFlowTest {
         assertNull(vm.entry.value!!.categoryId)
         ui.onNodeWithTag("header-settings").performScrollTo().performClick()
         ui.onNodeWithText("这笔还未保存").assertIsDisplayed()
-        tap("保留草稿并返回")
+        ui.onNodeWithTag("entry-leave-keep").performClick()
         ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="settings"&&!vm.busy.value}
         val kept=requireNotNull(snapshot(a).draft)
         assertNull(kept.categoryId);assertEquals("100",kept.amount)
@@ -239,26 +217,26 @@ class DraftEditingFlowTest {
     }
     @Test fun editSurvivesThemeAndLanguageSwitchAndCancelKeepsOriginal() {
         tap("喫茶と余白")
-        tap("↺ 编辑记录")
+        ui.entryAction("record-edit-button").performClick()
         ui.onNodeWithTag("field-金额 · JPY").performTextReplacement("680")
         ui.onNodeWithTag("header-settings").performScrollTo().performClick()
-        tap("保留草稿并返回")
+        ui.onNodeWithTag("entry-leave-keep").performClick()
         ui.onNodeWithTag("settings-appearance").performScrollTo().performClick()
         ui.onNodeWithTag("theme-choice-journal").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme=="journal"}
         ui.onNodeWithTag("page-back").performScrollTo().performClick()
         ui.onNodeWithTag("language-1").performScrollTo().performClick()
         ui.runOnIdle{vm.navigate("detail");vm.resumeEntry(snapshot(a))}
-        waitFor("金額 · JPY")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("field-金額 · JPY").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("field-金額 · JPY").assertTextEquals("680")
         ui.onNodeWithText("×").performClick()
-        tap("編集を続ける")
+        ui.onNodeWithTag("sheet-close").performClick()
         ui.onNodeWithTag("field-金額 · JPY").assertTextEquals("680")
         ui.onNodeWithText("×").performClick()
         tap("変更を破棄")
         ui.waitUntil(10000){vm.entry.value==null}
         assertEquals(300L,snapshot(a).events.single().amountMinor)
-        tap("↺ 記録を編集")
+        ui.entryAction("record-edit-button").performClick()
         ui.onNodeWithTag("field-金額 · JPY").performTextReplacement("680")
         ui.waitUntil(10000){!vm.busy.value}
         ui.entryAction("entry-save-button").performClick()
@@ -268,7 +246,7 @@ class DraftEditingFlowTest {
         assertEquals(2,saved.events.single().revision)
         assertEquals(9320L,saved.balance(saved.accounts.single()))
         assertEquals(680L,saved.events.single().baseMinor)
-        assertEquals("元の記録に変更を保存",vm.notice.value?.ja)
+        assertEquals("更新しました",vm.notice.value?.ja)
     }
     @Test fun switchingBooksKeepsDraftOnlyInItsOwnBook() {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
@@ -279,7 +257,8 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
         tap("別の生活")
         captureScreen("draft-switch-prompt","default")
-        tap("继续编辑")
+        ui.onNodeWithTag("draft-summary").assert(hasAnyDescendant(hasText("¥777")))
+        ui.onNodeWithTag("sheet-close").performClick()
         ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("777")
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
         tap("別の生活")
@@ -294,22 +273,21 @@ class DraftEditingFlowTest {
         assertEquals(category,vm.entry.value!!.categoryId)
         assertEquals(1,snapshot(a).events.size)
     }
-    @Test fun resumedEditCancelOpensOriginalDetailThenReturnsHome(){
+    @Test fun resumedEditCancelAsksThenReturnsWhereItWasResumed(){
         ui.runOnIdle{vm.appearance(a,theme="journal",language="ja")}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language=="ja"}
         val before=snapshot(a).visibleEvents.single()
-        tap("喫茶と余白");ui.onNodeWithTag("record-edit-button").performScrollTo().performClick()
+        tap("喫茶と余白");ui.entryAction("record-edit-button").performClick()
         ui.onNodeWithTag("field-金額 · JPY").performTextReplacement("999")
-        ui.onNodeWithText("×").performClick();tap("下書きを残して戻る")
+        ui.onNodeWithText("×").performClick();ui.onNodeWithTag("entry-leave-keep").performClick()
         ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"}
         ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.route.value=="home"}
         ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         assertEquals(event,vm.entry.value!!.id);assertEquals("999",vm.entry.value!!.amount)
         ui.entryAction("entry-cancel-edit").performClick()
-        ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"}
+        ui.onNodeWithTag("entry-leave-discard").performClick()
+        ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="home"}
         assertEquals(before,snapshot(a).visibleEvents.single());assertNull(snapshot(a).draft)
-        ui.onNodeWithTag("record-detail-core").assertExists()
-        ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.route.value=="home"}
     }
     @Test fun inlineEditCancelReturnsToOriginalDetailAndSaveRevisesSameId(){
         for((theme,language) in testLooks(this@DraftEditingFlowTest)){
@@ -318,7 +296,7 @@ class DraftEditingFlowTest {
             val before=snapshot(a).visibleEvents.single()
             ui.revealOnPage("event-"+event).performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("record-edit-button").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("record-edit-button").performScrollTo().performClick()
+            ui.entryAction("record-edit-button").performClick()
             ui.onNodeWithTag(if(language=="zh")"field-金额 · JPY" else "field-金額 · JPY").performTextReplacement("999")
             ui.onNodeWithTag("entry-save-button").assert(hasText((if(language=="zh")"保存修改" else "変更を保存")+"  ¥999"))
             // From the top of the form the save line floats at the sheet bottom.
@@ -333,12 +311,13 @@ class DraftEditingFlowTest {
             assertEquals("Cancel as tall as save",(save.bottom-save.top).value,(rect.bottom-rect.top).value,1f)
             captureScreen("edit-cancel","$theme-$language")
             ui.onNodeWithTag("entry-cancel-edit").performClick()
+            ui.onNodeWithTag("entry-leave-discard").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"}
             assertEquals(before,snapshot(a).visibleEvents.single());assertNull(snapshot(a).draft)
             ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.route.value=="ledger"}
             ui.revealOnPage("event-"+event).performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("record-edit-button").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("record-edit-button").performScrollTo().performClick()
+            ui.entryAction("record-edit-button").performClick()
             val amount=before.amountMinor+100
             ui.onNodeWithTag(if(language=="zh")"field-金额 · JPY" else "field-金額 · JPY").performTextReplacement(amount.toString())
             ui.entryAction("entry-save-button").performClick()
@@ -389,7 +368,7 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("event-"+event).assertDoesNotExist();extras.forEach{ui.onNodeWithTag("event-"+it).assertExists()}
             assertEquals("Original row gap $theme/$language",if(theme=="objects")8f else 0f,(second.top-first.bottom).value,1f)
             ui.onNodeWithTag("event-"+expense).performClick()
-            waitFor(if(language=="zh")"这一笔的详情" else "この一筆の詳細")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("record-detail-core").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.route.value=="home"}
             ui.runOnIdle{vm.navigate("accounts")}
             ui.onNodeWithTag("account-"+account).performScrollTo().performClick()
@@ -440,31 +419,31 @@ class DraftEditingFlowTest {
         }
         assertEquals(9700L,snapshot(a).balance(snapshot(a).accounts.first{it.id==account}))
     }
-    @Test fun ledgerEntryActionsRespectExistingDraftAndRequestedKind(){
+    @Test fun addingWithAnExistingDraftAsksAndKeepsItUntilReplaced(){
         for(theme in testLooks(this@DraftEditingFlowTest).map { it.first }.distinct()){
             runBlocking{repo.saveDraft(a,EntryDraft(kind=EntryKind.EXPENSE,accountId=account,categoryId=category,amount="777"))}
             ui.runOnIdle{vm.appearance(a,theme=theme,language="zh");vm.navigate("ledger")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.let{it.book.theme==theme&&it.draft?.amount=="777"}==true}
-            ui.onNodeWithTag("ledger-entry-INCOME").performScrollTo().performClick()
+            ui.onNodeWithTag("nav-add").performClick()
             waitFor("还有一笔草稿")
-            ui.onNodeWithText("×").performClick()
+            ui.onNodeWithTag("draft-summary").assert(hasAnyDescendant(hasText("¥777")))
+            captureScreen("draft-conflict",theme)
+            ui.onNodeWithTag("sheet-close").performClick()
             assertEquals("777",snapshot(a).draft?.amount)
-            ui.onNodeWithTag("ledger-entry-INCOME").performClick()
-            tap("继续这笔草稿")
+            ui.onNodeWithTag("nav-add").performClick()
+            ui.onNodeWithTag("draft-resume").performClick()
             ui.waitUntil(10000){vm.route.value=="entry"}
             assertEquals(EntryKind.EXPENSE,vm.entry.value?.kind)
             assertEquals("777",vm.entry.value?.amount)
             ui.runOnIdle{vm.leaveEntry(a,true,"ledger")}
             ui.waitUntil(10000){vm.route.value=="ledger"}
-            ui.onNodeWithTag("ledger-entry-INCOME").performScrollTo().performClick()
-            tap("放弃草稿，记新的一笔")
-            ui.waitUntil(10000){vm.route.value=="category-picker"&&vm.entry.value?.kind==EntryKind.INCOME}
+            ui.onNodeWithTag("nav-add").performClick()
+            ui.onNodeWithTag("draft-replace").performClick()
+            ui.waitUntil(10000){vm.route.value=="category-picker"&&vm.entry.value?.kind==EntryKind.EXPENSE}
+            ui.onNodeWithTag("category-kind-INCOME").performScrollTo().performClick()
+            ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.INCOME}
             assertNull(vm.entry.value?.categoryId)
             assertEquals("",vm.entry.value?.amount)
-            ui.runOnIdle{vm.leaveEntry(a,false,"ledger")}
-            ui.waitUntil(10000){vm.route.value=="ledger"&&(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
-            ui.onNodeWithTag("ledger-entry-EXPENSE").performScrollTo().performClick()
-            ui.waitUntil(10000){vm.route.value=="category-picker"&&vm.entry.value?.kind==EntryKind.EXPENSE}
             ui.runOnIdle{vm.leaveEntry(a,false,"ledger")}
             ui.waitUntil(10000){vm.route.value=="ledger"&&(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
             assertEquals(1,snapshot(a).events.size)
@@ -509,10 +488,10 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("select-option-分类-2").performScrollTo().performClick()
             ui.revealOnPage("event-"+event).assertIsDisplayed()
             ui.onNodeWithTag("event-"+second).assertDoesNotExist()
-            ui.revealOnPage(hasText("清除筛选")).performClick()
+            ui.revealOnPage("ledger-clear-filters").performClick()
             ui.revealOnPage("ledger-filters").performClick()
             ui.revealOnPage("event-"+event).performClick()
-            waitFor("这一笔的详情")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("record-detail-core").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText("×").performClick()
             ui.waitUntil(10000){vm.route.value=="ledger"}
         }
@@ -533,15 +512,16 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("category-parent-choice-$other").assertExists()
             val search=ui.onNodeWithTag(if(language=="zh")"field-搜索分类" else "field-カテゴリを検索")
             search.performScrollTo().performTextReplacement("咖啡")
-            ui.onNodeWithTag("category-group-$root").assertExists()
+            // Results are one flat list with full paths; the groups step aside.
+            ui.onNodeWithTag("category-result-$category").assertExists().assert(hasText(snapshot(a).path(category)))
+            ui.onNodeWithTag("category-group-$root").assertDoesNotExist()
             ui.onNodeWithTag("category-group-$other").assertDoesNotExist()
-            ui.onNodeWithTag("category-parent-choice-$root").assertExists()
             search.performTextReplacement("不存在的分类")
             ui.onNodeWithTag("category-no-results").performScrollTo().assertIsDisplayed()
-            ui.onAllNodesWithTag("category-group-$root").assertCountEquals(0)
+            ui.onNodeWithTag("category-new").assertExists()
             search.performScrollTo().performTextReplacement("咖啡")
             captureScreen("category-search","$theme-$language")
-            ui.onNodeWithTag("category-child-$category").performScrollTo().performClick()
+            ui.onNodeWithTag("category-result-$category").performScrollTo().performClick()
             ui.waitUntil(10000){vm.route.value=="entry"}
             assertEquals(category,vm.entry.value!!.categoryId)
             assertEquals(1,snapshot(a).visibleEvents.size);assertEquals(9700L,snapshot(a).balance(snapshot(a).accounts.single()))
@@ -558,10 +538,10 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme==theme}
             ui.runOnIdle{vm.startEntry(snapshot(a))}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("category-cover").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("category-group-$root").fetchSemanticsNodes().isNotEmpty()}
             tap("餐饮")
             captureScreen("category-picker",theme)
-            tap("餐饮 / 未细分")
+            ui.onNodeWithTag("category-parent-choice-$root").performScrollTo().performClick()
             ui.waitUntil(10000){vm.route.value=="entry"}
             assertEquals(root,vm.entry.value!!.categoryId)
             // A fresh draft goes straight to the amount with the keyboard up.
@@ -570,8 +550,8 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.leaveEntry(a,false)}
             ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="home"}
             ui.runOnIdle{vm.startEntry(snapshot(a))}
-            waitFor("我的常用 · 一步选择")
-            ui.onAllNodesWithTag("category-shortcut-"+category).onFirst().performScrollTo().performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("category-shortcuts").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("category-shortcut-"+category).performScrollTo().performClick()
             ui.waitUntil(10000){vm.route.value=="entry"}
             assertEquals(category,vm.entry.value!!.categoryId)
             ui.runOnIdle{vm.leaveEntry(a,false)}
@@ -587,11 +567,10 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme==theme}
             ui.runOnIdle{vm.editEntry(before,before.events.single())}
-            waitFor("金额 · JPY")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("field-金额 · JPY").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("field-金额 · JPY").performTextReplacement("680")
             ui.onNodeWithTag("entry-reselect").performScrollTo().performClick()
-            waitFor("餐饮 / 未细分")
-            tap("餐饮 / 未细分")
+            ui.onNodeWithTag("category-parent-choice-$root").performScrollTo().performClick()
             ui.waitUntil(10000){vm.route.value=="entry"}
             ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("680").assertIsNotFocused()
             assertEquals(root,vm.entry.value!!.categoryId)
@@ -625,7 +604,7 @@ class DraftEditingFlowTest {
             ui.onAllNodesWithTag("select-option-$accountLabel-1").assertCountEquals(0)
             ui.onNodeWithTag("select-option-$accountLabel-0").performClick()
             ui.onNodeWithTag(if(ja)"field-金額 · JPY" else "field-金额 · JPY").performScrollTo().performTextInput("4250")
-            ui.onNodeWithTag(if(ja)"field-名称 / 内容" else "field-名称 / 说明").performScrollTo().performTextInput("手动收入")
+            ui.onNodeWithTag("field-名称").performScrollTo().performTextInput("手动收入")
             ui.waitUntil(10000){!vm.busy.value}
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="ledger"}
@@ -633,9 +612,7 @@ class DraftEditingFlowTest {
             assertEquals(before.balance(before.accounts.first{it.id==account})+4250,after.balance(after.accounts.first{it.id==account}))
             assertEquals(4000L,after.balance(after.accounts.first{it.id==credit}))
             assertEquals(5000L,after.book.budgetMinor)
-            val typeLabel=if(ja)"種類" else "类型"
-            ui.onNodeWithTag("select-trigger-"+typeLabel).performScrollTo().performClick()
-            ui.onNodeWithTag("select-option-$typeLabel-2").performScrollTo().performClick()
+            ui.onNodeWithTag("ledger-type-INCOME").performScrollTo().performClick()
             ui.onNodeWithTag("event-"+event).assertDoesNotExist()
             val saved=after.visibleEvents.first{it.kind=="INCOME"}
             ui.onNodeWithTag("event-"+saved.id).assertExists()
@@ -667,7 +644,7 @@ class DraftEditingFlowTest {
                 }
                 captureScreen("impact-types","$theme-$language-${if(id==income)"income" else "opening"}")
                 val before=snapshot(a)
-                tap(if(language=="ja")"ごみ箱へ移動" else "确认移至回收站")
+                ui.onNodeWithTag("confirm-entry-lifecycle").performScrollTo().performClick()
                 ui.waitUntil(10000){snapshot(a).events.first{it.id==id}.deletedAt!=null}
                 if(id==historical)assertEquals(before.balance(before.accounts.single()),snapshot(a).balance(snapshot(a).accounts.single()))
                 runBlocking{repo.restoreEntry(a,id)}
@@ -729,11 +706,11 @@ class DraftEditingFlowTest {
     }
     @Test fun discardWhileSwitchingBookDoesNotChangeOriginalRecord() {
         tap("喫茶と余白")
-        tap("↺ 编辑记录")
+        ui.entryAction("record-edit-button").performClick()
         ui.onNodeWithTag("field-金额 · JPY").performTextReplacement("680")
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
         tap("別の生活")
-        tap("放弃草稿并切换")
+        ui.onNodeWithTag("entry-leave-discard").performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b&&vm.entry.value==null}
         val source=snapshot(a)
         assertNull(source.draft)
@@ -765,14 +742,14 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("event-"+later).assertExists()
         ui.onNodeWithTag("date-field-0").performScrollTo().performClick()
         ui.onNodeWithText("25").performScrollTo().performClick()
-        waitFor("结束日期不能早于开始日期。")
+        waitFor("结束日期不能早于开始日期")
         ui.onNodeWithTag("event-"+later).assertDoesNotExist()
-        tap("清除筛选")
+        ui.onNodeWithTag("ledger-clear-filters").performScrollTo().performClick()
         ui.onNodeWithTag("event-"+event).assertExists()
         ui.onNodeWithTag("event-"+later).assertExists()
         ui.onNodeWithTag("select-trigger-日期范围").performScrollTo().performClick()
         ui.onNodeWithTag("select-option-日期范围-2").performScrollTo().performClick()
-        ui.onAllNodesWithText("结束日期不能早于开始日期。").assertCountEquals(0)
+        ui.onAllNodesWithText("结束日期不能早于开始日期").assertCountEquals(0)
         val saved=snapshot(a)
         assertEquals(2,saved.events.size)
         assertEquals(9500L,saved.balance(saved.accounts.single()))
@@ -832,14 +809,13 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("nav-home").assertIsNotSelected()
             captureScreen("navigation",theme)
             ui.onNodeWithTag("nav-add").performClick()
-            ui.waitUntil(10000){ui.onAllNodesWithTag("category-cover").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("category-kind-tabs").fetchSemanticsNodes().isNotEmpty()}
             assertEquals("category-picker",vm.route.value)
             ui.runOnIdle{vm.leaveEntry(a,false)}
             ui.waitUntil(10000){vm.entry.value==null}
         }
     }
     @Test fun categoryManagementEditsFavoritesAndCreatesSeparateIncomeWithoutChangingLedger(){
-        val sizes=mutableListOf<String>()
         val root=snapshot(a).categories.first{it.id==category}.parentId!!
         for((theme,language) in testLooks(this@DraftEditingFlowTest)){
             val ja=language=="ja"
@@ -847,49 +823,42 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme,language=if(ja)"ja" else "zh");vm.navigate("categories")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
             val nameTag=if(ja)"field-カテゴリ名" else "field-分类名称"
-            val save=if(ja)"カテゴリを保存" else "保存分类"
+            fun save()=ui.onNodeWithTag("category-editor-save").performScrollTo().performClick()
             val before=snapshot(a)
             // The editor stays up until its save has settled; opening the next one earlier lets that close hit the new editor.
             fun editorClosed(){ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("theme-sheet").fetchSemanticsNodes().isEmpty()}}
             fun enterName(value:String){ui.waitUntil(10000){ui.onAllNodesWithTag(nameTag).fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag(nameTag).performTextReplacement(value)}
-            ui.onNodeWithTag("category-manage-parent-$root").performScrollTo()
-            val context=InstrumentationRegistry.getInstrumentation().targetContext
-            val rect=ui.onNodeWithTag("category-manage-parent-$root").fetchSemanticsNode().boundsInRoot
-            val density=context.resources.displayMetrics.density
-            sizes+="$theme,$language,${rect.width/density},${rect.height/density}"
-            if(context.resources.configuration.fontScale==1f)assertEquals(when(theme){"journal"->96f;"objects"->97f;else->87f},rect.height/density,1f)
-            ui.onNodeWithTag("category-manage-parent-$root").performClick()
-            ui.onNodeWithText(if(ja)"子カテゴリがあるため親カテゴリを保持。" else "已有子分类，保持为一级分类。").assertExists()
+            ui.onNodeWithTag("category-manage-parent-$root").performScrollTo().assertHeightIsAtLeast(44.dp).performClick()
+            ui.onNodeWithTag("category-parent-fixed").assertExists()
             enterName("取消的用途")
             ui.onNodeWithText("×").performClick();editorClosed()
             assertEquals(before.categories.first{it.id==root}.name,snapshot(a).categories.first{it.id==root}.name)
             if(!snapshot(a).categories.first{it.id==category}.favorite){
-                ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
                 ui.onNodeWithTag("category-favorite-$category").performScrollTo().performClick()
                 ui.waitUntil(10000){snapshot(a).categories.first{it.id==category}.favorite}
             }
             ui.onNodeWithTag("category-manage-child-$category").performScrollTo().performClick()
-            ui.onNodeWithTag("category-parent-fixed").assertExists()
+            ui.onNodeWithTag("category-parent").assertExists()
             enterName("一杯 $variant")
-            ui.onNodeWithTag(if(ja)"toggle-よく使うカテゴリ" else "toggle-常用分类").assertDoesNotExist()
             captureScreen("category-editor",variant)
-            tap(save)
+            save()
             ui.waitUntil(10000){snapshot(a).categories.first{it.id==category}.name=="一杯 $variant"}
             editorClosed()
             assertTrue(snapshot(a).categories.first{it.id==category}.favorite)
             ui.onNodeWithTag("category-manage-add-$root").performScrollTo().performClick()
             enterName("軽食 $variant")
-            tap(save)
+            save()
             ui.waitUntil(10000){snapshot(a).categories.any{it.name=="軽食 $variant"}}
             editorClosed()
             assertEquals(root,snapshot(a).categories.first{it.name=="軽食 $variant"}.parentId)
-            ui.onAllNodesWithText(if(ja)"＋ 親カテゴリを追加" else "＋ 添加一级分类").onLast().performScrollTo().performClick()
+            ui.onNodeWithTag("analysis-tab-INCOME").performScrollTo().performClick()
+            // The first income category starts from the empty page, later ones from the add button.
+            if(before.categories.any{it.kind==EntryKind.INCOME.name})ui.onNodeWithTag("category-kind-add-INCOME").performScrollTo().performClick() else tap(if(ja)"カテゴリを追加" else "添加分类")
             enterName("兼职 $variant")
-            tap(save)
+            save()
             ui.waitUntil(10000){snapshot(a).categories.any{it.name=="兼职 $variant"}}
             editorClosed()
             val incomeId=snapshot(a).categories.first{it.name=="兼职 $variant"}.id
-            if(ui.onAllNodesWithTag("category-favorite-$incomeId").fetchSemanticsNodes().isEmpty())ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("category-favorite-$incomeId").performScrollTo().performClick()
             ui.waitUntil(10000){snapshot(a).categories.first{it.id==incomeId}.favorite}
             ui.onNodeWithTag("category-favorite-$incomeId").assertIsSelected().performClick()
@@ -902,11 +871,10 @@ class DraftEditingFlowTest {
             assertEquals(9700L,saved.balance(saved.accounts.single()))
             assertEquals("餐饮 / 一杯 $variant",saved.path(category))
             assertTrue(snapshot(b).categories.isEmpty())
+            ui.onNodeWithTag("analysis-tab-EXPENSE").performScrollTo().performClick()
             ui.onNodeWithTag("category-manage-parent-$root").performScrollTo()
             captureScreen("category-management",variant)
         }
-        val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
-        if (visualEnabled()) java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir,"verification/category-management$suffix/dimensions.csv").writeText(sizes.joinToString("\n"))
     }
     @Test fun bookMetadataCancelSaveAndEmptyCurrencyChangeStayIsolated(){
         fun confirmBudget(text:String) {
@@ -1122,7 +1090,7 @@ class DraftEditingFlowTest {
         assertNull(after.draft)
         ui.onNodeWithTag("theme-toast").assertIsDisplayed()
         assertEquals(a,vm.notice.value?.bookId)
-        assertEquals("记录已保存",vm.notice.value?.zh)
+        assertEquals("已保存",vm.notice.value?.zh)
         ui.runOnIdle{vm.selectBook(b)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
         ui.onNodeWithTag("theme-toast").assertDoesNotExist()
@@ -1131,7 +1099,6 @@ class DraftEditingFlowTest {
     @Test fun revisionHistoryShowsOnlyRealChangesInEveryThemeAndLanguage(){
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
         tap("喫茶と余白")
-        ui.waitUntil(10000){ui.onAllNodesWithText("正在读取修改记录…").fetchSemanticsNodes().isEmpty()}
         ui.onNodeWithTag("revision-history").assertDoesNotExist()
         ui.onNodeWithText("×").performClick()
         val before=snapshot(a).events.single()
@@ -1142,8 +1109,10 @@ class DraftEditingFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
             tap("新商户")
             ui.waitUntil(10000){ui.onAllNodesWithTag("revision-history").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("revision-2").assertDoesNotExist()
+            ui.onNodeWithTag("revision-history-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("revision-1").assertDoesNotExist()
-            ui.onNodeWithTag("revision-2").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("revision-toggle-2").performScrollTo().assertIsDisplayed().performClick()
             ui.onNodeWithText("¥300 → ¥680").assertExists()
             ui.onNodeWithText(before.date+" → "+changedDate).assertExists()
             ui.onNodeWithText("喫茶と余白 → 新商户").assertExists()
@@ -1167,7 +1136,8 @@ class DraftEditingFlowTest {
         db.openHelper.writableDatabase.execSQL("UPDATE revisions SET beforeJson=? WHERE bookId=? AND eventId=? AND version=2",arrayOf(saved.beforeJson,a,event))
         tap("重新读取")
         ui.waitUntil(10000){ui.onAllNodesWithTag("revision-history").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag("revision-2").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithTag("revision-history-toggle").performScrollTo().performClick()
+        ui.onNodeWithTag("revision-toggle-2").performScrollTo().performClick()
         ui.onNodeWithText("¥300 → ¥680").assertExists()
         assertEquals(680L,snapshot(a).events.single().amountMinor)
         assertEquals(9320L,snapshot(a).balance(snapshot(a).accounts.single()))
@@ -1221,9 +1191,9 @@ class DraftEditingFlowTest {
         submitTwiceBehindPendingWrite("保存账户信息"){ui.onNodeWithTag("field-账户名称").performTextReplacement("提交后的新名字")}
         assertEquals(1,snapshot(a).accounts.count{it.name=="一次账户"})
         ui.runOnIdle{vm.navigate("categories")}
-        ui.onAllNodesWithText("＋ 添加一级分类").onFirst().performScrollTo().performClick()
+        ui.onNodeWithTag("category-kind-add-EXPENSE").performScrollTo().performClick()
         ui.onNodeWithTag("field-分类名称").performTextReplacement("一次分类")
-        submitTwiceBehindPendingWrite("保存分类")
+        submitTwiceBehindPendingWrite("保存")
         assertEquals(1,snapshot(a).categories.count{it.name=="一次分类"})
         ui.runOnIdle{vm.navigate("books")}
         ui.onNodeWithTag("books-create").performScrollTo().performClick()

@@ -300,7 +300,7 @@ class BudgetRecurrenceFlowTest {
             shot("$theme-$language-recurring-estimated-recorded",false,false)
             ui.onNodeWithTag("confirm-occurrence-${occurrence.id}").assertDoesNotExist()
             tap(text("查看已存记录","保存済みの記録を見る"))
-            tap(text("确认实际入账金额","実計上額を確認"))
+            ui.entryAction("record-confirm-button").performClick()
             ui.waitUntil(10000){vm.entry.value?.id==pending.events.single().id}
             sheetTarget(ui.onNodeWithTag("field-"+text("入账金额","計上額")+" · JPY")).performClick().performTextReplacement("2400")
             ui.entryAction("entry-save-button").performClick()
@@ -336,9 +336,8 @@ class BudgetRecurrenceFlowTest {
             val amount=ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY")
             amount.performScrollTo().performClick().performTextReplacement("2300")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
-            val selectLabel=text("关联已记流水，或新增一次","既存記録に関連付け、または新規")
-            sheetTarget(ui.onNodeWithTag("select-trigger-$selectLabel")).performClick()
-            sheetTarget(ui.onNodeWithTag("select-option-$selectLabel-1")).performClick()
+            sheetTarget(ui.onNodeWithTag("analysis-tab-occurrence-existing")).performClick()
+            sheetTarget(ui.onNodeWithTag("occurrence-link-$event")).assertIsNotSelected().performClick().assertIsSelected()
             ui.waitUntil(10000){vm.entry.value?.occurrenceLinkEventId==event&&!vm.busy.value}
             ui.entryAction("entry-save-button")
             shot("$theme-$language-recurring-payment-direct-link",true,false)
@@ -388,12 +387,11 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithText(text("实际付款日期","実際の支払日")).performScrollTo().assertExists()
             assertEquals("2026-10-01",vm.entry.value!!.date)
             ui.entryAction("entry-save-button")
-            ui.onNodeWithTag("occurrence-payment-note").assertExists()
             shot("$theme-$language-recurring-payment-footer",true,false)
             ui.onNodeWithTag("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             assertEquals(0,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.size})
-            tap(text("返回表单继续编辑","フォームに戻って編集"))
+            tap(text("返回修改","戻って修正"))
             ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY").assertTextEquals("2300")
             ui.entryAction("entry-save-button").performClick()
             tap(text("确认并保存","確認して保存"))
@@ -749,7 +747,7 @@ class BudgetRecurrenceFlowTest {
             shot("$theme-$language-rule-editor-category-chosen",true,false)
             sheetTarget(ui.onNodeWithTag("entry-merchant-list")).performClick()
             // Two records put the gas company ahead of the merchants saved before it.
-            ui.onNodeWithTag("merchant-choice-count").assertTextContains("11",substring=true)
+            ui.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("merchant-choices"))).assertCountEquals(11)
             val first=ui.onNodeWithTag("merchant-choice-$frequent").getUnclippedBoundsInRoot();val later=ui.onNodeWithText("Blue Bottle").getUnclippedBoundsInRoot()
             assertTrue(first.top<later.top||first.top==later.top&&first.left<later.left)
             shot("$theme-$language-rule-editor-merchant-list",true,false)

@@ -83,7 +83,7 @@ import com.yohaku.expensetracker.ui.haptics.*
         }
         if(eligible.none{sourceAccount->targets.any{it.id!=sourceAccount.id}})YButton(word("添加资金账户","資金口座を追加"),onAccount,primary=true)
         if(knownPair&&different) {
-            val reference=rememberReferenceRate(vm.referenceRates,source,target,d.referenceQueryDate?:d.date,d.amount+"/"+d.toAmount+"/"+d.fromConfirmed+"/"+d.toConfirmed){q->
+            val reference=rememberReferenceRate(vm.referenceRates,source,target,d.referenceQueryDate?:d.date,listOf(d.amount,d.toAmount,d.fromConfirmed,d.toConfirmed,d.feeAmount,d.feePosition,d.feeCurrency,d.feeAccountAmount)){q->
                 if(d.id==null)followReferenceTransfer(d,source,target,q)?.let(::change)}
             val ratio=runCatching{exchangeRate(Money.parse(d.amount,source),Money.parse(d.toAmount,target))}.getOrNull()
             CurrencyEntryNote {

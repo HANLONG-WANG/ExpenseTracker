@@ -101,30 +101,30 @@ class EntryExperienceFlowTest {
             assertEquals(listOf(receipt.id),transfer.receiptFileIds)
             assertEquals("accounts",vm.entryReturnRoute.value);assertTrue(vm.entryHasManualInput())
             ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithText(if(language=="zh")"保留草稿并返回"else"下書きを残して戻る").assertIsDisplayed()
-            ui.onNodeWithText(if(language=="zh")"放弃修改"else"変更を破棄").assertIsDisplayed()
+            ui.onNodeWithTag("entry-leave-keep").assertIsDisplayed()
+            ui.onNodeWithTag("entry-leave-discard").assertIsDisplayed().assert(hasText(if(language=="zh")"放弃这笔"else"この記録を破棄"))
             shot("$theme-$language-transfer-leave")
-            ui.onNodeWithText(if(language=="zh")"继续编辑"else"編集を続ける").performClick()
+            ui.onNodeWithTag("sheet-close").performClick()
             shot("$theme-$language-transfer-tabs")
             ui.onNodeWithTag("category-kind-EXPENSE").performScrollTo().performClick()
             assertEquals(bank,vm.entry.value!!.accountId);assertEquals("category-picker",vm.route.value);assertEquals(listOf(file.id),vm.entry.value!!.attachmentIds)
             ui.onNodeWithTag("category-kind-INCOME").performClick();assertEquals(EntryKind.INCOME,vm.entry.value!!.kind)
             assertTrue(vm.entryHasManualInput())
             ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithText(if(language=="zh")"放弃修改"else"変更を破棄").assertIsDisplayed()
+            ui.onNodeWithTag("entry-leave-discard").assertIsDisplayed().assert(hasText(if(language=="zh")"放弃这笔"else"この記録を破棄"))
             shot("$theme-$language-category-leave")
-            ui.onNodeWithText(if(language=="zh")"保留草稿并返回"else"下書きを残して戻る").performClick()
+            ui.onNodeWithTag("entry-leave-keep").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="accounts"&&!vm.busy.value&&snapshot().draft!=null}
             val kept=snapshot().draft!!;assertEquals("旅行",kept.note);assertEquals(listOf(file.id),kept.attachmentIds);assertEquals(listOf(receipt.id),kept.receiptFileIds)
             assertTrue(repo.mediaFile(file).exists());assertTrue(repo.mediaFile(receipt).exists())
             ui.runOnIdle{vm.resumeEntry(snapshot())}
             ui.onNodeWithTag("sheet-close").performClick()
-            ui.onNodeWithText(if(language=="zh")"放弃修改"else"変更を破棄").performClick()
+            ui.onNodeWithTag("entry-leave-discard").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="accounts"&&!vm.busy.value&&!repo.mediaFile(file).exists()&&!repo.mediaFile(receipt).exists()}
             assertNull(runBlocking{repo.dao.storedDraft(book)})
         }
     }
-    @Test fun negativeBalanceConfirmationPrecedesSaveAndTransferReview() {
+    @Test fun negativeBalanceConfirmationPrecedesSaveOfExpenseAndTransfer() {
         for((theme,language) in testLooks(this@EntryExperienceFlowTest)) {
             val s=fresh(theme,language);val book=s.book.id;val cash=s.accounts.first{it.type=="CASH"}.id;val bank=s.accounts.first{it.type=="BANK"}.id
             ui.runOnIdle{vm.startEntry(s);vm.changeEntry(book,vm.entry.value!!.copy(accountId=cash,categoryId=s.categories.first{it.kind=="EXPENSE"}.id,amount="150"));vm.navigate("entry")}
@@ -142,9 +142,7 @@ class EntryExperienceFlowTest {
             assertEquals(-50L,snapshot().balance(s.accounts.first{it.id==cash}))
             ui.runOnIdle{vm.startTransfer(snapshot(),cash,bank);vm.changeEntry(book,vm.entry.value!!.copy(amount="10",toAmount="10",fromConfirmed=true,toConfirmed=true));vm.saveEntry(book)}
             ui.waitUntil(10000){vm.negativeBalanceReview.value!=null&&!vm.busy.value}
-            ui.onNodeWithTag("negative-balance-save").performScrollTo().performClick();ui.waitUntil(10000){vm.entryReview.value!=null}
-            assertEquals(1,snapshot().events.size)
-            ui.runOnIdle{vm.confirmEntryReview(book)};ui.waitUntil(10000){vm.entry.value==null&&snapshot().events.size==2&&!vm.busy.value}
+            ui.onNodeWithTag("negative-balance-save").performScrollTo().performClick();ui.waitUntil(10000){vm.entry.value==null&&snapshot().events.size==2&&!vm.busy.value}
             assertEquals(-60L,snapshot().balance(s.accounts.first{it.id==cash}))
         }
     }
@@ -163,7 +161,7 @@ class EntryExperienceFlowTest {
             val s=fresh(theme,language);val book=s.book.id
             val merchant=runBlocking{repo.saveMerchant(book,"Ｃａｆｅ １２")};ui.waitUntil(10000){snapshot().merchants.size==1}
             ui.runOnIdle{vm.startEntry(snapshot());vm.changeEntry(book,vm.entry.value!!.copy(categoryId=s.categories.first{it.kind=="EXPENSE"}.id));vm.navigate("entry")}
-            val field=if(language=="zh")"field-商户 / 买了什么"else"field-お店 / 買ったもの"
+            val field=if(language=="zh")"field-商户"else"field-お店"
             ui.onNodeWithTag(field).performScrollTo().performTextReplacement("cAFE")
             ui.waitUntil(5000){runCatching{ui.onNodeWithTag("merchant-suggestion-$merchant").assertIsDisplayed()}.isSuccess};shot("$theme-$language-merchant-suggestions")
             ui.onNodeWithTag("merchant-suggestion-$merchant").performClick();assertEquals(merchant,vm.entry.value!!.merchantId)

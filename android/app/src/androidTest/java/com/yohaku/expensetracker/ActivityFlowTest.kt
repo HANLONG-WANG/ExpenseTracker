@@ -178,7 +178,7 @@ class ActivityFlowTest {
             ui.runOnIdle{vm.editEntry(s,s.events.single())}
             ui.waitUntil(10000){vm.entry.value?.id==s.events.single().id}
             assertTrue(vm.entry.value!!.treatEnabled);assertEquals(s.allocations.filter{it.treatId==s.treats.first{t->t.eventId!=null}.id}.mapNotNull{it.friendId},vm.entry.value!!.treatFriends)
-            ui.onNodeWithText(text("本人付款 · 活动内互请","自分の支払・シーンのごちそう")).performScrollTo().assertExists()
+            ui.onNodeWithTag("toggle-"+text("我请客，记录朋友份额","ごちそうした分を記録")).performScrollTo().assertIsOn()
             ui.entryAction("entry-save-button").performClick()
             tap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
@@ -374,10 +374,10 @@ class ActivityFlowTest {
             val old=EntryDraft(accountId=account,categoryId=category,amount="123",note="未保存旧记录")
             runBlocking{repo.saveDraft(book,old)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft?.mediaSession==old.mediaSession}
-            openPair();tap(text("我请客","ごちそうした"));tap(text("继续这笔草稿","下書きを続ける"))
+            openPair();tap(text("我请客","ごちそうした"));ui.onNodeWithTag("draft-resume").performClick()
             assertEquals(old.mediaSession,vm.entry.value!!.mediaSession);assertEquals("123",vm.entry.value!!.amount);assertNull(vm.entry.value!!.activityId)
             ui.runOnIdle{vm.leaveEntry(book,true,"life")};ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
-            openPair();tap(text("我请客","ごちそうした"));tap(text("放弃草稿，记新的一笔","下書きを破棄して新しく記録"))
+            openPair();tap(text("我请客","ごちそうした"));ui.onNodeWithTag("draft-replace").performClick()
             ui.waitUntil(10000){vm.entry.value?.activityId==activity&&!vm.busy.value}
             assertTrue(vm.entry.value!!.treatEnabled);assertEquals(listOf(second),vm.entry.value!!.treatFriends)
             assertEquals("2026-09-30",vm.entry.value!!.date)

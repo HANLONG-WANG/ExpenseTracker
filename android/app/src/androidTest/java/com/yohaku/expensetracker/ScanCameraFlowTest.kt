@@ -64,6 +64,7 @@ class ScanCameraFlowTest {
         root.deleteRecursively()
     }
 
+    private fun points(count: Int) = SemanticsMatcher.expectValue(ScanContourPoints, count)
     private fun toggle(tag: String) = ui.onNode(isToggleable() and hasAnyAncestor(hasTestTag(tag)))
     private fun waitForSource() {
         ui.waitUntil(30_000) { sources.lastOrNull()?.let { it.started && !it.closed } == true }
@@ -91,12 +92,12 @@ class ScanCameraFlowTest {
             ui.runOnIdle { theme = t; language = l; source.emit(ScanHint.NONE) }
             ui.onNodeWithTag("scan-viewfinder").assertIsDisplayed().assertHeightIsAtLeast(200.dp)
             ui.onNodeWithTag("scan-shutter").assertIsDisplayed()
-            ui.onNodeWithTag("scan-outline").assertContentDescriptionEquals("contour:${source.inferred!!.outline.size}")
+            ui.onNodeWithTag("scan-outline").assert(points(source.inferred!!.outline.size))
             // captureToImage synchronizes with the finite frame loop on the auto-advancing mainClock.
             shot("$t-$l-viewfinder")
             ui.runOnIdle { source.emit(ScanHint.STEADY) }
             ui.onNodeWithTag("scan-hint").assertTextEquals(if (l == "ja") "動かさずにお待ちください" else "拿稳")
-            ui.onNodeWithTag("scan-outline").assertContentDescriptionEquals("contour:${source.inferred!!.outline.size}")
+            ui.onNodeWithTag("scan-outline").assert(points(source.inferred!!.outline.size))
             shot("$t-$l-hint")
             runBlocking { prefs.setScanAutoCapture(true) }
             toggle("scan-auto-capture").assertIsOn()
@@ -179,9 +180,9 @@ class ScanCameraFlowTest {
             assertFalse(source.closed)
             assertEquals(1, sources.size) // No retry/recreation was needed.
             assertEquals(if (index >= 3) 1 else 0, source.failedFrames)
-            if (index == 0 || index == 2) ui.onNodeWithTag("scan-outline").assertContentDescriptionEquals("contour:0")
+            if (index == 0 || index == 2) ui.onNodeWithTag("scan-outline").assert(points(0))
         }
-        ui.onNodeWithTag("scan-outline").assertContentDescriptionEquals("contour:128")
+        ui.onNodeWithTag("scan-outline").assert(points(128))
         assertEquals(4, source.deliveredFrames)
         ui.onNodeWithTag("scan-debug").assertTextContains("dropped 1", substring = true)
     }

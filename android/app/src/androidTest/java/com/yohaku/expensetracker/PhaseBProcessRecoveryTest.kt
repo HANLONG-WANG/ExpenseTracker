@@ -72,12 +72,12 @@ class PhaseBProcessRecoveryTest {
         ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==data.getString("book")&&!vm.busy.value}
         ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
-        ui.onNodeWithTag("field-实际扣款总额 · JPY").performScrollTo().assertTextEquals("30000")
-        ui.onNodeWithTag("field-实际到账净额 · CNY").performScrollTo().assertTextEquals("1450.00")
+        ui.onNodeWithTag("field-转出金额 · JPY").performScrollTo().assertTextEquals("30000")
+        ui.onNodeWithTag("field-到账金额 · CNY").performScrollTo().assertTextEquals("1450.00")
         val d=vm.entry.value!!;assertEquals("0.05",d.manualRate);assertTrue(d.fromConfirmed);assertFalse(d.toConfirmed);assertEquals("750",d.feeAmount)
         assertEquals(listOf(data.getString("attachment")),d.attachmentIds);assertEquals(listOf(data.getString("receipt")),d.receiptFileIds)
         assertFalse(File(mediaRoot,"interrupted.part").exists())
-        tap("保存这笔转账");tap("确认并保存")
+        ui.entryAction("entry-save-button").performClick();tap("确认并保存")
         ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
         runBlocking {
             val book=data.getString("book");val saved=snapshot(book)

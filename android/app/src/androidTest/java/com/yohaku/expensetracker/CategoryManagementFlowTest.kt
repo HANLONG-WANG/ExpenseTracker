@@ -38,9 +38,6 @@ class CategoryManagementFlowTest {
     private fun shot(name:String) {
         if (!visualEnabled()) return
         ui.waitForIdle()
-        val identity=ui.onNodeWithTag("category-operation-name").getUnclippedBoundsInRoot()
-        val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot()
-        assertTrue("Preview identity must be below the sticky header",identity.top>=header.bottom)
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.waitForIdle(350,5000)
         val context=instrumentation.targetContext
@@ -83,28 +80,34 @@ class CategoryManagementFlowTest {
                 repo.dao.putBudget(BudgetEntity(b,"2026-10",child,child,1000))
                 prefs.select(b);ui.waitUntil(10000){current()?.book?.id==b}
                 ui.runOnIdle{vm.navigate("categories")}
-                tap("category-manage-parent-$parent");tap("category-manage");tap("category-operation-preview")
-                shot("$theme-$language-stop");tap("confirm-category-operation")
+                tap("category-manage-parent-$parent");tap("category-archive")
                 ui.waitUntil(10000){current()?.categories?.firstOrNull{it.id==parent}?.active==false&&!vm.busy.value}
                 tap("category-archive-toggle-EXPENSE");ui.onNodeWithTag("category-archived-child-$child").assertExists();pageShot("$theme-$language-archive-group","category-archived-child-$child")
                 tap("category-restore-$parent")
                 ui.waitUntil(10000){current()?.categoryEnabled(child)==true&&!vm.busy.value}
-                tap("category-manage-child-$child");tap("category-manage");tap("category-operation-preview");tap("confirm-category-operation")
+                tap("category-manage-child-$child");tap("category-archive")
                 ui.waitUntil(10000){current()?.categories?.firstOrNull{it.id==child}?.active==false&&!vm.busy.value}
                 ui.onAllNodesWithTag("category-manage-child-$child").assertCountEquals(0)
+                // Archiving is applied at once, so its message can take it back.
+                ui.onNodeWithTag("toast-undo").performClick()
+                ui.waitUntil(10000){current()?.categoryEnabled(child)==true&&!vm.busy.value}
+                tap("category-manage-child-$child");tap("category-archive")
+                ui.waitUntil(10000){current()?.categories?.firstOrNull{it.id==child}?.active==false&&!vm.busy.value}
                 tap("category-archive-toggle-EXPENSE");pageShot("$theme-$language-archive-shelf","category-restore-$child")
                 tap("category-restore-$child")
                 ui.waitUntil(10000){current()?.categoryEnabled(child)==true&&!vm.busy.value}
-                tap("category-manage-child-$child");tap("category-manage")
-                tap("select-trigger-"+label("操作","操作"));ui.onNodeWithText(label("调整父级，保留分类ID","親を変更し、カテゴリIDを保持")).performClick()
-                tap("select-trigger-"+label("迁往分类 / 父级","統合先・新しい親"));ui.onNode(hasText("日常") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performClick()
-                tap("category-operation-preview");shot("$theme-$language-reparent");tap("confirm-category-operation")
+                fun pick(field:String){tap("select-trigger-"+field);ui.onNode(hasText("日常") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performClick()}
+                // Its budget moves along with it, so this move shows the change first.
+                tap("category-manage-child-$child");pick(label("分类层级","階層"));tap("category-editor-save")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()}
+                shot("$theme-$language-reparent");tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.firstOrNull{it.id==child}?.parentId==target&&!vm.busy.value}
-                tap("category-manage-child-$child");tap("category-manage")
-                tap("select-trigger-"+label("操作","操作"));ui.onNodeWithText(label("迁移整组资料并删除分类","情報を統合しカテゴリを削除")).performClick()
-                tap("select-trigger-"+label("迁往分类 / 父级","統合先・新しい親"));ui.onNode(hasText("日常") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performClick()
-                tap("select-trigger-"+label("分类预算处理","カテゴリ予算の扱い"));ui.onNodeWithText(label("合并已设额度，父级覆盖时不重复","設定額を合算、親の包含分は重複しない")).performClick()
-                tap("category-operation-preview");shot("$theme-$language-merge");tap("confirm-category-operation")
+                tap("category-manage-child-$child");tap("category-delete");pick(label("记录移到","記録の移動先"))
+                tap("select-trigger-"+label("原有预算","元の予算"));ui.onNodeWithText(label("并入目标预算","移動先に合算")).performClick()
+                tap("category-operation-preview")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("category-operation-consequence").assert(hasText(label("不可撤销","元に戻せません"),substring=true))
+                shot("$theme-$language-merge");tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.none{it.id==child}==true&&!vm.busy.value}
                 assertEquals(target,current()!!.events.single().categoryId);assertEquals(1000L,current()!!.budgetLimit("2026-10",target));assertNull(vm.error.value)
             }

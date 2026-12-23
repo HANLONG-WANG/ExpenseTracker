@@ -114,7 +114,7 @@ class ManagementProcessRecoveryTest {
         val a=s.getString("book")
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
         tap("home-resume-draft")
-        ui.onNodeWithTag("field-お店 / 買ったもの").assertTextEquals("続きの原名")
+        ui.onNodeWithTag("field-お店").assertTextEquals("続きの原名")
         ui.waitUntil(10000){vm.route.value=="entry"&&vm.entry.value?.merchant=="続きの原名"}
         assertEquals("500",vm.entry.value!!.amount);assertEquals("再起動後も未保存",vm.entry.value!!.note)
         val snapshot=repo.snapshot(repo.dao.book(a)!!).first()
