@@ -87,7 +87,7 @@ private fun StatementImportPreview.guidedPeriod(s:BookSnapshot,seed:StatementImp
             StatementImportGuideOption(trial,guided,canGuide && !busy && !saving,{selected=it})
         }
     }
-    ThemeAuditPanel(word("转换说明","変換メモ"),Modifier.testTag("statement-conversion-issues"),showCaption=false) {
+    ThemeAuditPanel(word("转换说明","変換メモ"),Modifier.testTag("statement-conversion-issues")) {
         RecordFacts(listOf(word("资料覆盖","資料の範囲") to if(p.file.complete)word("完整","全件")else word("部分","一部"),
             word("核对方式","照合方法") to if(p.file.date_basis=="posted_date")word("按入账日对账","計上日で照合")else word("按利用日对账","利用日で照合")))
         YText(word("来源：","出典：")+p.file.source,11)

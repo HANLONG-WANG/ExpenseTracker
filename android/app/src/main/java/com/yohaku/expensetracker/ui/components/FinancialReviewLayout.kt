@@ -45,7 +45,7 @@ import com.yohaku.expensetracker.ui.theme.*
         Column(Modifier.fillMaxSize().background(t.bg).windowInsetsPadding(WindowInsets.safeDrawing).imePadding().testTag("finance-flow")) {
             Column(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    if(step>0)YBackLink(onBack,Modifier.testTag("finance-flow-back"))
+                    if(step>0)YBackButton(onBack,Modifier.testTag("finance-flow-back"))
                     YText(title,if(journal)24 else 21,Modifier.weight(1f).testTag("finance-flow-title"),weight=if(objects)FontWeight.Medium else FontWeight.Normal)
                     YButton(word("关闭","閉じる"),onClose,Modifier.testTag("finance-flow-close"))
                 }

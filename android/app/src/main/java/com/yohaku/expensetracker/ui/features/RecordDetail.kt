@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.first
     if(expense) {
         if(refunds.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().testTag("refund-history"),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-            ThemeSection(word("原消费与退款","元の購入と返金"),"REFUND HISTORY")
+            ThemeSection(word("原消费与退款","元の購入と返金"))
             RecordFacts(listOf(
                 word("原币累计退款","原通貨の返金合計") to Money(Currency.valueOf(e.currency),refunds.filter{r->linked.any{it.eventId==r.id&&it.confirmed}}.sumOf{it.amountMinor}).display(),
                 word("原消费月剩余净支出","元の購入月の純支出残額") to Money(Currency.valueOf(s.book.currency),s.netExpense(e)).display()
@@ -68,7 +68,7 @@ import kotlinx.coroutines.flow.first
     settlement?.originalEventId?.let{id->s.visibleEvents.find{it.id==id}?.let{original->YLink(word("查看原消费","元の購入を見る"),{onRecord(original)})}}
     s.occurrences.filter{it.eventId==e.id}.takeIf{it.isNotEmpty()}?.let{list->RecordFacts(list.map{o->word("关联周期实例","関連する定期予定") to (o.name+" · "+o.scheduledDate)},audit=true)}
     s.treats.find{it.eventId==e.id}?.let{treat->
-        ThemeSection(word("活动内互请份额","シーンのごちそうの取り分"),"SHARED PORTIONS")
+        ThemeSection(word("活动内互请份额","シーンのごちそうの取り分"))
         s.allocations.filter{it.treatId==treat.id}.forEach{a->YText((if(a.participant=="ME")word("本人","自分")else s.friends.first{it.id==a.friendId}.name)+" · "+Money(Currency.valueOf(treat.currency),a.amountMinor).display(),14)}
     }
     s.reserveUses.filter{it.eventId==e.id}.forEach{u->YText(word("使用预留：","使用した確保：")+s.reserves.first{it.id==u.reserveId}.name+" · "+Money(Currency.valueOf(s.book.currency),u.amountMinor).display(),13)}

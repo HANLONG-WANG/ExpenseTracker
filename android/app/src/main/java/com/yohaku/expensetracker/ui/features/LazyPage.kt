@@ -17,22 +17,20 @@ import com.yohaku.expensetracker.data.repository.accountEventPostings
 import com.yohaku.expensetracker.data.repository.netExpense
 import com.yohaku.expensetracker.data.repository.dailyExpense
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.components.YPageEnd
 import com.yohaku.expensetracker.ui.theme.LocalYohaku
-
-/** App header, edition mark and back bar that every page shows above its own content. */
-internal class PageChrome(val head:@Composable ()->Unit={},val top:@Composable ()->Unit={},val foot:@Composable ()->Unit={})
 
 /**
  * Page for record lists that can grow to thousands of rows: only rows on screen are composed.
  * Same gutters and 15dp section rhythm as the regular scrolling page.
  */
-@Composable internal fun LazyPage(chrome:PageChrome,key:Any,modifier:Modifier=Modifier,
+@Composable internal fun LazyPage(head:@Composable ()->Unit,key:Any,modifier:Modifier=Modifier,
     state:LazyListState=rememberSaveable(key,saver=LazyListState.Saver){LazyListState()},top:@Composable ()->Unit,items:LazyListScope.()->Unit) {
     LazyColumn(modifier.fillMaxWidth().testTag("page-scroll"),state) {
-        item("page-head"){chrome.head()}
-        item("page-top"){Column(Modifier.fillMaxWidth().padding(pageContentPadding()),verticalArrangement=Arrangement.spacedBy(15.dp)){chrome.top();top()}}
+        item("page-head"){head()}
+        item("page-top"){Column(Modifier.fillMaxWidth().padding(pageContentPadding()),verticalArrangement=Arrangement.spacedBy(15.dp)){top()}}
         items()
-        item("page-foot"){Box(Modifier.padding(pageContentPadding()).padding(top=15.dp,bottom=28.dp)){chrome.foot()}}
+        item("page-foot"){Box(Modifier.padding(pageContentPadding()).padding(top=15.dp,bottom=28.dp)){YPageEnd()}}
     }
 }
 

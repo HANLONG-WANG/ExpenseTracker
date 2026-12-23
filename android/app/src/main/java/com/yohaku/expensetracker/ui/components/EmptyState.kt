@@ -18,17 +18,32 @@ import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.LocalYohaku
 import com.yohaku.expensetracker.ui.theme.word
 
-/** themes.js empty() and final theme-empty CSS, with actual application content. */
-@Composable fun YEmpty(message:String,onAction:(()->Unit)?=null,action:String="") {
+/**
+ * An empty page: illustration, one sentence, and the button that creates the first item.
+ * [inline] is for an empty section among other content: one quiet line, no illustration.
+ */
+@Composable fun YEmpty(message:String,onAction:(()->Unit)?=null,action:String="",inline:Boolean=false) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
+    if(inline) {
+        val frame=when(t.id) {
+            "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=paperDash())}.padding(horizontal=2.dp)
+            "objects"->Modifier.background(Color(0xfff3e9d6),RoundedCornerShape(12.dp)).padding(horizontal=13.dp)
+            else->Modifier.drawBehind{drawLine(t.line,Offset(0f,.5.dp.toPx()),Offset(size.width,.5.dp.toPx()),1.dp.toPx())}
+        }
+        Row(Modifier.fillMaxWidth().testTag("theme-empty-inline").then(frame).heightIn(min=44.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YText(message,t.type.body,Modifier.weight(1f),color=t.muted,lineHeightMultiplier=1.5f)
+            if(onAction!=null)YLink(action,onAction)
+        }
+        return
+    }
     val shape=RoundedCornerShape(25.dp)
     Box(Modifier.fillMaxWidth().testTag("theme-empty")){
         if(objects)Box(Modifier.matchParentSize().offset(y=4.dp).background(Color(0x19c6ab80),shape))
         val frame=when(t.id){
             "journal"->Modifier.rotate(-.5f).background(t.surface).drawBehind{
                 val stroke=1.dp.toPx()
-                drawRect(t.line,topLeft=Offset(stroke/2,stroke/2),size=androidx.compose.ui.geometry.Size(size.width-stroke,size.height-stroke),style=Stroke(stroke,pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))
+                drawRect(t.line,topLeft=Offset(stroke/2,stroke/2),size=androidx.compose.ui.geometry.Size(size.width-stroke,size.height-stroke),style=Stroke(stroke,pathEffect=paperDash()))
             }
             "objects"->Modifier.background(Color(0xffeee5d3),shape)
             else->Modifier.drawBehind{
@@ -37,13 +52,10 @@ import com.yohaku.expensetracker.ui.theme.word
                 drawLine(t.line,Offset(0f,size.height-half),Offset(size.width,size.height-half),1.dp.toPx())
             }
         }
-        Column(Modifier.fillMaxWidth().then(frame).padding(horizontal=(if(objects)20 else if(journal)15 else 10).dp,vertical=(if(objects)30 else if(journal)28 else 35).dp),horizontalAlignment=Alignment.CenterHorizontally){
-            AnalysisArtwork(Modifier.size(if(objects)125.dp else 100.dp,if(objects)90.dp else if(journal)80.dp else 120.dp))
-            Spacer(Modifier.height(20.dp))
-            YText(when(t.id){"magazine"->"A LITTLE SPACE";"journal"->word("空白的一页","まっさらなページ");else->word("这里，还留着一个位置","ここに、余白があります")},if(journal)20 else if(objects)16 else 10,color=if(journal)t.warm else if(objects)Color(0xffa78965) else t.muted,letterSpacing=if(objects)0f else 1f,lineHeightMultiplier=if(journal)29f/20 else if(objects)1.5f else 1.9f,textAlign=TextAlign.Center,cssLineBox=true)
-            val bodySize=if(journal)14 else if(objects)12 else 16
-            YText(message,bodySize,Modifier.padding(vertical=bodySize.dp),color=t.muted,lineHeightMultiplier=if(journal)1.8f else 1.9f,textAlign=TextAlign.Center,cssLineBox=true)
-            if(onAction!=null)YButton(action,onAction,inline=true)
+        Column(Modifier.fillMaxWidth().then(frame).padding(horizontal=20.dp,vertical=if(t.id=="magazine")26.dp else 24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)){
+            AnalysisArtwork(Modifier.size(if(objects)125.dp else 100.dp,if(objects)90.dp else if(journal)80.dp else 96.dp))
+            YText(message,if(journal)17 else 15,color=t.ink,lineHeightMultiplier=1.7f,textAlign=TextAlign.Center)
+            if(onAction!=null)YButton(action,onAction,primary=true)
         }
     }
 }

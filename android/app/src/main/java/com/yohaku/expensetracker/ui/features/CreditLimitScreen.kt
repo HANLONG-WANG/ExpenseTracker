@@ -78,7 +78,7 @@ import kotlinx.serialization.json.*
         YButton(word("设置额度 / 更新占用基准","利用枠・使用額基準を設定"),{editor="config"},Modifier.testTag("limit-configure"),primary=true,enabled=!busy)
     }
     val group=value.groupId?.let{id->l.groups.first{it.id==id}}
-    ThemeSection(word("平台可用值","返済先の利用可能額"),"OBSERVED, WITH A DATE")
+    ThemeSection(word("平台可用值","返済先の利用可能額"))
     LimitObservations(s,f,l,vm,a.id,null,c){obs->target=obs.id;editor="adopt"}
     val config=value.config
     val late=if(config!=null && "limit.backdated" in value.issues){
@@ -110,7 +110,7 @@ import kotlinx.serialization.json.*
         if(!advanced)historyButton()
     }
     if(advanced){
-    ThemeSection(word("跨账户共享额度","口座間の共通枠"),"SHARED CAPACITY")
+    ThemeSection(word("跨账户共享额度","口座間の共通枠"))
     if(group!=null) {
         val estimate=groupCreditLimit(s,f,l,group.id,date)
         Panel {
@@ -125,7 +125,7 @@ import kotlinx.serialization.json.*
             LimitObservations(s,f,l,vm,null,group.id,c){obs->target=obs.id;editor="group-adopt"}
         }
     }else YButton(word("建立共享额度组","共通枠を作成"),{target=null;editor="group"},Modifier.testTag("limit-group-add"),enabled=!busy)
-    ThemeSection(word("实际额度恢复确认","実際の枠回復確認"),"RECOVERY CONFIRMATIONS")
+    ThemeSection(word("实际额度恢复确认","実際の枠回復確認"))
     YText(word("规则推算可被逐笔实际确认替代。部分确认后，其余本金继续占用；不按实付总额恢复额度。","個別の実確認は条件による予測に優先します。一部確認後の残り元金は使用中として保持し、出金総額で枠を回復しません。"),11)
     val payments=limitPayments(s,f,a.id)
     payments.forEach{p->Panel {

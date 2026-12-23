@@ -42,7 +42,8 @@ import java.time.LocalDate
     val activity=s.activities.find{it.id==selected}
     val currency=Currency.valueOf(s.book.currency)
     fun money(amount:Long)=Money(currency,amount).display()
-    YTitle(word("把生活，记在一起。","暮らしも、一緒に。"),"LIFE BEYOND NUMBERS",pageFlow=true)
+    if(activity==null)YPageHeader(word("生活","暮らし"))
+    else YPageHeader(if(activity.deletedAt!=null)activity.name else word("活动","シーン"),onBack={selected=null})
     YToggle(word("本账本活动功能","この帳簿のシーン機能"),s.features?.activityMode==true,{enabled->vm.execute{vm.repository.setActivityMode(s.book.id,enabled,s.features?.activeActivityId)}})
     s.features?.activeActivityId?.let{id->s.activities.find{it.id==id}?.let{active->Panel {
         YText(word("正在记录：","記録中：")+active.name,18)
@@ -50,7 +51,7 @@ import java.time.LocalDate
         YButton(word("退出记录模式","記録モードを終了"),{vm.execute{vm.repository.setActivityMode(s.book.id,true)}},haptic=Haptic.ToggleOff)
     }}}
     if(activity==null) {
-        if(s.availableActivities.isEmpty())YEmpty(word("一次旅行，一段生活。开启活动后开始记录。","旅や暮らしのひと区切り。シーンを有効にして記録しましょう。"))
+        if(s.availableActivities.isEmpty())YEmpty(word("还没有活动。打开上面的活动功能后可以创建。","シーンはまだありません。上の機能を有効にすると作成できます。"))
         s.availableActivities.sortedWith(compareBy<ActivityEntity>{it.ended}.thenByDescending{it.startDate}).forEachIndexed{index,a->
             val spent=s.activitySpent(a.id)
             ActivityCard(index,a.name,a.startDate,a.endDate,money(spent),a.budgetMinor?.let{money(it-spent)},a.budgetMinor?.let{money(it)},spent,a.budgetMinor,
@@ -58,15 +59,13 @@ import java.time.LocalDate
         }
         if(s.features?.activityMode==true)YButton(word("＋ 创建活动","＋ シーンを作成"),{editing=""},primary=true)
         if(s.activities.any{it.deletedAt!=null}) {
-            ThemeSection(word("已删除活动的历史","削除済みシーンの履歴"),"KEPT WITH THE ORIGINAL SCENE")
+            ThemeSection(word("已删除活动的历史","削除済みシーンの履歴"))
             s.activities.filter{it.deletedAt!=null}.forEach{a->YActionRow {
                 YLink(a.name,{selected=a.id},Modifier.testTag("deleted-activity-${a.id}"))
                 YButton(word("恢复","復元"),{vm.execute{vm.repository.restoreActivity(s.book.id,a.id);vm.haptic(Haptic.Restored)}},Modifier.testTag("restore-activity-${a.id}"),enabled=!busy,inline=true)
             }}
         }
     }else if(activity.deletedAt!=null) {
-        YLink(word("返回全部活动","すべてのシーンへ"),{selected=null},Modifier.testTag("deleted-activity-back"))
-        YText(activity.name,20)
         YText(word("已删除 · 消费已计入日常，原活动互请保留。","削除済み・支出は日常に計上し、元のごちそうを保持。"),12)
         RecordFacts(listOf(word("原活动消费","元のシーンの支出") to money(s.activitySpent(activity.id))),audit=true)
         s.friendBalances(activity.id).forEach{pair->Panel {
@@ -79,9 +78,8 @@ import java.time.LocalDate
             YText(t.date+" · "+s.treatDisplayName(t)+" · "+Money(Currency.valueOf(t.currency),t.amountMinor).display(),12)
         }}
     }else {
-        YLink(word("返回全部活动","すべてのシーンへ"),{selected=null})
         ActivityCover(activity.name,activity.startDate,activity.endDate,money(s.activitySpent(activity.id)),activity.budgetMinor?.let{money(it)}?:word("未设置","未設定"),activity.budgetMinor?.let{money(it-s.activitySpent(activity.id))}?:word("未知","不明"),s.activityExpenses(activity.id).size,activity.excludeMonthly)
-        ThemeSection(word("活动与预算设置","シーンと予算の設定"),"SCENE PLANNING")
+        ThemeSection(word("活动与预算设置","シーンと予算の設定"))
         Panel {
             YText(word("总预算：","総予算：")+(activity.budgetMinor?.let{money(it)}?:word("未设置","未設定")),12)
             activity.budgetMinor?.let{BudgetTrack(s.activitySpent(activity.id),it,12)}
@@ -102,7 +100,7 @@ import java.time.LocalDate
         val budgetCategories=orderedActivityCategories(s.categories).filter{it.id in categoryBudgets}
         val canEdit=s.features?.activityMode==true
         if(budgetCategories.isNotEmpty()||canEdit) {
-            ThemeSection(word("活动里的分类预算","シーン内のカテゴリ予算"),"WITHIN THIS SCENE")
+            ThemeSection(word("活动里的分类预算","シーン内のカテゴリ予算"))
             if(budgetCategories.isNotEmpty())BudgetLimitList(budgetCategories,budgetCategories.map{money(kotlin.math.abs(categoryBudgets.getValue(it.id).amountMinor-s.activitySpent(activity.id,it.id)))}) {category,modifier->
                 val limit=categoryBudgets.getValue(category.id).amountMinor
                 val spent=s.activitySpent(activity.id,category.id)
@@ -111,7 +109,7 @@ import java.time.LocalDate
             }
             if(canEdit)ActivityCategoryAddButton(false,{editingPicker=true;editing=activity.id},Modifier.testTag("activity-category-detail-add"))
         }
-        ThemeSection(word("主动预留","資金を確保"),"MONEY SET ASIDE")
+        ThemeSection(word("主动预留","資金を確保"))
         Panel {
             YText(money(s.activityHeld(activity.id)),26,number=true)
             YText(word("预留不扣账户余额；使用或释放后重新计算。","確保は口座残高を変更せず、使用・解放後に再計算します。"),11,color=LocalYohaku.current.muted)
@@ -125,7 +123,7 @@ import java.time.LocalDate
             }
             if(!activity.ended&&s.features?.activityMode==true)YButton(word("＋ 预留资金","＋ 資金を確保"),{reserveFor=activity.id})
         }
-        ThemeSection(word("这个活动的朋友","このシーンの友達"),"FRIENDS IN THIS SCENE")
+        ThemeSection(word("这个活动的朋友","このシーンの友達"))
         s.friendBalances(activity.id).forEachIndexed{index,b->
             val note=if(b.difference==0L)word("本活动已平衡","このシーンは均衡")else (if(b.difference>0)word("我多替对方承担：","自分が多く負担：")else word("对方多替我承担：","相手が多く負担："))+money(kotlin.math.abs(b.difference))
             val total=b.iGive.toDouble()+b.theyGive.toDouble()
@@ -142,7 +140,7 @@ import java.time.LocalDate
             }
         }
         if(s.features?.activityMode==true&&s.participants.any{it.activityId==activity.id})YButton(if(activity.ended)word("补录期间的朋友付款","期間内の友達の支払を追加")else word("别人付款 · 记录互请","友達の支払・ごちそうを記録"),{treatFriend=null;treatId=null;treatFor=activity.id})
-        ThemeSection(word("活动内的事实","シーンの記録"),"THE SHARED MOMENTS")
+        ThemeSection(word("活动内的事实","シーンの記録"))
         s.activityExpenses(activity.id).groupBy{it.date}.toSortedMap().forEach{(date,events)->Panel {
             YText(date,13)
             events.forEach{e->YLink(e.merchant.ifBlank{s.categories.find{it.id==e.categoryId}?.name.orEmpty()}+" · "+money(s.netExpense(e)),{onRecord(e)})}
@@ -160,7 +158,7 @@ import java.time.LocalDate
         }}
         val deleted=s.treats.filter{it.activityId==activity.id&&it.eventId==null&&it.deletedAt!=null}.sortedByDescending{it.deletedAt}
         if(deleted.isNotEmpty()) {
-            ThemeSection(word("已删除的互请","削除したごちそう"),"DELETED TREATS")
+            ThemeSection(word("已删除的互请","削除したごちそう"))
             deleted.forEach{t->Panel {
                 val payer=s.friends.first{it.id==t.payerFriendId}.name
                 YText(payer+word("付款","の支払"),14,color=LocalYohaku.current.muted)
@@ -177,8 +175,7 @@ import java.time.LocalDate
     }
     friendDetail?.let{friendId->activity?.let{a->YSheet(s.friends.first{it.id==friendId}.name,{friendDetail=null}) {
         val pair=s.friendBalances(a.id).first{it.friend.id==friendId}
-        YLead(word("我和","自分と")+pair.friend.name,a.name+" · "+a.startDate+" — "+a.endDate,"WITHIN THIS SCENE",money(kotlin.math.abs(pair.difference)),
-            if(pair.difference==0L)word("本活动已平衡","このシーンは均衡")else if(pair.difference>0)word("你多替对方承担","自分が多く負担")else word("对方多替你承担","相手が多く負担"))
+        YLead(if(pair.difference==0L)word("本活动已平衡","このシーンは均衡")else if(pair.difference>0)word("你多替对方承担","自分が多く負担")else word("对方多替你承担","相手が多く負担"),money(kotlin.math.abs(pair.difference)),status=a.name+" · "+a.startDate+" — "+a.endDate)
         RecordFacts(listOf(word("你替对方承担","自分が相手の分を負担") to money(pair.iGive),word("对方替你承担","相手が自分の分を負担") to money(pair.theyGive)))
         if(s.features?.activityMode==true&&a.deletedAt==null) {
             @Composable fun paymentButtons(first:Modifier,second:Modifier) {
@@ -189,7 +186,7 @@ import java.time.LocalDate
             if(a.ended||config.screenWidthDp<=360&&config.fontScale>1.2f)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){paymentButtons(Modifier.fillMaxWidth(),Modifier.fillMaxWidth())}
             else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){paymentButtons(Modifier.weight(1f),Modifier.weight(1f))}
         }
-        ThemeSection(word("本活动往来明细","このシーンのごちそう"),"ACTUAL CONTRIBUTIONS")
+        ThemeSection(word("本活动往来明细","このシーンのごちそう"))
         s.balanceTreats(a.id).filter{t->t.payerFriendId==friendId||t.payerFriendId==null&&s.allocations.any{it.treatId==t.id&&it.friendId==friendId}}.forEach{t->
             val portion=s.allocations.first{it.treatId==t.id&&if(t.payerFriendId==null)it.friendId==friendId else it.participant=="ME"}
             val original=t.eventId?.let{id->s.visibleEvents.find{it.id==id}}

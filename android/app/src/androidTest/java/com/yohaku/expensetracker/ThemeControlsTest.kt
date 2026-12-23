@@ -126,7 +126,7 @@ class ThemeControlsTest {
             ui.onNodeWithText(if(l=="zh")"02 填写并保存" else "02 入力して保存").assertIsDisplayed()
         }
     }
-    @Test fun expandedSelectMarkersMatchHtmlAndIndependentMenusKeepSelection(){
+    @Test fun selectsAnnounceTheirStateAndIndependentMenusKeepSelection(){
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val first=mutableStateOf("cash");val second=mutableStateOf("JPY")
         ui.setContent{YohakuTheme(theme.value,language.value){key(theme.value,language.value){
@@ -138,20 +138,20 @@ class ThemeControlsTest {
         }}}
         for((t,l) in testLooks(this@ThemeControlsTest)){
             ui.runOnIdle{theme.value=t;language.value=l;first.value="cash";second.value="JPY"}
-            val closed=when(t){"journal"->"↓";"objects"->"＋";else->"⌄"}
-            val expanded=when(t){"journal"->"↑";"objects"->"−";else->"⌃"}
-            ui.onNodeWithTag("select-trigger-A").assert(hasText(closed)).performClick()
-            ui.onNodeWithTag("select-trigger-A").assert(hasText(expanded))
+            val closed=hasStateDescription(if(l=="zh")"已收起" else "折りたたみ")
+            val expanded=hasStateDescription(if(l=="zh")"已展开" else "展開中")
+            ui.onNodeWithTag("select-trigger-A").assert(closed).performClick()
+            ui.onNodeWithTag("select-trigger-A").assert(expanded)
             ui.onNodeWithTag("select-trigger-B").performScrollTo().performClick()
-            ui.onNodeWithTag("select-trigger-B").assert(hasText(expanded))
+            ui.onNodeWithTag("select-trigger-B").assert(expanded)
             ui.onAllNodesWithTag("select-menu-frame").assertCountEquals(2)
             ui.onNodeWithTag("outside-menu").performScrollTo().performTouchInput{click()}
             ui.onAllNodesWithTag("select-menu-frame").assertCountEquals(2)
             ui.onNodeWithTag("select-option-B-1").performScrollTo().performClick()
-            ui.onNodeWithTag("select-trigger-B").assert(hasText(closed))
+            ui.onNodeWithTag("select-trigger-B").assert(closed)
             ui.onAllNodesWithTag("select-menu-frame").assertCountEquals(1)
             ui.onNodeWithTag("select-trigger-A").performScrollTo().performClick()
-            ui.onNodeWithTag("select-trigger-A").assert(hasText(closed))
+            ui.onNodeWithTag("select-trigger-A").assert(closed)
             ui.onAllNodesWithTag("select-menu-frame").assertCountEquals(0)
             assertEquals("cash",first.value);assertEquals("CNY",second.value)
         }
@@ -180,7 +180,7 @@ class ThemeControlsTest {
         }
     }
 
-    @Test fun dateAndSelectClosedFramesMatchSourceAcrossThemesAndLanguages(){
+    @Test fun dateAndSelectKeepTheirValuesWhileOpenedAndFolded(){
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val owner=mutableStateOf<YDateSelection?>(null);val date=mutableStateOf("2026-10-14")
         val selected=mutableStateOf("cash")
@@ -195,11 +195,11 @@ class ThemeControlsTest {
         for((t,l) in testLooks(this@ThemeControlsTest)){
             ui.runOnIdle{theme.value=t;language.value=l;owner.value=null;date.value="2026-10-14";selected.value="cash"}
             val accountLabel=if(l=="zh")"付款账户" else "支払口座"
-            for((tag,expected) in listOf("select-field-$accountLabel" to when(t){"magazine"->69f;"journal"->72f;else->71f},"date-field-0" to when(t){"magazine"->65f;"journal"->67f;else->72f})){
+            for((tag,expected) in listOf("select-field-$accountLabel" to if(t=="objects")71f else 72f,"date-field-0" to when(t){"magazine"->68f;"journal"->67f;else->72f})){
                 val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
                 val height=(r.bottom-r.top).value
                 if (visualEnabled()) dimensions.appendText("$t,$l,$tag,${(r.right-r.left).value},$height\n")
-                if(visualEnabled() && instrumentation.targetContext.resources.configuration.fontScale==1f)assertEquals("HTML closed field height: $t/$l/$tag",expected,height,1f)
+                if(visualEnabled() && instrumentation.targetContext.resources.configuration.fontScale==1f)assertEquals("Closed field height: $t/$l/$tag",expected,height,1f)
             }
             val dateLabel=if(l=="zh")"日期" else "日付"
             val icon=ui.onNodeWithTag("date-icon-$dateLabel",useUnmergedTree=true).getUnclippedBoundsInRoot()
@@ -224,9 +224,9 @@ class ThemeControlsTest {
             val frame=ui.onNodeWithTag("calendar-frame").performScrollTo().getUnclippedBoundsInRoot()
             val calendarHeight=(frame.bottom-frame.top).value
             if (visualEnabled()) dimensions.appendText("$t,$l,calendar-frame,${(frame.right-frame.left).value},$calendarHeight\n")
-            if(visualEnabled() && instrumentation.targetContext.resources.configuration.fontScale==1f)assertEquals("HTML calendar height: $t/$l",when(t){"magazine"->409f;"journal"->429.8f;else->424.8f},calendarHeight,1f)
             if (visualEnabled()) instrumentation.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-calendar.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("calendar-done").performScrollTo().performClick()
+            ui.onNodeWithTag("calendar-done").assertDoesNotExist()
+            ui.onNodeWithTag("date-field-0").performScrollTo().performClick()
             assertNull(owner.value)
             assertEquals("2026-10-14",date.value)
         }
@@ -241,7 +241,7 @@ class ThemeControlsTest {
         val selected=mutableStateOf("cash")
         ui.setContent{YohakuTheme(theme.value,"zh"){
             if(brand.value)YStartup() else if(header.value)Column(Modifier.fillMaxSize().safeDrawingPadding()){YAppHeader("日常生活",{},{})} else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)){
-                YTitle("日期与账户","THE EVERYDAY CONTROLS")
+                YPageHeader("日期与账户")
                 YSelect("付款账户",selected.value,listOf("cash" to "现金","bank" to "银行账户","card" to "信用卡 · 日常消费主卡（尾号 4821）","wechat" to "微信零钱","alipay" to "支付宝"),{selected.value=it},columns=2)
                 YDateFields(listOf(YDateField("from","转出日期",dates.value[0]),YDateField("to","实际到账日期",dates.value[1])),owner.value,{owner.value=it},{i,v->dates.value=dates.value.toMutableList().also{it[if(i=="from")0 else 1]=v}})
                 YToggle("历史补录",false,{})
@@ -282,6 +282,51 @@ class ThemeControlsTest {
             capture(id+"-menu")
             ui.onNodeWithTag("select-option-付款账户-1").performClick()
             assertEquals("bank",selected.value)
+        }
+    }
+    @Test fun calendarShortcutsAndTypedDatesFillTheOpenField(){
+        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
+        val owner=mutableStateOf<YDateSelection?>(null);val date=mutableStateOf("2026-10-14")
+        ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=25.dp).verticalScroll(rememberScrollState())){
+            Spacer(Modifier.height(500.dp))
+            YDateFields(listOf(YDateField("date",word("日期","日付"),date.value)),owner.value,{owner.value=it},{_,v->date.value=v})
+        }}}
+        for((t,l) in testLooks(this@ThemeControlsTest)){
+            ui.runOnIdle{theme.value=t;language.value=l;owner.value=null;date.value="2026-10-14"}
+            ui.onNodeWithTag("date-field-0").performScrollTo().performClick();ui.waitForIdle()
+            // The whole calendar is on screen without scrolling by hand.
+            ui.onNodeWithTag("calendar-input").assertIsDisplayed()
+            capture("$t-$l-calendar-shortcuts")
+            ui.onNodeWithTag("calendar-quick--1").performClick()
+            assertEquals(java.time.LocalDate.now().minusDays(1).toString(),date.value);assertNull(owner.value)
+            ui.runOnIdle{date.value="2026-10-14"}
+            ui.onNodeWithTag("date-field-0").performScrollTo().performClick()
+            ui.onNodeWithTag("calendar-input").performTextInput("20240229")
+            ui.onNodeWithText("2024 / 2").assertExists()
+            ui.onNodeWithTag("calendar-input-date",useUnmergedTree=true).assertTextEquals("2024-02-29")
+            ui.onNodeWithTag("calendar-input-take").performScrollTo().performClick()
+            assertEquals("2024-02-29",date.value);assertNull(owner.value)
+        }
+    }
+    @Test fun infoOpensAThemedNoteAndDisclosureKeepsItsSummary(){
+        val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val open=mutableStateOf(false)
+        ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)){
+            YPageHeader(word("分类管理","カテゴリ管理"),onBack={},info=word("一级用来归纳，二级用来细分。","親は集計、子は詳細に使います。"))
+            YDisclosure(word("备注和其他","メモとその他"),open.value,{open.value=!open.value},summary="每周采购",toggleTag="fold"){YText("content")}
+        }}}
+        for((t,l) in testLooks(this@ThemeControlsTest)){
+            ui.runOnIdle{theme.value=t;language.value=l;open.value=false}
+            ui.onNodeWithTag("info-note").assertDoesNotExist()
+            ui.onNodeWithTag("info-"+if(l=="zh")"分类管理" else "カテゴリ管理").performClick()
+            ui.onNodeWithTag("info-note").assertIsDisplayed()
+            capture("$t-$l-info")
+            InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            ui.waitUntil(5000){ui.onAllNodesWithTag("info-note").fetchSemanticsNodes().isEmpty()}
+            ui.onNodeWithTag("fold-summary",useUnmergedTree=true).assertTextEquals("每周采购")
+            ui.onNodeWithTag("fold").performClick()
+            ui.onNodeWithText("content").assertIsDisplayed()
+            ui.onNodeWithTag("fold-summary",useUnmergedTree=true).assertDoesNotExist()
+            capture("$t-$l-disclosure")
         }
     }
     @Test fun startupUsesEachThemesBrandAndLanguageWithoutEntryButton(){

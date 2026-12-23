@@ -150,7 +150,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
             batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
     },modifier.testTag("statement-due-import-$id"),primary=primary)
-    ThemeAuditPanel(dates,Modifier.testTag("statement-due-$id"),caption=word("账期统计区间","照合期間の集計"),showRule=false) {
+    ThemeAuditPanel(dates,Modifier.testTag("statement-due-$id"),status=word("账期统计区间","照合期間の集計"),showRule=false) {
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             if(complete && t.id=="journal")YText(word("核对完成","照合済"),16,Modifier.rotate(-5f)
                 .border(2.dp,t.accent,RoundedCornerShape(3.dp)).padding(horizontal=9.dp,vertical=3.dp),bold=true,color=t.accent)
@@ -389,8 +389,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         },onComplete={submitting=false}){result=vm.repository.confirmStatementDeclaration(seen.bookId,accountId,from,to,mode,seen,checkedMembers)}
     }
     if(confirming) {
-        YSheet(if(whole)word("确认本期清单","期間の明細を確定") else word("确认这段时间的清单","この日付範囲の明細を確定"),{if(!submitting)confirming=false},showCaption=false) {
-            ThemeAuditPanel(account.name,showCaption=false,showRule=false) {
+        YSheet(if(whole)word("确认本期清单","期間の明細を確定") else word("确认这段时间的清单","この日付範囲の明細を確定"),{if(!submitting)confirming=false}) {
+            ThemeAuditPanel(account.name,showRule=false) {
                 YText(rangeText(from,to),16,bold=true)
                 YText(word("已对照官方明细核对 ${members.size} 笔。请确认${account.name}在这段时间没有其他交易。",
                     "公式明細と ${members.size} 件を照合しました。この期間に${account.name}のほかの取引がないことを確認してください。"),14)
@@ -399,8 +399,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         }
         return
     }
-    YSheet(if(manual)word("对照${account.name}官方明细逐笔核对","${account.name}の公式明細と一件ずつ照合")else word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()},showCaption=false) {
-        ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet"),showCaption=false,showRule=false) {
+    YSheet(if(manual)word("对照${account.name}官方明细逐笔核对","${account.name}の公式明細と一件ずつ照合")else word("核实区间清单","期間の明細を確認"),{if(!busy && !submitting)onClose()}) {
+        ThemeAuditPanel(account.name,Modifier.testTag("statement-declaration-sheet"),showRule=false) {
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 YText(periodTitle(LocalDate.parse(from),LocalDate.parse(to),LocalDate.now(vm.repository.clock).year),16,bold=true)
                 facts.previous?.let{old->YText(word("这次确认将替换同一起日的区间","今回の確認で同じ開始日の確認を置き換えます")+

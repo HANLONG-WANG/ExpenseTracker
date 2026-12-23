@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.domain.model.EntryKind
-import com.yohaku.expensetracker.ui.components.YText
+import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun LedgerEntryActions(onStart:(EntryKind)->Unit){
@@ -32,17 +32,9 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun LedgerFilterDisclosure(expanded:Boolean,onToggle:()->Unit,label:String=word("筛选账户、分类与日期","口座・カテゴリ・日付を絞る"),content:@Composable ()->Unit){
-    val t=LocalYohaku.current
-    val state=if(expanded)word("已展开","展開中") else word("已收起","折りたたみ")
-    Column(Modifier.fillMaxWidth().testTag("ledger-filter-panel").drawBehind{drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx(),pathEffect=if(t.id=="journal")PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())) else null)}.padding(top=15.dp,bottom=16.dp)){
-        Row(Modifier.fillMaxWidth().testTag("ledger-filters").semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onToggle),verticalAlignment=Alignment.CenterVertically){
-            val size=when(t.id){"journal"->14;"objects"->12;else->10}
-            YText(label,size,Modifier.weight(1f),color=t.accent,lineHeightMultiplier=when(t.id){"journal"->20f/size;"objects"->17f/size;else->14f/size},cssLineBox=true)
-            YText(if(expanded)"−" else "+",17,color=t.accent,lineHeightMultiplier=25f/17,cssLineBox=true)
-        }
-        if(expanded)Column(Modifier.fillMaxWidth().padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){content()}
-    }
+/** [summary] lists the filters in effect, so a folded panel never hides that the list is filtered. */
+@Composable internal fun LedgerFilterDisclosure(expanded:Boolean,onToggle:()->Unit,label:String=word("筛选账户、分类与日期","口座・カテゴリ・日付を絞る"),summary:String="",content:@Composable ()->Unit){
+    YDisclosure(label,expanded,onToggle,Modifier.testTag("ledger-filter-panel"),summary=summary,toggleTag="ledger-filters"){content()}
 }
 
 @Composable internal fun LedgerClearFilters(onClear:()->Unit){

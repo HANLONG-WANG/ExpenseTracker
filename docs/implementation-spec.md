@@ -396,7 +396,7 @@ Room v38保留command_plans/command_effects/cloud_tasks.purpose，37→38增加m
 
 ### 3.4 手动完整备份 / 恢复（formatVersion=1）
 
-- 设置「数据 / データ」→ `backup`；使用 `SettingsGroup/SettingsRow`、`YLead/Panel/YButton/YSheet` 和既有三主题字体/纸面/边框，中日文完整。首次设置提供恢复入口。SAF `ACTION_CREATE_DOCUMENT` 创建 `yohaku-backup-YYYYMMDD-HHmm.yohaku`（ZIP、MIME `application/octet-stream`），`ACTION_OPEN_DOCUMENT` 选择恢复文件。
+- 设置「数据 / データ」→ `backup`；使用 `SettingsGroup/SettingsRow`、`YPageHeader/Panel/YButton/YSheet` 和既有三主题字体/纸面/边框，中日文完整。首次设置提供恢复入口。SAF `ACTION_CREATE_DOCUMENT` 创建 `yohaku-backup-YYYYMMDD-HHmm.yohaku`（ZIP、MIME `application/octet-stream`），`ACTION_OPEN_DOCUMENT` 选择恢复文件。
 - 目录：`manifest.json`、`database/yohaku.db`、`preferences.json`、`attachments/<原相对路径>`。清单字段：`format="yohaku.backup"`、`formatVersion=1`、`versionName`、`versionCode`、`schemaVersion`、`createdAt`（ISO UTC）、`books[{id,name,recordCount}]`（记录数含回收站，不含已物理清理的墓碑）、`attachmentCount`、`attachmentBytes`、`entries[{path,size,sha256}]`。`entries` 覆盖全部载荷文件，不含清单自身。
 - 后台导出持有已有附件写入锁并进入 Room 事务，在同一一致视图中复制表结构、原 rowid、全部值与索引/触发器到独立 SQLite 文件，同时复制全部附件和偏好。选择事务逻辑快照是为了兼容 Android 10 的 SQLite，避免直接复制活跃 WAL 库，也不要求 `VACUUM INTO`。失败删除未完成的 SAF 目标，页面展示文件名/字节数或失败原因。
 - 全库保存账本、账户、记录、分类、预算、金融资料、原 ID/关联、草稿、回收站、云端任务历史等。偏好保存自动汇率、汇率缓存、提醒设置/投递去重状态、定位开关、照片保存方式、当前账本和首次设置草稿；不保存设备派生的提醒调度计划。`filesDir/cloud`、Keystore 凭证、系统权限、WorkManager 数据库均不打包；本机云端凭证保持不变，缺失上传暂存沿既有「重新准备任务」失败路径处理。

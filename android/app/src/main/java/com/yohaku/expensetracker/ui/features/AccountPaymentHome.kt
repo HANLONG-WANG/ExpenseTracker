@@ -93,7 +93,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 @Composable internal fun AccountRecentRows(s:BookSnapshot,a:AccountEntity,onRecord:(EventEntity)->Unit,onAll:()->Unit) {
     val recent=remember(s,a.id){s.visibleEvents.filter{e->e.accountId==a.id||s.storedPostingsByEvent[e.id].orEmpty().any{it.accountId==a.id}}
         .sortedByDescending{s.transactionRowDate(it,a.id)}.take(3)}
-    ThemeSection(word("原流水","元の取引"),"RECENT")
+    ThemeSection(word("原流水","元の取引"))
     recent.forEach{e->EventRow(s,e,{onRecord(e)},a.id,last=e==recent.last())}
     YLink(word("全部流水","すべての記録"),onAll,Modifier.testTag("account-all-records"),arrow=true)
 }
@@ -103,7 +103,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
     val periods=book.periods.filter{it.accountId==a.id}
     val nextReview=periods.firstOrNull{it.unfinished} ?: periods.firstOrNull{it.closed}
     val review=book.evidence.reviews.filter{it.batch.accountId==a.id}.maxByOrNull{it.batch.createdAt}
-    ThemeSection(word("最近对账","直近の照合"),"RECONCILE")
+    ThemeSection(word("最近对账","直近の照合"))
     when {
         nextReview!=null->{
             val n=periods.count{it.unfinished}
@@ -132,7 +132,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 
 @Composable internal fun AccountTransitPanel(s:BookSnapshot,a:AccountEntity) {
     val transit=remember(s,a.id){s.inTransitTransfers().filter{it.toAccountId==a.id||s.eventById[it.eventId]?.accountId==a.id}}
-    if(transit.isNotEmpty())ThemeAuditPanel(word("在途资金 · 尚未计入收款余额","送金中・入金残高に未反映"),showCaption=false) {
+    if(transit.isNotEmpty())ThemeAuditPanel(word("在途资金 · 尚未计入收款余额","送金中・入金残高に未反映")) {
         transit.forEach{t->YText(Money(Currency.valueOf(t.toCurrency),t.toMinor).display()+" · "+t.toDate,15,number=true)}
     }
 }
@@ -175,15 +175,15 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 }
 
 @Composable internal fun BankAccountHome(s:BookSnapshot,a:AccountEntity,vm:AppViewModel,today:LocalDate,
-    onRecord:(EventEntity)->Unit,onAll:()->Unit,onEntry:()->Unit,onRisk:()->Unit,onEdit:()->Unit,onManage:()->Unit,onTransfer:()->Unit,onGroup:(OutlookRow.Group)->Unit,modifier:Modifier,chrome:PageChrome) {
+    onRecord:(EventEntity)->Unit,onAll:()->Unit,onEntry:()->Unit,onRisk:()->Unit,onEdit:()->Unit,onManage:()->Unit,onTransfer:()->Unit,onGroup:(OutlookRow.Group)->Unit,modifier:Modifier,head:@Composable ()->Unit) {
     var attempt by rememberSaveable{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt,includeSavedDates=true)
     val graph by vm.financialState.collectAsStateWithLifecycle()
-    LazyPage(chrome,a.id,modifier,top={
-        YLead(a.name,word("当前余额","現在の残高"),"BANK / BALANCE",Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display(),
-            bankBalanceStatus(a),fitAmount=true,pageFlow=true)
+    LazyPage(head,a.id,modifier,top={
+        YPageHeader(a.name)
+        YLead(word("当前余额","現在の残高"),Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display(),status=bankBalanceStatus(a),fitAmount=true)
         AccountTransitPanel(s,a)
-        ThemeSection(word("从本行扣款","この口座の引落予定"),"SCHEDULED DEBITS")
+        ThemeSection(word("从本行扣款","この口座の引落予定"))
         when(val result=read){
             FinancialOutlookRead.Loading->YText(word("读取中…","読込中…"),12)
             is FinancialOutlookRead.Failure->{YText(result.message,12);YLink(word("重新读取","再読込"),{attempt++})}

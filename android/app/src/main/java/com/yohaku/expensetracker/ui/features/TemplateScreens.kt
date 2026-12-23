@@ -25,7 +25,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val haptics=LocalHaptics.current
     val available=s.templates.filter{s.templateIssue(it)==null}
     if(available.isEmpty())return
-    ThemeSection(word("常用的一笔","いつもの一筆"),"QUICK NOTES",word("管理","管理"),onManage,linkTag="home-manage-templates")
+    ThemeSection(word("常用模板","よく使うテンプレート"),word("管理","管理"),onManage,linkTag="home-manage-templates")
     TemplateShelf {
         available.forEachIndexed{index,t->
             val meta=t.amountMinor?.let{Money(Currency.valueOf(t.currency),it).display()}?:s.categories.firstOrNull{it.id==t.categoryId}?.name.orEmpty()
@@ -40,7 +40,7 @@ import com.yohaku.expensetracker.ui.theme.*
     LaunchedEffect(requestedEditor){requestedEditor?.let{editing=it;vm.desktopTemplateEditor.value=null}}
     var deleting by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YTitle(word("常用的一笔，留作模板。","いつもの記録を、テンプレートに。"),"ENTRY TEMPLATES",word("首页点一下模板，只填金额就能记好。","ホームでテンプレートを押せば、金額だけで記録できます。"),pageFlow=true)
+    YPageHeader(pageName("templates"),info=word("在首页点一下模板，只填金额就能记好。","ホームでテンプレートを押せば、金額だけで記録できます。"))
     s.templates.forEachIndexed{index,t->Panel(Modifier.testTag("template-${t.id}")) {
         val account=s.accounts.first{it.id==t.accountId}
         Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {

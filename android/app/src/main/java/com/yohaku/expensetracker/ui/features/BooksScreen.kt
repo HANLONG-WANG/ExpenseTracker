@@ -23,7 +23,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun BooksScreen(books:List<BookOverview>,current:String,onSelect:(String)->Unit,onCreate:()->Unit,onEdit:(String)->Unit,onManage:()->Unit={}){
     val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag("books-page"),verticalArrangement=Arrangement.spacedBy(15.dp)){
-        YTitle(word("每本，都有自己的生活。","帳簿ごとに、独立した暮らし。"),"INDEPENDENT BOOKS",word("账户、预算、朋友、商户与核对资料全部独立。","口座・予算・友人・お店・明細はすべて独立。"),pageFlow=true)
+        YPageHeader(pageName("books"))
         books.forEach{overview->BookCard(overview,overview.book.id==current){onSelect(overview.book.id)}}
         Column(Modifier.fillMaxWidth().padding(top=15.dp)){
             YButton(word("＋ 创建独立账本","＋ 独立した帳簿を作成"),onCreate,Modifier.testTag("books-create"),primary=true)

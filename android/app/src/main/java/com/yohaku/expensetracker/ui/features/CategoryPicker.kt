@@ -48,7 +48,7 @@ import com.yohaku.expensetracker.ui.theme.*
         }
     }
     if(search.isNotBlank()&&visibleRoots.isEmpty())YText(word("没有找到分类，可以新建自己的分类。","カテゴリがありません。自分で追加できます。"),12,Modifier.testTag("category-no-results"),color=t.muted)
-    if(categories.isEmpty())YEmpty(word("还没有分类，从你自己的用途开始。","カテゴリはまだありません。自分の使い道から。"),{onCreate(null)},word("创建第一个分类","最初のカテゴリを作成"))
+    if(categories.isEmpty())YEmpty(word("还没有分类","カテゴリはまだありません"),{onCreate(null)},word("创建第一个分类","最初のカテゴリを作成"))
     else YButton(word("＋ 新建分类","＋ カテゴリを作成"),{onCreate(null)},primary=true)
     CategoryStepFooter()
 }

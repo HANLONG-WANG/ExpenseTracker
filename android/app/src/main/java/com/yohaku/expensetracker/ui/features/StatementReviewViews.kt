@@ -210,7 +210,7 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun DeclarationImpact(rows:List<com.yohaku.expensetracker.data.db.StatementNoActivityEntity>,s:BookSnapshot) {
     if(rows.isEmpty())return
-    ThemeAuditPanel(word("保存后需重新核对","保存後に再照合が必要な期間"),Modifier.testTag("statement-declaration-impact"),showCaption=false) {
+    ThemeAuditPanel(word("保存后需重新核对","保存後に再照合が必要な期間"),Modifier.testTag("statement-declaration-impact")) {
         for(row in rows)YText(s.accounts.first{it.id==row.accountId}.name+" · "+rangeText(row.from,row.to),14)
     }
 }
@@ -232,7 +232,7 @@ import com.yohaku.expensetracker.ui.theme.*
     YSheet(word("同一交易，两端各核对","同じ取引の両側を照合"),onClose) {
         val events=s.visibleEvents.filter{it.kind in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name)}
         if(events.isEmpty())YEmpty(word("尚无转账或还款记录。","振替・返済記録はありません。"))
-        events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date},showCaption=false){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{onClose();onRecord(event)})}}
+        events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date}){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{onClose();onRecord(event)})}}
     }
 }
 

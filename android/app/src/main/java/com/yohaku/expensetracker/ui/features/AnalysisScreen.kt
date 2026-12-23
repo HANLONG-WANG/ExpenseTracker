@@ -69,10 +69,10 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
         "spend"->{
             // The period total is shown before any module is chosen; only the module emphasis is left to the user.
             val provisional=report.events.any{event->s.settlementByEvent[event.id]?.confirmed==false}
-            YLead(word("从你的重点，看日常。","自分の視点で、日々を見る。"),"$start — $end · ${report.events.size} "+word("笔记录 · 含不计入预算的消费","件の記録・予算に含めない支出も集計"),"MONEY IN CONTEXT",Money(currency,report.total).display(),if(provisional)word("净消费含预计换算","純支出に仮換算を含む")else word("本位币净消费","基準通貨の純支出"),pageFlow=true)
+            YLead(word("本位币净消费","基準通貨の純支出"),Money(currency,report.total).display(),status="${report.events.size} "+word("笔记录 · 含不计入预算的消费","件の記録・予算に含めない支出も集計")+if(provisional)word(" · 含预计换算","・仮換算を含む")else "")
             RecordFacts(listOf(word("原消费","元の支出") to Money(currency,report.gross).display(),word("已到账退款 · 归原消费期间","入金済み返金・元の購入期間へ") to Money(currency,report.refunds).display(),word("明确实际费用","確定した実際の手数料") to Money(currency,report.fees).display()))
             if(s.analysisPreferences==null||modules.isEmpty()) {
-                ThemeSection(word("你想先看清什么？","まず、何を見たい？"),"YOUR OWN PERSPECTIVE")
+                ThemeSection(word("你想先看清什么？","まず、何を見たい？"))
                 YText(word("分类、商户、趋势和活动，选择你关心的内容与顺序。","カテゴリ・お店・推移・シーン。気になる内容と順序を選んで。"),11,color=LocalYohaku.current.muted)
                 @Composable fun choice(module:AnalysisModule,modifier:Modifier=Modifier){AnalysisChoice(module.name,module.ordinal,analysisModuleName(module),analysisModuleNote(module),analysisModuleIcon(module),modifier,{initialModule=module;editor=true})}
                 if(LocalYohaku.current.id=="journal")AnalysisModule.entries.forEach{choice(it)}
@@ -106,7 +106,7 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
         "budget"->AnalysisBudgetView(s,filter,{category=it},{month->vm.openBudgetMonth.value=month;vm.navigate("budget")})
         "future"->AnalysisFutureView(s,filter,vm,{vm.navigate("recurring")},{vm.openActivity.value=it;vm.navigate("life")},onRecord,onFinancial,onTimelineItem=onTimelineItem)
     }
-    ThemeSection(word("资料与工具","情報とツール"),"MORE")
+    ThemeSection(word("资料与工具","情報とツール"))
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(22.dp)) {
         YLink(word("商户资料与保存地点","お店の情報と保存した場所"),{vm.navigate("merchants")},arrow=true)
         YLink(word("朋友名册","友達の名簿"),{vm.navigate("friends")},arrow=true)
@@ -166,15 +166,15 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
     val open=onDetail?.let{action->{key:String->action("current",key)}}
     val fees=word("明确费用","確定手数料");val noMerchant=word("未填写商户","お店未入力");val everyday=word("日常","日常")
     if(categoryCauses.isNotEmpty()) {
-        ThemeSection(word("主要分类变化","主なカテゴリの変化"),"BY CATEGORY")
+        ThemeSection(word("主要分类变化","主なカテゴリの変化"))
         ComparisonCauseList("category",causes(categoryCauses,{if(it.key=="FEES")"fees"else"category:${it.key}"},{c->s.categories.find{it.id==c.key}?.name?:fees}),open)
     }
     if(merchantCauses.isNotEmpty()) {
-        ThemeSection(word("主要商户变化","主なお店の変化"),"BY MERCHANT")
+        ThemeSection(word("主要商户变化","主なお店の変化"))
         ComparisonCauseList("merchant",causes(merchantCauses,{"merchant:${it.key}"},{s.merchantLabel(it.key).ifBlank{noMerchant}}),open)
     }
     if(activityCauses.isNotEmpty()) {
-        ThemeSection(word("活动与日常的变化","シーンと日常の変化"),"BY SCENE")
+        ThemeSection(word("活动与日常的变化","シーンと日常の変化"))
         ComparisonCauseList("activity",causes(activityCauses,{"activity:${it.key}"},{c->s.activities.find{it.id==c.key}?.name?:everyday}),open)
     }
     val drill=onDetail!=null&&(categoryCauses.isNotEmpty()||merchantCauses.isNotEmpty()||activityCauses.isNotEmpty())
@@ -197,7 +197,7 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
         }
     }
     groups[""]?.let{daily->
-        ThemeSection(word("日常 · 未归入活动","日常・シーン外"),"EVERYDAY")
+        ThemeSection(word("日常 · 未归入活动","日常・シーン外"))
         val dailyLabel=word("筛选期间净消费：","絞込期間の純支出：")+money(daily.amount)+" · "+daily.count+word("笔","件")
         if(onPeriod!=null)YLink(dailyLabel,{onPeriod("")},Modifier.testTag("analysis-activity-period-daily"),haptic=Haptic.Select)else YText(dailyLabel,12,Modifier.testTag("analysis-activity-period-daily"))
     }
@@ -239,7 +239,7 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
             }
         }
         if(child!=null)YLink(word("返回一级分类汇总","親カテゴリの合計へ"),{child=null},Modifier.testTag("analysis-child-back"))
-        ThemeSection(word("原消费与实际费用","元の支出と実際の手数料"),"RECORDED FACTS")
+        ThemeSection(word("原消费与实际费用","元の支出と実際の手数料"))
         if(visible.facts.isEmpty())YEmpty(word("此区间没有记录","この期間の記録はありません"))
         visible.events.filter{it.kind==EntryKind.EXPENSE.name}.let{list->list.forEach{e->EventRow(s,e,{onDismiss();onRecord(e)},last=e===list.last())}}
         visible.facts.filter{it.fee>0}.forEach{f->Panel {
@@ -249,7 +249,7 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
         }}
         val refunds=s.confirmedRefunds(visible)
         if(refunds.isNotEmpty()) {
-            ThemeSection(word("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"),"REFUNDS")
+            ThemeSection(word("已到账退款 · 按原消费归属","入金済み返金・元の支出に帰属"))
             refunds.forEach{e->EventRow(s,e,{onDismiss();onRecord(e)},last=e===refunds.last())}
         }
     }
@@ -263,8 +263,7 @@ internal fun analysisModuleIcon(module:AnalysisModule)=when(module){AnalysisModu
     var preview by rememberSaveable(s.book.id){mutableStateOf<AnalysisModule?>(null)}
     val displayOrder=modules.filter{it in pinned}+modules.filter{it !in pinned}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YSheet(word("自定义分析","分析をカスタマイズ"),onDismiss) {
-        YLead(word("把重点，摆在前面。","見たいものを、先頭へ。"),word("勾选想看的模块，调整顺序。置顶项优先，显示首项作为重点。","見たい内容と順序を選択。固定項目が優先され、表示の先頭が注目項目。"),"MY ANALYSIS / EDIT",pageFlow=true)
+    YSheet(word("自定义分析","分析をカスタマイズ"),onDismiss,info=word("勾选要看的模块并调整顺序，置顶项排在最前。","見たい項目を選んで並べ替えます。固定した項目が先頭に並びます。")) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             YText(word("已选 ","選択 ")+modules.size,10,Modifier.weight(1f),color=LocalYohaku.current.muted)
             YText(word("当前账本 · ","現在の帳簿・")+s.book.name,10,Modifier.weight(1f),color=LocalYohaku.current.muted)

@@ -23,15 +23,12 @@ import java.io.File
 class SetupPresentationTest {
     @get:Rule val ui=createComposeRule()
     @get:Rule(order=1) val failureArtifacts=RegressionFailureArtifacts(ui)
-    @Test fun homePageMatchesSourceThroughDailyPanel(){
+    @Test fun homePageKeepsItsOrderWithAndWithoutBudget(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val populated=mutableStateOf(true)
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("home-page-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/home-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,mode,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
@@ -41,90 +38,43 @@ class SetupPresentationTest {
                 HomeScreen(snapshot,{},{},{},{},{})
             }
         }}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val mode=ref.getString("mode")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
-            ui.runOnIdle{theme.value=t;language.value=l;populated.value=mode=="budget"}
-            val cover=if(mode=="budget")"home-cover" else "lead-cover"
-            ui.onNodeWithTag(cover).performScrollTo();val origin=ui.onNodeWithTag(cover).getUnclippedBoundsInRoot().top
-            val tags=mapOf("cover" to cover,"set-budget" to "home-set-budget","context" to "home-spend-context","funds" to "home-cash-note","records" to "transaction-list","daily" to "home-daily-panel")
-            val nodes=ref.getJSONArray("nodes")
-            // 2026-10-25 refinement reorders the home page: daily allowance follows the monthly figures and recent
-            // records come before actual funds. Only the unchanged top anchors are still compared with the frozen
-            // HTML; the magazine cover is shorter because its aside amount is one line instead of prefix + digits.
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key")
-                if(key !in listOf("cover","set-budget","context"))continue
-                val r=ui.onNodeWithTag(tags.getValue(key)).getUnclippedBoundsInRoot()
-                val top=(r.top-origin).value;val height=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$mode,$key,$top,$height\n")
-                val coverChanged=t=="magazine"&&mode=="budget"
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(!(coverChanged&&key=="context")&&kotlin.math.abs(top-expected.getDouble("top"))>2)errors+="$t/$l/$mode/$key top $top vs ${expected.getDouble("top")}"
-                    val expectedHeight=expected.getDouble("height")+if(key=="context")magazineRules(t,-21f) else 0f
-                    if(!(coverChanged&&key=="cover")&&kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$mode/$key height $height vs $expectedHeight"
-                }
-            }
-            fun top(tag:String)=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
-            val fundsHeading=ui.onAllNodesWithTag("section-heading").onLast().getUnclippedBoundsInRoot().top
-            assertTrue("$t/$l/$mode daily panel precedes recent records",top("home-daily-panel")<top("transaction-list"))
-            assertTrue("$t/$l/$mode recent records precede actual funds",top("transaction-list")<fundsHeading&&fundsHeading<top("home-cash-note"))
+        for((t,l) in testLooks(this@SetupPresentationTest))for(budget in listOf(true,false)){
+            ui.runOnIdle{theme.value=t;language.value=l;populated.value=budget}
+            val cover=if(budget)"home-cover" else "lead-cover"
+            ui.onNodeWithTag(cover).performScrollTo()
+            ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","home-spend-context","home-daily-panel","transaction-list","home-cash-note"))
+            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$budget.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("home-daily-stats").performScrollTo().assertIsDisplayed()
-            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$mode.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
+            ui.onNodeWithTag("home-cash-note").performScrollTo().assertIsDisplayed()
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun booksPageMatchesSourceThroughDetailsPanel(){
+    @Test fun booksPageKeepsItsOrderAndActionsReachable(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("books-page-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/books-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val books=listOf(BookOverview(BookEntity("book-a","生活","JPY","2026-10-01",budgetMinor=52500),1,1),BookOverview(BookEntity("book-b","別の生活","CNY","2026-10-01",budgetMinor=12345),0,0))
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding())){
                 BooksScreen(books,"book-a",{},{},{})
             }
         }}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
-            ui.onNodeWithTag("page-title-heading").performScrollTo()
-            val origin=ui.onNodeWithTag("page-title-heading").getUnclippedBoundsInRoot().top
-            val tags=mapOf("heading" to "page-title-heading","first" to "book-choice-book-a","second" to "book-choice-book-b","add" to "books-create","note" to "books-note","details" to "books-audit-container")
-            val nodes=ref.getJSONArray("blocks")
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key");val r=ui.onNodeWithTag(tags.getValue(key)).getUnclippedBoundsInRoot()
-                // Compare the unrotated page anchor, excluding the panel's symmetric 10dp outer spacing.
-                // P23 adds the lifecycle link before the original details panel.
-                val extension=if(key=="details")ui.onNodeWithTag("books-manage-lifecycle").getUnclippedBoundsInRoot().let{(it.bottom-it.top).value}+15f else 0f
-                val top=(r.top-origin).value+(if(key=="details")10f else 0f)-extension;val height=(r.bottom-r.top).value-if(key=="details")20f else 0f
-                csv.appendText("$t,$l,$key,$top,$height\n")
-                val expectedHeight=expected.getDouble("height")+if(key=="details")magazineRules(t,-33f) else 0f
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(kotlin.math.abs(top-expected.getDouble("top"))>1)errors+="$t/$l/$key top $top vs ${expected.getDouble("top")}"
-                    if(kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$key height $height vs $expectedHeight"
-                }
-            }
+            ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
+            ui.assertStacked("$t/$l",listOf("page-title","book-choice-book-a","book-choice-book-b","books-create","books-note","books-manage-lifecycle","books-audit-container"))
+            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("books-create").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("book-edit-book-b").performScrollTo().assertIsDisplayed()
-            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun ledgerPageMatchesSourceThroughFilteredList(){
+    @Test fun ledgerPageKeepsItsOrderWhileFilteringAndWhenEmpty(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val populated=mutableStateOf(true)
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("ledger-page-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/ledger-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,mode,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
@@ -132,46 +82,21 @@ class SetupPresentationTest {
             Box(Modifier.fillMaxSize().safeDrawingPadding()){LedgerScreen(snapshot,{},{},onStartOn={},today=java.time.LocalDate.of(2026,10,14))}
         }}
         var expanded=false
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val mode=ref.getString("mode")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest))for(mode in listOf("populated","expanded","empty")){
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=mode!="empty"}
             if(expanded!=(mode=="expanded")){ui.onNodeWithTag("ledger-filters").performScrollTo().performClick();expanded=mode=="expanded"}
-            ui.onNodeWithTag("page-title-heading").performScrollTo()
-            val origin=ui.onNodeWithTag("page-title-heading").getUnclippedBoundsInRoot().top
-            val tags=mapOf("heading" to "page-title-heading","actions" to "ledger-entry-actions","search" to "ledger-search","type" to if(l=="ja")"select-field-種類" else "select-field-类型","filters" to "ledger-filter-panel","records" to "transaction-list")
-            val nodes=ref.getJSONArray("nodes")
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key");val r=if(key=="records")ui.onAllNodes(transactionItem).unionBounds() else ui.onNodeWithTag(tags.getValue(key)).getUnclippedBoundsInRoot()
-                // 2026-10-25 refinement groups the ledger by day; compare the original rows by removing the day headers,
-                // which replace the list's opening rule (magazine/journal) or add one 8dp card gap each (objects).
-                val headers=if(key!="records"||mode=="empty")emptyList() else ui.onAllNodes(SemanticsMatcher("ledger day header"){androidx.compose.ui.semantics.SemanticsProperties.TestTag in it.config&&it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag].startsWith("ledger-day-")}).fetchSemanticsNodes()
-                val dayHeaders=if(headers.isEmpty())0f else headers.sumOf{(it.size.height/i.targetContext.resources.displayMetrics.density).toDouble()}.toFloat()+(if(t=="objects")8f*headers.size else -1f)
-                // 2026-10-26 adds the list/calendar tabs and their section gap below the entry actions.
-                val tabs=ui.onNodeWithTag("ledger-view-tabs").getUnclippedBoundsInRoot()
-                val tabShift=if(key in listOf("heading","actions"))0f else (tabs.bottom-tabs.top).value+15f
-                val top=(r.top-origin).value-tabShift;val height=(r.bottom-r.top).value-dayHeaders
-                csv.appendText("$t,$l,$mode,$key,$top,$height\n")
-                val expectedHeight=expected.getDouble("height")+if(key=="records"&&headers.isNotEmpty())magazineRules(t,-1f) else 0f
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(kotlin.math.abs(top-expected.getDouble("top"))>1)errors+="$t/$l/$mode/$key top $top vs ${expected.getDouble("top")}"
-                    if(kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$mode/$key height $height vs $expectedHeight"
-                }
-            }
+            ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
+            ui.assertStacked("$t/$l/$mode",listOf("page-title","ledger-entry-actions","ledger-view-tabs","ledger-search",if(l=="ja")"select-field-種類" else "select-field-类型","ledger-filter-panel"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$mode.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onAllNodes(transactionItem).onLast().performScrollTo().assertIsDisplayed()
+            if(mode!="empty")ui.onAllNodes(transactionItem).onLast().performScrollTo().assertIsDisplayed()
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun accountDetailBodyMatchesSourceAndActionsRemainReachable(){
+    @Test fun accountDetailKeepsItsOrderAndActionsReachable(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val populated=mutableStateOf(false);var selected=""
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("account-detail-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/account-detail-body$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,populated,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
@@ -179,47 +104,21 @@ class SetupPresentationTest {
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),listOf(account),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null)
             Box(Modifier.fillMaxSize().safeDrawingPadding()){AccountDetail(snapshot,account,{selected="edit"},{selected=it.id})}
         }}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val hasRecords=ref.getBoolean("populated")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest))for(hasRecords in listOf(false,true)){
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=hasRecords}
             ui.onNodeWithTag("lead-cover").performScrollTo()
-            val origin=ui.onNodeWithTag("lead-cover").getUnclippedBoundsInRoot().top
-            val tags=mapOf("lead" to "lead-cover","edit" to "account-detail-edit","heading" to "section-heading","records" to "transaction-list")
-            if(t=="magazine"&&l=="ja"&&!hasRecords){
-                for(tag in listOf("lead-title","lead-description","lead-amount","lead-aside")){
-                    val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot();csv.appendText("$t,$l,$hasRecords,$tag,${(r.top-origin).value},${(r.bottom-r.top).value},${(r.right-r.left).value}\n")
-                }
-                i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-top.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            }
-            val nodes=ref.getJSONArray("nodes")
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key");val r=if(key=="records")ui.onAllNodes(transactionItem).unionBounds() else ui.onNodeWithTag(tags.getValue(key)).getUnclippedBoundsInRoot()
-                // B/C add the transfer action and actual-balance date note above the original editor.
-                val transfer=ui.onNodeWithTag("account-detail-transfer").getUnclippedBoundsInRoot()
-                val note=ui.onNodeWithText(if(l=="zh")"仅含截至今日已确认流水。未来已记流水在时间线中另列。" else "本日までの確定記録のみ。将来日付の記録は予定に別掲。",substring=true).getUnclippedBoundsInRoot()
-                val extension=if(key=="lead")0f else (transfer.bottom-transfer.top).value+(note.bottom-note.top).value+30f
-                val top=(r.top-origin).value-extension;val height=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$hasRecords,$key,$top,$height\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(kotlin.math.abs(top-expected.getDouble("top"))>1)errors+="$t/$l/$hasRecords/$key top $top vs ${expected.getDouble("top")}" 
-                    if(kotlin.math.abs(height-expected.getDouble("height"))>1)errors+="$t/$l/$hasRecords/$key height $height vs ${expected.getDouble("height")}" 
-                }
-            }
+            ui.assertStacked("$t/$l/$hasRecords",listOf("lead-cover","account-detail-transfer","account-detail-edit","section-heading"))
+            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$hasRecords.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("account-detail-edit").performScrollTo().performClick();ui.runOnIdle{assertEquals("edit",selected)}
             if(hasRecords){ui.onNodeWithText("喫茶と余白").performScrollTo().performClick();ui.runOnIdle{assertEquals("record",selected)}}
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun accountsPageMatchesSourceFromLeadThroughAdd(){
+    @Test fun accountsPageKeepsItsOrderFromOverviewThroughAdd(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val mode=mutableStateOf("funds")
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("accounts-page-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/accounts-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,mode,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val accounts=if(mode.value=="empty")emptyList() else listOf(AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01"))+if(mode.value=="debt")listOf(AccountEntity("fixture","credit","信用卡","CREDIT","JPY",3000,"2026-10-01")) else emptyList()
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),accounts,emptyList(),emptyList(),emptyList(),null)
@@ -227,58 +126,20 @@ class SetupPresentationTest {
                 AccountsScreen(snapshot,{},{})
             }
         }}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val m=ref.getString("mode")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest))for(m in listOf("funds","debt","empty")){
             ui.runOnIdle{theme.value=t;language.value=l;mode.value=m}
             ui.onNodeWithTag("accounts-overview").performScrollTo()
-            val origin=ui.onNodeWithTag("accounts-overview").getUnclippedBoundsInRoot().top
-            val nodes=ref.getJSONArray("nodes")
-            // Accounts now sit two to a line (2026-11-05), so the lists leave the source heights; later anchors are compared after removing that difference.
-            val summary=(0 until nodes.length()).map{nodes.getJSONObject(it)}.first{it.getString("key")=="summary"}
-            // The December overview replaces both original header blocks.
-            val overviewShift=ui.onNodeWithTag("accounts-overview").getUnclippedBoundsInRoot().let{(it.bottom-it.top).value}-
-                (summary.getDouble("top")+summary.getDouble("height")).toFloat()
-            var listShift=0f
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key")
-                val node=when(key){
-                    "lead"->ui.onNodeWithTag("accounts-overview")
-                    "summary"->ui.onNodeWithTag("accounts-reference-note")
-                    "funds-heading"->ui.onAllNodesWithTag("section-heading").onFirst()
-                    // A planning section now follows the account lists, so the debt heading is the second one.
-                    "debt-heading"->ui.onAllNodesWithTag("section-heading")[1]
-                    "funds"->ui.onNodeWithTag("funds-account-list")
-                    "debt"->ui.onNodeWithTag("debt-account-list")
-                    else->ui.onNodeWithTag("accounts-add")
-                }
-                val r=node.getUnclippedBoundsInRoot()
-                val header=key in listOf("lead","summary")
-                val top=(r.top-origin).value-(if(header)0f else overviewShift)-listShift
-                val height=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$m,$key,$top,$height\n")
-                val lists=when(m){"empty"->0f;"funds"->1f;else->2f}
-                val expectedTop=expected.getDouble("top")+if(key=="add")magazineRules(t,-27f-lists) else 0f
-                val expectedHeight=expected.getDouble("height")+if(key in listOf("funds","debt")&&m!="empty"&&!(key=="debt"&&m=="funds"))magazineRules(t,-1f) else 0f
-                if(!header && i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(kotlin.math.abs(top-expectedTop)>1)errors+="$t/$l/$m/$key top $top vs $expectedTop"
-                    if(key !in listOf("funds","debt")&&kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$m/$key height $height vs $expectedHeight"
-                }
-                if(key in listOf("funds","debt"))listShift+=(height-expectedHeight).toFloat()
-            }
+            ui.assertStacked("$t/$l/$m",listOf("accounts-overview","funds-account-list","debt-account-list","accounts-add"))
+            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$m.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("accounts-add").performScrollTo().assertIsDisplayed()
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun categoryManagementPageMatchesGroupedDesign(){
+    @Test fun categoryManagementPageKeepsItsGroupsInOrder(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val income=mutableStateOf(true)
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("category-page-measurements.json").bufferedReader().use{it.readText()})
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/category-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,income,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){
             val categories=listOf(CategoryEntity("fixture","food","餐饮","EXPENSE",icon="category"),CategoryEntity("fixture","coffee","咖啡","EXPENSE","food",icon="category"))+if(income.value)listOf(CategoryEntity("fixture","work","收入","INCOME",icon="category"),CategoryEntity("fixture","salary","工资","INCOME","work",icon="category")) else emptyList()
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),emptyList(),categories,emptyList(),emptyList(),null)
@@ -286,39 +147,13 @@ class SetupPresentationTest {
                 CategoryManagement(snapshot,{_,_->},{},{},{})
             }
         }}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val populated=ref.getString("income")=="populated"
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest))for(populated in listOf(true,false)){
             ui.runOnIdle{theme.value=t;language.value=l;income.value=populated}
-            ui.onNodeWithTag("lead-cover").performScrollTo()
-            val origin=ui.onNodeWithTag("lead-cover").getUnclippedBoundsInRoot().top
-            val nodes=ref.getJSONArray("nodes")
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key")
-                val node=when(key){
-                    "lead"->ui.onNodeWithTag("lead-cover")
-                    "expense-heading"->ui.onAllNodesWithTag("section-heading").onFirst()
-                    "income-heading"->ui.onAllNodesWithTag("section-heading").onLast()
-                    "expense-content"->ui.onNodeWithTag("category-manage-group-food")
-                    "income-content"->ui.onNodeWithTag(if(populated)"category-manage-group-work" else "theme-empty")
-                    "expense-add"->ui.onNodeWithTag("category-kind-add-EXPENSE")
-                    "income-add"->ui.onNodeWithTag("category-kind-add-INCOME")
-                    else->ui.onNodeWithTag("audit-panel-body")
-                }
-                val r=node.getUnclippedBoundsInRoot();val top=(r.top-origin).value;val height=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$populated,$key,$top,$height\n")
-                val expectedTop=expected.getDouble("top")
-                // The unchanged favorites reference retains its original frame; native magazine removes
-                // the 22dp bottom padding and 1dp bottom rule (the existing -23dp refinement).
-                val expectedHeight=expected.getDouble("height")+if(key=="favorites")magazineRules(t,-23f) else 0f
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(kotlin.math.abs(top-expectedTop)>1)errors+="$t/$l/$populated/$key top $top vs $expectedTop"
-                    if(kotlin.math.abs(height-expectedHeight)>1)errors+="$t/$l/$populated/$key height $height vs $expectedHeight"
-                }
-            }
+            ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
+            ui.assertStacked("$t/$l/$populated",listOf("page-title","category-manage-group-food","category-kind-add-EXPENSE",if(populated)"category-manage-group-work" else "theme-empty","category-kind-add-INCOME","category-favorites-details"))
+            i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$populated.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("category-kind-add-INCOME").performScrollTo().assertIsDisplayed()
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
     @Test fun categoryManagementChildrenUseTwoColumns(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
@@ -367,13 +202,12 @@ class SetupPresentationTest {
             }
         }
     }
-    @Test fun categoryFavoritesUseOriginalDisclosureRowsAndParentChildSelection(){
+    @Test fun categoryFavoritesFoldWithTheirChoiceAsSummary(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val favorites=mutableStateOf(setOf<String>())
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/favorites-panel$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,panelHeight,detailsTop\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){key(theme.value,language.value){
             val categories=listOf(CategoryEntity("fixture","food","餐饮","EXPENSE"),CategoryEntity("fixture","coffee","咖啡","EXPENSE","food")).map{it.copy(favorite=it.id in favorites.value)}
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),emptyList(),categories,emptyList(),emptyList(),null)
@@ -384,17 +218,7 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l;favorites.value=emptySet()}
             ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
-            val details=ui.onNodeWithTag("category-favorites-details").getUnclippedBoundsInRoot()
-            val panel=ui.onNodeWithTag("audit-panel-body").getUnclippedBoundsInRoot()
-            csv.appendText("$t,$l,${(panel.bottom-panel.top).value},${(details.top-panel.top).value}\n")
-            if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                val panelHeight=when(t){"magazine"->(if(l=="zh")258.484f else 290.781f)+magazineRules(t,-23f);"journal"->if(l=="zh")304.797f else 345.594f;else->if(l=="zh")292.188f else 326.188f}
-                assertEquals("Original whole favorites panel $t/$l",panelHeight,(panel.bottom-panel.top).value,1f)
-                val detailsTop=when(t){"magazine"->if(l=="zh")78.297f else 110.594f;"journal"->if(l=="zh")111.797f else 152.594f;else->if(l=="zh")110f else 144f}
-                assertEquals("Original favorites title and body position $t/$l",detailsTop,(details.top-panel.top).value,1f)
-            }
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            if(l=="zh"&&i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390})assertEquals("Original favorites disclosure",when(t){"journal"->168f;"objects"->161f;else->157f},(details.bottom-details.top).value,1f)
             for(id in listOf("food","coffee")){
                 val row=ui.onNodeWithTag("category-favorite-$id").performScrollTo()
                 val r=row.getUnclippedBoundsInRoot()
@@ -403,59 +227,43 @@ class SetupPresentationTest {
             }
             ui.onNodeWithTag("category-favorites-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("category-favorite-coffee").assertDoesNotExist()
+            // A folded panel still names what is chosen.
+            ui.onNodeWithTag("category-favorites-toggle-summary",useUnmergedTree=true).assertDoesNotExist()
+            ui.runOnIdle{favorites.value=setOf("coffee")}
+            ui.onNodeWithTag("category-favorites-toggle-summary",useUnmergedTree=true).assertTextEquals("咖啡")
         }
     }
-    @Test fun entryFormMatchesSourceFromSelectedCategoryThroughSave(){
+    @Test fun entryFormKeepsItsFieldOrderAndNotesFolded(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val i=InstrumentationRegistry.getInstrumentation()
-        val source=org.json.JSONArray(i.context.assets.open("entry-page-measurements.json").bufferedReader().use{it.readText()})
         val draft=mutableStateOf(com.yohaku.expensetracker.domain.model.EntryDraft(accountId="cash",categoryId="coffee",amount="680",merchant="喫茶と余白",date="2026-10-14"))
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/entry-page$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,expanded,key,top,height\n")}
-        val errors=mutableListOf<String>()
         ui.setContent{YohakuTheme(theme.value,language.value){key(theme.value,language.value){
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),listOf(AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE"),CategoryEntity("fixture","coffee","咖啡","EXPENSE","food")),emptyList(),emptyList(),null)
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){
                 EntryForm(snapshot,draft.value,{draft.value=it},{},{},{},false,{})
             }
         }}}
-        for(index in 0 until source.length()){
-            val ref=source.getJSONObject(index);val t=ref.getString("theme");val l=ref.getString("language");val expanded=ref.getBoolean("expanded")
-            if ((t to l) !in testLooks(this@SetupPresentationTest)) continue
+        for((t,l) in testLooks(this@SetupPresentationTest))for(expanded in listOf(false,true)){
             ui.runOnIdle{theme.value=t;language.value=l}
             val noteField=if(l=="zh")"field-备注" else "field-メモ"
+            val historical=if(l=="zh")"toggle-历史补录：已包含在期初余额" else "toggle-履歴追加：期首残高に含まれる"
             if(ui.onAllNodesWithTag(noteField).fetchSemanticsNodes().isNotEmpty()!=expanded)ui.onNodeWithTag("entry-notes-toggle").performScrollTo().performClick()
             ui.onNodeWithTag("entry-summary").performScrollTo()
-            val top=ui.onNodeWithTag("entry-summary").getUnclippedBoundsInRoot().top
-            val tags=mapOf("summary" to "entry-summary","amount" to "entry-amount","base" to "entry-base-caption","account" to if(l=="zh")"select-field-付款账户" else "select-field-支払口座","merchant" to "entry-merchant-input","date" to "date-field-grid","notes" to "entry-notes","historical" to if(l=="zh")"toggle-历史补录：已包含在期初余额" else "toggle-履歴追加：期首残高に含まれる","save" to "entry-save-button")
-            val nodes=ref.getJSONArray("nodes")
-            for(j in 0 until nodes.length()){
-                val expected=nodes.getJSONObject(j);val key=expected.getString("key")
-                // The amount redesign changes subsequent positions, while the other field heights remain comparable.
-                if(key in setOf("tools","quick","historical","save"))continue
-                val r=ui.onNodeWithTag(tags.getValue(key)).getUnclippedBoundsInRoot()
-                val actualTop=(r.top-top).value;val actualHeight=(r.bottom-r.top).value
-                csv.appendText("$t,$l,$expanded,$key,$actualTop,$actualHeight\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    if(key=="summary"&&kotlin.math.abs(actualTop-expected.getDouble("top"))>1)errors+="$t/$l/$expanded/$key top: $actualTop vs ${expected.getDouble("top")}"
-                    if(key!="amount"&&!(expanded&&key=="notes")&&kotlin.math.abs(actualHeight-expected.getDouble("height"))>1)errors+="$t/$l/$expanded/$key height: $actualHeight vs ${expected.getDouble("height")}"
-                }
-            }
-            assertEquals(expanded,ui.onAllNodesWithTag(tags.getValue("historical")).fetchSemanticsNodes().isNotEmpty())
+            ui.assertStacked("$t/$l/$expanded",listOf("entry-summary","entry-amount",if(l=="zh")"select-field-付款账户" else "select-field-支払口座","entry-merchant-input","date-field-grid","entry-notes","entry-save-button"))
+            assertEquals(expanded,ui.onAllNodesWithTag(historical).fetchSemanticsNodes().isNotEmpty())
             ui.onNodeWithTag("entry-save-button").performScrollTo().assertIsDisplayed()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$expanded-bottom.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
         }
-        assertTrue(errors.joinToString("\n"),errors.isEmpty())
     }
-    @Test fun historicalOpeningExplanationMatchesSourceAndToggleState(){
+    @Test fun historicalOpeningExplanationFollowsToggleState(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val included=mutableStateOf(false)
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/entry-lower$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
                 HistoricalOpeningToggle("2026-10-12",included.value){included.value=it}
@@ -465,9 +273,6 @@ class SetupPresentationTest {
             ui.runOnIdle{theme.value=t;language.value=l;included.value=false}
             val label=if(l=="zh")"历史补录：已包含在期初余额" else "履歴追加：期首残高に含まれる"
             val node=ui.onNodeWithTag("toggle-$label").performScrollTo()
-            val bounds=node.getUnclippedBoundsInRoot();val h=(bounds.bottom-bounds.top).value
-            csv.appendText("$t,$l,$h\n")
-            if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390})assertEquals("Original explained toggle height $t/$l",when(t){"journal"->if(l=="ja")101f else 80f;"objects"->70f;else->71f},h,1f)
             ui.onNodeWithTag("historical-opening-description",useUnmergedTree=true).assertTextContains("2026-10-12",substring=true)
             node.assertIsOff().performClick().assertIsOn()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
@@ -539,13 +344,12 @@ class SetupPresentationTest {
             ui.onNodeWithTag("category-step-footer").performScrollTo().assertIsDisplayed()
         }
     }
-    @Test fun recordDetailCoreMatchesFrozenSource(){
+    @Test fun recordDetailCoreKeepsCoverAboveFacts(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/detail-core$suffix").also{it.mkdirs()}
-        val csv=File(folder,"dimensions.csv").also{it.writeText("theme,language,tag,top,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash",word("现金","現金"),"CASH","JPY",10000,"2026-10-01")
             val event=EventEntity("fixture","native-fixture","EXPENSE","cash",null,300,"JPY",300,"2026-10-14","喫茶と余白","",revision=1)
@@ -557,18 +361,7 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("record-cover").performScrollTo()
-            val core=ui.onNodeWithTag("record-detail-core").getUnclippedBoundsInRoot()
-            val coverHeight=when(t){"journal"->233.891f;"objects"->230.391f;else->231.094f}
-            val factsHeight=when(t){"journal"->212.375f;"objects"->184.375f;else->202.375f}
-            // The edit action moved down beside the refund action; the facts follow the cover after the same 22dp gap.
-            for((tag,expected) in listOf("record-cover" to (0f to coverHeight),"record-facts" to (coverHeight+22 to factsHeight))){
-                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-                csv.appendText("$t,$l,$tag,${(r.top-core.top).value},${(r.bottom-r.top).value}\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("Frozen source top $t/$l/$tag",expected.first,(r.top-core.top).value,1f)
-                    assertEquals("Frozen source height $t/$l/$tag",expected.second,(r.bottom-r.top).value,1f)
-                }
-            }
+            ui.assertStacked("$t/$l",listOf("record-cover","record-facts"))
             ui.onNodeWithTag("record-fact-2").performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("日常").assertExists()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
@@ -701,7 +494,6 @@ class SetupPresentationTest {
             val h=(review.bottom-review.top).value;val ah=(account.bottom-account.top).value;val nh=(note.bottom-note.top).value
             data.appendText("$t,$l,$h,$ah,$nh\n")
             if(i.targetContext.resources.configuration.fontScale==1f&&i.targetContext.resources.configuration.screenWidthDp==390){
-                assertEquals("review $t/$l",when(t){"journal"->477f;"objects"->428f;else->448f+magazineRules(t,-1f)},h,1f)
                 assertEquals("account $t/$l",when(t){"journal"->85f;"objects"->78f;else->80f},ah,1f)
                 assertEquals("note $t/$l",when(t){"journal"->if(l=="ja")80f else 57f;"objects"->53f;else->55f},nh,1f)
             }
@@ -713,12 +505,19 @@ class SetupPresentationTest {
     }
 }
 
-/** 2026-10-25 magazine rule hierarchy (design/themes/magazine-rules.css): lists draw no hairline after their last row,
- *  and blocks that lost a closing rule also lost the space kept around it. Frozen v55 sizes shift by exactly that much. */
-// Long record lists are lazy items; their union stands for the original single list node.
-private val transactionItem=SemanticsMatcher("transaction list item"){androidx.compose.ui.semantics.SemanticsProperties.TestTag in it.config&&it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag].startsWith("transaction-list-")}
-private fun SemanticsNodeInteractionCollection.unionBounds():androidx.compose.ui.unit.DpRect {
-    val bounds=(0 until fetchSemanticsNodes().size).map{get(it).getUnclippedBoundsInRoot()}
-    return androidx.compose.ui.unit.DpRect(bounds.minOf{it.left},bounds.minOf{it.top},bounds.maxOf{it.right},bounds.maxOf{it.bottom})
+/** Page order in the shared visual language: every block below the previous one and inside the screen.
+ *  Frozen HTML sizes no longer apply since the 2026-12-23 overhaul; slightly rotated paper may overlap by a few dp. */
+private fun androidx.compose.ui.test.junit4.ComposeTestRule.assertStacked(label:String,tags:List<String>) {
+    val width=onAllNodes(isRoot()).onFirst().getUnclippedBoundsInRoot().right.value
+    var previous=Float.NEGATIVE_INFINITY;var above=""
+    for(tag in tags) {
+        val r=onAllNodesWithTag(tag).onFirst().getUnclippedBoundsInRoot()
+        assertTrue("$label: $tag has a size",(r.bottom-r.top).value>0)
+        assertTrue("$label: $tag starts at ${r.top.value}, $above ends at $previous",r.top.value>=previous-6)
+        assertTrue("$label: $tag stays inside the screen (${r.left.value}..${r.right.value} of $width)",r.left.value>=-4&&r.right.value<=width+4)
+        previous=r.bottom.value;above=tag
+    }
 }
-private fun magazineRules(theme:String,shift:Float)=if(theme=="magazine")shift else 0f
+
+// Long record lists are lazy items.
+private val transactionItem=SemanticsMatcher("transaction list item"){androidx.compose.ui.semantics.SemanticsProperties.TestTag in it.config&&it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag].startsWith("transaction-list-")}

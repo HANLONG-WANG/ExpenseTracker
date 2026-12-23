@@ -17,7 +17,7 @@ import com.yohaku.expensetracker.ui.theme.*
         if(unallocated>0)YText(word("本账户已确认但尚未分配到具体义务的本金：","この口座の確定済み・個別債務に未充当の元金：")+Money(Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency),unallocated).display(),12,color=LocalYohaku.current.warm)
     }
     if(r.planImpacts.isEmpty())return
-    ThemeSection(word("还款计划影响","返済予定への影響"),"SCHEDULE IMPACT")
+    ThemeSection(word("还款计划影响","返済予定への影響"))
     r.planImpacts.forEach{impact->FinancialReviewSection(impact.original.name,Modifier.testTag("finance-plan-impact-${impact.original.id}")) {
         val currency=Currency.valueOf(impact.original.currency)
         val before=impact.originalBills.filter{it.active}

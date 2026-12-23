@@ -242,7 +242,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("event-$purchase").assertDoesNotExist()
             ui.onNodeWithTag("sheet-close").performClick()
             ui.onNodeWithTag("analysis-activity-open-$activity").performScrollTo().performClick()
-            ui.onNodeWithText(text("返回全部活动","すべてのシーンへ")).assertExists()
+            ui.onNodeWithTag("page-back").assertExists()
             ui.onNode(hasText("¥7,000") and hasAnyAncestor(hasTestTag("activity-cover"))).assertExists()
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(7000L,after.activitySpent(activity))

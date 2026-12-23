@@ -24,7 +24,8 @@ import java.time.YearMonth
     LaunchedEffect(linking,s.occurrences,s.events){if(linking!=null&&s.pendingOccurrences().none{it.id==linking})linking=null}
     val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(s.book.id,month,s.recurrences){vm.materializeMonth(s.book.id,month)}
-    YTitle(word("先为日常，留好位置。","いつもの支払いに、余白を。"),"RECURRING BILLS",word("预留不是已花；确认后才成为记账。","予定は支出済みではありません。確認して記録。"),pageFlow=true)
+    YPageHeader(pageName("recurring"))
+    YText(word("预留不是已花；确认后才成为记账。","予定は支出済みではありません。確認して記録。"),13,color=LocalYohaku.current.muted)
     Box(Modifier.fillMaxWidth().testTag("recurring-month")) {MonthChooser(month,{month=it})}
     val projection=s.budgetProjection(month)
     val journal=LocalYohaku.current.id=="journal"
@@ -83,7 +84,7 @@ import java.time.YearMonth
     )else listOf(Triple("pending",word("待确认","確認待ち"),waiting))
     groups.filter{it.third.isNotEmpty()}.forEach{(tag,title,rows)->
         Column(Modifier.fillMaxWidth().testTag("recurring-group-$tag"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            ThemeSection(title,"")
+            ThemeSection(title)
             rows.forEach{occurrence(it)}
         }
     }
@@ -105,7 +106,7 @@ import java.time.YearMonth
             }
         }
     }}
-    ThemeSection(word("周期规则","定期ルール"),"SCHEDULE RULES")
+    ThemeSection(word("周期规则","定期ルール"))
     s.recurrences.forEach{rule->Panel(Modifier.testTag("recurrence-rule-${rule.id}")) {
         YText(rule.name,if(journal)18 else if(LocalYohaku.current.id=="objects")16 else 17,weight=if(LocalYohaku.current.id=="objects")androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal)
         YText(word("规则：","ルール：")+frequencyName(RecurrenceFrequency.valueOf(rule.frequency))+" · "+rule.anchorDate+" · "+if(rule.active)word("启用","有効")else word("停用","停止"),11,color=LocalYohaku.current.muted)
@@ -211,7 +212,7 @@ import java.time.YearMonth
                 word("账户金额","口座通貨の金額") to s.accountMoney(r.event).display()
             ),audit=true)
         }
-        ThemeSection(word("关联后，预留会这样变化","関連付け後の確保額の変化"),"BEFORE / AFTER")
+        ThemeSection(word("关联后，预留会这样变化","関連付け後の確保額の変化"))
         BudgetChanges(r.before,r.after)
         YText(word("只建立关联并解除对应预留，不新增支出，不再次扣账户余额。","関連と予定解除のみ。支出の追加や口座残高の再控除はしません。"),11,color=LocalYohaku.current.muted)
         YButton(word("确认关联已有记录","既存記録との関連を確定"),onConfirm,primary=true,enabled=!busy)

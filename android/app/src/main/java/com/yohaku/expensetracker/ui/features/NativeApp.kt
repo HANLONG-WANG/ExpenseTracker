@@ -131,8 +131,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
         else if(route=="backup"&&book?.initialized!=true) {
             BackHandler {vm.back()}
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding()),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                YBackBar(word("备份与恢复","バックアップと復元"),{vm.back()})
-                BackupScreen()
+                CompositionLocalProvider(LocalPageBack provides {vm.back()}){BackupScreen()}
             }
         }
         else if(book==null&&ready!=null&&ready.books.isNotEmpty())BookLibrary(ready,vm)
@@ -305,18 +304,15 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     sheet=null;vm.openStatementBatch(id)
                 }){
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val chrome=PageChrome(
-                    {YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})},
-                    {
-                        PageEdition(if(baseRoute=="rules")if(snapshot.accounts.firstOrNull{it.id==selectedAccountId}?.type==AccountType.LOAN.name)"loan"else"credit"else baseRoute)
-                        if(baseRoute !in listOf("home","analysis","life","accounts")) YBackBar(pageName(baseRoute,snapshot.accounts.firstOrNull{it.id==selectedAccountId}?.name),{if(openEntry){requestLeave("home")}else vm.back()})
-                    },
-                    {PageFootnote(baseRoute)})
+                val head:@Composable ()->Unit={YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
+                val pageBack:(()->Unit)?=if(baseRoute in listOf("home","analysis","life","accounts"))null else {{if(openEntry){requestLeave("home")}else vm.back()}}
+                // Pages own their headers; the way back is the same for all of them.
+                CompositionLocalProvider(LocalPageBack provides pageBack) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
                 if(baseRoute=="ledger"){
                     val receiptItems by remember(snapshot.book.id){vm.repository.db.fileWorkflowDao().items(snapshot.book.id)}.collectAsStateWithLifecycle(emptyList())
-                    LedgerScreen(snapshot,{openRecord(it)},{requestEntry(it)},{requestEntry(date=it)},today,Modifier.weight(1f),chrome,receiptItems)
+                    LedgerScreen(snapshot,{openRecord(it)},{requestEntry(it)},{requestEntry(date=it)},today,Modifier.weight(1f),head,receiptItems)
                 }
                 else if(baseRoute=="statements")key(book.id){
                     val visit by vm.statementVisit.collectAsStateWithLifecycle()
@@ -328,18 +324,17 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         }
                     }
                     financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},::editRecord,
-                        {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),chrome)}}
+                        {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),head)}}
 
-                else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},::openGroup,Modifier.weight(1f),chrome)}
-                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),chrome,onEvidence={seed->vm.openStatementConversion(seed)},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
+                else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},::openGroup,Modifier.weight(1f),head)}
+                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),head,onEvidence={seed->vm.openStatementConversion(seed)},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
-                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=chrome.head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
+                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
                 }
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {
-                chrome.head()
+                head()
                 Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                    chrome.top()
                     when(baseRoute) {
                         "home"->HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{vm.resumeEntry(snapshot)},{openRecord(it)},{vm.navigate("budget")},today=today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},statementDue={HomeStatementDue(vm,today)},financialContent={HomeFinancialOutlook(snapshot,vm,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},::openTimelineItem,::openGroup,{openAttention(it)},{vm.navigate("reminders")})})
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
@@ -380,7 +375,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "friends"->FriendsScreen(snapshot,vm)
                         "life"->ActivityScreen(snapshot,vm,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
                     }
-                    chrome.foot()
+                }
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}

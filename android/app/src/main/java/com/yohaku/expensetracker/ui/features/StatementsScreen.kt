@@ -28,7 +28,7 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 
 @Composable internal fun StatementsScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,
-    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,onEdit:(EventEntity)->Unit,onAdd:(EntryKind,String,String)->Unit,modifier:Modifier,chrome:PageChrome) {
+    onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,onEdit:(EventEntity)->Unit,onAdd:(EntryKind,String,String)->Unit,modifier:Modifier,head:@Composable ()->Unit) {
     val selected by vm.selectedStatementBatch.collectAsStateWithLifecycle()
     val target by vm.statementPeriod.collectAsStateWithLifecycle()
     val evidence=statementEvidence() ?: return
@@ -43,10 +43,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val today by vm.today.collectAsStateWithLifecycle()
         val book=statementPeriodBook(vm,today,target?.takeIf{it.bookId==s.book.id}) ?: return
         StatementPeriodWorkspace(book,vm,target?.takeIf{it.bookId==s.book.id},vm::selectStatementPeriod,onRecord,onEdit,onAdd,
-            onClose=vm::back,modifier=modifier,chrome=chrome,cloudTasks=book.cloudTasks)
+            onClose=vm::back,modifier=modifier,head=head,cloudTasks=book.cloudTasks)
         return
     }
-    StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,chrome)
+    StatementBatchScreen(evidence.snapshot,vm,batch,onRecord,onSupplement,onActual,onFinancial,modifier,head)
 }
 
 /** Wait for the saved batch in the live projection before choosing a destination. */
@@ -95,7 +95,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 
 @Composable private fun StatementBatchScreen(s:BookSnapshot,vm:AppViewModel,active:StatementReviewProjection,onRecord:(EventEntity)->Unit,
     onSupplement:(StatementSupplementSeed)->Unit,onActual:(String,String,StatementRow,String,String,String)->Unit,onFinancial:(String)->Unit,
-    modifier:Modifier,chrome:PageChrome) {
+    modifier:Modifier,head:@Composable ()->Unit) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     val postings=remember(s){s.reconciliationPostings().associateBy{it.postingId}}
@@ -522,8 +522,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             val seed=active.evidenceTarget("")
             vm.openStatementConversion(seed.copy(from=period?.from ?: seed.from,to=period?.to ?: seed.to))
         }
-    LazyPage(chrome,batchId,modifier,listState,top={
-        YTitle(batchTitle(activeAccount.name,active.file),pageFlow=true,compact=true)
+    LazyPage(head,batchId,modifier,listState,top={
+        YPageHeader(batchTitle(activeAccount.name,active.file))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
             YLink(word("查看账期","照合期間を見る"),{
                 vm.openStatementPeriod(vm.statementPeriod.value?.takeIf{it.bookId==s.book.id && it.accountId==active.file.account_id}
@@ -539,7 +539,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             val account=s.accounts.first{it.id==file.account_id}
             UndoLocalReview(vm,s.book.id,"batch:${p.batch.id}")
             val overlaps=projections.filter{it.batch.id!=p.batch.id&&it.file.account_id==file.account_id&&it.file.from<=file.to&&it.file.to>=file.from}
-            ThemeAuditPanel(account.name,Modifier.testTag("statement-summary"),caption=word("原件概览","原本の概要"),showRule=projections.size==1) {
+            ThemeAuditPanel(account.name,Modifier.testTag("statement-summary"),status=word("原件概览","原本の概要"),showRule=projections.size==1) {
                 if(file.source!=account.name)ExpandableSource(file.source)
                 YText(word("原件覆盖","原本の範囲")+" · "+rangeText(file.from,file.to),12,color=LocalYohaku.current.muted)
                 ReviewCounts(settledRows.size,openRows.size,parts)
@@ -580,9 +580,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }) {
         if(focused!=null || currentPart!=null || checklist!=null)item("review-current"){StatementItem{
             if(focused!=null){
-                ThemeSection(if(focused in settledRows)word("已核明细","照合済み明細")else if(focused in groups[6].orEmpty())word("建账日之前","記録開始日より前")else if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"),"REVIEW")
+                ThemeSection(if(focused in settledRows)word("已核明细","照合済み明細")else if(focused in groups[6].orEmpty())word("建账日之前","記録開始日より前")else if(periodFacts!=null)word("本期待核明细","この期間の未照合明細")else word("待核明细","未照合明細"))
                 key(focused.row_id){StatementRowView(focused)}
-            }else currentPart?.let{index->ThemeAuditPanel(word("本期待核组成","この期間の未照合内訳"),caption=word("原件","原本")){ComponentFields(index)}}
+            }else currentPart?.let{index->ThemeAuditPanel(word("本期待核组成","この期間の未照合内訳"),status=word("原件","原本")){ComponentFields(index)}}
             if((focused!=null && focused in settledRows) || (currentPart!=null && currentPart in verified)) {
                 val part=if(checklist==null)reviewRows.pendingParts.firstOrNull() else null
                 when {
@@ -685,7 +685,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 }
                 if(index==5)items(standalone,key={"component-$it"}){i->StatementItem{
                     val c=components[i]
-                    if(i in verified)ThemeAuditPanel(word("原件组成","原本の内訳"),showCaption=false){ComponentFields(i)}
+                    if(i in verified)ThemeAuditPanel(word("原件组成","原本の内訳")){ComponentFields(i)}
                     else ReviewCompactRow(c.locations?.firstNotNullOfOrNull{it.line},c.original_date ?: c.original_period.orEmpty(),componentLabel(c.kind),
                         c.amount?.let{receiptCurrencyText(it.amount,it.currency)} ?: word("金额未知","金額不明"),"review-compact-component-$i",{selectFocus("part:$i")})
                 }}
@@ -697,7 +697,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
             item{StatementItem{
                 val file=p.file
-                file.statement_info?.let{info->ThemeAuditPanel(word("账单补充资料","請求補足資料"),showCaption=false) {
+                file.statement_info?.let{info->ThemeAuditPanel(word("账单补充资料","請求補足資料")) {
                     StatementInfoFacts(info,showTitle=false)
                     StatementLocationLinks(info.locations,origins){originalPage=it}
                     if(verified.isNotEmpty()&&!matchedOpen)YLink(word("查看已核组成","照合済み内訳を見る")+" · "+verified.size,{matchedOpen=true})
@@ -739,7 +739,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         if(actions.isNotEmpty()&&trial==null&&!busy&&!choosingMore)YSheet(word("所选操作","選択した操作"),{actions=emptyList()}){
             YButton(word("重新预览","再プレビュー"),{preview(actions)})
         }
-        trial?.let{current->YSheet(word("核对变更","変更内容を確認"),{trial=null;actions=emptyList()},showCaption=false){
+        trial?.let{current->YSheet(word("核对变更","変更内容を確認"),{trial=null;actions=emptyList()}){
             if(stale)YText(word("资料已变化，请重新核对下列金额","資料が変わりました。次の金額を再確認してください"),12)
             current.actions.forEach{a->
                 val r=file.rows.find{it.row_id==a.rowId}
@@ -865,7 +865,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             if(origins.none{it.sources.isNotEmpty()})YText(word("本机没有这份原件的图片（备份不含原图）","この端末には原本の画像がありません（バックアップに画像は含まれません）"),12)
             origins.forEach{origin->
                 val r=origin.receipt
-                ThemeAuditPanel(word("结果版本","結果バージョン")+" ${r.resultVersion}",showCaption=false){
+                ThemeAuditPanel(word("结果版本","結果バージョン")+" ${r.resultVersion}"){
                     RecordFacts(listOf(word("归档日期","保存日") to Instant.ofEpochMilli(r.importedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()))
                     origin.target?.previousResult?.let{previous->
                         RecordFacts(listOf(word("补图所依据的结果","追加資料の元の結果") to "v${previous.version}"))
@@ -941,5 +941,5 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }
     }
     val current=evidence?.takeIf{it.snapshot==s} ?: return
-    ThemeAuditPanel(word("流水核对状态","明細の照合状態"),Modifier.testTag("record-statement-sides"),showCaption=false) {StatementSideFacts(s,event,current.reviews,current.statuses)}
+    ThemeAuditPanel(word("流水核对状态","明細の照合状態"),Modifier.testTag("record-statement-sides")) {StatementSideFacts(s,event,current.reviews,current.statuses)}
 }

@@ -67,10 +67,10 @@
 | 组件 | 触感 |
 |---|---|
 | `YSelect` / `ThemedSelectMenu` 菜单项、时/分选择 | `Select` |
-| `ThemedCalendar` 日期格、“今天” | `Select`；上一月/下一月 `Step`；“完成” 不震 |
+| `ThemedCalendar` 日期格、快捷日期、直接输入的日期 | `Select`；上一月/下一月 `Step`；输入无效日期 `Error`；“完成”（仅含时间的字段）不震 |
 | `YToggle` 及 `NotificationPreferenceToggle`、`HistoricalOpeningToggle`、`toggleable` | 新值为真 `ToggleOn`，为假 `ToggleOff` |
 | `YTabs`、`CategoryKindTabs`、`LedgerViewTabs`、`ReceiptInboxTabs`、`FinancialTaskTabs` | `TabSwitch`（选中项改变时） |
-| `YBottomNav`（`NativeApp.kt:268`）四个页签 | `TabSwitch`；“记一笔” `Compose` |
+| `YBottomNav`（`NativeApp.kt`）四个页签 | `TabSwitch`；“记一笔” `Compose` |
 | `LedgerCalendar` 横滑（`LedgerCalendar.kt:114`） | 超过 120px 翻月成功 `PageTurn`，翻到未来月被拒绝 `Limit`；拖动中不震 |
 | `ThemedAudio` | 播放/暂停 `Media`，按下进度条 `Grab` |
 | `ImageViewer` | 上一张/下一张 `Step`；边界按钮保持禁用、不震；放大/缩放不震 |

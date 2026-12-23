@@ -56,7 +56,7 @@ import java.time.*
     val late=remember(s,summary,today){summary.debits
         .filter{it.needsFunding && it.scheduledDate<today}.groupBy{Triple(it.scheduledDate,it.accountId,it.id.takeIf{_->it.accountId==null})}.values.sortedBy{it.first().scheduledDate}}
     if(late.isNotEmpty()){
-        ThemeSection(word("已逾期","期日超過"),"OVERDUE")
+        ThemeSection(word("已逾期","期日超過"))
         Column(Modifier.testTag("finance-overdue")){
             late.forEach{items->
                 val i=items.first()
@@ -70,7 +70,7 @@ import java.time.*
         }
     }
     if(requests.isNotEmpty())Column(Modifier.fillMaxWidth().testTag("finance-overview-next"),verticalArrangement=Arrangement.spacedBy(12.dp)){
-        ThemeSection(word("下次扣款","次回の引落"),"NEXT DEBIT")
+        ThemeSection(word("下次扣款","次回の引落"))
         requests.groupBy{it.accountId}.forEach{(id,items)->
             val bank=s.accounts.find{it.id==id}
             val waiting=items.filter{it.paidTowardEstimateMinor!=null}
@@ -123,7 +123,7 @@ import java.time.*
     LegacyRepaymentCard(s,a,vm,onPayment)
     val waiting=s.repayments.filter{it.debtAccountId==a.id&&!it.hasPlatformEvidence&&!it.legacyPending&&s.visibleEvents.any{e->e.id==it.eventId}}
     if(waiting.isNotEmpty()) {
-        ThemeSection(word("付款历史","支払履歴"),"PAYMENTS")
+        ThemeSection(word("付款历史","支払履歴"))
         waiting.forEach{p->val e=s.visibleEvents.first{it.id==p.eventId}
             RecordFacts(listOf(word("实际付款","実支払") to (e.date+" · "+s.accountMoney(e).display()),word("目标本金","返済先元金") to financialAmount(c,p.principalMinor)))
             YButton(word("补充平台明细","返済先の明細を追加"),{onPayment(e)},Modifier.testTag("finance-pending-${e.id}"))
@@ -133,7 +133,7 @@ import java.time.*
     val groups=s.debtAttentionItems(a,f,summary,today).filterNot{it.reason=="RECONCILIATION_REMAINDER"}.groupBy{it.reason}
     val waits by vm.preferences.statementWaits.collectAsStateWithLifecycle(emptyList())
     if(groups.isNotEmpty()) {
-        ThemeSection(word("尚未完整安排","予定の未補完分"),"NOT YET SCHEDULED")
+        ThemeSection(word("尚未完整安排","予定の未補完分"))
         val deferred=groups.keys.filter{code->waits.any{it.hides(s.book.id,a.id,code,today)}}
         var showDeferred by androidx.compose.runtime.saveable.rememberSaveable(a.id){mutableStateOf(false)}
         if(deferred.isNotEmpty())FinancialCompactRow(
@@ -170,7 +170,7 @@ import java.time.*
     period?.let{FinancialRequestSheet(s,f,vm,a,it,null,{period=null},{bill->period=null;onPeriod(bill)})}
     val monthDebits=summary.debits.filter{it.scheduledDate.startsWith(month) && it.needsFunding}
     val monthNeed=monthDebits.map{it.amountMinor}.knownTotal()
-    ThemeAuditPanel(month,Modifier.testTag("finance-statement-total"),showCaption=false) {
+    ThemeAuditPanel(month,Modifier.testTag("finance-statement-total")) {
         val known=rows.isNotEmpty()&&rows.none{it.cashIssue=="STALE_PLAN"}
         YText(if(requests.isNotEmpty())outlookAmount(c.name,monthNeed,monthDebits.any{it.estimated})else if(rows.isEmpty())"—"else if(!known)word("待核对","要確認")else outlookAmount(c.name,total.totalMinor,total.predicted>0),34,Modifier.testTag("finance-statement-amount"),number=known)
         YText(word("按有效扣款日期归属，不按消费月份筛选。","適用された引落日で集計し、利用月では絞り込みません。"),11)
@@ -193,7 +193,7 @@ import java.time.*
         val bills=byDate[date].orEmpty()
         val debits=debitsByDate[date].orEmpty()
         val totals=bills.statementTotals()
-        ThemeAuditPanel(date,Modifier.testTag("statement-date-$date"),showCaption=false) {
+        ThemeAuditPanel(date,Modifier.testTag("statement-date-$date")) {
             val known=bills.none{it.cashIssue=="STALE_PLAN"||it.outstanding.feeUnknown}
             YText(if(bills.isEmpty())outlookAmount(c.name,debits.map{it.amountMinor}.knownTotal(),debits.any{it.estimated})else if(known)outlookAmount(c.name,totals.totalMinor,totals.predicted>0)else word("待核对","要確認"),24,number=known)
             if(bills.isNotEmpty())RecordFacts(listOf(word("已确认 / 预测笔数","確定・予測の件数") to "${totals.confirmed} / ${totals.predicted}",

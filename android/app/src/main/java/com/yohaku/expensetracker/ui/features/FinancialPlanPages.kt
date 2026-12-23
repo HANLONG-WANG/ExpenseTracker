@@ -29,7 +29,7 @@ import com.yohaku.expensetracker.ui.theme.*
         if(plan.active) {
         YButton(word("完整进度与待付组成","進捗・未払内訳")+if(progress)" −"else" +",{progress=!progress},Modifier.testTag("finance-progress-open-${plan.id}"))
         if(progress)FinancialPlanProgressView(s,finance,plan,java.time.LocalDate.now(vm.repository.clock).toString(),stale)
-        ThemeSection(word("全部期次","全回の予定"),"SCHEDULE")
+        ThemeSection(word("全部期次","全回の予定"))
         finance.bills.filter{it.planId==plan.id&&it.active}.sortedBy{it.number}.forEach{bill->
             val outstanding=s.billOutstanding(bill)
             FinancialPeriodRow(bill.number,bill.date,if(bill.hasUnknownPredictedFee())word("合计未知","合計不明")else Money(Currency.valueOf(plan.currency),outstanding.totalMinor).display(),

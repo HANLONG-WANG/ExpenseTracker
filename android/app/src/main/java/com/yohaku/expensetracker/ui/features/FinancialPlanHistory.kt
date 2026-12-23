@@ -57,7 +57,7 @@ private sealed interface PlanHistoryRead {
                         a.poolMerge?.let{proof->
                             val change=vm.repository.json.decodeFromString<FinancialArrangementInput>(proof.arrangement.inputJson)
                             val comparison=vm.repository.json.decodeFromString<FinancialArrangementComparison>(proof.arrangement.comparisonJson)
-                            ThemeAuditPanel(word("当时的共同付款","当時の共通支払"),Modifier.testTag("pool-merge-history"),showCaption=false) {
+                            ThemeAuditPanel(word("当时的共同付款","当時の共通支払"),Modifier.testTag("pool-merge-history")) {
                                 YText(proof.pool.name,16)
                                 RecordFacts(listOf(word("并入本金","統合元金") to Money(currency,proof.arrangement.principalMinor).display(),word("办理费","変更手数料") to Money(currency,proof.arrangement.changeFeeMinor).display(),word("费用付款日","手数料期日") to (change.mergeFeeDate?:word("无费用","手数料なし"))))
                                 YText(word("生效日：","適用日：")+proof.arrangement.effectiveDate,11)

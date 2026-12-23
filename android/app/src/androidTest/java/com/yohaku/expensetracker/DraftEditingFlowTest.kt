@@ -71,12 +71,12 @@ class DraftEditingFlowTest {
             val origin=ui.onNodeWithTag("sheet-body-content").getUnclippedBoundsInRoot().top
             val noteTop=if(theme=="objects")29f else 0f
             val noteHeight=if(ja)41.78125f else 20.890625f
-            val nameHeight=when(theme){"journal"->67f;"objects"->72f;else->69f}
-            val parentHeight=if(fixed)when(theme){"journal"->56.797f;"objects"->53f;else->55f} else when(theme){"journal"->72f;"objects"->71f;else->69f}
+            val nameHeight=if(theme=="journal")67f else 72f
+            val parentHeight=if(fixed)when(theme){"journal"->56.797f;"objects"->53f;else->55f} else if(theme=="objects")71f else 72f
             val nameTop=noteTop+noteHeight+16
             // capture-category-create/fixed-parent-reference.js; fixed fixture uses the auto-recommended tools-kitchen-2.
             val iconTop=nameTop+nameHeight+16
-            val iconHeight=if(fixed)when(theme){"journal"->144.59375f;"objects"->149f;else->137f} else when(theme){"journal"->97.59375f;"objects"->95f;else->91f}
+            val iconHeight=if(fixed)when(theme){"journal"->144.59375f;"objects"->149f;else->140f} else when(theme){"journal"->97.59375f;"objects"->95f;else->94f}
             val parentTop=iconTop+iconHeight+if(fixed)20 else 16
             // The P23 management link is a formal extension below the unchanged source fields.
             val managementHeight=if(fixed)ui.onNodeWithTag("category-manage").getUnclippedBoundsInRoot().let{(it.bottom-it.top).value} else 0f
@@ -262,7 +262,7 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("field-金額 · JPY").performTextReplacement("680")
         ui.waitUntil(10000){!vm.busy.value}
         ui.entryAction("entry-save-button").performClick()
-        waitFor("日々の記録。")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("ledger-search").fetchSemanticsNodes().isNotEmpty()}
         val saved=snapshot(a)
         assertEquals(event,saved.events.single().id)
         assertEquals(2,saved.events.single().revision)
@@ -434,7 +434,7 @@ class DraftEditingFlowTest {
             captureScreen("accounts","$theme-$language-cards")
             ui.onNodeWithTag("account-"+account).performScrollTo().performClick()
             waitFor(if(language=="zh")"编辑账户" else "口座を編集")
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(theme=="journal")"¥9,700 ↗" else "¥9,700")
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥9,700")
             ui.runOnIdle{vm.back()}
             ui.waitUntil(10000){vm.route.value=="accounts"}
         }
@@ -484,7 +484,7 @@ class DraftEditingFlowTest {
         for(theme in testLooks(this@DraftEditingFlowTest).map { it.first }.distinct()){
             ui.runOnIdle{vm.appearance(a,theme=theme);vm.navigate("ledger")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme==theme}
-            waitFor("日常的每一笔。")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("ledger-search").fetchSemanticsNodes().isNotEmpty()}
             ui.revealOnPage("event-"+event).assertIsDisplayed()
             captureScreen("ledger",theme)
             ui.revealOnPage("field-搜索商户、备注、金额或商品").performTextReplacement("采购")
@@ -685,20 +685,12 @@ class DraftEditingFlowTest {
         val pageDimensions=java.io.File(folder,"page-dimensions.csv").also{if (visualEnabled()) it.writeText("theme,language,component,x,y,width,height\n")}
         fun measureOptions(theme:String,language:String){
             if (!visualEnabled()) return
-            ui.onNodeWithTag("page-edition").performScrollTo()
-            val start=ui.onNodeWithTag("page-edition").getUnclippedBoundsInRoot().top.value
-            for(tag in listOf("page-back","page-title","page-title-heading","settings-theme-panel")){
+            ui.onNodeWithTag("page-title").performScrollTo()
+            val start=ui.onNodeWithTag("page-title").getUnclippedBoundsInRoot().top.value
+            for(tag in listOf("page-title","page-back","page-title-heading","settings-theme-panel")){
                 val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
                 val y=r.top.value-start;val height=(r.bottom-r.top).value
                 pageDimensions.appendText("$theme,$language,$tag,${r.left.value},$y,${(r.right-r.left).value},$height\n")
-                if(metrics.widthPixels/metrics.density==390f&&instrumentation.targetContext.resources.configuration.fontScale==1f){
-                    if(tag=="page-title"){
-                        // Magazine's masthead and back bar no longer draw hairlines (2026-10-25 rule hierarchy): anchors move up 2dp.
-                        val expectedY=when(theme){"magazine"->92f;"journal"->101f;else->83f}
-                        assertEquals("HTML title page anchor: $theme/$language",expectedY,y,1f)
-                    }
-
-                }
             }
             for(option in listOf("magazine","journal","objects")){
                 val node=ui.onNodeWithTag("theme-choice-"+option).performScrollTo()
@@ -768,7 +760,7 @@ class DraftEditingFlowTest {
             repo.saveEntry(a,EntryDraft(accountId=account,categoryId=category,amount="200",date=month.atDay(15).toString(),merchant="月中消费"))
         }
         ui.runOnIdle{vm.navigate("ledger")}
-        waitFor("日常的每一笔。")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("ledger-search").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("ledger-filters").performScrollTo().performClick()
         ui.onNodeWithTag("select-trigger-日期范围").performScrollTo().performClick()
         ui.onNodeWithTag("select-option-日期范围-2").performScrollTo().performClick()
@@ -841,8 +833,6 @@ class DraftEditingFlowTest {
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val bar=ui.onNodeWithTag("bottom-nav").fetchSemanticsNode().boundsInRoot
             assertEquals(if(theme=="objects")83f else 80f,bar.height/density,1f)
-            val edition=ui.onNodeWithTag("page-edition").fetchSemanticsNode().boundsInRoot
-            assertEquals(when(theme){"magazine"->22f;"journal"->24f;else->11f},edition.height/density,1f)
             ui.onNodeWithTag("nav-accounts").performClick()
             ui.onNodeWithTag("nav-accounts").assertIsSelected()
             ui.onNodeWithTag("nav-home").assertIsNotSelected()
@@ -993,8 +983,8 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.editEntry(snapshot(a),snapshot(a).visibleEvents.single())}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true&&vm.entry.value!=null}
             for((label,expectedHeight) in listOf(
-                (if(language=="zh")"金额 · JPY" else "金額 · JPY") to when(theme){"magazine"->106f;"journal"->119f;else->115f},
-                (if(language=="zh")"商户 / 买了什么" else "お店 / 買ったもの") to when(theme){"magazine"->69f;"journal"->67f;else->72f}
+                (if(language=="zh")"金额 · JPY" else "金額 · JPY") to when(theme){"magazine"->109f;"journal"->119f;else->115f},
+                (if(language=="zh")"商户 / 买了什么" else "お店 / 買ったもの") to when(theme){"magazine"->72f;"journal"->67f;else->72f}
             )){
                 val r=ui.onNodeWithTag("field-group-"+label).getUnclippedBoundsInRoot()
                 fieldSizes+="$theme,$language,$label,${(r.right-r.left).value},${(r.bottom-r.top).value}"

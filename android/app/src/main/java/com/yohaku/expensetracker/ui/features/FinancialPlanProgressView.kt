@@ -44,7 +44,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun FinancialLoanModes(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,onPlans:()->Unit,onMovements:()->Unit) {
     if(a.type!=AccountType.LOAN.name)return
     var mode by androidx.compose.runtime.saveable.rememberSaveable(s.book.id,a.id){androidx.compose.runtime.mutableStateOf(if(f.contracts.any{it.accountId==a.id&&it.mode=="FIXED_LOAN"})"FIXED_LOAN"else if(f.contracts.any{it.accountId==a.id&&it.mode=="CREDIT_LINE"}||f.plans.any{it.accountId==a.id&&it.active&&it.mode=="CREDIT_LINE"})"CREDIT_LINE"else"FIXED_LOAN")}
-    ThemeSection(word("固定借款与循环借入","固定借入と循環借入"),"TWO BORROWING MODES")
+    ThemeSection(word("固定借款与循环借入","固定借入と循環借入"))
     YTabs(listOf("FIXED_LOAN" to word("固定合同","固定契約"),"CREDIT_LINE" to word("循环借入","循環借入")),mode,{mode=it})
     YText(if(mode=="FIXED_LOAN")word("每份合同独立维护期数与本金、利息、费用。等额本金、等额本息、到期还本或手动计划依用户规则计算。","契約ごとに回数・元金・利息・手数料を管理。元金均等・元利均等・満期一括・手入力はユーザー条件に従います。")else word("以循环还款计划维护共同月付款，后续借入、实际清偿按事件日期进入计息。可用额度另按已配置额度及恢复条件判断。","リボ・循環返済プランで共通の月次支払を管理。追加借入・実返済はイベント日から計算。利用可能枠は設定した枠・回復条件で別に判定します。"),11)
     val contracts=f.contracts.filter{it.accountId==a.id&&it.mode==mode}

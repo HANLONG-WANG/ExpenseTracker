@@ -106,7 +106,7 @@ class RepaymentCardPresentationTest {
                 ui.onNodeWithTag("account-$loan").assert(hasText(label+"¥200",substring=true))
                 ui.onNodeWithTag("account-$card").scrollIfScrollable()
             }else{
-                ui.onNodeWithTag("lead-supporting").assertTextContains(label+(if(view=="loan")"¥200"else"¥300"),substring=true)
+                ui.onNodeWithTag("lead-status").assertTextContains(label+(if(view=="loan")"¥200"else"¥300"),substring=true)
                 ui.onNodeWithTag("lead-amount").assertTextContains("¥1,000",substring=true)
             }
             shot("$t-$l-$view-pending")
@@ -117,7 +117,7 @@ class RepaymentCardPresentationTest {
         for((t,l) in testLooks(this)){
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,000")
-            ui.onNodeWithTag("lead-supporting").assertTextContains("¥1,000",substring=true)
+            ui.onNodeWithTag("lead-status").assertTextContains("¥1,000",substring=true)
             shot("$t-$l-credit-fully-paid-pending")
         }
         runBlocking{repo.commitFinancialLedger(repo.previewRepayment(book,full.copy(cashOnly=false,platformConfirmed=true,received=Money(Currency.JPY,1000),clearingDate=today.toString(),sourceFee=Money(Currency.JPY,0))))}
@@ -125,7 +125,7 @@ class RepaymentCardPresentationTest {
         assertEquals(0L,snapshot().balance(snapshot().accounts.first{it.id==card}))
         for((t,l) in testLooks(this)){
             ui.runOnIdle{theme.value=t;language.value=l}
-            ui.onNodeWithTag("lead-supporting").assertDoesNotExist()
+            ui.onNodeWithTag("lead-status").assertDoesNotExist()
             ui.onNodeWithTag("lead-amount").assertTextEquals("¥0")
             shot("$t-$l-credit-cleared")
         }

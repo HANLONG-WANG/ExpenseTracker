@@ -184,7 +184,7 @@ class FinancialProductionOverviewTest {
             runBlocking{repo.updateAppearance(b,theme,language);app.preferences.select(b)}
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 tap("nav-accounts");tap("account-$card")
-                ui.onNodeWithTag("lead-title").assertTextEquals("三井住友")
+                ui.onNodeWithTag("finance-account-name").assertTextEquals("三井住友")
                 ui.onNodeWithTag("lead-amount").assertTextEquals("¥92,000")
                 ui.onNodeWithTag("finance-funding-amount-${ids[7]}").assertTextEquals("¥32,000")
                 ui.onNodeWithTag("finance-bank-risk-${ids[7]}").assert(hasText("¥13,600",substring=true))
@@ -288,7 +288,8 @@ class FinancialProductionOverviewTest {
                 ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("finance-repay-payment-date"))).performScrollTo().performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
                 ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("finance-repay-clearing-date"))).performScrollTo().performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
                 ui.onNodeWithTag("shared-calendar").performScrollTo();shot("$theme-$language-repayment-calendar")
-                tap("calendar-done")
+                // A date without a time has no Done button; the field itself folds its calendar.
+                ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("finance-repay-clearing-date"))).performScrollTo().performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
                 if(args.getString("realIme")=="true") {
                     ui.onNodeWithTag("finance-flow-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
                     paid.performScrollTo().performClick()
@@ -310,7 +311,7 @@ class FinancialProductionOverviewTest {
                 tap("finance-flow-close")
                 ui.onNodeWithTag("finance-flow").assertDoesNotExist()
                 tap("nav-accounts");tap("account-$loan")
-                ui.onNodeWithTag("lead-title").assertTextEquals("国内借款 · 我的分期")
+                ui.onNodeWithTag("finance-account-name").assertTextEquals("国内借款 · 我的分期")
                 ui.onNodeWithTag("lead-amount").assert(hasText(Money.parse("18000",Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-nav-overview")
                 val row=ui.onNodeWithTag("loan-schedule-bill-$first")
@@ -387,11 +388,11 @@ class FinancialProductionOverviewTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap("nav-accounts");tap("accounts-forecast")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("forecast-budget").fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithTag("lead-title").assertTextEquals(if(language=="ja")"少し先の、負担を見よう。"else"提前一点，看见压力。")
+                ui.onNodeWithTag("page-title-heading").assertTextEquals(if(language=="ja")"今後の資金と予算リスク"else"未来资金与预算风险")
                 ui.onNodeWithTag("forecast-budget-amount").assertTextEquals("¥200")
-                val lead=ui.onNodeWithTag("lead-title").getUnclippedBoundsInRoot()
+                val lead=ui.onNodeWithTag("page-title-heading").getUnclippedBoundsInRoot()
                 val budget=ui.onNodeWithTag("forecast-budget").getUnclippedBoundsInRoot()
-                assertTrue("cover precedes the budget",lead.top<budget.top)
+                assertTrue("page title precedes the budget",lead.top<budget.top)
                 assertTrue("budget precedes account risk",budget.top<ui.onNodeWithTag("cash-risk-$bank").getUnclippedBoundsInRoot().top)
                 ui.onNodeWithTag("page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
                 shot("$theme-$language-forecast-cover")

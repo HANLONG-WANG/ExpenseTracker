@@ -77,7 +77,7 @@ import com.yohaku.expensetracker.ui.theme.*
         if(review.originalNetBefore!=null&&review.originalNetAfter!=null)RecordFacts(listOf(word("原消费剩余净支出","元の購入の純支出残額") to
             (Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetBefore).display()+" → "+Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetAfter).display())),audit=true)
         review.change.treat?.let{change->
-            ThemeSection(word("这次互请的份额","今回のごちそうの取り分"),"SHARED PORTIONS")
+            ThemeSection(word("这次互请的份额","今回のごちそうの取り分"))
             change.allocations.forEach{a->YText((if(a.participant=="ME")word("本人","自分")else review.snapshot.friends.first{it.id==a.friendId}.name)+" · "+Money(Currency.valueOf(e.currency),a.amountMinor).display(),14)}
 
         }

@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.collect
     var confirm by remember{mutableStateOf(false)}
     var undo by remember{mutableStateOf<CsvBatchEntity?>(null)}
     val t=LocalYohaku.current
-    YLead(word("旧账，接着记。","これまでの記録も、一緒に。"),word("CSV 迁入会在确认后生成正式账目，参与分析、预算与日历。银行流水核对是另一条独立流程，不会自动记账。","CSV 移行は確認後に正式な記録を作り、分析・予算・カレンダーに反映します。銀行明細の照合とは別の機能です。"),"CSV MIGRATION",pageFlow=true)
+    YPageHeader(pageName("csv-import"),info=word("确认后会生成正式记录，计入余额、分析和预算。和银行流水核对是两回事。","確認後に正式な記録を作り、残高・分析・予算に反映します。銀行明細の照合とは別の機能です。"))
     YText(word("目标账本：","移行先の帳簿：")+s.book.name+" · "+s.book.currency,14)
     YButton(word("选择 CSV 文件","CSV ファイルを選ぶ"),{select.launch(arrayOf("*/*"))},Modifier.fillMaxWidth().testTag("csv-open"),primary=true,enabled=!state.busy)
     state.error?.let{YText(csvMessage(it),12,color=t.warm)}
@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.collect
         else YButton(word("确认迁入正式账目","正式な記録へ移行する"),{confirm=true},Modifier.fillMaxWidth().testTag("csv-import"),primary=true,enabled=!state.busy&&state.preview?.canImport==true)
     }
     YText(word("导入批次","移行履歴"),18)
-    if(history.isEmpty())YEmpty(word("还没有 CSV 迁入记录","CSV の移行履歴はありません"))
+    if(history.isEmpty())YEmpty(word("还没有 CSV 迁入记录","CSV の移行履歴はありません"),inline=true)
     history.forEach{batch->Panel {
         YText(batch.fileName,14)
         YText(java.time.Instant.ofEpochMilli(batch.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString(),11)
@@ -83,7 +83,7 @@ import kotlinx.coroutines.flow.collect
         CsvPager(page,events.size,30){page=it}
         YButton(word("前往回收站恢复","ごみ箱で復元"),{model.closeEvents();vm.navigate("trash")})
     }}
-    if(state.busy)YSheet(word("正在处理","処理しています"),{}){YText(state.progress?.let{(done,total)->"$done / $total"}?:word("正在解析或准备，请稍候。","解析・準備中です。お待ちください。"));YText(word("整批完成后才保存，失败不会留下半批账目。","バッチ全体が完了した時だけ保存します。失敗時に一部だけ残りません。"),12)}
+    if(state.busy)YSheet(word("正在处理","処理しています"),{},dismissible=false){YText(state.progress?.let{(done,total)->"$done / $total"}?:word("正在解析或准备，请稍候。","解析・準備中です。お待ちください。"));YText(word("整批完成后才保存，失败不会留下半批账目。","バッチ全体が完了した時だけ保存します。失敗時に一部だけ残りません。"),12)}
 }
 
 @Composable private fun CsvColumns(document:CsvDocument,settings:CsvSettings,onChange:(CsvSettings)->Unit) {

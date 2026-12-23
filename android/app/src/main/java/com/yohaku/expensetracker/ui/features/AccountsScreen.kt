@@ -49,7 +49,7 @@ import com.yohaku.expensetracker.ui.theme.*
     AccountsOverview(today,totals.map{(currency,value)->Money(Currency.valueOf(currency),value).display()}.ifEmpty{listOf(Money(base,0).display())},
         debtTotals.ifEmpty{listOf(Money(base,0).display())},twoColumns)
     // The account lists come before valuation and planning so the page opens on the accounts themselves.
-    ThemeSection(word("持有的资金","持っている資金"),"AVAILABLE FUNDS")
+    ThemeSection(word("持有的资金","持っている資金"))
     // Two accounts share a line; narrow screens and enlarged text keep one card per line.
     @Composable fun Accounts(list:List<AccountEntity>,modifier:Modifier,empty:@Composable ()->Unit={}){
         Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(twoColumns&&t.id=="magazine")0.dp else 13.dp)){
@@ -64,12 +64,12 @@ import com.yohaku.expensetracker.ui.theme.*
         }
     }
     Accounts(funds,Modifier.padding(top=8.dp,bottom=12.dp).testTag("funds-account-list")){YEmpty(word("添加第一个账户","最初の口座を追加"),onAdd,word("添加账户","口座を追加"))}
-    ThemeSection(word("信用卡与借款","カードと借入"),"TO REPAY",previousBottomPadding=12)
+    ThemeSection(word("信用卡与借款","カードと借入"),previousBottomPadding=12)
     // Magazine's last row no longer closes with a rule, so its own padding is enough room above the button.
     Accounts(debts,Modifier.padding(top=8.dp,bottom=if(t.id=="magazine")0.dp else 27.dp).testTag("debt-account-list"))
     YButton(word("＋ 添加账户","＋ 口座を追加"),onAdd,Modifier.testTag("accounts-add"),primary=true)
     if(referenceService!=null)ReferenceAssetValuation(s,referenceService,today)
-    ThemeSection(word("付款与资金安排","支払と資金の予定"),"PLANNING")
+    ThemeSection(word("付款与资金安排","支払と資金の予定"))
     financialContent()
 }
 

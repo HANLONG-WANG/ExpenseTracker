@@ -23,7 +23,7 @@ import java.time.YearMonth
     val plan=check.plan
     val date=md(a.openingDate)
     val expected=check.expected
-    ThemeAuditPanel(word("核对期初欠款","期首残高の確認"),Modifier.testTag("opening-check"),caption=word("期初","期首")){
+    ThemeAuditPanel(word("核对期初欠款","期首残高の確認"),Modifier.testTag("opening-check")){
         RecordFacts(buildList {
             add(word("建账日 · 账户期初本金","記録開始日・口座の期首元金") to ("$date · "+Money(c,a.openingMinor).display()))
             if(bill!=null&&plan!=null){
@@ -100,7 +100,7 @@ internal data class OpeningProgress(val accountMinor:Long,val planMinor:Long,val
             ?:s.financialAccountSummary(f,account.id,today.toString(),emptySet()).rows.filter{it.bill.date==bill.date}.map{it.grossMinor()}.knownTotal()
     }
     val confirmed=f.statementTotalsByDebitDate()[account.id to bill.date]?.takeIf{it.status=="confirmed"&&it.money.currency==c}
-    YSheet(word("核对期初本金","期首元金を確認"),onClose,showCaption=false){
+    YSheet(word("核对期初本金","期首元金を確認"),onClose){
         YField(word("核实后的建账前本期部分","確認済みの記録開始前の今回分"),raw,{raw=it},Modifier.testTag("opening-target"),numeric=true)
         if(check.expected!=null&&target==check.expected)YText(word("按原件逐行合计","原本の明細を合計した値"),12)
         if(target==0L)ReviewWarning(word("预测计划的本金必须大于零。请到账户页核对是否仍需保留这份计划。","予測プランの元金は正の金額が必要です。口座画面でこのプランが必要か確認してください。"))

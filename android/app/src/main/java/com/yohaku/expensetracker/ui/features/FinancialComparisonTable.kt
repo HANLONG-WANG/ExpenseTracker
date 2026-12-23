@@ -36,7 +36,7 @@ import com.yohaku.expensetracker.ui.theme.*
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
     val values=ordered.mapIndexed{i,row->listOf(row.principalMinor,row.feeMinor,row.totalMinor,
         if(remainingByRow!=null)remainingByRow[i]else if(canProject)ordered.drop(i+1).fold(remainingAfterRange!!){sum,next->Math.addExact(sum,next.principalMinor!!)}else null)}
-    ThemeSection(title,"PAYMENT PLAN / "+currency.name)
+    ThemeSection(title)
     if(ordered.isEmpty()) {YEmpty(word("此方案没有已列付款。","このプランに支払予定はありません。"));return}
     val headers=listOf(word("本金","元金"),word("费用","費用"),word("合计","合計"),word("期后本金","支払後元金"))
     val size=if(journal)11 else 10

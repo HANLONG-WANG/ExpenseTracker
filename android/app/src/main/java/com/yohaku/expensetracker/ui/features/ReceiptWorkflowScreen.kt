@@ -18,6 +18,7 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.*
 
 @Composable internal fun ReceiptsScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit) {
+    YPageHeader(pageName("receipts"))
     val haptics=LocalHaptics.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     var tab by rememberSaveable(s.book.id){mutableStateOf("UNSORTED")}
@@ -42,7 +43,7 @@ import com.yohaku.expensetracker.ui.haptics.*
         YText(word("已选 ${selected.count{it in pending}}","選択 ${selected.count{it in pending}}"),11)
     }
     val records=available.filter{tab=="ALL"||it.status==tab}
-    if(records.isEmpty())YEmpty(word("这一格暂时空着。可以从记账中添加小票。","ここは空白です。記録からレシートを追加できます。"))
+    if(records.isEmpty())YEmpty(word("这里还没有小票，可以从记账中添加。","レシートはまだありません。記録から追加できます。"))
     records.forEachIndexed{index,receipt->
         val event=s.visibleEvents.first{it.id==receipt.eventId}
         val images=s.entryReceiptImages(event.id)

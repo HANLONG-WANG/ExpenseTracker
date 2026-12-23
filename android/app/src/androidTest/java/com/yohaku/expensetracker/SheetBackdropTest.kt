@@ -43,16 +43,13 @@ class SheetBackdropTest{
             ui.runOnIdle{open.value=true};ui.waitForIdle();Thread.sleep(350)
             ui.runOnIdle{assertTrue("No additional Android dim layer",WindowInspector.getGlobalWindowViews().any{v->val p=v.layoutParams as? WindowManager.LayoutParams;p!=null&&p.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND!=0&&p.dimAmount==0f})}
             val shell=ui.onNodeWithTag("theme-sheet").getUnclippedBoundsInRoot()
-            val expectedTops=when(t){"journal"->listOf(19f,36f,36f,39f,109f,880f);"objects"->listOf(13f,32f,32f,37f,102f,910f);else->listOf(22f,38f,38f,41f,118f,866f)}
-            val expectedHeights=when(t){"journal"->listOf(3f,56f,42f,36f,33f,19f);"objects"->listOf(5f,55f,40f,30f,57f,60f);else->listOf(2f,60f,42f,36f,10f,26f)}
-            for((index,tag) in listOf("sheet-grip","sheet-header","sheet-title","sheet-close","sheet-caption","sheet-colophon").withIndex()){
-                val r=ui.onNodeWithTag(tag,useUnmergedTree=true).getUnclippedBoundsInRoot()
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("HTML shell top $t/$l/$tag",expectedTops[index],(r.top-shell.top).value,1f)
-                    assertEquals("HTML shell height $t/$l/$tag",expectedHeights[index],(r.bottom-r.top).value,1f)
-                }
-                geometry.appendText("$t,$l,$tag,${(r.top-shell.top).value},${(r.right-r.left).value},${(r.bottom-r.top).value}\n")
+            fun part(tag:String)=ui.onNodeWithTag(tag,useUnmergedTree=true).getUnclippedBoundsInRoot()
+            for(tag in listOf("sheet-grip","sheet-header","sheet-title","sheet-close","sheet-edge")){
+                val r=part(tag);geometry.appendText("$t,$l,$tag,${(r.top-shell.top).value},${(r.right-r.left).value},${(r.bottom-r.top).value}\n")
             }
+            assertTrue("Grip sits above the title $t/$l",part("sheet-grip").bottom<=part("sheet-header").top+1.dp)
+            assertTrue("Title does not run under the close button $t/$l",part("sheet-title").right<=part("sheet-close").left)
+            assertTrue("The edge closes the paper $t/$l",part("sheet-edge").top>part("sheet-header").bottom)
             val overlay=when(t){"magazine"->intArrayOf(26,52,44,110);"journal"->intArrayOf(97,86,65,98);else->intArrayOf(145,105,75,82)}
             val alpha=overlay[3]/255f
             val expected=Color.rgb((Color.red(base)*(1-alpha)+overlay[0]*alpha).roundToInt(),(Color.green(base)*(1-alpha)+overlay[1]*alpha).roundToInt(),(Color.blue(base)*(1-alpha)+overlay[2]*alpha).roundToInt())
@@ -69,6 +66,15 @@ class SheetBackdropTest{
             ui.runOnIdle{assertFalse("Background tap must close the sheet",open.value)}
         }
     }
+    @Test fun aBusySheetCannotBeDismissed(){
+        var closed=0
+        ui.setContent{YohakuTheme("magazine","zh"){YSheet("正在处理",{closed++},dismissible=false){YText("请稍候")}}}
+        ui.onNodeWithTag("sheet-close").assertDoesNotExist()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.onNodeWithTag("sheet-viewport").performTouchInput{click(Offset(width/2f,5f))}
+        ui.runOnIdle{assertEquals(0,closed)}
+        ui.onNodeWithTag("theme-sheet").assertIsDisplayed()
+    }
     @Test fun longSheetsScrollGripAwayAndPinTitleLikeHtml(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val open=mutableStateOf(false)
@@ -82,7 +88,7 @@ class SheetBackdropTest{
         }}
         for((t,l) in testLooks(this@SheetBackdropTest)){
             ui.runOnIdle{theme.value=t;language.value=l;open.value=true};ui.waitForIdle()
-            ui.onNodeWithTag("sheet-scroll").performScrollToNode(hasTestTag("sheet-colophon"))
+            ui.onNodeWithTag("sheet-scroll").performScrollToNode(hasTestTag("sheet-edge"))
             val shell=ui.onNodeWithTag("theme-sheet").getUnclippedBoundsInRoot()
             val header=ui.onNodeWithTag("sheet-header",useUnmergedTree=true).getUnclippedBoundsInRoot()
             val grip=ui.onNodeWithTag("sheet-grip",useUnmergedTree=true).getUnclippedBoundsInRoot()

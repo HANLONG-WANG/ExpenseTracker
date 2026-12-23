@@ -40,7 +40,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val t = LocalYohaku.current
     Row(Modifier.fillMaxWidth().testTag("finance-account-bar").padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        YBackLink(onBack, Modifier.testTag("finance-back"))
+        YBackButton(onBack, Modifier.testTag("finance-back"))
         when (t.id) {
             "journal" -> Column(Modifier.weight(1f).background(t.surface).drawBehind {
                 drawLine(t.line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())

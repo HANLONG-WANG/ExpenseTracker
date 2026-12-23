@@ -29,9 +29,9 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val duplicateGroups=s.merchants.groupBy{normalizedMerchantName(it.name)}.filterValues{it.size>1}
     var locationFor by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var locationId by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    YTitle(word("常去的地方，留下名字。","いつものお店を、その名前で。"),"PLACES OF EVERYDAY LIFE",pageFlow=true)
     val merchant=s.merchants.find{it.id==selected}
     if(merchant==null) {
+        YPageHeader(pageName("merchants"))
         YLink(word("操作历史","操作履歴"),{history=MerchantHistoryScope()},Modifier.testTag("merchant-history-open"),arrow=true)
         duplicateGroups.values.forEach { group->
             MerchantHistoryPaper(modifier=Modifier.testTag("merchant-duplicate-group"),heading=word("注意","注意")) {
@@ -62,7 +62,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         YButton(word("＋ 保存商户","＋ お店を保存"),{newName="";editing=""},Modifier.testTag("merchant-add"),primary=true)
         val names=s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.merchant.isNotBlank()&&it.id !in s.merchantByEvent}
             .groupBy{normalizedMerchantName(it.merchant)}
-        if(names.isNotEmpty())ThemeSection(word("记录中出现过的原名","記録にある元の名前"),"FROM YOUR RECORDS")
+        if(names.isNotEmpty())ThemeSection(word("记录中出现过的原名","記録にある元の名前"))
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             names.values.toList().chunked(2).forEach{row->Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 row.forEach{events->val name=events.first().merchant
@@ -74,14 +74,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         MerchantLocationNotice()
         MerchantLocationPreferences(s,vm,onEntry)
     }else {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            YLink(word("全部商户","すべてのお店"),{selected=null},back=true)
+        YPageHeader(merchant.name,onBack={selected=null}) {
             YLink(word("相关历史","関連する履歴"),{history=MerchantHistoryScope(merchant.id,merchant.name)},Modifier.testTag("merchant-related-history"),arrow=true)
         }
-        YLead(merchant.name,word("改名后，名下记录、模板和周期账单会同步。","名前の変更は関連する記録・テンプレート・定期支払いにも反映します。"),"YOUR SAVED PLACES",pageFlow=true)
         Panel {
             YText(merchant.note.ifBlank{word("暂无备注","メモなし")},13)
-            YText(word("改名会同步记录；只改备注或启停不会整理记录。","名前の変更は記録に反映します。メモ・有効状態だけの変更は記録を整理しません。"),11,color=LocalYohaku.current.muted)
+            YText(word("改名会同步名下的记录、模板和周期账单；只改备注或启停不会。","名前の変更は関連する記録・テンプレート・定期支払いにも反映します。メモ・有効状態だけの変更は反映しません。"),11,color=LocalYohaku.current.muted)
         }
         YActionRow {
             YButton(word("编辑资料","情報を編集"),{editing=merchant.id},Modifier.testTag("merchant-edit"))
@@ -94,7 +92,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         if(pending>0)YButton(word("整理待处理位置（$pending）","未整理の場所（$pending）"),{organizing=true},Modifier.testTag("merchant-organize-places"))
         if(organizing)MerchantOperationConfirmation(s,MerchantOperationInput(MerchantOperationType.ORGANIZE_LOCATIONS,merchant.id),vm,
             word("整理待处理位置","未整理の場所を整理"),{organizing=false},{organizing=false})
-        ThemeSection(word("保存地点","保存した場所"),"SAVED PLACES")
+        ThemeSection(word("保存地点","保存した場所"))
         s.merchantLocations.filter{it.merchantId==merchant.id}.forEach{l->Panel {
             YText(l.name,18)
             YText(l.latitude?.let{"$it, ${l.longitude} · ${l.radiusMeters}m"}?:word("仅地点名称，未填写坐标","場所名のみ・座標未入力"),11)
@@ -105,12 +103,12 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         }}
         YButton(word("＋ 添加地点","＋ 場所を追加"),{locationId=null;locationFor=merchant.id},primary=true)
         MerchantLocationPreferences(s,vm,onEntry)
-        ThemeSection(word("关联这个商户的记录","このお店に関連する記録"),"LINKED RECORDS")
+        ThemeSection(word("关联这个商户的记录","このお店に関連する記録"))
         val events=s.visibleEvents.filter{e->e.kind!=EntryKind.REFUND.name&&s.merchantKey(e)=="id:${merchant.id}"}
         if(events.isEmpty())YEmpty(word("选择这个商户记账后，记录会显示在这里。","このお店を選んで記録すると表示されます。"))
         events.forEach{e->EventRow(s,e,{onRecord(e)},last=e===events.last())}
         val refunds=s.visibleEvents.filter{it.kind==EntryKind.REFUND.name&&s.merchantKey(it)=="id:${merchant.id}"}
-        if(refunds.isNotEmpty())ThemeSection(word("归属这个商户的退款","このお店の返金"),"REFUNDS")
+        if(refunds.isNotEmpty())ThemeSection(word("归属这个商户的退款","このお店の返金"))
         refunds.forEach{e->EventRow(s,e,{onRecord(e)},last=e===refunds.last())}
     }
     if(merchant!=null&&choosingMerge) {
@@ -263,12 +261,12 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
 
 @Composable internal fun FriendsScreen(s:BookSnapshot,vm:AppViewModel) {
     var editing by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
-    YTitle(word("一起生活过的人。","暮らしをともにする人。"),"FRIENDS, SCENE BY SCENE",pageFlow=true)
-    if(s.friends.isEmpty())YEmpty(word("添加朋友，在活动中记录相互承担的份额。","友達を追加し、シーンで取り分を記録しましょう。"))
     var selected by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     val friend=s.friends.find{it.id==selected}
     fun activityIds(id:String)=(s.participants.filter{it.friendId==id}.map{it.activityId}+s.treats.filter{it.payerFriendId==id}.map{it.activityId}).distinct()
     if(friend==null) {
+        YPageHeader(pageName("friends"))
+        if(s.friends.isEmpty())YEmpty(word("添加朋友，在活动中记录相互承担的份额。","友達を追加し、シーンで取り分を記録しましょう。"))
         Column(Modifier.fillMaxWidth().padding(top=11.dp,bottom=8.dp)) {
             ThemeArtwork(Modifier.align(Alignment.End),118,93)
             YText(word("一起出游的人。","一緒に出かける人。"),if(LocalYohaku.current.id=="journal")29 else 27)
@@ -276,8 +274,7 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
         }
         s.friends.forEach{f->FriendDirectoryRow(f.id,f.name,activityIds(f.id).size,{selected=f.id})}
     }else {
-        YLink(word("返回朋友名册","友達の名簿へ"),{selected=null})
-        YLead(friend.name,word("每个活动单独查看，差额不跨活动累计。","シーンごとに確認。差額は合算しません。"),"SHARED MOMENTS")
+        YPageHeader(friend.name,onBack={selected=null})
         val ids=activityIds(friend.id)
         if(ids.isEmpty())YEmpty(word("还没有一起参加的活动","一緒のシーンはまだありません"))
         ids.forEach{id->s.activities.find{it.id==id}?.let{a->YLink(a.name+" · "+a.startDate+" — "+a.endDate,{vm.openActivityFriend.value=a.id to friend.id;vm.navigate("life")})}}

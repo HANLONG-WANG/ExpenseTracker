@@ -213,7 +213,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     var preview by rememberSaveable(p.batch.id){mutableStateOf(false)}
     var editor by rememberSaveable(p.batch.id){mutableStateOf(false)}
     val proposal=evidence.suggestedOpening.takeIf{evidence.openingBatch==p.batch.id}
-    ThemeAuditPanel(if(batch.readings.all{it.basis==BalanceBasis.DUE})word("本期应还总额","今回の請求総額")else word("余额对照","残高の照合"),Modifier.testTag("balance-comparison"),caption=word("对照","照合")){
+    ThemeAuditPanel(if(batch.readings.all{it.basis==BalanceBasis.DUE})word("本期应还总额","今回の請求総額")else word("余额对照","残高の照合"),Modifier.testTag("balance-comparison")){
         YText(a.name+" · "+a.currency,12)
         batch.firstRow?.let{row->
             BalanceRow(a,row,true)

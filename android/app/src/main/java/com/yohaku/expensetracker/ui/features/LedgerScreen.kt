@@ -99,7 +99,7 @@ import java.time.YearMonth
     }
 }
 
-@Composable internal fun LedgerScreen(s:BookSnapshot,onSelect:(EventEntity)->Unit,onStart:(EntryKind)->Unit,onStartOn:(String)->Unit,today:LocalDate,modifier:Modifier=Modifier,chrome:PageChrome=PageChrome(),receiptItems:List<ReceiptItemDocumentEntity> = emptyList()) {
+@Composable internal fun LedgerScreen(s:BookSnapshot,onSelect:(EventEntity)->Unit,onStart:(EntryKind)->Unit,onStartOn:(String)->Unit,today:LocalDate,modifier:Modifier=Modifier,head:@Composable ()->Unit={},receiptItems:List<ReceiptItemDocumentEntity> = emptyList()) {
     val t=LocalYohaku.current
     var calendar by rememberSaveable(s.book.id){mutableStateOf(false)}
     var type by rememberSaveable(s.book.id){mutableStateOf("ALL")}
@@ -125,8 +125,8 @@ import java.time.YearMonth
     val entries=remember(matches){matches.keys.toList()}
     val rows=rememberTransactionRows(s,entries,account,byDay=true)
     val productHits=remember(matches){matches.mapNotNull{(e,m)->m.products.takeIf{it.isNotEmpty()}?.let{e.id to it}}.toMap()}
-    LazyPage(chrome,s.book.id,modifier,top={
-        YTitle(word("日常的每一笔。","日々の記録。"),"THE LEDGER",pageFlow=true)
+    LazyPage(head,s.book.id,modifier,top={
+        YPageHeader(pageName("ledger"))
         LedgerEntryActions(onStart)
         LedgerViewTabs(calendar){calendar=it;dateOwner=null}
         if(calendar)Column(Modifier.fillMaxWidth()){

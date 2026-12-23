@@ -52,17 +52,16 @@ import kotlinx.coroutines.flow.first
         Column(Modifier.weight(1f).testTag("setup-viewport").verticalScroll(setupScroll).testTag("setup-scroll")) {
         YAppHeader(null,{},{focus.clearFocus();keyboard?.hide();settingsSheet=true})
         Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp).testTag("setup-page"),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-        PageEdition("onboarding")
         if(step==0) {
-            YLead(word("从今天开始，留一点余量。","今日から、少し余白を。"),word("不用补齐所有过去。从现有余额和欠款开始，慢慢记下日常。","過去の全記録は不要。今の残高と借入から、日々を少しずつ。"),"YOUR FIRST PAGE",word("你好，余量。","こんにちは、ヨハク。"),word("分类从空白开始","カテゴリは空白から"),amountIsText=true,pageFlow=true)
+            YPageHeader(word("余量","ヨハク"))
             SetupIntro(listOf(word("一本独立的账本","独立した帳簿") to word("账户、预算、活动和资料各自独立。","口座・予算・シーン・資料を独立管理。"),word("期初不是新的消费","期首残高は新しい支出ではない") to word("现有余额、欠款和已确认账单分别填写。","今の残高・借入・確定明細を分けて入力。"),word("复杂规则可以稍后补齐","計算条件は後からでも") to word("没有规则时，只展示已知安排，不假装能准确预测。","条件未設定なら既知の予定のみ。正確な予測を装いません。")))
             YButton(word("从备份恢复","バックアップから復元"),{vm.navigate("backup")},Modifier.testTag("setup-restore"))
             YButton(word("开始设置我的账本","マイ帳簿を設定"),{move(1)},Modifier.padding(top=if(t.id=="journal")23.dp else if(t.id=="objects")24.dp else 0.dp).testTag("setup-start-button"),primary=true)
         } else {
-            SetupProgress(step,pageFlow=true)
+            SetupProgress(step)
             when(step) {
                 1->{
-                    YLead(word("先给日常，一个名字。","日々に、名前を。"),word("本位币用于预算和分析；账户仍可持有不同币种。","基準通貨は予算・分析用。口座は別の通貨も持てます。"),"FIRST STEPS / 01",pageFlow=true,afterSetupProgress=true)
+                    YPageHeader(word("账本","帳簿"),info=word("本位币用于预算和分析，账户仍可持有不同币种。","基準通貨は予算・分析に使います。口座は別の通貨も持てます。"))
                     Column(Modifier.fillMaxWidth().testTag("setup-book-form")){
                     YField(word("账本名称","帳簿名"),name,{name=it;if(s==null)persistFirst()},Modifier.padding(bottom=16.dp))
                     YSelect(word("统计本位币","基準通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it;if(s==null)persistFirst()},Modifier.padding(bottom=16.dp),displayLabel=word("统计本位币","集計の基準通貨"))
@@ -85,7 +84,8 @@ import kotlinx.coroutines.flow.first
                 }
                 2,3->{
                     val debt=step==3
-                    YLead(if(debt)word("已有的欠款，接着记。","今ある借入も、ここから。") else word("现在的钱，放在哪里？","今のお金は、どこに？"),if(debt)word("本金、已确认账单和未来计划分开，不重复计债务。","元金・確定明細・将来計画を区別。借入を重複計上しません。") else word("填入开始日期的实际余额，不当作收入。","開始日の実残高を入力。収入として計上しません。"),"FIRST STEPS / 0$step",pageFlow=true,afterSetupProgress=true)
+                    YPageHeader(if(debt)word("信用卡与借款","カードと借入")else word("资金账户","資金口座"),info=if(debt)word("本金、已确认账单和未来计划分开记录，不会重复计算欠款。","元金・確定明細・将来計画は分けて記録し、借入を重複計上しません。")
+                        else word("填开始日期当天的实际余额，不会当作收入。","開始日の実残高を入力します。収入には計上しません。"))
                     val accounts=s?.accounts?.filter{AccountType.valueOf(it.type).debt==debt}.orEmpty()
                     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Column(Modifier.fillMaxWidth().testTag("setup-account-list"),verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -98,7 +98,7 @@ import kotlinx.coroutines.flow.first
                     YButton(if(accounts.isEmpty())word("先跳过，稍后添加","後で追加して次へ") else word("保存这一页，继续","このページを保存して次へ"),{move(step+1)},Modifier.padding(top=15.dp).testTag("setup-next-button"),primary=true)
                 }
                 4->{
-                    YLead(word("检查一下，就可以开始。","確認して、はじめよう。"),word("分类由你自己创建，分析重点也由你选择。","カテゴリも、分析の視点も、自分で選択。"),"FIRST STEPS / 04",pageFlow=true,afterSetupProgress=true)
+                    YPageHeader(word("确认","確認"))
                     s?.let{
                         SetupReview(it){a->originalAccountId=a.id;accountSheet=true}
                         YButton(word("完成，进入我的空白账本","完了・空白のマイ帳簿へ"),{vm.updateBook(it.book.copy(initialized=true))},Modifier.padding(top=20.dp).testTag("setup-finish-button"),primary=true)
@@ -107,7 +107,6 @@ import kotlinx.coroutines.flow.first
             }
             SetupBackLink{move(step-1)}
         }
-        PageFootnote("onboarding")
         }
         }
     }

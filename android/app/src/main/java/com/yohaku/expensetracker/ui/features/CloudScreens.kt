@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 
 /** Cloud handoff desk. The server only moves files; every ledger write still goes through local preview. */
 @Composable internal fun CloudScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("cloud"))
     val cloud=vm.cloud?:return
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()

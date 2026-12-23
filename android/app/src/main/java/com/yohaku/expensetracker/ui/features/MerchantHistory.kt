@@ -92,7 +92,7 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
                     word("来源商户的此前历史","統合元のお店の過去の履歴"),{routes=routes+HistoryRoute(MerchantHistoryScope(o.sourceMerchantId,o.sourceMerchantName))},Modifier.testTag("merchant-history-source"))
                 HistoryProfiles(if(o.sourceMerchantId==o.targetMerchantId)word("商户资料","お店の情報")else word("来源商户","変更元のお店"),o.sourceBefore,o.sourceAfter)
                 if(o.sourceMerchantId!=o.targetMerchantId)HistoryProfiles(word("目标商户","変更先のお店"),o.targetBefore,o.targetAfter)
-                ThemeSection(word("影响明细","影響の明細"),"A RECORD OF CHANGE")
+                ThemeSection(word("影响明细","影響の明細"))
                 YText(word("保留操作当时的快照；商户或对象删除后仍可查阅。","操作時点の情報を保存しています。お店や対象の削除後も確認できます。"),11,color=LocalYohaku.current.muted)
                 HistoryPages(o.id,load={dao.impacts(bookId,o.id,HistoryPageSize,it)}) { impacts->
                     impacts.forEachIndexed { index,i->MerchantHistoryPaper((index+1).toString().padStart(2,'0'),Modifier.testTag("merchant-impact-${i.objectId}")) {

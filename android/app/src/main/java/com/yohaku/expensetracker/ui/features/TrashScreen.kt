@@ -16,7 +16,8 @@ import java.time.format.DateTimeFormatter
     var selected by remember{mutableStateOf<String?>(null)}
     var operation by remember{mutableStateOf(EntryLifecycleOperation.RESTORE)}
     val t=LocalYohaku.current
-    YLead(word("给误删，留一点余地。","消しすぎにも、余白を。"),word("30天内恢复原ID；到期自动清理。这是应用内恢复，不是备份。","30日以内は元のIDで復元。期限後は自動削除。アプリ内の復元であり、バックアップではありません。"),"RECOVER WITHIN 30 DAYS")
+    YPageHeader(pageName("trash"))
+    YText(word("30 天内可恢复，到期自动永久删除。","30日以内は復元できます。期限後は自動で完全に削除します。"),13,color=t.muted)
     val entries=s.events.filter{it.deletedAt!=null}.sortedByDescending{it.deletedAt}
     if(entries.isEmpty())YEmpty(word("回收站是空的","ごみ箱は空です"))
     val groupedRefundIds=entries.filter{it.deletionGroupId==null}.flatMap{s.linkedLifecycleRefunds(it,true)}.map{it.id}.toSet()

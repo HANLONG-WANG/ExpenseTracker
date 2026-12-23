@@ -27,7 +27,7 @@ import com.yohaku.expensetracker.ui.theme.*
             YIcon("file",Modifier.size(40.dp),if(t.id=="objects")Color(0xff8e9474)else t.ink,stroke=1.3f)
         }
         YText(name,23,Modifier.fillMaxWidth().padding(top=25.dp),lineHeightMultiplier=1.7f,textAlign=TextAlign.Center)
-        YText(metadata,10,Modifier.fillMaxWidth().padding(top=10.dp).testTag("media-preview-meta"),color=t.muted,lineHeightMultiplier=2f,textAlign=TextAlign.Center)
+        YText(metadata,12,Modifier.fillMaxWidth().padding(top=10.dp).testTag("media-preview-meta"),color=t.muted,lineHeightMultiplier=2f,textAlign=TextAlign.Center)
         val note=when(t.id) {
             "magazine"->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx());drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
             "journal"->Modifier.rotate(-.5f).background(Color(0xfffff7dd)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}

@@ -18,11 +18,11 @@ import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 
 @Composable internal fun CategoryManagement(s:BookSnapshot,onCreate:(String?,EntryKind)->Unit,onEdit:(CategoryEntity)->Unit,onFavorite:(CategoryEntity)->Unit,onRestore:(CategoryEntity)->Unit) {
-    YLead(word("用途有层次，记录更清楚。","使い道を、親と子で整理。"),word("一级归纳，二级细分。直接记入一级的消费列为未细分。","親で集計、子で詳細。親への直接記録は内訳未分類。"),"CATEGORIES / TWO LEVELS",pageFlow=true)
+    YPageHeader(pageName("categories"),info=word("一级用来归纳，二级用来细分。直接记在一级的消费显示为“未细分”。","親は集計、子は詳細に使います。親へ直接記録した支出は「内訳未分類」と表示します。"))
     listOf(EntryKind.EXPENSE,EntryKind.INCOME).forEachIndexed{index,kind->
         ThemeSection(if(kind==EntryKind.EXPENSE)word("支出分类","支出カテゴリ") else word("收入分类","収入カテゴリ"),previousBottomPadding=if(index==0)10 else 0)
         val roots=s.categories.filter{it.kind==kind.name&&it.parentId==null&&it.active}
-        if(roots.isEmpty()&&s.categories.none{it.kind==kind.name})YEmpty(word("从自己的用途开始，尚无预建分类。","自分の使い道から。初期カテゴリはありません。"))
+        if(roots.isEmpty()&&s.categories.none{it.kind==kind.name})YEmpty(word("还没有分类","カテゴリはまだありません"))
         else Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=17.dp),verticalArrangement=Arrangement.spacedBy(17.dp)){roots.forEach{root->
             CategoryManageGroup(root.id,root.name,root.favorite,s.categories.filter{it.parentId==root.id&&it.active}.map{it.id to (it.name+(if(it.favorite)" ★" else ""))},{onEdit(root)},
                 {id->onEdit(s.categories.first{it.id==id})},{onCreate(root.id,kind)},first=root===roots.first(),icon=resolveCategoryIcon(root.id,s.categories),iconOf={resolveCategoryIcon(it,s.categories)}){id->s.categories.first{it.id==id}.icon.let{it==null||categoryIconOf(it)==null}}

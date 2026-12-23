@@ -70,12 +70,6 @@ class BookManagementFlowTest {
                 ui.onAllNodesWithTag("book-choice-$b").assertCountEquals(0)
                 ui.onNodeWithTag("app-header").performScrollTo()
                 ui.onAllNodesWithTag("header-settings").assertCountEquals(0)
-                if(theme=="magazine") {
-                    val today=java.time.LocalDate.now()
-                    val left=ui.onNodeWithText("YOHAKU / BOOK-MANAGEMENT").getUnclippedBoundsInRoot()
-                    val right=ui.onNodeWithText("VOL. ${today.monthValue} · ${today.year}").getUnclippedBoundsInRoot()
-                    assertTrue("Long edition text must leave room for its date",left.right<=right.left)
-                }
                 shot("$theme-$language-library-header")
                 ui.onNodeWithTag("managed-book-$b").performScrollTo()
                 shot("$theme-$language-archived")

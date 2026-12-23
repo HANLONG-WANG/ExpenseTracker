@@ -28,7 +28,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val today by vm.today.collectAsStateWithLifecycle()
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
-    YLead(word("重要的事，放在眼前。","大事なことを、目の前に。"),word("本账本的未完成事项与风险，保留原币，打开对应安排处理。","この帳簿の未完了予定・リスクを元通貨で表示。予定を開いて対応できます。"),"A FEW IMPORTANT THINGS",pageFlow=true)
+    YPageHeader(pageName("reminders"))
     when(val value=read) {
         FinancialOutlookRead.Loading->YText(word("正在核对重要事项…","大事な予定を確認中…"),12)
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
@@ -53,7 +53,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
             }
             if(payments.isNotEmpty()) {
-                ThemeSection(word("待还款","返済予定"),"PAYMENTS")
+                ThemeSection(word("待还款","返済予定"))
                 payments.forEach{group->
                     val item=group.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
@@ -72,7 +72,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
             }
             if(value.deadlines.isNotEmpty()) {
-                ThemeSection(word("付款变更期限","支払方法の変更締切"),"DEADLINES")
+                ThemeSection(word("付款变更期限","支払方法の変更締切"))
                 value.deadlines.forEach{row->val d=row.deadline;val expired=vm.repository.clock.instant()>d.instant()
                     ImportantEvent(FinancialDisplayFacts.localTime(java.time.LocalDateTime.parse(d.date+"T"+d.time),d.zoneId,LocalLanguage.current)+" · "+row.accountName,
                         financeLabel(d.changeType.name)+" · "+row.billDate,
@@ -81,9 +81,9 @@ import com.yohaku.expensetracker.ui.theme.*
                         "important-deadline-${d.billId}-${d.changeType.name}",{onDeadline(row.accountId,row.billDate.take(7))},warning=expired,last=row===value.deadlines.last())
                 }
             }
-            if(recurring.isNotEmpty()) {ThemeSection(word("未完成周期账单","未完了の定期支払"),"RECURRING");paymentRows(recurring)}
+            if(recurring.isNotEmpty()) {ThemeSection(word("未完成周期账单","未完了の定期支払"));paymentRows(recurring)}
             if(budgetRisk) {
-                ThemeSection(word("预算风险","予算リスク"),"BUDGET")
+                ThemeSection(word("预算风险","予算リスク"))
                 val actual=pace.actualOverMinor?.let{it>0}==true
                 val incomplete=!actual&&pace.projectedMinor==null
                 val missing=if(incomplete)recurring.firstOrNull{it.outstandingMinor==null&&it.item.scheduledDate.take(7)==today.toString().take(7)} else null
@@ -92,7 +92,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     if(missing!=null)word("打开周期账单，补全金额。","定期支払を開いて金額を入力してください。")else if(incomplete)word("查看预算预测依据，核对待补金额。","予算予測の内訳を開き、未入力の金額を確認してください。")else word("按${pace.sampleDays}个自然日的已记录消费测算，打开查看依据。","記録済み支出・${pace.sampleDays}暦日から推計。根拠を確認できます。"),"important-budget",{if(missing!=null)onItem(missing.item)else onForecast()},warning=!incomplete,last=true)
             }
             if(risks.isNotEmpty()) {
-                ThemeSection(word("实际资金账户风险","実資金口座のリスク"),"FUNDS")
+                ThemeSection(word("实际资金账户风险","実資金口座のリスク"))
                 risks.forEach{risk->
                     val id=risk.opening.account.id
                     CashRiskCard(risk,Modifier.testTag("important-risk-$id").clickable(role=Role.Button){onRisk(id)})

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.yohaku.expensetracker.ui.theme.*
 
@@ -41,11 +42,10 @@ import com.yohaku.expensetracker.ui.theme.*
                     val addShape=if(journal)RoundedCornerShape(3.dp,6.dp,2.dp,5.dp) else if(objects)RoundedCornerShape(13.dp,13.dp,18.dp,13.dp) else RoundedCornerShape(0.dp)
                     val addFrame=if(journal)Modifier.rotate(-4f).navShadow(addShape,2.dp,2.dp,Color(0x30a47755)) else if(objects)Modifier.navShadow(addShape,0.dp,4.dp,Color(0x378b5437)) else Modifier
                     Box(Modifier.size(if(journal)42.dp else if(objects)43.dp else 37.dp,if(journal)36.dp else if(objects)39.dp else 37.dp).then(addFrame).background(if(journal)t.warm else if(objects)Color(0xffb97550) else t.ink,addShape).then(if(journal||objects)Modifier.border(1.dp,if(journal)Color(0xff955d4f) else Color(0xffa66846),addShape) else Modifier),contentAlignment=Alignment.Center){YText(if(journal)"✎" else "+",if(journal||objects)27 else 25,color=if(objects)Color(0xfffff6e3) else t.surface,lineHeightMultiplier=1f)}
-                    YText(label,if(journal)10 else if(objects)9 else 8,color=t.accent,lineHeightMultiplier=1.5f)
+                    YText(label,11,color=t.accent,lineHeightMultiplier=1.5f)
                 } else Box(item.heightIn(min=45.dp),contentAlignment=Alignment.Center){
                     Column(Modifier.padding(top=if(journal)3.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(journal)3.dp else 6.dp)){
-                        if(!journal&&!objects)YText("0${if(index>2)index else index+1}",14,number=true,color=if(selected)t.accent else t.muted,lineHeightMultiplier=1.2f)
-                        else {
+                        if(journal||objects) {
                             val icon=when(page){"analysis"->"chart";"life"->"life";"accounts"->"wallet";else->"home"}
                             val iconShape=if(journal)RoundedCornerShape(3.dp,3.dp,0.dp,0.dp) else RoundedCornerShape(9.dp)
                             val frame=if(journal)Modifier.rotate(if(index%2==0)-3f else 2f) else if(selected)Modifier.navShadow(iconShape,0.dp,2.dp,Color(0x40bc9c71)) else Modifier
@@ -53,9 +53,9 @@ import com.yohaku.expensetracker.ui.theme.*
                                 val stroke=1.dp.toPx();drawLine(Color(0xffc9c5b1),Offset(0f,size.height),Offset.Zero,stroke);drawLine(Color(0xffc9c5b1),Offset(size.width,0f),Offset(size.width,size.height),stroke);drawLine(if(selected)t.warm else Color(0xffc9c5b1),Offset.Zero,Offset(size.width,0f),if(selected)3.dp.toPx() else stroke)
                             } else Modifier),contentAlignment=Alignment.Center){YIcon(icon,Modifier.size(18.dp),if(selected)t.accent else t.muted)}
                         }
-                        YText(label,if(journal)11 else if(objects)9 else 8,color=if(selected)t.accent else t.muted,lineHeightMultiplier=1.5f)
+                        YText(label,if(journal||objects)11 else 14,color=if(selected)t.accent else t.muted,weight=if(selected&&!journal&&!objects)FontWeight.SemiBold else FontWeight.Normal,lineHeightMultiplier=1.5f)
                     }
-                    if(selected&&!journal&&!objects)Box(Modifier.align(Alignment.BottomCenter).offset(y=6.dp).size(18.dp,1.dp).background(t.ink))
+                    if(selected&&!journal&&!objects)Box(Modifier.align(Alignment.BottomCenter).offset(y=2.dp).size(22.dp,2.dp).background(t.ink))
                 }
             }
         }

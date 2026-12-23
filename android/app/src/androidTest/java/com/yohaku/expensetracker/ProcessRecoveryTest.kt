@@ -52,7 +52,7 @@ class ProcessRecoveryTest {
     @Test fun verifySetupAndSeedDraft(){
         val data=JSONObject(marker.readText());assertNotEquals(data.getInt("pid"),Process.myPid())
         ui.setContent{NativeApp(vm)}
-        waitFor("今ある借入も、ここから。")
+        waitFor("カードと借入")
         val id=data.getString("book")
         runBlocking{
             val book=repo.dao.book(id)!!

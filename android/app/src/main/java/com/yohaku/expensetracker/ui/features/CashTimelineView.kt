@@ -26,7 +26,7 @@ import java.time.LocalDate
             FinancialBudgetScenario(state.pace,Currency.valueOf(s.book.currency))
             beforeTimeline()
             YText(word("以今天实际资金为起点，按账户独立推算；分类、商户与活动筛选不移除其他扣款。未到账收入另列情景。","本日の実資金を起点に口座別に推計。他の引落はカテゴリ・お店・シーンの絞込で除外しません。未入金の収入は別シナリオです。"),11)
-            ThemeSection(word("实际付款账户的时间线","引落口座ごとの予定"),"ACCOUNT BY ACCOUNT")
+            ThemeSection(word("实际付款账户的时间线","引落口座ごとの予定"))
             YText(t.asOf+" → "+t.through,12)
             if(t.openings.isNotEmpty())RecordFacts(t.openings.map{o->o.account.name+" · "+o.account.currency to Money(Currency.valueOf(o.account.currency),o.actualMinor).display()})
             YText(word("同一天未配置扣款顺序，先扣后入；活动预留从可安排资金中扣除，不是真实支出。待确认金额影响后，余额显示未知。","同日の処理順が未設定のため出金を先に計算。シーン確保額は予定に使える資金から差し引き、実支出にはしません。未確定額の影響後は残高を不明と表示します。"),11,color=LocalYohaku.current.muted)

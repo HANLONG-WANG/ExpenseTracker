@@ -42,9 +42,9 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
     var confirmedDate by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted!=null)}
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
-    YSheet(if(manual!=null)word("查看关联","関連を確認")else word("选择对应记录","対応する記録を選ぶ"),{if(!busy)onClose()},showCaption=false) {
+    YSheet(if(manual!=null)word("查看关联","関連を確認")else word("选择对应记录","対応する記録を選ぶ"),{if(!busy)onClose()}) {
         if(manual?.active==false)ReviewWarning(word("原关联已失效：账本记录在关联后被修改过","記録が関連付け後に変更されたため、元の関連は無効です"))
-        ThemeAuditPanel(word("外部流水","外部明細"),caption=rowRef(p.file,row)) {
+        ThemeAuditPanel(word("外部流水","外部明細"),status=rowRef(p.file,row)) {
             RecordFacts(listOf(word("日期","日付") to row.date,word("方向","方向") to if(row.direction=="in")word("流入","入金")else word("流出","出金"),
                 (if(s.accounts.first{it.id==p.batch.accountId}.type=="BANK")word("入账金额","計上額")else word("金额","金額")) to (receiptCurrencyText(row.settlement.amount,row.settlement.currency))))
             YText(row.summary,12)
@@ -67,7 +67,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         }
         val currentReview=review
         if(currentReview!=null) {
-            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount),caption=word("对照","照合")) {
+            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount)) {
                 val posting=currentReview.posting
                 ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,posting,s,separator="\n"))
                 RecordFacts(listOf(word("记账实际金额","記録の実金額") to receiptCurrencyText(posting.amount,posting.currency),
@@ -96,7 +96,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
         }
         val (pending,pendingRepayments)=s.statementPendingSettlements(p.file,row.direction)
         if(pending.isNotEmpty()||pendingRepayments.isNotEmpty()) {
-            ThemeSection(word("预计资金端，实际入账待确认","見込みの資金側・実計上未確認"),"ACTUAL SETTLEMENT")
+            ThemeSection(word("预计资金端，实际入账待确认","見込みの資金側・実計上未確認"))
             if(knownPosted==null) {
                 YText(word("原件缺少入账日，建议沿用发生日。请核实实际入账日。","原本に計上日がないため、利用日を候補として表示しています。実際の計上日をご確認ください。"),12,color=LocalYohaku.current.warm)
                 YDateFields(listOf(YDateField("posted",word("实际入账日（建议）","実計上日（候補）"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
@@ -142,7 +142,7 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
             add(EntryKind.REFUND.name to word("原消费的退款","元購入の返金"))
         }
     }
-    YSheet(word("补记","追加記録"),onClose,showCaption=false) {
+    YSheet(word("补记","追加記録"),onClose) {
         YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
         YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
         if(kind!=null){

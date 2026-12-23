@@ -105,7 +105,7 @@ import java.time.YearMonth
         FinancialRepaymentEditor(s,account,f,vm,{paying=false},RepaymentAnchor.Period(id,composition.bills.map{it.bill.id}.sorted(),v.paymentDate.takeIf{it.isNotBlank()},v.paymentAccountId))
         return
     }
-    YSheet(if(currentReview!=null)word("确认本版凭据","今回の証憑を確定")else if(editing)word("修订整期凭据","請求期間の証憑を改訂")else title,::close,showCaption=false) {
+    YSheet(if(currentReview!=null)word("确认本版凭据","今回の証憑を確定")else if(editing)word("修订整期凭据","請求期間の証憑を改訂")else title,::close) {
         YText(account.name+" · "+account.currency,18,bold=true)
         if(currentReview!=null){
             val asOf = v.asOf?.let(OffsetDateTime::parse)
@@ -261,7 +261,7 @@ import java.time.YearMonth
                 }
             })
             if(opening!=null&&composition.bills.any{it.plan.origin=="OPENING"})OpeningCheckPanel(opening){correctingOpening=true}
-            ThemeAuditPanel(word("银行备款","引落口座の準備額"),Modifier.testTag("request-funding"),caption=word("应付","請求額")){
+            ThemeAuditPanel(word("银行备款","引落口座の準備額"),Modifier.testTag("request-funding"),status=word("应付","請求額")){
                 YText(requestTerm(v.coverage)+" · "+if(detail.funding?.platform==true)word("按平台确定额","返済先の確定額を使用")else word("按本地组成","帳簿内訳から計算"),12)
                 RecordFacts(listOf(word("覆盖项仍需","対象分の必要額") to amount(detail.funding?.minor),word("另计覆盖外","対象外の必要額") to amount(detail.outsideMinor),
                     word("扣款日","引落日") to (v.paymentDate+" · "+requestTerm(v.dateSource))))
@@ -279,7 +279,7 @@ import java.time.YearMonth
             val payments=s.recordedPeriodPayments(account.id,ids,id,v.paymentDate,v.paymentAccountId)
             val remaining=composition.bills.map{it.outstanding.knownTotalMinor}.knownTotal()
                 ?.takeIf{composition.bills.isNotEmpty()}
-            if(payments.isNotEmpty())ThemeAuditPanel(word("已记扣款","記録済みの引落"),Modifier.testTag("request-recorded"),caption=word("应付","請求額")){
+            if(payments.isNotEmpty())ThemeAuditPanel(word("已记扣款","記録済みの引落"),Modifier.testTag("request-recorded"),status=word("应付","請求額")){
                 val allocated=s.allocatedPayments(ids)
                 payments.forEach{e->
                     val bank=s.accounts.first{it.id==e.accountId}
@@ -343,7 +343,7 @@ import java.time.YearMonth
                     process(key)
                 })
             }
-            if(history.isNotEmpty())ThemeAuditPanel(word("凭据修订记录","証憑の改訂履歴"),showCaption=false){
+            if(history.isNotEmpty())ThemeAuditPanel(word("凭据修订记录","証憑の改訂履歴")){
                 history.forEach{r->YText("v"+r.version+" · "+r.paymentDate+" · "+(s.accounts.find{it.id==r.paymentAccountId}?.name?:"—")+" · "+amount(r.amountMinor),12)}
             }
         }

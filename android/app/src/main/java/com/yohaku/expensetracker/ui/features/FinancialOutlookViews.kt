@@ -96,14 +96,14 @@ import java.time.*
         }
     }
     s.accounts.filter{it.id in unbalanced&&AccountType.valueOf(it.type).debt}.take(limit).forEach{debt->
-        ThemeAuditPanel(debt.name,showCaption=false){BalanceGapActions(debt)}
+        ThemeAuditPanel(debt.name){BalanceGapActions(debt)}
     }
     if(risks.isEmpty())YText(word("在上述范围的已知安排中，未见付款账户缺口。未安排及资料不足的部分另列。","上記範囲の既知予定では引落口座の不足は見られません。未設定・未補完分は別に表示。"),11,color=LocalYohaku.current.muted)
 }
 
 @Composable internal fun FinancialAttentionList(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onAttention:(FinancialAttention)->Unit,limit:Int=Int.MAX_VALUE) {
     if(ready.attention.isEmpty())return
-    ThemeSection(word("需要先核对的资料","先に確認する情報"),"TO CHECK",afterFrame=true)
+    ThemeSection(word("需要先核对的资料","先に確認する情報"),afterFrame=true)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
         ready.attention.take(limit).forEach{item->
             AttentionRow(listOfNotNull(s.accounts.firstOrNull{it.id==item.accountId}?.name,item.scheduledDate,item.name).joinToString(" · "),attentionLabel(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===ready.attention.take(limit).last())
@@ -311,7 +311,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
 @Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle();var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
-    ThemeSection(word("重要事项","大事な予定"),"IMPORTANT",word("全部事项","すべて"),onImportant,pageGap=15,linkTag="home-important",afterFrame=true)
+    ThemeSection(word("重要事项","大事な予定"),word("全部事项","すべて"),onImportant,pageGap=15,linkTag="home-important",afterFrame=true)
     when(val value=read) {
         FinancialOutlookRead.Loading->YText(word("正在读取近期安排…","直近の予定を読込中…"),11)
         is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
@@ -341,7 +341,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
             val pace=value.pace
             if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
             FinancialAttentionList(s,value,onAttention,3)
-            ThemeSection(word("接下来的付款","これからのお支払い"),"UP NEXT",word("日历","カレンダー"),onCalendar,pageGap=15)
+            ThemeSection(word("接下来的付款","これからのお支払い"),word("日历","カレンダー"),onCalendar,pageGap=15)
             // Only debt repayments and fixed payments; card purchases debited together share one row.
             val groups=value.timeline.upcomingPaymentGroups()
             val originalTotals=value.originalTotals
@@ -366,7 +366,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     val expanded=rememberSaveable(s.book.id,monthText){mutableStateOf(emptyList<String>())}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,month.atEndOfMonth(),attempt)
-    YLead(word("接下来的每一天。","これからの支払日。"),word("保留原币与原日期，点开处理对应安排。","元通貨・元の日付を保持。予定を開いて対応。"),"PAYMENT CALENDAR",pageFlow=true)
+    YPageHeader(pageName("calendar"))
     MonthChooser(month.toString(),{monthText=it},"payment-calendar-prev","payment-calendar-next","payment-calendar-month",previousEnabled=month>current)
     YText(word("同次扣款可展开查看明细。过期安排按原日期列在本月，已记收支移出，待到账退款和在途转账保留。预计收入尚未到账。","同じ引落しを開くと明細を確認できます。期限経過分は元の日付で今月に表示。記録済みの収支を除き、入金待ちの返金・振替は残ります。収入予定は未入金です。"),11)
     when(val value=read) {
@@ -421,11 +421,12 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,LocalDate.parse(through),attempt)
+    YPageHeader(pageName("forecast"))
     AnalysisFutureView(s,AnalysisFilter(today.toString(),through),vm,{vm.navigate("recurring")},{vm.openActivity.value=it;vm.navigate("life")},onRecord,onFinancial,read,onItem,{attempt++}) {
         YDateFields(listOf(YDateField("through",word("预测截至日期","予測終了日"),through)),owner,{owner=it},{_,v->through=maxOf(v,today.toString())})
         if(read is FinancialOutlookRead.Ready) {
             val value=read as FinancialOutlookRead.Ready
-            ThemeSection(word("当前与未来账户风险","現在・将来の口座リスク"),"CASH RISKS")
+            ThemeSection(word("当前与未来账户风险","現在・将来の口座リスク"))
             CashRiskCards(s,value,onRisk);FinancialAttentionList(s,value,onAttention)
         }
     }

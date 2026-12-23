@@ -160,7 +160,7 @@ class ActivityFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.treats?.size==2&&!vm.busy.value}
             tap(text("查看与这位朋友的明细","この友達との明細を見る"))
             ui.onNode(hasText(text("你多替对方承担","自分が多く負担")) and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo().assertExists()
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(theme=="journal")"¥1,500 ↗"else"¥1,500")
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,500")
             ui.onNodeWithText("夜の喫茶").performScrollTo().assertExists()
             ui.onNodeWithText("晚餐",substring=false).assertDoesNotExist()
             shot("$theme-$language-friend",true,reset=false)
@@ -173,7 +173,7 @@ class ActivityFlowTest {
             shot("$theme-$language-friend-directory",false)
             ui.onNodeWithTag("friend-roster-"+s.friends.single().id).performScrollTo().performClick()
             tap("秋の旅 · 2026-10-01 — 2026-10-31")
-            ui.onNodeWithTag("lead-amount").assertTextEquals(if(theme=="journal")"¥1,500 ↗"else"¥1,500")
+            ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,500")
             ui.onNodeWithTag("sheet-close").performClick()
             ui.runOnIdle{vm.editEntry(s,s.events.single())}
             ui.waitUntil(10000){vm.entry.value?.id==s.events.single().id}

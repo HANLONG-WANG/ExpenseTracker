@@ -44,7 +44,7 @@ import com.yohaku.expensetracker.ui.theme.*
             Box {if(bookName!=null)Row(Modifier.widthIn(max=(if(narrow)98 else 130).dp).testTag("header-book").clickable(role=Role.Button,onClick=onBooks)
                 .then(if(objects)Modifier.background(Color(0xfff2e5d1),RoundedCornerShape(14.dp)).padding(horizontal=(if(narrow)7 else 10).dp) else if(!journal)Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())} else Modifier)
                 .padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                YText(bookName,if(journal)if(narrow)10 else 12 else if(narrow)9 else 10,Modifier.weight(1f,fill=false),color=if(journal)t.accent else t.muted,lineHeightMultiplier=1.5f)
+                YText(bookName,if(journal)if(narrow)12 else 13 else if(narrow)11 else 12,Modifier.weight(1f,fill=false),color=if(journal)t.accent else t.muted,lineHeightMultiplier=1.5f)
                 YText("⌄",14,color=t.muted,lineHeightMultiplier=1.5f)
             }
             }

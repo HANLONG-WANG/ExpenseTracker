@@ -21,8 +21,8 @@ import com.yohaku.expensetracker.ui.theme.*
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=18.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
-        YText(name,10,Modifier.weight(1f))
-        YText("${index+1} / $count",10,Modifier.testTag("media-image-index"),number=true)
+        YText(name,12,Modifier.weight(1f))
+        YText("${index+1} / $count",12,Modifier.testTag("media-image-index"),number=true)
     }
     val frame=when(t.id) {
         "magazine"->Modifier.background(Color(0xffe8ebe2)).border(1.dp,t.ink).padding(20.dp)

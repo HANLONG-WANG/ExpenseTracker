@@ -106,7 +106,7 @@ import kotlinx.serialization.encodeToString
     var cancellation by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var showHistory by rememberSaveable(s.book.id){mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    ThemeSection(word("手动预计收入","手入力の収入予定"),"EXPECTED, NOT RECEIVED")
+    ThemeSection(word("手动预计收入","手入力の収入予定"))
     FinancialDraftList(s,null,vm,{resumed=vm.repository.json.encodeToString(it)})
     s.expectedIncomes.filter{showHistory||s.canEditExpectedIncome(it)}.sortedBy{it.date}.forEach{income->Panel(Modifier.testTag("expected-item-${income.id}")) {
         YText(income.name,16)

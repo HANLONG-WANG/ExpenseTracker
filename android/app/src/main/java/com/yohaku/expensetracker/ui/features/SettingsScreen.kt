@@ -32,12 +32,12 @@ import com.yohaku.expensetracker.ui.theme.*
     LaunchedEffect(hapticsEnabled,confirmHapticsOn){if(hapticsEnabled==true&&confirmHapticsOn){haptics.perform(Haptic.ToggleOn);confirmHapticsOn=false}}
     val silentHaptics=remember{Haptics(HapticOutput{_,_,_->},"magazine",false)}
     val photoOriginal by vm.photoSaveOriginal.collectAsStateWithLifecycle()
-    YTitle(word("让它，像你的生活。","自分らしい、暮らしに。"),"SETTINGS",pageFlow=true)
+    YPageHeader(pageName("settings"))
     SettingsGroup(word("外观、语言与触感","外観・言語・触覚")) {
         SettingsRow(word("外观主题","テーマ"),onAppearance,"settings-appearance",value=themeName(s.book.theme))
         SettingsRow(word("切换为日语","中国語へ切替"),{haptics.perform(Haptic.Select);onLanguage()},"settings-language",arrow=false)
         CompositionLocalProvider(LocalHaptics provides silentHaptics){
-            YToggle(word("触感反馈","触覚フィードバック"),hapticsEnabled==true,{enabled->confirmHapticsOn=enabled;vm.setHapticsEnabled(enabled)},Modifier.testTag("settings-haptics"),labelSize=when(t.id){"journal"->15;"objects"->14;else->12},labelLineHeight=when(t.id){"journal"->20f/15;"objects"->19f/14;else->16f/12})
+            YToggle(word("触感反馈","触覚フィードバック"),hapticsEnabled==true,{enabled->confirmHapticsOn=enabled;vm.setHapticsEnabled(enabled)},Modifier.testTag("settings-haptics"))
         }
     }
     SettingsGroup(word("账本与分类","帳簿とカテゴリ")) {
@@ -80,7 +80,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun AppearanceScreen(s:BookSnapshot,onTheme:(String)->Unit) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
-    YTitle(word("换一张，喜欢的纸面。","好きな紙面に、着替える。"),"APPEARANCE",pageFlow=true)
+    YPageHeader(pageName("appearance"))
     Panel(Modifier.testTag("settings-theme-panel"),contentSpacing=0.dp) {
         YText(word("外观主题","テーマ"),when(t.id){"journal"->18;"objects"->16;else->17},Modifier.padding(bottom=14.dp),weight=if(t.id=="objects")FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=when(t.id){"journal"->26f/18;"objects"->1.5f;else->25f/17})
         listOf("magazine","journal","objects").forEach{id->

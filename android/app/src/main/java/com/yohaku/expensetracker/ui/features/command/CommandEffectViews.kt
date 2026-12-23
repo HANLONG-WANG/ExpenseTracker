@@ -32,7 +32,7 @@ import kotlinx.serialization.json.*
         val period=value.jsonObject
         val currency=Currency.valueOf(period.getValue("currency").jsonPrimitive.content)
         fun money(key:String)=period[key]?.jsonPrimitive?.longOrNull?.let{Money(currency,it).display()}?:"—"
-        ThemeAuditPanel(word("整期凭据","期間の証憑")+" · "+period.getValue("originalPeriod").jsonPrimitive.content,Modifier.testTag("command-request-period"),caption=word("应付","請求額")){
+        ThemeAuditPanel(word("整期凭据","期間の証憑")+" · "+period.getValue("originalPeriod").jsonPrimitive.content,Modifier.testTag("command-request-period"),status=word("应付","請求額")){
             RecordFacts(listOf(word("扣款日","引落日") to period.getValue("paymentDate").jsonPrimitive.content,
                 word("本地 / 平台","帳簿 / 返済先") to (money("comparableMinor")+" / "+money("platformMinor")),
                 word("覆盖项仍需备款","対象分の準備額") to money("coveredNeedMinor"),word("覆盖外义务","対象外の支払") to money("outsideMinor")))

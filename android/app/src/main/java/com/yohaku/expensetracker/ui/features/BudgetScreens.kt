@@ -73,7 +73,8 @@ import java.time.YearMonth
     val projection=s.budgetProjection(month)
     val missing=word("未设置 / 待补齐","未設定・未補足")
     fun value(amount:Long?)=amount?.let{Money(projection.currency,it).display()}?:missing
-    YLead(word("预算内外，分开留。","予算の内と外、分けて残す。"),word("月预算内支出与不计入预算的支出分开表达。","月予算に含む支出と含めない支出を区別。"),"THE MONTHLY BALANCE",value(projection.remainingMinor),word("本月预算余额","今月の予算残額"),amountIsText=projection.remainingMinor==null,pageFlow=true)
+    YPageHeader(pageName("budget"))
+    YLead(word("本月预算余额","今月の予算残額"),value(projection.remainingMinor),amountIsText=projection.remainingMinor==null)
     MonthChooser(month,{month=it})
     val provisional=s.provisionalExpenseCount(month)
     Box(Modifier.padding(top=5.dp,bottom=if(provisional>0)5.dp else 20.dp)) {
@@ -84,7 +85,7 @@ import java.time.YearMonth
     if(provisional>0)BudgetEstimateNote(provisional)
     Box(Modifier.padding(top=if(provisional>0)15.dp else 0.dp)) {YButton(word("调整本月预算","この月の予算を変更"),{openEditor(null)},Modifier.testTag("budget-edit-total"),primary=true)}
     IndependentBudgetNote(Money(projection.currency,projection.independentMinor).display())
-    ThemeSection(word("月分类预算","月のカテゴリ予算"),"CATEGORY LIMITS",word("管理分类","カテゴリ管理"),onCategories,previousBottomPadding=8)
+    ThemeSection(word("月分类预算","月のカテゴリ予算"),word("管理分类","カテゴリ管理"),onCategories,previousBottomPadding=8)
     YText(word("一级预算含二级与未细分消费；二级预算是其中专项，不重复相加。","親予算は子と内訳未分類を含む。子予算は内訳で、二重加算しません。"),11,color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f)
     val roots=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.EXPENSE.name&&it.parentId==null}
     if(roots.isEmpty())YEmpty(word("先创建自己的支出分类。","自分の支出カテゴリから。"),onCategories,word("创建分类","カテゴリを作成"))
@@ -95,7 +96,7 @@ import java.time.YearMonth
         val childLimits=s.categories.filter{it.active&&it.parentId==root.id}.mapNotNull{s.budgetLimit(month,it.id)}.sum()
         if(parentLimit!=null&&childLimits>parentLimit)YText(word("已设置的子预算合计超过 ${root.name} 的父预算。金额保留，父预算仍包含所有子级。","設定済みの子予算合計が ${root.name} の親予算を超えています。金額を保持し、親にはすべての子を含みます。"),11,color=LocalYohaku.current.warm)
     }
-    ThemeSection(word("预留来源明细","確保の内訳"),"PLANNED USES")
+    ThemeSection(word("预留来源明细","確保の内訳"))
     RecordFacts(listOf(word("待付固定支出预留","固定費の未払い予定") to value(projection.fixedReserveMinor),word("本月活动预算预留","今月のシーン予算の確保") to value(projection.activityReserveMinor),word("全部活动资金预留","全シーンの資金確保") to value(projection.fundReserveMinor)),audit=true)
     YButton(word("查看固定支出预留","固定費の予定を見る"),onRecurring)
     YText(word("收入到账不会自动增加预算。未单独设置的后续月份沿用最近一次设置。","入金しても予算は自動で増えません。未設定の後続月は直近の設定を引き継ぎます。"),11,color=LocalYohaku.current.muted)

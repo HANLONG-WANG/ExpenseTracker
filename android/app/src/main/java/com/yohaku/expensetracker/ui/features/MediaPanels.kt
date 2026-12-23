@@ -62,13 +62,13 @@ import kotlinx.coroutines.withContext
     val attachments=rememberLauncherForActivityResult(MediaPickerContract("*/*",word("选择附件应用","添付ファイルを選ぶアプリ"))){uris->vm.importFiles(context,s.book.id,uris,false)}
     val receipts=rememberLauncherForActivityResult(MediaPickerContract("image/*",word("选择小票图片应用","レシート画像を選ぶアプリ"))){uris->vm.importFiles(context,s.book.id,uris,true)}
     var preview by rememberSaveable(d.mediaSession){mutableStateOf<String?>(null)}
-    ThemeSection(word("普通附件","添付ファイル"),"ATTACHMENTS")
+    ThemeSection(word("普通附件","添付ファイル"))
     progress?.takeIf{it.session==d.mediaSession}?.let{YText(word("正在导入 ${it.current}/${it.total}","取り込み中 ${it.current}/${it.total}"),12,Modifier.testTag("media-import-progress"))}
     if(d.attachmentIds.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
         d.attachmentIds.forEach{id->s.files.find{it.id==id}?.let{file->MediaFileRow(vm.repository,file,{preview=id},if(busy)null else ({vm.changeEntry(s.book.id,d.copy(attachmentIds=d.attachmentIds-id))}))}}
     }
     MaterialUpload(word("添加文件 / 每个小于100 MB","ファイル追加・各100 MB未満"),"media-add-attachments",!busy&&preserveOriginal!=null){attachments.launch(Unit)}
-    ThemeSection(word("小票图片","レシート画像"),"RECEIPT IMAGES")
+    ThemeSection(word("小票图片","レシート画像"))
     MaterialReceiptStrip(d.receiptFileIds.size,null) {
         d.receiptFileIds.forEachIndexed{index,id->s.files.find{it.id==id}?.let{file->
             fun move(to:Int){val values=d.receiptFileIds.toMutableList();values[index]=values[to];values[to]=id;vm.changeEntry(s.book.id,d.copy(receiptFileIds=values))}
@@ -192,12 +192,12 @@ private class ReceiptCameraController(val launch:(String,ReceiptTarget)->Unit,va
     var preview by rememberSaveable(event.id){mutableStateOf<String?>(null)}
     val attachments=s.entryAttachments(event.id);val receipts=s.entryReceiptImages(event.id)
     if(receipts.isEmpty())RecordReceiptUpload(s,event,vm)
-    if(attachments.isNotEmpty())ThemeSection(word("普通附件","添付ファイル"),"ATTACHMENTS")
+    if(attachments.isNotEmpty())ThemeSection(word("普通附件","添付ファイル"))
     if(attachments.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
         attachments.forEach{file->MediaFileRow(vm.repository,file,{preview=file.id})}
     }
     if(receipts.isNotEmpty()) {
-        ThemeSection(word("小票与买过的东西","レシートと、買ったもの"),"RECEIPT / ITEMS")
+        ThemeSection(word("小票与买过的东西","レシートと、買ったもの"))
         MaterialReceiptStrip(receipts.size,s.receipts.find{it.eventId==event.id}?.revision) {
             receipts.forEachIndexed{index,file->MaterialReceiptImage(file.id,index,{preview=file.id},null,null,null) {
                 MediaThumbnail(vm.repository,file,Modifier.fillMaxSize(),crop=true)
@@ -216,7 +216,7 @@ private class ReceiptCameraController(val launch:(String,ReceiptTarget)->Unit,va
     val progress by vm.mediaImportProgress.collectAsStateWithLifecycle()
     val picker=rememberLauncherForActivityResult(MediaPickerContract("image/*",word("选择小票图片应用","レシート画像を選ぶアプリ"))){uris->vm.importRecordReceipts(context,s.book.id,event.id,uris)}
     val camera=LocalReceiptCamera.current
-    ThemeSection(word("小票图片","レシート画像"),"RECEIPT IMAGES")
+    ThemeSection(word("小票图片","レシート画像"))
     progress?.takeIf{it.session==event.id}?.let{YText(word("正在导入 ${it.current}/${it.total}","取り込み中 ${it.current}/${it.total}"),12,Modifier.testTag("media-import-progress"))}
     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         MaterialUpload(word("选择图片","画像を選ぶ"),"record-add-receipts",!busy,Modifier.weight(1f)){picker.launch(Unit)}

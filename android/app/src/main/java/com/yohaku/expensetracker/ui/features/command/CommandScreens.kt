@@ -36,6 +36,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable internal fun CommandSubmitScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("command-submit"))
     val cloud=vm.cloud
     if(cloud==null){YEmpty(word("云端工作台暂不可用","クラウドが利用できません"));return}
     val connected=cloudReady(vm)
@@ -110,6 +111,7 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun CommandHistoryScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("command-history"))
     val commands=vm.commands
     val history by remember(s.book.id){commands.history(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     CommandHeading(word("每份方案，都有来处。","プランの歩みを残す。"),word("预览、执行、拒绝与撤销都保存在本机。","確認・実行・拒否・取消の履歴は端末に保存します。"),"03","HISTORY")
@@ -129,6 +131,7 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable internal fun CommandPreviewScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("command-preview"))
     val commands=vm.commands
     val planId by vm.commandPlanId.collectAsStateWithLifecycle()
     val observedRow by remember(planId){commands.observePlan(planId.orEmpty())}.collectAsStateWithLifecycle(null)

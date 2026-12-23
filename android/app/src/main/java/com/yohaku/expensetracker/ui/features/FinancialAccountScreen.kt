@@ -259,7 +259,7 @@ import kotlinx.serialization.encodeToString
         finance.arrangements.filter{change->finance.plans.any{it.id==change.originalPlanId&&it.accountId==account.id}}.forEach{change->
             val target=finance.plans.first{it.id==change.targetPlanId}
             val original=finance.plans.first{it.id==change.originalPlanId}
-            ThemeAuditPanel(original.name+" → "+target.name,showCaption=false){
+            ThemeAuditPanel(original.name+" → "+target.name){
                 vm.repository.arrangementBaselineIssue(s,finance,target)?.let{YText(confirmationReason(it),12)}
                 YActionRow {
                     original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}

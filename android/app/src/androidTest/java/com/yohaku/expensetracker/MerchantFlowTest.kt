@@ -448,7 +448,7 @@ class MerchantFlowTest {
             val old=EntryDraft(accountId=account,categoryId=category,amount="77",merchant="旧草稿",date="2026-10-14")
             runBlocking{repo.saveDraft(book,old)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft?.mediaSession==old.mediaSession}
-            tap(text("全部商户","すべてのお店"))
+            ui.onNodeWithTag("page-back").performScrollTo().performClick()
             expand(merchant)
             ui.onNodeWithTag("merchant-entry-$merchant").performScrollTo().performClick()
             tap(text("继续这笔草稿","下書きを続ける"))

@@ -86,7 +86,7 @@ class ActivityManagementFlowTest {
                 assertEquals(2,current()!!.events.size);assertEquals(11000L,current()!!.balance(current()!!.accounts.single()))
                 assertEquals(6000L,current()!!.budgetProjection("2026-10").spentMinor);assertEquals(3000L,current()!!.friendBalances(act).single().iGive)
                 ui.onAllNodesWithTag("activity-delete-preview").assertCountEquals(0)
-                tap("deleted-activity-back")
+                tap("page-back")
                 ui.onNodeWithTag("restore-activity-$act").performScrollTo();shot("$theme-$language-restore")
                 recorder.clear();tap("restore-activity-$act")
                 ui.waitUntil(10000){current()?.availableActivities?.any{it.id==act}==true&&!vm.busy.value}

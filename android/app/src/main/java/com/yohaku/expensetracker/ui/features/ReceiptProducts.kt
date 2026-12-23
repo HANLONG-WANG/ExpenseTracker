@@ -101,7 +101,7 @@ internal fun receiptCurrencyText(value:String,currency:String):String {
     val record=remember(document?.recordJson,receipt.revision,event.revision){document?.let{FileProtocols.json.decodeFromString<ReceiptItemsRecord>(it.recordJson)}
         ?:ReceiptItemsRecord(event.id,receipt.id,event.revision,receipt.revision,event.currency,s.entryReceiptImages(event.id).map{it.id},emptyList(),emptyList(),false,emptyList())}
     var editor by rememberSaveable(receipt.id){mutableStateOf(false)}
-    ThemeSection(word("买过的东西","買ったもの"),"RECEIPT ITEMS")
+    ThemeSection(word("买过的东西","買ったもの"))
     val totals=receiptTotals(record,FileMoney(event.currency,Money(Currency.valueOf(event.currency),event.amountMinor).decimal.toPlainString()))
     ReceiptPaper {
         if(event.revision!=record.record_revision||receipt.revision!=record.receipt_revision)YText(word("原记账或图片在整理后已变化，请核对现有明细。","整理後に元記録・画像が変わっています。既存明細を確認してください。"),11,color=LocalYohaku.current.warm)
@@ -155,7 +155,7 @@ internal fun receiptCurrencyText(value:String,currency:String):String {
             YField(word("说明","説明"),item.note.orEmpty(),{v->updateItem(index){it.copy(note=v.ifBlank{null})}},multiline=true)
         } } }
         YButton(word("＋ 增加商品","＋ 商品を追加"),{update(edited.copy(items=edited.items+ReceiptItem(vm.repository.id(),edited.image_ids,emptyList())))},Modifier.testTag("receipt-add-item"),enabled=!busy)
-        ThemeSection(word("税费与调整","税・調整"),"ADJUSTMENTS")
+        ThemeSection(word("税费与调整","税・調整"))
         edited.adjustments.forEachIndexed { index,a -> ReceiptPaper {
             YSelect(word("调整类型","調整種別"),a.type,listOf("tax" to word("税费","税"),"discount" to word("折扣","割引"),"shipping" to word("运费","送料"),"other" to word("其他增加","その他加算")),{type->update(edited.copy(adjustments=edited.adjustments.mapIndexed{i,v->if(i==index)v.copy(type=type)else v}))})
             YField(word("调整金额","調整額"),a.amount,{amount->update(edited.copy(adjustments=edited.adjustments.mapIndexed{i,v->if(i==index)v.copy(amount=amount)else v}))},numeric=true)

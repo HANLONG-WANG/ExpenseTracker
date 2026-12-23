@@ -25,7 +25,7 @@ class RestoreActivity:ComponentActivity() {
         setContent {YohakuTheme(theme,language){
             BackHandler { }
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),verticalArrangement=Arrangement.Center){
-                YTitle(word("正在恢复","復元しています"),"RESTORE")
+                YPageHeader(word("正在恢复","復元しています"))
                 YText(word("完成后将重新打开应用，请稍候。","完了後にアプリを開き直します。しばらくお待ちください。"))
             }
         }}

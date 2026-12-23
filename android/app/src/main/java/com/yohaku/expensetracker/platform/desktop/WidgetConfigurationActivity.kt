@@ -41,8 +41,8 @@ class WidgetConfigurationActivity:ComponentActivity() {
             var error by remember{mutableStateOf<String?>(null)}
             YohakuTheme(active?.theme?:"magazine",active?.language?:if(resources.configuration.locales[0].language=="ja")"ja"else"zh") {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                    YBackBar(word("桌面小组件","ホームウィジェット"),{finish()})
-                    YTitle(word("选一本，放在桌面。","ホームに置く帳簿を選ぶ。"),"YOHAKU",word("显示这本账的本月预算与常用模板。","この帳簿の今月の予算とテンプレートを表示します。"))
+                    YPageHeader(word("桌面小组件","ホームウィジェット"),onBack={finish()})
+                    YText(word("选择要放在桌面的账本","ホームに置く帳簿を選択"),14)
                     books.forEach{overview->val book=overview.book
                         BookCard(overview,book.id==bound){
                             if(saving)return@BookCard

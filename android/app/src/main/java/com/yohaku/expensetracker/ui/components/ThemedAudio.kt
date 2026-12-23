@@ -29,9 +29,8 @@ import com.yohaku.expensetracker.ui.theme.*
     val playLabel=if(playing)word("暂停","一時停止")else word("播放","再生")
     Column(Modifier.fillMaxWidth().padding(vertical=12.dp).testTag("themed-audio"),horizontalAlignment=Alignment.CenterHorizontally) {
         AudioCover()
-        YText("A NOTE TO MYSELF",9,Modifier.padding(top=24.dp),color=t.muted,letterSpacing=1.4f)
         YText(name,if(t.id=="journal")26 else 22,Modifier.fillMaxWidth().padding(top=18.dp,bottom=9.dp),textAlign=TextAlign.Center)
-        YText("${bytes} "+word("字节 · 音频播放","バイト・音声再生"),10,color=t.muted,lineHeightMultiplier=1.9f)
+        YText("${bytes} "+word("字节 · 音频播放","バイト・音声再生"),12,color=t.muted,lineHeightMultiplier=1.6f)
         // This is the original decorative audio motif, not a fabricated signal analysis.
         Canvas(Modifier.fillMaxWidth().padding(vertical=22.dp).height(64.dp)) {
             val bar=(if(t.id=="objects")4 else 3).dp.toPx();val gap=4.dp.toPx();val left=(size.width-(33*bar+32*gap))/2

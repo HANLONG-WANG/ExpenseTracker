@@ -19,7 +19,7 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun EntryImpactPreview(s:BookSnapshot,event:EventEntity,impact:EntryImpact,currentMonth:String,restoring:Boolean=false){
     val t=LocalYohaku.current
-    ThemeSection(if(restoring)word("恢复后，数字会这样变化","復元後の金額の変化") else word("这次操作，会改变什么","今回、変わる金額"),"BEFORE / AFTER")
+    ThemeSection(if(restoring)word("恢复后，数字会这样变化","復元後の金額の変化") else word("这次操作，会改变什么","今回、変わる金額"))
     Column(Modifier.fillMaxWidth().testTag("entry-impact"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 0.dp)){
         impact.balances.forEach{change->
             ImpactChange(change.account.name+" · "+if(AccountType.valueOf(change.account.type).debt)word("欠款","借入残高") else word("余额","残高"),

@@ -137,7 +137,7 @@ class EntryFlowTest {
         ui.entryAction("entry-save-button")
         ui.waitUntil(10000){!vm.busy.value && vm.entry.value?.accountId!=null}
         ui.entryAction("entry-save-button").performClick()
-        waitFor("日常的每一笔。")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("ledger-search").fetchSemanticsNodes().isNotEmpty()}
         runBlocking {
             val b=repo.books.first().single();val s=repo.snapshot(b).first()
             assertTrue(b.initialized);assertEquals(1,s.categories.size)

@@ -65,7 +65,7 @@ import java.time.ZoneId
     var recurringDays by rememberSaveable(s.book.id){mutableStateOf(saved.recurringDays.joinToString(","))}
     var time by rememberSaveable(s.book.id){mutableStateOf(saved.time)}
     var validation by remember{mutableStateOf<String?>(null)}
-    YLead(word("只在重要的时候，提醒你。","大事なときだけ、お知らせ。"),word("金额直接显示。不提供应用锁，也不每天催你记账。","金額を表示。アプリロック・毎日の記録通知はありません。"),"ONLY WHAT MATTERS",pageFlow=true)
+    YPageHeader(pageName("notification-settings"),info=word("通知会直接显示金额，锁屏上也能看到。","通知には金額がそのまま表示され、ロック画面でも見えます。"))
     Column(Modifier.fillMaxWidth()) {
         NotificationPreferenceToggle(word("每月评语提醒（每月1日，独立开启）","月の振り返り通知（毎月1日・独立設定）"),monthlyReview,{monthlyReview=it},Modifier.testTag("reminder-monthly-review"),monthly=true)
         NotificationPreferenceToggle(word("开启本账本的重要提醒","この帳簿の重要な通知を有効にする"),enabled,{enabled=it},Modifier.testTag("reminder-enabled"))
@@ -103,9 +103,9 @@ import java.time.ZoneId
         val plan by coordinator.plan.collectAsStateWithLifecycle()
         val failure by coordinator.failure.collectAsStateWithLifecycle()
         failure?.let{YText(word("提醒重建未成功：","通知の再構築に失敗：")+it,12)}
-        ThemeSection(word("当前提醒计划","現在の通知予定"),"SCHEDULE")
+        ThemeSection(word("当前提醒计划","現在の通知予定"))
         val rows=plan.filter{it.item.bookId==s.book.id}
-        if(rows.isEmpty())YEmpty(word("当前没有待调度通知","現在、配信予定はありません"))
+        if(rows.isEmpty())YEmpty(word("当前没有待调度通知","現在、配信予定はありません"),inline=true)
         rows.forEach{row->YText(Instant.ofEpochMilli(row.at).atZone(row.item.zoneId?.let(ZoneId::of)?:ZoneId.systemDefault()).toString()+" · "+row.item.title+(if(row.item.kind=="MONTHLY_REVIEW")""else" · "+outlookAmount(row.item.currency,row.item.amountMinor,row.item.estimated)),11,Modifier.testTag("reminder-plan-row"))}
     }
 }

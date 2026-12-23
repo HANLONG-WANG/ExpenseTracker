@@ -157,7 +157,7 @@ import java.time.*
             if(destinationPool==null)YSelect(word("新付款账户","新しい引落口座"),bank,listOf(null to word("按规则 / 未确定","条件から取得・未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
             YSelect(word("原方案剩余费用如何处理","元の予定の残手数料の扱い"),treatment,listOf(null to word("请选择明确条件","明確な条件を選択"),OriginalFeeTreatment.RETAIN.name to word("保留原费用","元の手数料を保持"),OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name to word("平台取消原费用","返済先が元の手数料を取消")),{treatment=it})
             if(old.origin=="POOL") {
-                ThemeSection(word("从循环还款计划转出的部分","リボ・循環返済プランから移す部分"),"SELECT PRINCIPAL")
+                ThemeSection(word("从循环还款计划转出的部分","リボ・循環返済プランから移す部分"))
                 YText(word("选择具体账单的部分本金，或填写尚未排期的本金。按生效日核对可转范围；生效后的已记录清偿另选归属。未选择部分仍留在原循环还款计划，逾期本金不会被转走。","請求の元金の一部、または未予定の元金を選択します。適用日で移せる範囲を確認し、その後の記録済み返済は別に充当先を選びます。未選択分は元の循環返済プランに残し、延滞元金は移しません。"),11)
                 poolBills.filter{bill->poolParts.none{it.billId==bill.id}}.forEach{bill->Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     val source=finance.plans.first{it.id==bill.planId};val due=s.billOutstanding(bill)
@@ -207,7 +207,7 @@ import java.time.*
                 }
             }}}
             if(laterClearings.isNotEmpty()||clearingMoves.isNotEmpty()) {
-                ThemeSection(word("生效后的已记录清偿","適用日後の記録済み返済"),"CLEARING ALLOCATION")
+                ThemeSection(word("生效后的已记录清偿","適用日後の記録済み返済"))
                 YText(word("生效日当天已清偿的部分按变更前处理。之后的清偿请明确保留原账单或转到新期次，可拆分本金、利息和费用；每项合计必须与原清偿一致。实际付款和资金不变。","適用日当日の返済は変更前として扱います。その後は元の請求か新しい回へ明示的に充当し、元金・利息・手数料を分割できます。各合計は元の返済と一致させ、実支払・資金は変えません。"),11)
                 laterClearings.forEach{source->Panel(Modifier.testTag("arrangement-clearing-${source.id}")) {
                     val payment=s.repayments.first{it.eventId==source.eventId}
@@ -300,7 +300,7 @@ import java.time.*
 
             if(c.originalUnscheduledPrincipalMinor>0)YText(word("原方案尚未排入已知日期的本金：","元の予定で日付未確定の元金：")+amount(c.originalUnscheduledPrincipalMinor),12,color=LocalYohaku.current.warm)
             FinancialDateComparison(c,currency,s)
-            ThemeSection(word("付款账户缺口比较","引落口座の不足比較"),"FUNDS / THROUGH "+c.fundingThrough.orEmpty())
+            ThemeSection(word("付款账户缺口比较","引落口座の不足比較"))
             YText(word("比较至${c.fundingThrough}的最大缺口；基础情景保留，未到账收入另列。同日未配置顺序时先扣后入。","${c.fundingThrough}までの最大不足額。基本シナリオを保持し、未入金の収入は別に表示。同日の順序が未設定なら出金を先に計算します。"),11)
             c.funding.forEach{fund->Column(Modifier.fillMaxWidth().testTag("arrangement-funding-${fund.accountId}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 val account=s.accounts.first{it.id==fund.accountId};val fc=Currency.valueOf(fund.currency)

@@ -43,6 +43,7 @@ import java.time.YearMonth
 }
 
 @Composable internal fun MonthlyPlanScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("monthly-plan"))
     var text by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(s.book.id){if(text==null)text=withContext(Dispatchers.IO){vm.repository.db.monthlyDao().plan(s.book.id)?.text.orEmpty()}}
@@ -55,6 +56,7 @@ import java.time.YearMonth
 }
 
 @Composable internal fun MonthlySubmitScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("monthly-submit"))
     val cloud=vm.cloud?:return
     val selected by vm.monthlyReviewMonth.collectAsStateWithLifecycle()
     val month=selected?:YearMonth.now(vm.repository.clock).minusMonths(1).toString()
@@ -121,6 +123,7 @@ import java.time.YearMonth
 private fun monthlyPreferenceName(key:String)=when(key){"scanAutoCapture"->"小票自动拍摄 / レシートの自動撮影";"scanAutoProcess"->"小票自动处理 / レシートの自動処理";"activeBook"->"当前账本 / 現在の帳簿";"reminders"->"提醒设置 / 通知設定";"automaticRates"->"自动汇率 / 自動レート";"photoOriginal"->"照片保存 / 写真保存";"haptics"->"触感反馈 / 触覚フィードバック";"location"->"定位 / 位置情報";else->"偏好 / 設定"}
 
 @Composable internal fun MonthlyHistoryScreen(s:BookSnapshot,vm:AppViewModel) {
+    YPageHeader(pageName("monthly-history"))
     val cloud=vm.cloud?:return
     val history by remember(s.book.id){vm.repository.db.monthlyDao().history(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val plans by remember(s.book.id){cloud.commands.history(s.book.id)}.collectAsStateWithLifecycle(emptyList())

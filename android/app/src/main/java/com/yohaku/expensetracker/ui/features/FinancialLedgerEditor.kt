@@ -325,14 +325,14 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
     val otherBalances=r.balances.filter{it.account.id!=r.repaymentInput?.sourceAccountId && it.account.id!=r.repaymentInput?.debtAccountId}
     if(r.repaymentInput==null || otherBalances.isNotEmpty() || r.expenses.isNotEmpty())
-        ThemeSection(word("余额与支出变化","残高・支出の変化"),"BEFORE / AFTER")
+        ThemeSection(word("余额与支出变化","残高・支出の変化"))
     if(r.repaymentInput==null && r.balances.isEmpty())YText(word("实际账户余额不变","実際の口座残高は変わりません"),12)
     val changes=otherBalances.map{b->b.account.name to (Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display())}+
         r.expenses.map{e->e.month+" · "+word("预算支出","予算支出") to (Money(Currency.valueOf(r.after.book.currency),e.beforeMinor).display()+" → "+Money(Currency.valueOf(r.after.book.currency),e.afterMinor).display())}
     if(changes.isNotEmpty())RecordFacts(changes)
     if(r.repaymentInput!=null)FinancialLedgerPlanImpacts(r)
     if(r.limitImpacts.isNotEmpty()) {
-        ThemeSection(word("额度预计变化","利用枠の予測変化"),"ESTIMATED CAPACITY")
+        ThemeSection(word("额度预计变化","利用枠の予測変化"))
         r.limitImpacts.forEach{impact->
             val currency=Currency.valueOf(impact.account.currency)
             fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"?"
@@ -346,7 +346,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     FinancialFullDetails {
         r.contract?.let{FinancialBorrowingFacts(r.after,it)}
     r.repaymentInput?.let{input->
-        ThemeSection(word("完整付款资料","支払の全情報"),"PAYMENT DETAILS")
+        ThemeSection(word("完整付款资料","支払の全情報"))
         YText(repaymentTypeLabel(input.type),14)
         FinancialRepaymentFacts(r.after,r.change!!.event,r.change.repayment!!)
     }

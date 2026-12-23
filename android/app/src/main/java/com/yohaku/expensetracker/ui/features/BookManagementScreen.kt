@@ -25,8 +25,8 @@ import java.time.format.DateTimeFormatter
     var emptyReview by remember{mutableStateOf<List<BookLifecycleReview>?>(null)}
     var emptyChanged by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    if(trash)YLead(word("给误删，留一点余地。","消しすぎにも、余白を。"),word("这里是应用内恢复，不是外部备份。到期后自动永久清理。","アプリ内の復元です。外部バックアップではありません。期限後は自動で完全削除。"),"RECOVER WITHIN 30 DAYS",pageFlow=true)
-    else YLead(word("每一本，都妥善安放。","帳簿を、きちんとしまう。"),word("归档保留资料与未完提醒；整本回收保留30天。","アーカイブは情報・未完了の通知を保持。ごみ箱は30日間保存。"),"BOOKS / KEEP & RECOVER",pageFlow=true)
+    YPageHeader(if(trash)word("账本回收站","帳簿のごみ箱")else pageName("book-management"),info=if(trash)null else word("归档的账本保留全部资料和未完成提醒，只是不出现在日常切换里。","アーカイブした帳簿は情報と未完了の通知を保ち、日常の切替にだけ表示されません。"))
+    if(trash)YText(word("30 天内可恢复，到期自动永久删除。","30日以内は復元できます。期限後は自動で完全に削除します。"),13,color=LocalYohaku.current.muted)
     YLink(if(trash)word("查看正常与归档账本","通常・アーカイブ済みの帳簿へ")else word("查看整本回收站","帳簿のごみ箱を見る"),{trash=!trash},Modifier.testTag("book-management-toggle-trash"))
     val shown=overviews.filter{(it.book.deletedAt!=null)==trash}
     if(shown.isEmpty())YEmpty(if(trash)word("整本回收站是空的","帳簿のごみ箱は空です")else word("尚无正常或归档账本","通常・アーカイブ済みの帳簿はありません"))
@@ -107,10 +107,8 @@ import java.time.format.DateTimeFormatter
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).testTag("book-library")) {
         YAppHeader(null,{},{},showActions=false)
         Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-            PageEdition("book-management")
             BookManagementScreen(ready.overviews,null,vm,{creating=true})
             YButton(word("备份与恢复","バックアップと復元"),{vm.navigate("backup")})
-            PageFootnote("book-management")
         }
     }
     if(creating)BookEditor(null,fallback,vm,{creating=false})

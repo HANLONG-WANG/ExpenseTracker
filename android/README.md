@@ -941,14 +941,14 @@ adb shell settings put system font_scale 1.0
 
 ### S24 大标题与还款卡片（2026-11-15，待设备验收）
 
-`YText` 默认对非数字、20sp 及以上文字使用 `LineBreak.Heading`，按账本中日文语言进行平衡/短语断行；较小标题仍可显式开启 `balanced`。金额排版、字号、原有手工设计段落和三主题装饰保持原设计。`YLead` 区分金额/展示文字与状态文字：信用卡没有已知付款日或待核对时使用杂志/物件 16sp、手帐 18sp 的状态层级，不沿用金额大字。已知账单付款完成但清偿待确认时显示对应状态。
+`YText` 默认对非数字、20sp 及以上文字使用 `LineBreak.Heading`，按账本中日文语言进行平衡/短语断行；较小标题仍可显式开启 `balanced`。金额排版、字号、原有手工设计段落和三主题装饰保持原设计。`YLead` 只用于有主数字的页面：标题说明数字是什么，`status` 只放会改变数字读法的状态（待清偿、估算），说明进 `info`；没有主数字的页面用 `YPageHeader`。
 
 账户列表（双列与单列）、账户详情和金融总览封面补充“已付未计入清偿”，取截至今日未删除且尚未确认清偿的实际付款，包含未分配到账单的付款。按实付原币分别显示（含实扣内费用），不将其当作已清偿本金，也不跨币种相加。欠款按已应用清偿本金减少。信用卡封面显示当前欠款，“仍需备款”按下次扣款银行另列；账单待清偿总额与已付未计入清偿分配仍在账单明细中分别列出。首页从现金时间线取剩余付款；云端保存与手机共用清偿推导。
 
 回归入口：
 - JVM：新增 `PendingRepaymentPaymentsTest`，验证付款/清偿分离、账单备款、未分配及跨币种付款、删除和日期范围；回归 `ExpectedIncomeProjectionTest`、`FinancialOutlookTest`。
 - `RepaymentCardPresentationTest`：信用卡空状态、账户双列/单列卡片、账户详情、信用卡与借款总览、部分付款、全额付款待确认及确认后状态；截图 `repayment-cards{captureSuffix}/`。
-- `LeadCoverTest`：封面标题、欢迎展示文字、独立页标题、信用卡空状态，检查实际行尾与状态字号；截图 `verification/lead-{captureSuffix}/`（无后缀时为 `verification/lead/`）。
+- `LeadCoverTest`：封面标题、主数字、文字金额、状态行与独立页标题，检查实际行尾；截图 `verification/lead-{captureSuffix}/`（无后缀时为 `verification/lead/`）。
 - `SetupPresentationTest#categoryCoversMatchOriginalCompositionsAndCaptions`：分类封面增加实际断行/孤字断言；原 390dp 高度与相邻元素几何断言未放宽或删除。公共标题回归运行 `SetupPresentationTest`、`ThemeControlsTest`，金融流程回归 `FinancialRepaymentFlowTest`、`FinancialProductionOverviewTest`。
 
 视觉使用 `looks=all visual=true`，在 S24 Ultra 1080×2340 / density 450 下逐张检查三主题×中日文。另在原 390dp 标准配置复核原稿几何；若语言断句实际改变行数，先核实截图再调整相应基准，不以关闭断言代替验证。

@@ -85,7 +85,7 @@ internal class BackupViewModel(private val app:YohakuApplication):AndroidViewMod
 
 @Composable internal fun BackupContent(state:BackupUiState,onExport:()->Unit,onOpen:()->Unit,onDismiss:()->Unit,onRestore:()->Unit) {
     val t=LocalYohaku.current
-    YLead(word("把日常，好好留下。","日々の記録を、大切に。"),word("整份保存全部账本、已保存的附件与用户设置，换手机后也能继续。","すべての帳簿・保存済み添付・設定をまとめて保存。新しい端末でも続けられます。"),"BACKUP & RESTORE",pageFlow=true)
+    YPageHeader(pageName("backup"))
     Panel {
         YText(word("导出完整备份","完全バックアップを書き出す"),18)
         YText(word("备份文件不加密，请保存在你信任的位置。不自动备份，也不进行云同步。","ファイルは暗号化されません。信頼できる場所に保存してください。自動バックアップ・クラウド同期は行いません。"),12,color=t.muted)
@@ -99,7 +99,7 @@ internal class BackupViewModel(private val app:YohakuApplication):AndroidViewMod
     YText(word("包含全部账本（含回收站与草稿）、账户、记录、分类、预算、附件及提醒设置。云端连接凭证与上传暂存不包含在备份内，本机连接保持不变。","全帳簿（ごみ箱・下書きを含む）、口座、記録、カテゴリ、予算、添付ファイル、通知設定を含みます。クラウド接続情報・アップロード一時ファイルは含まず、端末の接続情報は維持します。"),11,color=t.muted)
     state.result?.let{(name,size)->Panel{YText(word("备份已保存","バックアップを保存しました"),18);YText(name);YText(backupSize(size),12)}}
     state.error?.let{error->Panel{YText(word("操作失败","操作に失敗しました"),18,color=t.warm);YText(if(LocalLanguage.current=="ja")error.substringAfter(" / ",error)else error.substringBefore(" / "),12)}}
-    if(state.busy)YSheet(word("正在处理","処理しています"),{}) {
+    if(state.busy)YSheet(word("正在处理","処理しています"),{},dismissible=false) {
         YText(word("文件较多时需要一些时间，请保持应用打开。","ファイルが多い場合は時間がかかります。アプリを開いたままお待ちください。"))
     } else state.review?.second?.let{manifest->BackupConfirmation(manifest,onDismiss,onRestore)}
 }

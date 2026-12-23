@@ -29,12 +29,12 @@ import com.yohaku.expensetracker.ui.theme.*
     val c=Currency.valueOf(a.currency)
     val confirmed=summary.next.count{it.bill.confirmed}+summary.nextRequests.count{it.platform}
     val predicted=summary.next.size+summary.nextRequests.size-confirmed
-    YLead(a.name,word("当前欠款","現在の残債"),if(a.type=="LOAN")"MY BORROWING" else "CREDIT / IN CONTEXT",
-        Money(c,s.cashBalanceAt(a,today)).display(),summary.nextDate?.let{
-            md(it)+word(" 扣款："," 引落：")+listOfNotNull(word("已确认 $confirmed 项","確定 $confirmed 件").takeIf{confirmed>0},
-                word("预测 $predicted 项","予測 $predicted 件").takeIf{predicted>0}).joinToString(" · ")
-        }.orEmpty(),fitAmount=true,pageFlow=true,supportingText=pendingRepaymentLabel(s,a.id,today)?:issue?.let{cashIssue(it)}?:balanceGapLabel(a)?:
-            if(summary.unplanned.isNotEmpty())word("有消费未排期，请核对付款方式。","支払日未定の利用があります。支払方法を確認してください。")else "")
+    YLead(word("当前欠款","現在の残債"),Money(c,s.cashBalanceAt(a,today)).display(),fitAmount=true,status=pendingRepaymentLabel(s,a.id,today)?:issue?.let{cashIssue(it)}?:balanceGapLabel(a)?:
+        if(summary.unplanned.isNotEmpty())word("有消费未排期，请核对付款方式。","支払日未定の利用があります。支払方法を確認してください。")else "")
+    summary.nextDate?.let{date->
+        YText(md(date)+word(" 扣款："," 引落：")+listOfNotNull(word("已确认 $confirmed 项","確定 $confirmed 件").takeIf{confirmed>0},
+            word("预测 $predicted 项","予測 $predicted 件").takeIf{predicted>0}).joinToString(" · "),LocalYohaku.current.type.label+1,Modifier.testTag("finance-lead-next"),color=LocalYohaku.current.muted)
+    }
 }
 
 /** The balance column belongs to each saved plan, never the account's total actual debt. */
@@ -42,7 +42,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val unknown=word("未知","不明")
-    ThemeSection(word("近期还款安排","直近の返済予定"),"KNOWN SCHEDULE")
+    ThemeSection(word("近期还款安排","直近の返済予定"))
     val groups=summary.rows.filter{it.outstanding.totalMinor!=0L}.groupBy{it.plan.id}
     if(groups.isEmpty())YEmpty(word("尚无已保存的逐期付款安排。","保存済みの各回の支払予定はありません。"))
     groups.forEach{(planId,allRows)->

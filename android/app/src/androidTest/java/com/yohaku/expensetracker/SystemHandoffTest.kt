@@ -71,7 +71,7 @@ class SystemHandoffTest {
         app.reminders.rebuild(false)
         assertTrue(app.reminders.plan.value.any{it.item.bookId==b&&it.at==at.toInstant().toEpochMilli()})
         if(deadlineCase)assertEquals(expectedMonth,r.reminderItems(prefs).single{it.bookId==b&&it.kind=="DEADLINE"}.targetMonth)
-        val saved=JSONObject().put("targetCase",targetCase).put("visibleCount",if(targetCase=="budget")1 else 0).put("expectedText",when(targetCase){"deadline","repayment"->expectedMonth;"budget"->"提前一点";"funds"->"核对资金安排";"multiple"->"重要的事";else->"先为日常"}).put("expectedMonth",expectedMonth).put("book",b).put("control",control).put("name",name).put("event",event).put("file",r.mediaFile(blob).absolutePath).put("at",at.toInstant().toEpochMilli()).put("tomorrow",tomorrow)
+        val saved=JSONObject().put("targetCase",targetCase).put("visibleCount",if(targetCase=="budget")1 else 0).put("expectedText",when(targetCase){"deadline","repayment"->expectedMonth;"budget"->"未来资金与预算风险";"funds"->"核对资金安排";"multiple"->"重要事项";else->"周期账单"}).put("expectedMonth",expectedMonth).put("book",b).put("control",control).put("name",name).put("event",event).put("file",r.mediaFile(blob).absolutePath).put("at",at.toInstant().toEpochMilli()).put("tomorrow",tomorrow)
         if(previous!=null)saved.put("previous",previous)
         val work=OneTimeWorkRequestBuilder<LocalMaintenanceWorker>().setInitialDelay(10,TimeUnit.SECONDS).build()
         saved.put("maintenanceWork",work.id.toString())
