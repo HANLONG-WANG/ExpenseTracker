@@ -143,7 +143,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         }catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){issue=e.message}
     }
-    issue?.let{YText(localizedRepositoryMessage(it),12,color=LocalYohaku.current.warm)}
+    issue?.let{YText(bilingual(it),12,color=LocalYohaku.current.warm)}
     draftSession?.statementTrial?.takeIf{(it.actions.singleOrNull() as? StatementAction.Form)?.financial===r}?.let{ReviewImpactPanel(it.impact)}
     DeclarationImpact(if(seed!=null)draftSession.statementTrial?.affectedDeclarations.orEmpty() else r.affectedDeclarations,r.before.ledger)
     if(refreshed)FinanceRefreshed()

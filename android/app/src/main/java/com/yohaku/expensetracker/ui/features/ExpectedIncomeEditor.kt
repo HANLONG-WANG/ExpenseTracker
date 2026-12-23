@@ -71,10 +71,12 @@ import kotlinx.serialization.encodeToString
             YField(word("预计金额","予定金額")+" · "+currencyCode,amount,{amount=it;if(estimateJson!=null)accountAmount="";estimateJson=null},numeric=true)
             if(account!=null&&account.currency!=currencyCode) {
                 YField(word("预计到账账户金额 / 未知留空","口座通貨での予定額・不明は空欄")+" · "+account.currency,accountAmount,{accountAmount=it;estimateJson=null},numeric=true)
-                StoredReferenceRates(estimateJson)
                 fun apply(q:ReferenceRateSnapshot){accountAmount=q.convert(Money.parse(amount,Currency.valueOf(currencyCode))).decimal.toPlainString();estimateJson=vm.repository.json.encodeToString(listOf(q))}
-                ReferenceRatePanel(vm.referenceRates,Currency.valueOf(currencyCode),Currency.valueOf(account.currency),today,autoKey=amount+"/"+accountAmount,
-                    onAuto={q->if(old==null&&accountAmount.isBlank()&&runCatching{Money.parse(amount,q.base).minor>0}.getOrDefault(false))apply(q)},onUse={apply(it)})
+                val from=Currency.valueOf(currencyCode);val to=Currency.valueOf(account.currency)
+                val reference=rememberReferenceRate(vm.referenceRates,from,to,today,amount+"/"+accountAmount){q->
+                    if(old==null&&accountAmount.isBlank()&&runCatching{Money.parse(amount,q.base).minor>0}.getOrDefault(false))apply(q)}
+                val used=estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}
+                ReferenceRateRow(reference,from,to,used?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name} · ${rateDay(it.date)}"},onUse={apply(it)})
             }
             YDateFields(listOf(YDateField("date",word("预计到账日","入金予定日"),date)),owner,{owner=it},{_,v->date=v},group="expected")
             YText(word("只参与收入情景，未到账不更新真实余额，也不增加预算。","収入シナリオのみ。未入金は実残高・予算に加えません。"),11)

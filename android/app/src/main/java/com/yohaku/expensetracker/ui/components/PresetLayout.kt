@@ -46,18 +46,18 @@ import com.yohaku.expensetracker.ui.theme.*
                 CategoryIconBadge(icon,CategoryBadge.SMALL)
                 Column {
                     YText(name,14,weight=androidx.compose.ui.text.font.FontWeight.Medium,lineHeightMultiplier=1.4f)
-                    YText(meta,11,color=t.muted,lineHeightMultiplier=1.5f)
+                    YText(meta,12,color=t.muted,lineHeightMultiplier=1.5f)
                 }
             }
         }
         else->{
-            // Numbered index entries separated by hairline column rules.
+            // Index entries separated by hairline column rules.
             Row(modifier.height(IntrinsicSize.Min).then(click).padding(end=18.dp)) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(t.line))
                 Column(Modifier.padding(start=12.dp,top=2.dp,bottom=2.dp)) {
-                    YText((index+1).toString().padStart(2,'0'),10,color=t.muted,number=true,letterSpacing=1f)
+                    CategoryIconBadge(icon,CategoryBadge.SMALL)
                     YText(name,17,Modifier.padding(top=3.dp),lineHeightMultiplier=1.35f)
-                    YText(meta,10,Modifier.padding(top=2.dp),color=t.muted,letterSpacing=.4f)
+                    YText(meta,12,Modifier.padding(top=2.dp),color=t.muted)
                 }
             }
         }
@@ -84,7 +84,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 YText(date,13,Modifier.padding(top=6.dp),color=t.accent)
             }
             // A slightly crooked rubber stamp in red ink.
-            Box(Modifier.align(Alignment.TopEnd).padding(top=4.dp,end=2.dp).rotate(-11f).drawBehind{
+            if(status.isNotEmpty())Box(Modifier.align(Alignment.TopEnd).padding(top=4.dp,end=2.dp).rotate(-11f).drawBehind{
                 drawRoundRect(t.warm,style=Stroke(1.6.dp.toPx()),cornerRadius=CornerRadius(4.dp.toPx()))
                 drawRoundRect(t.warm,Offset(3.dp.toPx(),3.dp.toPx()),Size(size.width-6.dp.toPx(),size.height-6.dp.toPx()),CornerRadius(2.dp.toPx()),style=Stroke(.8.dp.toPx()))
             }.padding(horizontal=12.dp,vertical=7.dp)){YText(status,13,Modifier.testTag("scheduled-bill-stamp"),color=t.warm)}
@@ -101,25 +101,21 @@ import com.yohaku.expensetracker.ui.theme.*
             }.padding(vertical=18.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(.68f).padding(horizontal=18.dp)) {
-                        YText(word("本次金额","今回の金額"),11,color=t.muted)
+                        YText(word("这次要付","今回の支払い"),12,color=t.muted)
                         YText(amount,if(known)30 else 22,Modifier.padding(top=4.dp),number=known)
                     }
                     Column(Modifier.weight(.32f).padding(horizontal=12.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        YText(date.take(4),10,color=t.muted,number=true)
+                        YText(date.take(4),11,color=t.muted,number=true)
                         YText(date.takeLast(5).replace('-','/'),17,number=true,color=t.accent)
-                        YText(status,10,Modifier.padding(top=6.dp).testTag("scheduled-bill-stamp").background(t.soft,CircleShape).padding(horizontal=9.dp,vertical=3.dp),color=t.accent)
+                        if(status.isNotEmpty())YText(status,11,Modifier.padding(top=6.dp).testTag("scheduled-bill-stamp").background(t.soft,CircleShape).padding(horizontal=9.dp,vertical=3.dp),color=t.accent)
                     }
                 }
             }
         }
         else->Column(modifier.fillMaxWidth().padding(top=4.dp,bottom=8.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                YText("SCHEDULED",9,color=t.muted,letterSpacing=2f)
-                Box(Modifier.padding(horizontal=10.dp).width(18.dp).height(1.dp).background(t.line))
-                YText(date,10,color=t.muted,number=true,letterSpacing=.6f)
-            }
+            YText(word("这次要付","今回の支払い")+" · "+date,12,color=t.muted,number=true)
             YText(amount,if(known)44 else 28,Modifier.padding(top=8.dp),number=known,lineHeightMultiplier=1.15f)
-            Row(Modifier.padding(top=10.dp),verticalAlignment=Alignment.CenterVertically) {
+            if(status.isNotEmpty())Row(Modifier.padding(top=10.dp),verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(t.accent))
                 YText(status,11,Modifier.padding(start=8.dp).testTag("scheduled-bill-stamp"),color=t.accent,letterSpacing=.6f)
             }

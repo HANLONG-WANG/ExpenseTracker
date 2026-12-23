@@ -667,7 +667,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                             (byDate?.let{word(" · 从 $it 期顺延"," · $it 期から繰越")}?:""),
                             (if(post.direction=="out")"−"else "+")+receiptCurrencyText(post.amount.toPlainString(),post.currency),"review-ledger-$id",{onRecord(event)})
                         val held=graph?.let{s.billingMonthHold(it,event.id)}
-                        if(held!=null)YText(localizedRepositoryMessage(held),11,color=LocalYohaku.current.muted)
+                        if(held!=null)YText(bilingual(held),11,color=LocalYohaku.current.muted)
                         else s.statementMoveTarget(file,post)?.let{next->
                             YLink(word("顺延到下期 · 待 $next 期原件确认（推荐）","翌期へ繰越・$next 期の原本で確認（推奨）"),
                                 {stage(StatementAction.Move(id,next))},Modifier.testTag("review-move-$id"))

@@ -59,6 +59,11 @@ suspend fun LedgerRepository.moveTemplate(bookId:String,id:String,direction:Int)
     if(destination in list.indices){java.util.Collections.swap(list,index,destination);list.forEachIndexed{i,t->dao.putTemplate(t.copy(sortOrder=i))}}
 }
 
+/** Puts the templates in the dragged order; one that is not named keeps its place after them. */
+suspend fun LedgerRepository.orderTemplates(bookId:String,ids:List<String>)=db.withTransaction {
+    dao.templates(bookId).sortedBy{t->ids.indexOf(t.id).let{if(it<0)Int.MAX_VALUE else it}}.forEachIndexed{i,t->if(t.sortOrder!=i)dao.putTemplate(t.copy(sortOrder=i))}
+}
+
 fun BookSnapshot.templateIssue(t:EntryTemplateEntity):String?=when {
     t.bookId!=book.id->"模板不属于本账本 / 別の帳簿のテンプレートです"
     t.kind !in listOf("EXPENSE","INCOME")->"不支持的模板类型 / 未対応のテンプレート種類です"

@@ -280,9 +280,9 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
         if(c.refreshed)YText(word("资料已变化，请确认重新计算结果。","情報が変わりました。再計算した結果を確認してください。"),12,Modifier.testTag("occurrence-confirm-refreshed"),color=t.warm)
         c.issue?.let{YText(bilingual(it),12,Modifier.testTag("occurrence-confirm-issue"),color=t.warm)}
         c.review?.let{review->
-            val balances=review.review.impacts.flatMap{it.balances}.filter{it.before!=it.after}
+            val balances=review.impacts.flatMap{it.balances}.filter{it.before!=it.after}
             if(balances.isNotEmpty())RecordFacts(balances.map{b->b.account.name+" · "+(if(AccountType.valueOf(b.account.type).debt)word("欠款","借入残高")else word("余额","残高")) to Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display()},total=true)
-            YDisclosure(word("其他变化","その他の変化"),effectsOpen,{effectsOpen=!effectsOpen},toggleTag="occurrence-confirm-effects"){review.review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(today).toString())}}
+            YDisclosure(word("其他变化","その他の変化"),effectsOpen,{effectsOpen=!effectsOpen},toggleTag="occurrence-confirm-effects"){review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(today).toString())}}
         }
         if(c.review==null&&c.issue==null&&amount!=null)YText(word("正在计算…","計算中…"),12,color=t.muted)
         YLink(word("修改后再记","編集して記録"),onEdit,Modifier.testTag("occurrence-confirm-edit"))

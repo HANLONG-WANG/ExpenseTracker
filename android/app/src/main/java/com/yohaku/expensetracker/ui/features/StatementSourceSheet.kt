@@ -81,7 +81,7 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
         ThemeAuditPanel(source.file.name,Modifier.testTag("statement-source-original")) {
             YText(listOfNotNull(word("第 ${page} 页","${page} 頁"),value.location?.line?.takeIf{page==(value.location.page?:1)}?.let{word("第 ${it} 行","${it} 行")}).joinToString(" · "),13)
             YText("SHA-256 · "+source.file.sha256,10)
-            error?.let{YText(localizedRepositoryMessage(it),12,color=LocalYohaku.current.warm)}
+            error?.let{YText(bilingual(it),12,color=LocalYohaku.current.warm)}
             rendered?.let{(bitmap,count)->
                 Image(bitmap.asImageBitmap(),source.file.name,Modifier.fillMaxWidth().heightIn(max=520.dp).testTag("statement-original-image"))
                 if(count>1)YActionRow {

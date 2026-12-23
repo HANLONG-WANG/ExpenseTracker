@@ -16,8 +16,8 @@ import java.time.LocalDate
     val currency=Currency.valueOf(s.book.currency)
     var attempt by remember{mutableIntStateOf(0)}
     val read=outlook?:rememberFinancialOutlook(s,vm,LocalDate.parse(filter.end),attempt).value
-    (read as? FinancialOutlookRead.Ready)?.let{FutureConclusion(it,onRisk)}
-    CashTimelineView(s,filter,vm,onRecurring,onActivity,onTransfer,onFinancial,read,onTimelineItem,onOutlookRetry?:{attempt++},beforeTimeline)
+    (read as? FinancialOutlookRead.Ready)?.let{x->FutureConclusion(x,onRisk)}
+    CashTimelineView(s,filter,vm,onRecurring,onActivity,onTransfer,onFinancial,read,onTimelineItem,onOutlookRetry?:{attempt+=1},beforeTimeline)
     ExpectedIncomeSection(s,vm,onTransfer)
     YLink(word("管理固定支出","固定費を管理"),onRecurring,Modifier.testTag("future-manage-recurring"),arrow=true)
     val reserves=s.reserves.filter{it.active&&s.reserveRemaining(it)>0}

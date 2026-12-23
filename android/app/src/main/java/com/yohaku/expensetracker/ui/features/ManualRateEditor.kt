@@ -3,7 +3,9 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.domain.model.*
@@ -21,14 +23,17 @@ import com.yohaku.expensetracker.ui.theme.*
     var estimate by rememberSaveable(s.book.id,d.id){mutableStateOf(d.accountAmount.isBlank())}
     var date by rememberSaveable(s.book.id,d.id){mutableStateOf(d.rateDate)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
-    YSheet(word("换算资料 · 保留历史金额","換算情報・履歴額を保持"),onClose) {
+    val converted=runCatching{AmountExpression.money(d.amount,price).convert(target,rate.toBigDecimal().also{require(it.signum()>0)})}.getOrNull()
+    YSheet(word("手动汇率","手動レート"),onClose) {
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            RecordFacts(listOf(word("方向","方向") to "1 ${price.name} → ${target.name}",word("来源","出典") to word("手动填写","手入力")),audit=true)
-            YField(word("手动汇率 / 仅预填预计金额","手動レート・見込額の仮入力のみ"),rate,{rate=it},numeric=true)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                YText("1 ${price.name} =",15,Modifier.padding(bottom=12.dp),number=true)
+                YField(word("汇率","レート"),rate,{rate=it},Modifier.weight(1f).testTag("manual-rate-value"),numeric=true)
+                YText(target.name,15,Modifier.padding(bottom=12.dp),number=true)
+            }
             YDateFields(listOf(YDateField("date",word("汇率日期","レートの日付"),date)),owner,{owner=it},{_,value->date=value})
-            YToggle(word("用此汇率重新估算入账","このレートで計上額を再見積もり"),estimate,{estimate=it})
-            YText(word("只有主动开启才改变预计金额；保存换算资料不会自动确认实际入账。","オンにした場合だけ見込額を変更。換算情報の保存で実計上を自動確認しません。"),11,color=LocalYohaku.current.muted)
-            YButton(word("保存换算资料，返回记账","換算情報を保持して記録へ"),{
+            YToggle(word("更新入账金额","計上額を更新")+converted?.let{" ≈ ${it.display()}"}.orEmpty(),estimate,{estimate=it},Modifier.testTag("manual-rate-estimate"))
+            YButton(word("保存","保存"),{
                 var changed=d
                 vm.execute(onSuccess={vm.changeEntry(s.book.id,changed);onClose()}) {
                     val parsed=rate.toBigDecimalOrNull()?:error("请输入有效汇率 / 有効なレートを入力してください")
@@ -39,7 +44,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     if(estimate)changed=changed.copy(accountAmount=AmountExpression.money(d.amount,price).convert(target,parsed).decimal.toPlainString(),
                         settlementConfirmed=false,baseAmount=if(d.referenceBaseLinked)""else d.baseAmount)
                 }
-            },primary=true)
+            },Modifier.testTag("manual-rate-save"),primary=true)
         }
     }
 }
