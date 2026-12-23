@@ -35,21 +35,21 @@ class SetupPresentationTest {
             val postings=if(populated.value)listOf(PostingEntity("fixture","posting","record","cash",-300,"JPY","2026-10-14")) else emptyList()
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01",budgetMinor=if(populated.value)52500 else null),if(populated.value)listOf(account) else emptyList(),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null)
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding())){
-                HomeScreen(snapshot,{},{},{},{},{})
+                HomeScreen(snapshot,{},{},{})
             }
         }}
         for((t,l) in testLooks(this@SetupPresentationTest))for(budget in listOf(true,false)){
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=budget}
             val cover=if(budget)"home-cover" else "lead-cover"
             ui.onNodeWithTag(cover).performScrollTo()
-            ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","home-spend-context","home-daily-panel","transaction-list","home-cash-note"))
+            ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","transaction-list","home-cash-note","home-shortcuts"))
             fun section(title:String)=ui.onNode(hasTestTag("section-title") and hasText(title)).getUnclippedBoundsInRoot()
             fun part(tag:String)=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             val recent=section(if(l=="zh")"最近记录" else "最近の記録");val cash=section(if(l=="zh")"账户现金" else "口座の現金")
-            assertTrue("$t/$l/$budget recent records follow their own heading",part("home-daily-panel").bottom<=recent.top&&recent.bottom<=part("transaction-list").top)
+            assertTrue("$t/$l/$budget recent records follow their own heading",recent.bottom<=part("transaction-list").top)
             assertTrue("$t/$l/$budget the cash heading sits between records and balances",part("transaction-list").bottom<=cash.top&&cash.bottom<=part("home-cash-note").top)
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$budget.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("home-daily-stats").performScrollTo().assertIsDisplayed()
+            if(budget)ui.onNodeWithTag("cover-daily").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("home-cash-note").performScrollTo().assertIsDisplayed()
         }
     }
@@ -68,8 +68,9 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
             ui.onNodeWithTag("page-title-heading").performScrollTo().assertIsDisplayed()
-            ui.assertStacked("$t/$l",listOf("page-title","book-choice-book-a","book-choice-book-b","books-create","books-note","books-manage-lifecycle","books-audit-container"))
+            ui.assertStacked("$t/$l",listOf("page-title","book-choice-book-a","book-choice-book-b","books-create"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
+            ui.onNodeWithTag("books-manage-lifecycle").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("books-create").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("book-edit-book-b").performScrollTo().assertIsDisplayed()
         }

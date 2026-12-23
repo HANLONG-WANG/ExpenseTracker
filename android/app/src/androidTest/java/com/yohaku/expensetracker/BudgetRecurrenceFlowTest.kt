@@ -102,10 +102,10 @@ class BudgetRecurrenceFlowTest {
             runBlocking{repo.clearDraft(book)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
             ui.runOnIdle{vm.navigate("home")}
-            // 模板区在每日面板之上：滚到面板，模板完整露出且不被底栏遮住。
-            ui.onNodeWithTag("home-daily-panel").performScrollTo()
+            // 模板区在最近记录之上：滚到记录，模板完整露出且不被底栏遮住。
+            ui.onNodeWithTag("transaction-list").performScrollTo()
             shot("$theme-$language-home-templates",false,false)
-            ui.onNodeWithTag("home-daily-panel").performScrollTo()
+            ui.onNodeWithTag("transaction-list").performScrollTo()
             ui.onNodeWithTag("use-template-$template").performClick()
             ui.waitUntil(10000){vm.entry.value?.merchant=="お店"&&!vm.busy.value}
             ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY").assertIsFocused()
@@ -113,7 +113,7 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("sheet-close").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
             assertEquals("home",vm.route.value)
-            ui.onNodeWithTag("home-daily-panel").performScrollTo()
+            ui.onNodeWithTag("transaction-list").performScrollTo()
             ui.onNodeWithTag("use-template-$template").performClick()
             ui.waitUntil(10000){vm.entry.value!=null&&!vm.busy.value}
             sheetTarget(ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY")).performTextReplacement("150")
@@ -156,25 +156,16 @@ class BudgetRecurrenceFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
-            ui.onNodeWithTag("cover-available").assertTextContains("50,000",substring=true)
-            ui.onNodeWithTag("home-spend-context").assert(hasAnyDescendant(hasText("¥50,000")))
-            ui.onNodeWithTag("home-spend-context").assert(hasAnyDescendant(hasText("¥20,000")))
+            ui.onNodeWithTag("cover-left").assertTextContains("50,000",substring=true)
+            ui.onNodeWithTag("home-spend-context").assertTextContains("¥20,000",substring=true)
             shot("$theme-$language-planning-overview-home",false)
-            ui.onNodeWithTag("home-fixed-reserve").performScrollTo()
-            ui.onNodeWithTag("home-fixed-reserve").assert(hasAnyDescendant(hasText("¥20,000")))
+            ui.onNodeWithTag("home-reserve-toggle").performScrollTo().performClick()
+            ui.onNodeWithTag("home-reserve").assert(hasAnyDescendant(hasText("¥20,000",substring=true)))
             shot("$theme-$language-planning-overview-home-reserve",false,false)
-            ui.onNodeWithTag("home-daily-stats").performScrollTo()
-            ui.onNodeWithTag("home-daily-value-0").assertTextEquals("18")
-            ui.onNodeWithTag("home-daily-value-1").assertTextEquals("¥2,777")
-            ui.onNodeWithTag("home-daily-value-2").assertTextEquals("¥0")
-            if(theme=="objects") {
-                val a=ui.onNodeWithTag("home-daily-cell-1").getUnclippedBoundsInRoot()
-                val b=ui.onNodeWithTag("home-daily-cell-2").getUnclippedBoundsInRoot()
-                assertEquals(a.top.value,b.top.value,1f)
-                assertEquals((a.bottom-a.top).value,(b.bottom-b.top).value,1f)
-            }
+            ui.onNodeWithTag("cover-daily",useUnmergedTree=true).performScrollTo().assertTextContains("¥2,777",substring=true).assertTextContains("18",substring=true)
+            ui.onNodeWithTag("cover-today",useUnmergedTree=true).assertTextContains("¥0",substring=true)
             shot("$theme-$language-planning-overview-home-daily",false,false)
-            tap(text("确认 / 管理周期账单","定期支払を確認・管理"))
+            ui.onNodeWithTag("home-open-recurring").performScrollTo().performClick()
             ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText("¥20,000")))
             val selector=ui.onNodeWithTag("recurring-month").getUnclippedBoundsInRoot()
             val summary=ui.onNodeWithTag("recurring-reserve-summary").getUnclippedBoundsInRoot()
@@ -429,7 +420,7 @@ class BudgetRecurrenceFlowTest {
             val (book,account,existing)=values
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("home")}
-            tap(text("预算与分类限额","予算とカテゴリの上限"))
+            ui.onNodeWithTag("cover-left").performScrollTo().performClick()
             ui.onNodeWithTag("budget-edit-total").performScrollTo().performClick()
             sheetTarget(ui.onNodeWithTag("field-"+text("预算金额 / 留空取消设置","予算額・空欄で未設定")+" · JPY")).performClick().performTextReplacement("120000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
@@ -449,10 +440,10 @@ class BudgetRecurrenceFlowTest {
             assertEquals(120000L,runBlocking{repo.dao.bookOverviews("2026-10").first()}.last().monthlyBudgetMinor)
             ui.runOnIdle{vm.navigate("books")}
             ui.onNodeWithTag("book-edit-$book").performScrollTo().performClick()
-            ui.onNodeWithTag("field-"+text("月预算 / 可稍后设置","月予算・後から設定可")).performScrollTo().assertTextEquals("120000").performTextReplacement("110000")
+            ui.onNodeWithTag("field-"+text("月预算（可选）","月予算（任意）")).performScrollTo().assertTextEquals("120000").performTextReplacement("110000")
             val renamed="改名 $theme $language"
             ui.onNodeWithTag("field-"+text("账本名称","帳簿名")).performScrollTo().performTextReplacement(renamed)
-            tap(text("保存账本","帳簿を保存"))
+            tap(text("保存","保存"))
             tap(text("确认保存账本与预算","帳簿と予算を保存"))
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.name==renamed&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("budget")}

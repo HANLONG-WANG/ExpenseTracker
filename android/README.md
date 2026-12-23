@@ -60,9 +60,9 @@ adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
 
 ## 功能范围
 
-设置页依次为「外观、语言与触感」「账本与分类」「提醒与汇率」「小票、流水与云端」「数据」「其他」。外观主题行显示当前主题名，进入 `appearance` 二级页选择主题（缩略预览与选中标记保留）；语言切换与“触感反馈”开关位于同组。触感默认开启、所有账本共用并跟随系统触摸振动设置；三主题具有独立波形，详见[触感设计](../docs/haptics.md)。「小票、流水与云端」依次进入 `receipts`、`statements`、`cloud`；「数据」含「照片保存方式」、「备份与恢复」（`backup`）与「从 CSV 导入」（`csv-import`）；「其他」只含回收站。「账本与分类」还提供「商户与地点」（`merchants`）入口，分析页原入口保留。
+设置页按图标行分组，行名与目标页一致，页尾显示版本号和图标许可；主题用缩略图卡片选择，语言是「中文 / 日本語」分段。分组依次为「外观、语言与触感」「账本与分类」「提醒与汇率」「小票、流水与云端」「数据」「其他」。外观主题行显示当前主题名，进入 `appearance` 二级页选择主题（缩略预览与选中标记保留）；语言切换与“触感反馈”开关位于同组。触感默认开启、所有账本共用并跟随系统触摸振动设置；三主题具有独立波形，详见[触感设计](../docs/haptics.md)。「小票、流水与云端」依次进入 `receipts`、`statements`、`cloud`；「数据」含「照片」「备份」（`backup`）「CSV 导入」（`csv-import`）与「回收站」。「账本与分类」还提供「商户与地点」（`merchants`）入口，分析页原入口保留。
 
-账本切换只保留顶部当前账本按钮、设置→独立账本管理及其下级管理页。收支、转账、退款表单不再显示账本/主题工具行；顶部账本按钮在记账中打开切换弹层，其余正常页面进入账本页，金融草稿保护继续沿用。主题只在设置→外观主题切换；离开有手动输入的记账时可保留或放弃草稿；相对打开基线仅改分类/自动定位商户且没有其他输入的草稿，直接放弃并离开；未选分类不再忽略备注、附件或小票等输入。切换记账类型以新类型默认值建立基线，保留的备注/媒体及手动日期仍需保留/放弃确认。恢复的草稿没有基线，已选分类、转账或含手动内容时仍提示。顶部不再提供语言按钮。首次设置的顶部设置按钮打开同时含主题和语言的设置弹层，切换保留未保存设置输入。
+顶部栏只在四个主页签出现，二级页只有页眉和返回。账本切换只保留顶部当前账本按钮、设置→账本及其下级管理页；管理页的「打开」切换账本，「账本资料」只编辑不切换，归档与回收站操作在 ⋯ 菜单。收支、转账、退款表单不再显示账本/主题工具行；顶部账本按钮在记账中打开切换弹层，其余正常页面进入账本页，金融草稿保护继续沿用。主题只在设置→外观主题切换；离开有手动输入的记账时可保留或放弃草稿；相对打开基线仅改分类/自动定位商户且没有其他输入的草稿，直接放弃并离开；未选分类不再忽略备注、附件或小票等输入。切换记账类型以新类型默认值建立基线，保留的备注/媒体及手动日期仍需保留/放弃确认。恢复的草稿没有基线，已选分类、转账或含手动内容时仍提示。顶部不再提供语言按钮。首次设置的顶部设置按钮打开同时含主题和语言的设置弹层，切换保留未保存设置输入。
 
 还款完整性：待确认保存也校验全部分配的已知组成、实收及同币实扣上限；付款依据不足时，现金预测与账单汇总显示待核对。恢复还款复用账单、合同和循环池剩余本金校验，超额须先调整关联；账单容量只扣除其他有效还款，还款在回收站期间办理安排转出的本金不占容量，恢复后该安排标为待重核并由重核退回本金。`financialRepayment.save`、`entry.lifecycle` 通过共享仓储执行同一规则。
 
@@ -108,6 +108,8 @@ adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
 必要验证：`EntryDefaultsTest`（保存顺序、付款方式、草稿基线、负余额、名称规范化）；`TransferTransactionsTest`（信用卡充值 posting/预测/额度/对账/现金时间线及净余额预览）；`EntryExperienceFlowTest`（tab/附件/默认账户、负余额两种保存路径、商户联想与一览）；更新 `DraftEditingFlowTest`、`LocationEntryFlowTest`、`EntryLifecycleFlowTest`、`ThemeControlsTest`。本轮仅运行 JVM 测试和两个 APK 构建，不启动模拟器或运行 connected 测试；相关 UI 类在设备上使用 `looks=all` + `visual=true` 并查看截图，实际视觉结果仍待验。
 
 ## 桌面小组件与模板快捷方式（2026-11-07）
+
+**2026-12-23 起**：主数字改为首页同一口径的「还能花」＝预算−已花−待付（`budgetHeadline`），有未定金额时标「约」；第二栏为待付、每天约，超支时为月预算、已花，未设预算时为今天已花；手账宽版写出「预算 − 已花 − 待付」算式。去掉品牌字和模板编号，文字不小于 11sp。下文「自由可花」「日均」「编号目录」以本段为准。
 
 以下为当时的小组件交付记录。视觉依据为 [widgets.html](../design/widgets.html)：小组件目标格数 4×2，最小可缩放尺寸 140×180dp（实际格数由启动器决定），宽度达到 250dp 显示前四个模板。Android 12+ 使用两种尺寸映射的 RemoteViews，Android 10–11 根据尺寸选布局；支持添加时选账本和 Android 12+ 长按重新配置。配置页用当前账本的 Compose 主题；小组件按所绑定账本的主题与中日语言显示。杂志用报头、分隔线和编号目录，手账用横线纸、红页边、装订孔、胶带、算式、波浪线和清单，小物用钱袋、提带、分半奶油卡及带分类图标的模板纸条。
 
@@ -607,7 +609,7 @@ JDK17、AGP9.3.3、Gradle Wrapper9.5.1、Compose BOM2026.09.00。SDK由`local.pr
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest --max-workers=2
-visual_classes=com.yohaku.expensetracker.BackupVisualTest,com.yohaku.expensetracker.IntroPresentationTest,com.yohaku.expensetracker.LeadCoverTest,com.yohaku.expensetracker.NumberFontTest,com.yohaku.expensetracker.RecordPresentationTest,com.yohaku.expensetracker.SectionHeadingTest,com.yohaku.expensetracker.SetupPresentationTest,com.yohaku.expensetracker.SheetBackdropTest,com.yohaku.expensetracker.ThemePaperTest,com.yohaku.expensetracker.SystemWindowThemeTest
+visual_classes=com.yohaku.expensetracker.BackupVisualTest,com.yohaku.expensetracker.LeadCoverTest,com.yohaku.expensetracker.NumberFontTest,com.yohaku.expensetracker.RecordPresentationTest,com.yohaku.expensetracker.SectionHeadingTest,com.yohaku.expensetracker.SetupPresentationTest,com.yohaku.expensetracker.SheetBackdropTest,com.yohaku.expensetracker.ThemePaperTest,com.yohaku.expensetracker.SystemWindowThemeTest
 ./gradlew :app:connectedDebugAndroidTest --max-workers=2 \
   "-Pandroid.testInstrumentationRunnerArguments.class=$visual_classes" \
   -Pandroid.testInstrumentationRunnerArguments.visual=true \

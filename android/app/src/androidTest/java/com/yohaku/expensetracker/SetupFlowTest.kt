@@ -85,17 +85,17 @@ class SetupFlowTest {
             runBlocking{prefs.select(id)}
             if(!mounted){ui.setContent{NativeApp(vm)};mounted=true}
             waitStep(id,1);verifyProgress(theme,language,1,measurements);capture("$theme-$language-1")
-            tap(if(language=="zh")"下一步：资金账户" else "次へ：資金口座")
+            ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
             waitStep(id,2);verifyProgress(theme,language,2,measurements);
             ui.onNodeWithTag("setup-account-$cash").performScrollTo().assertIsDisplayed()
             capture("$theme-$language-2")
-            tap(if(language=="zh")"保存这一页，继续" else "このページを保存して次へ")
+            ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
             waitStep(id,3);verifyProgress(theme,language,3,measurements);capture("$theme-$language-3")
-            tap(if(language=="zh")"保存这一页，继续" else "このページを保存して次へ")
+            ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
             waitStep(id,4);verifyProgress(theme,language,4,measurements);capture("$theme-$language-4-top")
             ui.onNodeWithTag("setup-review").performScrollTo().assertExists()
             capture("$theme-$language-4")
-            tap(if(language=="zh")"完成，进入我的空白账本" else "完了・空白のマイ帳簿へ")
+            ui.onNodeWithTag("setup-finish-button").performScrollTo().performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.id==id&&it.initialized}==true}
             val saved=snapshot(id)
             assertEquals(4,saved.accounts.size);assertTrue(saved.events.isEmpty());assertTrue(saved.categories.isEmpty());assertTrue(saved.postings.isEmpty())
@@ -210,9 +210,9 @@ class SetupFlowTest {
     @Test fun setupCreatesAllFiveAccountTypesAndEditsFromReviewWithoutIncome(){
         val id=book("journal","ja");runBlocking{prefs.select(id)}
         ui.setContent{NativeApp(vm)};waitStep(id,1)
-        tap("次へ：資金口座");waitStep(id,2)
+        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick();waitStep(id,2)
         for((index,type) in listOf(AccountType.CASH,AccountType.BANK,AccountType.IC).withIndex()){
-            tap("＋ 資金口座を追加")
+            ui.onNodeWithTag("setup-add-account").performScrollTo().performClick()
             ui.onNodeWithTag("select-trigger-種類").performScrollTo().performClick()
             ui.onNodeWithTag("select-option-種類-$index").performScrollTo().performClick()
             ui.onNodeWithTag("field-口座名").performTextReplacement(type.name)
@@ -220,9 +220,9 @@ class SetupFlowTest {
             tap("口座情報を保存")
             ui.waitUntil(10000){snapshot(id).accounts.size==index+1}
         }
-        tap("このページを保存して次へ");waitStep(id,3)
+        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick();waitStep(id,3)
         for((index,type) in listOf(AccountType.CREDIT,AccountType.LOAN).withIndex()){
-            tap("＋ カード・借入を追加")
+            ui.onNodeWithTag("setup-add-account").performScrollTo().performClick()
             ui.onNodeWithTag("select-trigger-種類").performScrollTo().performClick()
             ui.onNodeWithTag("select-option-種類-$index").performScrollTo().performClick()
             ui.onNodeWithTag("field-口座名").performTextReplacement(type.name)
@@ -230,13 +230,13 @@ class SetupFlowTest {
             tap("口座情報を保存")
             ui.waitUntil(10000){snapshot(id).accounts.size==index+4}
         }
-        tap("このページを保存して次へ");waitStep(id,4)
+        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick();waitStep(id,4)
         val cash=snapshot(id).accounts.first{it.type==AccountType.CASH.name}
         ui.onNodeWithTag("setup-account-${cash.id}").performScrollTo().performClick()
         ui.onNodeWithTag("field-期首残高").performScrollTo().performTextReplacement("1500")
         tap("口座情報を保存")
         ui.waitUntil(10000){snapshot(id).accounts.first{it.id==cash.id}.openingMinor==1500L}
-        tap("完了・空白のマイ帳簿へ")
+        ui.onNodeWithTag("setup-finish-button").performScrollTo().performClick()
         ui.waitUntil(10000){snapshot(id).book.initialized}
         val saved=snapshot(id)
         assertEquals(AccountType.entries.toSet(),saved.accounts.map{AccountType.valueOf(it.type)}.toSet())

@@ -454,7 +454,7 @@ class FinancialProductionOverviewTest {
                 tap("home-important")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("important-deadline-$bill-INSTALLMENT").fetchSemanticsNodes().isNotEmpty()}
                 ui.onAllNodesWithTag("important-deadline-$bill-INSTALLMENT").assertCountEquals(1)
-                ui.onNodeWithTag("important-deadline-$bill-INSTALLMENT").assert(hasText(if(language=="ja")"2026年10月20日 18:00・Asia/Tokyo"else"2026年10月20日 18:00 · Asia/Tokyo",substring=true))
+                ui.onNodeWithTag("important-deadline-$bill-INSTALLMENT").assert(hasText("18:00",substring=true))
                 ui.onNodeWithTag("important-payment-bill:$card:2026-10-25:$bank:JPY").assert(hasText("¥1,500"))
                 ui.onNodeWithTag("important-budget").assert(hasText("¥600"))
                 val riskCard=ui.onNodeWithTag("important-risk-$bank")

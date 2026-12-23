@@ -56,7 +56,7 @@ class ReadFailureUiTest {
         vm=AppViewModel(repo,prefs, testReferenceRates(prefs,repo.clock));ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){vm.state.value is AppState.Failure}
         ui.onNodeWithTag("read-error-details").assertDoesNotExist()
-        ui.onNodeWithText("展开错误详情").performScrollTo().performClick()
+        ui.onNodeWithTag("read-error-toggle").performScrollTo().performClick()
         ui.onNodeWithTag("read-error-details").performScrollTo().assertIsDisplayed()
         val firstFailure=vm.state.value
         ui.onNodeWithTag("retry-read").performScrollTo().performClick()
@@ -92,7 +92,7 @@ class ReadFailureUiTest {
         ui.onNodeWithTag("retry-read").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.firstSetup==saved}
         ui.onNodeWithTag("field-帳簿名").performScrollTo().assertTextEquals("途中の帳簿")
-        ui.onNodeWithTag("field-月予算・後から設定可").performScrollTo().assertTextEquals("68000")
+        ui.onNodeWithTag("field-月予算（任意）").performScrollTo().assertTextEquals("68000")
         assertTrue(runBlocking{vm.repository.books.first()}.isEmpty())
     }
     /** Camera or another app stops collection past the 5 s sharing timeout; resuming must not fall back to startup (which drops open sheets and scroll). */

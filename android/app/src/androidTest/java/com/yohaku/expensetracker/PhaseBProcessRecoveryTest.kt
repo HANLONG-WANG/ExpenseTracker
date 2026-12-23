@@ -71,7 +71,7 @@ class PhaseBProcessRecoveryTest {
         val data=JSONObject(marker.readText());assertNotEquals(data.getInt("pid"),Process.myPid())
         ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==data.getString("book")&&!vm.busy.value}
-        tap("继续本账本未保存的记录")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         ui.onNodeWithTag("field-实际扣款总额 · JPY").performScrollTo().assertTextEquals("30000")
         ui.onNodeWithTag("field-实际到账净额 · CNY").performScrollTo().assertTextEquals("1450.00")
         val d=vm.entry.value!!;assertEquals("0.05",d.manualRate);assertTrue(d.fromConfirmed);assertFalse(d.toConfirmed);assertEquals("750",d.feeAmount)
@@ -103,7 +103,7 @@ class PhaseBProcessRecoveryTest {
         val data=JSONObject(marker.readText());assertNotEquals(data.getInt("pid"),Process.myPid())
         ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==data.getString("book")&&!vm.busy.value}
-        tap("この帳簿の下書きを続ける")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         ui.onNodeWithTag("field-金額 · JPY").performScrollTo().assertTextEquals("10000")
         val draft=vm.entry.value!!
         assertEquals(data.getString("activity"),draft.activityId);assertEquals(data.getString("reserve"),draft.reserveId);assertEquals("10000",draft.reserveAmount)

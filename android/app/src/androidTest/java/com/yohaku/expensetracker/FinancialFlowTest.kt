@@ -404,12 +404,12 @@ class FinancialFlowTest {
             tapTag("finance-return-rule")
             textField(closing).assertTextEquals("30")
             textField(closing).performScrollTo();shot("$theme-$language-rule-limit-return")
-            tapTag("finance-flow-close");tapTag("header-settings");tapTag("settings-language");tapTag("page-back")
+            tapTag("finance-flow-close");ui.runOnIdle{vm.navigate("settings")};tapTag(if(language=="zh")"language-1" else "language-0");tapTag("page-back")
             val otherLanguage=if(language=="zh")"ja"else "zh"
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==otherLanguage&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
             textField(if(language=="zh")"締日（1〜31）"else "结账日（1—31）").assertTextEquals("30")
-            tapTag("finance-flow-close");tapTag("header-settings");tapTag("settings-language");tapTag("page-back")
+            tapTag("finance-flow-close");ui.runOnIdle{vm.navigate("settings")};tapTag(if(language=="ja")"language-1" else "language-0");tapTag("page-back")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==language&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
             tapTag("finance-rule-preview")

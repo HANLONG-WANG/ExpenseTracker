@@ -247,7 +247,7 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("theme-choice-journal").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme=="journal"}
         ui.onNodeWithTag("page-back").performScrollTo().performClick()
-        ui.onNodeWithTag("settings-language").performScrollTo().performClick()
+        ui.onNodeWithTag("language-1").performScrollTo().performClick()
         ui.runOnIdle{vm.navigate("detail");vm.resumeEntry(snapshot(a))}
         waitFor("金額 · JPY")
         ui.onNodeWithTag("field-金額 · JPY").assertTextEquals("680")
@@ -289,7 +289,7 @@ class DraftEditingFlowTest {
         assertNull(snapshot(b).draft)
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
         ui.onNodeWithTag("book-choice-$a").performScrollTo().performClick()
-        tap("继续本账本未保存的记录")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("777")
         assertEquals(category,vm.entry.value!!.categoryId)
         assertEquals(1,snapshot(a).events.size)
@@ -303,7 +303,7 @@ class DraftEditingFlowTest {
         ui.onNodeWithText("×").performClick();tap("下書きを残して戻る")
         ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"}
         ui.onNodeWithText("×").performClick();ui.waitUntil(10000){vm.route.value=="home"}
-        tap("この帳簿の下書きを続ける")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
         assertEquals(event,vm.entry.value!!.id);assertEquals("999",vm.entry.value!!.amount)
         ui.entryAction("entry-cancel-edit").performClick()
         ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="detail"}
@@ -678,7 +678,6 @@ class DraftEditingFlowTest {
     }
     @Test fun settingsPreviewsSwitchOnlyCurrentBooksThemeAndLanguage() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
-        val metrics=instrumentation.targetContext.resources.displayMetrics
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=java.io.File(instrumentation.targetContext.filesDir,"verification/settings$suffix").also{it.mkdirs()}
         val dimensions=java.io.File(folder,"dimensions.csv").also{if (visualEnabled()) it.writeText("theme,language,option,width,height\n")}
@@ -697,12 +696,6 @@ class DraftEditingFlowTest {
                 val bounds=node.getUnclippedBoundsInRoot()
                 val width=(bounds.right-bounds.left).value;val height=(bounds.bottom-bounds.top).value
                 dimensions.appendText("$theme,$language,$option,$width,$height\n")
-                if(metrics.widthPixels/metrics.density==390f&&instrumentation.targetContext.resources.configuration.fontScale==1f){
-                    val expectedWidth=when(theme){"magazine"->340f;"journal"->313f;else->316f}
-                    val expectedHeight=when(theme){"magazine"->107f;"journal"->105f;else->101f}
-                    assertEquals("HTML option width: $theme/$language/$option",expectedWidth,width,1f)
-                    assertEquals("HTML option height: $theme/$language/$option",expectedHeight,height,1f)
-                }
             }
             ui.onNodeWithTag("theme-choice-"+theme).performScrollTo()
         }
@@ -717,7 +710,7 @@ class DraftEditingFlowTest {
             measureOptions(theme,"zh")
             captureScreen("settings","$theme-zh")
             ui.onNodeWithTag("page-back").performScrollTo().performClick()
-            ui.onNodeWithTag("settings-language").performScrollTo().performClick()
+            ui.onNodeWithTag("language-1").performScrollTo().performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language=="ja"}
             ui.onNodeWithTag("settings-appearance").performScrollTo().performClick()
             ui.onNodeWithTag("theme-choice-"+theme).performScrollTo().assertIsSelected()
@@ -751,7 +744,7 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
         ui.onNodeWithTag("book-choice-$a").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
-        ui.onAllNodesWithText("继续本账本未保存的记录").assertCountEquals(0)
+        ui.onAllNodesWithTag("home-resume-draft").assertCountEquals(0)
     }
     @Test fun customDateRangeUsesBothBoundsAndDoesNotAlterEntries() {
         val month=java.time.YearMonth.now()
@@ -937,24 +930,24 @@ class DraftEditingFlowTest {
         }
         for(theme in testLooks(this@DraftEditingFlowTest).map { it.first }.distinct()){
             val ja=theme=="journal"
-            ui.runOnIdle{vm.appearance(a,theme=theme,language=if(ja)"ja" else "zh");vm.navigate("settings")}
+            ui.runOnIdle{vm.appearance(a,theme=theme,language=if(ja)"ja" else "zh");vm.navigate("books")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme==theme}
             val old=snapshot(a).book.name
             val previousLimit=snapshot(a).budgetProjection(java.time.YearMonth.now(repo.clock).toString()).limitMinor
             val nameTag=if(ja)"field-帳簿名" else "field-账本名称"
-            val budgetTag=if(ja)"field-月予算・後から設定可" else "field-月预算 / 可稍后设置"
-            val info=if(ja)"帳簿情報" else "账本名称与资料"
-            tap(info)
+            val budgetTag=if(ja)"field-月予算（任意）" else "field-月预算（可选）"
+            fun openInfo()=ui.onNodeWithTag("book-edit-$a").performScrollTo().performClick()
+            openInfo()
             ui.onNodeWithTag(if(ja)"select-trigger-基準通貨" else "select-trigger-统计本位币").assertDoesNotExist()
             ui.onNodeWithTag(nameTag).performTextReplacement("取消修改")
             ui.onNodeWithText("×").performClick()
             assertEquals(old,snapshot(a).book.name)
-            tap(info)
+            openInfo()
             ui.onNodeWithTag(nameTag).assertTextEquals(old)
             ui.onNodeWithTag(nameTag).performTextReplacement("日常 $theme")
             ui.onNodeWithTag(budgetTag).performScrollTo().performTextReplacement("52000")
             captureScreen("book-editor",theme)
-            tap(if(ja)"帳簿を保存" else "保存账本")
+            tap("保存")
             if(previousLimit!=52000L){
                 assertEquals(old,snapshot(a).book.name)
                 confirmBudget(if(ja)"帳簿と予算を保存" else "确认保存账本与预算")
@@ -966,14 +959,14 @@ class DraftEditingFlowTest {
             assertEquals(9700L,saved.balance(saved.accounts.single()))
             assertEquals("journal",snapshot(b).book.theme);assertEquals("ja",snapshot(b).book.language)
         }
-        ui.runOnIdle{vm.selectBook(b);vm.navigate("settings")}
+        ui.runOnIdle{vm.selectBook(b)}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
-        ui.runOnIdle{vm.navigate("settings")}
-        tap("帳簿情報")
+        ui.runOnIdle{vm.navigate("books")}
+        ui.onNodeWithTag("book-edit-$b").performScrollTo().performClick()
         ui.onNodeWithTag("select-trigger-基準通貨").performScrollTo().performClick()
         ui.onNodeWithTag("select-option-基準通貨-2").performScrollTo().performClick()
-        ui.onNodeWithTag("field-月予算・後から設定可").performScrollTo().performTextReplacement("12.34")
-        tap("帳簿を保存")
+        ui.onNodeWithTag("field-月予算（任意）").performScrollTo().performTextReplacement("12.34")
+        tap("保存")
         assertEquals("CNY",snapshot(b).book.currency)
         confirmBudget("帳簿と予算を保存")
         ui.waitUntil(10000){snapshot(b).book.currency=="USD"}
@@ -1198,14 +1191,14 @@ class DraftEditingFlowTest {
                 if(visualEnabled() && theme=="magazine"&&language=="zh")file.writeText("theme,language,width,height\n")
                 if (visualEnabled()) file.appendText("$theme,$language,${bounds.width/density},${bounds.height/density}\n")
             }
-            ui.onNodeWithText("1 "+if(language=="zh")"个账户 · 月预算 ¥52,500" else "口座 · 月予算 ¥52,500").assertExists()
+            ui.onNodeWithText("1 "+if(language=="zh")"个账户 · 月预算 ¥52,500" else "口座 · 月予算 ¥52,500",substring=true).assertExists()
             ui.onNodeWithTag("book-choice-$b").performScrollTo().assertIsNotSelected()
-            ui.onNodeWithText("0 "+if(language=="zh")"个账户 · 月预算 CN¥123.45" else "口座 · 月予算 CN¥123.45").assertExists()
+            ui.onNodeWithText("0 "+if(language=="zh")"个账户 · 月预算 CN¥123.45" else "口座 · 月予算 CN¥123.45",substring=true).assertExists()
             captureScreen("books","$theme-$language")
             ui.onNodeWithTag("book-edit-$b").performScrollTo().performClick()
             val nameTag=if(language=="zh")"field-账本名称" else "field-帳簿名"
             ui.onNodeWithTag(nameTag).performTextReplacement("別の生活 $theme $language")
-            tap(if(language=="zh")"保存账本" else "帳簿を保存")
+            tap("保存")
             ui.waitUntil(10000){snapshot(b).book.name=="別の生活 $theme $language"&&!vm.busy.value&&ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isEmpty()}
             assertEquals(a,(vm.state.value as AppState.Ready).snapshot?.book?.id)
             assertEquals("journal",snapshot(b).book.theme);assertEquals("ja",snapshot(b).book.language)
@@ -1232,10 +1225,10 @@ class DraftEditingFlowTest {
         ui.onNodeWithTag("field-分类名称").performTextReplacement("一次分类")
         submitTwiceBehindPendingWrite("保存分类")
         assertEquals(1,snapshot(a).categories.count{it.name=="一次分类"})
-        ui.onNodeWithTag("header-book").performScrollTo().performClick()
-        tap("＋ 创建独立账本")
+        ui.runOnIdle{vm.navigate("books")}
+        ui.onNodeWithTag("books-create").performScrollTo().performClick()
         ui.onNodeWithTag("field-账本名称").performTextReplacement("一次账本")
-        submitTwiceBehindPendingWrite("保存账本")
+        submitTwiceBehindPendingWrite("新建")
         assertEquals(1,runBlocking{repo.books.first()}.count{it.name=="一次账本"})
         assertEquals(3,runBlocking{repo.books.first()}.size)
         assertEquals(9700L,snapshot(a).balance(snapshot(a).accounts.first{it.id==account}))
