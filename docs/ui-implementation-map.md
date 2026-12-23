@@ -121,7 +121,7 @@
 | UI17 | 分期/リボ试算及已办理变更 | 原新方案逐期比较、本期减少/未来压力/总费用/缺口；试算不修改正式计划 | `forms.js`、`views.js` | P15,P17 |
 | UI18 | 网贷 `loan`、借入、合同 | 固定/循环、逐笔本金/净到账/预扣费、既有债务、逐期手动/计算计划 | `experience.js`、`completion.js` | P16 |
 | UI19 | 还款、部分/提前/结清 | 本金费用组成、额度恢复状态、直接跨币种实付/实收、未确认清偿、此前换汇关联 | `forms.js`、`completion.js` | P17 |
-| UI20 | 周期账单、预计收入、付款日历 `recurring/calendar` | 周周/月/年生成候选；规则固定商户/备注/付款方式，到期预览后一键确认或关联既有记录；解除预留；付款日历按有效月份列原日期，当日和逾期扣款可从日历或风险组头进入整次核对，同次扣款可展开，已付款按未计入清偿或待实际请求额分别列出；已记收支待核仅在风险弹层逐笔保留，待到账退款与在途转账仍在日历；风险弹层按付款账户合并扣款并列跨币账户影响 | `views.js`、`forms.js`、`experience.js`、`completion.js` | P10,P18 |
+| UI20 | 固定支出、预计收入、付款日历 `recurring/calendar` | 周周/月/年生成候选；规则固定商户/备注/付款方式，到期预览后一键确认或关联既有记录；解除预留；付款日历按有效月份列原日期，当日和逾期扣款可从日历或风险组头进入整次核对，同次扣款可展开，已付款按未计入清偿或待实际请求额分别列出；已记收支待核仅在风险弹层逐笔保留，待到账退款与在途转账仍在日历；风险弹层按付款账户合并扣款并列跨币账户影响 | `views.js`、`forms.js`、`experience.js`、`completion.js` | P10,P18 |
 | UI21 | 导入 `import`、核对 `reconcile/fx-check` | 云端转换入口（替代原稿文件选择）/范围/币种/疑点预览、批次摘要总数与构成、唯一当前项与紧凑行、下一项、1:1匹配、差异、选择类型补记、实际换算确认、仅确认差异 | `views.js`、`forms.js`、`experience.js`、`completion.js` | P19 |
 | UI22 | 普通附件、图片/音频/外部打开 | 多文件、<100MB、内部复制、原名类型大小；图片预览/播放条/外部程序、错误状态 | `capture.js`、`completion.js`、`capture.css` | P13 |
 | UI23 | 小票工作台 `receipt-inbox`、导出/回填/商品编辑 | 多张原图、筛选/多选、交给云端（原稿ZIP导出/手动导入已移除，回填只经云端领取）、独立JSON关联、差异/替换/旧版本、未知商品字段 | `capture.js`、`experience.js`、`completion.js` | P20 |
@@ -690,3 +690,11 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - CSV 导入为四步向导（`YSteps`），步骤按钮固定在底部并隐藏底部导航；第一步是真实列的表格预览，最后一步用筛选片查看问题、重复和全部，未处理完时按钮跳到第一条问题行。
 - `ErrorSheet`：写给用户的双语信息直接显示，技术异常标题为「没有保存成功」，原文在「详情」里。
 - 新共用组件在 `ui/components/Choices.kt`：`YIconButton`、`YRadioRow`、`YSegments`、`YChip`、`YStatusTag`、`YMenuButton`、`YProgress`；`YSelect` 增加 `unavailable`（置灰并写原因）。`SetupIntro`、`HomeFinancialOutlook` 和日均面板已删除。
+
+分析、预算、活动、商户、朋友、固定支出、模板、汇率整改（2026-12-23，UI 审查第 6 块第一批，待视觉验收）：上文 UI09、UI11、UI12、UI13、UI20 中关于首次选择页、封面口号、“预览→确认”两步、列表内嵌详情、页尾“资料与工具”和“周期账单”名称的描述以本条为准。行为见 [Android README](../android/README.md#分析预算活动商户固定支出模板与汇率整改2026-12-23)。
+
+- 预算 `BudgetHero`：杂志为墨线刻度条，手账为排线填色条，小物为分格托盘；预算页与分析预算页签共用 `BudgetOverview`。
+- 分析列表行带比例条 `SpendMeter`；`AnalysisTrendChart` 杂志折柱、手账排线柱、小物托盘柱；模块设置行 `AnalysisPreferenceRow` 用 `YReorderColumn` 拖动。
+- 活动列表只有当前活动用大卡，其余为紧凑行；杂志目录行、手账票根、小物行李牌。朋友卡以差额为主数字，三主题都有两边对比图形。
+- 固定支出 `RecurringLayout`、模板 `PresetLayout` 去掉英文和装饰眉题，保留三主题外形；汇率 `RateBoard` 三主题各一套版式。
+- `BasicAnalysis.kt` 等旧版死代码、`MerchantLocationNotice`、`AnalysisOrderSummary`、完整版 `ReferenceRatePanel` 已删除。

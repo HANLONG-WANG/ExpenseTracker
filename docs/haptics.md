@@ -87,7 +87,7 @@
 | 事件 | 位置 | 触感 |
 |---|---|---|
 | 记账/修改/退款/转账保存 | `AppViewModel.entrySaved`（`AppViewModel.kt:365`） | `Saved` |
-| 周期付款确认 | `AppViewModel.kt:284`，`saved=true` | `Saved` |
+| 固定支出确认付款 | `AppViewModel.kt:284`，`saved=true` | `Saved` |
 | 负余额确认层出现 | `saveEntry` 设置 `negativeBalanceReview` | `Warning` |
 | 负余额“仍然保存”时资料已变化 | `confirmNegativeBalance` 提交过时后照旧自动重走 `saveEntry`，由重走结果发 `Saved` 或新的 `Warning` | 按结果 |
 | 记账审阅过时、重新预览 | `confirmEntryReview` 返回 `null`（`AppViewModel.kt:403–412`） | `Warning` |
@@ -97,13 +97,13 @@
 | 账户 / 分类 / 活动删除审阅 | `AccountManagementSheet.kt:48–55`、`CategoryManagementSheet.kt:70–77`、`ActivityDeletionSheet.kt:41–48`：删除为 `Removed`，取消归档为 `Restored`，其他为 `Done`；`refreshed` 为 `Warning` | 按操作 |
 | 所有金融草稿提交 | `FinancialDraftSession.commit`（`FinancialDrafts.kt:61`）是唯一出口：返回非空为 `Done`（作废、放弃草稿为 `Removed`，撤销批量转换为 `Restored`），返回空（过时）为 `Warning` | `Done` / `Warning` |
 | 执行异常 | `AppViewModel.execute` 的 catch（`AppViewModel.kt:100–108`），即错误弹层 `ErrorSheet` | `Error` |
-| 活动/预留/互请审阅过时 | `ActivityScreens.kt` 三处提交返回 false 时用当前输入重新预览、原地提示“资料已变化，请按当前影响重新确认”，不再弹错误层 | `Warning`；再次确认成功 `Done` |
+| 预算/活动/预留/互请保存时资料已变化 | `BudgetScreens.kt`、`ActivityForms.kt`（`FormReview.kt`）：第一次保存只刷新表单里的变化并提示，不写入 | `Warning`；再次保存成功 `Done` |
 | 附件/小票批量导入 | `AppViewModel.kt:328–363`：全部成功 `Done`，部分失败 `Warning`，全部失败 `Error` | 按结果 |
 | 相机无可用应用 | `MediaPanels.kt:99–110` | `Error`；用户取消拍照不震 |
 | 小票替换或金额差异确认层出现 | `ReceiptWorkflowScreen.kt:58–91` | `Warning` |
 | CSV 迁入 / 撤销整批 | `CsvImportViewModel.kt:61–89`：迁入完成 `Done`，撤销 `Removed`，解析错误 `Error` | 按结果 |
 | 流水重复/重叠提示 | `StatementImportScreen.kt:53–63` | `Warning` |
-| 参考汇率主动刷新失败 | `ReferenceRatePanel.kt:26–47` | `Error`；成功不震，自动获取不震 |
+| 参考汇率主动刷新失败 | `ReferenceRatePanel.kt` | `Error`；成功不震，自动获取不震 |
 | 提醒偏好保存 | `NotificationSettingsScreen.kt`：改动即存，只有开关和选项自身的触感，不另发 `Done`；自定义天数无效时 `Error` | 按结果 |
 | 备份导出 | `BackupScreen.kt:30–43`：`Done` / `Error`；检验备份只出预览，不震 | 按结果 |
 | 从备份恢复 | 重启后读到恢复结果时（`NativeApp.kt`）；成功显示提示条，失败弹层说明原因：`Done` / `Error` | 按结果 |
@@ -144,7 +144,7 @@
 ## 8. 决定与待决定
 
 1. 已定：加“触感反馈”开关（见 §7）。
-2. 已定并实现：活动、预留、互请三处审阅过时改为原地刷新并发 `Warning`（见 §5）。
+2. 已定并实现：预算、活动、预留、互请保存时资料已变化，改为原地刷新并发 `Warning`（见 §5）。
 3. 已定：保持现状。保存时校验不通过（例如必填缺失）时按钮是 `enabled=false`，按不下去，因此不震。
 4. 待定：CSV 迁入（`CsvImportRepository`）与流水核对的部分保存接口（`FileWorkflowRepository`、`StatementReviews`）仍用普通异常表示审阅过时，因此目前经通用错误弹层发 `Error`。要改为 `Warning` + 原地刷新，需要这些接口返回明确的过时结果，做法同第 2 项。
 
@@ -170,6 +170,12 @@
 - FINANCIAL-119 实际只有返回，不震；FINANCIAL-263 实为提交合同关联，成功发 `Done`；FINANCIAL-191 撤销被资料变化阻止时发 `Warning`；FINANCIAL-279 核对发现差异或不完整发 `Warning`。
 - 自动定位（进入页面时）失败不震，只有用户主动点“重新定位”等失败才发 `Error`。
 
+
+### 2026-12-23 预算、活动、商户、固定支出、模板
+
+- 分析模块和模板改为拖动排序：抓起 `Grab`，每移过一格 `Step`；无障碍“上移 / 下移”同为 `Step`。
+- 本期不付、解除关联为 `Removed`，在提示里撤销为 `Restored`。删除保存地点、模板、活动、互请为 `Removed`。
+- 附录中这些页面的行号和元素名以源码为准。
 
 ### 2026-11-13 交互更新
 
