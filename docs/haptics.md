@@ -70,6 +70,8 @@
 | `ThemedCalendar` 日期格、快捷日期、直接输入的日期 | `Select`；上一月/下一月 `Step`；输入无效日期 `Error`；“完成”（仅含时间的字段）不震 |
 | `YToggle` 及 `HistoricalOpeningToggle`、`toggleable` | 新值为真 `ToggleOn`，为假 `ToggleOff` |
 | `YRadioRow`、`YSegments`、`YChip`、`ThemeCard`/`ThemeThumbnails` | `Select`（主题用被选主题的波形） |
+| `EntryChoiceRow`（候选记录、另一端记录） | `Select` |
+| `RadiusSlider` 半径滑杆 | 每跨一档 `Step` |
 | `YTabs`、`CategoryKindTabs`、`LedgerViewTabs`、`ReceiptInboxTabs`、`FinancialTaskTabs` | `TabSwitch`（选中项改变时） |
 | `YBottomNav`（`NativeApp.kt`）四个页签 | `TabSwitch`；“记一笔” `Compose` |
 | `LedgerCalendar` 横滑（`LedgerCalendar.kt:114`） | 超过 120px 翻月成功 `PageTurn`，翻到未来月被拒绝 `Limit`；拖动中不震 |
@@ -94,7 +96,8 @@
 | 关联已有支出 / 预算提交 | `commitOccurrenceLink` / `commitBudget`：成功或过时（`AppViewModel.kt:216–238`） | `Done` / `Warning` |
 | 账本操作 | `commitBookOperation`（`AppViewModel.kt:127–141`）：移入回收站、永久删除、清空为 `Removed`，恢复、取消归档为 `Restored`，其他为 `Done`；过时为 `Warning` | 按操作 |
 | 记录生命周期 | `EntryLifecycleSheet.kt:51–58`：`TRASH` / `PURGE` / `EMPTY` 为 `Removed`，`RESTORE` 为 `Restored`；`refreshed` 为 `Warning` | 按操作 |
-| 账户 / 分类 / 活动删除审阅 | `AccountManagementSheet.kt:48–55`、`CategoryManagementSheet.kt:70–77`、`ActivityDeletionSheet.kt:41–48`：删除为 `Removed`，取消归档为 `Restored`，其他为 `Done`；`refreshed` 为 `Warning` | 按操作 |
+| 账户 / 分类 / 活动删除审阅 | `AccountManagementSheet.kt:48–55`、`CategoryOperationSheet.kt`、`ActivityDeletionSheet.kt:41–48`：删除为 `Removed`，取消归档为 `Restored`，其他为 `Done`；`refreshed` 为 `Warning` | 按操作 |
+| 分类归档 / 取消归档 | `AppViewModel.archiveCategory`：立即执行并给出可撤销提示 | `Done` / `Restored` |
 | 所有金融草稿提交 | `FinancialDraftSession.commit`（`FinancialDrafts.kt:61`）是唯一出口：返回非空为 `Done`（作废、放弃草稿为 `Removed`，撤销批量转换为 `Restored`），返回空（过时）为 `Warning` | `Done` / `Warning` |
 | 执行异常 | `AppViewModel.execute` 的 catch（`AppViewModel.kt:100–108`），即错误弹层 `ErrorSheet` | `Error` |
 | 预算/活动/预留/互请保存时资料已变化 | `BudgetScreens.kt`、`ActivityForms.kt`（`FormReview.kt`）：第一次保存只刷新表单里的变化并提示，不写入 | `Warning`；再次保存成功 `Done` |
@@ -182,3 +185,9 @@
 - 对应表中旧`ENTRY-019`、`ENTRY-055`已随固定增量按钮移除，按本节覆盖其旧定义；对应表本轮保留用户未提交的编辑，不改写该文件。
 - 主金额运算符按下为`Select`，`=`成功不额外震动，非法算式结算/保存为`Error`；自动预览结果/错误不震动。最终保存仍仅成功后`Saved`。
 - 周期更多菜单、已处理开关与详情展开属于打开/关闭，不播放触感；取消/解除关联完成后仍为`Removed`，恢复完成后仍为`Restored`。月分类点击沿用原分析页`Select`及管理页编辑行为。
+
+### 2026-12-23 记账、分类、流水与小票整改
+
+- 附录中 `CategoryFavorites.kt`、`CategoryManagementSheet.kt`、`CategoryCover.kt`、`CategoryStepFooter.kt`、`ReceiptHandoff.kt` 的条目已随文件删除或并入新页面；仍存在的动作沿用原词：★ 为 `ToggleOn` / `ToggleOff`，选分类与筛选片为 `Select`，删除分类完成为 `Removed`，移动为 `Done`。
+- 转账与退款的「已转出」「已到账」、商品字段旁的「?」为开关；「改为转账」只更新草稿，不震，保存成功后为 `Saved`。
+- 保存键因缺金额被拦下时发 `Error`，并把焦点移到缺的字段。

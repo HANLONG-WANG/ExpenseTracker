@@ -72,7 +72,7 @@ private sealed interface HistoryRead{
                     if(oldAttachments.toSet()==newAttachments.toSet())fields+=word("附件","添付") to word("调整了顺序","順序を変更")
                     else field(word("附件","添付"),oldAttachments.size.toString(),newAttachments.size.toString())
                 }
-                if(change.beforeDetails?.receiptRevision!=change.afterDetails?.receiptRevision)field(word("小票图片修订","レシート画像の版"),change.beforeDetails?.receiptRevision?.toString().orEmpty(),change.afterDetails?.receiptRevision?.toString().orEmpty())
+                if(change.beforeDetails?.receiptRevision!=change.afterDetails?.receiptRevision)fields+=word("小票图片","レシート画像") to word("有增减或调整","追加・変更あり")
                 if(b.cardBillingMonth!=a.cardBillingMonth)field(word("实际归属账期","実際の請求締め月"),b.cardBillingMonth.orEmpty(),a.cardBillingMonth.orEmpty())
                 if(b.cardPaymentChoice!=a.cardPaymentChoice)field(word("付款方式","支払方法"),cardPaymentLabel(b.cardPaymentChoice),cardPaymentLabel(a.cardPaymentChoice))
                 if(b.cardPaymentMonth!=a.cardPaymentMonth)field(word("付款月","支払月"),b.cardPaymentMonth.orEmpty(),a.cardPaymentMonth.orEmpty())
@@ -93,8 +93,9 @@ private sealed interface HistoryRead{
                     if(bs.settlementDate!=ds.settlementDate&&(bs.settlementDate!=b.date||ds.settlementDate!=a.date))field(word("入账日期","計上日"),bs.settlementDate,ds.settlementDate)
                 }
                 if(bs?.referenceRatesJson!=ds?.referenceRatesJson) {
-                    fun summary(value:String?)=value?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).joinToString("; "){r->"1 ${r.base.name} = ${r.rate} ${r.quote.name} · Frankfurter v2 / ${r.provider} · ${r.date} · ${r.fetchedAt}"}}.orEmpty()
-                    field(word("参考估算依据","参考見積もりの根拠"),summary(bs?.referenceRatesJson),summary(ds?.referenceRatesJson))
+                    fun summary(value:String?)=value?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).joinToString("; "){r->"1 ${r.base.name} = ${r.rate} ${r.quote.name} · ${r.date}"}}.orEmpty()
+                    val old=summary(bs?.referenceRatesJson);val new=summary(ds?.referenceRatesJson)
+                    if(old==new)fields+=word("参考汇率","参考レート") to word("重新获取，数值不变","再取得・同じ値")else field(word("参考汇率","参考レート"),old,new)
                 }
                 val bt=change.beforeDetails?.transfer;val dt=change.afterDetails?.transfer
                 if(bt!=null&&dt!=null) {

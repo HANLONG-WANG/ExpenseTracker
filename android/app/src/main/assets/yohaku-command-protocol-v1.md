@@ -100,7 +100,7 @@
 - 手机试算和执行均校验本次已上传 records 的身份、摘要和范围。同起日替换须同时获授权覆盖原区间。用户在手机核对账户、起止日及原区间并勾选；相关证据或原值变化后重新试算。后续可在执行历史整批撤销，恢复原声明或移除本次新增声明；声明后来被修改会阻止撤销。
 - `records.workflows` 中的 `statement_no_activity` 表示人工确认过的覆盖，可能含逐笔核实的交易。按授权账户和日期交集导出，以类型、账户及裁剪后的起止日构造 ID，同一裁剪区间汇总。仅当存在完整落在范围内且与该项区间一致的声明时提供其 `confirmedAt`（Unix 毫秒）、`valid`、`hasReconciledRows` 与 `mode`。NO_ACTIVITY 表示确认零笔，ALL_LISTED 表示与导入明细核对，MANUAL 表示用户对照银行 App 在本机逐笔确认。旧导出可能省略 mode。valid 按原件、组成、分录及后到证据重新判定，手工声明还校验完整成员、金额、方向、币种、归期日期和入账状态。手工快照不导出，也不证明平台账单或清偿。部分区间只提供 accountId/from/to，无法据此判断原声明有效性或是否零笔。
 - `statement_period` 提供已封账期与授权窗的交集。整期在范围内时，status 为 SKIPPED（已跳过）、PENDING（待处理）、MISSING（缺资料）或 COMPLETE（已完成）；仅授权部分区间时为 null。整期覆盖由全部有效声明及完整原件共同计算。只导出截至基准日已封账（期末后满 2 天）的账期；status 依本地跳过记录、待核项与覆盖证据计算，不受云端任务阶段影响。
-- 在范围记录的 `workflows` 中找 `statement_batch` 和 `statement_row`。同一行须同时匹配批次、账户及行 ID。用 `complete/issues` 判断交易区间覆盖，用 `componentsComplete` 判断组成覆盖。核对 `originalPeriod`、原件页行、`associationKind`、已占用分录与可用候选；`stale` 仅为保留的旧关联。目标、金额或覆盖不足时，在 questions 中说明。
+- 在范围记录的 `workflows` 中找 `statement_batch` 和 `statement_row`。同一行须同时匹配批次、账户及行 ID。用 `complete/issues` 判断交易区间覆盖，用 `componentsComplete` 判断组成覆盖。核对 `originalPeriod`（卡原件的结账月，与 `requestId`、账单所用月份一致；原件印的账期另见 `printedPeriod`，日本卡常印付款月）、原件页行、`periodConflict`（已对上，但账本归属月与原件结账月不同，可用 `cardBillingMonth` 补丁修正）、`associationKind`、已占用分录与可用候选；`stale` 仅为保留的旧关联。目标、金额或覆盖不足时，在 questions 中说明。
 - 一步 `statement.supplement/confirmActual/accept/unlink` 只写一行，其 input 自带 batch 和 row。消费付款方式与分期次数通过 `entry.update.set` 修改，结账月通过单独的 `set.cardBillingMonth` 修正。按流水修正时固定单个目标，在步骤顶层附 `"evidence":{"batch":"批次ID","row":"行ID","sourceVersion":"范围导出的64位sourceVersion"}`。一笔金融实付或清偿仍用其专用命令，保留独立的事实确认。
 - 后续步骤引用前序输出照常用 `{"ref":"步骤ID","output":"已声明的输出名"}`。后续金额、分类、关联等依据前序事实但未引用输出时，在步骤顶层写 `"depends_on":["前序步骤ID"]`。跨行聚合依赖列全；若发生剔除，依赖合计的步骤也移出，禁止继续使用旧总额。
 - 手机显示保留的事实、每步及整份保留方案对原账期、下一期、实际付款银行的影响和未知部分。用户可从每条事实打开原行、组成及原件页行。剔除事实时一并去掉依赖步骤，保存本机选择，清空勾选并重算。用户可恢复原方案重选。正式提交在同一事务核对来源、占用、目标修订、规则、依赖金额及新差异；过期重新试算。重复执行沿用原执行身份。撤销账务或解除关联后仍可查原件。
@@ -123,7 +123,7 @@
 - `account.save`：CASH/BANK/CREDIT/LOAN/IC 全部类型，名称、币种、期初金额与日期；已有类型不可改。`account.setActive` 使用 target 和 active 明确启停。账户没有回收站。
 - `category.save`：name、kind 必填，kind 取 EXPENSE 或 INCOME；category 省略新建，parent 有类型引用/null根分类，favorite，icon。已有项省略 parent/favorite/icon 保留，新增默认为根分类/未收藏/自动图标；icon:null 清除手选图标。`category.setFavorite`、`category.lifecycle`（ARCHIVE/UNARCHIVE）、`category.reparent`（parent:null移为一级）复用本机校验与层级影响预览。
 - 商户与地点命令见「商户归属、原名整理与追溯」。`friend.save` 保存朋友名称并保留已有启停状态，`friend.setActive` 只改启停。
-- `entry.create` 创建 EXPENSE/INCOME/TRANSFER/REFUND，缺省 kind=EXPENSE。账户/日期/活动/信用卡付款选择采用表单默认值，**手机不会自动补分类和消费金额**；助手可以根据用户陈述和现有资料提出合理分类并在message列出假设，不可编造消费。金额字段 amount/accountAmount/baseAmount/toAmount/feeAmount/feeAccountAmount/feeBaseAmount/reserveAmount/cardPaymentFee 使用 `{currency,minor}`。同币种精确复制；外币提供实际或预计金额及状态，或明确手填十进制 manualRate。`useReferenceRates=true` 可使用本机预览冻结的参考汇率与现有换算函数；不能覆盖实际金额，缺参考报价时整批失败，不填0。默认不自动套参考汇率。
+- `entry.create` 创建 EXPENSE/INCOME/TRANSFER/REFUND，缺省 kind=EXPENSE。日期/活动/信用卡付款选择采用表单默认值；省略 account 时依次沿用同一分类、同一父分类、同类型最近一笔的账户（模板与流水产生的记录不算），已知付款账户应明确填写。**手机不会自动补分类和消费金额**；助手可以根据用户陈述和现有资料提出合理分类并在message列出假设，不可编造消费。金额字段 amount/accountAmount/baseAmount/toAmount/feeAmount/feeAccountAmount/feeBaseAmount/reserveAmount/cardPaymentFee 使用 `{currency,minor}`。同币种精确复制；账户是本位币时 baseAmount 等于入账金额，否则 amount 是本位币时等于消费原价，这两种情况无需也不采用传入的 baseAmount；外币提供实际或预计金额及状态，或明确手填十进制 manualRate。`useReferenceRates=true` 可使用本机预览冻结的参考汇率与现有换算函数；不能覆盖实际金额，缺参考报价时整批失败，不填0。默认不自动套参考汇率。
 - 退款 originalEvent 必须指向原消费（支持前步引用），沿用剩余可退款金额与比例换算；指定部分退款时按指定原币金额换算，不能超过原消费。退款 date 为发生日，settlementDate 为实际／预计入账日；新建时省略入账日沿用发生日，编辑时省略字段保留原值。转账两端、独立手续费账户和退款账户可在原角色保留已停用账户。退款来源在编辑中不可替换，原分类/商户随原消费。转账默认两端待确认；未知费用留空/null。修改汇率或内扣手续费后，如需联动已有预计金额，同时给 estimateDirection（TO 估算到账、FROM 反推转出），省略该端金额；已确认或本次明确填写的金额优先。普通字段补丁省略方向时保留已有金额。付款选择及指定月、费用、分期期数与普通表单同规则。
 - 普通记录字段 `budgetExcluded`：新建默认 false，编辑省略保留、false 取消，不能为 null；只有 EXPENSE 可以设 true。排除月/分类预算（含待确认数、节奏、提醒及原支出的退款/费用），仍计入分析、账户余额、日历实际金额和活动自身预算。记录导出包含该字段。`template.save` 完整替换时默认 false，支出模板可保存并通过 `template.createEntry` 带入；周期规则、实例及固定预留不加字段。
 - entry 的百分比分摊可单独补丁修改 treatTail。省略保留原归属人，即使同时替换 treatShares；显式 null 恢复默认尾差人（按活动参与人顺序，取最后一位被选中的朋友），指定归属人须在参与名单中。
@@ -398,7 +398,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 - `statement.accept`：batch/row/entry，note 默认空；调用已有差异核对，只保留手动差异关联，不伪装完全匹配。账户、方向、币种必须一致且资金端不能重复占用。`statement.unlink`：batch/row，解除已有差异关联，保留原文件和正式记录。
 - `statement.openingDebt` 以 batch、row、included 记录用户核实的期初欠款归属。仅适用于导出中 openingEligible 的期初前信用卡消费；有对应期初预测时可通过 componentLink 关联其修订。included=false 解除已有余额关联。账户期初资料或原行变化后重新核实，始终保留原件与账务金额。
 - `statement.componentLink`：用范围导出的 batch、组件 index（从 0 起）、候选 bill 和 revision 关联到具体账单版本。仅在原件缺金额时可用 suppliedAmount 补充非负的账单币种十进制金额。解除用显式 bill=null，省略 revision 与 suppliedAmount。原件和账务金额均保留；不确认整期。
-- `statement.supplement`：batch/row、occurredDate/postedDate 明确给出；kind 默认 EXPENSE，set 默认空，补分类、外币换算或转账另一端，不能改写已确定的流水来源端；适配完成后再次检查金额、币种、日期、方向及已确认状态，同币种 set.amount 也不能间接改写入账金额，流水已有 original 时须保留该原币事实。退款用 originalEvent。补记前须启用流水所属账户。已有完全匹配/手动关联时禁止重复补记。`statement.confirmActual`：batch/row/entry/postedDate，可附 postingId 精确指定转出、转入或独立手续费分录；同一账户和方向有多个分录时必须指定，不能用手续费金额覆盖转账本金。set 仅可补 baseAmount，独立手续费则补 feeBaseAmount；实际账户金额来自流水。`statement.accept` 同样可用 postingId 消除多分录歧义。补记和确认实际金额要求手机用户勾选具体流水日期和金额事实；借入、还款、金融账单仍走已有金融专用命令，不伪装为消费/转账。
+- `statement.supplement`：batch/row、occurredDate/postedDate 明确给出；kind 默认 EXPENSE，set 默认空，补分类、外币换算或转账另一端，不能改写已确定的流水来源端；适配完成后再次检查金额、币种、日期、方向及已确认状态，同币种 set.amount 也不能间接改写入账金额，流水已有 original 时须保留该原币事实。退款用 originalEvent。补记前须启用流水所属账户。已有完全匹配/手动关联时禁止重复补记。`statement.confirmActual`：batch/row/entry/postedDate，可附 postingId 精确指定转出、转入或独立手续费分录；同一账户和方向有多个分录时必须指定，不能用手续费金额覆盖转账本金。set 仅可补 baseAmount（原币与账户均非本位币时才需要），独立手续费则补 feeBaseAmount；实际账户金额来自流水。`statement.accept` 同样可用 postingId 消除多分录歧义。补记和确认实际金额要求手机用户勾选具体流水日期和金额事实；借入、还款、金融账单仍走已有金融专用命令，不伪装为消费/转账。
 - `receipt.items.save`：receipt/items，完整替换商品文档，既可首次回填也可编辑。adjustments=[]、total=null、complete=false、issues=[]；未知名/数量/价格/行金额保持未知。金额字段是 `{currency,minor}`；数量是十进制字符串。单价可用 unitPrice 金额对象，或互斥的 unitPriceDecimal（原回填协议支持小于最小货币单位的精确单价，例如0.5日元）；行金额、调整额、合计仍是最小单位整数。首次回填须明确 imageIds，编辑省略时保留原文档覆盖图片，不把新增图片擅自认定已整理；单行 imageIds 省略沿用文档覆盖。手机核对图片属于当前小票，并填当前修订，不能用任意路径或伪造导出包；与现有回填共用校验，不改变整单金额或分类。
 - `csvBatch.undo`：batch，首次预览固定剩余有效记录，移入回收站并按原规则处理关联退款；**不物理删除**，后来编辑的内容和导入历史保留，可整批撤销恢复。
 - `entryDraft.reclassify`：sourceCategory/category，只改现有收支草稿分类，其余字段、附件会话保留；不提交或放弃草稿。
@@ -409,14 +409,14 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 - `book.select`：book 类型引用，可使用前序 book.create 输出。只切换当前选择，后面的账本写入仍限定 plan.book_id。归档账本可查看，回收站账本不可选择。
 - `preferences.reminders`：完整设置而非补丁。enabled 默认false；repayment/deadline/recurring/budget/funds 默认true；monthlyReview 默认true、独立于 enabled（关闭全部提醒须同时设 enabled=false 和 monthlyReview=false）；repaymentDays=[7,1]、deadlineDays=[3,1]、recurringDays=[1]、time=09:00。未知/不合法时间、天数拒绝，不能把省略理解为保持。
 - `preferences.automaticRates` / `preferences.location`：enabled 必填；前者全应用，后者本账本前台定位。`preferences.photoStorage`：original 必填，true原样，false节省空间，是全账本新表单默认，不重写旧照片。
-- `preferences.scanAutoCapture` / `preferences.scanAutoProcess`：`enabled` 必填（例如自动拍摄 `{"enabled":true}`、自动处理 `{"enabled":false}`），本机所有账本共用；初始偏好分别为 false / true。自动拍摄在轮廓可靠、画面及手机稳定时触发；关闭自动处理时相机原图跳过确认页，仍按照片保存方式优化或原样入库。「处理这张」是显式处理已有图片，始终进入确认/调整页，不受自动处理开关影响。两者只改偏好，不打开相机、不授权系统权限、不修改已保存图片；应用前比较原值，设置与效果凭据原子写入，支持撤销、冲突阻止和中断恢复，与照片保存偏好相同。
+- `preferences.scanAutoCapture` / `preferences.scanAutoProcess`：`enabled` 必填（例如自动拍摄 `{"enabled":true}`、自动裁剪 `{"enabled":false}`），本机所有账本共用；初始偏好分别为 false / true。自动拍摄在轮廓可靠、画面及手机稳定时触发；关闭自动裁剪时相机原图跳过确认页，仍按照片保存方式优化或原样入库。「裁剪」是显式处理已有图片，始终进入确认/调整页，不受自动裁剪开关影响。两者只改偏好，不打开相机、不授权系统权限、不修改已保存图片；应用前比较原值，设置与效果凭据原子写入，支持撤销、冲突阻止和中断恢复，与照片保存偏好相同。
 - `preferences.haptics`：`enabled` 必填（例如 `{"enabled":true}`），本机所有账本共用，初始偏好默认 true。提交后应用前仍须匹配预览原值；设置与效果去重凭据原子保存。完成后可按同一偏好撤销机制恢复，当前值变化会阻止整批撤销；系统触摸振动设置仍生效。
 - 提醒或定位开启且当前缺系统权限时，手机追加 interactive 授权引导。助手不能授权、不能填权限声明。预览会标明；这类包含权限交互的步骤**整批不可撤销**。已有权限时只改偏好，可在完成且原值未变时撤销恢复。撤销不会撤回系统权限。
 - `attachment.attachSource`：entry 类型引用、sourceName 精确任务附件名称。**只准本方案来源任务已经上传的用户源文件**，不含自动生成的协议/能力/上下文/记录附件，不含其他任务、任意路径、URL或任意URI。原始字节已在手机，本机校验长度/哈希后附上。后续完成后可撤销本方案新增且未变化的关联，不删除源文件、不触发物理文件清理。
 
 需要你在本机操作：
 
-- `entry.prepareDraft`：set 默认空；media=NONE（默认）/ATTACHMENT/RECEIPT_IMAGES/RECEIPT_CAMERA，说明用户在普通表单中补附件、选小票图片或在表单点「拍照」打开应用内扫描（自动处理开启：相机→确认/调整→原目标入库；关闭：相机原图按保存方式直接入库）。金额/分类等可留缺项；已有草稿会阻止覆盖。方案执行只生成一次持久草稿和引导，**保存必须由用户在本机表单亲自操作**。草稿补完不可作为整批自动撤销。
+- `entry.prepareDraft`：set 默认空；media=NONE（默认）/ATTACHMENT/RECEIPT_IMAGES/RECEIPT_CAMERA，说明用户在普通表单中补附件、选小票图片或在表单点「拍小票」打开应用内扫描（自动裁剪开启：相机→确认/调整→原目标入库；关闭：相机原图按保存方式直接入库）。金额/分类等可留缺项；已有草稿会阻止覆盖。方案执行只生成一次持久草稿和引导，**保存必须由用户在本机表单亲自操作**。草稿补完不可作为整批自动撤销。
 - `backup.export`：无输入；用户选择目录后调用完整备份。内容是用户开始导出时的全部账本、附件、偏好，不是预览时冻结的单账本快照。不能用于恢复备份。
 - `statement.exportOriginal`：batch，另存预览时同一份流水原件；`command.exportResult`：无输入，只另存当前方案收到的原始结果。导出目标由用户选择，助手不能填写目录或文件URI。
 - 导出器持久化目录/目标及固定文件身份，恢复时核验同一目标，不自动再弹选择器或另建副本。已有目标校验不符时提示检查后重试同一文件，不自动覆盖可能的用户修改。已导出文件不可整批撤销。用户改动、移除目标或源文件时显示失败，不能当作成功或跳过。
@@ -449,7 +449,7 @@ CSV 来源判重键 `sourceMatchKey` 保留解析后的日期、收支类型、�
 
 ### 整期请求凭据与扣款日修订
 
-能力清单含 `financialRequest.confirm` 时，以导出的 requestId、债务账户、originalPeriod、币种和 expectedVersion 提交一次完整修订。新凭据版本从 0 起提交，现有凭据取当前版本。来源账单头用 sourceBatchId，单期原件继续用 financialBill.confirm。手机在同一事务重新检查版本、逐行证据、覆盖项和实付。confirmBillIds 仅可选择已逐行核实的账单，所有结果一起撤销。旧能力集不能拆单模拟此命令。
+能力清单含 `financialRequest.confirm` 时，以导出的 requestId、债务账户、originalPeriod（不是 printedPeriod）、币种和 expectedVersion 提交一次完整修订。新凭据版本从 0 起提交，现有凭据取当前版本。来源账单头用 sourceBatchId，单期原件继续用 financialBill.confirm。手机在同一事务重新检查版本、逐行证据、覆盖项和实付。confirmBillIds 仅可选择已逐行核实的账单，所有结果一起撤销。旧能力集不能拆单模拟此命令。
 
 coverage 可为 period（本账户原账期）、selected（列明 billIds）或 unknown。status 保留 confirmed、provisional 或 unspecified。basis 为 gross、remaining 或 unknown。asOf 为带偏移的原件截至时点。remaining 的 reflected 按 eventId、billId、minor 列出截至该时点平台已反映的债务币种分配；reflectedKnown=true 表示已逐项核实，空数组也须有依据。paymentDate 与 dateSource（platform、manual、schedule、weekend）区分平台扣款日、人工核实与候选。银行分录保留原日。
 

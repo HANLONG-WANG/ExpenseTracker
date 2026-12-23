@@ -80,7 +80,6 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
                 Row(Modifier.testTag("ledger-view-"+label.second.lowercase()).selectable(selected=on,role=Role.Tab){if(value!=calendar)haptics.perform(Haptic.TabSwitch);onChange(value)}
                     .then(if(on)Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height-1.dp.toPx()),Offset(size.width,size.height-1.dp.toPx()),2.dp.toPx())} else Modifier).padding(bottom=9.dp),verticalAlignment=Alignment.Bottom){
                     YText(label.first,12,color=if(on)t.ink else t.muted,lineHeightMultiplier=17f/12,cssLineBox=true)
-                    YText(label.second,7,Modifier.padding(start=5.dp,bottom=2.dp),color=t.muted,letterSpacing=1.6f,lineHeightMultiplier=10f/7,cssLineBox=true)
                 }
             }
         }

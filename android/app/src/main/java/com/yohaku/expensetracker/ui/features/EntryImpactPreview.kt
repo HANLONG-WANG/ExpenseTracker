@@ -32,7 +32,7 @@ import com.yohaku.expensetracker.ui.theme.*
             add{YText(word("待付预留存在尚未填写或折算的金额。","未払い予定に未入力・未換算の金額があります。"),11,color=t.muted)}
         }else {
             // The same figure as Home and the budget page: the limit less what is spent and still to be paid.
-            if(budget!=null)change(word("还能花","まだ使える"),impact.currency,Math.subtractExact(budget.before,reserveBefore),Math.subtractExact(budget.after,reserveAfter),"impact-budget")
+            if(budget!=null)change(word("还能花","使える額"),impact.currency,Math.subtractExact(budget.before,reserveBefore),Math.subtractExact(budget.after,reserveAfter),"impact-budget")
             change(word("待付预算预留","未払い予算の確保額"),impact.currency,reserveBefore,reserveAfter,"impact-reserve")
         }
         impact.friendChanges.forEach{c->change(c.activityName+" · "+c.friendName+word("互请差额","ごちそうの差額"),impact.currency,c.before,c.after,"impact-friend-"+c.friendName)}
