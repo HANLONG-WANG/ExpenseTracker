@@ -85,7 +85,7 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
 }
 @Composable internal fun CardPaymentFacts(e:EventEntity,rule:FinancialRuleEntity?=null,accountCurrency:String=e.currency) {
     if(e.cardPaymentChoice==null)return
-    RecordFacts(listOf(word("记录的付款方式","記録した支払方法") to cardPaymentLabel(e.cardPaymentChoice),word("采用的方式","適用した方式") to cardPaymentLabel(e.cardPaymentMode))+listOfNotNull(e.cardPaymentPeriods?.let{word("分期次数","分割回数") to it.toString()}))
+    RecordFacts(listOf(word("记录的付款方式","記録した支払方法") to cardPaymentLabel(e.cardPaymentChoice))+listOfNotNull(if(cardPaymentLabel(e.cardPaymentMode)!=cardPaymentLabel(e.cardPaymentChoice))word("采用的方式","適用した方式") to cardPaymentLabel(e.cardPaymentMode)else null,e.cardPaymentPeriods?.let{word("分期次数","分割回数") to it.toString()}))
     e.cardBillingMonth?.let{RecordFacts(listOf(word("实际归属账期","実際の請求締め月") to it))}
     e.cardPaymentMonth?.let{RecordFacts(listOf(word("付款月","支払月") to it))}
     if(e.cardPaymentChoice=="DEFERRED")RecordFacts(listOf(word("手续费","手数料") to (e.cardPaymentFeeMinor?.let{com.yohaku.expensetracker.domain.model.Money(com.yohaku.expensetracker.domain.model.Currency.valueOf(accountCurrency),it).display()}?:word("未知","不明"))))

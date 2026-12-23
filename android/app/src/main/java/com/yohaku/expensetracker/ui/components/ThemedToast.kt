@@ -15,16 +15,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.yohaku.expensetracker.ui.theme.LocalYohaku
+import com.yohaku.expensetracker.ui.theme.*
 
 enum class NoticeTone { SUCCESS, ATTENTION }
 
 /** Final .toast styles; lifetime and actual success are owned by the caller. */
-@Composable fun YToast(message:String,modifier:Modifier=Modifier,tone:NoticeTone=NoticeTone.SUCCESS){
+@Composable fun YToast(message:String,modifier:Modifier=Modifier,tone:NoticeTone=NoticeTone.SUCCESS,onUndo:(()->Unit)?=null){
     val attention=tone==NoticeTone.ATTENTION
     val mark=if(attention)"!" else "✓"
     val t=LocalYohaku.current
@@ -36,7 +39,7 @@ enum class NoticeTone { SUCCESS, ATTENTION }
     }
     val background=if(journal)Color(0xfffff8e4) else if(objects)Color(0xfffff7e5) else t.ink
     val color=if(journal)t.accent else if(objects)Color(0xff997248) else t.surface
-    Box(modifier.then(if(journal)Modifier.rotate(-1f) else Modifier).testTag("theme-toast").semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Polite}){
+    Box(modifier.then(if(journal)Modifier.rotate(-1f) else Modifier).testTag("theme-toast").semantics(mergeDescendants=onUndo==null){liveRegion=LiveRegionMode.Polite}){
         if(journal||objects)Box(Modifier.matchParentSize().offset(x=if(journal)3.dp else 0.dp,y=4.dp).background(if(journal)Color(0x20927850) else Color(0x25b48e60),shape))
         val edge=when(t.id){
             "journal"->Modifier.drawBehind{
@@ -52,6 +55,7 @@ enum class NoticeTone { SUCCESS, ATTENTION }
             else YText(if(journal)"$mark " else mark,if(journal)17 else 13,color=if(journal)t.warm else color,lineHeightMultiplier=if(journal)25f/17 else 1.5f)
             if(!journal)Spacer(Modifier.width(9.dp))
             YText(message,if(journal)14 else 12,Modifier.weight(1f,fill=false),color=color,lineHeightMultiplier=1.45f)
+            onUndo?.let{undo->YText(word("撤销","元に戻す"),if(journal)14 else 13,Modifier.testTag("toast-undo").clickable(role=Role.Button,onClick=undo).padding(start=18.dp,top=4.dp,bottom=4.dp),color=if(journal)t.warm else if(objects)t.accent else t.surface,weight=FontWeight.SemiBold,lineHeightMultiplier=1.45f)}
         }
     }
 }

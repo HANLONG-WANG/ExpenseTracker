@@ -2,7 +2,6 @@ package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -16,39 +15,51 @@ import com.yohaku.expensetracker.domain.ledger.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 
-@Composable internal fun CategoryPicker(vm:AppViewModel,s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onCreate:(String?)->Unit,onChoose:()->Unit) {
+/** Shortcuts, then every group; search replaces both with the matches themselves. */
+@Composable internal fun CategoryPicker(vm:AppViewModel,s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onCreate:(parentId:String?,name:String)->Unit,onChoose:()->Unit) {
     val t=LocalYohaku.current
-    CategoryCover(income=d.kind==EntryKind.INCOME)
     if(d.id==null&&d.occurrenceId==null&&d.kind!=EntryKind.REFUND)CategoryKindTabs(d.kind){vm.switchEntryKind(s,it)}
-    CategorySectionCaption()
     var search by rememberSaveable(s.book.id,d.kind){mutableStateOf("")}
     var expanded by rememberSaveable(s.book.id,d.kind){mutableStateOf(s.categories.find{it.id==d.categoryId}?.let{listOf(it.parentId?:it.id)} ?: emptyList())}
     val categories=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==d.kind.name}
     val roots=categories.filter{it.parentId==null}
-    fun matches(root:CategoryEntity,query:String)=root.name.contains(query.trim(),true)||categories.any{it.parentId==root.id&&it.name.contains(query.trim(),true)}
+    fun icon(id:String)=resolveCategoryIcon(id,s.categories)
+    fun choose(id:String){onChange(d.copy(categoryId=id));onChoose()}
+    if(categories.isEmpty()) {
+        YEmpty(word("还没有分类","カテゴリはまだありません"),{onCreate(null,"")},word("创建第一个分类","最初のカテゴリを作成"))
+        return
+    }
+    val paper=when(t.id){"journal"->Color(0xfffaf4e4);"objects"->Color(0xfffff9ed);else->t.bg}
+    // The paper runs to the sheet edges so groups passing underneath stay covered.
+    Box(Modifier.fillMaxWidth().sheetSticky(top=true).drawBehind{drawRect(paper,Offset(-32.dp.toPx(),0f),Size(size.width+64.dp.toPx(),size.height))}) {
+        YSearch(word("搜索分类","カテゴリを検索"),search,{search=it},category=true)
+    }
+    val query=search.trim()
+    if(query.isNotEmpty()) {
+        val found=categories.filter{it.name.contains(query,true)}.sortedBy{c->roots.indexOfFirst{it.id==(c.parentId?:c.id)}}
+        Column(Modifier.fillMaxWidth().testTag("category-results"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 0.dp)) {
+            found.forEach{c->CategoryChoice(s.path(c.id),{choose(c.id)},Modifier.fillMaxWidth().testTag("category-result-${c.id}"),icon(c.id))}
+        }
+        if(found.isEmpty())YText(word("没有找到分类","カテゴリが見つかりません"),t.type.body,Modifier.testTag("category-no-results"),color=t.muted)
+        if(categories.none{it.name.equals(query,true)})CategoryNewEntry(word("新建「$query」","「$query」を作成")){onCreate(null,query)}
+        return
+    }
     val recentIds by remember(s.book.id,d.kind){vm.recentCategories(s.book.id,d.kind)}.collectAsStateWithLifecycle(emptyList())
-    val recent=recentIds.mapNotNull{id->categories.find{it.id==id}}
-    val favorite=categories.filter{it.favorite}
-    if(favorite.isNotEmpty())CategoryShortcuts(word("我的常用 · 一步选择","よく使うカテゴリ・直接選択"),favorite.map{it.id to ("★ "+s.path(it.id))}){id->onChange(d.copy(categoryId=id));onChoose()}
-    if(recent.isNotEmpty())CategoryShortcuts(word("最近使用 · 直接选择","最近使ったカテゴリ・直接選択"),recent.map{it.id to s.path(it.id)}){id->onChange(d.copy(categoryId=id));onChoose()}
-    if(categories.isNotEmpty())YSearch(word("搜索分类","カテゴリを検索"),search,{query->
-        search=query
-        if(query.isNotBlank())expanded=(expanded+roots.filter{matches(it,query)}.map{it.id}).distinct()
-    },category=true,displayPlaceholder=word("搜索一级或二级分类","親・子カテゴリを検索"))
-    val visibleRoots=roots.filter{search.isBlank()||matches(it,search)}
+    val shortcuts=(categories.filter{it.favorite}+recentIds.mapNotNull{id->categories.find{it.id==id}}).distinctBy{it.id}
+    if(shortcuts.isNotEmpty())CategoryShortcuts(word("常用","よく使う"),shortcuts.map{CategoryShortcut(it.id,it.name,s.path(it.id),icon(it.id))},::choose)
     // Magazine groups are separated by their own hairline; the other themes use card gaps.
-    if(visibleRoots.isNotEmpty())Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=7.dp),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 12.dp)){
-        visibleRoots.forEach{c->
+    Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=7.dp),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 12.dp)){
+        roots.forEach{c->
             val children=categories.filter{it.parentId==c.id}
-            CategoryGroup(c.name,roots.indexOf(c),children.map{it.id to it.name},c.id in expanded,
-                {if(children.isEmpty()){onChange(d.copy(categoryId=c.id));onChoose()}else expanded=if(c.id in expanded)expanded-c.id else expanded+c.id},
-                {onChange(d.copy(categoryId=c.id));onChoose()},
-                {id->onChange(d.copy(categoryId=id));onChoose()},{onCreate(c.id)},id=c.id,icon=resolveCategoryIcon(c.id,s.categories)){resolveCategoryIcon(it,s.categories)}
+            CategoryGroup(c.name,children.map{it.id to it.name},c.id in expanded,
+                {if(children.isEmpty())choose(c.id)else expanded=if(c.id in expanded)expanded-c.id else expanded+c.id},
+                {choose(c.id)},::choose,{onCreate(c.id,"")},id=c.id,icon=icon(c.id),iconOf=::icon)
         }
     }
-    if(search.isNotBlank()&&visibleRoots.isEmpty())YText(word("没有找到分类，可以新建自己的分类。","カテゴリがありません。自分で追加できます。"),12,Modifier.testTag("category-no-results"),color=t.muted)
-    if(categories.isEmpty())YEmpty(word("还没有分类","カテゴリはまだありません"),{onCreate(null)},word("创建第一个分类","最初のカテゴリを作成"))
-    else YButton(word("＋ 新建分类","＋ カテゴリを作成"),{onCreate(null)},primary=true)
-    CategoryStepFooter()
+    CategoryNewEntry(word("新建分类","カテゴリを作成")){onCreate(null,"")}
 }

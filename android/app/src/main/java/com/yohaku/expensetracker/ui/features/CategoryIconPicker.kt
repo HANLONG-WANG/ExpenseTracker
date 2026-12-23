@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 @Composable private fun iconLabel(id:String)=categoryIconOf(id)?.let{if(LocalLanguage.current=="ja")it.ja else it.zh}.orEmpty()
 
 /** Editor row: the icon in use, why it is in use, and name-based alternatives one tap away. */
-@Composable internal fun CategoryIconField(shown:String,note:String,suggestions:List<String>,onOpen:()->Unit,onPick:(String)->Unit) {
+@Composable internal fun CategoryIconField(shown:String,note:String?,suggestions:List<String>,onOpen:()->Unit,onPick:(String)->Unit) {
     val t=LocalYohaku.current;val haptics=LocalHaptics.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     Column(Modifier.fillMaxWidth().testTag("category-icon-field")) {
@@ -42,12 +42,12 @@ import kotlinx.coroutines.launch
             CategoryIconBadge(shown,CategoryBadge.FIELD)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 YText(iconLabel(shown),if(journal)19 else 15,Modifier.testTag("category-icon-name"),weight=FontWeight.Medium,lineHeightMultiplier=1.4f)
-                YText(note,if(journal)12 else 10,Modifier.testTag("category-icon-note"),color=t.muted,lineHeightMultiplier=1.5f)
+                if(note!=null)YText(note,if(journal)12 else 11,Modifier.testTag("category-icon-note"),color=t.muted,lineHeightMultiplier=1.5f)
             }
-            YText(word("更换","変更")+" ↗",if(journal)14 else 11,color=if(journal)t.warm else t.accent)
+            YText(word("更换","変更"),if(journal)14 else 12,color=if(journal)t.warm else t.accent)
         }
         if(suggestions.isNotEmpty())Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            YText(word("按名称推荐","名前からおすすめ"),if(journal)13 else 10,color=t.muted)
+            YText(word("推荐","おすすめ"),if(journal)13 else 11,color=t.muted)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){suggestions.forEach{id->
                 val chip=when(t.id){"magazine"->Modifier.border(1.dp,t.line).padding(7.dp);"objects"->Modifier.background(Color(0xfffff6e4),RoundedCornerShape(12.dp)).padding(5.dp);else->Modifier.padding(2.dp)}
                 val label=iconLabel(id)
@@ -72,11 +72,8 @@ import kotlinx.coroutines.launch
     YSheet(word("选择分类图标","アイコンを選ぶ"),onBack,scrollState=scroll) {
         val viewport=LocalSheetViewport.current
         CategoryIconPreview(pending,categoryName)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            YLink("← "+word("返回编辑","編集に戻る"),onBack,Modifier.testTag("category-icon-back"))
-            if(parentName!=null)YLink(word("沿用一级「$parentName」","親「$parentName」と同じ"),onInherit,Modifier.testTag("category-icon-inherit"),haptic=Haptic.Select)
-        }
-        YSearch(word("搜索图标","アイコンを検索"),query,{query=it},category=true,displayPlaceholder=word("搜索图标：咖啡、電車、gift…","検索：カフェ、電車、gift…"))
+        if(parentName!=null)YLink(word("沿用一级「$parentName」","親「$parentName」と同じ"),onInherit,Modifier.testTag("category-icon-inherit"),haptic=Haptic.Select)
+        YSearch(word("搜索图标","アイコンを検索"),query,{query=it},category=true)
         val results=searchCategoryIcons(query)
         val pickedTab=categoryIconGroupOf(pending)?.id
         if(results==null) {
@@ -100,7 +97,6 @@ import kotlinx.coroutines.launch
         Box(Modifier.fillMaxWidth().sheetSticky(top=false).drawBehind{drawRect(sheetPaper,Offset(-32.dp.toPx(),0f),Size(size.width+64.dp.toPx(),size.height))}.padding(top=10.dp,bottom=6.dp)) {
             YButton(word("使用这个图标","このアイコンを使う"),{onUse(pending)},Modifier.testTag("category-icon-use"),primary=true,haptic=Haptic.Select)
         }
-        YText("Icons · $CATEGORY_ICON_SOURCE · MIT",if(journal)11 else 9,color=t.muted)
     }
 }
 
@@ -115,9 +111,8 @@ import kotlinx.coroutines.launch
     Row(Modifier.fillMaxWidth().testTag("category-icon-preview").then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(journal)18.dp else 16.dp)) {
         CategoryIconBadge(icon,CategoryBadge.HERO,Modifier.padding(if(journal)5.dp else 0.dp))
         Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            YText(categoryName.ifBlank{word("新分类","新しいカテゴリ")},if(journal)12 else 10,color=t.muted)
+            YText(categoryName.ifBlank{word("新分类","新しいカテゴリ")},if(journal)12 else 11,color=t.muted)
             YText(iconLabel(icon),if(journal)22 else 19,Modifier.testTag("category-icon-preview-name"),weight=FontWeight.Medium,lineHeightMultiplier=1.35f)
-            YText(word("显示于记账、流水、分析与分类管理","記録・明細・分析・管理に表示"),if(journal)12 else 10,color=t.muted)
         }
     }
 }
@@ -151,7 +146,7 @@ import kotlinx.coroutines.launch
             }
             val color=when{objects&&selected->Color.White;journal&&selected->t.warm;selected->t.ink;else->t.muted}
             Row(Modifier.testTag("category-icon-tab-$id").onGloballyPositioned{centers[id]=it.positionInParent().x.toInt() to it.size.width}.selectable(selected,role=Role.Tab){if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id)}.then(surface),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                YText((if(id=="tips")"★ " else "")+label,if(journal)14 else 11,color=color,letterSpacing=if(t.id=="magazine").4f else 0f,lineHeightMultiplier=1.4f)
+                YText(label,if(journal)14 else 11,color=color,letterSpacing=if(t.id=="magazine").4f else 0f,lineHeightMultiplier=1.4f)
                 if(picked)Box(Modifier.size(5.dp).clearAndSetSemantics{}.background(if(objects&&selected)Color.White else if(journal)t.warm else if(objects)t.accent else t.ink,if(t.id=="magazine")RoundedCornerShape(0.dp) else RoundedCornerShape(50)))
             }
         }
@@ -162,8 +157,8 @@ import kotlinx.coroutines.launch
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     Row(Modifier.fillMaxWidth().padding(top=if(t.id=="magazine")6.dp else 0.dp),verticalAlignment=Alignment.CenterVertically) {
-        YText(if(t.id=="magazine")label.uppercase() else label,if(journal)14 else if(objects)11 else 10,Modifier.weight(1f),color=if(journal)t.warm else t.muted,letterSpacing=if(t.id=="magazine")1.2f else 0f)
-        YText(count.toString(),if(journal)13 else 10,if(objects)Modifier.background(Color(0xffede1cb),RoundedCornerShape(5.dp)).padding(horizontal=7.dp,vertical=2.dp) else Modifier,number=true,color=t.muted)
+        YText(label,if(journal)14 else 11,Modifier.weight(1f),color=if(journal)t.warm else t.muted,letterSpacing=if(t.id=="magazine")1.2f else 0f)
+        YText(count.toString(),if(journal)13 else 11,if(objects)Modifier.background(Color(0xffede1cb),RoundedCornerShape(5.dp)).padding(horizontal=7.dp,vertical=2.dp) else Modifier,number=true,color=t.muted)
     }
 }
 

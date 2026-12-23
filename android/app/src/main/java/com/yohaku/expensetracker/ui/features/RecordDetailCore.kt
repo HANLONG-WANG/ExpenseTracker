@@ -15,13 +15,18 @@ import com.yohaku.expensetracker.ui.theme.word
 /** recordDetail() core; the edit action sits with the refund action further down the detail page. */
 @Composable internal fun RecordDetailCore(s:BookSnapshot,e:EventEntity){
     Column(Modifier.fillMaxWidth().testTag("record-detail-core")){
-        RecordCover(e.merchant.ifBlank{entryKindName(EntryKind.valueOf(e.kind))},s.accountMoney(e).display(),e.date,entryKindName(EntryKind.valueOf(e.kind)),recordId=e.id)
+        val kind=EntryKind.valueOf(e.kind)
+        RecordCover(e.merchant.ifBlank{s.path(e.categoryId).takeIf{e.categoryId!=null}?:entryKindName(kind)},s.accountMoney(e).display(),e.date,entryKindName(kind))
         Spacer(Modifier.height(22.dp))
-        RecordFacts(listOf(
+        // The everyday activity, an empty note or a missing category are not facts about this record.
+        val activity=s.activities.find{a->s.eventActivities.any{it.eventId==e.id&&it.activityId==a.id}}
+        RecordFacts(listOfNotNull(
             word("账户","口座") to s.accounts.find{it.id==e.accountId}?.name.orEmpty(),
-            word("分类","カテゴリ") to s.path(e.categoryId).ifBlank{"—"},
-            word("活动","シーン") to (s.activities.find{a->s.eventActivities.any{it.eventId==e.id&&it.activityId==a.id}}?.let{it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else ""}?:word("日常","日常")),
-            word("备注","メモ") to e.note.ifBlank{"—"}
+            e.categoryId?.let{word("分类","カテゴリ") to s.path(it)},
+            activity?.let{word("活动","シーン") to it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else ""},
+            e.note.ifBlank{null}?.let{word("备注","メモ") to it},
+            if(e.kind==EntryKind.EXPENSE.name&&e.budgetExcluded)word("预算","予算") to word("不计入","含めない")else null,
+            if(e.historicalIncluded)word("期初余额","期首残高") to word("已包含","含む")else null
         ),exactLineBox=true)
     }
 }

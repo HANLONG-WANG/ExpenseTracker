@@ -26,7 +26,7 @@ data class PendingEntrySave(val review:LedgerChangeReview,val needsReview:Boolea
 data class MediaImportProgress(val session:String,val current:Int,val total:Int)
 typealias StatementImportSeed = com.yohaku.expensetracker.data.cloud.StatementRequestTarget
 data class MediaImportOption(val session:String,val preserveOriginal:Boolean)
-data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS)
+data class AppNotice(val id:Long,val bookId:String,val zh:String,val ja:String,val tone:NoticeTone=NoticeTone.SUCCESS,val undo:(()->Unit)?=null)
 internal data class StatementImportGuide(val period:StatementPeriodTarget,val batchId:String,
     val located:CommandStatementSource?=null,val locatedPosting:String?=null,val reviewing:Boolean=false,val startedOnPeriod:Boolean=false)
 
@@ -287,6 +287,16 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val desktopTarget=MutableStateFlow<com.yohaku.expensetracker.platform.desktop.DesktopTarget?>(null)
     val desktopTemplateEditor=MutableStateFlow<String?>(null)
     fun desktopNotice(bookId:String,zh:String,ja:String,tone:NoticeTone=NoticeTone.ATTENTION) {notice.value=AppNotice(++noticeSequence,bookId,zh,ja,tone)}
+    /** Archiving hides a category from new entries and keeps everything recorded, so it is applied at once and can be taken back. */
+    fun archiveCategory(c:CategoryEntity,archive:Boolean,undoable:Boolean=true):Unit=execute(onSuccess={
+        haptic(if(archive)Haptic.Done else Haptic.Restored)
+        notice.value=if(archive)AppNotice(++noticeSequence,c.bookId,"已归档「${c.name}」","「${c.name}」をアーカイブしました",undo={archiveCategory(c,false,false)})
+            else AppNotice(++noticeSequence,c.bookId,"已取消归档「${c.name}」","「${c.name}」のアーカイブを解除しました",undo=if(undoable)({archiveCategory(c,true,false)})else null)
+    }) {
+        val review=repository.previewCategoryOperation(c.bookId,c.id,if(archive)CategoryOperation.ARCHIVE else CategoryOperation.UNARCHIVE)
+        check(repository.commitCategoryOperation(review)){"资料已变化，请重试 / 情報が変わりました。もう一度お試しください"}
+        reminders?.rebuildSafely(false)
+    }
     fun openDesktopBook(target:com.yohaku.expensetracker.platform.desktop.DesktopTarget)=execute(onSuccess={
         clearEntrySession();returnToRoute("home");desktopTarget.value=target
     }) {
@@ -497,7 +507,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         savingEntry=true
         var saved=false
         execute(onSuccess={
-            if(saved){haptic(Haptic.Saved);occurrenceConfirmation.value=null;notice.value=AppNotice(++noticeSequence,current.bookId,"记录已保存","記録を保存しました")}
+            if(saved){haptic(Haptic.Saved);occurrenceConfirmation.value=null;notice.value=AppNotice(++noticeSequence,current.bookId,"已保存","保存しました")}
             else {haptic(Haptic.Warning);occurrenceConfirmation.value=current.copy(review=null,refreshed=true,confirmingNegative=false);refreshOccurrencePreview()}
         },onComplete={savingEntry=false}) {
             saved=repository.commitOccurrencePayment(current.bookId,review)!=null
@@ -607,7 +617,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         if(entryReturnRoute.value=="statements" || entryReturnRoute.value=="detail" && backStack.getOrNull(backStack.indexOfLast{it.route=="detail"}-1)?.route=="statements")returnToRoute("statements")
         else {backStack.clear();setRoute(if(entryReturnRoute.value=="rules")"rules" else "ledger")}
         execute{repository.collectUnusedMedia()}
-        notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"记录已保存" else "修改已保存到原条目",if(d.id==null)"記録を保存しました" else "元の記録に変更を保存")
+        notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"已保存" else "已更新",if(d.id==null)"保存しました" else "更新しました")
     }
     fun dismissEntryReview(){if(!savingEntry){entryReview.value=null;reviewRefreshed.value=false}}
     val commandPlanId=kotlinx.coroutines.flow.MutableStateFlow<String?>(null)

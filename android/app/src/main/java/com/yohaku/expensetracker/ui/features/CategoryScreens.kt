@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -18,25 +19,23 @@ import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 
 @Composable internal fun CategoryManagement(s:BookSnapshot,onCreate:(String?,EntryKind)->Unit,onEdit:(CategoryEntity)->Unit,onFavorite:(CategoryEntity)->Unit,onRestore:(CategoryEntity)->Unit) {
-    YPageHeader(pageName("categories"),info=word("一级用来归纳，二级用来细分。直接记在一级的消费显示为“未细分”。","親は集計、子は詳細に使います。親へ直接記録した支出は「内訳未分類」と表示します。"))
-    listOf(EntryKind.EXPENSE,EntryKind.INCOME).forEachIndexed{index,kind->
-        ThemeSection(if(kind==EntryKind.EXPENSE)word("支出分类","支出カテゴリ") else word("收入分类","収入カテゴリ"),previousBottomPadding=if(index==0)10 else 0)
-        val roots=s.categories.filter{it.kind==kind.name&&it.parentId==null&&it.active}
-        if(roots.isEmpty()&&s.categories.none{it.kind==kind.name})YEmpty(word("还没有分类","カテゴリはまだありません"))
-        else Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=17.dp),verticalArrangement=Arrangement.spacedBy(17.dp)){roots.forEach{root->
-            CategoryManageGroup(root.id,root.name,root.favorite,s.categories.filter{it.parentId==root.id&&it.active}.map{it.id to (it.name+(if(it.favorite)" ★" else ""))},{onEdit(root)},
-                {id->onEdit(s.categories.first{it.id==id})},{onCreate(root.id,kind)},first=root===roots.first(),icon=resolveCategoryIcon(root.id,s.categories),iconOf={resolveCategoryIcon(it,s.categories)}){id->s.categories.first{it.id==id}.icon.let{it==null||categoryIconOf(it)==null}}
+    YPageHeader(pageName("categories"),info=word("一级用来归纳，二级用来细分。直接记在一级的消费显示为“未细分”。★ 会放在选分类的最前面。","親は集計、子は詳細に使います。親へ直接記録した支出は「内訳未分類」と表示します。★ はカテゴリ選びの先頭に並びます。"))
+    var kind by rememberSaveable(s.book.id){mutableStateOf(EntryKind.EXPENSE)}
+    YTabs(listOf(EntryKind.EXPENSE.name to word("支出","支出"),EntryKind.INCOME.name to word("收入","収入")),kind.name){kind=EntryKind.valueOf(it)}
+    val roots=s.categories.filter{it.kind==kind.name&&it.parentId==null&&it.active}
+    if(roots.isEmpty())YEmpty(word("还没有分类","カテゴリはまだありません"),{onCreate(null,kind)},word("添加分类","カテゴリを追加"))
+    else {
+        Column(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="magazine")0.dp else 15.dp)){roots.forEach{root->
+            CategoryManageGroup(root,s.categories.filter{it.parentId==root.id&&it.active},onEdit,onFavorite,{onCreate(root.id,kind)},first=root===roots.first(),iconOf={resolveCategoryIcon(it,s.categories)})
         }}
-        YButton(word("＋ 添加一级分类","＋ 親カテゴリを追加"),{onCreate(null,kind)},Modifier.testTag("category-kind-add-${kind.name}"),primary=true)
-        CategoryArchiveShelf(s,kind,onEdit,onRestore)
+        YButton(word("＋ 添加分类","＋ カテゴリを追加"),{onCreate(null,kind)},Modifier.testTag("category-kind-add-${kind.name}"),primary=true)
     }
-    CategoryFavorites(s,onFavorite)
+    key(kind){CategoryArchiveShelf(s,kind,onEdit,onRestore)}
 }
 
-@Composable internal fun CategoryEditor(s:BookSnapshot,kind:EntryKind,parentId:String?,original:CategoryEntity?,vm:AppViewModel,onClose:()->Unit,onUse:((String)->Unit)?=null) {
-    var managing by remember(original?.id){mutableStateOf(false)}
-    if(managing&&original!=null){CategoryManagementSheet(s,original,vm,onClose);return}
-    var name by remember(original?.id){mutableStateOf(original?.name.orEmpty())}
+@Composable internal fun CategoryEditor(s:BookSnapshot,kind:EntryKind,parentId:String?,original:CategoryEntity?,vm:AppViewModel,onClose:()->Unit,initialName:String="",onUse:((String)->Unit)?=null) {
+    var operation by remember(original?.id){mutableStateOf<CategoryOperation?>(null)}
+    var name by remember(original?.id){mutableStateOf(original?.name?:initialName)}
     var parent by remember(original?.id,parentId){mutableStateOf(parentId)}
     var saving by remember(original?.id){mutableStateOf(false)}
     var icon by remember(original?.id){mutableStateOf(original?.icon)}
@@ -48,27 +47,30 @@ import kotlinx.coroutines.flow.first
     val chosen=if(picked)icon else suggestCategoryIcons(name).firstOrNull()?.takeIf{it!=parentIcon}
     val shown=chosen?:parentIcon?:DEFAULT_CATEGORY_ICON
     if(picking){CategoryIconSheet(name.trim(),shown,parentCategory?.name,{icon=it;picked=true;picking=false},{icon=null;picked=true;picking=false},{picking=false});return}
-    YSheet(if(original==null)word("创建一级 / 二级分类","親・子カテゴリを作成") else word("编辑分类","カテゴリを編集"),onClose) {
+    suspend fun write(underParent:String?)=vm.repository.saveCategory(s.book.id,name,kind,underParent,original?.id,original?.favorite?:false,CategoryIconChoice.Set(chosen))
+    operation?.let{op->if(original!=null){CategoryOperationSheet(s,original,vm,op,parent,onBack={operation=null},onDone=onClose,also=if(op==CategoryOperation.REPARENT)({write(parent)})else null);return}}
+    val hasChildren=original!=null&&s.categories.any{it.parentId==original.id}
+    YSheet(if(original==null)word("新建分类","カテゴリを作成") else word("编辑分类","カテゴリを編集"),onClose) {
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)){
-            Box(Modifier.padding(top=if(LocalYohaku.current.id=="objects")15.dp else 0.dp)){
-                YText(word("一级归纳用途，二级记录细节。最多两级，也可以只用一级。","親で用途をまとめ、子で詳しく記録。最大2階層、親だけでも使えます。"),11,Modifier.testTag("category-editor-intro"),color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
-            }
-            YField(word("分类名称","カテゴリ名"),name,{name=it})
-            CategoryIconField(shown,when{chosen!=null&&picked->word("已自选","自分で選択");chosen!=null->word("按名称推荐","名前からおすすめ");parentCategory!=null->word("沿用一级「${parentCategory.name}」","親「${parentCategory.name}」と同じ");else->word("通用图标","標準アイコン")},
+            YField(word("分类名称","カテゴリ名"),name,{name=it},Modifier.testTag("category-name"))
+            CategoryIconField(shown,if(chosen==null&&parentCategory!=null)word("沿用一级「${parentCategory.name}」","親「${parentCategory.name}」と同じ")else null,
                 suggestCategoryIcons(name).filter{it!=shown}.take(5),{picking=true}){icon=it;picked=true}
-            if(original==null)YSelect(word("分类层级","階層"),parent,listOf(null to word("无 · 创建为一级分类","なし・親カテゴリとして作成"))+s.categories.filter{s.categoryEnabled(it.id)&&it.kind==kind.name&&it.parentId==null}.map{it.id as String? to it.name},{parent=it},displayLabel=word("归属一级分类","親カテゴリ"))
-            else Box(Modifier.padding(vertical=4.dp)){
-                SetupNote(if(s.categories.any{it.parentId==original.id})word("已有子分类，保持为一级分类。","子カテゴリがあるため親カテゴリを保持。") else word("归属一级分类","親カテゴリ")+" · "+(s.categories.firstOrNull{it.id==original.parentId}?.name?:word("无 · 一级分类","なし・親カテゴリ")),pageFlow=false,modifier=Modifier.testTag("category-parent-fixed"))
-            }
-            if(original!=null)YLink(if(original.active)word("归档、调整归属或删除","アーカイブ・親の変更・削除") else word("取消归档、调整归属或删除","アーカイブ解除・親の変更・削除"),{managing=true},Modifier.testTag("category-manage"))
-            Box(Modifier.padding(top=15.dp)){
-                YButton(if(onUse!=null)word("创建并使用","作成して使う") else word("保存分类","カテゴリを保存"),{
-                    if(saving)return@YButton
-                    saving=true
-                    val submittedName=name;val submittedParent=parent;val submittedFavorite=original?.favorite?:false;val submittedIcon=chosen
-                    var savedId:String?=null
-                    vm.execute(onSuccess={vm.haptic(Haptic.Done);if(onUse!=null)onUse(savedId!!) else onClose()},onComplete={saving=false}){savedId=vm.repository.saveCategory(s.book.id,submittedName,kind,submittedParent,original?.id,submittedFavorite,CategoryIconChoice.Set(submittedIcon))}
-                },Modifier.testTag("category-editor-save"),primary=true,enabled=!saving)
+            val none=word("无（作为一级分类）","なし（親カテゴリ）")
+            if(hasChildren)Box(Modifier.testTag("category-parent-fixed")){RecordFacts(listOf(word("归属","親カテゴリ") to word("无（有子分类）","なし（子カテゴリあり）")))}
+            else YSelect(word("分类层级","階層"),parent,listOf(null to none)+s.categories.filter{it.id!=original?.id&&it.kind==kind.name&&it.parentId==null&&(s.categoryEnabled(it.id)||it.id==original?.parentId)}.map{it.id as String? to it.name},{parent=it},Modifier.testTag("category-parent"),displayLabel=word("归属","親カテゴリ"))
+            YButton(if(onUse!=null)word("创建并使用","作成して使う") else word("保存","保存"),{
+                if(saving)return@YButton
+                if(original!=null&&parent!=original.parentId&&name.isNotBlank()){operation=CategoryOperation.REPARENT;return@YButton}
+                saving=true
+                var savedId:String?=null
+                vm.execute(onSuccess={vm.haptic(Haptic.Done);if(onUse!=null)onUse(savedId!!) else onClose()},onComplete={saving=false}){savedId=write(parent)}
+            },Modifier.testTag("category-editor-save"),primary=true,enabled=!saving)
+            if(original!=null) {
+                s.categories.find{it.id==original.parentId}?.takeIf{!original.active&&!it.active}?.let{p->YText(word("一级「${p.name}」仍在归档中，需一并取消归档才会重新出现。","親「${p.name}」はアーカイブ中です。親も解除すると再び表示されます。"),12,Modifier.testTag("category-parent-archived"),color=LocalYohaku.current.warm)}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    YLink(if(original.active)word("归档","アーカイブ")else word("取消归档","アーカイブを解除"),{vm.archiveCategory(original,original.active);onClose()},Modifier.testTag("category-archive"),arrow=false)
+                    YLink(word("删除","削除"),{operation=CategoryOperation.MERGE_DELETE},Modifier.testTag("category-delete"),arrow=false,danger=true)
+                }
             }
         }
     }

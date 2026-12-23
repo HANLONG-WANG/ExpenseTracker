@@ -26,12 +26,14 @@ import com.yohaku.expensetracker.ui.theme.*
         change(impact.month+" · "+word("支出","支出"),impact.currency,impact.expenseBefore,impact.expenseAfter,"impact-expense")
         change(impact.month+" · "+word("收入","収入"),impact.currency,impact.incomeBefore,impact.incomeAfter,"impact-income")
         val budget=impact.remainingBudget(impact.month,s.budgetLimit(impact.month))
-        if(budget!=null)change(word("当月预算内还能花","今月の予算内で使える"),impact.currency,budget.before,budget.after,"impact-budget")
         val reserveBefore=impact.reserveBefore;val reserveAfter=impact.reserveAfter
-        if(reserveBefore==null||reserveAfter==null)add{YText(word("待付预留存在尚未填写或折算的金额。","未払い予定に未入力・未換算の金額があります。"),11,color=t.muted)}
-        else {
+        if(reserveBefore==null||reserveAfter==null) {
+            if(budget!=null)change(word("预算剩余（未扣待付）","予算の残り（未払い控除前）"),impact.currency,budget.before,budget.after,"impact-budget")
+            add{YText(word("待付预留存在尚未填写或折算的金额。","未払い予定に未入力・未換算の金額があります。"),11,color=t.muted)}
+        }else {
+            // The same figure as Home and the budget page: the limit less what is spent and still to be paid.
+            if(budget!=null)change(word("还能花","まだ使える"),impact.currency,Math.subtractExact(budget.before,reserveBefore),Math.subtractExact(budget.after,reserveAfter),"impact-budget")
             change(word("待付预算预留","未払い予算の確保額"),impact.currency,reserveBefore,reserveAfter,"impact-reserve")
-            if(budget!=null&&(reserveBefore!=0L||reserveAfter!=0L))change(word("预留后可支配","予定を除いた残額"),impact.currency,Math.subtractExact(budget.before,reserveBefore),Math.subtractExact(budget.after,reserveAfter),"impact-available")
         }
         impact.friendChanges.forEach{c->change(c.activityName+" · "+c.friendName+word("互请差额","ごちそうの差額"),impact.currency,c.before,c.after,"impact-friend-"+c.friendName)}
         // Never having set a budget is not a gap; a past month without its own record is.

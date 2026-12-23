@@ -23,6 +23,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -92,9 +95,14 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
     var monthText by rememberSaveable(s.book.id){mutableStateOf(current.toString())}
     val month=YearMonth.parse(monthText)
     var selectedText by rememberSaveable(s.book.id){mutableStateOf<String?>(today.toString())}
-    fun changeMonth(next:YearMonth){if(next>current)return;monthText=next.toString();selectedText=if(next==current)today.toString() else null}
     val currency=Currency.valueOf(s.book.currency)
     val spent=remember(s,events){s.dailyExpense(events)}
+    // Another month opens on its last day with spending, so there is always something to read.
+    fun changeMonth(next:YearMonth) {
+        if(next>current)return
+        monthText=next.toString()
+        selectedText=if(next==current)today.toString() else spent.filter{(day,amount)->amount!=0L&&day.startsWith(next.toString())}.keys.maxOrNull()
+    }
     val budgetSpent=remember(s,events){s.dailyExpense(events,budgetOnly=true)}
     val limit=if(budgetEnabled)s.budgetLimit(month.toString(),budgetCategory) else null
     val dailyBudget=limit?.takeIf{it>0}?.let{it.toDouble()/month.lengthOfMonth()}
@@ -138,7 +146,7 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
         selectedText?.let{LocalDate.parse(it)}?.takeIf{YearMonth.from(it)==month}?.let{day->
             val feeEvents=s.visibleComponents().filter{it.date==day.toString()}.map{it.eventId}.toSet()
             CalendarDayPanel(s,day,events.filter{it.date==day.toString()||it.id in feeEvents},Money(currency,amounts[day]?:0L),onSelect,{onStartOn(day.toString())})
-        } ?: YText(word("点选日期，查看当天的流水。","日付を選ぶと、その日の記録が表示されます。"),if(t.id=="journal")13 else 11,Modifier.padding(top=26.dp),color=t.muted)
+        }
     }
 }
 
@@ -155,8 +163,10 @@ private fun compactAmount(currency:Currency,minor:Long):String {
 @Composable private fun CalendarMonthHeader(month:YearMonth,nextEnabled:Boolean,onPrevious:()->Unit,onNext:()->Unit) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
+    val previousLabel=word("上个月","前の月");val nextLabel=word("下个月","次の月")
+    fun step(tag:String,enabled:Boolean,onClick:()->Unit)=Modifier.size(44.dp).testTag(tag).semantics{contentDescription=if(tag=="calendar-prev")previousLabel else nextLabel}.clickable(enabled=enabled,role=Role.Button,onClick={haptics.perform(Haptic.Step);onClick()})
     @Composable fun arrow(label:String,tag:String,enabled:Boolean,size:Int,color:Color,onClick:()->Unit)=
-        YText(label,size,Modifier.testTag(tag).clickable(enabled=enabled,role=Role.Button,onClick={haptics.perform(Haptic.Step);onClick()}).padding(horizontal=6.dp,vertical=4.dp),color=if(enabled)color else t.line,lineHeightMultiplier=1.3f,cssLineBox=true)
+        Box(step(tag,enabled,onClick),contentAlignment=Alignment.Center){YText(label,size,Modifier.clearAndSetSemantics{},color=if(enabled)color else t.line,lineHeightMultiplier=1.3f,cssLineBox=true)}
     when(t.id){
         "journal"->Row(Modifier.fillMaxWidth().padding(top=20.dp),verticalAlignment=Alignment.Bottom){
             YText("${month.monthValue}月",36,Modifier.testTag("calendar-month"),lineHeightMultiplier=1.15f,cssLineBox=true)
@@ -165,7 +175,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
             arrow("←","calendar-prev",true,17,t.warm,onPrevious);arrow("→","calendar-next",nextEnabled,17,t.warm,onNext)
         }
         "objects"->Row(Modifier.fillMaxWidth().padding(top=18.dp).background(t.line,RoundedCornerShape(20.dp)).padding(bottom=2.dp).background(t.surface,RoundedCornerShape(20.dp)).padding(8.dp),verticalAlignment=Alignment.CenterVertically){
-            @Composable fun round(label:String,tag:String,enabled:Boolean,onClick:()->Unit)=Box(Modifier.size(32.dp).testTag(tag).background(t.soft.copy(alpha=if(enabled)1f else .4f),RoundedCornerShape(12.dp)).clickable(enabled=enabled,role=Role.Button,onClick={haptics.perform(Haptic.Step);onClick()}),contentAlignment=Alignment.Center){YText(label,14,color=if(enabled)t.ink else t.muted,lineHeightMultiplier=1.2f,cssLineBox=true)}
+            @Composable fun round(label:String,tag:String,enabled:Boolean,onClick:()->Unit)=Box(step(tag,enabled,onClick).padding(5.dp).background(t.soft.copy(alpha=if(enabled)1f else .4f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){YText(label,16,Modifier.clearAndSetSemantics{},color=if(enabled)t.ink else t.muted,lineHeightMultiplier=1.2f,cssLineBox=true)}
             round("‹","calendar-prev",true,onPrevious)
             YText("${month.year}年${month.monthValue}月",15,Modifier.weight(1f).testTag("calendar-month"),weight=FontWeight.Medium,textAlign=TextAlign.Center,lineHeightMultiplier=1.4f,cssLineBox=true)
             round("›","calendar-next",nextEnabled,onNext)
@@ -173,7 +183,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
         else->Row(Modifier.fillMaxWidth().padding(top=22.dp),verticalAlignment=Alignment.Bottom){
             YText(month.monthValue.toString().padStart(2,'0'),54,Modifier.testTag("calendar-month"),number=true,lineHeightMultiplier=.95f,cssLineBox=true)
             Column(Modifier.padding(start=12.dp,bottom=4.dp)){
-                YText(month.month.name+" · "+month.year,8,color=t.muted,letterSpacing=2f,lineHeightMultiplier=1.4f,cssLineBox=true)
+                YText(month.year.toString(),11,color=t.muted,letterSpacing=1f,number=true,lineHeightMultiplier=1.4f,cssLineBox=true)
                 YText(monthName(month),15,Modifier.padding(top=3.dp),lineHeightMultiplier=1.3f,cssLineBox=true)
             }
             Spacer(Modifier.weight(1f))
@@ -191,14 +201,14 @@ private fun compactAmount(currency:Currency,minor:Long):String {
             val mark=SpanStyle(background=Color(0x8ce8be6e))
             val line=buildAnnotatedString{
                 append(word("这个月花了 ","今月の支出は "));withStyle(mark){append(money(total))};append(word("，平均每天 ","、1日平均 "));append(money(average));append(word("。","。"))
-                if(remaining!=null){append("\n"+word("预算还剩 ","予算の残りは ")+money(remaining)+word("，","、"));withStyle(SpanStyle(color=t.warm)){append(word("红圈","赤丸"))};append(word("是超出日均的日子。","は1日平均を超えた日。"))}
+                if(remaining!=null){append("\n"+word("预算还剩 ","予算の残りは ")+money(remaining)+word("。","。"))}
                 else if(most!=null)append("\n"+word("花得最多的是 ","いちばん多いのは ")+"${most.date.dayOfMonth}"+word("日（","日（")+money(most.spent)+word("）。","）。"))
             }
             Text(line,Modifier.fillMaxWidth().padding(top=8.dp).testTag("calendar-summary"),color=t.ink,fontFamily=t.body,fontSize=13.5.sp,lineHeight=27.sp)
         }
         "objects"->Row(Modifier.fillMaxWidth().padding(top=10.dp).height(IntrinsicSize.Min).testTag("calendar-summary"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             @Composable fun chip(weight:Float,label:String,value:String,progress:Float?=null)=Column(Modifier.weight(weight).fillMaxHeight().background(t.line,RoundedCornerShape(16.dp)).padding(bottom=2.dp).background(t.surface,RoundedCornerShape(16.dp)).padding(start=10.dp,end=10.dp,top=10.dp,bottom=11.dp)){
-                YText(label,8,color=t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
+                YText(label,11,color=t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
                 BasicText(value,Modifier.padding(top=5.dp),style=TextStyle(color=t.ink,fontFamily=t.number,fontWeight=FontWeight.Medium),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=10.sp,maxFontSize=15.sp))
                 if(progress!=null)Box(Modifier.padding(top=7.dp).fillMaxWidth().height(5.dp).background(t.soft,RoundedCornerShape(3.dp))){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xffd7a46b),RoundedCornerShape(3.dp)))}
             }
@@ -211,7 +221,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
         }){
             listOf(Triple(1.3f,word("本月支出 · ","今月の支出 · ")+currency.name,money(total)),Triple(1f,word("日均","1日平均"),money(average)),Triple(1f,third.first,third.second)).forEachIndexed{i,(weight,label,value)->
                 Column(Modifier.weight(weight).fillMaxHeight().then(if(i>0)Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=10.dp) else Modifier).padding(top=11.dp,bottom=10.dp)){
-                    YText(label,8,color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.3f,cssLineBox=true)
+                    YText(label,11,color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.3f,cssLineBox=true)
                     BasicText(value,Modifier.padding(top=5.dp,end=4.dp),style=TextStyle(color=t.ink,fontFamily=t.number),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=10.sp,maxFontSize=(if(i==0)18 else 14).sp))
                 }
             }
@@ -226,7 +236,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
         horizontalArrangement=Arrangement.spacedBy(if(t.id=="objects")5.dp else 0.dp)){
         days.forEach{d->
             val weekend=d==DayOfWeek.SATURDAY||d==DayOfWeek.SUNDAY
-            YText(names[d.value-1].toString(),when(t.id){"journal"->12;"objects"->10;else->9},Modifier.weight(1f),color=if(weekend)(if(t.id=="objects")t.accent else t.warm) else if(t.id=="journal")t.ink else t.muted,
+            YText(names[d.value-1].toString(),if(t.id=="journal")12 else 11,Modifier.weight(1f),color=if(weekend)(if(t.id=="objects")t.accent else t.warm) else if(t.id=="journal")t.ink else t.muted,
                 textAlign=TextAlign.Center,letterSpacing=if(t.id=="magazine")1f else 0f,lineHeightMultiplier=1.4f,cssLineBox=true)
         }
     }
@@ -235,15 +245,22 @@ private fun compactAmount(currency:Currency,minor:Long):String {
 @Composable private fun CellAmount(text:String,color:Color,max:Int,modifier:Modifier,align:TextAlign,weight:FontWeight=FontWeight.Normal) {
     val t=LocalYohaku.current
     BasicText(text,modifier,style=TextStyle(color=color,fontFamily=t.number,fontWeight=weight,textAlign=align,letterSpacing=if(t.id=="journal")(-.5).sp else 0.sp),maxLines=1,
-        autoSize=TextAutoSize.StepBased(minFontSize=7.sp,maxFontSize=max.sp))
+        autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=max.sp))
 }
 
+/** What the marks of a day say in words. */
+@Composable private fun calendarDayDescription(currency:Currency,day:CalendarDay,future:Boolean,today:Boolean)=listOfNotNull(
+    word("${day.date.monthValue}月${day.date.dayOfMonth}日","${day.date.monthValue}月${day.date.dayOfMonth}日"),word("今天","今日").takeIf{today},
+    if(future)null else if(day.spent==0L)word("没有支出","支出なし")else word("支出 ","支出 ")+Money(currency,day.spent).display(),
+    word("超出日均","1日平均超え").takeIf{day.over},word("本月最多","今月最多").takeIf{day.most}).joinToString(word("，","、"))
+
 @Composable private fun CalendarCell(currency:Currency,day:CalendarDay?,firstColumn:Boolean,future:Boolean,today:Boolean,selected:Boolean,onClick:()->Unit) {
+    val description=day?.let{calendarDayDescription(currency,it,future,today)}.orEmpty()
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     val amount=day?.takeIf{it.spent!=0L&&!future}?.let{compactAmount(currency,it.spent)}
     val dashed=with(LocalDensity.current){PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))}
-    val click=if(day==null)Modifier else Modifier.testTag("calendar-day-"+day.date).clickable(role=Role.Button,onClick={haptics.perform(Haptic.Select);onClick()})
+    val click=if(day==null)Modifier else Modifier.testTag("calendar-day-"+day.date).semantics{contentDescription=description}.selectable(selected=selected,role=Role.Button,onClick={haptics.perform(Haptic.Select);onClick()})
     when(t.id){
         "journal"->{
             val rule=Color(0xffb9b09a)
@@ -252,7 +269,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 drawLine(rule,Offset(size.width-w/2,0f),Offset(size.width-w/2,size.height),w,pathEffect=dashed)
                 drawLine(rule,Offset(0f,size.height-w/2),Offset(size.width,size.height-w/2),w,pathEffect=dashed)
                 if(firstColumn)drawLine(rule,Offset(w/2,0f),Offset(w/2,size.height),w,pathEffect=dashed)
-                if(day?.over==true&&amount!=null){
+                if((day?.over==true||day?.most==true)&&amount!=null){
                     // A quick pen loop around the figure, open at the top like a hand-drawn circle.
                     val l=3.dp.toPx();val r=size.width-3.dp.toPx();val top=size.height-28.dp.toPx();val bottom=size.height-2.dp.toPx();val mid=(top+bottom)/2
                     drawPath(Path().apply{moveTo(l+3.dp.toPx(),mid);cubicTo(l,top,r,top-2.dp.toPx(),r-1.dp.toPx(),mid-1.dp.toPx());cubicTo(r+1.dp.toPx(),bottom+1.dp.toPx(),l+4.dp.toPx(),bottom,l+1.dp.toPx(),mid+1.dp.toPx());cubicTo(l,mid-5.dp.toPx(),l+9.dp.toPx(),top+2.dp.toPx(),l+17.dp.toPx(),top+1.dp.toPx())},t.warm,style=Stroke(1.3.dp.toPx(),cap=StrokeCap.Round))
@@ -261,9 +278,6 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 if(day!=null){
                     YText(day.date.dayOfMonth.toString(),11,Modifier.padding(start=4.dp,top=3.dp),color=if(today)t.ink else if(future)Color(0xffc5bda8) else t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
                     if(today)YText("★",11,Modifier.align(Alignment.TopEnd).padding(end=4.dp,top=2.dp),color=t.warm,lineHeightMultiplier=1.3f,cssLineBox=true)
-                    else if(day.most&&amount!=null)Box(Modifier.align(Alignment.TopEnd).padding(end=1.dp,top=2.dp).rotate(14f).size(22.dp).border(1.3.dp,t.warm.copy(alpha=.85f),CircleShape),contentAlignment=Alignment.Center){
-                        YText("最多",7,color=t.warm.copy(alpha=.85f),lineHeightMultiplier=1.1f,cssLineBox=true)
-                    }
                     if(amount!=null)CellAmount(amount,if(day.over)t.warm else t.ink,13,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=8.dp),TextAlign.Center)
                     if(selected)Box(Modifier.align(Alignment.TopCenter).offset(y=(-6).dp).fillMaxWidth().padding(horizontal=2.dp).height(12.dp).rotate(-3f).background(Color(0x8c96beb4)))
                 }
@@ -279,8 +293,8 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                     else Modifier.background(if(selected)Color(0xffd9b78f) else t.line,shape).padding(bottom=if(selected)4.dp else 2.dp).background(fill,shape))
                 .then(if(selected)Modifier.border(2.dp,t.accent,shape) else Modifier).then(click)){
                 val number=day.date.dayOfMonth.toString()
-                if(today)YText(number,10,Modifier.padding(start=5.dp,top=5.dp).background(t.accent,RoundedCornerShape(8.dp)).padding(horizontal=5.dp),color=Color.White,lineHeightMultiplier=1.4f,cssLineBox=true)
-                else YText(number,10,Modifier.padding(start=6.dp,top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
+                if(today)YText(number,11,Modifier.padding(start=5.dp,top=5.dp).background(t.accent,RoundedCornerShape(8.dp)).padding(horizontal=5.dp),color=Color.White,lineHeightMultiplier=1.4f,cssLineBox=true)
+                else YText(number,11,Modifier.padding(start=6.dp,top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
                 if(!future&&day.level>0)Row(Modifier.align(Alignment.TopEnd).padding(end=5.dp,top=7.dp),horizontalArrangement=Arrangement.spacedBy(1.5.dp)){repeat(day.level){Box(Modifier.size(5.dp).background(Color(0xffc8925a),CircleShape))}}
                 if(amount!=null)CellAmount(amount,if(day.over)t.accent else t.ink,11,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=3.dp,end=3.dp,bottom=6.dp),TextAlign.Center,FontWeight.Medium)
             }
@@ -293,9 +307,8 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 .then(if(day!=null)Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx())} else Modifier).then(click)){
                 if(day!=null){
                     val number=day.date.dayOfMonth.toString().padStart(2,'0')
-                    YText(number,10,Modifier.padding(start=4.dp,top=6.dp).then(if(today)Modifier.drawBehind{drawLine(t.accent,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())} else Modifier),number=true,
+                    YText(number,11,Modifier.padding(start=4.dp,top=6.dp).then(if(today)Modifier.drawBehind{drawLine(if(selected)t.soft else t.accent,Offset(0f,size.height),Offset(size.width,size.height),2.dp.toPx())} else Modifier),number=true,
                         color=if(selected)t.soft else if(today)t.ink else if(future)t.line else t.muted,lineHeightMultiplier=1.2f,cssLineBox=true)
-                    if(today)YText("TODAY",6,Modifier.align(Alignment.TopEnd).padding(end=4.dp,top=8.dp),color=if(selected)t.soft else t.accent,letterSpacing=1f,lineHeightMultiplier=1.2f,cssLineBox=true)
                     if(amount!=null){
                         CellAmount(amount,if(selected)(if(day.over)Color(0xfff3c4b6) else t.bg) else if(day.over)t.warm else t.ink,12,Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=13.dp),TextAlign.End)
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=6.dp).height(4.dp).background(track).border(.5.dp,trackLine)){
@@ -310,14 +323,10 @@ private fun compactAmount(currency:Currency,minor:Long):String {
 
 @Composable private fun CalendarLegend(dailyBudget:String?,zeroBudget:Boolean) {
     val t=LocalYohaku.current
-    val size=when(t.id){"journal"->11;"objects"->9;else->8}
+    val size=11
     Row(Modifier.fillMaxWidth().padding(top=if(t.id=="objects")12.dp else 10.dp).testTag("calendar-legend"),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
         when(t.id){
-            "journal"->{
-                YText("★ "+word("今天","今日"),size,color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
-                if(zeroBudget)YText(word("零预算 · 正支出即超出","予算ゼロ・支出があれば超過"),size,color=t.warm) else if(dailyBudget!=null)YText("◯ "+word("超出日均 ","1日平均超え ")+dailyBudget,size,color=t.warm,lineHeightMultiplier=1.4f,cssLineBox=true)
-                YText(word("胶带＝正在看的那天","テープ＝表示中の日"),size,color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
-            }
+            "journal"->if(zeroBudget)YText(word("零预算 · 有支出即超出","予算ゼロ・支出があれば超過"),size,color=t.warm) else if(dailyBudget!=null)YText("◯ "+word("超出日均 ","1日平均超え ")+dailyBudget,size,color=t.warm,lineHeightMultiplier=1.4f,cssLineBox=true)
             "objects"->{
                 listOf(Color(0xfffbf0de) to word("少","少"),Color(0xfff5e0bf) to word("中","中"),Color(0xffeccaa0) to (if(zeroBudget)word("正支出即超出","支出があれば超過") else if(dailyBudget!=null)word("超出日均 ","1日平均超え ")+dailyBudget else word("多","多"))).forEach{(color,label)->
                     Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(12.dp).background(color,RoundedCornerShape(4.dp)).border(1.dp,t.line,RoundedCornerShape(4.dp)));YText(label,size,Modifier.padding(start=4.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)}
@@ -328,7 +337,6 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                     Box(Modifier.size(22.dp,4.dp).background(t.ink.copy(alpha=.09f)).border(.5.dp,t.ink.copy(alpha=.22f))){Box(Modifier.fillMaxWidth(.55f).fillMaxHeight().background(t.ink))}
                     YText(if(zeroBudget)word("零预算 · 正支出即满格超出","予算ゼロ・支出があれば満タンで超過")else if(dailyBudget!=null)word("满格＝日均预算 ","満タン＝1日の予算 ")+dailyBudget else word("满格＝本月最多的一天","満タン＝今月最多の日"),size,Modifier.padding(start=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
                 }
-                if(dailyBudget!=null)Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(22.dp,4.dp).background(t.warm));YText(word("超出","超過"),size,Modifier.padding(start=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)}
             }
         }
     }
@@ -365,7 +373,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 }
             }
             YText("${day.monthValue}/${day.dayOfMonth} $weekday",11,Modifier.offset(x=16.dp,y=(-13).dp).background(Color(0xff8f4c34),RoundedCornerShape(10.dp)).padding(bottom=2.dp).background(t.accent,RoundedCornerShape(10.dp)).padding(horizontal=12.dp,vertical=5.dp),color=Color.White,lineHeightMultiplier=1.4f,cssLineBox=true)
-            YText(word("支出 ","支出 ")+spent.display(),10,Modifier.align(Alignment.TopEnd).offset(x=(-16).dp,y=(-10).dp).background(t.soft,RoundedCornerShape(9.dp)).padding(horizontal=10.dp,vertical=4.dp),number=true,lineHeightMultiplier=1.4f,cssLineBox=true)
+            YText(word("支出 ","支出 ")+spent.display(),11,Modifier.align(Alignment.TopEnd).offset(x=(-16).dp,y=(-10).dp).background(t.soft,RoundedCornerShape(9.dp)).padding(horizontal=10.dp,vertical=4.dp),number=true,lineHeightMultiplier=1.4f,cssLineBox=true)
         }
         else->Column(Modifier.fillMaxWidth().padding(top=8.dp).testTag("calendar-day-panel")){
             LedgerDayHeader(day.toString(),spent)

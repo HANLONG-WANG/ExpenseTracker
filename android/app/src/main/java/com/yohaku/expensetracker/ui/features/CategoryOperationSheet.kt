@@ -1,0 +1,81 @@
+package com.yohaku.expensetracker.ui.features
+
+import com.yohaku.expensetracker.ui.haptics.*
+import androidx.compose.runtime.*
+import androidx.room.withTransaction
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.CategoryEntity
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.theme.*
+
+/**
+ * Moving or deleting a category. A move that changes no budget figure is applied at once; everything else shows its consequence first.
+ * [also] runs in the same transaction, so a rename saved together with a move is never half applied.
+ */
+@Composable internal fun CategoryOperationSheet(s:BookSnapshot,c:CategoryEntity,vm:AppViewModel,operation:CategoryOperation,parentId:String?,onBack:()->Unit,onDone:()->Unit,also:(suspend ()->Unit)?=null) {
+    val t=LocalYohaku.current
+    val deleting=operation==CategoryOperation.MERGE_DELETE
+    var target by remember(c.id){mutableStateOf<String?>(null)}
+    var policy by remember(c.id){mutableStateOf(CategoryBudgetPolicy.KEEP_TARGET)}
+    // Null until the first look: an unused category can simply be deleted, a used one needs somewhere to move to.
+    var used by remember(c.id){mutableStateOf<Boolean?>(null)}
+    var review by remember(c.id){mutableStateOf<CategoryOperationReview?>(null)}
+    var refreshed by remember{mutableStateOf(false)}
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val scroll=rememberScrollState()
+    LaunchedEffect(review){scroll.scrollTo(0)}
+    val ids=setOf(c.id)+s.categories.filter{it.parentId==c.id}.map{it.id}
+    val currency=Currency.valueOf(s.book.currency)
+    @Composable fun money(n:Long?)=n?.let{Money(currency,it).display()}?:word("未设置","未設定")
+    suspend fun look(op:CategoryOperation)=vm.repository.previewCategoryOperation(s.book.id,c.id,op,if(op==CategoryOperation.REPARENT)parentId else if(op==CategoryOperation.MERGE_DELETE)target else null,policy)
+    fun commit(value:CategoryOperationReview) {
+        var saved=false
+        vm.execute(onSuccess={if(saved){vm.haptic(if(value.operation==CategoryOperation.REPARENT)Haptic.Done else Haptic.Removed);onDone()}}) {
+            saved=vm.repository.db.withTransaction{vm.repository.commitCategoryOperation(value).also{if(it)also?.invoke()}}
+            if(!saved){review=look(value.operation);refreshed=true;vm.haptic(Haptic.Warning)}
+            else vm.reminders?.rebuildSafely(false)
+        }
+    }
+    LaunchedEffect(c.id) {
+        if(deleting)vm.execute{val empty=look(CategoryOperation.DELETE_EMPTY);used=empty.deletionBlocked;if(!empty.deletionBlocked)review=empty}
+        else vm.execute(onSuccess={review?.takeIf{it.projections.isEmpty()&&it.budgetChanges.let{(a,b)->a.isEmpty()&&b.isEmpty()}}?.let(::commit)}){review=look(operation)}
+    }
+    val value=review
+    YSheet(if(deleting)word("删除「${c.name}」","「${c.name}」を削除")else word("移动「${c.name}」","「${c.name}」を移動"),{if(!busy){if(deleting&&used==true&&review!=null)review=null else onBack()}},scrollState=scroll,danger=deleting) {
+        if(value==null&&used==true) {
+            val options=s.categories.filter{it.id !in ids&&it.kind==c.kind&&s.categoryEnabled(it.id)}
+            YSelect(word("记录移到","記録の移動先"),target,listOf(null to word("请选择","選択してください"))+options.map{it.id as String? to s.path(it.id)},{target=it},Modifier.testTag("category-operation-target"))
+            if(s.budgets.any{it.categoryId in ids&&it.amountMinor!=null}||s.activityBudgets.any{it.categoryId in ids})
+                YSelect(word("原有预算","元の予算"),policy,listOf(CategoryBudgetPolicy.KEEP_TARGET to word("不保留","残さない"),CategoryBudgetPolicy.COMBINE to word("并入目标预算","移動先に合算")),{policy=it},Modifier.testTag("category-budget-policy"))
+            YButton(word("下一步","次へ"),{vm.execute{review=look(CategoryOperation.MERGE_DELETE);refreshed=false}},Modifier.testTag("category-operation-preview"),primary=true,enabled=!busy&&target!=null)
+        } else if(value!=null) {
+            val moved=value.targetId?.let(s::path).orEmpty()
+            if(value.operation!=CategoryOperation.REPARENT)YText(
+                if(value.operation==CategoryOperation.DELETE_EMPTY)if(ids.size>1)word("「${c.name}」和 ${ids.size-1} 个子分类将被永久删除，不可撤销","「${c.name}」と子カテゴリ ${ids.size-1} 件を完全に削除します。元に戻せません")else word("「${c.name}」将被永久删除，不可撤销","「${c.name}」を完全に削除します。元に戻せません")
+                else word("「${c.name}」将被删除，${value.recordCount} 条记录移到「$moved」，不可撤销","「${c.name}」を削除し、記録 ${value.recordCount} 件を「$moved」へ移します。元に戻せません"),
+                t.type.section,Modifier.testTag("category-operation-consequence"),color=t.danger,lineHeightMultiplier=1.5f)
+            if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12,color=t.warm)
+            val counts=listOf(word("子分类","子カテゴリ") to ids.size-1,word("记录（含回收站）","記録（ごみ箱を含む）") to value.recordCount,word("周期账单","定期支払") to value.recurrenceCount,
+                word("周期安排","定期予定") to value.occurrenceCount,word("记账模板","記録テンプレート") to value.templateCount,word("草稿","下書き") to value.draftCount).filter{it.second>0}
+            if(value.operation!=CategoryOperation.DELETE_EMPTY&&counts.isNotEmpty())RecordFacts(counts.map{(label,n)->label to n.toString()},audit=true)
+            value.projections.forEach{p->
+                YText("${p.month} · ${s.path(p.categoryId)}",12)
+                RecordFacts(listOfNotNull(Triple(word("分类消费","カテゴリ支出"),p.before.spentMinor,p.after.spentMinor),Triple(word("预算","予算"),p.before.limitMinor,p.after.limitMinor),Triple(word("待付预留","支払い待ち"),p.before.reserveMinor,p.after.reserveMinor))
+                    .filter{it.second!=it.third}.map{(label,before,after)->label to "${money(before)} → ${money(after)}"},audit=true)
+            }
+            val (oldActivity,newActivity)=value.activityBudgetChanges
+            (oldActivity.map{it.activityId}+newActivity.map{it.activityId}).distinct().forEach{id->
+                YText(s.activities.first{it.id==id}.name,13)
+                oldActivity.filter{it.activityId==id}.forEach{YText("− ${s.path(it.categoryId)} · ${money(it.amountMinor)}",12)}
+                newActivity.filter{it.activityId==id}.forEach{YText("＋ ${s.path(it.categoryId)} · ${money(it.amountMinor)}",12)}
+            }
+            YButton(when(value.operation){CategoryOperation.MERGE_DELETE->word("移动记录并删除","記録を移して削除");CategoryOperation.DELETE_EMPTY->word("永久删除","完全に削除");else->word("移动","移動")},
+                {commit(value)},Modifier.testTag("confirm-category-operation"),primary=true,enabled=!busy,danger=deleting)
+        }
+    }
+}
