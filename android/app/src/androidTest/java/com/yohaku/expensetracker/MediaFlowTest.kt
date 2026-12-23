@@ -486,7 +486,7 @@ class MediaFlowTest {
             val ids=runBlocking{(1..3).map{repo.importMedia(book,draft.mediaSession,"receipt-$it.jpg","image/jpeg",true,true){bytes.inputStream()}.id}}
             ui.runOnIdle{vm.changeEntry(book,vm.entry.value!!.copy(receiptFileIds=ids))};ui.waitUntil{!vm.busy.value}
             receiptAction("media-receipt-process-${ids[0]}").assertIsDisplayed()
-                .assertTextContains(if(language=="ja")"補正する"else"处理这张",substring=true)
+                .assertTextContains(if(language=="ja")"切り抜き"else"裁剪",substring=true)
             ui.onNodeWithTag("media-receipt-next-${ids[0]}").assertIsEnabled()
             ui.onNodeWithTag("media-receipt-remove-${ids[0]}").assertIsDisplayed()
             if(visualEnabled()) {
@@ -600,7 +600,7 @@ class MediaFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("media-image").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("media-image").performTouchInput{pinch(center,center+androidx.compose.ui.geometry.Offset(5f,5f),center-androidx.compose.ui.geometry.Offset(70f,70f),center+androidx.compose.ui.geometry.Offset(70f,70f))}
             ui.waitUntil(10000){ui.onNodeWithTag("media-image").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]!="100%"}
-            tap(text("重置缩放","拡大をリセット"))
+            ui.onNodeWithTag("media-image-zoom").assert(hasContentDescription(text("还原","元のサイズ"))).performClick()
             ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"100%"));shot("$theme-$language-image");closePreview()
             val audio=saved.files.first{it.id in d.attachmentIds&&it.mime=="audio/wav"}
             openFile(audio.id)
@@ -625,7 +625,7 @@ class MediaFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithText(text("没有可以打开此格式的应用","この形式を開くアプリがありません"),substring=true).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("media-preview-error").assertTextEquals(text("没有可以打开此格式的应用","この形式を開くアプリがありません"))
             externalShot("$theme-$language-no-viewer")
-            ui.onNodeWithTag("media-preview-back").performScrollTo().performClick()
+            closePreview()
             ui.waitUntil(10000){ui.onAllNodesWithTag("media-external-cover").fetchSemanticsNodes().isEmpty()}
             val document=saved.files.first{it.id in d.attachmentIds&&it.mime=="application/x-yohaku-verification"}
             openFile(document.id)

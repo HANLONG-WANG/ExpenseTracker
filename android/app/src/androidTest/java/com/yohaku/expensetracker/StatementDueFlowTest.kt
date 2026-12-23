@@ -409,7 +409,7 @@ class StatementDueFlowTest {
             ui.revealOnPage("statement-summary").performScrollTo();shot("$theme-$language-batch-counts")
             ui.revealOnPage("statement-matched-toggle").performClick()
             ui.revealOnPage("statement-open-record-${row.row_id}").performClick()
-            tap("record-edit-button")
+            ui.entryAction("record-edit-button").performClick()
             ui.runOnIdle{vm.changeEntry(book,requireNotNull(vm.entry.value).copy(note="照合メモ"))}
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.route.value=="statements" || vm.entryReview.value!=null}

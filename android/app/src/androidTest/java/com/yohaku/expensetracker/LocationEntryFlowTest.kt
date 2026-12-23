@@ -41,6 +41,12 @@ class LocationEntryFlowTest {
         ui.waitUntil(10000){pending=source.requests.tryReceive().getOrNull();pending!=null}
         return pending!!
     }
+    /** Working and failed positions are read from the mark beside the merchant field. */
+    private fun waitLocate(label:String)=ui.waitUntil(10000){ui.onAllNodes(hasTestTag("entry-locate") and hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty()}
+    private fun waitWithoutCandidates(vm:AppViewModel) {
+        ui.waitUntil(10000){vm.entry.value?.capturedPlace?.latitude==0.0}
+        ui.onAllNodes(SemanticsMatcher("located merchant"){it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.TestTag){null}?.startsWith("located-merchant-")==true}).assertCountEquals(0)
+    }
     private fun visible(tag:String):SemanticsNodeInteraction {
         val node=ui.onNodeWithTag(tag).performScrollTo();ui.waitForIdle()
         val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
@@ -84,38 +90,39 @@ class LocationEntryFlowTest {
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
                 ui.runOnIdle{vm.changeEntry(b,draft());vm.navigate("entry")}
                 val request=nextRequest(source)
-                ui.waitUntil(10000){ui.onAllNodesWithTag("foreground-location-status").fetchSemanticsNodes().isNotEmpty()}
-                visible("entry-location");shot("$theme-$language-locating")
+                waitLocate(if(language=="ja")"現在地を取得中"else"正在定位")
+                visible("entry-locate");shot("$theme-$language-locating")
                 request.complete(LocationFix(35.0,139.0,10.0))
                 ui.waitUntil(10000){vm.entry.value?.merchantId==merchant}
                 assertEquals("喫茶 原名",vm.entry.value!!.merchant)
                 assertFalse(vm.entry.value!!.merchantManuallyEdited)
-                visible("entry-location")
+                visible("entry-locate")
                 shot("$theme-$language")
                 val today=java.time.LocalDate.now(repo.clock).toString();val yesterday=java.time.LocalDate.now(repo.clock).minusDays(1).toString()
                 ui.runOnIdle{vm.changeEntry(b,vm.entry.value!!.copy(date=yesterday))}
-                ui.onNodeWithTag("entry-location-historical").assertExists();ui.onNodeWithTag("entry-location").assertDoesNotExist()
+                ui.onNodeWithTag("entry-location").assertDoesNotExist()
                 assertNull(vm.entry.value!!.merchantId);assertEquals("",vm.entry.value!!.merchant);assertTrue(source.requests.tryReceive().isFailure)
                 val candidates=(vm.state.value as AppState.Ready).snapshot!!.merchantCandidates(35.0,139.0,10.0)
                 ui.runOnIdle{vm.offerLocatedMerchant(b,vm.entry.value!!.mediaSession,candidates)};assertNull(vm.entry.value!!.merchantId)
-                visible("entry-location-historical");shot("$theme-$language-historical")
+                shot("$theme-$language-historical")
                 ui.runOnIdle{vm.changeEntry(b,vm.entry.value!!.copy(date=today))}
                 nextRequest(source).complete(LocationFix(35.0,139.0,10.0));ui.waitUntil(10000){vm.entry.value?.merchantId==merchant}
                 ui.runOnIdle{vm.changeEntry(b,vm.entry.value!!.copy(merchantManuallyEdited=true,date=yesterday))};assertEquals(merchant,vm.entry.value!!.merchantId)
                 recorder.clear()
                 ui.runOnIdle{vm.changeEntry(b,draft())}
                 nextRequest(source).completeExceptionally(LocationException(LocationFailure.PERMISSION))
-                ui.waitUntil(10000){ui.onAllNodes(hasTestTag("foreground-location-status") and hasText(if(language=="ja")"未許可"else"未授权",substring=true)).fetchSemanticsNodes().isNotEmpty()}
-                visible("entry-location");shot("$theme-$language-denied")
+                waitLocate(if(language=="ja")"位置を取得できません。理由を見る"else"定位失败，查看原因")
                 ui.waitForIdle();assertTrue(recorder.calls.isEmpty())
                 visible("entry-locate").performClick()
+                visible("foreground-location-status").assertTextContains(if(language=="ja")"許可されていません"else"未授权",substring=true);shot("$theme-$language-denied")
+                visible("location-retry").performClick();recorder.clear()
                 nextRequest(source).completeExceptionally(LocationException(LocationFailure.TIMEOUT))
                 ui.waitUntil(10000){recorder.calls.isNotEmpty()}
                 assertEquals(listOf(Triple(theme,Haptic.Error,1f)),recorder.calls.toList())
                 ui.runOnIdle{vm.changeEntry(b,draft())}
                 nextRequest(source).complete(LocationFix(0.0,0.0,10.0))
-                ui.waitUntil(10000){ui.onAllNodesWithTag("location-no-candidates").fetchSemanticsNodes().isNotEmpty()}
-                visible("entry-location");shot("$theme-$language-none")
+                waitWithoutCandidates(vm)
+                visible("entry-locate");shot("$theme-$language-none")
                 ui.runOnIdle{vm.navigate("merchants")}
                 ui.onNodeWithTag("merchant-locate").performScrollTo().performClick()
                 nextRequest(source).complete(LocationFix(35.0,139.0,10.0))
@@ -124,7 +131,7 @@ class LocationEntryFlowTest {
             }
             ui.runOnIdle{vm.changeEntry(b,draft());vm.navigate("entry")}
             val pending=nextRequest(source)
-            val field="field-お店 / 買ったもの"
+            val field="field-お店"
             visible(field).performTextReplacement("手入力の原名")
             pending.complete(LocationFix(35.0,139.0,10.0))
             ui.waitUntil(10000){ui.onAllNodesWithTag("located-merchant-$merchant").fetchSemanticsNodes().isNotEmpty()}
@@ -150,11 +157,12 @@ class LocationEntryFlowTest {
             assertEquals("",vm.entry.value!!.merchant)
             ui.runOnIdle{vm.changeEntry(b,draft())}
             nextRequest(source).complete(LocationFix(0.0,0.0,10.0))
-            ui.waitUntil(10000){ui.onAllNodesWithTag("location-no-candidates").fetchSemanticsNodes().isNotEmpty()}
+            waitWithoutCandidates(vm)
             assertEquals("",vm.entry.value!!.merchant)
             ui.runOnIdle{vm.changeEntry(b,draft())}
             nextRequest(source).completeExceptionally(LocationException(LocationFailure.TIMEOUT))
-            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("foreground-location-status") and hasText("タイムアウト",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            waitLocate("位置を取得できません。理由を見る");visible("entry-locate").performClick()
+            visible("foreground-location-status").assertTextContains("タイムアウト",substring=true)
             assertEquals("",vm.entry.value!!.merchant)
             ui.runOnIdle{vm.changeEntry(b,draft())}
             val background=nextRequest(source)
@@ -162,7 +170,7 @@ class LocationEntryFlowTest {
             ui.waitUntil(10000){background.isCancelled}
             ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
             nextRequest(source).complete(LocationFix(0.0,0.0,10.0))
-            ui.waitUntil(10000){ui.onAllNodesWithTag("location-no-candidates").fetchSemanticsNodes().isNotEmpty()}
+            waitWithoutCandidates(vm)
             ui.runOnIdle{vm.changeEntry(b,draft())}
             val abandoned=nextRequest(source)
             ui.runOnIdle{vm.navigate("home")}

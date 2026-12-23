@@ -104,7 +104,7 @@ class FinancialOutlookFlowTest {
             runBlocking{repo.saveDraft(book,EntryDraft(kind=EntryKind.INCOME,accountId=other,amount="42",date="2026-10-25",note="unfinished"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft?.note=="unfinished"}
             tapTag("cash-risk-open-$bank");tapTag("risk-actual-income-$bank")
-            ui.onNodeWithText(text("继续这笔草稿","下書きを続ける")).performClick()
+            ui.onNodeWithTag("draft-resume").performClick()
             ui.waitUntil(10000){vm.entry.value?.note=="unfinished"}
             assertEquals(other,vm.entry.value!!.accountId);assertEquals("42",vm.entry.value!!.amount)
             ui.runOnIdle{vm.leaveEntry(book,false,"home")}
@@ -139,12 +139,8 @@ class FinancialOutlookFlowTest {
             assertTrue(snapshot.events.isEmpty());assertEquals(100L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(600L,snapshot.expectedIncomes.single().amountMinor)
             tapTag("cash-risk-open-$bank");tapTag("risk-transfer-$bank")
             ui.waitUntil(10000){vm.entry.value?.toAccountId==bank}
-            textField(text("实际扣款总额","実際の出金総額")+" · JPY").performScrollTo().performTextReplacement("400")
-            tapTag("select-trigger-"+text("资金状态","資金の状態"))
-            ui.onNodeWithText(text("已转出，已到账","出金・入金済")).performScrollTo().performClick()
-            ui.onNode(hasText(text("保存这笔转账","この振替を保存")) and hasClickAction()).performScrollTo().performClick()
-            ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
-            ui.onNode(hasText(text("确认并保存","確認して保存")) and hasClickAction()).performScrollTo().performClick()
+            textField(text("转出金额","出金額")+" · JPY").performScrollTo().performTextReplacement("400")
+            ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value&&vm.route.value=="ledger"}
             ui.onNodeWithTag("nav-accounts").performClick();tapTag("accounts-forecast")
             ui.waitUntil(10000){ui.onAllNodesWithTag("forecast-budget").fetchSemanticsNodes().isNotEmpty()&&ui.onAllNodesWithTag("cash-risk-$bank").fetchSemanticsNodes().isEmpty()}

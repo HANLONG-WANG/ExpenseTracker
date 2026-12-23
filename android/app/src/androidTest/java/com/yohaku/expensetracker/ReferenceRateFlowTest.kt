@@ -97,7 +97,7 @@ class ReferenceRateFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             val snapshot=(vm.state.value as AppState.Ready).snapshot!!
             ui.runOnIdle{vm.navigate("accounts");vm.startTransfer(snapshot,bank)}
-            val amountLabel=text("实际扣款总额","実際の出金総額")+" · JPY"
+            val amountLabel=text("转出金额","出金額")+" · JPY"
             val field=textField(amountLabel);field.performScrollTo()
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-$amountLabel")
             field.performTextReplacement("10000")
@@ -106,19 +106,21 @@ class ReferenceRateFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-rate-ime")
             }
-            tapTag("select-trigger-"+text("资金状态","資金の状態"));ui.onNodeWithText(text("已转出，已到账","出金・入金済")).performClick()
-            textField(text("实际到账净额","実際の入金純額")+" · CNY").performScrollTo().performTextReplacement("395")
-            quoted="0.05";tapTag("rate-refresh-JPY-CNY")
-            ui.waitUntil(10000){ui.onAllNodesWithText("1 JPY = 0.05 CNY").fetchSemanticsNodes().isNotEmpty()}
+            tapTag("transfer-to-confirmed")
+            textField(text("到账金额","入金額")+" · CNY").performScrollTo().performTextReplacement("395")
+            // Both sides are the user's own figures now: the row shows the combined rate and offers no estimate.
+            ui.onNodeWithTag("rate-row-toggle").assert(hasText(text("综合","総合")+" 1 JPY = 0.0395 CNY"))
+            val asked=requests.size;quoted="0.05";tapTag("rate-refresh-JPY-CNY")
+            ui.waitUntil(10000){requests.size>asked};ui.waitForIdle()
             assertEquals("10000",vm.entry.value!!.amount);assertEquals("395",vm.entry.value!!.toAmount)
             assertEquals("0.04",vm.entry.value!!.referenceRates.single().rate)
-            ui.onNodeWithTag("rate-use-JPY-CNY").assertIsNotEnabled()
+            tapTag("rate-row-toggle");ui.onNodeWithTag("rate-use-JPY-CNY").assertDoesNotExist()
             shot("$theme-$language-rate-confirmed")
             offline=true;tapTag("rate-refresh-JPY-CNY")
             ui.waitUntil(10000){ui.onAllNodesWithText(text("网络不可用","ネットワーク未接続"),substring=true).fetchSemanticsNodes().isNotEmpty()}
             assertEquals("395",vm.entry.value!!.toAmount);shot("$theme-$language-rate-offline")
             fun tapText(label:String){ui.onNode(hasText(label) and hasClickAction()).performScrollTo().performClick();ui.waitForIdle()}
-            tapText(text("保存这笔转账","この振替を保存"))
+            ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             tapText(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
@@ -162,12 +164,11 @@ class ReferenceRateFlowTest {
                 shot("$theme-$language-rate-entry-ime")
             }
             textField(text("入账金额","計上額")+" · JPY").performScrollTo().performTextReplacement("2400")
-            quoted="30";tapTag("rate-refresh-USD-JPY")
-            ui.waitUntil(10000){ui.onAllNodesWithText("1 USD = 30 JPY").fetchSemanticsNodes().isNotEmpty()}
+            val asked=requests.size;quoted="30";tapTag("rate-refresh-USD-JPY")
+            ui.waitUntil(10000){requests.size>asked};ui.waitForIdle()
             textField(originalLabel).performScrollTo().performTextReplacement("120")
             assertEquals("2400",vm.entry.value!!.accountAmount)
-            val status=text("入账金额状态","計上額の状態")
-            tapTag("select-trigger-$status");tapTag("select-option-$status-0")
+            tapTag("entry-settlement-confirmed")
             ui.onNodeWithTag("rate-use-USD-JPY").assertDoesNotExist()
             val confirmedDraft=vm.entry.value!!
             tapTag("entry-currency-USD")
@@ -180,14 +181,14 @@ class ReferenceRateFlowTest {
             assertEquals(2500L,saved.settlements.single().expectedAccountMinor)
             assertEquals("25",repo.json.decodeFromString<List<com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot>>(saved.settlements.single().referenceRatesJson!!).single().rate)
             ui.runOnIdle{vm.editEntry(saved,saved.events.single())}
-            tapTag("select-trigger-$status");tapTag("select-option-$status-1")
+            tapTag("entry-settlement-confirmed")
             tapTag("date-field-1")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             tapTag("entry-currency-JPY")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
             assertFalse(vm.entry.value!!.settlementConfirmed)
-            tapTag("select-trigger-$status");shot("$theme-$language-same-currency-pending")
-            tapTag("select-option-$status-0");assertTrue(vm.entry.value!!.settlementConfirmed)
+            shot("$theme-$language-same-currency-pending")
+            tapTag("entry-settlement-confirmed");assertTrue(vm.entry.value!!.settlementConfirmed)
             assertNull(vm.error.value)
         }
     }
@@ -225,7 +226,7 @@ class ReferenceRateFlowTest {
             ui.onNodeWithTag("rate-refresh-CNY-JPY").assertDoesNotExist()
             ui.onNodeWithTag("field-"+text("本位币统计金额","基準通貨の集計額")+" · JPY").assertDoesNotExist()
             ui.onNodeWithTag("entry-amount").performScrollTo();shot("$theme-$language-entry-yen-from-yuan")
-            ui.onNodeWithTag("entry-manual-rate").performScrollTo();shot("$theme-$language-entry-yen-from-yuan-lower")
+            ui.onNodeWithTag("rate-row-toggle").performScrollTo();shot("$theme-$language-entry-yen-from-yuan-lower")
             choose(card)
             assertEquals("1000",vm.entry.value!!.amount);assertTrue(vm.entry.value!!.settlementConfirmed)
             ui.onNodeWithTag("currency-entry-note").assertDoesNotExist()
@@ -263,26 +264,29 @@ class ReferenceRateFlowTest {
                 vm.startTransfer(snapshot,ids[1],ids[2])
                 vm.changeEntry(book,vm.entry.value!!.copy(feeAmount="100",feeCurrency=Currency.JPY))
             }
-            val amount=textField(text("实际扣款总额","実際の出金総額")+" · JPY")
+            val amount=textField(text("转出金额","出金額")+" · JPY")
             amount.performScrollTo().performTextReplacement("1")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-estimate-error").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitForIdle()
             assertEquals("1",vm.entry.value!!.amount);assertEquals("",vm.entry.value!!.toAmount)
             assertEquals("",vm.entry.value!!.manualRate);assertTrue(vm.entry.value!!.referenceRates.isEmpty())
-            tapTag("rate-use-JPY-CNY")
-            ui.onNodeWithTag("transfer-estimate-error").performScrollTo();shot("$theme-$language-transfer-incomplete-fee")
+            ui.waitUntil(10000){ui.onAllNodesWithText("1 JPY = 0.04 CNY",substring=true).fetchSemanticsNodes().isNotEmpty()}
+            tapTag("rate-row-toggle");tapTag("rate-use-JPY-CNY")
+            val failure=text("费用后预计到账须大于零","手数料控除後の入金見込みは0より大きくしてください")
+            ui.onNodeWithText(failure).performScrollTo();shot("$theme-$language-transfer-incomplete-fee")
             assertEquals("",vm.entry.value!!.toAmount)
             // Changing only the fee conversion must also retry automatic estimation.
             ui.runOnIdle{vm.changeEntry(book,vm.entry.value!!.copy(amount="10000",feeCurrency=Currency.USD,feeAmount="1",feeAccountAmount=""))}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-estimate-error").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitForIdle();assertEquals("",vm.entry.value!!.toAmount)
             textField(text("费用在账户中的金额","口座通貨での手数料額")+" · JPY").performScrollTo().performTextReplacement("100")
             ui.waitUntil(10000){vm.entry.value?.toAmount=="396.00"}
-            ui.onNodeWithTag("transfer-estimate-error").assertDoesNotExist()
-            tapTag("date-field-2")
+            tapTag("entry-manual-rate")
+            val rateDate=hasClickAction() and hasAnyDescendant(hasTestTag("date-icon-"+text("汇率日期","レートの日付")))
+            ui.onNode(rateDate,useUnmergedTree=true).performScrollTo().performClick()
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             tapTag("select-trigger-"+text("转入账户","入金口座"))
             ui.onNode(hasText("JPY target") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
-            ui.onNodeWithTag("date-field-2").assertDoesNotExist()
+            ui.onNode(rateDate,useUnmergedTree=true).assertDoesNotExist()
             assertEquals(ids[3],vm.entry.value!!.toAccountId);assertNull(vm.error.value)
         }
     }

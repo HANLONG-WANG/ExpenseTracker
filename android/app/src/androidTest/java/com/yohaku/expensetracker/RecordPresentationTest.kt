@@ -28,7 +28,7 @@ class RecordPresentationTest{
         val dimensions=File(folder,"dimensions.csv");dimensions.writeText("theme,language,component,width,height\n")
         ui.setContent{YohakuTheme(theme.value,language.value){
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=25.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){
-                RecordCover("喫茶と余白","¥300","2026-10-14",word("支出","支出"),recordId="11111111-2222-4333-8444-555555555555")
+                RecordCover("喫茶と余白","¥300","2026-10-14",word("支出","支出"))
                 RecordFacts(listOf(word("账户","口座") to "随身现金",word("分类","カテゴリ") to "餐饮 / 咖啡",word("备注","メモ") to "午后咖啡 / 午後のコーヒー"))
             }
         }}

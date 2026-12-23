@@ -188,7 +188,7 @@ class ScanReviewFlowTest {
         }
         waitFor("scan-contour-editor")
         ui.onNodeWithTag("scan-render").performClick()
-        ui.waitUntil(30_000) { ui.onAllNodes(hasText("轮廓不足以处理", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(30_000) { ui.onAllNodes(hasText("按这个边框无法裁剪", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(draft, contour())
         for ((t, l) in testLooks(this)) {
             ui.runOnIdle { theme = t; language = l }
@@ -217,7 +217,7 @@ class ScanReviewFlowTest {
         val saved = File(root, "saved.jpg")
         assertTrue(original.renameTo(saved))
         ui.onNodeWithTag("scan-render").performClick()
-        ui.waitUntil(30_000) { ui.onAllNodesWithText("处理失败，可调整轮廓后重新处理").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(30_000) { ui.onAllNodesWithText("处理失败，请调整边框后再应用").fetchSemanticsNodes().isNotEmpty() }
         val before = contour()
         val handle = ui.onNodeWithContentDescription("左边缘控制点 3")
         val action = handle.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "右移" }

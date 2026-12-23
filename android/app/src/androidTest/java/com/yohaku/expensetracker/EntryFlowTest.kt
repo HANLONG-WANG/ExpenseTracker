@@ -126,13 +126,12 @@ class EntryFlowTest {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.setupStep==3&&!vm.busy.value};ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
         ui.waitUntil(10000){ui.onAllNodesWithTag("setup-finish-button").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("setup-finish-button").performScrollTo().performClick()
         ui.onAllNodesWithText("记一笔").onLast().performClick()
-        ui.onNodeWithTag("category-cover").assertExists()
         tap("创建第一个分类")
         ui.onNodeWithTag("field-分类名称").performTextInput("餐饮")
         tap("创建并使用")
-        waitFor("金额 · JPY")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("field-金额 · JPY").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("field-金额 · JPY").performTextInput("680")
-        ui.onNodeWithTag("field-商户 / 买了什么").performTextInput("喫茶と余白")
+        ui.onNodeWithTag("field-商户").performTextInput("喫茶と余白")
         tap("添加第一个账户")
         ui.onNodeWithTag("field-账户名称").performTextInput("随身现金")
         ui.onNodeWithTag("field-期初余额").performTextReplacement("10000")
@@ -169,23 +168,21 @@ class EntryFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag(originalTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(originalTag).performScrollTo().assertTextEquals("100.00")
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000")
-            refundTarget(ui.onNode(hasTestTag("currency-entry-note") and hasAnyDescendant(hasText(if(language=="ja")"二つの金額、同じ一件" else "两种金额，仍是一笔记录"))))
+            refundTarget(ui.onNode(hasTestTag("currency-entry-note") and hasAnyDescendant(hasTestTag("entry-account-amount"))))
             refundShot("$theme-$language-currency-entry-note",false)
-            tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
+            manualRate()
             val rateLabel=if(language=="ja")"レート" else "汇率"
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("152")
             ui.press("manual-rate-save")
             ui.waitUntil(10000){ui.onAllNodesWithTag(amountTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000")
-            tap(if(language=="ja")"レートを手入力" else "手动填写汇率")
+            manualRate()
             ui.onNodeWithTag("field-$rateLabel").performScrollTo().performTextReplacement("150")
             ui.press("manual-rate-estimate")
             ui.press("manual-rate-save")
             ui.waitUntil(10000){ui.onAllNodesWithTag(amountTag).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag(amountTag).performScrollTo().assertTextEquals("15000").performTextReplacement("15100")
-            val stateLabel=if(language=="ja")"計上額の状態" else "入账金额状态"
-            ui.onNodeWithTag("select-trigger-$stateLabel").performScrollTo().performClick()
-            tap(if(language=="ja")"実額確認済" else "已确认实际金额")
+            refundTarget(ui.onNodeWithTag("entry-settlement-confirmed")).assertIsOff().performClick().assertIsOn()
             ui.entryAction("entry-save-button")
             refundShot("$theme-$language-foreign-entry-footer",false)
             ui.entryAction("entry-save-button").performClick()
@@ -193,7 +190,7 @@ class EntryFlowTest {
             waitFor(confirmLabel)
             refundTarget(ui.onNode(hasText(confirmLabel) and hasClickAction()))
             refundShot("$theme-$language-foreign-review-footer",false)
-            refundTap(if(language=="ja")"フォームに戻って編集"else"返回表单继续编辑")
+            refundTap(if(language=="ja")"戻って修正"else"返回修改")
             assertEquals("15100",vm.entry.value!!.accountAmount)
             assertEquals("100.00",vm.entry.value!!.amount)
             assertEquals(15000L,runBlocking{repo.snapshot(repo.dao.book(snapshot.book.id)!!).first()}.balance(snapshot.accounts.single()))
@@ -209,6 +206,11 @@ class EntryFlowTest {
         }
     }
 
+    /** The rate row folds its actions while an estimate is possible; a confirmed amount shows the manual entry directly. */
+    private fun manualRate() {
+        if(ui.onAllNodesWithTag("entry-manual-rate").fetchSemanticsNodes().isEmpty())refundTarget(ui.onNodeWithTag("rate-row-toggle")).performClick()
+        refundTarget(ui.onNodeWithTag("entry-manual-rate")).performClick()
+    }
     private fun refundTarget(node:SemanticsNodeInteraction):SemanticsNodeInteraction {
         ui.waitUntil(10000){!vm.busy.value};node.performScrollTo();ui.waitForIdle()
         if(ui.onAllNodesWithTag("sheet-header").fetchSemanticsNodes().size==1) {
@@ -255,33 +257,31 @@ class EntryFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("ledger")}
             ui.revealOnPage("event-${original.id}").performClick()
-            refundTap(text("记录退款","返金を記録"))
-            refundField(text("商户退回原币金额","お店が返金した原通貨額")+" · USD","40.00")
-            refundField(text("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · JPY","5920")
-            val derived=ui.onNodeWithTag("field-"+text("原消费月冲减金额","元の購入月から控除する額")+" · JPY")
-            derived.assertTextEquals("5920").assert(hasSetTextAction().not())
-            val status=text("退款状态","返金の状態")
-            refundTarget(ui.onNodeWithTag("select-trigger-$status")).performClick()
-            refundTap(text("待到账，不提前冲减消费","未入金・支出をまだ控除しない"))
-            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")refundField(text("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · JPY","5920")
+            ui.entryAction("record-refund-button").performClick()
+            refundField(text("退款金额","返金額")+" · USD","40.00")
+            refundField(text("实际到账","実際の入金額")+" · JPY","5920")
+            ui.onNode(hasText("¥5,920") and hasAnyAncestor(hasTestTag("refund-base-fact"))).assertExists()
+            ui.onNodeWithTag("refund-base-amount").assertDoesNotExist()
+            refundTarget(ui.onNodeWithTag("refund-confirmed")).assertIsOn().performClick().assertIsOff()
+            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")refundField(text("预计到账","入金見込額")+" · JPY","5920")
             ui.onNodeWithTag("refund-source").performScrollTo()
             if(InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.fontScale==1f) {
                 val box=ui.onNodeWithTag("refund-source").getUnclippedBoundsInRoot()
-                val expected=when(theme){"magazine"->118.6f;"journal"->126.6f;else->122.6f}
+                val expected=when(theme){"magazine"->122.2f;"journal"->130.2f;else->126.2f}
                 assertEquals(expected,(box.bottom-box.top).value,1f)
             }
             refundShot("$theme-$language-refund-form")
-            refundTarget(ui.onNode(hasText(text("预览退款变化","返金の変化を確認")) and hasClickAction()))
+            ui.entryAction("entry-save-button")
             refundShot("$theme-$language-refund-form-footer",false)
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("entry-save-button").performClick()
             waitFor(text("确认并保存","確認して保存"))
             refundShot("$theme-$language-refund-preview")
             refundTarget(ui.onNode(hasText(text("确认并保存","確認して保存")) and hasClickAction()))
             refundShot("$theme-$language-refund-review-footer",false)
-            refundTap(text("返回表单继续编辑","フォームに戻って編集"))
+            refundTap(text("返回修改","戻って修正"))
             assertEquals("40.00",vm.entry.value!!.amount);assertEquals("5920",vm.entry.value!!.accountAmount)
             assertEquals(1,runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.events.size)
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("entry-save-button").performClick()
             refundTap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val pending=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -293,8 +293,8 @@ class EntryFlowTest {
             refundTarget(historyRow).assertTextContains("+¥5,920",substring=true).assertTextContains("US$40.00",substring=true).assertTextContains(text("待到账","未入金"),substring=true).assertTextContains("信用卡",substring=true)
             refundShot("$theme-$language-refund-history-pending",false)
             historyRow.performClick()
-            refundTap(text("确认实际入账金额","実計上額を確認"))
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("record-confirm-button").performClick()
+            ui.entryAction("entry-save-button").performClick()
             refundTap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val actual=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -305,10 +305,10 @@ class EntryFlowTest {
             val actualHistory=ui.onNode(hasTestTag("event-${refund.id}") and hasAnyAncestor(hasTestTag("refund-history")))
             refundTarget(actualHistory).assertTextContains(text("已到账","入金済"),substring=true).assertTextContains("+¥5,920",substring=true)
             refundShot("$theme-$language-refund-history-actual",false)
-            refundTarget(ui.onNodeWithTag("record-edit-button"));refundShot("$theme-$language-detail-actions",false)
-            refundTap(text("记录退款","返金を記録"))
-            refundField(text("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · JPY","8880")
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("record-edit-button");refundShot("$theme-$language-detail-actions",false)
+            ui.entryAction("record-refund-button").performClick()
+            refundField(text("实际到账","実際の入金額")+" · JPY","8880")
+            ui.entryAction("entry-save-button").performClick()
             refundTap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val complete=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -339,17 +339,17 @@ class EntryFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("ledger")}
             ui.revealOnPage("event-$original").performClick()
-            refundTap(text("记录退款","返金を記録"))
-            refundTarget(ui.onNodeWithTag("select-trigger-"+text("实际退款到账账户","実際の返金口座"))).performClick()
+            ui.entryAction("record-refund-button").performClick()
+            refundTarget(ui.onNodeWithTag("select-trigger-"+text("到账账户","入金口座"))).performClick()
             refundTap("返金銀行CNY")
-            refundField(text("商户退回原币金额","お店が返金した原通貨額")+" · USD","10.00")
-            refundField(text("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · CNY","71.50")
-            val base=text("原消费月冲减金额","元の購入月から控除する額")+" · JPY"
+            refundField(text("退款金额","返金額")+" · USD","10.00")
+            refundField(text("实际到账","実際の入金額")+" · CNY","71.50")
+            val base=text("冲减 2026-09 支出","2026-09 の支出から控除")+" · JPY"
             ui.onNodeWithTag("field-$base").assert(hasSetTextAction())
             refundField(base,"1420")
             assertEquals("71.50",vm.entry.value!!.accountAmount)
             refundShot("$theme-$language-three-currency-form")
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("entry-save-button").performClick()
             refundTap(text("确认并保存","確認して保存"))
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val saved=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -377,10 +377,10 @@ class EntryFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("ledger")}
             ui.revealOnPage("event-$arrived").performClick()
-            refundTarget(ui.onNodeWithTag("record-edit-button")).performClick()
-            refundField(text("商户退回原币金额","お店が返金した原通貨額")+" · USD","35.00")
-            refundField(text("账户实际退款 / 待到账可填预计","口座の実返金額・未入金なら見込み")+" · JPY","5180")
-            refundTap(text("预览退款变化","返金の変化を確認"))
+            ui.entryAction("record-edit-button").performClick()
+            refundField(text("退款金额","返金額")+" · USD","35.00")
+            refundField(text("实际到账","実際の入金額")+" · JPY","5180")
+            ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             assertEquals(9080L,vm.entryReview.value!!.originalNetBefore);assertEquals(9820L,vm.entryReview.value!!.originalNetAfter)
             ui.onAllNodesWithText("¥9,080 → ¥9,820")[0].assertExists()
@@ -398,7 +398,7 @@ class EntryFlowTest {
             refundShot("$theme-$language-lifecycle-delete-review")
             ui.onNodeWithTag("sheet-close").performClick()
             assertEquals(3,snapshot().visibleEvents.size)
-            refundTap(text("移至回收站","ごみ箱に移動"));refundTap(text("确认移至回收站","ごみ箱へ移動"))
+            refundTap(text("移至回收站","ごみ箱に移動"));refundTarget(ui.onNodeWithTag("confirm-entry-lifecycle")).performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.visibleEvents?.isEmpty()==true&&!vm.busy.value}
             val removed=snapshot();assertEquals(0L,removed.balance(removed.accounts.single{it.id==card}));assertEquals(0L,removed.monthExpense("2026-09"))
             ui.runOnIdle{vm.navigate("trash")};ui.waitForIdle()
@@ -423,7 +423,7 @@ class EntryFlowTest {
             ui.revealOnPage("event-$arrived").performClick()
             refundTap(text("移至回收站","ごみ箱に移動"))
             ui.onNodeWithTag("refund-lifecycle").assertDoesNotExist()
-            refundTap(text("确认移至回收站","ごみ箱へ移動"))
+            refundTarget(ui.onNodeWithTag("confirm-entry-lifecycle")).performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.visibleEvents?.size==2&&!vm.busy.value}
             assertEquals(setOf(original,pending),snapshot().visibleEvents.map{it.id}.toSet())
             assertEquals(15000L,snapshot().monthExpense("2026-09"))

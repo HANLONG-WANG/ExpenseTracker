@@ -451,12 +451,12 @@ class MerchantFlowTest {
             ui.onNodeWithTag("page-back").performScrollTo().performClick()
             expand(merchant)
             ui.onNodeWithTag("merchant-entry-$merchant").performScrollTo().performClick()
-            tap(text("继续这笔草稿","下書きを続ける"))
+            ui.onNodeWithTag("draft-resume").performClick()
             assertEquals(old.mediaSession,vm.entry.value!!.mediaSession);assertEquals("旧草稿",vm.entry.value!!.merchant);assertNull(vm.entry.value!!.merchantId)
             ui.runOnIdle{vm.leaveEntry(book,true,"merchants")};ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             expand(merchant)
             ui.onNodeWithTag("merchant-entry-$merchant").performScrollTo().performClick()
-            tap(text("放弃草稿，记新的一笔","下書きを破棄して新しく記録"))
+            ui.onNodeWithTag("draft-replace").performClick()
             ui.waitUntil(10000){vm.entry.value?.merchantId==merchant&&!vm.busy.value}
             assertEquals("原名店",vm.entry.value!!.merchant)
             ui.onNode(hasText("咖啡") and hasClickAction() and hasAnyAncestor(hasTestTag("category-group-$category"))).performScrollTo().performClick()
@@ -575,10 +575,10 @@ class MerchantFlowTest {
                 vm.changeEntry(book,vm.entry.value!!.copy(categoryId=category,accountId=account,amount="100"))
                 vm.navigate("entry")
             }
-            val input=ui.onNodeWithTag("field-"+text("商户 / 买了什么","お店 / 買ったもの"))
+            val input=ui.onNodeWithTag("field-"+text("商户","お店"))
             input.performScrollTo().performTextReplacement("cafe")
             ui.waitUntil(10000){vm.entry.value?.merchantId==shop}
-            ui.onNodeWithTag("entry-merchant-selected").assertTextContains(text("将关联到已停用商户 Ｃａｆｅ","停止中のお店「Ｃａｆｅ」に関連付けます"),substring=true)
+            ui.onNodeWithText(text("将关联到已停用商户「Ｃａｆｅ」","停止中のお店「Ｃａｆｅ」に関連付けます")).assertExists()
             ui.onNodeWithTag("entry-merchant-selected").performScrollTo();shot("$theme-$language-disabled-merchant")
             input.performScrollTo().performTextReplacement("New shop");assertNull(vm.entry.value!!.merchantId)
             input.performTextReplacement("cafe")
@@ -617,7 +617,7 @@ class MerchantFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate(if(template)"templates"else"recurring")}
             if(template)ui.press("template-$id")else{ui.press("recurrence-rule-$id");ui.press("recurrence-more")}
-            val input=ui.onNodeWithTag("field-商户 / 买了什么")
+            val input=ui.onNodeWithTag("field-商户")
             input.performScrollTo().assertTextEquals("Raw")
             if(userEdited)input.performTextReplacement("My choice")
             val target=runBlocking {

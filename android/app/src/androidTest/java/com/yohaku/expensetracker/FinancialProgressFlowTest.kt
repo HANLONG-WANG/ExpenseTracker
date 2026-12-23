@@ -105,12 +105,12 @@ class FinancialProgressFlowTest {
                 runBlocking{repo.saveDraft(book,EntryDraft(kind=EntryKind.INCOME,accountId=other,amount="42",date="2026-10-25",note="keep"))}
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft?.note=="keep"}
                 tapTag("finance-bank-risk-$bank");tapTag("risk-transfer-$bank")
-                ui.onNodeWithText("继续这笔草稿").performClick()
+                ui.onNodeWithTag("draft-resume").performClick()
                 ui.waitUntil(10000){vm.entry.value?.note=="keep"};assertEquals("42",vm.entry.value!!.amount)
                 ui.runOnIdle{vm.leaveEntry(book,true,"rules")}
                 ui.waitUntil(10000){vm.route.value=="rules"&&!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.draft?.note=="keep"}
                 tapTag("finance-bank-risk-$bank");tapTag("risk-transfer-$bank")
-                ui.onNodeWithText("放弃草稿，记新的一笔").performClick()
+                ui.onNodeWithTag("draft-replace").performClick()
                 ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.TRANSFER}
                 assertEquals(other,vm.entry.value!!.accountId);assertEquals(bank,vm.entry.value!!.toAccountId);assertEquals("",vm.entry.value!!.amount)
                 ui.runOnIdle{vm.leaveEntry(book,false,"rules")}

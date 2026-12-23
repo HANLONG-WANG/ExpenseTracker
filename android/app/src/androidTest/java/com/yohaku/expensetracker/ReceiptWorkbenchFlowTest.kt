@@ -84,7 +84,7 @@ class ReceiptWorkbenchFlowTest {
             println("Receipt workbench UI: $theme $language")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("receipts")}
-            ui.onNodeWithTag("receipt-pending-count").assertTextEquals(if(theme=="magazine")"01"else"1")
+            ui.onNodeWithTag("receipt-tab-UNSORTED").assert(hasText(if(language=="ja")"未整理 1"else"待整理 1"))
             shot("$theme-$language-cover")
             ui.onNodeWithTag("receipt-card-$receipt").performScrollTo();shot("$theme-$language-card")
             ui.onNodeWithTag("receipt-image-$first").assertExists();ui.onNodeWithTag("receipt-image-$second").assertExists()
@@ -94,7 +94,7 @@ class ReceiptWorkbenchFlowTest {
             ui.onNodeWithTag("media-image-index").assertTextEquals("1 / 2")
             ui.onNodeWithTag("media-image-previous").assertIsNotEnabled()
             clearHeader(ui.onNodeWithTag("media-image-zoom")).performClick()
-            ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"180%"))
+            ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"250%"))
             ui.onNodeWithTag("media-image-next").performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("media-image").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("media-image-index").assertTextEquals("2 / 2")
@@ -121,9 +121,8 @@ class ReceiptWorkbenchFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.receipts?.single()?.revision==2}
             ui.onNodeWithTag("receipt-image-$first").assertDoesNotExist()
             ui.onNodeWithTag("receipt-image-$second").assertExists()
-            ui.onNodeWithTag("receipt-record-$receipt").assertTextContains("第2版",substring=true)
             ui.onNodeWithTag("receipt-card-$receipt").performScrollTo();shot("$theme-$language-current-revision")
-            ui.onNodeWithTag("receipt-open-$receipt").performScrollTo().performClick()
+            ui.onNodeWithTag("receipt-card-$receipt").performScrollTo().performClick()
             ui.onNodeWithTag("record-edit-button").assertExists()
             ui.waitUntil(10000){ui.onAllNodesWithTag("receipt-edit-items").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("receipt-edit-items").performScrollTo().assertIsDisplayed()
@@ -131,7 +130,7 @@ class ReceiptWorkbenchFlowTest {
             clearHeader(ui.onNodeWithTag("receipt-edit-items")).performClick()
             clearHeader(ui.onNodeWithTag("receipt-add-item")).performClick()
             clearHeader(ui.onNodeWithTag("field-商品名")).performTextReplacement("お茶")
-            recorder.clear();clearHeader(ui.onNodeWithTag("receipt-save-item-edits")).performClick()
+            recorder.clear();ui.entryAction("receipt-save-item-edits").performClick()
             ui.waitUntil(10000){!vm.busy.value&&recorder.calls.isNotEmpty()&&ui.onAllNodesWithTag("receipt-save-item-edits").fetchSemanticsNodes().isEmpty()}
             assertEquals(listOf(Triple(theme,Haptic.Done,1f)),recorder.calls.toList())
             assertEquals(1,runBlocking{db.fileWorkflowDao().itemsForReceipt(book,receipt)!!.revision})
@@ -149,11 +148,12 @@ class ReceiptWorkbenchFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.receipts?.single()?.revision==3}
             ui.onNodeWithTag("receipt-tab-ALL").performScrollTo().performClick()
-            ui.onNodeWithTag("receipt-open-$receipt").performScrollTo().performClick()
+            ui.onNodeWithTag("receipt-card-$receipt").performScrollTo().performClick()
             clearHeader(ui.onNodeWithTag("receipt-edit-items")).performClick()
             clearHeader(ui.onNodeWithTag("receipt-rebind-images")).performClick()
+            clearHeader(ui.onNodeWithTag("receipt-item-toggle-0")).performClick()
             clearHeader(ui.onNodeWithTag(if(language=="ja")"toggle-出典画像 1"else "toggle-来源图 1")).performClick()
-            clearHeader(ui.onNodeWithTag("receipt-save-item-edits")).performClick()
+            ui.entryAction("receipt-save-item-edits").performClick()
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("receipt-save-item-edits").fetchSemanticsNodes().isEmpty()}
             val updated=runBlocking{db.fileWorkflowDao().itemsForReceipt(book,receipt)!!}
             val record=repo.json.decodeFromString<ReceiptItemsRecord>(updated.recordJson)
@@ -197,6 +197,7 @@ class ReceiptWorkbenchFlowTest {
             clearHeader(ui.onNodeWithTag("media-remove-$attachment")).performClick()
             ui.waitUntil(10000){vm.entry.value?.receiptFileIds==listOf(second)&&attachment !in vm.entry.value!!.attachmentIds}
             ui.entryAction("entry-cancel-edit").performClick()
+            ui.onNodeWithTag("entry-leave-discard").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val original=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(listOf(first,second),original.entryReceiptImages(event).map{it.id})

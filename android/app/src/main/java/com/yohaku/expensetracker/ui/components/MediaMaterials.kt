@@ -68,7 +68,7 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(67.dp,99.dp).rotate(if(t.id=="journal")if(index%2==0)-3f else 3f else if(t.id=="objects")if(index%2==0)-4f else 5f else 0f).shadow(if(t.id=="magazine")0.dp else 3.dp,clip=false).background(Color.White).border(1.dp,t.line)) {
             Box(Modifier.fillMaxSize().testTag("media-receipt-$id").clickable(enabled=enabled,role=Role.Button,onClickLabel=word("预览图片","画像を見る"),onClick=onOpen)) {image()}
-            YText("${index+1}",10,Modifier.align(Alignment.BottomEnd).padding(5.dp).background(t.surface).padding(horizontal=5.dp,vertical=2.dp),number=true)
+            YText("${index+1}",11,Modifier.align(Alignment.BottomEnd).padding(5.dp).background(t.surface).padding(horizontal=5.dp,vertical=2.dp),number=true)
             onRemove?.takeIf{enabled}?.let{MaterialRemove(Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-8).dp),"media-receipt-remove-$id",word("移除这张图片","この画像を削除"),it)}
         }
         // A separate full-width action keeps processing clear of the remove/order controls.

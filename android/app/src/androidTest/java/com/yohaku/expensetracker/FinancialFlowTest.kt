@@ -371,7 +371,7 @@ class FinancialFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("revision-history").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("revision-history").performScrollTo()
             shot("$theme-$language-repayment-history")
-            tapTag("record-edit-button")
+            ui.entryAction("record-edit-button").performClick()
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("2100")
             tapTag("finance-repay-details")
             textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("2000")

@@ -73,9 +73,9 @@ class ProcessRecoveryTest {
         ui.setContent{NativeApp(vm)}
         ui.waitUntil(10000){ui.onAllNodesWithTag("home-resume-draft").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("home-resume-draft").performScrollTo().performClick()
-        waitFor("金额 · JPY")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("field-金额 · JPY").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("777")
-        ui.onNodeWithTag("field-商户 / 买了什么").assertTextEquals("喫茶と余白")
+        ui.onNodeWithTag("field-商户").assertTextEquals("喫茶と余白")
         ui.onNodeWithTag("entry-notes-toggle").performScrollTo().performClick()
         ui.onNodeWithTag("field-备注").performScrollTo().assertTextEquals("继续这一笔")
         runBlocking{

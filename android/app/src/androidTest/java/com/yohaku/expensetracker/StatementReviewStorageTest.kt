@@ -97,6 +97,26 @@ class StatementReviewStorageTest {
         repo.undoLocalReview(book,scope,db.fileWorkflowDao().localUndo(book,scope)!!.token)
         assertEquals(id,db.fileWorkflowDao().decisions(book).first().single().postingId)
     }
+    @Test fun convertingBothHalvesToOneTransferCarriesTheirStatementReviews()=runBlocking {
+        val cash=repo.saveAccount(book,"現金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        val income=repo.saveCategory(book,"収入",EntryKind.INCOME,null)
+        val out=repo.saveEntry(book,draft())
+        val arrived=repo.saveEntry(book,EntryDraft(kind=EntryKind.INCOME,accountId=cash,categoryId=income,amount="1000",date="2026-10-15"))
+        val source=file("950");save(source)
+        val posting=state().reconciliationPostings().single{it.eventId==out}
+        repo.acceptStatementDifference(repo.previewStatementDifference(book,source.file_id,source.rows.single().row_id,posting.postingId,"確認済み"))
+        val before=state();val event=before.events.single{it.id==out}
+        val converted=before.convertedTransferDraft(event).let{before.withTransferCounterpart(it,before.transferCounterparts(it).single())}
+        assertEquals(out,repo.commitEntryReview(book,repo.previewEntry(book,converted)))
+        val after=state()
+        assertEquals(EntryKind.TRANSFER.name,after.visibleEvents.single().kind);assertEquals(out,after.visibleEvents.single().id)
+        assertNotNull(after.events.single{it.id==arrived}.deletedAt)
+        assertEquals(9000L,after.balance(after.accounts.single{it.id==account}));assertEquals(1000L,after.balance(after.accounts.single{it.id==cash}))
+        assertEquals(0L,after.monthExpense("2026-10"))
+        val decisions=db.fileWorkflowDao().decisions(book).first()
+        assertEquals("$out:from",decisions.single().postingId)
+        assertTrue(after.reviewStatements(db.fileWorkflowDao().statements(book).first(),decisions).first().decisions.single().active)
+    }
     @Test fun exactReservationsAndBookAccountDirectionAndPreviewRaceAreEnforced()=runBlocking {
         val event=repo.saveEntry(book,draft())
         val exact=file("1000");save(exact)
