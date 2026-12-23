@@ -114,7 +114,8 @@ class ActivityTreatTest {
         assertEquals("Tea",snapshot().treatDisplayName(snapshot().treats.single{it.eventId==event}))
     }
     @Test fun removedParticipantKeepsRecordedSharesAndCanJoinAgain()=runBlocking<Unit> {
-        val id=repo.saveEntry(book,draft("100").copy(treatEnabled=true,treatFriends=listOf(a,b)))
+        val id=repo.saveEntry(book,draft("101").copy(treatEnabled=true,treatFriends=listOf(a,b)))
+        assertEquals(mapOf("ME" to 34L,a to 34L,b to 33L),snapshot().allocations.associate{it.participant to it.amountMinor})
         repo.commitOtherTreat(repo.previewOtherTreat(book,OtherTreatInput(activity,a,Money(Currency.JPY,3000),Money(Currency.JPY,3000),"2026-10-15","午饭",listOf(a))))
         val before=snapshot()
         repo.saveDraft(book,draft("500").copy(treatEnabled=true,treatFriends=listOf(a)))
@@ -130,6 +131,12 @@ class ActivityTreatTest {
         repo.addParticipant(book,activity,a)
         assertEquals(listOf(b,a),snapshot().treatFriends(activity).map{it.id})
         assertEquals(before.friendBalances(activity).toSet(),snapshot().friendBalances(activity).toSet())
+        // The member order is now b, a; the odd yen stays where it was, and so does a larger one.
+        repo.saveEntry(book,snapshot().editingEntryDraft(snapshot().eventById.getValue(id)).copy(note="再更正"))
+        assertEquals(before.allocations.toSet(),snapshot().allocations.toSet())
+        repo.saveEntry(book,snapshot().editingEntryDraft(snapshot().eventById.getValue(id)).copy(amount="104",accountAmount="104",baseAmount="104"))
+        val treat=snapshot().treats.single{it.eventId==id}.id
+        assertEquals(mapOf("ME" to 35L,a to 35L,b to 34L),snapshot().allocations.filter{it.treatId==treat}.associate{it.participant to it.amountMinor})
     }
     @Test fun rejectsConflictingSameCurrencyOtherTreat()=runBlocking<Unit> {
         val input=OtherTreatInput(activity,a,Money(Currency.JPY,1000),Money(Currency.JPY,10000),"2026-10-15","",listOf(a))

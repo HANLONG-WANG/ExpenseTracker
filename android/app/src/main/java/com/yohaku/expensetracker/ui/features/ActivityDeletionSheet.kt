@@ -21,6 +21,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val currency=value.months.first().first.currency
     fun money(n:Long)=Money(currency,n).display()
     @Composable fun change(before:Long,after:Long)=if(before==after)money(after) else money(before)+" → "+money(after)
+    // An unpriced payment is named as such, so the amount beside it never reads as the whole.
+    @Composable fun pending(h:BudgetHeadline,p:BudgetProjection)=listOfNotNull(money(h.knownReserveMinor-p.activityReserveMinor).takeIf{h.unknownCount<p.pendingCount||h.unknownCount==0},
+        h.unknownCount.takeIf{it>0}?.let{word("$it 笔未定","$it 件未定")}).joinToString(" + ")
+    @Composable fun left(h:BudgetHeadline)=(if(h.unknownCount>0)word("约 ","約 ")else "")+money(h.leftMinor!!)
     YSheet(word("删除「${a.name}」","「${a.name}」を削除"),{if(!busy)onClose()},danger=true) {
         if(refreshed)ActivityReviewRefreshed()
         val rules=value.before.recurrences.count{it.activityId==a.id&&it.active}
@@ -31,14 +35,26 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             word("可以恢复活动；预留和固定支出不会一起恢复","シーンは復元できますが、確保と固定費は一緒に戻りません")
         ))
         if(value.draftConverted)YText(word("没保存的那笔记录会改为日常，并清除活动、预留、固定支出和互请选择","未保存の記録は日常に変わり、シーン・確保・固定費・ごちそうの選択が消えます"),LocalYohaku.current.type.body,Modifier.testTag("activity-deletion-draft"),color=LocalYohaku.current.warm)
-        val months=value.months.filter{(before,after)->before.spentMinor!=after.spentMinor||before.independentMinor!=after.independentMinor}
+        val months=value.budgetMonths
         val kept=listOfNotNull(value.templateCount.takeIf{it>0}?.let{word("改为日常的模板","日常に変わるテンプレート") to it.toString()},value.treatCount.takeIf{it>0}?.let{word("保留的互请","残るごちそう") to it.toString()})
         if(months.isNotEmpty()||kept.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=if(months.isEmpty())"" else word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
             months.forEach{(before,after)->
                 YText(before.month,LocalYohaku.current.type.body)
-                RecordFacts(listOf(word("预算已用","予算の使用額") to change(before.spentMinor,after.spentMinor))+
-                    (if(before.independentMinor!=after.independentMinor)listOf(word("不计入预算","予算に含めない支出") to change(before.independentMinor,after.independentMinor)) else emptyList())+
-                    value.categoryBudgets.filter{it.month==before.month}.map{value.before.path(it.categoryId) to change(it.before.spentMinor,it.after.spentMinor)+" / "+money(it.after.limitMinor!!)},audit=true)
+                val planned=word("待付","支払予定")
+                val old=value.before.budgetHeadline(before.month);val next=value.after.budgetHeadline(before.month)
+                RecordFacts(listOfNotNull(
+                    word("已花","支出").takeIf{before.spentMinor!=after.spentMinor}?.let{it to change(before.spentMinor,after.spentMinor)},
+                    word("不计入预算","予算に含めない支出").takeIf{before.independentMinor!=after.independentMinor}?.let{it to change(before.independentMinor,after.independentMinor)},
+                    planned.takeIf{before.pendingCount!=after.pendingCount||before.fixedReserveMinor!=after.fixedReserveMinor}?.let{it to pending(old,before)+" → "+pending(next,after)},
+                    word("活动预留","シーンの確保").takeIf{before.activityReserveMinor!=after.activityReserveMinor}?.let{it to change(before.activityReserveMinor,after.activityReserveMinor)},
+                    word("还能花","使える額").takeIf{old.limitMinor!=null&&(old.leftMinor!=next.leftMinor||old.unknownCount!=next.unknownCount)}?.let{it to left(old)+" → "+left(next)}
+                )+value.categoryBudgets.filter{it.month==before.month}.flatMap{c->
+                    val name=value.before.path(c.categoryId)
+                    listOfNotNull(
+                        (name to change(c.before.spentMinor,c.after.spentMinor)+" / "+money(c.after.limitMinor!!)).takeIf{c.before.spentMinor!=c.after.spentMinor},
+                        (name+" · "+planned).takeIf{c.before.pendingCount!=c.after.pendingCount||c.before.fixedReserveMinor!=c.after.fixedReserveMinor}
+                            ?.let{it to pending(value.before.budgetHeadline(c.month,c.categoryId),c.before)+" → "+pending(value.after.budgetHeadline(c.month,c.categoryId),c.after)})
+                },audit=true)
             }
             if(kept.isNotEmpty())RecordFacts(kept,audit=true)
         }

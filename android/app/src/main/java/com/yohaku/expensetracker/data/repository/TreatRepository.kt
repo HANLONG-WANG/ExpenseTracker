@@ -7,6 +7,7 @@ import com.yohaku.expensetracker.domain.activity.apportionWithTail
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -35,15 +36,53 @@ suspend fun LedgerRepository.removeParticipant(bookId:String,activityId:String,f
     require(draft==null||!draft.treatEnabled||draft.activityId!=activityId||friendId !in draft.treatFriends){"未保存的记账草稿里选了这位朋友，请先保存或放弃草稿 / 未保存の下書きでこの友達を選んでいます。先に保存するか破棄してください"}
     dao.removeParticipant(bookId,activityId,friendId)
 }
-/** Treats recorded with this friend in the activity, recoverable ones included. */
+/** Treats this friend took part in, whoever paid, recoverable ones included. Differences only count the ones between the two of you. */
 fun BookSnapshot.sharedTreats(activityId:String,friendId:String)=treats.filter{t->t.activityId==activityId&&
-    (t.payerFriendId==friendId||t.payerFriendId==null&&allocations.any{it.treatId==t.id&&it.friendId==friendId})}
+    (t.payerFriendId==friendId||allocations.any{it.treatId==t.id&&it.friendId==friendId})}
 /** Friends a treat may include: current members, plus whoever the treat being edited already has. */
 fun BookSnapshot.treatFriends(activityId:String,treatId:String?=null):List<FriendEntity> {
-    val old=treatId?.let{id->treats.firstOrNull{it.id==id&&it.activityId==activityId}}
-    val kept=old?.let{t->listOfNotNull(t.payerFriendId)+allocations.filter{it.treatId==t.id}.mapNotNull{it.friendId}}.orEmpty()
-    return (participants.filter{it.activityId==activityId}.map{it.friendId}+kept).distinct().mapNotNull{id->friends.find{it.id==id}}
+    val old=treatId?.let{id->treats.firstOrNull{it.id==id&&it.activityId==activityId}}?.let(::recordedSplit)
+    return splitFriends(participants.filter{it.activityId==activityId}.sortedWith(compareBy({it.position},{it.friendId})).map{it.friendId},old).mapNotNull{id->friends.find{it.id==id}}
 }
+/** A split as it was saved. Editing anything else about the treat must not move a single unit of it. */
+internal class RecordedSplit(val treat:TreatEntity,val shares:List<TreatAllocationEntity>) {
+    val mode=TreatSplitMode.valueOf(treat.mode)
+    val weights=Json.decodeFromString<Map<String,String>>(treat.weightsJson)
+    val amounts=shares.associate{it.participant to it.amountMinor}
+}
+private fun BookSnapshot.recordedSplit(treat:TreatEntity)=RecordedSplit(treat,allocations.filter{it.treatId==treat.id})
+/**
+ * The friends a treat can include, in the order that decides who takes the odd unit. Leaving and joining again
+ * changes the member order, so for a saved treat whoever took the odd unit before keeps that place.
+ */
+internal fun splitFriends(members:List<String>,old:RecordedSplit?):List<String> {
+    val friends=(members+old?.shares?.mapNotNull{it.friendId}.orEmpty()).distinct()
+    if(old==null)return friends
+    return when(old.mode) {
+        // The first ones take the odd units.
+        TreatSplitMode.EQUAL->friends.sortedByDescending{old.amounts[it]?:Long.MIN_VALUE}
+        // The last one does, unless someone was named; a name that is cleared later goes back to the plain member order.
+        TreatSplitMode.PERCENT->if("__tail" in old.weights)friends else {
+            val total=old.treat.amountMinor.toBigDecimal()
+            val tail=friends.firstOrNull{id->old.amounts[id]?.let{it.toBigDecimal().multiply(BigDecimal(100))>total.multiply(old.weights[id]?.toBigDecimalOrNull()?:BigDecimal.ZERO)}==true}
+            if(tail==null)friends else friends-tail+tail
+        }
+        TreatSplitMode.AMOUNTS->friends
+    }
+}
+/** Everyone's share: the saved one while total, members and split are what they were, a new split otherwise. */
+internal fun treatShares(total:Money,keys:List<String>,mode:TreatSplitMode,weights:Map<String,String>,old:RecordedSplit?):List<Long> {
+    val same=old!=null&&old.treat.amountMinor==total.minor&&old.treat.currency==total.currency.name&&old.mode==mode&&old.amounts.keys==keys.toSet()&&
+        (mode==TreatSplitMode.EQUAL||old.weights==weights)
+    return if(same)keys.map{old!!.amounts.getValue(it)}else treatPortions(total,keys,mode,weights)
+}
+/** The same shares in book currency. */
+internal fun treatBases(base:Long,keys:List<String>,portions:List<Long>,old:RecordedSplit?):List<Long> =
+    if(old!=null&&old.treat.baseMinor==base&&old.amounts==keys.zip(portions).toMap())keys.map{key->old.shares.first{it.participant==key}.baseMinor}
+    else apportion(base,portions.map{it.toBigDecimal()})
+/** What the form shows next to each name; saving gives the same. */
+internal fun BookSnapshot.treatShares(treatId:String?,total:Money,keys:List<String>,mode:TreatSplitMode,weights:Map<String,String>)=
+    treatShares(total,keys,mode,weights,treats.find{it.id==treatId}?.let(::recordedSplit))
 /** Everyone's share of [total], in the order of [keys] ("ME" first). */
 internal fun treatPortions(total:Money,keys:List<String>,mode:TreatSplitMode,weights:Map<String,String>):List<Long> = when(mode) {
     TreatSplitMode.EQUAL->apportion(total.minor,keys.map{BigDecimal.ONE})
@@ -63,8 +102,9 @@ internal fun treatPortions(total:Money,keys:List<String>,mode:TreatSplitMode,wei
 /** Differences in the activity as they would be with this treat, while its form is still open. */
 fun BookSnapshot.previewTreatBalances(input:OtherTreatInput):List<FriendBalance> {
     val keys=listOf("ME")+treatFriends(input.activityId,input.id).map{it.id}.filter{it in input.friendIds}
-    val portions=treatPortions(input.total,keys,input.mode,input.weights)
-    val bases=apportion(input.base.minor,portions.map{it.toBigDecimal()})
+    val old=treats.find{it.id==input.id}?.let(::recordedSplit)
+    val portions=treatShares(input.total,keys,input.mode,input.weights,old)
+    val bases=treatBases(input.base.minor,keys,portions,old)
     val treat=TreatEntity(book.id,input.id?:"",input.activityId,null,input.payerId,input.total.minor,input.total.currency.name,input.base.minor,input.date,input.name,input.mode.name,"{}")
     return copy(treats=treats.filter{it.id!=treat.id}+treat,allocations=allocations.filter{it.treatId!=treat.id}+
         keys.mapIndexed{i,key->TreatAllocationEntity(book.id,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])}).friendBalances(input.activityId)
@@ -85,18 +125,17 @@ internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:Stri
     require(!activity.ended||date in activity.startDate..activity.endDate){"已结束活动只补录活动期间的事实 / 終了済みシーンは期間内の事実のみ記録できます"}
     if(event!=null)require(event.kind==EntryKind.EXPENSE.name)
     val selected=friendIds.toSet();require(selected.isNotEmpty()){ "请选择参与朋友 / 参加する友達を選択してください" }
-    val oldShares=old?.takeIf{it.activityId==activityId}?.let{dao.allocations(bookId,it.id)}.orEmpty()
-    val participants=(dao.participants(bookId,activityId).map{it.friendId}+oldShares.mapNotNull{it.friendId}).distinct()
+    val recorded=old?.let{RecordedSplit(it,dao.allocations(bookId,it.id))}
+    // Someone who has since left the activity stays a choice for the treat that already includes them.
+    val participants=splitFriends(dao.participants(bookId,activityId).map{it.friendId},recorded?.takeIf{it.treat.activityId==activityId})
     require(participants.containsAll(selected)){"参与朋友必须属于这个活动 / 参加する友達はこのシーンに属する必要があります"}
     require(payer==null||payer in selected){"付款朋友必须是本次参与者 / 支払った友達を参加者に含めてください"}
     val keys=listOf("ME")+participants.filter{it in selected}
-    val portions=treatPortions(total,keys,mode,weights)
+    val portions=treatShares(total,keys,mode,weights,recorded)
     require(payer==null||portions.first()>0){"别人付款的记录必须包含本人实际份额 / 他人の支払は自分の取り分を含めてください"}
-    val bases=apportion(base.minor,portions.map{it.toBigDecimal()})
+    val bases=treatBases(base.minor,keys,portions,recorded)
     require(old==null||old.bookId==bookId&&(event!=null||old.activityId==activityId)&&(event!=null&&old.eventId==event.id||event==null&&old.eventId==null))
     val treat=TreatEntity(bookId,old?.id?:id(),activityId,event?.id,payer,total.minor,total.currency.name,base.minor,date,event?.merchant?:input!!.name.trim(),mode.name,json.encodeToString(weights),(old?.revision?:0)+1)
-    // Editing something other than the split leaves every recorded share alone, whoever has since left the activity.
-    if(old!=null&&old.copy(date=treat.date,name=treat.name,revision=treat.revision)==treat&&oldShares.mapNotNull{it.friendId}.toSet()==selected)return PreparedTreat(treat,oldShares)
     return PreparedTreat(treat,keys.mapIndexed{i,key->TreatAllocationEntity(bookId,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])})
 }
 internal suspend fun LedgerRepository.writeTreat(change:PreparedTreat) {

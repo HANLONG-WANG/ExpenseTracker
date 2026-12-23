@@ -31,4 +31,36 @@ class ActivityParticipantTest {
         assertEquals(listOf(100L,101L),treatPortions(Money(Currency.JPY,201),listOf("ME","a"),TreatSplitMode.PERCENT,mapOf("ME" to "50","a" to "50","__tail" to "a")))
         assertThrows(IllegalArgumentException::class.java){treatPortions(Money(Currency.JPY,600),listOf("ME","a"),TreatSplitMode.AMOUNTS,mapOf("ME" to "300","a" to "200"))}
     }
+    /** a, b joined in this order; a has since left and joined again, so the member order is now b, a. */
+    private fun rejoined(treat:TreatEntity,shares:Map<String,Long>):BookSnapshot {
+        val day="2026-10-10"
+        return BookSnapshot(BookEntity("b","生活","JPY","2026-10-01"),emptyList(),emptyList(),emptyList(),emptyList(),null,
+            activities=listOf(ActivityEntity("b","trip","旅行",day,day,null)),friends=listOf(FriendEntity("b","a","A"),FriendEntity("b","b","B")),
+            participants=listOf(ActivityParticipantEntity("b","trip","b",1),ActivityParticipantEntity("b","trip","a",2)),treats=listOf(treat),
+            allocations=shares.map{(key,minor)->TreatAllocationEntity("b",treat.id,key,key.takeIf{it!="ME"},minor,minor)})
+    }
+    @Test fun editingARecordedTreatKeepsWhoTookTheOddYen() {
+        val even=TreatEntity("b","t","trip",null,"a",101,"JPY",101,"2026-10-10","午饭","EQUAL","{}")
+        val shares=mapOf("ME" to 34L,"a" to 34L,"b" to 33L)
+        for(s in listOf(rejoined(even,shares),rejoined(even,shares).let{it.copy(participants=it.participants.filter{p->p.friendId=="b"})})) {
+            val keys=listOf("ME")+s.treatFriends("trip","t").map{it.id}
+            assertEquals(shares,keys.zip(s.treatShares("t",Money(Currency.JPY,101),keys,TreatSplitMode.EQUAL,emptyMap())).toMap())
+            // A new total is split again, and the odd yen still goes to a before b.
+            assertEquals(mapOf("ME" to 35L,"a" to 35L,"b" to 34L),keys.zip(s.treatShares("t",Money(Currency.JPY,104),keys,TreatSplitMode.EQUAL,emptyMap())).toMap())
+        }
+        // b paid 101 on a percentage split that left the odd yen to b, the last one at the time.
+        val weights=mapOf("ME" to "50","a" to "25","b" to "25")
+        val percent=rejoined(even.copy(payerFriendId="b",mode="PERCENT",weightsJson="""{"ME":"50","a":"25","b":"25"}"""),mapOf("ME" to 50L,"a" to 25L,"b" to 26L))
+        val keys=listOf("ME")+percent.treatFriends("trip","t").map{it.id}
+        assertEquals(mapOf("ME" to 51L,"a" to 25L,"b" to 27L),keys.zip(percent.treatShares("t",Money(Currency.JPY,103),keys,TreatSplitMode.PERCENT,weights)).toMap())
+        // Renaming it moves nobody's difference, neither in the form nor on saving.
+        val input=OtherTreatInput("trip","b",Money(Currency.JPY,101),Money(Currency.JPY,101),"2026-10-10","晚饭",listOf("b","a"),TreatSplitMode.PERCENT,weights,"t")
+        assertEquals(percent.friendBalances("trip"),percent.previewTreatBalances(input))
+    }
+    @Test fun takingPartInAFriendsTreatCountsAsShared() {
+        val s=rejoined(TreatEntity("b","t","trip",null,"a",300,"JPY",300,"2026-10-10","午饭","EQUAL","{}"),mapOf("ME" to 100L,"a" to 100L,"b" to 100L))
+        assertEquals(listOf("t"),s.sharedTreats("trip","b").map{it.id})
+        assertEquals(0L,s.friendBalances("trip").first{it.friend.id=="b"}.difference)
+        assertEquals(-100L,s.friendBalances("trip").first{it.friend.id=="a"}.difference)
+    }
 }

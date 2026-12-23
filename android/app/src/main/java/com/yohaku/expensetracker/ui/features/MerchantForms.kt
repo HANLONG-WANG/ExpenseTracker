@@ -113,7 +113,8 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
         places.forEachIndexed { index,p->val choice=choices[index]
             Panel(Modifier.testTag("recorded-place-$index")) {
                 YText(base.after.merchants.find{it.id==p.merchantId}?.name.orEmpty()+word(" · 记了 ${p.count} 次"," · ${p.count} 回"),t.type.label,color=t.muted)
-                YToggle(word("保留这个地点","この場所を保存"),choice.keep,{choices[index]=choice.copy(keep=it)},info=word("不保留就清除这次暂存的位置，记录本身不变。","保存しない場合は一時保存した位置を消去します。記録は変わりません。"))
+                YToggle(word("保留这个地点","この場所を保存"),choice.keep,{choices[index]=choice.copy(keep=it)})
+                if(!choice.keep)YText(word("会清除这次暂存的位置，记录本身不变","一時保存した位置を消去します。記録は変わりません"),t.type.label,Modifier.testTag("recorded-place-cleared-$index"),color=t.warm)
                 if(choice.keep) {
                     YField(word("地点名称","場所の名前"),choice.name,{choices[index]=choices[index].copy(name=it)})
                     YLink(word("在地图上调整","地図で調整"),{adjusting=index})

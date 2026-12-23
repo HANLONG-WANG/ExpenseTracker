@@ -23,3 +23,5 @@ internal fun ComposeTestRule.press(matcher:SemanticsMatcher) {
 internal fun ComposeTestRule.press(tag:String)=press(hasTestTag(tag))
 /** Opens a page's ⋯ menu and picks one of its items. */
 internal fun ComposeTestRule.pressMenu(menu:String,item:String){press(menu);press(item)}
+/** Turns a switch over. Its row also holds an info mark, which may sit where a touch at the row's centre lands. */
+internal fun SemanticsNodeInteraction.flip()=performSemanticsAction(SemanticsActions.OnClick)

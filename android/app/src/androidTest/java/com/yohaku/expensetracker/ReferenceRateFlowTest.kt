@@ -166,6 +166,13 @@ class ReferenceRateFlowTest {
             textField(text("入账金额","計上額")+" · JPY").performScrollTo().performTextReplacement("2400")
             val asked=requests.size;quoted="30";tapTag("rate-refresh-USD-JPY")
             ui.waitUntil(10000){requests.size>asked};ui.waitForIdle()
+            // The row shows the typed amount's own rate; the reference that could replace it, and its day, come with the button.
+            ui.onNodeWithTag("rate-nearest-day").assertDoesNotExist()
+            tapTag("rate-row-toggle")
+            ui.onNodeWithTag("rate-offered").assertTextEquals("参考 1 USD = 30 JPY")
+            ui.onNodeWithTag("rate-nearest-day").assertTextEquals(text("最近可用 10/14","直近の公表日 10/14"))
+            ui.onNodeWithTag("rate-use-USD-JPY").performScrollTo();shot("$theme-$language-rate-offered")
+            tapTag("rate-row-toggle")
             textField(originalLabel).performScrollTo().performTextReplacement("120")
             assertEquals("2400",vm.entry.value!!.accountAmount)
             tapTag("entry-settlement-confirmed")
@@ -308,7 +315,7 @@ class ReferenceRateFlowTest {
             ui.runOnIdle{vm.navigate("settings")};tapTag("settings-reference-rates")
             ui.waitUntil(10000){requests.size==1&&ui.onAllNodesWithContentDescription("1 JPY = 0.04 CNY").fetchSemanticsNodes().isNotEmpty()}
             assertEquals(Triple(Currency.JPY,Currency.CNY,"2026-10-15"),requests.single())
-            ui.onNodeWithTag("rates-automatic").assertIsOn();tapTag("rates-automatic")
+            ui.onNodeWithTag("rates-automatic").assertIsOn().performScrollTo().flip()
             ui.waitUntil(10000){!runBlocking{rates.store.automaticReferenceRatesEnabled()}}
             tapTag("select-trigger-"+text("从币种","元の通貨"));ui.onNode(hasText("USD") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
             tapTag("select-trigger-"+text("到币种","換算先の通貨"));ui.onNode(hasText("JPY") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
@@ -325,7 +332,7 @@ class ReferenceRateFlowTest {
             offline=true;tapTag("rate-refresh-USD-JPY")
             ui.waitUntil(10000){requests.size==3&&ui.onAllNodesWithText(text("更新失败，显示的是 10/09 的汇率","更新できません。10/09 のレートを表示中")).fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithContentDescription("1 USD = 150 JPY").assertExists();shot("$theme-$language-settings-offline")
-            tapTag("rates-automatic");ui.waitUntil(10000){runBlocking{rates.store.automaticReferenceRatesEnabled()}}
+            ui.onNodeWithTag("rates-automatic").performScrollTo().flip();ui.waitUntil(10000){runBlocking{rates.store.automaticReferenceRatesEnabled()}}
             ui.runOnIdle{vm.back()};tapTag("settings-reference-rates")
             ui.onNodeWithTag("rates-automatic").assertIsOn()
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}

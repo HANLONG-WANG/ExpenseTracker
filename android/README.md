@@ -6,17 +6,17 @@
 
 UI 审查第 6 块第一批。下文较早章节与本节不一致时以本节为准。
 
-- **预算**：主数字为「还能花」＝预算−已花−待付（`budgetHeadline`，首页、小组件、预算页、分析的预算页签共用），待付有未定金额时标「约」并列出笔数，可点去补金额。改预算在弹层内实时显示「还能花 A → B」，一次保存（`budget-amount`、`budget-previous`、`budget-save`）。
+- **预算**：主数字为「还能花」＝预算−已花−待付（`budgetHeadline`，首页、小组件、预算页、分析的预算页签共用），待付有未定金额时标「约」并列出笔数，可点去补金额。页尾固定保留「固定支出」入口（`budget-recurring`），没有待付时也能管理。改预算在弹层内实时显示「还能花 A → B」，一次保存（`budget-amount`、`budget-previous`、`budget-save`）。
 - **分析**：首次打开直接显示趋势、分类、商户。顶部用 ‹ 月份 › 换月，点月份选本月、上月、近3个月、今年或自定义。不超过 62 天按日显示，没有消费的日子补 0；点柱子先更新上方的数值，再点数值看明细。对比页先给变化额，分类、商户、活动分段查看。「⋯ → 调整模块」（`analysis-more` → `analysis-customize`）里勾选、置顶、拖动排序。
-- **活动**：列表与详情是两个路由（`life`、`life/{id}`），系统返回回到列表。活动、预留、互请在表单内实时显示变化并一次保存；保存时资料已变化，第一次只刷新并提示（`rememberFormReview`）。「结束活动」「删除活动」在「⋯」里单独确认，结束后不能重新开启。
-- **移出活动参与人**：没有往来的直接移出；有往来的保留消费、份额与差额，只是不再出现在新记录的候选里，重新加入后恢复。云端命令为 `activityParticipant.remove`，规则与本机一致。
-- **商户与朋友**：详情为 `merchants/{id}`、`friends/{id}`，朋友入口在「生活」页。删除保存地点、合并、删除商户都先确认，后果逐条列出。
+- **活动**：列表与详情是两个路由（`life`、`life/{id}`），系统返回回到列表。活动、预留、互请在表单内实时显示变化并一次保存；保存时资料已变化，第一次只刷新并提示（`rememberFormReview`）。「结束活动」「删除活动」在「⋯」里单独确认，结束后不能重新开启。删除确认里的「各月预算变化」列出已花、待付、活动预留、还能花任一有变化的月份与分类（`ActivityDeletionReview.budgetMonths`）。
+- **移出活动参与人**：没有往来的直接移出；有往来的（参加过任何一笔互请，不论谁付款）保留消费、份额与差额，只是不再出现在新记录的候选里，重新加入后恢复。云端命令为 `activityParticipant.remove`，规则与本机一致。
+- **商户与朋友**：详情为 `merchants/{id}`、`friends/{id}`，朋友入口在「生活」页。删除保存地点、合并、删除商户都先确认，后果逐条列出。整理记账位置时关掉「保留这个地点」，开关下常驻写明会清除暂存位置、记录不变。
 - **固定支出**（原「周期账单」，路由仍为 `recurring`）：名称、金额、账户、分类、日期在首屏，其余在「更多」；金额分固定、大约、不固定。「本期不付」和「解除关联」立即生效并可撤销。
 - **模板**：一行一个，点行编辑，拖动排序（`LedgerRepository.orderTemplates`），删除在编辑弹层底部。
-- **参考汇率**：大字汇率 `RateBoard` 三主题各一套；表单里统一用一行的 `ReferenceRateRow`，所选日期没有汇率时写「最近可用 MM/DD」。手动汇率写成「1 USD = [ ] JPY」。
+- **参考汇率**：大字汇率 `RateBoard` 三主题各一套；表单里统一用一行的 `ReferenceRateRow`，所选日期没有汇率时写「最近可用 MM/DD」。入账金额已手填时，这一行显示折合汇率，点开后「按参考值估算」旁写明会采用的参考值和日期（`rate-offered`、`rate-nearest-day`）。手动汇率写成「1 USD = [ ] JPY」。
 - **给流水核对用的接口**：`data/repository/StatementMatches.kt` 的 `statementMerchantAliases`、`suggestStatementMerchant` 按已确认的对应关系推荐商户，`recordedPaymentFor`、`occurrenceForStatementRow` 匹配已记的付款与固定支出。补记和核对界面尚未接入。
 
-验证：JVM `:app:testDebugUnitTest` 全量 325 项（1 项既有跳过）、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过。仪器测试只编译，尚未运行；三主题截图待验收。
+验证：JVM `:app:testDebugUnitTest` 全量 328 项（1 项既有跳过）、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过。首轮三主题仪器测试的失败项已修改，修改后只编译，待重跑；三主题截图待验收。
 
 ## 流水核对与还款（2026-12-12）
 

@@ -45,6 +45,11 @@ class BudgetRecurrenceFlowTest {
         ui.waitUntil(10000){ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
         ui.onNodeWithText(text).performScrollTo().performClick()
     }
+    /** The review opens while the keyboard is still leaving; the sheet drops with it, so tap only once both have settled. */
+    private fun confirmEntry() {
+        ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
+        ui.settleKeyboard();ui.press("entry-review-confirm")
+    }
     private fun shot(name:String,sheet:Boolean,reset:Boolean=true) {
         if (!visualEnabled()) return
         if(reset)ui.onNodeWithTag(if(sheet)"sheet-scroll"else"page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
@@ -82,7 +87,7 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){vm.occurrenceConfirmation.value?.review!=null}
             assertNull(vm.entry.value)
             assertEquals("2026-10-01",vm.occurrenceConfirmation.value!!.draft.date)
-            ui.onNodeWithTag("occurrence-confirmation").assert(hasAnyDescendant(hasText(if(theme=="objects")"10/01" else "2026-10-01")))
+            ui.onNodeWithTag("occurrence-confirmation").assert(hasAnyDescendant(hasText(if(theme=="objects")"10/01" else "2026-10-01",substring=true)))
             shot("$theme-$language-recurring-one-tap",true)
             // A changed source must refresh the preview before the user can commit it.
             runBlocking{repo.dao.putAccount(repo.dao.account(book,occurrence.accountId)!!.copy(name="銀行 更新"))}
@@ -260,7 +265,7 @@ class BudgetRecurrenceFlowTest {
             ui.entryAction("entry-save-button").assert(hasText(text("记录消费并解除预留","支出を記録して予定を解除"),substring=true))
             shot("$theme-$language-recurring-estimated-payment-footer",true,false)
             ui.entryAction("entry-save-button").performClick()
-            tap(text("确认并保存","確認して保存"))
+            confirmEntry()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val pending=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(1,pending.events.size);assertEquals(50000L,pending.balance(pending.accounts.single()))
@@ -277,7 +282,7 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){vm.entry.value?.id==pending.events.single().id}
             sheetTarget(ui.onNodeWithTag("field-"+text("入账金额","計上額")+" · JPY")).performClick().performTextReplacement("2400")
             ui.entryAction("entry-save-button").performClick()
-            tap(text("确认并保存","確認して保存"))
+            confirmEntry()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val actual=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(pending.events.single().id,actual.events.single().id);assertEquals(1,actual.events.size)
@@ -366,7 +371,7 @@ class BudgetRecurrenceFlowTest {
             tap(text("返回修改","戻って修正"))
             ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY").assertTextEquals("2300")
             ui.entryAction("entry-save-button").performClick()
-            tap(text("确认并保存","確認して保存"))
+            confirmEntry()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(1,after.events.size);assertEquals("2026-10-01",after.events.single().date)
@@ -411,7 +416,7 @@ class BudgetRecurrenceFlowTest {
             tap(text("确认保存账本与预算","帳簿と予算を保存"))
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.name==renamed&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("budget")}
-            ui.press("budget-reserve-toggle");ui.press("budget-reserve-recurring")
+            ui.press("budget-recurring")
             ui.press("recurrence-add")
             ui.onNodeWithTag("field-"+text("名称","名称")).performScrollTo().performTextReplacement("房租")
             ui.onNodeWithTag("recurrence-amount").performScrollTo().performTextReplacement("20000")
@@ -434,7 +439,7 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("impact-reserve").assertExists()
             ui.onNodeWithText(text("原固定支出预计","元の固定費の見込み")).assertExists()
             shot("$theme-$language-payment-review",true)
-            tap(text("确认并保存","確認して保存"))
+            confirmEntry()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val paid=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(2,paid.visibleEvents.size);assertEquals(0L,paid.budgetProjection("2026-10").reserveMinor)
@@ -710,6 +715,7 @@ class BudgetRecurrenceFlowTest {
             assertTrue(first.top<later.top||first.top==later.top&&first.left<later.left)
             shot("$theme-$language-rule-editor-merchant-list",true,false)
             ui.onNodeWithTag("merchant-choice-$frequent").performClick()
+            sheetTarget(ui.onNodeWithTag("recurrence-amount")).performTextReplacement("4000");ui.settleKeyboard()
             sheetTarget(ui.onNodeWithTag("recurrence-save")).performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.size==1&&!vm.busy.value}
             val rule=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}.recurrences.single()

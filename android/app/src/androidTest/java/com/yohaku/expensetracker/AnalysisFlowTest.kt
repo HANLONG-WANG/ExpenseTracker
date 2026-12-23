@@ -58,7 +58,8 @@ class AnalysisFlowTest {
     /** The drag handle's own accessibility action, which moves a row by one place. */
     private fun moveUp(id:String) {
         val label=if((vm.state.value as AppState.Ready).snapshot!!.book.language=="ja")"上へ" else "上移"
-        ui.runOnIdle{assertTrue(ui.onNodeWithTag("reorder-$id").fetchSemanticsNode().config[SemanticsActions.CustomActions].first{it.label.contains(label)}.action())}
+        val move=ui.onNodeWithTag("reorder-$id").fetchSemanticsNode().config[SemanticsActions.CustomActions].first{it.label.contains(label)}
+        ui.runOnIdle{assertTrue(move.action())}
         ui.waitForIdle()
     }
     private fun shot(name:String,sheet:Boolean,reset:Boolean=true) {
@@ -218,8 +219,8 @@ class AnalysisFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("analysis")}
             ui.onNodeWithTag("analysis-activity-period-$empty").assertDoesNotExist()
-            ui.onNodeWithTag("analysis-activity-period-$activity").assertTextContains("¥4,000",substring=true)
-            ui.onNodeWithTag("analysis-activity-period-daily").assertTextContains("¥2,000",substring=true)
+            ui.onNodeWithTag("analysis-activity-period-$activity").assert(hasAnyDescendant(hasText("¥4,000",substring=true)))
+            ui.onNodeWithTag("analysis-activity-period-daily").assert(hasAnyDescendant(hasText("¥2,000",substring=true)))
             ui.onNodeWithTag("analysis-activity-list").performScrollTo()
             shot("$theme-$language-activity-module",false,false)
             ui.onNodeWithTag("analysis-activity-period-$activity").performScrollTo().performClick()
@@ -287,7 +288,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("analysis-tab-future").performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value}
             val current=(vm.state.value as AppState.Ready).snapshot!!
-            val occurrence=current.pendingOccurrences().single()
+            val occurrence=current.pendingOccurrences().single{it.scheduledDate.startsWith("2026-10")}
             ui.waitUntil(10000){ui.onAllNodesWithTag("cash-occurrence:${occurrence.id}").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("cash-occurrence:${occurrence.id}").assertExists()
             ui.onNodeWithTag("cash-occurrence:${occurrence.id}").performScrollTo()
@@ -446,7 +447,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("analysis-preview-content").performScrollTo()
             shot("$theme-$language-historical-trend-preview",true,false)
             sheetTap("analysis-preview-ACTIVITIES")
-            ui.onNode(hasTestTag("analysis-activity-period-$activity") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertTextContains("¥1,234",substring=true).assertHasNoClickAction()
+            ui.onNode(hasTestTag("analysis-activity-period-$activity") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assert(hasAnyDescendant(hasText("¥1,234",substring=true)) and !hasAnyDescendant(hasClickAction()))
             ui.onNodeWithTag("analysis-activity-open-$activity").assertDoesNotExist()
             sheetTap("analysis-preview-COMPARISON")
             ui.onNode(hasTestTag("comparison-current-period") and hasAnyAncestor(hasTestTag("analysis-preview-content"))).assertTextEquals("9/1 – 9/30")

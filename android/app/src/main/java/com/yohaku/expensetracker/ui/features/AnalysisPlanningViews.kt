@@ -40,14 +40,16 @@ import java.time.LocalDate
 /** What the plans add up to, before any list: the nearest shortage, a gap in the facts, or enough money. */
 @Composable private fun FutureConclusion(read:FinancialOutlookRead.Ready,onRisk:((String)->Unit)?) {
     val risk=read.risks.filter{it.firstRiskDate!=null}.minByOrNull{it.firstRiskDate!!}
-    val unknown=read.timeline.steps.count{it.item.amountMinor==null}
+    val open=read.timeline.undeterminedItems()
+    // Naming the amount as the gap only helps when that is all that is missing.
+    val missing=if(open.all{it.amountMinor==null})word("${open.size} 项金额未知","金額不明が ${open.size} 件")else word("${open.size} 项资料不全","情報不足が ${open.size} 件")
     val excluding=word("不含预计收入","収入予定は含まない")
     val through=trendLabel(read.timeline.through)
     if(risk!=null) {
         val account=risk.opening.account
         YLead(trendLabel(risk.firstRiskDate!!)+" · "+account.name+word(" 不足"," 不足"),outlookAmount(account.currency,risk.firstGapMinor,risk.firstGapEstimated),
-            Modifier.testTag("future-conclusion").then(if(onRisk!=null)Modifier.clickable(role=Role.Button,onClickLabel=word("处理这个缺口","この不足に対応する")){onRisk(account.id)} else Modifier),status=excluding+if(unknown>0)word(" · 另有 $unknown 项金额未知","・ほかに金額不明 $unknown 件")else "")
-    } else if(unknown>0||read.risks.any{it.incompleteDate!=null})
-        YLead(word("到 $through","$through まで"),if(unknown>0)word("有 $unknown 项金额未知，无法判断","金額不明が $unknown 件あり、判断できません")else word("资料不完整，无法判断","情報が足りず、判断できません"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
+            Modifier.testTag("future-conclusion").then(if(onRisk!=null)Modifier.clickable(role=Role.Button,onClickLabel=word("处理这个缺口","この不足に対応する")){onRisk(account.id)} else Modifier),status=excluding+if(open.isNotEmpty())word(" · 另有 ","・ほかに")+missing else "")
+    } else if(open.isNotEmpty())
+        YLead(word("到 $through","$through まで"),word("有 ","")+missing+word("，无法判断","あり、判断できません"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
     else YLead(word("到 $through","$through まで"),word("资金足够","資金は足りています"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
 }

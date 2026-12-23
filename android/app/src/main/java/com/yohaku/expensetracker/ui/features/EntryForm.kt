@@ -139,7 +139,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
             if(d.reserveId!=null)YField(word("使用金额","使用額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true,placeholder=word("本次支出","今回の支出額"))
         }
         YToggle(word("我请客，记录朋友份额","ごちそうした分を記録"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))},info=word("整笔支出只记一次，朋友的份额只用来算你们之间的往来。","支出は全額を1回だけ記録し、友達の分はやり取りの計算にだけ使います。"))
-        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0})
+        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0},treatId=d.id?.let{id->s.treats.find{it.eventId==id}?.id})
     }
 }
 

@@ -61,23 +61,28 @@ internal class ReferenceRateState(private val service:ReferenceRates,private val
 internal fun rateDay(date:String)=date.drop(5).replace('-','/')
 @Composable private fun referenceRateInfo(provider:String?)=word("参考汇率来自 Frankfurter${provider?.let{"（$it）"}.orEmpty()}，只用于估算；刷新不会改动已确认的金额。","参考レートは Frankfurter${provider?.let{"（$it）"}.orEmpty()} の見積もり用です。更新しても確認済みの金額は変わりません。")
 
-/** The rate as one line of a form: tap it for the other ways to fill the amount. */
+/** The rate as one line of a form: tap it for the other ways to fill the amount. [actual] is the rate behind the amount as it stands;
+ * the reference that would replace it is shown beside the button that uses it. */
 @Composable internal fun ReferenceRateRow(state:ReferenceRateState,from:Currency,to:Currency,actual:String?=null,onUse:((ReferenceRateSnapshot)->Unit)?=null,onManual:(()->Unit)?=null,info:String?=null) {
     val t=LocalYohaku.current
     var open by rememberSaveable(from,to){mutableStateOf(false)}
     val quote=state.result?.rate
     val expandable=onUse!=null&&quote!=null||onManual!=null
+    val reference=quote?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name}"}
+    val nearest=quote?.takeIf{state.result?.previousDate==true}
     val stateLabel=if(open)word("已展开","展開中")else word("已收起","折りたたみ")
     Column(Modifier.fillMaxWidth().testTag("rate-row-${from.name}-${to.name}"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min=44.dp).testTag("rate-row-toggle").then(if(expandable)Modifier.semantics{stateDescription=stateLabel}.clickable(role=Role.Button){open=!open}else Modifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                YText(actual?:quote?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name}"+if(state.result?.previousDate==true)"" else " · ${rateDay(it.date)}"}?:if(state.loading)word("正在查询参考汇率…","参考レートを取得中…")else word("暂无参考汇率","参考レートなし"),12,Modifier.weight(1f,false),color=t.muted,number=actual!=null||quote!=null,lineHeightMultiplier=1.4f)
+                YText(actual?:quote?.let{reference+if(nearest!=null)"" else " · ${rateDay(it.date)}"}?:if(state.loading)word("正在查询参考汇率…","参考レートを取得中…")else word("暂无参考汇率","参考レートなし"),12,Modifier.weight(1f,false),color=t.muted,number=actual!=null||quote!=null,lineHeightMultiplier=1.4f)
                 if(expandable)OpenMark(open)
             }
             YInfo(word("参考汇率","参考レート"),listOfNotNull(info,referenceRateInfo(quote?.provider)).joinToString(""))
             YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!state.loading)
         }
-        if(actual==null&&state.result?.previousDate==true)quote?.let{NearestRateDay(it.date)}
+        val offered=open&&onUse!=null&&quote!=null&&actual!=null
+        if(offered&&actual!="$reference · ${rateDay(quote!!.date)}")YText(reference+if(nearest!=null)"" else " · ${rateDay(quote.date)}",12,Modifier.testTag("rate-offered"),color=t.muted,number=true,lineHeightMultiplier=1.4f)
+        if(actual==null||offered)nearest?.let{NearestRateDay(it.date)}
         if(open)YActionRow {
             if(onUse!=null&&quote!=null)YButton(word("按参考值估算","参考値で見積もる"),{state.use(onUse)},Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!state.loading,haptic=Haptic.Select)
             if(onManual!=null)YButton(word("手填汇率","レートを手入力"),onManual,Modifier.testTag("entry-manual-rate"))

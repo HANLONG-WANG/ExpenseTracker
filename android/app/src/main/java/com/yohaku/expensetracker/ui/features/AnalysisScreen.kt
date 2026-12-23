@@ -175,8 +175,8 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
         Triple("merchant",word("商户","お店"),analysisCauses(comparison.current.groups{it.merchantKey},comparison.previous.groups{it.merchantKey}).map{c->"merchant:${c.key}" to s.merchantLabel(c.key).ifBlank{noMerchant} to c}),
         Triple("activity",word("活动","シーン"),analysisCauses(comparison.current.groups{it.activityId.orEmpty()},comparison.previous.groups{it.activityId.orEmpty()}).map{c->"activity:${c.key}" to (s.activities.find{it.id==c.key}?.name?:everyday) to c}))
     if(views.all{it.third.isEmpty()})return
-    var view by rememberSaveable{mutableStateOf("category")}
-    var all by rememberSaveable(view){mutableStateOf(false)}
+    var view by rememberSaveable(s.book.id){mutableStateOf("category")}
+    var all by rememberSaveable(s.book.id,view){mutableStateOf(false)}
     YSegments(views.map{it.first to it.second},view,{view=it},tag="comparison-view")
     val causes=views.first{it.first==view}.third
     val shown=if(all||causes.size<=6)causes else causes.take(5)

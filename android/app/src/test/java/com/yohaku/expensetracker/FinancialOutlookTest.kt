@@ -8,6 +8,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
 
 class FinancialOutlookTest {
     @Test fun matchingSourceTotalsKeepTheStrongestStatus() {
@@ -60,6 +61,25 @@ class FinancialOutlookTest {
         assertEquals(timeline.asOf,negativeOpening.firstRiskDate);assertEquals(20L,negativeOpening.firstGapLowerBoundMinor)
         assertEquals(150L,risk.currentGapMinor);assertNull(risk.maximumGapMinor)
         assertEquals("2026-11-05",risk.firstRiskDate);assertEquals("2026-11-20",risk.incompleteDate)
+    }
+    @Test fun plansWithoutAnAccountToPayFromLeaveTheConclusionOpen() {
+        val x=CashProjectionFixture(bankOpening=1000000)
+        val today=LocalDate.parse("2026-10-15");val through=LocalDate.parse("2026-11-30")
+        val rich=x.snapshot()
+        val reserved=rich.copy(activities=listOf(ActivityEntity("b","trip","旅行","2026-11-01","2026-11-05",null)),
+            reserves=listOf(ActivityReserveEntity("b","reserve","trip","住宿","2026-11-01",3000,null,null,null,null)))
+        val income=rich.copy(expectedIncomes=listOf(ExpectedIncomeEntity("b","income","奖金",10000,"USD","2026-11-01",x.bank.id,null,updatedAt=0)))
+        // Known amount, nobody to pay it: no account risk sees it, yet enough money is not proven either.
+        val timeline=reserved.cashTimeline(null,today,through)
+        assertEquals(3000L,timeline.steps.single().item.amountMinor)
+        assertTrue(timeline.accountRisks().all{it.firstRiskDate==null&&it.incompleteDate==null})
+        assertEquals(listOf("reserve:reserve"),timeline.undeterminedItems().map{it.id})
+        val bill=rich.cashTimeline(x.graph.copy(bills=x.graph.bills.map{it.copy(paymentAccountId=null)}),today,through)
+        assertEquals(listOf("bill:${x.bill.id}"),bill.undeterminedItems().map{it.id})
+        assertTrue(rich.cashTimeline(x.graph,today,through).undeterminedItems().isEmpty())
+        // An income that cannot be converted is outside the baseline anyway.
+        val incoming=income.cashTimeline(null,today,through)
+        assertNull(incoming.steps.single().item.accountDeltaMinor);assertTrue(incoming.undeterminedItems().isEmpty())
     }
     @Test fun onlyCurrentActivePoolSharesResolveUnallocatedPrincipal() {
         val x=CashProjectionFixture()

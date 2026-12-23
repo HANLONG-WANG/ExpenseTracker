@@ -240,11 +240,9 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
 }
 
-/** Who shares a purchase and how. [total] lets each person's share show next to their name while it is still being typed. */
-@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,currency:Currency,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit,total:Money?=null) {
-    // Someone who has since left the activity stays a choice for the purchase that already includes them.
-    val kept=remember(activityId){selected}
-    val friends=(s.treatFriends(activityId)+kept.mapNotNull{id->s.friends.find{it.id==id}}).distinctBy{it.id}
+/** Who shares a purchase and how. [treatId] is the saved treat being edited, if any. [total] lets each person's share show next to their name while it is still being typed. */
+@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,currency:Currency,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit,total:Money?=null,treatId:String?=null) {
+    val friends=s.treatFriends(activityId,treatId)
     val t=LocalYohaku.current
     YText(word("和谁分","誰と分ける？"),t.type.label,color=t.muted)
     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
@@ -253,7 +251,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     YText(word("怎么分","分け方"),t.type.label,color=t.muted)
     YSegments(TreatSplitMode.entries.map{it to when(it){TreatSplitMode.EQUAL->word("均分","均等");TreatSplitMode.AMOUNTS->word("金额","金額");TreatSplitMode.PERCENT->word("比例","割合")}},mode,onMode,tag="split-mode")
     val people=listOf("ME" to word("你","あなた"))+friends.filter{it.id in selected}.map{it.id to it.name}
-    val shares=if(people.size>1)total?.let{sum->runCatching{treatPortions(sum,people.map{it.first},mode,weights)}.getOrNull()} else null
+    val shares=if(people.size>1)total?.let{sum->runCatching{s.treatShares(treatId,sum,people.map{it.first},mode,weights)}.getOrNull()} else null
     if(mode!=TreatSplitMode.EQUAL)people.forEachIndexed{index,(id,name)->
         YField(name+if(mode==TreatSplitMode.PERCENT)" · %" else " · "+currency.name,weights[id].orEmpty(),{onWeights(weights+(id to it))},numeric=true,labelAccessory=if(mode==TreatSplitMode.PERCENT)shares?.let{{YText(Money(currency,it[index]).display(),t.type.label,number=true,color=t.accent)}} else null)
     }else if(shares!=null)RecordFacts(people.mapIndexed{index,(_,name)->name to Money(currency,shares[index]).display()},audit=true)
@@ -301,7 +299,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it},numeric=true,inputTag="treat-amount")
         YSelect(word("币种","通貨"),currencyName,Currency.entries.map{it.name to it.name},{currencyName=it},columns=2)
         if(currency!=base)YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")
-        TreatSplitFields(s,activity.id,currency,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it},runCatching{Money.parse(amount,currency)}.getOrNull())
+        TreatSplitFields(s,activity.id,currency,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it},runCatching{Money.parse(amount,currency)}.getOrNull(),treatId)
         YField(word("这次是什么","何の支払？"),name,{name=it})
         YDateFields(listOf(YDateField("date",word("日期","日付"),date)),dateOwner,{dateOwner=it},{_,value->date=value})
         val after=runCatching{s.previewTreatBalances(input())}.getOrNull()

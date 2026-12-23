@@ -46,36 +46,39 @@ import java.time.LocalDate
         else->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=12.dp)
     }
     Column(Modifier.fillMaxWidth().testTag("occurrence-$id").then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().then(if(onExpand!=null)Modifier.testTag("occurrence-details-$id").clickable(onClick=onExpand)else Modifier),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
-            val dateFrame=when(t.id) {
-                "magazine"->if(days==0)Modifier.background(t.ink)else if(days!=null&&days<0)Modifier.border(1.dp,t.warm)else Modifier
-                "journal"->if(days==0)Modifier.rotate(-5f).border(1.5.dp,t.warm,RoundedCornerShape(50))else Modifier
-                else->Modifier.background(if(days==0)Color(0xfff2d49b)else if(days!=null&&days<0)t.warm.copy(alpha=.15f)else t.soft,RoundedCornerShape(13.dp))
-            }
-            Column(Modifier.width(46.dp).then(dateFrame).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                val color=if(t.id=="magazine"&&days==0)t.surface else t.ink
-                YText(date.dayOfMonth.toString(),22,number=true,color=color)
-                YText(if(date==today)word("今天","今日")else weekday(date),11,color=color)
-            }
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                if(narrow) {YText(name,if(t.id=="journal")17 else 14,bold=true);YText(amount,16,number=known)}
-                else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    YText(name,if(t.id=="journal")17 else 14,Modifier.weight(1f),bold=true)
-                    YText(amount,if(known)17 else 13,number=known,color=if(known)t.ink else t.warm)
+        // The menu stays outside the tappable part so each keeps its own accessible node.
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).then(if(onExpand!=null)Modifier.testTag("occurrence-details-$id").clickable(onClick=onExpand)else Modifier),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                val dateFrame=when(t.id) {
+                    "magazine"->if(days==0)Modifier.background(t.ink)else if(days!=null&&days<0)Modifier.border(1.dp,t.warm)else Modifier
+                    "journal"->if(days==0)Modifier.rotate(-5f).border(1.5.dp,t.warm,RoundedCornerShape(50))else Modifier
+                    else->Modifier.background(if(days==0)Color(0xfff2d49b)else if(days!=null&&days<0)t.warm.copy(alpha=.15f)else t.soft,RoundedCornerShape(13.dp))
                 }
-                FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                if(days!=null&&days<=7) {
-                    val urgency=when{days<0->word("已过期 ${-days} 天","${-days} 日超過");days==0->word("今天扣款","今日の支払い");else->word("$days 天后","$days 日後")}
-                    val mark=when(t.id) {
-                        "objects"->Modifier.background(if(days<0)t.warm else if(days==0)Color(0xfff2d49b)else t.soft,RoundedCornerShape(8.dp)).padding(horizontal=6.dp,vertical=2.dp)
-                        "journal"->if(days<0)Modifier.rotate(-5f).border(1.dp,t.warm).padding(horizontal=3.dp)else if(days>0)Modifier.drawBehind{val path=Path();path.moveTo(0f,size.height);var x=0f;while(x<size.width){path.relativeQuadraticBezierTo(3.dp.toPx(),-3.dp.toPx(),6.dp.toPx(),0f);x+=6.dp.toPx()};drawPath(path,t.warm,style=Stroke(1.dp.toPx()))}else Modifier
-                        else->Modifier
+                Column(Modifier.width(46.dp).then(dateFrame).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    val color=if(t.id=="magazine"&&days==0)t.surface else t.ink
+                    YText(date.dayOfMonth.toString(),22,number=true,color=color)
+                    YText(if(date==today)word("今天","今日")else weekday(date),11,color=color)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    if(narrow) {YText(name,if(t.id=="journal")17 else 14,bold=true);YText(amount,16,number=known)}
+                    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        YText(name,if(t.id=="journal")17 else 14,Modifier.weight(1f),bold=true)
+                        YText(amount,if(known)17 else 13,number=known,color=if(known)t.ink else t.warm)
                     }
-                    // Warm is reserved for what is already due; the coming week reads in plain ink.
-                    YText(urgency,if(t.id=="journal")13 else 11,mark,color=if(t.id=="objects"&&days<0)t.surface else if(days>0)t.ink else t.warm)
-                }
-                    if(status.isNotEmpty())YText(status+" ·",if(t.id=="journal")13 else 11,Modifier.testTag("occurrence-status-$id"),color=t.muted)
-                    YText(account,if(t.id=="journal")13 else 11,color=t.muted)
+                    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    if(days!=null&&days<=7) {
+                        val urgency=when{days<0->word("已过期 ${-days} 天","${-days} 日超過");days==0->word("今天扣款","今日の支払い");else->word("$days 天后","$days 日後")}
+                        val mark=when(t.id) {
+                            "objects"->Modifier.background(if(days<0)t.warm else if(days==0)Color(0xfff2d49b)else t.soft,RoundedCornerShape(8.dp)).padding(horizontal=6.dp,vertical=2.dp)
+                            "journal"->if(days<0)Modifier.rotate(-5f).border(1.dp,t.warm).padding(horizontal=3.dp)else if(days>0)Modifier.drawBehind{val path=Path();path.moveTo(0f,size.height);var x=0f;while(x<size.width){path.relativeQuadraticBezierTo(3.dp.toPx(),-3.dp.toPx(),6.dp.toPx(),0f);x+=6.dp.toPx()};drawPath(path,t.warm,style=Stroke(1.dp.toPx()))}else Modifier
+                            else->Modifier
+                        }
+                        // Warm is reserved for what is already due; the coming week reads in plain ink.
+                        YText(urgency,if(t.id=="journal")13 else 11,mark,color=if(t.id=="objects"&&days<0)t.surface else if(days>0)t.ink else t.warm)
+                    }
+                        if(status.isNotEmpty())YText(status+" ·",if(t.id=="journal")13 else 11,Modifier.testTag("occurrence-status-$id"),color=t.muted)
+                        YText(account,if(t.id=="journal")13 else 11,color=t.muted)
+                    }
                 }
             }
             if(onConfirm==null)YMenuButton(more,menu,Modifier.testTag("occurrence-more-$id"))

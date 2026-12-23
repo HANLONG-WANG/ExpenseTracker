@@ -71,9 +71,9 @@ class HapticsFlowTest {
             openSettings(theme)
             tap("settings-reference-rates")
             ui.waitUntil(10000){ui.onAllNodesWithTag("rates-automatic").fetchSemanticsNodes().isNotEmpty()}
-            tap("rates-automatic")
+            ui.onNodeWithTag("rates-automatic").performScrollTo().flip()
             ui.waitUntil(10000){ui.onNodeWithTag("rates-automatic").fetchSemanticsNode().config[SemanticsProperties.ToggleableState]==ToggleableState.Off}
-            tap("rates-automatic")
+            ui.onNodeWithTag("rates-automatic").performScrollTo().flip()
             ui.waitUntil(10000){ui.onNodeWithTag("rates-automatic").fetchSemanticsNode().config[SemanticsProperties.ToggleableState]==ToggleableState.On}
             assertEquals(listOf(Triple(theme,Haptic.ToggleOff,1f),Triple(theme,Haptic.ToggleOn,1f)),recorder.calls.toList())
         }

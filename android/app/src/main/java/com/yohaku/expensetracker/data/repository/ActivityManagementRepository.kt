@@ -13,6 +13,8 @@ class ActivityDeletionReview internal constructor(internal val before:BookSnapsh
     val recordCount:Int,val treatCount:Int,val releasedMinor:Long,val cancelledCount:Int,val draftConverted:Boolean,
     val months:List<Pair<BudgetProjection,BudgetProjection>>,val categoryBudgets:List<CategoryProjectionChange>) {
     val templateCount get()=before.templates.count{it.activityId==activity.id}
+    /** Months whose budget moves at all: spending, planned payments or reserved money. The money held across every month is not a month's own figure. */
+    val budgetMonths get()=months.filter{(before,after)->before.copy(fundReserveMinor=0)!=after.copy(fundReserveMinor=0)}
 }
 
 suspend fun LedgerRepository.previewActivityDeletion(bookId:String,activityId:String):ActivityDeletionReview=db.withTransaction {
