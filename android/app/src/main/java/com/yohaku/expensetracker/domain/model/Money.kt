@@ -76,7 +76,10 @@ data class EntryDraft(
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
     val accountChosen:Boolean=false,
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val currencyChosen:Boolean=false
+    val currencyChosen:Boolean=false,
+    /** 收支改为转账时，被合并进来的另一端记录。 */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val replacesEventId:String?=null
 )
 
 @Serializable data class StatementEntryOrigin(val batchId:String,val rowId:String,val accountId:String,

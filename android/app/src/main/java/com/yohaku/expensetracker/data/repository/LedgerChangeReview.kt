@@ -9,7 +9,9 @@ import kotlinx.serialization.encodeToString
 /** The exact same prepared change drives both the impact preview and transaction. */
 data class PreparedLedgerChange internal constructor(val before:EventEntity?,val event:EventEntity,
     val settlement:SettlementEntity,val postings:List<PostingEntity>,val transfer:TransferEntity?=null,val components:List<ExpenseComponentEntity> = emptyList(),val activityId:String?=null,val occurrenceId:String?=null,val reserveUses:List<ReserveUseEntity> = emptyList(),val treat:PreparedTreat?=null,val merchantId:String?=null,val media:PreparedMedia?=null,val contract:DebtContractEntity?=null,val repayment:FinancialRepaymentEntity?=null,val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val cardRuleChecked:Boolean=false,val eventPlace:EventPlaceEntity?=null,val merchantConflict:EntryMerchantConflict?=null,
-    val merchantLocation:MerchantLocationEntity?=null,val skipsDefaults:Boolean=false)
+    val merchantLocation:MerchantLocationEntity?=null,val skipsDefaults:Boolean=false,
+    /** The other half of a movement recorded twice; it is trashed when this transfer is saved. */
+    val replaced:EventEntity?=null)
 data class LedgerChangeReview internal constructor(val snapshot:BookSnapshot,val change:PreparedLedgerChange,val impacts:List<EntryImpact>,val originalNetBefore:Long?,val originalNetAfter:Long?,internal val statementTrial:StatementActionReview?=null, val affectedDeclarations:List<StatementNoActivityEntity> = emptyList())
 
 @kotlinx.serialization.Serializable
@@ -22,7 +24,10 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
     val e=prepared.copy(merchant=merchant?.name?:prepared.merchant)
     val merchantId=merchant?.id
     val beforeDetails=change.before?.let{LedgerDetails(dao.settlement(e.bookId,e.id),dao.transfer(e.bookId,e.id),dao.components(e.bookId,e.id),dao.eventActivity(e.bookId,e.id)?.activityId,dao.eventOccurrences(e.bookId,e.id).firstOrNull{it.status in listOf("PENDING","COMPLETED")}?.id,dao.reserveUses(e.bookId,e.id),dao.eventTreat(e.bookId,e.id),dao.eventTreat(e.bookId,e.id)?.let{t->dao.allocations(e.bookId,t.id)}.orEmpty(),dao.eventMerchant(e.bookId,e.id)?.merchantId,dao.attachments(e.bookId,e.id).map{a->a.fileId},dao.receipt(e.bookId,e.id)?.revision,contract=db.financialDao().fundingContract(e.bookId,e.id),repayment=db.financialDao().repayment(e.bookId,e.id),repaymentAllocations=db.financialDao().repaymentAllocations(e.bookId,e.id),postings=dao.eventPostings(e.bookId,e.id))}
+    val converting=if(change.convertsToTransfer())snapshot(requireNotNull(dao.book(e.bookId))).first()else null
     dao.putEvent(e)
+    // A captured position belongs to the day it was recorded on, never to a corrected past date.
+    if(change.before!=null&&(change.before.date!=e.date||e.kind!=EntryKind.EXPENSE.name))dao.clearEventPlace(e.bookId,e.id)
     if(merchantId==null)change.eventPlace?.let{dao.putEventPlace(it)}
     change.merchantLocation?.let{dao.putMerchantLocation(it)}
     if(e.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name)||change.before?.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name)) {
@@ -39,6 +44,10 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
     dao.clearPostings(e.bookId,e.id)
     dao.putPostings(change.postings)
     change.transfer?.let{dao.putTransfer(it)}
+    if(converting!=null) {
+        moveStatementLinks(converting,change)
+        change.replaced?.let{trashEntrySet(e.bookId,listOf(it))}
+    }
     dao.clearComponents(e.bookId,e.id)
     dao.putComponents(change.components)
     dao.clearEventActivity(e.bookId,e.id)
@@ -85,21 +94,21 @@ private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:Entr
     val snapshot=snapshot(book).first()
     val prepared=prepareEntryDraft(snapshot,draft)
     val change=withMedia(prepared,draft)
-    val e=change.event
-    val next=snapshot.copy(events=snapshot.events.filter{it.id!=e.id}+e,
-        postings=snapshot.postings.filter{it.eventId!=e.id}+change.postings.filter{it.confirmed},
+    val e=change.event;val replaced=change.replaced
+    val next=snapshot.copy(events=snapshot.events.filter{it.id!=e.id&&it.id!=replaced?.id}+e+listOfNotNull(replaced?.copy(deletedAt=clock.millis())),
+        postings=snapshot.postings.filter{it.eventId!=e.id&&it.eventId!=replaced?.id}+change.postings.filter{it.confirmed},
         storedPostings=snapshot.storedPostings.filter{it.eventId!=e.id}+change.postings,
         settlements=snapshot.settlements.filter{it.eventId!=e.id}+change.settlement,
         transfers=snapshot.transfers.filter{it.eventId!=e.id}+listOfNotNull(change.transfer),
         expenseComponents=snapshot.expenseComponents.filter{it.eventId!=e.id}+change.components,
         eventActivities=snapshot.eventActivities.filter{it.eventId!=e.id}+listOfNotNull(change.activityId?.let{EventActivityEntity(bookId,e.id,it)}),
-        eventMerchants=if(e.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name))snapshot.eventMerchants.filter{it.eventId!=e.id}+listOfNotNull(change.merchantId?.let{EventMerchantEntity(bookId,e.id,it)})else snapshot.eventMerchants,
+        eventMerchants=if(e.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name)||change.convertsToTransfer())snapshot.eventMerchants.filter{it.eventId!=e.id}+listOfNotNull(change.merchantId?.let{EventMerchantEntity(bookId,e.id,it)})else snapshot.eventMerchants,
         reserveUses=if(e.kind==EntryKind.EXPENSE.name||change.before?.kind==EntryKind.EXPENSE.name)snapshot.reserveUses.filter{it.eventId!=e.id}+change.reserveUses else snapshot.reserveUses,
         treats=if(e.kind==EntryKind.EXPENSE.name||change.before?.kind==EntryKind.EXPENSE.name)snapshot.treats.filter{it.eventId!=e.id}+listOfNotNull(change.treat?.treat)else snapshot.treats,
         allocations=if(e.kind==EntryKind.EXPENSE.name||change.before?.kind==EntryKind.EXPENSE.name)snapshot.allocations.filter{a->snapshot.treats.none{it.eventId==e.id&&it.id==a.treatId}}+change.treat?.allocations.orEmpty()else snapshot.allocations,
         occurrences=snapshot.occurrences.map{if(it.id==change.occurrenceId)it.copy(status="COMPLETED",eventId=e.id)else it})
     val original=change.settlement.originalEventId?.let{id->snapshot.events.first{it.id==id}}
-    val months=if(original!=null)listOf(original.date.take(7))else (listOfNotNull(change.before?.date?.take(7),e.date.take(7))+snapshot.expenseComponents.filter{it.eventId==e.id}.map{it.date.take(7)}+change.components.map{it.date.take(7)}+snapshot.occurrences.filter{it.id==change.occurrenceId||it.eventId==e.id}.map{it.scheduledDate.take(7)}+snapshot.reserves.filter{r->change.reserveUses.any{it.reserveId==r.id}||snapshot.reserveUses.any{it.eventId==e.id&&it.reserveId==r.id}}.map{it.date.take(7)}).distinct()
+    val months=if(original!=null)listOf(original.date.take(7))else (listOfNotNull(change.before?.date?.take(7),e.date.take(7),replaced?.date?.take(7))+snapshot.expenseComponents.filter{it.eventId==e.id}.map{it.date.take(7)}+change.components.map{it.date.take(7)}+snapshot.occurrences.filter{it.id==change.occurrenceId||it.eventId==e.id}.map{it.scheduledDate.take(7)}+snapshot.reserves.filter{r->change.reserveUses.any{it.reserveId==r.id}||snapshot.reserveUses.any{it.eventId==e.id&&it.reserveId==r.id}}.map{it.date.take(7)}).distinct()
     val balances=snapshot.accounts.mapNotNull{a->val before=snapshot.balance(a);val after=next.balance(a);if(before==after)null else AccountBalanceChange(a,before,after)}
     fun income(s:BookSnapshot,month:String)=s.visibleEvents.filter{it.kind==EntryKind.INCOME.name&&it.date.startsWith(month)}.sumOf{it.baseMinor}
     val impacts=months.mapIndexed{index,month->
@@ -137,7 +146,11 @@ suspend fun LedgerRepository.commitEntryReview(bookId:String,review:LedgerChange
 /** No full graph reads. Caller supplies the current batch snapshot and owns the transaction. */
 internal suspend fun LedgerRepository.prepareEntryDraft(snapshot:BookSnapshot,draft:EntryDraft):PreparedLedgerChange {
     val book=snapshot.book;val bookId=book.id
-    return if(draft.kind==EntryKind.TRANSFER)prepareTransfer(bookId,draft)else if(draft.kind==EntryKind.REFUND) {
+    return if(draft.kind==EntryKind.TRANSFER) {
+        val recorded=draft.id?.let(snapshot.eventById::get)?.takeIf{it.kind!=EntryKind.TRANSFER.name}
+        val replaced=recorded?.let{replacedTransferSide(snapshot,it,draft)}
+        prepareTransfer(bookId,draft).copy(replaced=replaced)
+    }else if(draft.kind==EntryKind.REFUND) {
         val original=snapshot.visibleEvents.firstOrNull{it.id==draft.originalEventId} ?: error("原消费不存在 / 元の支出がありません")
         val account=snapshot.accounts.firstOrNull{it.id==draft.accountId} ?: error("请选择退款账户 / 返金先口座を選択してください")
         val originalAmount=Money.parse(draft.amount,Currency.valueOf(original.currency))
