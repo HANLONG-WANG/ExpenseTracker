@@ -43,6 +43,11 @@ class SetupPresentationTest {
             val cover=if(budget)"home-cover" else "lead-cover"
             ui.onNodeWithTag(cover).performScrollTo()
             ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","home-spend-context","home-daily-panel","transaction-list","home-cash-note"))
+            fun section(title:String)=ui.onNode(hasTestTag("section-title") and hasText(title)).getUnclippedBoundsInRoot()
+            fun part(tag:String)=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            val recent=section(if(l=="zh")"最近记录" else "最近の記録");val cash=section(if(l=="zh")"账户现金" else "口座の現金")
+            assertTrue("$t/$l/$budget recent records follow their own heading",part("home-daily-panel").bottom<=recent.top&&recent.bottom<=part("transaction-list").top)
+            assertTrue("$t/$l/$budget the cash heading sits between records and balances",part("transaction-list").bottom<=cash.top&&cash.bottom<=part("home-cash-note").top)
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$budget.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("home-daily-stats").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("home-cash-note").performScrollTo().assertIsDisplayed()
@@ -129,7 +134,8 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest))for(m in listOf("funds","debt","empty")){
             ui.runOnIdle{theme.value=t;language.value=l;mode.value=m}
             ui.onNodeWithTag("accounts-overview").performScrollTo()
-            ui.assertStacked("$t/$l/$m",listOf("accounts-overview","funds-account-list","debt-account-list","accounts-add"))
+            ui.assertStacked("$t/$l/$m",// The debt list draws nothing until there is a debt.
+                listOfNotNull("accounts-overview","funds-account-list",if(m=="debt")"debt-account-list" else null,"accounts-add"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$m.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("accounts-add").performScrollTo().assertIsDisplayed()
         }

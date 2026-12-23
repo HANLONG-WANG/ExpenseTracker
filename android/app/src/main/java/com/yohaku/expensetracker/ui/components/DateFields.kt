@@ -84,9 +84,9 @@ data class YDateSelection(val group:String,val field:String)
         else onDate(owner,date.toString())
     }
     var month by remember(owner){mutableStateOf(YearMonth.from(selected))}
-    // Scroll the whole calendar into view as soon as it opens, wherever its field sits on the screen.
+    // Keep the whole calendar in view when it opens and whenever another month needs a different number of weeks.
     val requester=remember{BringIntoViewRequester()}
-    LaunchedEffect(owner){withFrameNanos{};requester.bringIntoView()}
+    LaunchedEffect(owner,calendarWeeks(month)){withFrameNanos{};requester.bringIntoView()}
     CalendarSurface(field.label,Modifier.bringIntoViewRequester(requester)) {
         CalendarBody(field.label,month,selected,{month=it},{date->commit(date);onClose()},onClose.takeIf{hasTime},field.upcoming,timeFields=if(hasTime){ {
             Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){

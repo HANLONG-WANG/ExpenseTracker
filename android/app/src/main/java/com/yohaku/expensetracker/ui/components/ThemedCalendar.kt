@@ -4,6 +4,7 @@ import com.yohaku.expensetracker.ui.haptics.*
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.shape.*
@@ -37,6 +38,9 @@ import java.time.*
     }
 }
 
+/** Rows a Monday-first month needs. */
+internal fun calendarWeeks(month:YearMonth)=(month.atDay(1).dayOfWeek.value-1+month.lengthOfMonth()+6)/7
+
 /** Month, days and shortcuts. [onDone] exists only when a time is edited too; otherwise picking a day is already the end. */
 @Composable internal fun CalendarBody(label:String,month:YearMonth,selected:LocalDate,onMonth:(YearMonth)->Unit,onPick:(LocalDate)->Unit,onDone:(()->Unit)?,upcoming:Boolean=false,timeFields:(@Composable ()->Unit)?=null){
     val haptics=LocalHaptics.current
@@ -47,7 +51,7 @@ import java.time.*
         MonthButton("arrow",word("下一月","次の月")){onMonth(month.plusMonths(1))}
     }
     Spacer(Modifier.height(8.dp))
-    val offset=month.atDay(1).dayOfWeek.value-1;val weeks=(offset+month.lengthOfMonth()+6)/7
+    val offset=month.atDay(1).dayOfWeek.value-1;val weeks=calendarWeeks(month)
     Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
             val days=if(LocalLanguage.current=="ja")listOf("月","火","水","木","金","土","日") else listOf("一","二","三","四","五","六","日")
@@ -82,7 +86,10 @@ import java.time.*
     val example=word("或输入 1023","または 1023")
     fun submit(){val date=parsed;if(date!=null){haptics.perform(Haptic.Select);onPick(date)}else{rejected=true;haptics.perform(Haptic.Error)}}
     val size=if(journal)15 else 13
-    Column(modifier) {
+    // The date read from the text, or the error, appears below the line; keep it above the keyboard.
+    val requester=remember{BringIntoViewRequester()}
+    LaunchedEffect(parsed,rejected){if(parsed!=null||rejected){withFrameNanos{};requester.bringIntoView()}}
+    Column(modifier.bringIntoViewRequester(requester)) {
         Row(Modifier.fillMaxWidth().then(if(objects)Modifier.background(Color(0xfff7efdf),RoundedCornerShape(9.dp)).border(1.dp,if(rejected)t.warm else Color(0xffe7d7bc),RoundedCornerShape(9.dp)).padding(horizontal=9.dp) else Modifier.drawBehind{
             drawLine(if(rejected)t.warm else if(journal)t.accent else t.ink,Offset(0f,this.size.height-.5.dp.toPx()),Offset(this.size.width,this.size.height-.5.dp.toPx()),1.dp.toPx(),pathEffect=if(journal)paperDash() else null)
         }.padding(horizontal=3.dp)).heightIn(min=34.dp),verticalAlignment=Alignment.CenterVertically) {

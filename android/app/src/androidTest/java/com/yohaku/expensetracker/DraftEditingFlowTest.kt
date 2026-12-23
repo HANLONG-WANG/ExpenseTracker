@@ -832,7 +832,8 @@ class DraftEditingFlowTest {
             assertEquals(1.3f,center/side,.01f)
             val density=InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
             val bar=ui.onNodeWithTag("bottom-nav").fetchSemanticsNode().boundsInRoot
-            assertEquals(if(theme=="objects")83f else 80f,bar.height/density,1f)
+            // 11sp labels under the add button decide the height in two themes; the journal keeps its 80dp minimum.
+            assertEquals(when(theme){"magazine"->83.5f;"journal"->80f;else->84.5f},bar.height/density,1f)
             ui.onNodeWithTag("nav-accounts").performClick()
             ui.onNodeWithTag("nav-accounts").assertIsSelected()
             ui.onNodeWithTag("nav-home").assertIsNotSelected()
@@ -982,13 +983,14 @@ class DraftEditingFlowTest {
         for((theme,language) in testLooks(this@DraftEditingFlowTest)){
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.editEntry(snapshot(a),snapshot(a).visibleEvents.single())}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true&&vm.entry.value!=null}
-            for((label,expectedHeight) in listOf(
-                (if(language=="zh")"金额 · JPY" else "金額 · JPY") to when(theme){"magazine"->109f;"journal"->119f;else->115f},
-                (if(language=="zh")"商户 / 买了什么" else "お店 / 買ったもの") to when(theme){"magazine"->72f;"journal"->67f;else->72f}
+            for((tag,expectedHeight) in listOf(
+                // Label row with the currency picker, the amount and its operator row.
+                "entry-amount" to when(theme){"magazine"->175f;"journal"->178f;else->174f},
+                "entry-merchant-input" to if(theme=="journal")67f else 72f
             )){
-                val r=ui.onNodeWithTag("field-group-"+label).getUnclippedBoundsInRoot()
-                fieldSizes+="$theme,$language,$label,${(r.right-r.left).value},${(r.bottom-r.top).value}"
-                if(resources.configuration.fontScale==1f)assertEquals("HTML field height: $theme/$language/$label",expectedHeight,(r.bottom-r.top).value,1f)
+                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+                fieldSizes+="$theme,$language,$tag,${(r.right-r.left).value},${(r.bottom-r.top).value}"
+                if(resources.configuration.fontScale==1f)assertEquals("Field height: $theme/$language/$tag",expectedHeight,(r.bottom-r.top).value,1f)
             }
             val noteTag=if(language=="zh")"field-备注" else "field-メモ"
             if(ui.onAllNodesWithTag(noteTag).fetchSemanticsNodes().isEmpty())ui.onNodeWithTag("entry-notes-toggle").performScrollTo().performClick()

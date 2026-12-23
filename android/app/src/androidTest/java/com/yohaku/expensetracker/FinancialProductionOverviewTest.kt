@@ -281,8 +281,10 @@ class FinancialProductionOverviewTest {
                 shot("$theme-$language-repayment-accounts")
                 ui.onNode(hasText("人民币生活账户 · CNY") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
                 val paid=ui.onNodeWithTag("field-"+(if(language=="ja")"実出金総額"else"实际扣款总额")+" · CNY")
-                paid.performScrollTo();paid.assertTextEquals("")
-                ui.onNodeWithTag("field-"+(if(language=="ja")"返済先の実受取額"else"平台实际收到")+" · JPY").assertTextEquals("")
+                // The received amount shows how it is composed as a placeholder; both inputs themselves are empty.
+                val empty=SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.EditableText,androidx.compose.ui.text.AnnotatedString(""))
+                paid.performScrollTo();paid.assert(empty)
+                ui.onNodeWithTag("field-"+(if(language=="ja")"返済先の実受取額"else"平台实际收到")+" · JPY").assert(empty)
                 ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
                 shot("$theme-$language-repayment-currencies")
                 ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("finance-repay-payment-date"))).performScrollTo().performClick();ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)

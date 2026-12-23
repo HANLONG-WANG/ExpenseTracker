@@ -13,7 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.backup.*
-import com.yohaku.expensetracker.ui.components.YPageHeader
+import com.yohaku.expensetracker.ui.components.LocalPageBack
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
 import org.junit.Rule
@@ -33,8 +33,7 @@ class BackupVisualTest {
         ui.setContent {
             YohakuTheme(theme,language) {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp).testTag("backup-page"),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                    YPageHeader(word("备份与恢复","バックアップと復元"),onBack={})
-                    BackupContent(BackupUiState(),{},{confirming=true},{},{})
+                    CompositionLocalProvider(LocalPageBack provides {}){BackupContent(BackupUiState(),{},{confirming=true},{},{})}
                 }
                 if(confirming)BackupConfirmation(manifest,{confirming=false},{})
             }

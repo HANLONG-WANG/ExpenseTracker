@@ -295,8 +295,16 @@ class ThemeControlsTest {
             ui.runOnIdle{theme.value=t;language.value=l;owner.value=null;date.value="2026-10-14"}
             ui.onNodeWithTag("date-field-0").performScrollTo().performClick();ui.waitForIdle()
             // The whole calendar is on screen without scrolling by hand.
-            ui.onNodeWithTag("calendar-input").assertIsDisplayed()
+            fun assertWholeCalendarVisible(){
+                val frame=ui.onNodeWithTag("calendar-frame");val whole=frame.getUnclippedBoundsInRoot()
+                val shown=frame.fetchSemanticsNode().boundsInRoot.height/InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+                assertEquals("$t/$l calendar is not cut off",(whole.bottom-whole.top).value,shown,1f)
+            }
+            assertWholeCalendarVisible()
             capture("$t-$l-calendar-shortcuts")
+            // November 2026 needs a sixth week, so the calendar grows.
+            ui.onNodeWithContentDescription(if(l=="zh")"下一月" else "次の月").performClick();ui.waitForIdle()
+            ui.onNodeWithText("2026 / 11").assertExists();assertWholeCalendarVisible()
             ui.onNodeWithTag("calendar-quick--1").performClick()
             assertEquals(java.time.LocalDate.now().minusDays(1).toString(),date.value);assertNull(owner.value)
             ui.runOnIdle{date.value="2026-10-14"}

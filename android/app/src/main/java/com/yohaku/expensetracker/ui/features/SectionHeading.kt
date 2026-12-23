@@ -59,7 +59,7 @@ import com.yohaku.expensetracker.ui.theme.*
         if(t.id=="magazine")Box(Modifier.padding(bottom=9.dp).size(24.dp,2.dp).background(t.ink).testTag("section-stroke"))
         Row(verticalAlignment=Alignment.CenterVertically) {
             when(t.id) {
-                "journal"->YText("✳",17,Modifier.clearAndSetSemantics{}.padding(end=7.dp).testTag("section-star"),color=t.warm,lineHeightMultiplier=1.4f)
+                "journal"->YText("✳",17,Modifier.testTag("section-star").clearAndSetSemantics{}.padding(end=7.dp),color=t.warm,lineHeightMultiplier=1.4f)
                 "objects"->Box(Modifier.padding(end=8.dp).size(8.dp,14.dp).testTag("section-tab").rotate(-8f).background(androidx.compose.ui.graphics.Color(0xffbb8c63),RoundedCornerShape(3.dp,3.dp,6.dp,6.dp)))
             }
             YText(title,t.type.section,Modifier.weight(1f,fill=false).testTag("section-title").semantics{heading()},weight=if(t.id=="objects")FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.45f,cssLineBox=true)
