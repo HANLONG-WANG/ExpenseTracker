@@ -23,14 +23,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun ThemedAudio(name:String,bytes:Long,position:Int,duration:Int,playing:Boolean,ready:Boolean,onPlay:()->Unit,onSeek:(Int)->Unit) {
+@Composable internal fun ThemedAudio(name:String,position:Int,duration:Int,playing:Boolean,ready:Boolean,onPlay:()->Unit,onSeek:(Int)->Unit) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     val playLabel=if(playing)word("暂停","一時停止")else word("播放","再生")
     Column(Modifier.fillMaxWidth().padding(vertical=12.dp).testTag("themed-audio"),horizontalAlignment=Alignment.CenterHorizontally) {
         AudioCover()
         YText(name,if(t.id=="journal")26 else 22,Modifier.fillMaxWidth().padding(top=18.dp,bottom=9.dp),textAlign=TextAlign.Center)
-        YText("${bytes} "+word("字节 · 音频播放","バイト・音声再生"),12,color=t.muted,lineHeightMultiplier=1.6f)
         // This is the original decorative audio motif, not a fabricated signal analysis.
         Canvas(Modifier.fillMaxWidth().padding(vertical=22.dp).height(64.dp)) {
             val bar=(if(t.id=="objects")4 else 3).dp.toPx();val gap=4.dp.toPx();val left=(size.width-(33*bar+32*gap))/2
@@ -52,7 +51,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 "journal"->Modifier.border(1.dp,t.accent,RoundedCornerShape(19.dp,16.dp,19.dp,16.dp))
                 else->Modifier.drawBehind{drawRoundRect(Color(0x309d673d),topLeft=Offset(0f,3.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))}.background(Color(0xffb77b53),RoundedCornerShape(14.dp))
             }
-            Box(Modifier.size(42.dp).testTag("media-audio-play").then(playFrame).semantics(mergeDescendants=true){text=AnnotatedString(playLabel)}.clickable(enabled=ready,role=Role.Button,onClick={haptics.perform(Haptic.Media);onPlay()}),contentAlignment=Alignment.Center) {
+            Box(Modifier.size(46.dp).testTag("media-audio-play").then(playFrame).semantics(mergeDescendants=true){text=AnnotatedString(playLabel)}.clickable(enabled=ready,role=Role.Button,onClick={haptics.perform(Haptic.Media);onPlay()}),contentAlignment=Alignment.Center) {
                 Canvas(Modifier.size(20.dp)) {
                     val color=if(t.id=="objects")Color(0xfffff9e9)else t.accent
                     if(playing){drawRect(color,Offset(size.width*.15f,0f),androidx.compose.ui.geometry.Size(size.width*.23f,size.height));drawRect(color,Offset(size.width*.62f,0f),androidx.compose.ui.geometry.Size(size.width*.23f,size.height))}
@@ -62,12 +61,11 @@ import com.yohaku.expensetracker.ui.theme.*
             Column(Modifier.weight(1f)) {
                 AudioSeek(position,duration,ready,onSeek)
                 Row(Modifier.fillMaxWidth().padding(top=9.dp).testTag("media-audio-position").clearAndSetSemantics{text=AnnotatedString("${position/1000}s / ${duration/1000}s")},horizontalArrangement=Arrangement.SpaceBetween) {
-                    YText(audioTime(position),10,number=true,color=t.muted)
-                    YText(if(ready)audioTime(duration)else "—",10,number=true,color=t.muted)
+                    YText(audioTime(position),11,number=true,color=t.muted)
+                    YText(if(ready)audioTime(duration)else "—",11,number=true,color=t.muted)
                 }
             }
         }
-        YText(word("仅提供播放与进度控制，不识别音频内容。","再生とシークのみ。音声認識は行いません。"),10,color=t.muted,lineHeightMultiplier=1.9f,textAlign=TextAlign.Center)
     }
 }
 private fun audioTime(milliseconds:Int):String="%02d:%02d".format(milliseconds/60000,milliseconds/1000%60)

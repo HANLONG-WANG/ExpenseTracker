@@ -21,7 +21,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun EntryMerchantInput(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit) {
+@Composable internal fun EntryMerchantInput(s:BookSnapshot,d:EntryDraft,location:EntryLocationState?=null,onChange:(EntryDraft)->Unit) {
     var open by rememberSaveable(d.mediaSession){mutableStateOf(false)}
     var query by rememberSaveable(d.mediaSession){mutableStateOf("")}
     val haptics=LocalHaptics.current
@@ -33,27 +33,33 @@ import com.yohaku.expensetracker.ui.theme.*
     val density=LocalDensity.current;val keyboard=WindowInsets.ime.getBottom(density)
     var size by remember{mutableStateOf(IntSize.Zero)}
     LaunchedEffect(suggestions.map{it.id},keyboard){if(suggestions.isNotEmpty()){withFrameNanos{};requester.bringIntoView(Rect(0f,0f,size.width.toFloat(),size.height+with(density){12.dp.toPx()}))}}
+    var reasonOpen by rememberSaveable(d.mediaSession){mutableStateOf(false)}
+    val clear=word("清除商户","お店を解除")
     Column(Modifier.bringIntoViewRequester(requester).onSizeChanged{size=it},verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            YField(word("商户 / 买了什么","お店 / 買ったもの"),d.merchant,{onChange(s.merchantInput(d,it))},Modifier.weight(1f).testTag("entry-merchant-input"))
-            YLink(word("商户一览","一覧"),{query="";open=true},Modifier.testTag("entry-merchant-list"))
+        Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            // The saved merchant is marked on its own field; clearing it empties the field.
+            YField(word("商户","お店"),d.merchant,{onChange(s.merchantInput(d,it))},Modifier.weight(1f).testTag("entry-merchant-input"),placeholder=word("商户或商品","お店・買ったもの"),
+                labelAccessory=if(d.merchantId==null)null else ({LinkedMerchantMark(clear,{onChange(d.copy(merchant="",merchantId=null,merchantManuallyEdited=true,merchantLocated=false))},Modifier.testTag("entry-merchant-selected"))}))
+            location?.let{EntryLocationAction(it){reasonOpen=!reasonOpen}}
+            YIconAction("list",word("商户一览","お店の一覧"),{query="";open=true},Modifier.testTag("entry-merchant-list"))
         }
-        if(d.merchantId!=null) {
-            LocatedMerchantChip(d.merchant,if(selected?.active==false)word("将关联到已停用商户 ${selected.name} · 点击清除","停止中のお店「${selected.name}」に関連付けます・タップして解除")else word("已选商户 · 点击清除","選択済み・タップして解除"),{onChange(d.copy(merchant="",merchantId=null,merchantManuallyEdited=true,merchantLocated=false))},Modifier.fillMaxWidth().testTag("entry-merchant-selected"))
-        }else suggestions.forEach{m->
-            LocatedMerchantChip(m.name,word("使用已保存商户","保存済みのお店を使用"),{choose(m)},Modifier.fillMaxWidth().testTag("merchant-suggestion-${m.id}"))
-        }
+        if(selected?.active==false)YText(word("将关联到已停用商户「${selected.name}」","停止中のお店「${selected.name}」に関連付けます"),12,color=LocalYohaku.current.warm)
+        suggestions.forEach{m->LocatedMerchantChip(m.name,null,{choose(m)},Modifier.fillMaxWidth().testTag("merchant-suggestion-${m.id}"))}
+        location?.let{EntryLocationResults(d,it,reasonOpen,onChange)}
     }
     if(open)YSheet(word("商户一览","お店の一覧"),{open=false}) {
         YSearch(word("搜索商户","お店を検索"),query,{query=it})
         // Most used first: the list is for picking, so habitual merchants should not need a search.
         val counts=remember(s.visibleEvents,s.merchants){s.visibleEvents.groupingBy{s.merchantKey(it)}.eachCount()}
-        val matches=s.merchants.matchingMerchants(query).sortedByDescending{counts["id:${it.id}"]?:0}
-        val t=LocalYohaku.current
-        YText(if(matches.isEmpty())if(query.isBlank())word("还没有保存的商户","保存済みのお店はまだありません")else word("没有匹配的商户","一致するお店はありません")
-            else if(query.isBlank())word("共 ${matches.size} 家 · 按使用次数排列，数字为记录笔数","全 ${matches.size} 店 · 利用回数順、数字は記録件数")else word("${matches.size} 家匹配","${matches.size} 店が一致"),if(t.id=="journal")12 else 10,Modifier.testTag("merchant-choice-count"),color=t.muted)
-        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(t.id=="journal")18.dp else 8.dp),verticalArrangement=Arrangement.spacedBy(if(t.id=="journal")6.dp else 8.dp)) {
-            matches.forEach{m->MerchantChoiceChip(m.name,counts["id:${m.id}"]?:0,d.merchantId==m.id,{choose(m)},Modifier.testTag("merchant-choice-${m.id}"))}
+        // Names written on expenses without a saved merchant are choices too; picking one only fills the name.
+        val names=s.merchantNameLabels.filterValues{normalizedMerchantName(it).contains(normalizedMerchantName(query))}
+        val matches=(s.merchants.matchingMerchants(query).map{Triple("id:${it.id}",it.name,it as MerchantEntity?)}+names.map{(key,name)->Triple(key,name,null)}).sortedByDescending{counts[it.first]?:0}
+        if(matches.isEmpty())YText(if(query.isBlank())word("还没有用过的商户","利用したお店はまだありません")else word("没有匹配的商户","一致するお店はありません"),LocalYohaku.current.type.body,color=LocalYohaku.current.muted)
+        FlowRow(Modifier.fillMaxWidth().testTag("merchant-choices"),horizontalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="journal")18.dp else 8.dp),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="journal")6.dp else 8.dp)) {
+            matches.forEach{(key,name,m)->
+                if(m!=null)MerchantChoiceChip(name,counts[key]?:0,d.merchantId==m.id,{choose(m)},Modifier.testTag("merchant-choice-${m.id}"))
+                else MerchantChoiceChip(name,counts[key]?:0,d.merchantId==null&&normalizedMerchantName(d.merchant)==normalizedMerchantName(name),{haptics.perform(Haptic.Select);onChange(s.merchantInput(d,name));open=false},Modifier.testTag("merchant-name-$name"))
+            }
         }
     }
 }

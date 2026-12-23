@@ -387,7 +387,15 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         if(next.date!=today&&next.merchantLocated&&!next.merchantManuallyEdited)next=next.copy(merchant="",merchantId=null,merchantLocated=false)
         if(next.date!=today||next.kind!=EntryKind.EXPENSE)next=next.copy(capturedPlace=null,merchantPlace=null)
         else if(next.merchantPlace?.merchantId!=next.merchantId&&next.merchantPlace!=null)next=next.copy(merchantPlace=null)
+        if(next.replacesEventId!=null&&snapshot!=null)next=snapshot.keepTransferCounterpart(next)
         entryReview.value=null;negativeBalanceReview.value=null;entry.value=next;persistDraft(bookId)
+    }
+    /** Continues the open edit as a transfer: same record, with the money already recorded as one side. */
+    fun convertToTransfer(snapshot:BookSnapshot) {
+        val current=entry.value?:return
+        val event=snapshot.events.firstOrNull{it.id==current.id}?:return
+        val next=try{snapshot.convertedTransferDraft(event,current)}catch(e:IllegalArgumentException){error.value=e.message;haptic(Haptic.Error);return}
+        changeEntry(snapshot.book.id,next)
     }
     fun switchEntryKind(snapshot:BookSnapshot,kind:EntryKind) {
         if(savingEntry)return

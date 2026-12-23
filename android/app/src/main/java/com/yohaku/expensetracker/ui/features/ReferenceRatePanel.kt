@@ -4,7 +4,12 @@ import com.yohaku.expensetracker.ui.haptics.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -13,62 +18,92 @@ import com.yohaku.expensetracker.domain.currency.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.time.LocalDate
 
-@Composable internal fun ReferenceRatePanel(service:ReferenceRates,from:Currency,to:Currency,date:String,
-    enabled:Boolean=true,autoKey:Any?=null,onAuto:((ReferenceRateSnapshot)->Unit)?=null,onUse:((ReferenceRateSnapshot)->Unit)?=null,useLabel:String?=null) {
-    if(from!=to)CurrencyEntryNote{ReferenceRateContent(service,from,to,date,enabled,autoKey,onAuto,onUse,useLabel)}
-}
-/** [compact] fits inside an entry card: one rate, its date and the two actions. */
-@Composable internal fun ReferenceRateContent(service:ReferenceRates,from:Currency,to:Currency,date:String,
-    enabled:Boolean=true,autoKey:Any?=null,onAuto:((ReferenceRateSnapshot)->Unit)?=null,onUse:((ReferenceRateSnapshot)->Unit)?=null,useLabel:String?=null,compact:Boolean=false) {
-    val automatic by service.automatic.collectAsStateWithLifecycle(true)
-    var result by remember(from,to,date){mutableStateOf<ReferenceRateResult?>(null)}
-    var loading by remember(from,to,date){mutableStateOf(false)}
-    var error by remember(from,to,date){mutableStateOf<String?>(null)}
-    val scope=rememberCoroutineScope()
-    val resultHaptic=LocalResultHaptic.current
+/** One lookup for a currency pair and date; the row and the full panel only differ in presentation. */
+internal class ReferenceRateState(private val service:ReferenceRates,private val from:Currency,private val to:Currency,private val date:String,private val scope:CoroutineScope,private val onFailure:()->Unit) {
+    var result by mutableStateOf<ReferenceRateResult?>(null);private set
+    var loading by mutableStateOf(false);private set
+    var error by mutableStateOf<String?>(null)
     suspend fun load(force:Boolean) {
         loading=true;error=null
-        try{result=service.lookup(from,to,LocalDate.parse(date),force);if(force&&result?.failure!=null&&result?.failure!="AUTO_DISABLED")resultHaptic(Haptic.Error)}catch(e:IOException){error=e.message;if(force)resultHaptic(Haptic.Error)}
+        try{result=service.lookup(from,to,LocalDate.parse(date),force);if(force&&result?.failure!=null&&result?.failure!="AUTO_DISABLED")onFailure()}catch(e:IOException){error=e.message;if(force)onFailure()}
         finally{loading=false}
     }
-    LaunchedEffect(from,to,date,automatic){load(false)}
-    LaunchedEffect(result,autoKey,automatic){result?.takeIf{automatic&&it.automatic}?.rate?.let{onAuto?.invoke(it)}}
-    val quote=result?.rate
-    val gap=if(compact)6.dp else 12.dp
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(gap)) {
-        YText(word("参考汇率 · 仅供估算","参考レート・見積もり専用"),if(compact)11 else 13,color=if(compact)LocalYohaku.current.muted else LocalYohaku.current.ink)
-        if(quote!=null&&compact) {
-            YText("1 ${quote.base.name} = ${quote.rate} ${quote.quote.name}",14,number=true)
-            YText("Frankfurter / ${quote.provider} · "+word("汇率日 ","レート日 ")+quote.date,10,color=LocalYohaku.current.muted)
-        }else if(quote!=null)ReferenceRateFacts(quote)
-        else YText(if(loading)word("正在查询参考汇率…","参考レートを取得中…")else word("暂无可用参考汇率，可手填汇率或实际金额。","利用できる参考レートがありません。レート・実額を手入力できます。"),11)
-        result?.let{r->
-            if(r.previousDate&&!compact)YText(word("所选日期暂无当日值，使用最近可用日期：","選択日の値がなく、直近の利用可能日：")+(r.rate?.date?:"—"),11,color=LocalYohaku.current.warm)
-            if(!r.automatic)YText(word("自动获取已关闭；仍可主动刷新。","自動取得はオフ。手動で更新できます。"),11)
-            r.failure?.takeIf{it!="AUTO_DISABLED"}?.let{YText(word("更新失败，保留最近缓存；请核对日期或手填。","更新できません。直近のキャッシュを保持します。日付を確認するか手入力してください。")+" · "+if(it.startsWith("HTTP_"))it.replace('_',' ')else if(it=="INVALID_RESPONSE")word("服务返回资料无效","サービスの応答が無効")else word("网络不可用","ネットワーク未接続"),11,color=LocalYohaku.current.warm)}
+    fun refresh(){scope.launch{load(true)}}
+    fun use(apply:(ReferenceRateSnapshot)->Unit) {
+        try{apply(requireNotNull(result?.rate));error=null}catch(e:IllegalArgumentException){error=e.message;onFailure()}catch(e:IllegalStateException){error=e.message;onFailure()}catch(e:ArithmeticException){error=e.message;onFailure()}
+    }
+}
+@Composable internal fun rememberReferenceRate(service:ReferenceRates,from:Currency,to:Currency,date:String,autoKey:Any?=null,onAuto:((ReferenceRateSnapshot)->Unit)?=null):ReferenceRateState {
+    val automatic by service.automatic.collectAsStateWithLifecycle(true)
+    val scope=rememberCoroutineScope()
+    val resultHaptic=LocalResultHaptic.current
+    val state=remember(service,from,to,date){ReferenceRateState(service,from,to,date,scope){resultHaptic(Haptic.Error)}}
+    LaunchedEffect(state,automatic){state.load(false)}
+    LaunchedEffect(state,state.result,autoKey,automatic){state.result?.takeIf{automatic&&it.automatic}?.rate?.let{onAuto?.invoke(it)}}
+    return state
+}
+@Composable private fun ReferenceRateProblems(state:ReferenceRateState) {
+    val warm=LocalYohaku.current.warm
+    state.result?.failure?.takeIf{it!="AUTO_DISABLED"}?.let{YText(word("更新失败，保留最近缓存；请核对日期或手填。","更新できません。直近のキャッシュを保持します。日付を確認するか手入力してください。")+" · "+if(it.startsWith("HTTP_"))it.replace('_',' ')else if(it=="INVALID_RESPONSE")word("服务返回资料无效","サービスの応答が無効")else word("网络不可用","ネットワーク未接続"),11,color=warm)}
+    state.error?.let{YText(bilingual(it),11,color=warm)}
+}
+@Composable private fun referenceRateInfo(provider:String?)=word("参考汇率来自 Frankfurter${provider?.let{"（$it）"}.orEmpty()}，只用于估算；刷新不会改动已确认的金额。","参考レートは Frankfurter${provider?.let{"（$it）"}.orEmpty()} の見積もり用です。更新しても確認済みの金額は変わりません。")
+
+/** The rate as one line of a form: tap it for the other ways to fill the amount. */
+@Composable internal fun ReferenceRateRow(state:ReferenceRateState,from:Currency,to:Currency,actual:String?=null,onUse:((ReferenceRateSnapshot)->Unit)?=null,onManual:(()->Unit)?=null,info:String?=null) {
+    val t=LocalYohaku.current
+    var open by rememberSaveable(from,to){mutableStateOf(false)}
+    val quote=state.result?.rate
+    val expandable=onUse!=null&&quote!=null||onManual!=null
+    val stateLabel=if(open)word("已展开","展開中")else word("已收起","折りたたみ")
+    Column(Modifier.fillMaxWidth().testTag("rate-row-${from.name}-${to.name}"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min=44.dp).testTag("rate-row-toggle").then(if(expandable)Modifier.semantics{stateDescription=stateLabel}.clickable(role=Role.Button){open=!open}else Modifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                YText(actual?:quote?.let{"1 ${it.base.name} = ${it.rate} ${it.quote.name} · ${it.date.drop(5)}"}?:if(state.loading)word("正在查询参考汇率…","参考レートを取得中…")else word("暂无参考汇率","参考レートなし"),12,Modifier.weight(1f,false),color=t.muted,number=actual!=null||quote!=null,lineHeightMultiplier=1.4f)
+                if(expandable)OpenMark(open)
+            }
+            YInfo(word("参考汇率","参考レート"),listOfNotNull(info,referenceRateInfo(quote?.provider)).joinToString(""))
+            YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!state.loading)
         }
-        error?.let{YText(it,11,color=LocalYohaku.current.warm)}
-        val actions=@Composable {
-        YButton(if(compact)word("刷新","更新")else word("刷新参考汇率","参考レートを更新"),{scope.launch{load(true)}},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!loading)
-        if(onUse!=null)YButton(useLabel?:if(compact)word("按参考值估算","参考値で見積もる")else word("按此参考值重新估算","この参考値で再見積もり"),{
-            try{onUse(quote!!);error=null}catch(e:IllegalArgumentException){error=e.message;resultHaptic(Haptic.Error)}catch(e:IllegalStateException){error=e.message;resultHaptic(Haptic.Error)}catch(e:ArithmeticException){error=e.message;resultHaptic(Haptic.Error)}
-        },Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!loading&&quote!=null&&enabled,haptic=Haptic.Select)
+        if(open)YActionRow {
+            if(onUse!=null&&quote!=null)YButton(word("按参考值估算","参考値で見積もる"),{state.use(onUse)},Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!state.loading,haptic=Haptic.Select)
+            if(onManual!=null)YButton(word("手填汇率","レートを手入力"),onManual,Modifier.testTag("entry-manual-rate"))
         }
-        if(compact)YActionRow{actions()}else actions()
-        if(!compact)YText(word("日参考值不是成交价或平台结算规则。刷新不改已填金额、余额或历史；只有主动采用才重估已有输入。","日次参考値は約定価格・返済先の決済条件とは異なります。更新では入力額・残高・履歴を変更せず、明示的に適用した場合だけ既存入力を再見積もりします。"),10,color=LocalYohaku.current.muted)
+        ReferenceRateProblems(state)
+    }
+}
+@Composable internal fun ReferenceRatePanel(service:ReferenceRates,from:Currency,to:Currency,date:String,
+    enabled:Boolean=true,autoKey:Any?=null,onAuto:((ReferenceRateSnapshot)->Unit)?=null,onUse:((ReferenceRateSnapshot)->Unit)?=null,useLabel:String?=null) {
+    if(from==to)return
+    val state=rememberReferenceRate(service,from,to,date,autoKey,onAuto)
+    val quote=state.result?.rate
+    CurrencyEntryNote {
+        Row(verticalAlignment=Alignment.CenterVertically){YText(word("参考汇率","参考レート"),13);YInfo(word("参考汇率","参考レート"),referenceRateInfo(quote?.provider))}
+        if(quote!=null)ReferenceRateFacts(quote)
+        else YText(if(state.loading)word("正在查询参考汇率…","参考レートを取得中…")else word("暂无可用参考汇率，可手填汇率或实际金额。","利用できる参考レートがありません。レート・実額を手入力できます。"),11)
+        state.result?.let{r->
+            if(r.previousDate)YText(word("所选日期没有当日值，使用 ","選択日の値がないため、")+(r.rate?.date?:"—")+word("","を使用"),11,color=LocalYohaku.current.warm)
+            if(!r.automatic)YText(word("自动获取已关闭，可手动刷新。","自動取得はオフです。手動で更新できます。"),11)
+        }
+        ReferenceRateProblems(state)
+        YButton(word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!state.loading)
+        if(onUse!=null)YButton(useLabel?:word("按此参考值重新估算","この参考値で再見積もり"),{state.use(onUse)},Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!state.loading&&quote!=null&&enabled,haptic=Haptic.Select)
     }
 }
 @Composable internal fun ReferenceRateFacts(rate:ReferenceRateSnapshot) {
     YText("1 ${rate.base.name} = ${rate.rate} ${rate.quote.name}",14,number=true)
-    YText("Frankfurter v2 / ${rate.provider} · "+word("汇率日：","レート日：")+rate.date,11)
     // fetchedAt is stored as an ISO instant; show it in the device's local time.
-    val fetched=java.time.Instant.parse(rate.fetchedAt).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-    YText(word("获取时间：","取得日時：")+fetched,10,color=LocalYohaku.current.muted)
+    val fetched=java.time.Instant.parse(rate.fetchedAt).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        YText(word("汇率日 ","レート日 ")+rate.date,11,color=LocalYohaku.current.muted)
+        YInfo(word("汇率来源","レートの出典"),word("Frankfurter / ${rate.provider}，$fetched 获取。","Frankfurter / ${rate.provider}、$fetched 取得。"))
+    }
 }
 @Composable internal fun StoredReferenceRates(encoded:String?) {
     if(encoded==null)return

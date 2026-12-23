@@ -1,0 +1,51 @@
+package com.yohaku.expensetracker.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.yohaku.expensetracker.ui.haptics.*
+import com.yohaku.expensetracker.ui.theme.LocalYohaku
+
+/** One selectable record: an index line with a square proof mark, a slip circled by hand, a drawer tile with a coat button. */
+@Composable internal fun EntryChoiceRow(title:String,detail:String,amount:String?,chosen:Boolean,onSelect:()->Unit,modifier:Modifier=Modifier) {
+    val t=LocalYohaku.current
+    val haptics=LocalHaptics.current
+    val objects=t.id=="objects";val journal=t.id=="journal"
+    val shape=RoundedCornerShape(13.dp)
+    val frame=when {
+        objects->Modifier.padding(vertical=4.dp).drawBehind{drawRoundRect(Color(0xffd9c8a9),Offset(0f,2.dp.toPx()),size,CornerRadius(13.dp.toPx()))}.background(if(chosen)Color(0xfff0e2ca)else Color(0xfffffaf0),shape).border(1.dp,if(chosen)t.accent else Color(0xffe7d7bc),shape).padding(horizontal=12.dp)
+        journal->Modifier.drawBehind{
+            drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=paperDash())
+        }.background(if(chosen)Color(0x40dae1d3)else Color.Transparent).padding(horizontal=4.dp)
+        else->Modifier.drawBehind{
+            drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())
+            if(chosen)drawLine(t.ink,Offset(1.5.dp.toPx(),0f),Offset(1.5.dp.toPx(),size.height),3.dp.toPx())
+        }.padding(start=if(chosen)12.dp else 0.dp)
+    }
+    Row(modifier.fillMaxWidth().selectable(chosen,role=Role.RadioButton){if(!chosen)haptics.perform(Haptic.Select);onSelect()}.then(frame).heightIn(min=56.dp).padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        when {
+            objects->Box(Modifier.size(18.dp).border(1.dp,Color(0xffb98a60),CircleShape).padding(4.dp).background(if(chosen)Color(0xffb97550)else Color.Transparent,CircleShape))
+            journal->Box(Modifier.size(18.dp).rotate(-5f).drawBehind{drawOval(if(chosen)t.warm else t.line,style=Stroke(1.4.dp.toPx()))},contentAlignment=Alignment.Center){if(chosen)YText("✓",14,color=t.warm,lineHeightMultiplier=1f)}
+            else->Box(Modifier.size(14.dp).border(1.dp,t.ink).padding(3.dp).background(if(chosen)t.ink else Color.Transparent))
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            YText(title,t.type.body,lineHeightMultiplier=1.45f)
+            if(detail.isNotBlank())YText(detail,t.type.label,color=t.muted,lineHeightMultiplier=1.4f)
+        }
+        amount?.let{YText(it,t.type.body+2,number=true,lineHeightMultiplier=1.3f)}
+    }
+}

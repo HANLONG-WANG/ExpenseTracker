@@ -274,6 +274,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 if(vm.entryHasManualInput()){if(switchBook!=null){switchTarget=switchBook;sheet="switch-entry"}else{leaveTarget=target;sheet="leave-entry"}}
                 else vm.leaveEntry(book.id,false,if(target=="new-book"||switchBook!=null)"home"else target){if(switchBook!=null)vm.selectBook(switchBook);sheet=if(target=="new-book")"new-book"else null}
             }
+            fun resumeDraft(){requestedStatement=null;requestedStatementActual=null;vm.resumeEntry(snapshot);sheet=null}
             fun requestOccurrence(occurrence:OccurrenceEntity,amount:String,baseAmount:String) {
                 requestedOccurrenceAmount=amount;requestedOccurrenceBase=baseAmount
                 requestedTemplate=null;requestedDate=null;requestedMerchant=null;requestedTreatFriend=null;requestedActivity=null;requestedEntryKind=EntryKind.EXPENSE.name;requestedEntryAccount=null;requestedDestination=null;requestedOccurrence=occurrence.id
@@ -384,7 +385,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
                 if(recordMerchantHistory)MerchantHistorySheet(snapshot.book.id,vm,MerchantHistoryScope(
                     objectType=if(event.kind==EntryKind.REFUND.name)MerchantObjectType.REFUND else MerchantObjectType.EVENT,objectId=event.id),{recordMerchantHistory=false})
-                else YSheet(word("这一笔的详情","この一筆の詳細"),{vm.back()},detailScroll){Detail(snapshot,event,{editRecord(event)},{sheet="delete"},vm,
+                else YSheet(word("记录","記録"),{vm.back()},detailScroll){Detail(snapshot,event,{editRecord(event)},{sheet="delete"},vm,
                     onRefund={if(snapshot.draft!=null)sheet="refund-existing-draft"else vm.startRefund(snapshot,event)},
                     onConfirm={if(snapshot.draft!=null){pendingRecordAction="confirm";sheet="record-existing-draft"}else vm.confirmActual(snapshot,event)},onRecord={selectedEventId=it.id},onMerchantHistory={recordMerchantHistory=true})}
             }
@@ -392,16 +393,12 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                 val activeDraft=draft!!
                 val fromCurrency=snapshot.accounts.find{it.id==activeDraft.accountId}?.currency
                 val toCurrency=snapshot.accounts.find{it.id==activeDraft.toAccountId}?.currency
-                val transferTitle=if(fromCurrency!=null&&toCurrency!=null&&fromCurrency==toCurrency)word("账户转账","口座振替")else word("换汇与转账","両替と振替")
-                YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款 · 原币与实际到账","返金・原通貨と実入金") else if(route=="category-picker")word("先选一个分类","まずカテゴリを選ぶ") else if(draft?.id!=null)word("编辑这笔记录","この記録を編集") else if(activeDraft.occurrenceId!=null)word("确认周期账单","定期支払を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll){
-                    if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{vm.leaveEntry(book.id,false,entryReturnRoute)})
-                    else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{vm.leaveEntry(book.id,false,entryReturnRoute)},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},mediaOption={MediaPreserveToggle(activeDraft,vm)})
+                val transferTitle=if(activeDraft.id!=null)word("编辑转账","振替を編集")else if(fromCurrency!=null&&toCurrency!=null&&fromCurrency!=toCurrency)word("换汇","両替")else word("转账","振替")
+                YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款","返金") else if(route=="category-picker")word("选分类","カテゴリを選ぶ") else if(draft?.id!=null)word("编辑记录","記録を編集") else if(activeDraft.occurrenceId!=null)word("确认周期账单","定期支払を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll){
+                    if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{requestLeave()},onRules={vm.openAccountPage(it,"rules","rules")})
+                    else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},onTrash={vm.navigate("trash")})
                     else if(route=="category-picker")CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{categoryParent=it;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})
-                    else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{
-                        val returnToDetail=entryReturnRoute !in setOf("detail","rules","statements")&&activeDraft.id!=null
-                        if(returnToDetail){selectedEventId=activeDraft.id;detailReturnRoute=entryReturnRoute}
-                        vm.leaveEntry(book.id,false,entryReturnRoute){if(returnToDetail)vm.navigate("detail")}
-                    },focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},locationContent={EntryLocation(snapshot,activeDraft,vm){vm.changeEntry(book.id,it)}},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},mediaOption={MediaPreserveToggle(activeDraft,vm)})
+                    else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},bookName=book.name.takeIf{ready.books.count{b->!b.archived&&b.deletedAt==null}>1},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)})
                 }
             }
             occurrenceConfirmation?.takeIf{it.bookId==book.id}?.let{c->OccurrenceConfirmationSheet(snapshot,c,vm){
@@ -410,7 +407,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
             }}
             StatementTargetHandoff(snapshot,vm){submittedStatement=it}
             managedAccountId?.let{id->snapshot.accounts.firstOrNull{it.id==id}?.let{account->AccountManagementSheet(account,vm,{managedAccountId=null},{vm.navigate("accounts")})}}
-            negativeBalanceReview?.let{NegativeBalanceSheet(it.review.negativeBalanceChanges(),busy,{vm.confirmNegativeBalance(book.id)},{vm.dismissNegativeBalance()})}
+            negativeBalanceReview?.let{NegativeBalanceSheet(it.review.negativeBalanceChanges(),busy,{vm.confirmNegativeBalance(book.id)},{vm.dismissNegativeBalance()},previewNext=it.needsReview)}
             entryReview?.let{EntryReviewSheet(it,reviewRefreshed,busy,{vm.confirmEntryReview(book.id)},{vm.dismissEntryReview()})}
             occurrenceLinkReview?.takeIf{it.occurrence.bookId==book.id}?.let{r->
                 OccurrenceLinkReviewSheet(r,occurrenceLinkRefreshed,busy,openEntry,{vm.occurrenceLinkReview.value=null},{vm.confirmOccurrenceLink()})
@@ -467,22 +464,12 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     }
                 }
                 "manual-rate"->draft?.let{ManualRateEditor(snapshot,it,vm,{sheet=null})}
-                "record-existing-draft"->selectedEvent?.let{event->YSheet(word("还有一笔草稿","下書きが残っています"),{sheet=null}) {
-                    YButton(word("继续这笔草稿","下書きを続ける"),{vm.resumeEntry(snapshot);sheet=null},primary=true)
-                    YButton(word("放弃草稿，继续当前操作","下書きを破棄して操作を続ける"),{vm.execute({
-                        if(pendingRecordAction=="confirm")vm.confirmActual(snapshot,event)else vm.editEntry(snapshot,event)
-                        sheet=null
-                    }){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}})
-                }}
-                "statement-existing-draft"->YSheet(word("还有一笔草稿","下書きが残っています"),{sheet=null;requestedStatement=null;requestedStatementActual=null}) {
-                    YText(word("先继续已有草稿，或明确放弃后打开流水对应表单。核对文件不会自动记账。","既存の下書きを続けるか、破棄を確認して明細のフォームを開いてください。照合ファイルは自動記録しません。"),13)
-                    YButton(word("继续已有草稿","既存の下書きを続ける"),{requestedStatement=null;requestedStatementActual=null;sheet=null;vm.resumeEntry(snapshot)})
-                    YButton(word("放弃草稿，打开流水表单","下書きを破棄して明細フォームを開く"),{vm.execute(onSuccess={sheet=null;startStatementRequest()}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},primary=true)
-                }
-                "refund-existing-draft"->selectedEvent?.let{original->YSheet(word("还有一笔草稿","下書きが残っています"),{sheet=null}) {
-                    YButton(word("继续这笔草稿","下書きを続ける"),{vm.resumeEntry(snapshot);sheet=null},primary=true)
-                    YButton(word("放弃草稿，记录退款","下書きを破棄して返金を記録"),{vm.execute({vm.startRefund(snapshot,original);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}})
-                }}
+                "record-existing-draft"->selectedEvent?.let{event->DraftConflictSheet(snapshot,if(pendingRecordAction=="confirm")word("放弃草稿，确认入账","下書きを破棄して計上を確認")else word("放弃草稿，编辑记录","下書きを破棄して記録を編集"),busy,::resumeDraft,
+                    {vm.execute({if(pendingRecordAction=="confirm")vm.confirmActual(snapshot,event)else vm.editEntry(snapshot,event);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
+                "statement-existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，按流水记账","下書きを破棄して明細から記録"),busy,::resumeDraft,
+                    {vm.execute(onSuccess={sheet=null;startStatementRequest()}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null;requestedStatement=null;requestedStatementActual=null})
+                "refund-existing-draft"->selectedEvent?.let{original->DraftConflictSheet(snapshot,word("放弃草稿，记录退款","下書きを破棄して返金を記録"),busy,::resumeDraft,
+                    {vm.execute({vm.startRefund(snapshot,original);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
 
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
                 "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},
@@ -492,19 +479,18 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     YButton(word("＋ 创建独立账本","＋ 独立した帳簿を作成"),{if(openEntry){requestLeave("new-book")}else sheet="new-book"},primary=true)
                 }
                 "save-template"->draft?.let{SaveTemplateSheet(snapshot,it,vm){sheet=null}}
-                "existing-draft"->YSheet(word("还有一笔草稿","下書きが残っています"),{sheet=null}) {
-                    YButton(word("继续这笔草稿","下書きを続ける"),{vm.resumeEntry(snapshot);sheet=null},primary=true)
-                    YButton(word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),{vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}})
-                }
+                "existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),busy,::resumeDraft,
+                    {vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})
                 "new-book"->BookEditor(null,book,vm,{sheet=null})
                 "rename-book"->(ready.books.find{it.id==editBookId} ?: book).let{editing->BookEditor(editing,book,vm,{sheet=null},hasRecords=ready.overviews.firstOrNull{it.book.id==editing.id}?.let{it.recordCount>0||it.planningCount>0} ?: snapshot.events.isNotEmpty(),monthlyBudgetMinor=ready.overviews.firstOrNull{it.book.id==editing.id}?.monthlyBudgetMinor)}
-                "leave-entry"->YSheet(word("这笔还未保存","この記録は未保存です"),{sheet=null}) {
-                    YText(word("可以保留草稿，下次继续。原记录不会被未保存内容修改。","下書きを残して後で続行できます。元の記録は変更されません。"))
-                    YButton(word("保留草稿并返回","下書きを残して戻る"),{vm.leaveEntry(book.id,true,if(leaveTarget=="new-book")"home" else leaveTarget){sheet=if(leaveTarget=="new-book")"new-book" else null}},primary=true)
-                    YActionRow {
-                        YButton(word("放弃修改","変更を破棄"),{vm.leaveEntry(book.id,false,if(leaveTarget=="new-book")"home" else leaveTarget){vm.haptic(Haptic.Removed);sheet=if(leaveTarget=="new-book")"new-book" else null}})
-                        YButton(word("继续编辑","編集を続ける"),{sheet=null})
+                "leave-entry","switch-entry"->draft?.let{d->
+                    val target=switchTarget.takeIf{sheet=="switch-entry"}
+                    fun leave(keep:Boolean)=vm.leaveEntry(book.id,keep,if(target!=null||leaveTarget=="new-book")"home" else leaveTarget){
+                        if(!keep)vm.haptic(Haptic.Removed)
+                        sheet=if(target==null&&leaveTarget=="new-book")"new-book" else null
+                        target?.let(vm::selectBook)
                     }
+                    LeaveEntrySheet(snapshot,d,target!=null,busy,{leave(true)},{leave(false)},{sheet=null})
                 }
                 "switch-financial"->financialDraft?.let{session->YSheet(word("切换前保存草稿？","切替前に下書きを残しますか？"),{sheet=null}) {
                     val target=requireNotNull(switchTarget)
@@ -514,14 +500,6 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         YButton(word("继续编辑","編集を続ける"),{sheet=null},Modifier.testTag("financial-draft-switch-continue"))
                     }
                 }}
-                "switch-entry"->YSheet(word("切换前保存草稿？","切替前に下書きを残しますか？"),{sheet=null}) {
-                    val target=switchTarget!!
-                    YButton(word("保留草稿并切换","下書きを残して切替"),{vm.leaveEntry(book.id,true){sheet=null;vm.selectBook(target)}},primary=true)
-                    YActionRow {
-                        YButton(word("放弃草稿并切换","下書きを破棄して切替"),{vm.leaveEntry(book.id,false){vm.haptic(Haptic.Removed);sheet=null;vm.selectBook(target)}})
-                        YButton(word("继续编辑","編集を続ける"),{sheet=null})
-                    }
-                }
                 "delete"->selectedEvent?.takeIf{it.deletedAt==null}?.let{event->EntryLifecycleSheet(snapshot,vm,event.id,EntryLifecycleOperation.TRASH,{sheet=null},{sheet=null;vm.returnToRoute("ledger")})}
 
             }

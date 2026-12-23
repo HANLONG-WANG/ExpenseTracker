@@ -32,22 +32,13 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
             else Box(Modifier.size(44.dp,48.dp).then(if(t.id=="objects")Modifier.background(if(audio)Color(0xffe8d5c2)else Color(0xffe8e7d6),RoundedCornerShape(9.dp))else Modifier),contentAlignment=Alignment.Center){YIcon(if(audio)"audio"else"file",Modifier.size(25.dp),if(t.id=="objects")if(audio)Color(0xffb07857)else Color(0xff8e9675)else t.accent)}
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 YText(name,if(t.id=="journal")15 else if(t.id=="objects")11 else 12,lineHeightMultiplier=1.6f)
-                YText(metadata,if(t.id=="journal")10 else 8,color=t.muted,lineHeightMultiplier=1.9f)
+                YText(metadata,11,color=t.muted,lineHeightMultiplier=1.6f)
             }
-            YText("↗",18,color=t.accent)
         }
         onRemove?.let{MaterialRemove(Modifier.align(Alignment.TopEnd).offset(x=5.dp,y=(-5).dp),"media-remove-$id",word("移除附件","添付を削除"),it)}
     }
 }
-@Composable internal fun MaterialUpload(label:String,tag:String,enabled:Boolean,modifier:Modifier=Modifier,leadingIcon:(@Composable ()->Unit)?=null,onClick:()->Unit) {
-    val t=LocalYohaku.current
-    val frame=when(t.id){"magazine"->Modifier.border(1.dp,t.ink);"journal"->Modifier.rotate(.2f).background(Color(0xffeee9d8)).dashed(Color(0xffb4ad96));else->Modifier.background(Color(0xfff7eedb),RoundedCornerShape(13.dp)).drawBehind{drawRoundRect(Color(0xffcebb98),cornerRadius=androidx.compose.ui.geometry.CornerRadius(13.dp.toPx()),style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}}
-    Row(modifier.fillMaxWidth().padding(vertical=12.dp).testTag(tag).then(frame).clickable(enabled=enabled,role=Role.Button,onClick=onClick).padding(horizontal=10.dp,vertical=16.dp),horizontalArrangement=Arrangement.spacedBy(9.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically) {
-        if(leadingIcon!=null)leadingIcon()else YIcon("paperclip",Modifier.size(18.dp),if(t.id=="objects")Color(0xffae815a)else t.accent)
-        YText(label,if(t.id=="journal")15 else 12,Modifier.weight(1f,false),color=if(t.id=="objects")Color(0xffae815a)else t.ink)
-    }
-}
-@Composable internal fun MaterialReceiptStrip(count:Int,revision:Int?,content:@Composable RowScope.()->Unit) {
+@Composable internal fun MaterialReceiptStrip(count:Int,sorted:Boolean?,content:@Composable RowScope.()->Unit) {
     val t=LocalYohaku.current
     val corner=with(LocalDensity.current){16.dp.toPx()}
     val receiptShape=GenericShape { size,_->
@@ -65,8 +56,8 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
         if(t.id=="journal")Box(Modifier.align(Alignment.TopEnd).offset(x=(-7).dp,y=(-25).dp).size(11.dp,25.dp).rotate(-12f).border(1.dp,Color(0xff9d9c8e),RoundedCornerShape(5.dp)))
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                YText(word("小票 · $count 张","レシート・$count 枚"),10,Modifier.weight(1f))
-                YText(revision?.let{word("第${it}版 · 待整理","第${it}版・未整理")}?:word("图片 · 待整理","画像・未整理"),8,color=t.warm)
+                YText(word("小票 $count 张","レシート $count 枚"),11,Modifier.weight(1f))
+                sorted?.let{YText(if(it)word("已整理","整理済み")else word("待整理","未整理"),11,Modifier.testTag("media-receipt-status"),color=if(it)t.accent else t.warm)}
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start=8.dp,end=8.dp,top=14.dp,bottom=12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top,content=content)
         }
@@ -82,7 +73,7 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
         }
         // A separate full-width action keeps processing clear of the remove/order controls.
         onProcess?.let{process->
-            Box(Modifier.width(72.dp).heightIn(min=36.dp).testTag("media-receipt-process-$id")
+            Box(Modifier.width(72.dp).heightIn(min=44.dp).testTag("media-receipt-process-$id")
                 .alpha(if(enabled)1f else .35f)
                 .then(when(t.id){
                     "journal"->Modifier.background(t.surface).dashed(t.warm)
@@ -90,7 +81,7 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
                     else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
                 })
                 .clickable(enabled=enabled,role=Role.Button,onClick=process).padding(horizontal=3.dp,vertical=7.dp),contentAlignment=Alignment.Center) {
-                YText(word("处理这张","補正する"),10,color=t.accent)
+                YText(word("裁剪","切り抜き"),11,color=t.accent)
             }
         }
         if(onRemove!=null)Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -101,10 +92,11 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
 }
 @Composable private fun ReceiptOrder(label:String,description:String,tag:String,onClick:(()->Unit)?) {
     val t=LocalYohaku.current;val haptics=LocalHaptics.current
-    Box(Modifier.size(31.dp).testTag(tag).alpha(if(onClick==null).25f else 1f).border(1.dp,t.line,RoundedCornerShape(if(t.id=="objects")7.dp else 0.dp)).semantics{contentDescription=description}.clickable(enabled=onClick!=null,role=Role.Button){onClick?.let{haptics.perform(Haptic.Step);it()}},contentAlignment=Alignment.Center){YText(label,12,color=t.accent)}
+    Box(Modifier.size(44.dp).testTag(tag).alpha(if(onClick==null).25f else 1f).semantics{contentDescription=description}.clickable(enabled=onClick!=null,role=Role.Button){onClick?.let{haptics.perform(Haptic.Step);it()}}.padding(6.dp).border(1.dp,t.line,RoundedCornerShape(if(t.id=="objects")7.dp else 0.dp)),contentAlignment=Alignment.Center){YText(label,12,color=t.accent)}
 }
 @Composable private fun MaterialRemove(modifier:Modifier,tag:String,label:String,onClick:()->Unit) {
     val t=LocalYohaku.current
     val shape=when(t.id){"journal"->RoundedCornerShape(44,47,37,46);"objects"->RoundedCornerShape(50);else->RoundedCornerShape(0)}
-    Box(modifier.size(24.dp).testTag(tag).background(if(t.id=="objects")Color(0xffb97956)else if(t.id=="journal")Color(0xfffff7e5)else t.surface,shape).border(if(t.id=="objects")2.dp else 1.dp,if(t.id=="objects")t.bg else if(t.id=="journal")t.warm else t.ink,shape).semantics{contentDescription=label}.clickable(role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center){YText("×",if(t.id=="objects")13 else 14,color=if(t.id=="objects")Color(0xfffff8e7)else if(t.id=="journal")t.warm else t.ink)}
+    // The mark stays small; its touch area reaches 44dp around it.
+    Box(modifier.size(44.dp).offset(x=10.dp,y=(-10).dp).testTag(tag).semantics{contentDescription=label}.clickable(role=Role.Button,onClick=onClick).padding(10.dp).background(if(t.id=="objects")Color(0xffb97956)else if(t.id=="journal")Color(0xfffff7e5)else t.surface,shape).border(if(t.id=="objects")2.dp else 1.dp,if(t.id=="objects")t.bg else if(t.id=="journal")t.warm else t.ink,shape),contentAlignment=Alignment.Center){YText("×",if(t.id=="objects")13 else 14,color=if(t.id=="objects")Color(0xfffff8e7)else if(t.id=="journal")t.warm else t.ink)}
 }

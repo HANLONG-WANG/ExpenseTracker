@@ -62,27 +62,24 @@ import com.yohaku.expensetracker.ui.theme.*
     val foreign=price!=account
     if(!foreign&&d.settlementConfirmed)return
     CurrencyEntryNote {
-        if(foreign) {
-            YText(word("两种金额，仍是一笔记录","二つの金額、同じ一件"),12)
-            YText(if(price==book)word("预算和统计直接按消费金额计算；入账金额只决定账户余额。","予算と集計は取引金額をそのまま使用。計上額は口座残高だけに反映します。")
-                else word("预算和统计按入账金额计算；已确认金额不会随参考汇率变化。","予算と集計は計上額から計算。実額は参考レートで変更しません。"),
-                if(LocalYohaku.current.id=="journal")11 else 9,color=LocalYohaku.current.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
-            YField(word("入账金额","計上額")+" · "+account.name,d.accountAmount,
-                {onChange(d.copy(accountAmount=it,referenceAccountLinked=false,baseAmount=if(d.referenceBaseLinked)""else d.baseAmount))},numeric=true,
-                displayLabel=(if(d.settlementConfirmed)word("账户实际入账金额","口座の実際の計上額")else word("预计入账金额","計上見込額"))+" · "+account.name)
-        }
-        YSelect(word("入账金额状态","計上額の状態"),if(d.settlementConfirmed)"confirmed" else "pending",listOf(
-            "confirmed" as String? to word("已确认实际金额","実額確認済"),"pending" as String? to word("预计换算 · 待确认","換算見込み・確認待ち")
-        ),{onChange(d.copy(settlementConfirmed=it=="confirmed"))})
+        if(foreign)YField(word("入账金额","計上額")+" · "+account.name,d.accountAmount,
+            {onChange(d.copy(accountAmount=it,referenceAccountLinked=false,baseAmount=if(d.referenceBaseLinked)""else d.baseAmount))},Modifier.testTag("entry-account-amount"),numeric=true,
+            displayLabel=(if(d.settlementConfirmed)word("实际入账","実際の計上額")else word("预计入账","計上見込額"))+" · "+account.name,
+            info=if(price==book)word("预算和统计按消费金额计算，入账金额只决定账户余额。","予算と集計は取引金額で計算し、計上額は口座残高だけに反映します。")
+                else word("预算和统计按入账金额计算；确认后不再随参考汇率变化。","予算と集計は計上額で計算します。確認後は参考レートで変わりません。"))
+        YToggle(word("已确认实际金额","実額を確認済み"),d.settlementConfirmed,{onChange(d.copy(settlementConfirmed=it))},Modifier.testTag("entry-settlement-confirmed"))
         if(foreign) {
             val rate=if(d.referenceAccountLinked)null else runCatching{exchangeRate(AmountExpression.money(d.amount,price),AmountExpression.money(d.accountAmount,account))}.getOrNull()
-            if(rate!=null)YText(word("按两笔金额折合","二つの金額から")+" 1 ${price.name} = ${rate.toPlainString()} ${account.name}",12,number=true)
-            if(rates!=null&&!d.settlementConfirmed)ReferenceRateContent(rates,price,account,d.referenceQueryDate?:d.date,compact=true,
+            val actual=rate?.let{word("折合","換算")+" 1 ${price.name} = ${it.toPlainString()} ${account.name}"}
+            if(rates!=null&&!d.settlementConfirmed) {
                 // Clearing the field to type the real amount must not refill it, so only a new price or status estimates again.
-                autoKey=d.amount+"/"+d.settlementConfirmed,
-                onAuto={q->if(d.accountAmount.isBlank()&&runCatching{AmountExpression.money(d.amount,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceAccountAmount(d,account,q))},
-                onUse={q->onChange(applyReferenceAccountAmount(d,account,q))})
-            YLink(word("手动填写汇率","レートを手入力"),onRate,Modifier.testTag("entry-manual-rate"))
+                val reference=rememberReferenceRate(rates,price,account,d.referenceQueryDate?:d.date,d.amount+"/"+d.settlementConfirmed){q->
+                    if(d.accountAmount.isBlank()&&runCatching{AmountExpression.money(d.amount,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceAccountAmount(d,account,q))}
+                ReferenceRateRow(reference,price,account,actual,{q->onChange(applyReferenceAccountAmount(d,account,q))},onRate)
+            }else {
+                actual?.let{YText(it,12,color=LocalYohaku.current.muted,number=true)}
+                YLink(word("手填汇率","レートを手入力"),onRate,Modifier.testTag("entry-manual-rate"))
+            }
         }
     }
 }
@@ -92,9 +89,11 @@ import com.yohaku.expensetracker.ui.theme.*
     if(d.exactBaseText(account,book)!=null)return
     val settled=d.settlementText(account)
     CurrencyEntryNote {
-        YField(word("本位币统计金额","基準通貨の集計額")+" · "+book.name,d.baseAmount,{onChange(d.copy(baseAmount=it,referenceBaseLinked=false))},numeric=true)
-        if(rates!=null)ReferenceRateContent(rates,account,book,d.referenceQueryDate?:d.date,compact=true,autoKey=settled,
-            onAuto={q->if(d.baseAmount.isBlank()&&runCatching{AmountExpression.money(settled,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceBaseAmount(d,account,book,q))},
-            onUse={q->onChange(applyReferenceBaseAmount(d,account,book,q))})
+        YField(word("本位币统计金额","基準通貨の集計額")+" · "+book.name,d.baseAmount,{onChange(d.copy(baseAmount=it,referenceBaseLinked=false))},Modifier.testTag("entry-base-amount"),numeric=true)
+        if(rates!=null) {
+            val reference=rememberReferenceRate(rates,account,book,d.referenceQueryDate?:d.date,settled){q->
+                if(d.baseAmount.isBlank()&&runCatching{AmountExpression.money(settled,q.base).minor>0}.getOrDefault(false))onChange(applyReferenceBaseAmount(d,account,book,q))}
+            ReferenceRateRow(reference,account,book,onUse={q->onChange(applyReferenceBaseAmount(d,account,book,q))})
+        }
     }
 }
