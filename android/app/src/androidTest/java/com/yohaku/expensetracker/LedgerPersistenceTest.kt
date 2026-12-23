@@ -45,6 +45,14 @@ class LedgerPersistenceTest {
         db.close();db=Room.databaseBuilder(context,YohakuDatabase::class.java,databaseName).build();repo=LedgerRepository(db)
         assertEquals(eventId,snapshot(id).events.single().id);assertEquals("777",snapshot(id).draft!!.amount);assertEquals(9200L,snapshot(id).balance(account))
     }
+    @Test fun movingARecordToAnotherDayDropsThePlaceItWasTakenAt()=runBlocking {
+        val id=book()
+        repo.saveAccount(id,"现金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01");repo.saveCategory(id,"餐饮",EntryKind.EXPENSE,null)
+        val draft=EntryDraft(accountId=snapshot(id).accounts.single().id,categoryId=snapshot(id).categories.single().id,amount="680",date="2026-10-13",merchant="喫茶",capturedPlace=CapturedPlace(35.0,139.0,5.0))
+        val event=repo.saveEntry(id,draft);assertEquals(event,snapshot(id).eventPlaces.single().eventId)
+        repo.saveEntry(id,draft.copy(id=event,amount="700",capturedPlace=null));assertEquals(1,snapshot(id).eventPlaces.size)
+        repo.saveEntry(id,draft.copy(id=event,amount="700",date="2026-10-11",capturedPlace=null));assertTrue(snapshot(id).eventPlaces.isEmpty())
+    }
     @Test fun booksAndCategoryKindsCannotCross()=runBlocking {
         val a=book();val b=book()
         repo.saveAccount(a,"现金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,1000),"2026-10-13")

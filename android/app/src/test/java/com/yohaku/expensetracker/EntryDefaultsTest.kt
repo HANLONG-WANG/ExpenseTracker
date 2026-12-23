@@ -26,6 +26,25 @@ class EntryDefaultsTest {
         val explicit=t.newTransferDraft("2026-10-10",toAccountId="bank");assertEquals("bank",explicit.toAccountId);assertNotEquals(explicit.accountId,explicit.toAccountId)
         assertFalse(t.transferTargets().any{it.id=="card"})
     }
+    @Test fun newTransferIsDoneUnlessItsArrivalStillNeedsConverting() {
+        val yuan=bank.copy(id="yuan",currency="CNY");val s=snapshot().let{it.copy(accounts=it.accounts+yuan)}
+        val same=s.newTransferDraft("2026-10-10","bank","cash");assertTrue(same.fromConfirmed&&same.toConfirmed)
+        val foreign=s.newTransferDraft("2026-10-10","bank","yuan");assertTrue(foreign.fromConfirmed);assertFalse(foreign.toConfirmed)
+        // The amount of a side whose currency changed is dropped; the untouched side keeps what was typed.
+        val switched=s.withTransferAccounts(same.copy(amount="1000",toAmount="1000"),"bank","yuan")
+        assertEquals("1000",switched.amount);assertEquals("",switched.toAmount);assertFalse(switched.toConfirmed)
+        assertEquals("1000",s.withTransferAccounts(same.copy(amount="1000",toAmount="1000"),"cash","bank").toAmount)
+    }
+    @Test fun entryDateGapNamesTheOpeningDayAndTheRuleThatStartsLater() {
+        val rule=FinancialRuleEntity("b","single","card","SINGLE",1,"2026-10-08","",1)
+        val s=snapshot().copy(cardRules=listOf(rule))
+        assertNull(s.entryDateGap("bank","2026-10-01",null))
+        assertEquals(EntryDateGap("bank","2026-10-01",null),s.entryDateGap("bank","2026-09-30",null))
+        assertEquals(EntryDateGap("card",null,"2026-10-08"),s.entryDateGap("card","2026-10-05","SINGLE"))
+        assertNull(s.entryDateGap("card","2026-10-08","SINGLE"))
+        // Without any rule there is no start to move, so nothing is suggested.
+        assertNull(snapshot().entryDateGap("card","2026-10-05","SINGLE"))
+    }
     @Test fun categoryRemembersItsOwnAccountAndPriceCurrencyBeforeItsGroupAndTheLastEntry() {
         val yuan=bank.copy(id="yuan",currency="CNY")
         fun category(id:String,parent:String?=null)=CategoryEntity("b",id,id,"EXPENSE",parent)

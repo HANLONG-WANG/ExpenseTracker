@@ -41,5 +41,24 @@ class TransferEstimateTest {
         val reverse=transferEstimateResult(completed.copy(amount="",toAmount="495.00",feeAccountAmount=""),Currency.JPY,Currency.CNY,"FROM",quote)
         assertTrue(reverse is TransferEstimateResult.Incomplete)
     }
-
+    @Test fun sameCurrencyArrivalFollowsTheAmountUntilItIsTypedSeparately() {
+        val d=EntryDraft(kind=EntryKind.TRANSFER)
+        fun follow(before:EntryDraft,next:EntryDraft)=followSameCurrencyAmount(before,next,Currency.JPY)
+        val typed=follow(d,d.copy(amount="10000"));assertEquals("10000",typed.toAmount)
+        val fee=follow(typed,typed.copy(feeAmount="600"));assertEquals("9400",fee.toAmount)
+        assertEquals("10000",follow(fee,fee.copy(feePosition=TransferFeePosition.SEPARATE)).toAmount)
+        assertEquals("",follow(typed,typed.copy(amount="")).toAmount)
+        val apart=fee.copy(toAmount="9300");assertEquals("9300",follow(apart,apart.copy(amount="20000")).toAmount)
+    }
+    @Test fun referenceRateFillsOnlyTheOpenSideAndIsNotReappliedAfterManualEdits() {
+        val quote=ReferenceRateSnapshot(Currency.JPY,Currency.CNY,"0.05","2026-10-14","2026-10-14T00:00:00Z")
+        val d=EntryDraft(kind=EntryKind.TRANSFER,amount="1000",fromConfirmed=true)
+        fun fill(draft:EntryDraft,rate:ReferenceRateSnapshot=quote)=followReferenceTransfer(draft,Currency.JPY,Currency.CNY,rate)
+        val filled=fill(d)!!;assertEquals("50.00",filled.toAmount)
+        // The same rate leaves a cleared or retyped arrival alone; another day's rate recalculates the linked one.
+        assertNull(fill(filled.copy(toAmount="")))
+        assertEquals("60.00",fill(filled,quote.copy(rate="0.06",date="2026-10-15"))!!.toAmount)
+        assertNull(fill(filled.copy(toConfirmed=true),quote.copy(rate="0.06",date="2026-10-15")))
+        assertNull(fill(d.copy(manualRate="0.07")))
+    }
 }
