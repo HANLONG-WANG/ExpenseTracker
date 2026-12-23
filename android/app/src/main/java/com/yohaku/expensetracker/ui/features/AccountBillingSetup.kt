@@ -81,7 +81,7 @@ import kotlinx.serialization.encodeToString
             }
         }
         if(hasOpening) {
-            YToggle(word("记录已知首期扣款","判明している初回請求を入力"),first,{first=it;if(it)guidePool=false})
+            YToggle(word("记录已知首期扣款","判明している初回請求を入力"),first,{first=it;if(it)guidePool=false},info=word("这是上面欠款的还款安排，不会再加一份欠款。","上の借入残高の返済予定です。借入を重ねて計上しません。"))
             if(first) {
                 val modesForBill=if(cards)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE,FinanceMode.FIXED_LOAN)
                 YSelect(word("首期付款方式","初回の支払方式"),openingMode,modesForBill.map{it to financeLabel(it.name)},{openingMode=it})

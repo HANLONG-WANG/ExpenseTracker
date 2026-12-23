@@ -304,8 +304,9 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                     sheet=null;vm.openStatementBatch(id)
                 }){
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                val head:@Composable ()->Unit={YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
-                val pageBack:(()->Unit)?=if(baseRoute in listOf("home","analysis","life","accounts"))null else {{if(openEntry){requestLeave("home")}else vm.back()}}
+                val mainPage=baseRoute in listOf("home","analysis","life","accounts")
+                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
+                val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
                 CompositionLocalProvider(LocalPageBack provides pageBack) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
@@ -353,7 +354,7 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
                         "csv-import"->CsvImportScreen(snapshot,vm)
                         "backup"->BackupScreen()
                         "appearance"->AppearanceScreen(snapshot,{vm.appearance(book.id,theme=it)})
-                        "settings"->SettingsScreen(snapshot,{vm.navigate("appearance")},{vm.appearance(book.id,language=if(book.language=="zh")"ja" else "zh")},{vm.navigate("categories")},{vm.navigate("books")},{vm.navigate("trash")},{editBookId=book.id;sheet="rename-book"},{vm.navigate("reference-rates")},{vm.openStatementPeriod()},{vm.navigate("notification-settings")},{vm.navigate("cloud")},{vm.navigate("receipts")},{vm.navigate("backup")},{vm.navigate("csv-import")},{vm.navigate("merchants")},onTemplates={vm.navigate("templates")},vm=vm)
+                        "settings"->SettingsScreen(snapshot,{vm.navigate(it)},{vm.appearance(book.id,language=it)},{vm.openStatementPeriod()},vm)
                         "cloud"->financialPages.SaveableStateProvider("cloud/"+book.id){CloudScreen(snapshot,vm)}
                         "monthly-plan"->key(book.id){MonthlyPlanScreen(snapshot,vm)}
                         "monthly-submit"->key(book.id){MonthlySubmitScreen(snapshot,vm)}
@@ -544,21 +545,21 @@ internal val LocalResultHaptic=staticCompositionLocalOf<(Haptic)->Unit>{{}}
 }
 
 @Composable internal fun pageName(route:String,accountName:String?=null)=when(route){
-    "csv-import"->word("从 CSV 导入","CSV から移行")
-    "backup"->word("备份与恢复","バックアップと復元")
-    "appearance"->word("外观主题","テーマ")
-    "books"->word("切换账本","帳簿を切替");"book-management"->word("账本管理","帳簿の管理")
+    "csv-import"->word("CSV 导入","CSV 取り込み")
+    "backup"->word("备份","バックアップ")
+    "appearance"->word("主题","テーマ")
+    "books"->word("账本","帳簿");"book-management"->word("账本管理","帳簿の管理")
     "account-records"->word("账户流水","口座の記録");"account-detail","rules"->accountName?:word("账户","口座");"calendar"->word("付款日历","支払カレンダー")
-    "notification-settings"->word("重要提醒设置","大事な通知の設定");"reminders"->word("重要事项","大事なこと")
+    "notification-settings"->word("提醒","通知");"reminders"->word("重要事项","大事なこと")
     "forecast"->word("未来资金与预算风险","今後の資金と予算リスク");"ledger"->word("全部流水","すべての記録")
-    "categories"->word("分类管理","カテゴリ管理");"settings"->word("设置","設定")
+    "categories"->word("分类","カテゴリ");"settings"->word("设置","設定")
     "statements"->word("流水核对","明細の照合")
-    "cloud"->word("云端分析","クラウド分析")
+    "cloud"->word("云端","クラウド")
     "monthly-plan"->word("月度计划","月の計画");"monthly-submit"->word("提交月度评语","振り返りを送信");"monthly-history"->word("月度评语历史","月の振り返り履歴")
     "command-submit"->word("云端办理","クラウド手続き");"command-history"->word("方案历史","プラン履歴");"command-preview"->word("方案预览","プランの確認")
     "reference-rates"->word("参考汇率","参考レート");"trash"->word("回收站","ごみ箱")
     "budget"->word("预算","予算");"recurring"->word("周期账单","定期支払")
-    "templates"->word("记账模板","記録テンプレート")
-    "receipts"->word("小票图片","レシート画像");"merchants"->word("商户与地点","お店と場所")
+    "templates"->word("模板","テンプレート")
+    "receipts"->word("小票","レシート");"merchants"->word("商户与地点","お店と場所")
     "friends"->word("朋友名册","友人リスト");else->""
 }

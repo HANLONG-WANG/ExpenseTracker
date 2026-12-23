@@ -34,13 +34,13 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     val badge=if(objects)Modifier.background(Color(0xffe8dac0),RoundedCornerShape(6.dp)) else Modifier.then(if(journal)Modifier.rotate(-5f) else Modifier).border(1.dp,if(journal)t.warm else t.ink)
     Row(Modifier.fillMaxWidth().padding(vertical=if(includeMargin)10.dp else 0.dp).testTag("setup-account-"+a.id).clickable(role=Role.Button,onClick=onEdit).then(frame).padding(horizontal=if(narrow)8.dp else if(journal||objects)12.dp else 0.dp,vertical=if(narrow)if(journal||objects)18.dp else 17.dp else if(journal)20.dp else if(objects)21.dp else 22.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(narrow)7.dp else 10.dp)){
-        YText(a.currency,if(journal)10 else 8,Modifier.then(badge).padding(horizontal=if(journal)5.dp else if(objects)5.dp else 6.dp,vertical=if(journal)8.dp else if(objects)8.dp else 9.dp),color=if(journal)t.warm else if(objects)Color(0xffa17c55) else t.accent,lineHeightMultiplier=if(journal)1.5f else 11f/8,cssLineBox=true)
+        YText(a.currency,11,Modifier.then(badge).padding(horizontal=if(journal)5.dp else if(objects)5.dp else 6.dp,vertical=if(journal)8.dp else if(objects)8.dp else 9.dp),color=if(journal)t.warm else if(objects)Color(0xffa17c55) else t.accent,lineHeightMultiplier=1.4f,cssLineBox=true)
         Column(Modifier.weight(1f)){
-            YText(a.name,if(narrow)11 else if(journal)15 else 12,weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.8f,cssLineBox=true)
-            YText((if(AccountType.valueOf(a.type).debt)word("期初未还本金","期首未返済元金") else word("期初资金余额","期首残高"))+" · "+a.openingDate,if(narrow)8 else if(journal)10 else 8,color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+            YText(a.name,if(journal)15 else 13,weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.8f,cssLineBox=true)
+            YText((if(AccountType.valueOf(a.type).debt)word("欠款","借入") else word("余额","残高"))+" · "+a.openingDate,if(journal)13 else 11,color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
         }
         YText(Money(Currency.valueOf(a.currency),a.openingMinor).display(),if(narrow)15 else if(journal)20 else 17,number=true,lineHeightMultiplier=if(journal)29f/20 else if(objects)25f/17 else 20f/17,cssLineBox=true)
-        YText("↗",14,lineHeightMultiplier=1.4f,cssLineBox=true)
+        YIcon("edit",Modifier.size(17.dp),t.accent)
     }
 }
 
@@ -63,17 +63,25 @@ import com.yohaku.expensetracker.ui.theme.*
             word("月预算","月予算") to (s.book.budgetMinor?.let{Money(Currency.valueOf(s.book.currency),it).display()}?:word("稍后设置","後で設定")),
             word("开始日期","開始日") to s.book.startDate),exactLineBox=true)
         Column(Modifier.padding(vertical=23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            if(s.accounts.isEmpty())YText(word("账户尚未添加，可进入后继续。","口座未作成。開始後に追加できます。"),14,color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
+            if(s.accounts.isEmpty())YText(word("未添加账户","口座は未追加"),14,color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
             s.accounts.forEach{a->SetupAccountCard(a,includeMargin=false){onEditAccount(a)}}
         }
-        val frame=when(t.id){
-            "journal"->Modifier.background(Color(0xffe6eadb)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))}
-            "objects"->Modifier.background(Color(0xffe8eada),RoundedCornerShape(15.dp))
-            else->Modifier.background(t.soft).drawBehind{drawLine(t.ink,Offset.Zero,Offset(0f,size.height),2.dp.toPx())}
-        }
-        Column(Modifier.fillMaxWidth().then(frame).padding(start=if(t.id=="magazine")20.dp else if(t.id=="journal")19.dp else 18.dp,end=if(t.id=="journal")19.dp else 18.dp,top=if(t.id=="journal")19.dp else 18.dp,bottom=if(t.id=="journal")19.dp else 18.dp).testTag("setup-next-pages"),verticalArrangement=Arrangement.spacedBy(7.dp)){
-            listOf(word("分类：尚未创建","カテゴリ：未作成"),word("分析重点：等待你选择","分析の視点：選択待ち"),word("金融规则：按账户逐步补齐","金融条件：口座ごとに補足")).forEach{YText("□ $it",if(t.id=="journal")13 else 11,color=t.muted,lineHeightMultiplier=2.1f,cssLineBox=true)}
-        }
+    }
+}
+
+/** The empty page is one large card to tap; once there are accounts it shrinks to a button under them. */
+@Composable internal fun SetupAddAccount(label:String,large:Boolean,icon:String,onClick:()->Unit) {
+    if(!large){YButton("＋ $label",onClick,Modifier.fillMaxWidth().testTag("setup-add-account"));return}
+    val t=LocalYohaku.current
+    val shape=RoundedCornerShape(24.dp,24.dp,34.dp,24.dp)
+    val frame=when(t.id) {
+        "journal"->Modifier.rotate(-.6f).background(Color(0xfffff8e6)).drawBehind{drawRect(t.accent,style=Stroke(1.2.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(),4.dp.toPx()))))}
+        "objects"->Modifier.background(Color(0xfff6e8cd),shape).border(1.dp,Color(0xffe0c79f),shape)
+        else->Modifier.background(t.soft).drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx())}
+    }
+    Column(Modifier.fillMaxWidth().testTag("setup-add-account").clickable(role=Role.Button,onClick=onClick).then(frame).padding(vertical=42.dp,horizontal=20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        YIcon(icon,Modifier.size(46.dp),if(t.id=="journal")t.warm else t.accent,stroke=1.2f)
+        YText("＋ $label",t.type.section,color=t.accent,lineHeightMultiplier=1.4f)
     }
 }
 

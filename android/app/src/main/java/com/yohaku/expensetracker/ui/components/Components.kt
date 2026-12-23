@@ -203,30 +203,6 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
     }
 }
 
-@Composable fun SetupIntro(items:List<Pair<String,String>>) {
-    val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
-    Column(Modifier.fillMaxWidth().testTag("setup-intro"),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 15.dp)) {
-        items.forEachIndexed { i,(title,note)->
-            val shape=RoundedCornerShape(if(objects)16.dp else 0.dp)
-            Box(Modifier.fillMaxWidth().testTag("setup-intro-row-$i").then(if(journal)Modifier.rotate(if(i%2==0)-.6f else .6f) else Modifier)){
-                if(objects)Box(Modifier.matchParentSize().offset(y=3.dp).background(Color(0x1dccb491),shape))
-                val frame=if(objects)Modifier.background(Color(0xfffffaec),shape).border(1.dp,Color(0xffead8b8),shape) else if(journal)Modifier.background(Color(0xfffff8e5)).drawBehind{drawRect(t.line,topLeft=Offset(.5.dp.toPx(),.5.dp.toPx()),size=androidx.compose.ui.geometry.Size(size.width-1.dp.toPx(),size.height-1.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))} else Modifier
-                Column(Modifier.fillMaxWidth().then(frame)){
-                    Row(Modifier.fillMaxWidth().padding(horizontal=if(objects)16.dp else if(journal)14.dp else 0.dp,vertical=20.dp),horizontalArrangement=Arrangement.spacedBy(17.dp),verticalAlignment=Alignment.Top) {
-                        if(objects)Box(Modifier.widthIn(min=31.dp).heightIn(min=33.dp).background(Color(0xffede1cb),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){YText("0${i+1}",16,color=Color(0xffad885f),number=true,lineHeightMultiplier=23f/16,cssLineBox=true)}
-                        else YText("0${i+1}",if(journal)26 else 28,number=true,color=if(journal)t.warm else t.muted,lineHeightMultiplier=if(journal)38f/26 else 32f/28,cssLineBox=true)
-                        Column(Modifier.weight(1f)){
-                            YText(title,if(journal)20 else if(objects)16 else 19,weight=if(objects)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.6f,cssLineBox=true)
-                            YText(note,if(journal)13 else 11,Modifier.padding(top=9.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
-                        }
-                    }
-                    if(t.id=="magazine")Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-                }
-            }
-        }
-    }
-}
-
 @Composable fun themeChoices()=listOf(
     "magazine" to word("现代生活杂志","暮らしの雑誌"),
     "journal" to word("纸质手账","紙の手帳"),
