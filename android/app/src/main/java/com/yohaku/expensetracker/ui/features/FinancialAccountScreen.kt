@@ -124,7 +124,8 @@ import kotlinx.serialization.encodeToString
     Column(modifier.fillMaxSize()) screen@{
         head()
         Column(Modifier.padding(pageContentPadding())) {
-            FinancialAccountBar(account.name,(if(selectedPeriod!=null)word("期次明细","各回の明細")else if(selectedPlan!=null)word("计划详情","プラン詳細")else if(editMode!=null || resume?.kind=="RULE")financialTaskLabel("manage/rules")else if(destination.page!=null)financialTaskLabel(tab)else null),::back)
+            FinancialAccountBar(account.name,(if(selectedPeriod!=null)word("期次明细","各回の明細")else if(selectedPlan!=null)word("计划详情","プラン詳細")else if(editMode!=null || resume?.kind=="RULE")financialTaskLabel("manage/rules")else if(destination.page!=null)financialTaskLabel(tab)else null),::back,
+                info=if(tab=="manage/rules")word("≈ 表示预计，实际扣款以平台账单为准。没有规则时只展示已知安排。","≈ は予測で、実際の引落しは明細で確定します。条件がない場合は既知の予定だけを表示します。")else null)
             if(tab!="overview")FinancialTaskTabs(if(periodReturn=="statement"||planReturn=="statement")"statement"else destination.tab){navigate(it);editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null;vm.financialRuleReview.value=null}
         }
         Spacer(Modifier.height(when(LocalYohaku.current.id){"journal"->14.dp;"objects"->16.dp;else->12.dp}))

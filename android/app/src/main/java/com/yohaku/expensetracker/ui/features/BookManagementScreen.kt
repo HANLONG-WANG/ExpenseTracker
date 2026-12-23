@@ -2,8 +2,6 @@ package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -18,84 +16,91 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 import java.time.Instant
-import java.time.format.DateTimeFormatter
 
-@Composable internal fun BookManagementScreen(overviews:List<BookOverview>,current:String?,vm:AppViewModel,onCreate:()->Unit) {
+@Composable internal fun BookManagementScreen(overviews:List<BookOverview>,current:String?,vm:AppViewModel,onCreate:()->Unit,onEdit:(String)->Unit) {
     var trash by rememberSaveable{mutableStateOf(overviews.none{it.book.deletedAt==null})}
     var emptyReview by remember{mutableStateOf<List<BookLifecycleReview>?>(null)}
     var emptyChanged by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YPageHeader(if(trash)word("账本回收站","帳簿のごみ箱")else pageName("book-management"),info=if(trash)null else word("归档的账本保留全部资料和未完成提醒，只是不出现在日常切换里。","アーカイブした帳簿は情報と未完了の通知を保ち、日常の切替にだけ表示されません。"))
-    if(trash)YText(word("30 天内可恢复，到期自动永久删除。","30日以内は復元できます。期限後は自動で完全に削除します。"),13,color=LocalYohaku.current.muted)
-    YLink(if(trash)word("查看正常与归档账本","通常・アーカイブ済みの帳簿へ")else word("查看整本回收站","帳簿のごみ箱を見る"),{trash=!trash},Modifier.testTag("book-management-toggle-trash"))
+    val t=LocalYohaku.current
     val shown=overviews.filter{(it.book.deletedAt!=null)==trash}
-    if(shown.isEmpty())YEmpty(if(trash)word("整本回收站是空的","帳簿のごみ箱は空です")else word("尚无正常或归档账本","通常・アーカイブ済みの帳簿はありません"))
+    YPageHeader(pageName("book-management"),action=if(trash&&shown.isNotEmpty())({YLink(word("清空","空にする"),{if(!busy)vm.execute{emptyReview=vm.repository.previewEmptyBookTrash();emptyChanged=false}},Modifier.testTag("empty-book-trash"),danger=true)})else null)
+    YTabs(listOf("books" to word("账本","帳簿"),"trash" to word("回收站","ごみ箱")),if(trash)"trash"else"books",{trash=it=="trash"})
+    if(shown.isEmpty())YEmpty(if(trash)word("回收站是空的","ごみ箱は空です")else word("还没有账本","帳簿はまだありません"))
     for(row in shown) {
         val book=row.book
-        ThemeAuditPanel(book.name,Modifier.testTag("managed-book-${book.id}")) {
-            YText(when{book.deletedAt!=null->word("整本已回收","帳簿をごみ箱に移動済み");book.archived->word("已归档","アーカイブ済み");book.id==current->word("正在使用","使用中");else->word("正常账本","通常の帳簿")},if(LocalYohaku.current.id=="journal")12 else 10,if(LocalYohaku.current.id=="objects")Modifier.background(LocalYohaku.current.soft,RoundedCornerShape(8.dp)).padding(horizontal=9.dp,vertical=5.dp)else Modifier,color=LocalYohaku.current.warm,letterSpacing=.5f,lineHeightMultiplier=1.5f,cssLineBox=true)
-            BookScopeFacts(BookScope(book,row.accountCount,row.recordCount,row.fileCount,row.financialPlanCount,row.statementCount))
+        ThemeAuditPanel(book.name,Modifier.testTag("managed-book-${book.id}"),
+            status=when{book.archived->word("已归档","アーカイブ済み");book.id==current->word("使用中","使用中");else->null},
+            info=if(book.archived&&!trash)word("平时切换账本时不显示，资料都在，未完成的付款照常提醒。","普段の切替には表示されません。情報は残り、未完了の支払いは通知されます。")else null) {
+            YText(word("${row.accountCount} 个账户 · ${row.recordCount} 条记录","${row.accountCount} 口座・${row.recordCount} 件の記録"),t.type.body,color=t.muted)
             if(book.deletedAt!=null) {
-                val expiry=Instant.ofEpochMilli(book.deletedAt).plus(recoveryDuration)
-                val available=expiry.isAfter(vm.repository.clock.instant())
-                YText(word("保留至：","保存期限：")+expiry.atZone(vm.repository.clock.zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),11)
-                if(book.archived)YText(word("恢复后仍保持归档，可再取消归档。","復元後もアーカイブを保持。後から解除できます。"),11)
+                val left=java.time.Duration.between(vm.repository.clock.instant(),Instant.ofEpochMilli(book.deletedAt).plus(recoveryDuration))
+                val available=!left.isNegative&&!left.isZero
+                YText(if(available)daysLeftText(left)else word("已过期，等待清理","期限切れ・削除待ち"),t.type.body,Modifier.testTag("book-expiry-${book.id}"),color=t.warm)
                 YActionRow {
-                    YButton(word("恢复账本","帳簿を復元"),{vm.previewBookOperation(book.id,BookOperation.RESTORE)},Modifier.testTag("book-restore-${book.id}"),enabled=available&&!busy)
-                    YLink(word("永久删除","完全削除"),{vm.previewBookOperation(book.id,BookOperation.PURGE)},Modifier.testTag("book-purge-${book.id}"))
+                    if(available)YButton(word("恢复","復元"),{vm.previewBookOperation(book.id,BookOperation.RESTORE)},Modifier.testTag("book-restore-${book.id}"),enabled=!busy)
+                    YLink(word("永久删除","完全に削除"),{vm.previewBookOperation(book.id,BookOperation.PURGE)},Modifier.testTag("book-purge-${book.id}"),danger=true)
                 }
-            }else {
-                if(book.archived)YText(word("从日常切换隐藏，未完成付款仍按本账本提醒。","通常の切替から非表示。未完了の支払はこの帳簿の名前で通知。"),11)
-                YActionRow {
-                    YButton(if(book.archived)word("取消归档","アーカイブを解除")else word("归档","アーカイブ"),{vm.previewBookOperation(book.id,if(book.archived)BookOperation.UNARCHIVE else BookOperation.ARCHIVE)},Modifier.testTag("book-archive-${book.id}"),enabled=!busy)
-                    YLink(word("查看资料","情報を見る"),{vm.selectBook(book.id)},Modifier.testTag("book-open-${book.id}"))
-                    YLink(word("移至回收站","ごみ箱へ"),{vm.previewBookOperation(book.id,BookOperation.TRASH)},Modifier.testTag("book-trash-${book.id}"))
-                }
+            }else Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                if(book.id!=current)YLink(word("打开","開く"),{vm.selectBook(book.id)},Modifier.testTag("book-open-${book.id}"),arrow=true)
+                Spacer(Modifier.weight(1f))
+                YMenuButton(word("${book.name}的更多操作","${book.name}のその他の操作"),listOf(
+                    YMenuItem(word("账本资料","帳簿情報"),"book-info-${book.id}"){onEdit(book.id)},
+                    YMenuItem(if(book.archived)word("取消归档","アーカイブを解除")else word("归档","アーカイブ"),"book-archive-${book.id}",enabled=!busy){vm.previewBookOperation(book.id,if(book.archived)BookOperation.UNARCHIVE else BookOperation.ARCHIVE)},
+                    YMenuItem(word("移至回收站","ごみ箱へ移動"),"book-trash-${book.id}",danger=true,enabled=!busy){vm.previewBookOperation(book.id,BookOperation.TRASH)}),Modifier.testTag("book-menu-${book.id}"))
             }
         }
     }
-    if(trash&&shown.isNotEmpty())YButton(word("清空整本回收站","帳簿のごみ箱を空にする"),{vm.execute{emptyReview=vm.repository.previewEmptyBookTrash();emptyChanged=false}},Modifier.testTag("empty-book-trash"),enabled=!busy)
-    YButton(word("＋ 创建独立账本","＋ 独立した帳簿を作成"),onCreate,Modifier.testTag("book-management-create"),primary=true)
-    emptyReview?.let{reviews->YSheet(word("永久清空整本回收站","帳簿のごみ箱を完全に空にする"),{if(!busy)emptyReview=null}) {
-        YText(word("这些账本及全部资料、文件将永久删除，无法恢复。其他账本保留。","次の帳簿と全情報・ファイルを完全削除し、復元できません。他の帳簿は保持します。"),12)
-        if(emptyChanged)YText(word("回收站已变化，请重新确认。","ごみ箱が変わりました。再確認してください。"),12)
+    if(!trash)YButton(word("新建账本","帳簿を作成"),onCreate,Modifier.testTag("book-management-create"),primary=true)
+    emptyReview?.let{reviews->YSheet(word("清空账本回收站","帳簿のごみ箱を空にする"),{if(!busy)emptyReview=null},danger=true) {
+        YText(word("这些账本及全部资料、文件将永久删除，无法恢复。","次の帳簿と全情報・ファイルを完全に削除し、復元できません。"),t.type.body+1,color=t.danger)
+        if(emptyChanged)YText(word("回收站已变化，请重新确认。","ごみ箱が変わりました。再確認してください。"),t.type.body,color=t.warm)
         reviews.forEach{YText(it.scope.book.name,15);BookScopeFacts(it.scope)}
-        YButton(word("确认永久清空","完全に空にする"),{vm.execute {
+        YButton(word("永久删除 ${reviews.size} 本","${reviews.size} 冊を完全に削除"),{vm.execute {
             if(vm.repository.commitEmptyBookTrash(reviews)) {
                 vm.haptic(Haptic.Removed);emptyReview=null;vm.repository.collectUnusedMedia();vm.preferences.pruneBookPreferences(vm.repository.books.first().map{it.id}.toSet());vm.reminders?.rebuildSafely(false)
             }else {emptyReview=vm.repository.previewEmptyBookTrash();emptyChanged=true;vm.haptic(Haptic.Warning)}
-        }},Modifier.testTag("confirm-empty-book-trash"),primary=true,enabled=!busy)
+        }},Modifier.testTag("confirm-empty-book-trash"),primary=true,enabled=!busy,danger=true)
+        YButton(word("取消","キャンセル"),{emptyReview=null},Modifier.fillMaxWidth(),enabled=!busy)
     }}
 }
 
+/** Whole days, rounded up: something deletable tomorrow still says one day. */
+@Composable internal fun daysLeftText(left:java.time.Duration):String {
+    val days=(left.toMillis()+86_399_999)/86_400_000
+    return word("还剩 $days 天","残り $days 日")
+}
+
 @Composable private fun BookScopeFacts(scope:BookScope) {
-    RecordFacts(listOf(word("账户","口座") to scope.accounts.toString(),word("记录（含回收记录）","記録（ごみ箱を含む）") to scope.records.toString(),
-        word("附件与小票图片","添付・レシート画像") to scope.files.toString(),word("金融计划 / 核对资料","金融プラン・照合資料") to "${scope.financialPlans} / ${scope.statements}"),audit=true)
+    RecordFacts(listOf(word("账户","口座") to scope.accounts.toString(),word("记录（含回收站）","記録（ごみ箱を含む）") to scope.records.toString(),
+        word("附件与小票","添付・レシート") to scope.files.toString(),word("还款计划","返済プラン") to scope.financialPlans.toString(),word("核对资料","照合資料") to scope.statements.toString()),audit=true)
 }
 @Composable internal fun BookOperationConfirmation(vm:AppViewModel) {
     val review by vm.bookOperationReview.collectAsStateWithLifecycle()
     val refreshed by vm.bookOperationRefreshed.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     review?.let{value->
-        val title=when(value.operation) {
-            BookOperation.ARCHIVE->word("归档账本","帳簿をアーカイブ")
+        val t=LocalYohaku.current
+        val label=when(value.operation) {
+            BookOperation.ARCHIVE->word("归档","アーカイブ")
             BookOperation.UNARCHIVE->word("取消归档","アーカイブを解除")
-            BookOperation.TRASH->word("整本移至回收站","帳簿をごみ箱へ")
-            BookOperation.RESTORE->word("恢复原账本","元の帳簿を復元")
-            BookOperation.PURGE->word("永久删除账本","帳簿を完全削除")
+            BookOperation.TRASH->word("移至回收站","ごみ箱へ移動")
+            BookOperation.RESTORE->word("恢复","復元")
+            BookOperation.PURGE->word("永久删除","完全に削除")
         }
-        YSheet(title,{if(!busy)vm.bookOperationReview.value=null}) {
-            YText(value.scope.book.name,18)
-            if(refreshed)YText(word("资料已变化，请按当前范围重新确认。","情報が変わりました。現在の対象を再確認してください。"),12)
-            BookScopeFacts(value.scope)
+        val danger=value.operation==BookOperation.PURGE
+        YSheet(label+"「"+value.scope.book.name+"」",{if(!busy)vm.bookOperationReview.value=null},danger=danger) {
+            if(refreshed)YText(word("资料已变化，请重新确认。","情報が変わりました。再確認してください。"),t.type.body,color=t.warm)
             YText(when(value.operation) {
-                BookOperation.ARCHIVE->word("移出日常切换列表。资料、欠款和未完成提醒保留。","通常の切替から非表示。情報・債務・未完了の通知を保持します。")
-                BookOperation.UNARCHIVE->word("重新加入日常账本切换列表，原资料不变。","通常の帳簿切替へ戻します。元の情報を保持します。")
-                BookOperation.TRASH->word("立即退出正常视图并取消本账本通知。30天内可恢复原ID和全部资料，到期永久清理。其他账本不受影响。","通常表示から外し、この帳簿の通知を取消。30日以内は元のIDと全情報を復元。期限後は完全削除。他の帳簿に影響しません。")
-                BookOperation.RESTORE->word("恢复原ID、资料和文件，重建未完成提醒。归档状态也会保留。","元のID・情報・ファイルを復元し、未完了の通知を再構築。アーカイブ状態も保持します。")
-                BookOperation.PURGE->word("账本及全部账务、金融、核对与附件资料永久删除，无法撤销。其他账本不受影响。","帳簿と全記録・金融・照合・添付情報を完全削除し、元に戻せません。他の帳簿に影響しません。")
-            },12)
-            YButton(word("确认","確定"),vm::commitBookOperation,Modifier.testTag("confirm-book-operation"),primary=true,enabled=!busy)
+                BookOperation.ARCHIVE->word("平时切换账本时不再显示。资料、欠款和提醒都保留。","普段の切替に表示しません。情報・借入・通知は残ります。")
+                BookOperation.UNARCHIVE->word("重新出现在账本列表里，资料不变。","帳簿の一覧に戻します。情報は変わりません。")
+                BookOperation.TRASH->word("整本不再显示，并取消本账本通知。30 天内可恢复，到期永久删除。","帳簿全体を非表示にし、この帳簿の通知を取り消します。30日以内は復元でき、期限後は完全に削除します。")
+                BookOperation.RESTORE->if(value.scope.book.archived)word("恢复全部资料和未完成提醒，仍保持归档。","全情報と未完了の通知を戻します。アーカイブ状態のままです。")else word("恢复全部资料和未完成提醒。","全情報と未完了の通知を戻します。")
+                BookOperation.PURGE->word("全部账务、计划、核对资料与附件将永久删除，无法撤销。","全記録・プラン・照合資料・添付を完全に削除し、元に戻せません。")
+            },t.type.body+1,color=if(danger)t.danger else t.ink)
+            BookScopeFacts(value.scope)
+            YButton(label,vm::commitBookOperation,Modifier.testTag("confirm-book-operation"),primary=true,enabled=!busy,danger=danger)
+            YButton(word("取消","キャンセル"),{vm.bookOperationReview.value=null},Modifier.fillMaxWidth(),enabled=!busy)
         }
     }
 }
@@ -103,13 +108,16 @@ import java.time.format.DateTimeFormatter
 /** Retained books remain reachable even when there is no ordinary book left to display. */
 @Composable internal fun BookLibrary(ready:AppState.Ready,vm:AppViewModel) {
     var creating by rememberSaveable{mutableStateOf(false)}
+    var editing by rememberSaveable{mutableStateOf<String?>(null)}
     val fallback=ready.books.firstOrNull{it.deletedAt==null}?:ready.books.first()
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).testTag("book-library")) {
         YAppHeader(null,{},{},showActions=false)
         Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-            BookManagementScreen(ready.overviews,null,vm,{creating=true})
-            YButton(word("备份与恢复","バックアップと復元"),{vm.navigate("backup")})
+            BookManagementScreen(ready.overviews,null,vm,{creating=true},{editing=it})
+            YButton(word("从备份恢复","バックアップから復元"),{vm.navigate("backup")},Modifier.fillMaxWidth())
         }
     }
     if(creating)BookEditor(null,fallback,vm,{creating=false})
+    ready.overviews.firstOrNull{it.book.id==editing}?.let{BookEditor(it.book,fallback,vm,{editing=null},hasRecords=it.hasPlanningOrRecords,monthlyBudgetMinor=it.monthlyBudgetMinor)}
 }
+internal val BookOverview.hasPlanningOrRecords get()=recordCount>0||planningCount>0

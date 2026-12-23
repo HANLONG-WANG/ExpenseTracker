@@ -22,8 +22,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.*
 import com.yohaku.expensetracker.ui.theme.*
 
-/** Options only: the highlighted trigger right above already names the field, so [displayLabel] is spoken, not drawn. The journal scrolls with its enclosing form. `columns`>1 lays short options (e.g. accounts) out as a grid. */
-@Composable internal fun <T> ThemedSelectMenu(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1){
+/** Options only: the highlighted trigger right above already names the field, so [displayLabel] is spoken, not drawn. The journal scrolls with its enclosing form. `columns`>1 lays short options (e.g. accounts) out as a grid. [unavailable] options stay listed with their reason. */
+@Composable internal fun <T> ThemedSelectMenu(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1,unavailable:Map<T,String> = emptyMap()){
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val shape=RoundedCornerShape(if(objects)19.dp else 0.dp)
@@ -37,12 +37,14 @@ import com.yohaku.expensetracker.ui.theme.*
             @Composable fun option(i:Int,id:T,name:String,modifier:Modifier){
                 val chosen=id==selected
                 val itemShape=RoundedCornerShape(10.dp)
-                Box(modifier.testTag("select-option-$label-$i").selectable(chosen,role=Role.RadioButton,onClick={haptics.perform(Haptic.Select);onSelect(id)})){
+                val reason=unavailable[id]
+                Box(modifier.testTag("select-option-$label-$i").alpha(if(reason==null)1f else .5f).selectable(chosen,enabled=reason==null,role=Role.RadioButton,onClick={haptics.perform(Haptic.Select);onSelect(id)})){
                     if(objects)Box(Modifier.matchParentSize().offset(y=2.dp).background(Color(0x0fd6b991),itemShape))
                     Row(Modifier.fillMaxSize().then(if(objects)Modifier.background(Color(0xfff2e7d4),itemShape) else Modifier).padding(horizontal=if(objects)10.dp else 0.dp,vertical=if(objects||journal)12.dp else 14.dp),horizontalArrangement=Arrangement.spacedBy(if(objects)0.dp else if(columns>1)8.dp else 10.dp),verticalAlignment=Alignment.CenterVertically){
                         if(!objects)YText(if(journal)if(chosen)"✓" else "□" else (i+1).toString().padStart(2,'0'),if(journal)18 else 12,if(journal)Modifier.width(with(LocalDensity.current){18.sp.toDp()}) else Modifier,color=if(journal)t.accent else t.muted,number=!journal,lineHeightMultiplier=if(journal)26f/18 else 14f/12,cssLineBox=true,fontStyle=if(journal)FontStyle.Normal else FontStyle.Italic)
                         Column(Modifier.weight(1f)){
                             YText(name,if(journal)15 else 13,color=if(chosen&&t.id=="magazine")t.accent else t.ink,lineHeightMultiplier=if(journal)21f/15 else 18f/13,cssLineBox=true)
+                            if(reason!=null)YText(reason,t.type.label,color=t.warm,lineHeightMultiplier=1.4f)
                             if(chosen&&t.id=="magazine")Box(Modifier.padding(top=2.dp).fillMaxWidth().height(1.dp).background(t.accent))
                         }
                         if(objects)Box(Modifier.padding(start=if(columns>1)6.dp else 0.dp).size(15.dp).background(if(chosen)Color(0xffb37b50) else Color(0xfffff9ed),CircleShape).border(1.dp,Color(0xffcbb28e),CircleShape).then(if(chosen)Modifier.drawBehind{drawCircle(Color(0xfffff9ed),radius=size.minDimension/2-2.5.dp.toPx(),style=Stroke(3.dp.toPx()))} else Modifier))

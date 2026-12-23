@@ -1,0 +1,116 @@
+package com.yohaku.expensetracker.ui.features
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.theme.*
+import java.time.LocalDate
+
+private class Todo(val mark:String,val icon:String,val text:String,val tag:String,val warning:Boolean=false,val onClick:()->Unit)
+
+/** What is waiting for the user, three lines at most: an unsaved record, statements to check, then the most pressing warnings. The rest is one tap away. */
+@Composable internal fun HomeTodo(s:BookSnapshot,vm:AppViewModel,today:LocalDate,read:FinancialOutlookRead,onResume:()->Unit,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
+    val issues=(read as? FinancialOutlookRead.Ready)?.let{homeWarnings(s,it,onRisk,onForecast,onAttention)}.orEmpty()
+    val rows=listOfNotNull(
+        s.draft?.let{Todo(word("草稿","下書き"),"edit",word("未保存：","未保存：")+homeDraftText(s,it),"home-resume-draft",onClick=onResume)},
+        statementTodo(vm,today))
+    if(rows.isEmpty()&&issues.isEmpty())return
+    val shown=rows+issues.take(3-rows.size)
+    ThemeSection(word("待办","やること"),if(issues.size>3-rows.size)word("全部 ${issues.size} 项","全 ${issues.size} 件")else word("重要事项","大事なこと"),onImportant,linkTag="home-important")
+    Column(Modifier.fillMaxWidth().testTag("home-todo"),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)){shown.forEach{TodoRow(it)}}
+}
+
+@Composable private fun statementTodo(vm:AppViewModel,today:LocalDate):Todo? {
+    val book=statementPeriodBook(vm,today) ?: return null
+    val due=book.reminders.ifEmpty{return null}
+    val accounts=due.distinctBy{it.accountId}
+    val names=accounts.take(2).joinToString("、"){period->book.evidence.snapshot.accounts.first{it.id==period.accountId}.name}
+    val more=if(accounts.size>2)word(" 等 ${accounts.size} 户"," ほか ${accounts.size-2} 口座")else ""
+    return Todo(word("核对","照合"),"checklist",names+more+word(" · ${due.size} 期待核"," ・未照合 ${due.size} 期"),"home-statement-due"){vm.openStatementPeriod(due.first().target())}
+}
+
+@Composable private fun homeWarnings(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit):List<Todo> {
+    val mark=word("重要","重要")
+    val shortages=ready.risks.filter{it.firstRiskDate!=null}.sortedWith(compareBy({it.firstRiskDate},{it.opening.account.name},{it.opening.account.id})).map{risk->
+        val a=risk.opening.account;val gap=outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated);val day=monthDay(risk.firstRiskDate!!)
+        Todo(word("缺口","不足"),"wallet",word("${a.name} $day 起差 $gap","${a.name} $day から $gap 不足"),"cash-risk-open-${a.id}",true){onRisk(a.id)}
+    }
+    val unknown=ready.risks.filter{it.firstRiskDate==null&&it.incompleteDate!=null}.map{risk->
+        val a=risk.opening.account;val day=monthDay(risk.incompleteDate!!)
+        Todo(mark,"wallet",word("${a.name} $day 起余额未知","${a.name} $day 以降の残高は不明"),"cash-risk-open-${a.id}"){onRisk(a.id)}
+    }
+    val pace=ready.pace
+    val over=pace.actualOverMinor?.let{it>0}==true
+    val budget=if(over||pace.projectedOverMinor?.let{it>0}==true)listOf(Todo(word("预算","予算"),"chart",if(over)word("本月预算已超出","今月の予算を超えました")else word("按现在的花法会超预算","このペースでは予算を超えます"),"home-budget-risk",true,onForecast))else emptyList()
+    val attention=ready.attention.map{item->
+        val name=listOfNotNull(s.accounts.firstOrNull{it.id==item.accountId}?.name,item.scheduledDate?.let{monthDay(it)}).joinToString(" ")
+        Todo(mark,"bell",(if(name.isEmpty())""else "$name · ")+attentionLabel(item.reason),"outlook-attention-${item.id}"){onAttention(item)}
+    }
+    return shortages+budget+unknown+attention
+}
+
+/** Enough to recognise the unsaved record: what it was for and how much. */
+@Composable internal fun homeDraftText(s:BookSnapshot,d:EntryDraft):String {
+    val name=d.merchant.ifBlank{d.categoryId?.let{s.path(it)}.orEmpty()}.ifBlank{entryKindName(d.kind)}
+    val currency=d.originalCurrency?:s.accounts.firstOrNull{it.id==d.accountId}?.let{Currency.valueOf(it.currency)}?:Currency.valueOf(s.book.currency)
+    val amount=d.amount.takeIf{it.isNotBlank()}?.let{raw->raw.toBigDecimalOrNull()?.let{runCatching{Money.parse(raw,currency).display()}.getOrNull()}?:raw}
+    return listOfNotNull(name,amount).joinToString(" ")
+}
+
+/** A column mark between hairlines, a red-pen stamp on a dashed line, a labelled tray. */
+@Composable private fun TodoRow(todo:Todo) {
+    val t=LocalYohaku.current
+    val color=if(todo.warning)t.warm else t.ink
+    @Composable fun RowScope.content() {
+        YText(todo.text,t.type.body+if(t.id=="journal")0 else 1,Modifier.weight(1f),color=color,lineHeightMultiplier=1.45f,maxLines=2,overflow=TextOverflow.Ellipsis)
+        YIcon("arrow",Modifier.size(15.dp),color)
+    }
+    val base=Modifier.fillMaxWidth().testTag(todo.tag).clickable(role=Role.Button,onClick=todo.onClick)
+    when(t.id) {
+        "magazine"->Row(base.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            YText(todo.mark,t.type.label,Modifier.background(if(todo.warning)t.warm else t.ink).padding(horizontal=6.dp,vertical=2.dp),color=t.surface,letterSpacing=1f,lineHeightMultiplier=1.35f);content()
+        }
+        "journal"->Row(base.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=paperDash())}.padding(vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            val ink=if(todo.warning)t.warm else t.accent
+            YText(todo.mark,t.type.label,Modifier.rotate(-6f).border(1.dp,ink,RoundedCornerShape(3.dp)).padding(horizontal=6.dp,vertical=1.dp),color=ink,lineHeightMultiplier=1.35f);content()
+        }
+        else->Row(base.background(if(todo.warning)Color(0xfff6dfc6)else t.soft,RoundedCornerShape(14.dp)).padding(horizontal=11.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+            Box(Modifier.size(28.dp).background(if(todo.warning)Color(0xffb97550)else Color(0xfffffaf0),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){YIcon(todo.icon,Modifier.size(17.dp),if(todo.warning)Color(0xfffff6e3)else t.accent)};content()
+        }
+    }
+}
+
+/** The next debits, then where to see the rest. Fixed costs already due are listed above with their confirm button. */
+@Composable internal fun HomePayments(s:BookSnapshot,read:FinancialOutlookRead,today:LocalDate,onRetry:()->Unit,onCalendar:()->Unit,onForecast:()->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit) {
+    ThemeSection(word("接下来的付款","これからのお支払い"),word("日历","カレンダー"),onCalendar,linkTag="home-calendar")
+    when(read) {
+        FinancialOutlookRead.Loading->YProgress()
+        is FinancialOutlookRead.Failure->{YText(read.message,LocalYohaku.current.type.body);YButton(word("重新读取","再読込"),onRetry)}
+        is FinancialOutlookRead.Ready->{
+            val groups=read.timeline.upcomingPaymentGroups{it.kind in setOf("RECURRENCE","CARD_RECURRENCE")&&it.scheduledDate<=today.toString()}
+            if(groups.isEmpty())YEmpty(word("90 天内没有已知付款","90日以内の支払い予定はありません"),inline=true)
+            Column(Modifier.fillMaxWidth()) {
+                groups.forEach{g->
+                    val item=g.funding.singleOrNull()
+                    val total=read.originalTotals[g.key.sourceId to g.key.scheduledDate]
+                    if(item==null || item.kind=="BILL_GROUP" || item.kind=="BILL" && total!=null)PaymentGroupRow(g,s,{onGroup(g)},last=g===groups.last(),sourceTotal=total)
+                    else ScheduledCashRow(item,s,{onItem(item)},g===groups.last(),title=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.displayName() else item.displayName())
+                }
+            }
+            YLink(word("未来资金","今後の資金"),onForecast,Modifier.testTag("home-open-forecast"),arrow=true)
+        }
+    }
+}

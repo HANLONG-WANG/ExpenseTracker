@@ -15,8 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.yohaku.expensetracker.MainActivity
 import com.yohaku.expensetracker.YohakuApplication
-import com.yohaku.expensetracker.data.db.BookOverview
 import com.yohaku.expensetracker.ui.features.BookCard
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -34,16 +34,15 @@ class WidgetConfigurationActivity:ComponentActivity() {
         setContent {
             val selection by remember {combine(app.repository.dao.bookOverviews(),app.preferences.activeBook){books,active->
                 books.filter{!it.book.archived&&it.book.deletedAt==null}.let{available->available to (available.firstOrNull{it.book.id==active}?:available.firstOrNull())?.book}
-            }}.collectAsState(initial=emptyList<BookOverview>() to null)
+            }}.collectAsState(initial=null)
             val bound by produceState<String?>(null){value=app.desktop.bindings.book(id)}
-            val books=selection.first;val active=selection.second
+            val books=selection?.first;val active=selection?.second
             var saving by remember{mutableStateOf(false)}
             var error by remember{mutableStateOf<String?>(null)}
             YohakuTheme(active?.theme?:"magazine",active?.language?:if(resources.configuration.locales[0].language=="ja")"ja"else"zh") {
                 Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                    YPageHeader(word("桌面小组件","ホームウィジェット"),onBack={finish()})
-                    YText(word("选择要放在桌面的账本","ホームに置く帳簿を選択"),14)
-                    books.forEach{overview->val book=overview.book
+                    YPageHeader(word("选择账本","帳簿を選ぶ"),onBack={finish()})
+                    books?.forEach{overview->val book=overview.book
                         BookCard(overview,book.id==bound){
                             if(saving)return@BookCard
                             saving=true;error=null
@@ -61,8 +60,8 @@ class WidgetConfigurationActivity:ComponentActivity() {
                             }
                         }
                     }
-                    if(books.isEmpty())YEmpty(word("请先在 app 中创建账本。","先にアプリで帳簿を作成してください。"))
-                    error?.let{YText(it,12,color=LocalYohaku.current.warm)}
+                    if(books?.isEmpty()==true)YEmpty(word("还没有账本","帳簿がありません"),{startActivity(Intent(this@WidgetConfigurationActivity,MainActivity::class.java));finish()},word("打开余量","ヨハクを開く"))
+                    error?.let{YText(if(LocalLanguage.current=="ja")it.substringAfter(" / ")else it.substringBefore(" / "),LocalYohaku.current.type.body+1,color=LocalYohaku.current.warm)}
                 }
             }
         }

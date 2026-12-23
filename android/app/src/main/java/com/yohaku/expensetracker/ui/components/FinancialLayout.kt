@@ -36,7 +36,7 @@ import com.yohaku.expensetracker.ui.theme.*
     else -> error("Unknown financial task: $path")
 }
 
-@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit) {
+@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit, info: String? = null) {
     val t = LocalYohaku.current
     Row(Modifier.fillMaxWidth().testTag("finance-account-bar").padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -67,6 +67,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
             }
         }
+        if (info != null) YInfo(task ?: account, info)
     }
 }
 

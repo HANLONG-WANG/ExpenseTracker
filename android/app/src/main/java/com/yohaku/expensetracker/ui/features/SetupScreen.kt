@@ -105,7 +105,7 @@ import kotlinx.coroutines.flow.first
     }
     if(settingsSheet)YSheet(word("设置","設定"),{settingsSheet=false}){
         ThemeThumbnails(t.id){persistFirst(it,language)}
-        LanguageRow(language){persistFirst(t.id,it)}
+        LanguageRow(language,{persistFirst(t.id,it)})
         YLink(word("从备份恢复","バックアップから復元"),{settingsSheet=false;vm.navigate("backup")},arrow=true)
     }
     if(accountSheet&&s!=null)AccountEditor(s,vm,{accountSheet=false},originalAccountId,debtOnly=if(step==4)null else step==3)

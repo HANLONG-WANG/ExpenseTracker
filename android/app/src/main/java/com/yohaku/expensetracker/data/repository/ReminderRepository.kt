@@ -15,7 +15,7 @@ suspend fun LedgerRepository.reminderItems(preferences:AppPreferences):List<Remi
         val reviewMonth=month.minusMonths(1).toString()
         if(reviewMonth>=book.startDate.take(7)&&!book.archived&&db.monthlyDao().review(book.id,reviewMonth)==null)
             result+=ReminderItem(book.id,"monthly-review:$reviewMonth","MONTHLY_REVIEW",month.atDay(1).toString(),book.currency,null,
-                if(book.language=="ja")"${reviewMonth}の振り返りを送信"else"提交${reviewMonth}月度评语",targetMonth=reviewMonth)
+                reviewMonth.takeLast(2).toInt().let{if(book.language=="ja")"${it}月の振り返りが未送信"else"$it 月评语待提交"},targetMonth=reviewMonth)
         val state=financialReviewState(book.id)
         // Review snapshots omit appearance. Reminder titles use the recipient book’s language.
         val s=state.ledger.copy(book=book);val f=state.finance

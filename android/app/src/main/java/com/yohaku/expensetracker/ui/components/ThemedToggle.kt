@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -24,7 +25,7 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
-    Row(modifier.fillMaxWidth().testTag("toggle-$label").toggleable(value,enabled=enabled,role=if(journal)Role.Checkbox else Role.Switch,onValueChange={haptics.perform(if(it)Haptic.ToggleOn else Haptic.ToggleOff);onChange(it)}).padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+    Row(modifier.fillMaxWidth().alpha(if(enabled)1f else .45f).testTag("toggle-$label").toggleable(value,enabled=enabled,role=if(journal)Role.Checkbox else Role.Switch,onValueChange={haptics.perform(if(it)Haptic.ToggleOn else Haptic.ToggleOff);onChange(it)}).padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
             YText(label,labelSize?:t.type.body,Modifier.weight(1f,fill=false),lineHeightMultiplier=1.45f)
             info?.let{YInfo(label,it,Modifier.padding(start=2.dp))}

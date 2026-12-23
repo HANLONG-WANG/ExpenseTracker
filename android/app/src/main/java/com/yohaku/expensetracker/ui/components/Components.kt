@@ -178,7 +178,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         if(!objectTheme)Box(Modifier.fillMaxWidth().height(if(open)2.dp else 1.dp).background(if(t.id=="journal")if(open)t.warm else t.accent else if(open)t.accent else t.ink))
     }
 }
-@Composable fun <T> YSelect(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1,info:String?=null) {
+@Composable fun <T> YSelect(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1,info:String?=null,unavailable:Map<T,String> = emptyMap()) {
     val t=LocalYohaku.current
     var open by remember{mutableStateOf(false)}
     val menuRequester=remember{BringIntoViewRequester()}
@@ -187,7 +187,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         YSelectTrigger(label,open,{open=!open},displayLabel,info) {
             YText(options.find{it.first==selected}?.second.orEmpty(),if(t.id=="journal")15 else 13,Modifier.weight(1f),lineHeightMultiplier=if(t.id=="journal")21f/15 else 18f/13,cssLineBox=true)
         }
-        if(open)ThemedSelectMenu(label,selected,options,{id->onSelect(id);open=false},Modifier.bringIntoViewRequester(menuRequester),displayLabel=displayLabel,columns=columns)
+        if(open)ThemedSelectMenu(label,selected,options,{id->onSelect(id);open=false},Modifier.bringIntoViewRequester(menuRequester),displayLabel=displayLabel,columns=columns,unavailable=unavailable)
     }
 }
 @Composable fun YIcon(name:String,modifier:Modifier=Modifier,tint:Color=LocalYohaku.current.ink,stroke:Float=1.6f) =

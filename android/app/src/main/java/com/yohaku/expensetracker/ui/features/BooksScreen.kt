@@ -21,40 +21,36 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun BooksScreen(books:List<BookOverview>,current:String,onSelect:(String)->Unit,onCreate:()->Unit,onEdit:(String)->Unit,onManage:()->Unit={}){
-    val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag("books-page"),verticalArrangement=Arrangement.spacedBy(15.dp)){
-        YPageHeader(pageName("books"))
-        books.forEach{overview->BookCard(overview,overview.book.id==current){onSelect(overview.book.id)}}
-        Column(Modifier.fillMaxWidth().padding(top=15.dp)){
-            YButton(word("＋ 创建独立账本","＋ 独立した帳簿を作成"),onCreate,Modifier.testTag("books-create"),primary=true)
-            YText(word("新账本不会复制原流水或余额。同名账户也不会联动。","新しい帳簿に記録・残高はコピーしません。同名口座も連動しません。"),if(t.id=="journal")11 else 10,Modifier.padding(top=if(t.id=="journal")11.dp else 10.dp).testTag("books-note"),color=t.muted,lineHeightMultiplier=if(t.id=="magazine")1.8f else 1.9f,cssLineBox=true)
-        }
-        YLink(word("归档与整本回收","アーカイブ・帳簿のごみ箱"),onManage,Modifier.testTag("books-manage-lifecycle"))
-        ThemeAuditPanel(word("账本资料与本位币","帳簿情報・基準通貨"),Modifier.testTag("books-audit-container")){books.forEach{b->
-            val size=if(t.id=="journal")15 else 12
-            Column(Modifier.fillMaxWidth().testTag("book-edit-${b.book.id}").clickable{onEdit(b.book.id)}){
-                YText(b.book.name+" · "+b.book.currency,size,Modifier.fillMaxWidth().padding(vertical=if(t.id=="objects")15.dp else 14.dp),color=t.accent,lineHeightMultiplier=1.8f,cssLineBox=true)
-                Canvas(Modifier.fillMaxWidth().height(1.dp)){drawLine(t.line,Offset.Zero,Offset(this.size.width,0f),1.dp.toPx(),pathEffect=if(t.id=="magazine")null else PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))}
-            }
-        }}
+        YPageHeader(pageName("books"),action={YLink(word("管理","管理"),onManage,Modifier.testTag("books-manage-lifecycle"))})
+        books.forEach{overview->BookCard(overview,overview.book.id==current,{onEdit(overview.book.id)}){onSelect(overview.book.id)}}
+        YButton(word("新建账本","帳簿を作成"),onCreate,Modifier.padding(top=8.dp).testTag("books-create"),primary=true)
     }
 }
 
-@Composable internal fun BookCard(overview:BookOverview,selected:Boolean,onClick:()->Unit){
+/** Tapping the card switches to the book; the check marks the one in use, and the pencil edits it without switching. */
+@Composable internal fun BookCard(overview:BookOverview,selected:Boolean,onEdit:(()->Unit)?=null,onClick:()->Unit){
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val shape=if(objects)RoundedCornerShape(21.dp,21.dp,25.dp,21.dp) else RoundedCornerShape(0.dp)
     Box(Modifier.fillMaxWidth().testTag("book-choice-${overview.book.id}").selectable(selected,role=Role.RadioButton,onClick={haptics.perform(Haptic.Select);onClick()})){
         if(journal||objects)Box(Modifier.matchParentSize().offset(x=if(journal)2.dp else 0.dp,y=if(journal)3.dp else 4.dp).background(if(journal)Color(0x0b927850) else Color(0x18d4c3a8),shape))
-        val edge=if(journal)Modifier.drawBehind{val s=1.dp.toPx();drawRect(Color(0xffc8beaa),topLeft=Offset(s/2,s/2),size=androidx.compose.ui.geometry.Size(size.width-s,size.height-s),style=Stroke(s,pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))} else if(objects)Modifier else Modifier.drawBehind{drawLine(t.ink,Offset(0f,.5.dp.toPx()),Offset(size.width,.5.dp.toPx()),1.dp.toPx());drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx())}
-        Row(Modifier.fillMaxWidth().background(if(journal||objects)t.surface else Color.Transparent,shape).then(edge).padding(horizontal=if(objects)17.dp else if(journal)15.dp else 0.dp,vertical=if(objects)20.dp else if(journal)19.dp else 18.dp),horizontalArrangement=Arrangement.spacedBy(15.dp),verticalAlignment=Alignment.CenterVertically){
+        val edge=when(t.id) {
+            "journal"->Modifier.drawBehind{val s=(if(selected)1.6f else 1f).dp.toPx();drawRect(if(selected)t.accent else Color(0xffc8beaa),topLeft=Offset(s/2,s/2),size=androidx.compose.ui.geometry.Size(size.width-s,size.height-s),style=Stroke(s,pathEffect=if(selected)null else paperDash()))}
+            "objects"->if(selected)Modifier.border(2.dp,Color(0xffb97550),shape)else Modifier
+            else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,.5.dp.toPx()),Offset(size.width,.5.dp.toPx()),(if(selected)3 else 1).dp.toPx());drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx())}
+        }
+        Row(Modifier.fillMaxWidth().background(if(journal||objects)t.surface else Color.Transparent,shape).then(edge).padding(start=if(objects)17.dp else if(journal)15.dp else 0.dp,end=if(objects)9.dp else if(journal)8.dp else 0.dp,top=16.dp,bottom=16.dp),horizontalArrangement=Arrangement.spacedBy(13.dp),verticalAlignment=Alignment.CenterVertically){
             BookSymbol()
             Column(Modifier.weight(1f)){
-                YText(overview.book.name,if(journal)18 else if(objects)16 else 13,weight=if(journal)FontWeight.Normal else if(objects)FontWeight.Medium else FontWeight(550),lineHeightMultiplier=if(journal)26f/18 else if(objects)24f/16 else 19f/13,cssLineBox=true)
-                val money=overview.monthlyBudgetMinor?.let{Money(Currency.valueOf(overview.book.currency),it).display()} ?: "—"
-                YText("${overview.accountCount} "+word("个账户","口座")+" · "+word("月预算","月予算")+" "+money,if(journal)11 else 9,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=if(journal)16f/11 else 13f/9,cssLineBox=true)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    YText(overview.book.name,if(journal)18 else 16,Modifier.weight(1f,fill=false),weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.4f)
+                    if(selected)YIcon("check",Modifier.size(17.dp),t.accent)
+                }
+                val money=overview.monthlyBudgetMinor?.let{word("月预算 ","月予算 ")+Money(Currency.valueOf(overview.book.currency),it).display()}
+                YText(listOfNotNull(overview.book.currency,"${overview.accountCount} "+word("个账户","口座"),money).joinToString(" · "),t.type.label,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.4f)
             }
-            YIcon(if(selected)"check" else "arrow",Modifier.size(17.dp),t.accent)
+            onEdit?.let{YIconButton("edit",word("编辑 ${overview.book.name}","${overview.book.name}を編集"),it,Modifier.testTag("book-edit-${overview.book.id}"))}
         }
     }
 }

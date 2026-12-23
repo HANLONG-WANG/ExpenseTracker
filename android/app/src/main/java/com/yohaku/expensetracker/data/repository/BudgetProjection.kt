@@ -59,3 +59,5 @@ fun BookSnapshot.provisionalExpenseCount(month:String):Int {
     val ids=visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.date.startsWith(month)&&!excludedFromMonthly(it)}.map{it.id}.toSet()
     return settlements.count{it.eventId in ids&&!it.confirmed}
 }
+/** Net expense booked on one day, in the book's currency. */
+fun BookSnapshot.spentOn(date:String)=visibleEvents.filter{it.date==date&&it.kind==EntryKind.EXPENSE.name}.sumOf{netExpense(it)}+visibleComponents().filter{it.date==date}.sumOf{it.baseMinor}
