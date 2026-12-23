@@ -13,6 +13,8 @@ data class CsvPreviewRow(val source:CsvValue,val date:String?,val minor:Long?,va
     val historical:Boolean,val duplicate:Boolean,val skipped:Boolean,val issues:List<String>)
 data class CsvPreview(val rows:List<CsvPreviewRow>) {
     val selected get()=rows.filterNot{it.skipped}
+    /** Selected rows that still need a fix or a skip. */
+    val blocked get()=selected.filter{it.issues.isNotEmpty()}
     val canImport get()=selected.isNotEmpty()&&selected.all{it.issues.isEmpty()}
 }
 fun csvAccountAllowed(account:AccountEntity,book:BookEntity)=account.active&&account.currency==book.currency

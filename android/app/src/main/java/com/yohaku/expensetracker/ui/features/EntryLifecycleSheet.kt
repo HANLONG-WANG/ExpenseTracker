@@ -1,9 +1,12 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
@@ -17,6 +20,7 @@ import java.time.YearMonth
     var categories by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(s.book.id,eventId,operation){vm.execute{review=vm.repository.previewEntryLifecycle(s.book.id,eventId,operation)}}
+    val t=LocalYohaku.current
     val permanent=operation in listOf(EntryLifecycleOperation.PURGE,EntryLifecycleOperation.EMPTY)
     val title=when(operation){
         EntryLifecycleOperation.TRASH->word("移至回收站","ごみ箱に移動")
@@ -24,12 +28,35 @@ import java.time.YearMonth
         EntryLifecycleOperation.PURGE->word("永久删除记录","記録を完全削除")
         EntryLifecycleOperation.EMPTY->word("清空回收站","ごみ箱を空にする")
     }
-    YSheet(title,{if(!busy)onClose()}) {
+    YSheet(title,{if(!busy)onClose()},danger=operation!=EntryLifecycleOperation.RESTORE,info=lifecycleScope(operation)) {
         val value=review
         if(value==null)YText(word("正在核对记录与关联…","記録と関連を確認中…"),12)else {
             if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12)
-            value.event?.let{e->YText(e.merchant.ifBlank{s.path(e.categoryId).ifBlank{entryKindName(EntryKind.valueOf(e.kind))}},18)}
-            RecordFacts(listOf(word("关联组记录数","関連する記録数") to value.events.size.toString(),word("关联附件 / 图片","関連する添付・画像") to value.fileCount.toString(),word("核对资料 / 金融计划","照合資料・金融プラン") to "${value.statementCount} / ${value.planCount}",word("编辑本组的草稿","対象の編集下書き") to value.draftCount.toString()),audit=true)
+            val trash=operation==EntryLifecycleOperation.TRASH
+            if(operation!=EntryLifecycleOperation.RESTORE)YText(if(trash)word("30 天内可恢复","30日以内なら復元できます")else word("无法恢复","復元できません"),t.type.section,Modifier.testTag("lifecycle-recovery"),color=if(permanent)t.danger else t.ink)
+            value.event?.let{e->YText(e.merchant.ifBlank{s.path(e.categoryId).ifBlank{entryKindName(EntryKind.valueOf(e.kind))}},t.type.body+2)}
+            val refunds=value.events.count{it.kind==EntryKind.REFUND.name&&it.id!=value.event?.id}
+            val cards=value.events.any{e->e.cardPaymentMode in listOf("SINGLE","INSTALLMENT")}
+            // Only what really happens to this record, one line each.
+            val consequences=when(operation) {
+                EntryLifecycleOperation.TRASH->listOfNotNull(
+                    refunds.takeIf{it>0}?.let{word("连同 $it 笔退款一起移入","返金 $it 件も一緒に移動します")},
+                    word("转出与到账两端一起移除","出金と入金の両側をまとめて移動します").takeIf{value.event?.kind==EntryKind.TRANSFER.name},
+                    value.statementCount.takeIf{it>0}?.let{word("$it 份流水的核对关联会失效，恢复后需重新确认","明細 $it 件との照合が無効になり、復元後に再確認が必要です")},
+                    word("未还款的扣款预测一并移除","未返済の引落予測も一緒に外れます").takeIf{cards},
+                    value.fileCount.takeIf{it>0}?.let{word("$it 个附件或小票随记录保留","添付・レシート $it 件は記録と一緒に残ります")},
+                    word("放弃正在编辑的草稿","編集中の下書きを破棄します").takeIf{value.draftCount>0})
+                EntryLifecycleOperation.RESTORE->listOfNotNull(
+                    word("核对关联需重新确认","明細との照合は再確認が必要です").takeIf{value.statementCount>0},
+                    word("扣款预测按当前规则重新生成","引落予測は現在の条件で作り直します").takeIf{cards})
+                else->listOfNotNull(
+                    value.fileCount.takeIf{it>0}?.let{word("删除 $it 个只属于这些记录的附件或小票","これらの記録だけの添付・レシート $it 件を削除します")},
+                    word("修改记录一并删除","変更履歴も削除します"),
+                    word("放弃正在编辑的草稿","編集中の下書きを破棄します").takeIf{value.draftCount>0})
+            }
+            Column(Modifier.testTag("lifecycle-consequences"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                consequences.forEach{line->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){YText(if(t.id=="journal")"–" else "·",t.type.body,Modifier.clearAndSetSemantics{},color=if(operation==EntryLifecycleOperation.RESTORE)t.accent else t.danger);YText(line,t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.5f)}}
+            }
             if(value.events.size>1) {
                 var eventPage by remember(value){mutableIntStateOf(0)}
                 value.events.drop(eventPage*30).take(30).forEach{e->YText(e.date+" · "+entryKindName(EntryKind.valueOf(e.kind))+" · "+Money(Currency.valueOf(e.currency),e.amountMinor).display(),12)}
@@ -39,24 +66,30 @@ import java.time.YearMonth
                     YButton(word("下一页","次へ"),{eventPage++},haptic=Haptic.Step,enabled=(eventPage+1)*30<value.events.size)
                 }
             }
-            YText(if(permanent)word("无法恢复。清理本组账目、修订及媒体引用，并放弃编辑本组的草稿；其他记录仍引用的文件保留。独立还款、合同、已确认账单与流水核对原始资料保留。","復元できません。対象記録・変更履歴・メディア参照と編集下書きを削除。他の記録が参照するファイルは保持。独立した返済・契約・確定請求・元の照合資料は保持します。")else if(operation==EntryLifecycleOperation.TRASH)word("确认后退出正常统计，30天内恢复原ID和文件。原消费及本次关联退款一并处理，转账两端不可拆开。旧手工核对关联失效，恢复后须重新确认。信用卡消费未确认、未到期且未还款的本地预测随之移除；独立实际还款和已确认、已到期或已还款的账单保留，相关预测须重新核对。","通常の集計から除外し、30日以内は元のIDとファイルを復元。元の支出と今回の関連返金を一緒に扱い、振替の両端は分割しません。手動照合の関連は失効し、復元後も再確認が必要。カード利用の未確定・期限前・未返済の予測は一緒に削除し、独立した実返済と確定済み・期限超過・返済済みの請求は保持して関連予測を再確認します。")else word("恢复原ID与有效关联，不新增一笔。重新计算余额、预算和未完成安排，信用卡消费按当前规则重新生成本地预测；旧手工核对差异不会自动重新生效，相关金融计划仍按当前资料检查。","元のIDと有効な関連を復元し、重複作成しません。残高・予算・未完了予定を再計算し、カード利用の予測は現在の条件で作り直します。古い手動照合は自動で再有効化せず、金融プランは現在の情報で確認します。"),12)
             if(!permanent)value.event?.let{RefundLifecycleNotice(s,it,restoring=operation==EntryLifecycleOperation.RESTORE)}
             value.impacts.forEach{impact->value.event?.let{EntryImpactPreview(s,it,impact,YearMonth.now(vm.repository.clock).toString(),restoring=operation==EntryLifecycleOperation.RESTORE)}}
             if(value.categoryImpacts.isNotEmpty()) {
-                YLink(word("查看分类预算变化","カテゴリ予算の変化を見る"),{categories=!categories},Modifier.testTag("entry-lifecycle-category-impact"))
+                YLink((if(categories)"− " else "＋ ")+word("分类预算变化","カテゴリ予算の変化"),{categories=!categories},Modifier.testTag("entry-lifecycle-category-impact"))
                 if(categories)value.categoryImpacts.forEach{p->
                     YText(p.month+" · "+s.path(p.categoryId),12)
                     RecordFacts(listOf(word("预算消费","予算に含む支出") to "${Money(p.before.currency,p.before.spentMinor).display()} → ${Money(p.after.currency,p.after.spentMinor).display()}"),audit=true)
                 }
             }
-            YButton(if(operation==EntryLifecycleOperation.TRASH)word("确认移至回收站","ごみ箱へ移動")else title,{
+            YButton(if(permanent)word("永久删除 ${value.events.size} 条记录","${value.events.size} 件を完全に削除")else title,{
                 var saved=false
                 vm.execute(onSuccess={if(saved){vm.haptic(if(operation==EntryLifecycleOperation.RESTORE)Haptic.Restored else Haptic.Removed);onApplied()}}) {
                     saved=vm.repository.commitEntryLifecycle(value)
                     if(!saved){review=vm.repository.previewEntryLifecycle(s.book.id,eventId,operation);refreshed=true;vm.haptic(Haptic.Warning)}
                     else {vm.repository.collectUnusedMedia();vm.reminders?.rebuildSafely(false)}
                 }
-            },Modifier.testTag("confirm-entry-lifecycle"),primary=true,enabled=!busy)
+            },Modifier.testTag("confirm-entry-lifecycle"),primary=true,enabled=!busy,danger=operation!=EntryLifecycleOperation.RESTORE)
         }
     }
+}
+
+/** What the operation leaves alone; its consequences are listed on the sheet itself. */
+@Composable private fun lifecycleScope(operation:EntryLifecycleOperation)=when(operation) {
+    EntryLifecycleOperation.RESTORE->word("恢复的是原来那条记录，不会新增一笔。余额、预算和未完成的安排会重新计算。","元の記録をそのまま復元し、新しい記録は作りません。残高・予算・未完了の予定は計算し直します。")
+    EntryLifecycleOperation.TRASH->word("独立记录的还款，以及已确认、已到期或已还款的账单不受影响。","別に記録した返済と、確定・期限超過・返済済みの請求には影響しません。")
+    else->word("其他记录仍在使用的文件，以及独立还款、合同、已确认账单和流水原件都会保留。","他の記録が使うファイル、独立した返済・契約・確定済みの請求・明細の原本は残ります。")
 }

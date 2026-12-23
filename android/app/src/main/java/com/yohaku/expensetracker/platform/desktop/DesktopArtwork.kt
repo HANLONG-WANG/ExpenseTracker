@@ -25,7 +25,7 @@ internal class DesktopArtwork(private val context:Context,private val theme:Stri
             color=ink;typeface=if(number)ThemeTypefaces.number(context,theme)else ThemeTypefaces.body(context,theme)
             textSize=sizeSp*pxPerDp*fontScale
         }
-        val prefix=if(smallSymbol)listOf("CN¥","US$","¥").firstOrNull{value.startsWith(it)}.orEmpty()else ""
+        val prefix=if(smallSymbol)Regex("^(约 |約 )?(CN¥|US\\$|¥)").find(value)?.value.orEmpty()else ""
         val symbolPaint=TextPaint(paint).apply{textSize=17f*pxPerDp*fontScale}
         val digits=value.removePrefix(prefix)
         val measured=if(prefix.isEmpty())paint.measureText(value)else symbolPaint.measureText(prefix)+paint.measureText(digits)

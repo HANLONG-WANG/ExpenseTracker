@@ -12,6 +12,11 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -23,6 +28,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
@@ -62,38 +68,32 @@ import kotlinx.coroutines.withContext
     val attachments=rememberLauncherForActivityResult(MediaPickerContract("*/*",word("选择附件应用","添付ファイルを選ぶアプリ"))){uris->vm.importFiles(context,s.book.id,uris,false)}
     val receipts=rememberLauncherForActivityResult(MediaPickerContract("image/*",word("选择小票图片应用","レシート画像を選ぶアプリ"))){uris->vm.importFiles(context,s.book.id,uris,true)}
     var preview by rememberSaveable(d.mediaSession){mutableStateOf<String?>(null)}
-    ThemeSection(word("普通附件","添付ファイル"))
-    progress?.takeIf{it.session==d.mediaSession}?.let{YText(word("正在导入 ${it.current}/${it.total}","取り込み中 ${it.current}/${it.total}"),12,Modifier.testTag("media-import-progress"))}
-    if(d.attachmentIds.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
-        d.attachmentIds.forEach{id->s.files.find{it.id==id}?.let{file->MediaFileRow(vm.repository,file,{preview=id},if(busy)null else ({vm.changeEntry(s.book.id,d.copy(attachmentIds=d.attachmentIds-id))}))}}
+    val ready=!busy&&preserveOriginal!=null
+    val images=d.receiptFileIds.isNotEmpty()||s.files.any{it.id in d.attachmentIds&&it.mime.startsWith("image/")}
+    Column(Modifier.fillMaxWidth().testTag("entry-media"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min).testTag("entry-media-tools"),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            if(camera!=null)YTool("camera",word("拍小票","レシート撮影"),{camera(s.book.id,ReceiptTarget.Draft(d.mediaSession))},Modifier.weight(1f).fillMaxHeight().testTag("media-take-receipt"),ready)
+            YTool("image",word("选小票","レシート画像"),{receipts.launch(Unit)},Modifier.weight(1f).fillMaxHeight().testTag("media-add-receipts"),ready)
+            YTool("paperclip",word("附件","添付"),{attachments.launch(Unit)},Modifier.weight(1f).fillMaxHeight().testTag("media-add-attachments"),ready)
+        }
+        progress?.takeIf{it.session==d.mediaSession}?.let{YText(word("正在导入 ${it.current}/${it.total}","取り込み中 ${it.current}/${it.total}"),12,Modifier.testTag("media-import-progress"))}
+        if(d.receiptFileIds.isNotEmpty())MaterialReceiptStrip(d.receiptFileIds.size,null) {
+            d.receiptFileIds.forEachIndexed{index,id->s.files.find{it.id==id}?.let{file->
+                fun move(to:Int){val values=d.receiptFileIds.toMutableList();values[index]=values[to];values[to]=id;vm.changeEntry(s.book.id,d.copy(receiptFileIds=values))}
+                MaterialReceiptImage(id,index,{preview=id},{vm.changeEntry(s.book.id,d.copy(receiptFileIds=d.receiptFileIds-id))},if(index>0&&!busy)({move(index-1)})else null,if(index<d.receiptFileIds.lastIndex&&!busy)({move(index+1)})else null,
+                    onProcess=if(camera==null)null else ({camera(s.book.id,ReceiptTarget.Draft(d.mediaSession,id))}),enabled=!busy) {
+                    MediaThumbnail(vm.repository,file,Modifier.fillMaxSize(),crop=true)
+                }
+            }}
+        }
+        if(d.attachmentIds.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
+            d.attachmentIds.forEach{id->s.files.find{it.id==id}?.let{file->MediaFileRow(vm.repository,file,{preview=id},if(busy)null else ({vm.changeEntry(s.book.id,d.copy(attachmentIds=d.attachmentIds-id))}))}}
+        }
+        if(images&&preserveOriginal!=null)YToggle(word("之后的图片原样保存","以後の画像をそのまま保存"),preserveOriginal,{vm.setMediaImportOption(d.mediaSession,it)},Modifier.testTag("media-preserve-original"),enabled=!busy,
+            info=word("关闭时会压缩之后导入的图片，节省空间；已导入的图片不变。","オフにすると、これから取り込む画像を圧縮します。取り込み済みの画像は変わりません。"))
     }
-    MaterialUpload(word("添加文件 / 每个小于100 MB","ファイル追加・各100 MB未満"),"media-add-attachments",!busy&&preserveOriginal!=null){attachments.launch(Unit)}
-    ThemeSection(word("小票图片","レシート画像"))
-    MaterialReceiptStrip(d.receiptFileIds.size,null) {
-        d.receiptFileIds.forEachIndexed{index,id->s.files.find{it.id==id}?.let{file->
-            fun move(to:Int){val values=d.receiptFileIds.toMutableList();values[index]=values[to];values[to]=id;vm.changeEntry(s.book.id,d.copy(receiptFileIds=values))}
-            MaterialReceiptImage(id,index,{preview=id},{vm.changeEntry(s.book.id,d.copy(receiptFileIds=d.receiptFileIds-id))},if(index>0&&!busy)({move(index-1)})else null,if(index<d.receiptFileIds.lastIndex&&!busy)({move(index+1)})else null,
-                onProcess=if(camera==null)null else ({camera(s.book.id,ReceiptTarget.Draft(d.mediaSession,id))}),enabled=!busy) {
-                MediaThumbnail(vm.repository,file,Modifier.fillMaxSize(),crop=true)
-            }
-        }}
-    }
-    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        MaterialUpload(word("选择图片","画像を選ぶ"),"media-add-receipts",!busy&&preserveOriginal!=null,Modifier.weight(1f)){receipts.launch(Unit)}
-        if(camera!=null)MaterialUpload(word("拍照","撮影する"),"media-take-receipt",!busy&&preserveOriginal!=null,Modifier.weight(1f),{ReceiptCameraIcon()}){camera(s.book.id,ReceiptTarget.Draft(d.mediaSession))}
-    }
-    YText(word("小票独立于普通附件，保存的小票图片不会被修改，不自动识别或新增消费。","レシートは添付と分け、保存済みのレシート画像は変更しません。自動認識や支出の追加は行いません。"),11,color=LocalYohaku.current.muted)
     d.id?.let { ReceiptProducts(s,it,vm) }
     preview?.let{id->s.files.find{it.id==id}?.let{file->MediaPreview(vm.repository,file,{preview=null},if(id in d.receiptFileIds)d.receiptFileIds.mapNotNull{key->s.files.find{it.id==key}}else d.attachmentIds.mapNotNull{key->s.files.find{it.id==key}})}}
-}
-/** The form's "原样保存" switch; [EntryMediaPanel] seeds the per-session option from the global setting. */
-@Composable internal fun MediaPreserveToggle(d:EntryDraft,vm:AppViewModel) {
-    val defaultOriginal by vm.photoSaveOriginal.collectAsStateWithLifecycle()
-    val option by vm.mediaImportOption.collectAsStateWithLifecycle()
-    val preserveOriginal=option?.takeIf{it.session==d.mediaSession}?.preserveOriginal?:defaultOriginal?:return
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    YToggle(word("原样保存（不压缩）","そのまま保存（圧縮なし）"),preserveOriginal,{vm.setMediaImportOption(d.mediaSession,it)},Modifier.testTag("media-preserve-original"),enabled=!busy)
-    YText(word("关闭时，之后导入的图片会节省空间保存；已保存的文件不变。","オフにすると、これから取り込む画像を省容量で保存します。保存済みファイルは変わりません。"),11,color=LocalYohaku.current.muted)
 }
 /** Stable destination; replacing an image is always an operation on a draft media session. */
 @Serializable
@@ -184,31 +184,35 @@ private class ReceiptCameraController(val launch:(String,ReceiptTarget)->Unit,va
     }
     return ReceiptCameraController(launch,overlay)
 }
+/** "JPG · 1.2 MB": the kind people recognise and a size they can compare. */
+internal fun fileSummary(file:FileBlobEntity):String {
+    val extension=file.originalName.substringAfterLast('.',"").takeIf{it.length in 1..5&&it.all(Char::isLetterOrDigit)}?:file.mime.substringAfter('/').substringAfterLast('.').substringAfterLast('-')
+    val size=when{file.size>=1_000_000->"%.1f MB".format(java.util.Locale.ROOT,file.size/1_000_000.0);file.size>=1_000->"${file.size/1_000} KB";else->"${file.size} B"}
+    return extension.uppercase()+" · "+size
+}
 @Composable private fun MediaFileRow(repository:LedgerRepository,file:FileBlobEntity,onPreview:()->Unit,onRemove:(()->Unit)?=null) {
     val thumbnail:(@Composable ()->Unit)?=if(file.mime.startsWith("image/"))({MediaThumbnail(repository,file,Modifier.fillMaxSize(),crop=true)})else null
-    MaterialFileTile(file.id,file.originalName,file.mime+" · "+file.size+word(" 字节"," バイト"),file.mime.startsWith("audio/"),onPreview,onRemove,thumbnail)
+    MaterialFileTile(file.id,file.originalName,fileSummary(file),file.mime.startsWith("audio/"),onPreview,onRemove,thumbnail)
 }
 @Composable internal fun RecordMediaPanel(s:BookSnapshot,event:EventEntity,vm:AppViewModel) {
     var preview by rememberSaveable(event.id){mutableStateOf<String?>(null)}
     val attachments=s.entryAttachments(event.id);val receipts=s.entryReceiptImages(event.id)
     if(receipts.isEmpty())RecordReceiptUpload(s,event,vm)
-    if(attachments.isNotEmpty())ThemeSection(word("普通附件","添付ファイル"))
+    if(attachments.isNotEmpty())ThemeSection(word("附件","添付ファイル"))
     if(attachments.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
         attachments.forEach{file->MediaFileRow(vm.repository,file,{preview=file.id})}
     }
     if(receipts.isNotEmpty()) {
-        ThemeSection(word("小票与买过的东西","レシートと、買ったもの"))
-        MaterialReceiptStrip(receipts.size,s.receipts.find{it.eventId==event.id}?.revision) {
+        ThemeSection(word("小票","レシート"),word("小票工作台","レシート一覧"),{vm.navigate("receipts")})
+        MaterialReceiptStrip(receipts.size,s.receipts.find{it.eventId==event.id}?.status=="SORTED") {
             receipts.forEachIndexed{index,file->MaterialReceiptImage(file.id,index,{preview=file.id},null,null,null) {
                 MediaThumbnail(vm.repository,file,Modifier.fillMaxSize(),crop=true)
             }}
         }
-        YLink(word("打开小票工作台","レシート一覧を開く"),{vm.navigate("receipts")})
     }
     ReceiptProducts(s,event.id,vm)
     preview?.let{id->s.files.find{it.id==id}?.let{MediaPreview(vm.repository,it,{preview=null},if(receipts.any{f->f.id==id})receipts else attachments)}}
 }
-@Composable private fun ReceiptCameraIcon()=YIcon("camera",Modifier.size(18.dp),if(LocalYohaku.current.id=="objects")Color(0xffae815a)else LocalYohaku.current.accent)
 /** A saved record without receipt images can take its first ones here; storage follows the global photo setting. */
 @Composable private fun RecordReceiptUpload(s:BookSnapshot,event:EventEntity,vm:AppViewModel) {
     val context=LocalContext.current
@@ -216,13 +220,11 @@ private class ReceiptCameraController(val launch:(String,ReceiptTarget)->Unit,va
     val progress by vm.mediaImportProgress.collectAsStateWithLifecycle()
     val picker=rememberLauncherForActivityResult(MediaPickerContract("image/*",word("选择小票图片应用","レシート画像を選ぶアプリ"))){uris->vm.importRecordReceipts(context,s.book.id,event.id,uris)}
     val camera=LocalReceiptCamera.current
-    ThemeSection(word("小票图片","レシート画像"))
     progress?.takeIf{it.session==event.id}?.let{YText(word("正在导入 ${it.current}/${it.total}","取り込み中 ${it.current}/${it.total}"),12,Modifier.testTag("media-import-progress"))}
-    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        MaterialUpload(word("选择图片","画像を選ぶ"),"record-add-receipts",!busy,Modifier.weight(1f)){picker.launch(Unit)}
-        if(camera!=null)MaterialUpload(word("拍照","撮影する"),"record-take-receipt",!busy,Modifier.weight(1f),{ReceiptCameraIcon()}){camera(s.book.id,ReceiptTarget.Record(event.id))}
+    Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+        if(camera!=null)YTool("camera",word("拍小票","レシート撮影"),{camera(s.book.id,ReceiptTarget.Record(event.id))},Modifier.weight(1f).fillMaxHeight().testTag("record-take-receipt"),!busy)
+        YTool("image",word("选小票","レシート画像"),{picker.launch(Unit)},Modifier.weight(1f).fillMaxHeight().testTag("record-add-receipts"),!busy)
     }
-    YText(word("这笔还没有小票，可以直接补上；按设置中的照片保存方式保存。之后增删请编辑记录。","この記録にはレシートがありません。ここで追加でき、設定の写真保存方法で保存します。以後の変更は記録を編集してください。"),11,color=LocalYohaku.current.muted)
 }
 internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity,maxSize:Int):android.graphics.Bitmap=withContext(Dispatchers.IO) {
     val path=repository.mediaFile(file);check(path.isFile){"附件文件缺失 / 添付ファイルがありません"}
@@ -240,8 +242,7 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
     failure?.let{MediaFailure(it,11)}
 }
 @Composable private fun MediaFailure(message:String,size:Int,modifier:Modifier=Modifier) {
-    val localized=if(LocalLanguage.current=="ja")message.substringAfter(" / ",message)else message.substringBefore(" / ")
-    YText(localized,size,modifier,color=LocalYohaku.current.warm)
+    YText(bilingual(message),size,modifier,color=LocalYohaku.current.warm)
 }
 @Composable internal fun MediaPreview(repository:LedgerRepository,file:FileBlobEntity,onDismiss:()->Unit,images:List<FileBlobEntity> = listOf(file)) {
     val group=images.filter{it.mime.startsWith("image/")}
@@ -265,26 +266,48 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
             context.startActivity(intent)
         }catch(_:ActivityNotFoundException){failure="没有可以打开此格式的应用 / この形式を開くアプリがありません"}catch(e:Exception){failure=e.message?:"无法打开附件 / 添付を開けません"}
     }
-    YSheet(if(file.mime.startsWith("audio/"))word("音频附件","音声添付")else if(file.mime.startsWith("image/"))word("图片预览","画像プレビュー")else word("使用外部应用打开","外部アプリで開く"),onDismiss) {
-        if(file.mime.startsWith("image/")||file.mime.startsWith("audio/"))YText(file.mime+" · "+file.size+word("字节","バイト"),11,Modifier.testTag("media-preview-meta"))
+    val image=file.mime.startsWith("image/");val audio=file.mime.startsWith("audio/")
+    val openLabel=word("用其他应用打开","他のアプリで開く")
+    val zoomed=scale!=1f||x!=0f||y!=0f
+    fun toggleZoom(){if(zoomed){scale=1f;x=0f;y=0f}else scale=2.5f}
+    YSheet(if(audio)word("音频","音声")else if(image)word("图片","画像")else word("附件","添付ファイル"),onDismiss) {
+        if(image||audio)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                if(image)YText(file.originalName,LocalYohaku.current.type.body,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                YText(fileSummary(file),11,Modifier.testTag("media-preview-meta"),color=LocalYohaku.current.muted)
+            }
+            YIconAction("open",openLabel,::external,Modifier.testTag("media-external-open"))
+        }
         failure?.let{MediaFailure(it,13,Modifier.testTag("media-preview-error"))}
         when {
-            file.mime.startsWith("image/")->ImageViewer(file.originalName,index,count,scale!=1f||x!=0f||y!=0f,onPrevious,onNext,{
-                if(scale!=1f||x!=0f||y!=0f){scale=1f;x=0f;y=0f}else scale=1.8f
-            }) {
-                bitmap?.let{BoxWithConstraints(Modifier.fillMaxWidth().height(320.dp).clipToBounds(),contentAlignment=Alignment.Center) {
+            image->ImageViewer(index,count,zoomed,onPrevious,onNext,::toggleZoom) {
+                bitmap?.let{BoxWithConstraints(Modifier.fillMaxWidth().height(380.dp).clipToBounds(),contentAlignment=Alignment.Center) {
                     val ratio=it.width.toFloat()/it.height
-                    val width=minOf(maxWidth,320.dp*ratio)
+                    val width=minOf(maxWidth,380.dp*ratio)
                     val t=LocalYohaku.current
                     val paper=when(t.id){"journal"->Modifier.shadow(5.dp);"objects"->Modifier.shadow(3.dp).border(5.dp,Color(0xfffffaf0));else->Modifier}
-                    Image(it.asImageBitmap(),file.originalName,Modifier.width(width).height(width/ratio).then(paper).testTag("media-image").semantics{stateDescription="${(scale*100).toInt()}%"}.pointerInput(file.id){detectTransformGestures{_,pan,zoom,_->scale=(scale*zoom).coerceIn(1f,6f);x+=pan.x;y+=pan.y}}.graphicsLayer(scaleX=scale,scaleY=scale,translationX=x,translationY=y),contentScale=ContentScale.Fit)
+                    val limit=with(LocalDensity.current){56.dp.toPx()}
+                    // A sideways swipe turns the page only while the picture is at its own size; zoomed in, it moves the picture.
+                    val swipe=if(zoomed)Modifier.pointerInput(file.id,true){detectTransformGestures{_,pan,zoom,_->scale=(scale*zoom).coerceIn(1f,6f);x+=pan.x;y+=pan.y}}
+                        else Modifier.pointerInput(file.id,false){awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed=false);var moved=0f
+                            while(true) {
+                                val event=awaitPointerEvent();val zoom=event.calculateZoom()
+                                if(event.changes.size>1&&zoom!=1f){scale=(scale*zoom).coerceIn(1f,6f);event.changes.forEach{c->c.consume()};continue}
+                                moved+=event.calculatePan().x
+                                if(event.changes.none{c->c.pressed})break
+                            }
+                            if(moved>limit&&index>0)onPrevious()else if(moved< -limit&&index<count-1)onNext()
+                        }}
+                    Image(it.asImageBitmap(),file.originalName,Modifier.width(width).height(width/ratio).then(paper).testTag("media-image").semantics{stateDescription="${(scale*100).toInt()}%"}.pointerInput(file.id,"tap"){detectTapGestures(onDoubleTap={toggleZoom()})}.then(swipe).graphicsLayer(scaleX=scale,scaleY=scale,translationX=x,translationY=y),contentScale=ContentScale.Fit)
                 }}?:if(failure==null)YText(word("正在读取图片…","画像を読み込み中…"),12)else Unit
             }
-            file.mime.startsWith("audio/")->AudioPreview(repository,file,{failure=it})
-            else->ExternalFileCover(file.originalName,file.size.toString()+word(" 字节 · "," バイト・")+file.mime)
+            audio->AudioPreview(repository,file,{failure=it})
+            else->{
+                ExternalFileCover(file.originalName,fileSummary(file))
+                YButton(openLabel,::external,Modifier.testTag("media-external-open"),primary=true)
+            }
         }
-        YButton(word("在其他应用打开","他のアプリで開く"),::external,Modifier.testTag("media-external-open"),primary=true)
-        YButton(word("← 返回附件列表","← 添付一覧へ戻る"),onDismiss,Modifier.fillMaxWidth().testTag("media-preview-back"))
     }
 }
 @Composable private fun AudioPreview(repository:LedgerRepository,file:FileBlobEntity,onFailure:(String)->Unit) {
@@ -305,7 +328,7 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE){if(playing){player?.pause();playing=false}}
     LaunchedEffect(playing){while(playing){position=player?.currentPosition?:0;delay(250)}}
-    ThemedAudio(file.originalName,file.size,position,duration,playing,player!=null,{
+    ThemedAudio(file.originalName,position,duration,playing,player!=null,{
         val media=player!!
         if(playing)media.pause()else {if(position>=duration){media.seekTo(0);position=0};media.start()}
         playing=!playing

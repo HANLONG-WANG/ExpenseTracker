@@ -84,6 +84,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
 
 @Composable fun YField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,numeric:Boolean=false,multiline:Boolean=false,emphasizeAmount:Boolean=false,amountSymbol:String="¥",displayLabel:String=label,compactNumber:Boolean=false,readOnly:Boolean=false,expressionCurrency:com.yohaku.expensetracker.domain.model.Currency?=null,inputTag:String="field-"+label,placeholder:String?=null,info:String?=null,labelAccessory:(@Composable ()->Unit)?=null) {
     val dismissCalendar=LocalDismissFieldCalendar.current
+    var focused by remember{mutableStateOf(false)}
     var editing by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value)) }
     val fieldValue=if(editing.text==value)editing else androidx.compose.ui.text.input.TextFieldValue(value,androidx.compose.ui.text.TextRange(value.length))
     val expression=expressionCurrency!=null&&com.yohaku.expensetracker.domain.model.AmountExpression.isExpression(value)
@@ -111,7 +112,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
             labelAccessory()
         }
         Box(Modifier.fillMaxWidth()){
-            BasicTextField(fieldValue,onValueChange={change(it)},Modifier.onFocusChanged{if(it.isFocused)dismissCalendar()}.testTag(inputTag).semantics{contentDescription=displayLabel}.fillMaxWidth().then(frame).then(inset).height(textHeight).wrapContentHeight(Alignment.CenterVertically,unbounded=true),
+            BasicTextField(fieldValue,onValueChange={change(it)},Modifier.onFocusChanged{focused=it.isFocused;if(it.isFocused)dismissCalendar()}.testTag(inputTag).semantics{contentDescription=displayLabel}.fillMaxWidth().then(frame).then(inset).height(textHeight).wrapContentHeight(Alignment.CenterVertically,unbounded=true),
                 textStyle=TextStyle(color=if(journal&&emphasizeAmount)t.accent else t.ink,fontFamily=if(emphasizeAmount||compactNumber)t.number else t.body,fontSize=size.sp,lineHeight=textLine.sp,fontWeight=if(objects&&emphasizeAmount)FontWeight.Medium else FontWeight.Normal,letterSpacing=(if(compactNumber)-.6f else if(emphasizeAmount)if(objects||journal)-2f else -1.7f else 0f).sp),cursorBrush=SolidColor(t.accent),singleLine=!multiline,readOnly=readOnly,onTextLayout={lines=it.lineCount},
                 keyboardOptions=KeyboardOptions(keyboardType=if(numeric)KeyboardType.Decimal else KeyboardType.Text),
                 decorationBox={input->Box { if(value.isEmpty() && placeholder!=null)YText(placeholder,size,color=t.muted);input() }})
@@ -127,7 +128,8 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
                 }
             }
         }
-        if(expressionCurrency!=null) {
+        // Operators belong to typing an amount; a finished plain number needs none.
+        if(expressionCurrency!=null&&(focused||expression)) {
             Row(Modifier.fillMaxWidth().testTag("entry-operators"),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 // Operators read by meaning, not glyph: "×" must never be mistaken for a close button.
                 listOf("＋" to word("加","足す"),"−" to word("减","引く"),"×" to word("乘","掛ける"),"÷" to word("除","割る"),"(" to word("左括号","左括弧"),")" to word("右括号","右括弧")).forEach{(symbol,spoken)->
@@ -154,7 +156,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         drawLine(if(t.id=="journal")t.accent else t.ink,Offset(0f,this.size.height),Offset(this.size.width,this.size.height),1.dp.toPx(),pathEffect=if(t.id=="journal")PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())) else null)
     }.padding(top=if(category)12.dp else 14.dp,bottom=if(category)13.dp else 15.dp)
     Row(Modifier.fillMaxWidth().testTag(if(category)"category-search" else "ledger-search").then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-        YIcon(if(category)"search" else "bag",Modifier.size(17.dp),t.muted)
+        YIcon("search",Modifier.size(17.dp),t.muted)
         BasicTextField(value,onValueChange=onChange,modifier=Modifier.weight(1f).testTag("field-"+placeholder).semantics{contentDescription=placeholder}.height(with(LocalDensity.current){(inputLine+if(category)0f else 2f).sp.toDp()}).wrapContentHeight(Alignment.CenterVertically,unbounded=true).then(if(category)Modifier else Modifier.padding(horizontal=2.dp)),singleLine=true,
             textStyle=TextStyle(color=t.ink,fontFamily=t.body,fontSize=size.sp,lineHeight=inputLine.sp),cursorBrush=SolidColor(t.accent),
             decorationBox={inner->Box{if(value.isEmpty())YText(displayPlaceholder,size,color=t.muted,lineHeightMultiplier=inputLine/size,cssLineBox=true);inner()}})
@@ -178,7 +180,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         if(!objectTheme)Box(Modifier.fillMaxWidth().height(if(open)2.dp else 1.dp).background(if(t.id=="journal")if(open)t.warm else t.accent else if(open)t.accent else t.ink))
     }
 }
-@Composable fun <T> YSelect(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1,info:String?=null) {
+@Composable fun <T> YSelect(label:String,selected:T,options:List<Pair<T,String>>,onSelect:(T)->Unit,modifier:Modifier=Modifier,displayLabel:String=label,columns:Int=1,info:String?=null,unavailable:Map<T,String> = emptyMap()) {
     val t=LocalYohaku.current
     var open by remember{mutableStateOf(false)}
     val menuRequester=remember{BringIntoViewRequester()}
@@ -187,7 +189,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         YSelectTrigger(label,open,{open=!open},displayLabel,info) {
             YText(options.find{it.first==selected}?.second.orEmpty(),if(t.id=="journal")15 else 13,Modifier.weight(1f),lineHeightMultiplier=if(t.id=="journal")21f/15 else 18f/13,cssLineBox=true)
         }
-        if(open)ThemedSelectMenu(label,selected,options,{id->onSelect(id);open=false},Modifier.bringIntoViewRequester(menuRequester),displayLabel=displayLabel,columns=columns)
+        if(open)ThemedSelectMenu(label,selected,options,{id->onSelect(id);open=false},Modifier.bringIntoViewRequester(menuRequester),displayLabel=displayLabel,columns=columns,unavailable=unavailable)
     }
 }
 @Composable fun YIcon(name:String,modifier:Modifier=Modifier,tint:Color=LocalYohaku.current.ink,stroke:Float=1.6f) =
@@ -199,30 +201,6 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
         drawIntoCanvas{c->val native=c.nativeCanvas;native.save();native.scale(size.width/24f,size.height/24f)
             val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=tint.toArgb();style=android.graphics.Paint.Style.STROKE;strokeWidth=stroke;strokeCap=android.graphics.Paint.Cap.ROUND;strokeJoin=android.graphics.Paint.Join.ROUND}
             paths.forEach{native.drawPath(it,paint)};native.restore()
-        }
-    }
-}
-
-@Composable fun SetupIntro(items:List<Pair<String,String>>) {
-    val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
-    Column(Modifier.fillMaxWidth().testTag("setup-intro"),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 15.dp)) {
-        items.forEachIndexed { i,(title,note)->
-            val shape=RoundedCornerShape(if(objects)16.dp else 0.dp)
-            Box(Modifier.fillMaxWidth().testTag("setup-intro-row-$i").then(if(journal)Modifier.rotate(if(i%2==0)-.6f else .6f) else Modifier)){
-                if(objects)Box(Modifier.matchParentSize().offset(y=3.dp).background(Color(0x1dccb491),shape))
-                val frame=if(objects)Modifier.background(Color(0xfffffaec),shape).border(1.dp,Color(0xffead8b8),shape) else if(journal)Modifier.background(Color(0xfffff8e5)).drawBehind{drawRect(t.line,topLeft=Offset(.5.dp.toPx(),.5.dp.toPx()),size=androidx.compose.ui.geometry.Size(size.width-1.dp.toPx(),size.height-1.dp.toPx()),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))} else Modifier
-                Column(Modifier.fillMaxWidth().then(frame)){
-                    Row(Modifier.fillMaxWidth().padding(horizontal=if(objects)16.dp else if(journal)14.dp else 0.dp,vertical=20.dp),horizontalArrangement=Arrangement.spacedBy(17.dp),verticalAlignment=Alignment.Top) {
-                        if(objects)Box(Modifier.widthIn(min=31.dp).heightIn(min=33.dp).background(Color(0xffede1cb),RoundedCornerShape(9.dp)),contentAlignment=Alignment.Center){YText("0${i+1}",16,color=Color(0xffad885f),number=true,lineHeightMultiplier=23f/16,cssLineBox=true)}
-                        else YText("0${i+1}",if(journal)26 else 28,number=true,color=if(journal)t.warm else t.muted,lineHeightMultiplier=if(journal)38f/26 else 32f/28,cssLineBox=true)
-                        Column(Modifier.weight(1f)){
-                            YText(title,if(journal)20 else if(objects)16 else 19,weight=if(objects)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.6f,cssLineBox=true)
-                            YText(note,if(journal)13 else 11,Modifier.padding(top=9.dp),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
-                        }
-                    }
-                    if(t.id=="magazine")Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-                }
-            }
         }
     }
 }

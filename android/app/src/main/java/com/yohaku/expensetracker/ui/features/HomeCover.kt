@@ -6,122 +6,172 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.*
+import com.yohaku.expensetracker.data.repository.BudgetHeadline
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
+import java.time.YearMonth
 
-@Composable internal fun HomeCover(currency:Currency,budget:Long,spent:Long,reserved:Long?,available:Long?,date:LocalDate) {
-    val t=LocalYohaku.current
-    val narrow=LocalConfiguration.current.screenWidthDp<=360
-    val left=budget-spent
-    val unknown=word("待补齐","要補完")
-    val reservedText=reserved?.let{Money(currency,it).display()}?:unknown
-    val availableText=available?.let{Money(currency,it).display()}?:unknown
-    when(t.id){
-        "magazine"->Column(Modifier.fillMaxWidth().testTag("home-cover")){
-            CoverRule(t.ink,2)
-            Column(Modifier.padding(top=19.dp,bottom=19.dp)){
-                YText("THE MONTHLY ALLOWANCE",8,Modifier.testTag("cover-caption"),color=t.muted,letterSpacing=1.6f,lineHeightMultiplier=19f/8)
-                YText(word("日常，也有余地。","日々に、余白を。"),if(narrow)25 else 32,Modifier.padding(top=12.dp).testTag("cover-title"),letterSpacing=-1f,lineHeightMultiplier=1.6f)
-                Row(Modifier.fillMaxWidth().padding(top=24.dp,bottom=24.dp).testTag("cover-grid"),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 14.dp)){
-                    Column(Modifier.weight(1f)){
-                        YText(word("本月预算内还能花","今月の予算内で使える"),10,color=t.muted,lineHeightMultiplier=1.9f)
-                        Box(Modifier.padding(top=14.dp)){CoverMoney(currency,left,if(narrow)36 else 46)}
-                    }
-                    Column(Modifier.testTag("cover-aside").width(if(narrow)68.dp else 90.dp).drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=if(narrow)8.dp else 13.dp)){
-                        ThemeArtwork(width=if(narrow)55 else 75,height=if(narrow)65 else 80)
-                        Spacer(Modifier.height(4.dp))
-                        YText(word("扣除待付安排后","予定分を除くと"),8,Modifier.padding(top=14.dp),color=t.muted,lineHeightMultiplier=1.9f)
-                        // One line in the narrow aside: the figure shrinks instead of breaking between digits.
-                        androidx.compose.foundation.text.BasicText(availableText,Modifier.padding(top=4.dp).testTag("cover-available"),
-                            style=androidx.compose.ui.text.TextStyle(color=t.ink,fontFamily=if(available!=null)t.number else t.body,letterSpacing=(if(narrow)-.4f else -.2f).sp),maxLines=1,
-                            autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=9.sp,maxFontSize=(if(narrow)14 else 16).sp))
-                    }
-                }
-                Row(Modifier.fillMaxWidth().testTag("cover-footer").padding(top=18.dp),horizontalArrangement=Arrangement.SpaceBetween){
-                    YText(word("预算 ","予算 ")+Money(currency,budget).display(),9,Modifier.testTag("cover-footer-text"),color=t.muted,lineHeightMultiplier=13f/9)
-                    YText(word("预算内已花 ","予算内の支出 ")+Money(currency,spent).display(),9,color=t.muted,lineHeightMultiplier=13f/9)
-                }
-            }
-            CoverRule(t.ink)
-        }
-        "journal"->Box(Modifier.fillMaxWidth().testTag("home-cover").rotate(-.6f).background(Color(0xfffff8e7)).border(1.dp,t.line).padding(1.dp)){
-            Canvas(Modifier.matchParentSize()){var y=size.height;while(y>0){drawLine(Color(0x15718695),Offset(0f,y),Offset(size.width,y),1.dp.toPx());y-=32.dp.toPx()}}
-            Box(Modifier.align(Alignment.TopCenter).offset(y=(-8).dp).size(88.dp,17.dp).rotate(-3f).background(Color(0x80d6bf86)))
-            Column(Modifier.padding(start=18.dp,end=18.dp,top=26.dp,bottom=20.dp)){
-                val month=date.monthValue
-                val zhMonth=listOf("一","二","三","四","五","六","七","八","九","十","十一","十二")[month-1]
-                YText(word("${zhMonth}月的生活小算式","${month}月の暮らしの計算"),12,color=t.warm,lineHeightMultiplier=20f/12)
-                YText(word("今天，也慢慢记。","今日も、ゆっくり記そう。"),if(narrow)25 else 27,Modifier.padding(top=12.dp),lineHeightMultiplier=1.6f)
-                FlowRow(Modifier.padding(top=25.dp,bottom=16.dp),horizontalArrangement=Arrangement.spacedBy(if(narrow)7.dp else 9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                    YText(Money(currency,budget).display(),if(narrow)20 else 24,number=true,color=t.muted,lineHeightMultiplier=35f/24)
-                    YText("−",19,color=t.muted)
-                    YText(Money(currency,spent).display(),if(narrow)20 else 24,number=true,color=t.muted,lineHeightMultiplier=35f/24)
-                    YText("＝",19,color=t.muted)
-                }
-                Box(Modifier.fillMaxWidth().rotate(-2f)){CoverMoney(currency,left,49)}
-                YText(word("本月预算内还能花","今月の予算内で使える")+" ↗",13,Modifier.fillMaxWidth().padding(top=10.dp),color=t.warm,lineHeightMultiplier=19f/13,textAlign=androidx.compose.ui.text.style.TextAlign.End)
-                Spacer(Modifier.height(20.dp))
-                CoverRule(t.line,dashed=true)
-                YText(word("再留出计划支出 ","予定支出も確保して ")+reservedText,12,Modifier.padding(top=16.dp).testTag("cover-reserved"),color=t.muted,lineHeightMultiplier=1.5f)
-                YText(word("自由可花 ","自由に使える ")+availableText,23,Modifier.padding(top=9.dp).testTag("cover-available"),color=t.accent,number=true,lineHeightMultiplier=33f/23)
-            }
-        }
-        else->{
-            val shape=RoundedCornerShape(25.dp,25.dp,53.dp,37.dp)
-            Box(Modifier.fillMaxWidth().padding(top=6.dp).testTag("home-cover").drawBehind{
-                val outline=shape.createOutline(size,layoutDirection,this);val dy=5.dp.toPx()
-                withTransform({translate(0f,dy)}){drawOutline(outline,Color(0x2cc5a06e))}
-            }.background(Color(0xffe9d3ad),shape).border(1.dp,Color(0xffdfc395),shape)){
-                Box(Modifier.align(Alignment.TopCenter).offset(y=(-7).dp).fillMaxWidth(.7f).height(14.dp).background(Color(0xffbd9368),RoundedCornerShape(6.dp)))
-                Column(Modifier.padding(start=21.dp,end=21.dp,top=36.dp,bottom=27.dp)){
-                    YText(word("这个月的日常钱袋","今月の日々のお財布"),10,color=Color(0xffa08056),lineHeightMultiplier=1.9f)
-                    YText(word("留一点，给明天。","明日に、少し残そう。"),if(narrow)25 else 26,Modifier.padding(top=12.dp),lineHeightMultiplier=1.6f)
-                    Box(Modifier.padding(top=18.dp,bottom=7.dp)){CoverMoney(currency,left,if(narrow)42 else 49)}
-                    YText(word("本月预算内还能花","今月の予算内で使える"),10,color=Color(0xffa17f54),lineHeightMultiplier=1.9f)
-                    Row(Modifier.fillMaxWidth().padding(top=25.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                        listOf(word("待付安排先留好","予定支払を確保") to reservedText,word("自由可花","自由に使える") to availableText).forEachIndexed{index,(label,value)->
-                            Column(Modifier.weight(1f).background(Color(0xfff9ebce),RoundedCornerShape(10.dp,10.dp,19.dp,13.dp)).padding(horizontal=11.dp,vertical=14.dp)){
-                                YText(label,9,color=Color(0xffa48157),lineHeightMultiplier=13f/9)
-                                YText(value,20,Modifier.padding(top=9.dp).testTag(if(index==0)"cover-reserved"else"cover-available"),number=true,color=Color(0xff9d6c44),lineHeightMultiplier=1.45f)
-                            }
-                        }
-                    }
-                }
-            }
+/** What the month still allows and how it got there. Every theme shows the same figures in its own way: a ruled measure, a sum on lined paper, a purse filled to its level. */
+@Composable internal fun HomeCover(currency:Currency,budget:BudgetHeadline,todaySpent:Long,date:LocalDate,onBudget:()->Unit) {
+    val limit=requireNotNull(budget.limitMinor);val left=requireNotNull(budget.leftMinor)
+    val month=date.monthValue
+    val over=left<0
+    val label=if(over)word("$month 月已超出","${month}月は超過")else word("$month 月还能花","${month}月に使える額")
+    val days=YearMonth.from(date).lengthOfMonth()-date.dayOfMonth+1
+    // Costs without an amount are not subtracted yet, so the figure is only an upper bound.
+    val about=if(budget.unknownCount>0)word("约 ","約 ")else ""
+    val facts=CoverFacts(currency,limit,budget.spentMinor,budget.knownReserveMinor,Math.abs(left),over,about,label,
+        if(over)word("剩 $days 天","残り ${days}日")else word("每天约 ","1日 約")+Money(currency,left/days).display()+word(" · 剩 $days 天"," ・残り${days}日"),
+        word("今天已花 ","今日の支出 ")+Money(currency,todaySpent).display())
+    Box(Modifier.fillMaxWidth().testTag("home-cover")) {
+        when(LocalYohaku.current.id) {
+            "magazine"->MagazineCover(facts,onBudget)
+            "journal"->JournalCover(facts,onBudget)
+            else->ObjectsCover(facts,onBudget)
         }
     }
 }
 
-@Composable private fun CoverMoney(currency:Currency,value:Long,size:Int) {
+private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val pending:Long,val left:Long,val over:Boolean,val about:String,val label:String,val daily:String,val today:String) {
+    fun money(value:Long)=Money(currency,value).display()
+    /** Share of the limit, capped so an overspent month still fits the drawing. */
+    fun share(value:Long)=if(limit<=0)1f else (value.toFloat()/limit).coerceIn(0f,1f)
+}
+
+/** The month's name and its figure open the budget together; [content] draws the figure. */
+@Composable private fun CoverHeadline(facts:CoverFacts,color:Color,onBudget:()->Unit,modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
-    val narrow=LocalConfiguration.current.screenWidthDp<=360
-    val line=if(t.id=="magazine")size*52f/46 else size*71f/49
-    val ink=if(t.id=="journal")t.accent else if(t.id=="objects")Color(0xffa86643) else t.ink
-    val money=Money(currency,value)
-    if(currency==Currency.JPY)Row(Modifier.testTag("cover-main-money")) {
-        CoverLineText(money.displayPrefix,(size*.48f).toInt(),size*.48f*1.14f,Modifier.alignByBaseline().padding(end=4.dp).testTag("cover-prefix"),number=true,color=ink)
-        CoverLineText(money.magnitudeDigits(),size,line,Modifier.alignByBaseline().testTag("cover-value"),number=true,color=ink,letterSpacing=-1.5f)
-    }else Column{
-        YText(currency.name,if(narrow)10 else 12,Modifier.padding(vertical=4.dp),color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.4f)
-        val digitsSize=when(t.id){"magazine"->if(narrow)29 else 34;"journal"->if(narrow)38 else 43;else->if(narrow)40 else 44}
-        YText(money.digits(),digitsSize,number=true,color=ink,lineHeightMultiplier=line/digitsSize,letterSpacing=-1.5f)
+    Column(modifier.testTag("cover-left").clickable(role=Role.Button,onClickLabel=word("查看预算","予算を見る"),onClick=onBudget)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            YText(facts.label,t.type.body+1,color=if(facts.over)t.warm else color,lineHeightMultiplier=1.5f)
+            YInfo(word("还能花","使える額"),word("预算减去已花和待付。每天约按剩余天数平均，含今天。","予算から支出と支払い待ちを引いた額です。1日あたりは今日を含む残り日数で割ります。"))
+            YIcon("arrow",Modifier.size(15.dp),if(facts.over)t.warm else color)
+        }
+        content()
     }
 }
-/** CSS inline line-height can be below a font's natural box; glyphs may overflow it. */
-@Composable private fun CoverLineText(text:String,size:Int,line:Float,modifier:Modifier=Modifier,number:Boolean=false,color:Color=LocalYohaku.current.ink,letterSpacing:Float=0f) {
-    val height=with(LocalDensity.current){line.sp.toDp()}
-    YText(text,size,modifier.height(height).wrapContentHeight(Alignment.CenterVertically,unbounded=true),number=number,color=color,letterSpacing=letterSpacing,lineHeightMultiplier=line/size)
+@Composable private fun CoverFigure(label:String,value:String,tag:String,modifier:Modifier=Modifier,mark:Color?=null,color:Color=LocalYohaku.current.ink) {
+    val t=LocalYohaku.current
+    Column(modifier.testTag(tag).semantics(mergeDescendants=true){}) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            if(mark!=null)Box(Modifier.size(7.dp).background(mark))
+            YText(label,t.type.label,color=t.muted,lineHeightMultiplier=1.5f)
+        }
+        androidx.compose.foundation.text.BasicText(value,Modifier.padding(top=2.dp),style=androidx.compose.ui.text.TextStyle(color=color,fontFamily=t.number),maxLines=1,
+            autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=MIN_TEXT_SP.sp,maxFontSize=(if(t.id=="journal")19 else 16).sp))
+    }
+}
+
+@Composable private fun MagazineCover(f:CoverFacts,onBudget:()->Unit) {
+    val t=LocalYohaku.current
+    val narrow=LocalConfiguration.current.screenWidthDp<=360
+    Column(Modifier.fillMaxWidth()) {
+        CoverRule(t.ink,2)
+        Row(Modifier.fillMaxWidth().padding(top=17.dp),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            CoverHeadline(f,t.muted,onBudget,Modifier.weight(1f)){Box(Modifier.padding(top=6.dp)){CoverMoney(f,if(narrow)40 else 50)}}
+            ThemeArtwork(width=if(narrow)52 else 68,height=if(narrow)62 else 78)
+        }
+        // A measuring rule: solid ink is spent, the hatched stretch is still to pay.
+        Canvas(Modifier.fillMaxWidth().padding(top=18.dp,bottom=14.dp).height(9.dp).testTag("cover-measure")) {
+            val y=size.height/2;val spent=size.width*f.share(f.spent);val pending=(size.width*f.share(f.pending)).coerceAtMost(size.width-spent)
+            drawLine(t.line,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
+            for(i in 0..4)drawLine(t.line,Offset(size.width*i/4,0f),Offset(size.width*i/4,size.height),1.dp.toPx())
+            drawLine(if(f.over)t.warm else t.ink,Offset(0f,y),Offset(spent,y),4.dp.toPx())
+            var x=spent+2.dp.toPx();while(x<spent+pending){drawLine(t.warm,Offset(x,y+3.dp.toPx()),Offset(x+3.dp.toPx(),y-3.dp.toPx()),1.2.dp.toPx());x+=4.dp.toPx()}
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            CoverFigure(word("已花","支出"),f.money(f.spent),"cover-spent",Modifier.weight(1f),t.ink)
+            CoverFigure(word("待付","支払い待ち"),f.money(f.pending),"cover-pending",Modifier.weight(1f),t.warm)
+            CoverFigure(word("预算","予算"),f.money(f.limit),"cover-limit",Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().padding(top=15.dp).drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=11.dp,bottom=13.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YText(f.daily,t.type.body,Modifier.weight(1f).testTag("cover-daily"),lineHeightMultiplier=1.5f)
+            YText(f.today,t.type.body,Modifier.testTag("cover-today"),color=t.muted,lineHeightMultiplier=1.5f)
+        }
+        CoverRule(t.ink)
+    }
+}
+
+@Composable private fun JournalCover(f:CoverFacts,onBudget:()->Unit) {
+    val t=LocalYohaku.current
+    val narrow=LocalConfiguration.current.screenWidthDp<=360
+    Box(Modifier.fillMaxWidth().rotate(-.6f).background(Color(0xfffff8e7)).border(1.dp,t.line).padding(1.dp)) {
+        Canvas(Modifier.matchParentSize()){var y=size.height;while(y>0){drawLine(Color(0x15718695),Offset(0f,y),Offset(size.width,y),1.dp.toPx());y-=32.dp.toPx()}}
+        Box(Modifier.align(Alignment.TopCenter).offset(y=(-8).dp).size(88.dp,17.dp).rotate(-3f).background(Color(0x80d6bf86)))
+        Column(Modifier.padding(start=18.dp,end=18.dp,top=24.dp,bottom=18.dp)) {
+            // The month is worked out like a sum in the margin of a diary.
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                CoverFigure(word("预算","予算"),f.money(f.limit),"cover-limit",Modifier.weight(1f))
+                YText("−",19,color=t.warm,lineHeightMultiplier=1.3f)
+                CoverFigure(word("已花","支出"),f.money(f.spent),"cover-spent",Modifier.weight(1f))
+                YText("−",19,color=t.warm,lineHeightMultiplier=1.3f)
+                CoverFigure(word("待付","支払い待ち"),f.money(f.pending),"cover-pending",Modifier.weight(1f))
+            }
+            Canvas(Modifier.fillMaxWidth().padding(top=9.dp).height(5.dp)) {
+                drawLine(t.accent,Offset(0f,1.dp.toPx()),Offset(size.width,2.dp.toPx()),1.4.dp.toPx());drawLine(t.accent.copy(alpha=.5f),Offset(4.dp.toPx(),size.height),Offset(size.width,size.height-1.dp.toPx()),1.dp.toPx())
+            }
+            CoverHeadline(f,t.warm,onBudget,Modifier.fillMaxWidth().padding(top=13.dp)){Box(Modifier.rotate(-1.5f)){CoverMoney(f,if(narrow)44 else 53)}}
+            Spacer(Modifier.height(12.dp))
+            CoverRule(t.line,dashed=true)
+            YText(f.daily,t.type.body+1,Modifier.padding(top=11.dp).testTag("cover-daily"),color=t.accent,lineHeightMultiplier=1.5f)
+            YText(f.today,t.type.body,Modifier.testTag("cover-today"),color=t.muted,lineHeightMultiplier=1.5f)
+        }
+    }
+}
+
+@Composable private fun ObjectsCover(f:CoverFacts,onBudget:()->Unit) {
+    val t=LocalYohaku.current
+    val narrow=LocalConfiguration.current.screenWidthDp<=360
+    val shape=RoundedCornerShape(25.dp,25.dp,53.dp,37.dp)
+    Box(Modifier.fillMaxWidth().padding(top=6.dp).drawBehind{
+        val outline=shape.createOutline(size,layoutDirection,this);val drop=5.dp.toPx()
+        withTransform({translate(0f,drop)}){drawOutline(outline,Color(0x2cc5a06e))}
+    }) {
+        Column(Modifier.fillMaxWidth().clip(shape).background(Color(0xfff6e8cd)).drawBehind {
+            // The purse is as full as the month's money: full at the start, empty when it is gone.
+            val level=size.height*(1f-(if(f.over)0f else f.share(f.left)))
+            val wave=Path().apply{moveTo(0f,level);cubicTo(size.width*.3f,level-9.dp.toPx(),size.width*.62f,level+9.dp.toPx(),size.width,level-3.dp.toPx());lineTo(size.width,size.height);lineTo(0f,size.height);close()}
+            drawPath(wave,Color(0xffe9d0a2))
+        }.border(1.dp,Color(0xffdfc395),shape).padding(start=21.dp,end=21.dp,top=30.dp,bottom=24.dp)) {
+            CoverHeadline(f,Color(0xff94703f),onBudget,Modifier.fillMaxWidth()){CoverMoney(f,if(narrow)42 else 51)}
+            YText(f.daily,t.type.body+1,Modifier.padding(top=4.dp).testTag("cover-daily"),color=Color(0xff7d5c36),lineHeightMultiplier=1.5f)
+            YText(f.today,t.type.body,Modifier.testTag("cover-today"),color=Color(0xff94703f),lineHeightMultiplier=1.5f)
+            Row(Modifier.fillMaxWidth().padding(top=17.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf(Triple(word("已花","支出"),f.spent,"cover-spent"),Triple(word("待付","支払い待ち"),f.pending,"cover-pending"),Triple(word("预算","予算"),f.limit,"cover-limit")).forEach{(label,value,tag)->
+                    CoverFigure(label,f.money(value),tag,Modifier.weight(1f).background(Color(0xfffcf2dc),RoundedCornerShape(10.dp,10.dp,17.dp,12.dp)).padding(horizontal=10.dp,vertical=10.dp),color=Color(0xff9d6c44))
+                }
+            }
+        }
+        // The purse's clasp.
+        Row(Modifier.align(Alignment.TopCenter).offset(y=(-6).dp)){Box(Modifier.fillMaxWidth(.66f).height(14.dp).background(Color(0xffbd9368),RoundedCornerShape(6.dp)),contentAlignment=Alignment.Center){Box(Modifier.size(17.dp,8.dp).background(Color(0xffe2c08f),RoundedCornerShape(4.dp)))}}
+    }
+}
+
+@Composable private fun CoverMoney(f:CoverFacts,size:Int) {
+    val t=LocalYohaku.current
+    val money=Money(f.currency,f.left)
+    val ink=if(f.over)t.warm else if(t.id=="journal")t.accent else if(t.id=="objects")Color(0xffa86643) else t.ink
+    val prefix=f.about+if(f.currency==Currency.JPY)money.displayPrefix else f.currency.name+" "
+    val digits=if(f.currency==Currency.JPY)money.magnitudeDigits()else money.digits()
+    // One line at any length: the figure shrinks instead of breaking between digits.
+    val shown=androidx.compose.ui.text.buildAnnotatedString {
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontSize=.44f.em,letterSpacing=0.sp));append(prefix);pop();append(digits)
+    }
+    androidx.compose.foundation.text.BasicText(shown,Modifier.fillMaxWidth().height(with(LocalDensity.current){(size*1.35f).sp.toDp()}).wrapContentHeight(Alignment.CenterVertically).testTag("cover-main-money"),
+        style=androidx.compose.ui.text.TextStyle(color=ink,fontFamily=t.number,letterSpacing=(-1.5f).sp),maxLines=1,
+        autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=20.sp,maxFontSize=size.sp))
 }
 @Composable private fun CoverRule(color:Color,width:Int=1,dashed:Boolean=false) {
-    Canvas(Modifier.fillMaxWidth().height(width.dp)){drawLine(color,Offset.Zero,Offset(size.width,0f),width.dp.toPx(),pathEffect=if(dashed)PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())) else null)}
+    Canvas(Modifier.fillMaxWidth().height(width.dp)){drawLine(color,Offset.Zero,Offset(size.width,0f),width.dp.toPx(),pathEffect=if(dashed)paperDash()else null)}
 }

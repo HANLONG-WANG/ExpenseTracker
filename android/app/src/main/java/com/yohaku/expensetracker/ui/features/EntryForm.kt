@@ -3,8 +3,11 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -14,7 +17,10 @@ import com.yohaku.expensetracker.domain.category.*
 import com.yohaku.expensetracker.domain.ledger.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.haptics.*
 import com.yohaku.expensetracker.ui.theme.*
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 @Composable private fun EntryFieldColumn(content:@Composable ColumnScope.(MutableState<YDateSelection?>)->Unit) {
     val activeDate=remember{mutableStateOf<YDateSelection?>(null)}
@@ -23,7 +29,10 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},mediaOption:@Composable ()->Unit={},locationContent:@Composable ()->Unit={},focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={}) {
+/** What still blocks saving, shown beside the field that needs it. */
+private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
+
+@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},bookName:String?=null) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
     val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
     val price=d.priceCurrency(accountCurrency)
@@ -31,14 +40,28 @@ import com.yohaku.expensetracker.ui.theme.*
     val occurrence=s.occurrences.find{it.id==d.occurrenceId}
     val confirmingOccurrence=occurrence!=null&&d.id==null
     val existingId=d.occurrenceLinkEventId
+    var linking by rememberSaveable(d.mediaSession){mutableStateOf(existingId!=null)}
     // A price edit invalidates only the amounts that were converted from it.
     fun changePrice(value:String) {
         val estimated=foreign&&!d.settlementConfirmed&&d.referenceAccountLinked
         onChange(d.copy(amount=value,accountAmount=if(estimated)""else d.accountAmount,baseAmount=if(d.referenceBaseLinked&&(!foreign||estimated))""else d.baseAmount))
     }
-    val amountFocus=remember{androidx.compose.ui.focus.FocusRequester()}
+    val amountFocus=remember{FocusRequester()};val accountAmountFocus=remember{FocusRequester()};val baseFocus=remember{FocusRequester()}
+    val resultHaptic=LocalResultHaptic.current
+    var issue by remember(d.mediaSession,d.amount,d.accountAmount,d.baseAmount,d.accountId,price){mutableStateOf<EntryIssue?>(null)}
+    fun positive(text:String,unit:Currency)=runCatching{AmountExpression.money(text,unit).minor>0}.getOrDefault(false)
+    fun save() {
+        issue=when {
+            !positive(d.amount,price)->EntryIssue.AMOUNT
+            foreign&&!positive(d.accountAmount,accountCurrency)->EntryIssue.ACCOUNT_AMOUNT
+            d.exactBaseText(accountCurrency,bookCurrency)==null&&!positive(d.baseAmount,bookCurrency)->EntryIssue.BASE_AMOUNT
+            else->null
+        }
+        when(issue){null->{onSave();return};EntryIssue.AMOUNT->amountFocus;EntryIssue.ACCOUNT_AMOUNT->accountAmountFocus;EntryIssue.BASE_AMOUNT->baseFocus}.requestFocus()
+        resultHaptic(Haptic.Error)
+    }
+    @Composable fun missing(kind:EntryIssue,text:String){if(issue==kind)YText(text,12,Modifier.testTag("entry-issue"),color=t.danger)}
     LaunchedEffect(focusAmount){if(focusAmount){withFrameNanos{};amountFocus.requestFocus();onAmountFocused()}}
-    EntrySummary(s.book.name,s.path(d.categoryId),d.id!=null,onCategory)
     if(confirmingOccurrence) {
         ThemeAuditPanel(occurrence!!.name,Modifier.testTag("occurrence-payment-context")) {
             RecordFacts(listOf(
@@ -46,62 +69,92 @@ import com.yohaku.expensetracker.ui.theme.*
                 word("原预计金额","元の見込み額") to (occurrence.amountMinor?.let{Money(Currency.valueOf(occurrence.currency),it).display()}?:word("金额未定","金額未定"))
             ),audit=true)
         }
+        YTabs(listOf("occurrence-new" to word("新增一笔","新しく記録"),"occurrence-existing" to word("关联已有","既存の記録")),if(linking)"occurrence-existing" else "occurrence-new"){
+            linking=it=="occurrence-existing";if(!linking&&existingId!=null)onChange(d.copy(occurrenceLinkEventId=null))
+        }
     }
+    if(confirmingOccurrence&&linking) {
+        OccurrenceLinkChoices(s,d,occurrence!!){onChange(d.copy(occurrenceLinkEventId=it))}
+        EntrySaveArea(false,busy,existingId!=null,{existingId?.let(onPreviewExisting)},{},word("预览关联","関連付けを確認"))
+        return
+    }
+    EntrySummary(resolveCategoryIcon(d.categoryId,s.categories).takeIf{d.categoryId!=null},s.path(d.categoryId),bookName,onCategory)
     EntryFieldColumn { activeDate ->
-        Column(Modifier.fillMaxWidth().padding(bottom=4.dp)){
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
             YField(word("金额","金額")+" · "+price.name,d.amount,{changePrice(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=price,amountSymbol=price.symbol.takeLast(1),
-                displayLabel=(if(foreign)if(d.kind==EntryKind.INCOME)word("收入金额","収入金額")else word("消费金额","支払金額")else if(!d.settlementConfirmed)word("预计入账金额","計上見込額")else if(confirmingOccurrence)word("实际支付金额","実際の支払額")else word("金额","金額"))+" · "+price.name,
+                displayLabel=if(foreign)if(d.kind==EntryKind.INCOME)word("收入金额","収入金額")else word("消费金额","支払金額")else if(!d.settlementConfirmed)word("预计入账金额","計上見込額")else if(confirmingOccurrence)word("实际支付金额","実際の支払額")else word("金额","金額"),
                 labelAccessory={EntryCurrencyPicker(price){onChange(changeEntryOriginalCurrency(d,accountCurrency,it))}})
-            d.exactBaseText(accountCurrency,bookCurrency)?.let{text->
+            missing(EntryIssue.AMOUNT,if(d.amount.isBlank())word("请填写金额","金額を入力してください")else word("金额应大于零","金額は0より大きくしてください"))
+            if(price!=bookCurrency)d.exactBaseText(accountCurrency,bookCurrency)?.let{text->
                 val base=if(text.isBlank())Money(bookCurrency,0)else runCatching{AmountExpression.money(text,bookCurrency)}.getOrNull()
-                YText(word("本位币参考","基準通貨の参考")+" "+(base?.display()?:"—"),if(t.id=="journal")11 else 9,Modifier.padding(top=16.dp).testTag("entry-base-caption"),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+                YText(word("本位币","基準通貨")+" "+(base?.display()?:"—"),12,Modifier.testTag("entry-base-caption"),color=t.muted,number=true)
             }
         }
-        if(eligible.isNotEmpty())YSelect(if(d.kind==EntryKind.INCOME)word("到账账户","入金口座") else word("付款账户","支払口座"),d.accountId,eligible.map{it.id as String? to it.name},{id->
-            onChange(s.withEntryAccount(d,id))
-        },columns=2)
-        else {YText(if(d.kind==EntryKind.INCOME)word("还没有到账账户","入金口座がありません") else word("还没有付款账户","支払口座がありません"),14);YButton(word("添加第一个账户","最初の口座を追加"),onAccount,primary=true)}
-        EntrySettlementFields(d,accountCurrency,bookCurrency,referenceService,onRate,onChange)
-        EntryBaseFields(d,accountCurrency,bookCurrency,referenceService,onChange)
-        if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,onChange)
-        if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE) {
-            s.features?.activeActivityId?.let{id->s.activities.find{it.id==id}?.let{YText(word("正在记录：","記録中：")+it.name,13);YLink(word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity)}}
-            YSelect(word("活动 / 可选","シーン・任意"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))})
-            d.activityId?.let{activityId->
-                val choices=s.reserves.filter{it.activityId==activityId&&(it.id==d.reserveId||it.active&&s.reserveRemaining(it,d.id)>0)}
-                if(choices.isNotEmpty()) {
-                    YSelect(word("使用预留 / 可选","確保を使用・任意"),d.reserveId,listOf(null to word("不使用","使用しない"))+choices.map{it.id as String? to it.name+" · "+Money(Currency.valueOf(s.book.currency),s.reserveRemaining(it,d.id)).display()},{onChange(d.copy(reserveId=it,reserveAmount=""))})
-                    if(d.reserveId!=null)YField(word("使用金额 / 留空按本次支出","使用額・空欄なら今回の支出額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true)
-                }
-                YToggle(word("本人付款 · 活动内互请","自分の支払・シーンのごちそう"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))})
-                if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
-            }
-        }
-        if(d.kind==EntryKind.EXPENSE)locationContent()
-        if(d.kind==EntryKind.EXPENSE)EntryMerchantInput(s,d,onChange)
-        else YField(word("名称 / 说明","名称 / 内容"),d.merchant,{onChange(d.copy(merchant=it,merchantId=null,merchantManuallyEdited=true))})
-        YDateFields(listOf(YDateField("date",if(confirmingOccurrence)word("实际付款日期","実際の支払日")else word("日期","日付"),d.date))+if(foreign||!d.settlementConfirmed||d.settlementDate!=d.date||d.rateSource=="statement"||d.id!=null)listOf(YDateField("settlementDate",word("实际 / 预计入账日期","実際・予定計上日"),d.settlementDate))else emptyList(),activeDate.value,{activeDate.value=it},{index,date->
+        val accountLabel=if(d.kind==EntryKind.INCOME)word("到账账户","入金口座") else word("付款账户","支払口座")
+        val accounts=eligible.map{it.id as String? to it.name}
+        val card=d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name
+        if(eligible.isEmpty()) {
+            YText(if(d.kind==EntryKind.INCOME)word("还没有到账账户","入金口座がありません") else word("还没有付款账户","支払口座がありません"),14)
+            YButton(word("添加第一个账户","最初の口座を追加"),onAccount,primary=true)
+        }else if(card)EntryAccountRow(s,d,accountLabel,accounts,onChange)
+        else YSelect(accountLabel,d.accountId,accounts,{onChange(s.withEntryAccount(d,it))},columns=2)
+        if(foreign||!d.settlementConfirmed)Box(Modifier.focusRequester(accountAmountFocus)){EntrySettlementFields(d,accountCurrency,bookCurrency,referenceService,onRate,onChange)}
+        missing(EntryIssue.ACCOUNT_AMOUNT,word("请填写入账金额","計上額を入力してください"))
+        if(d.exactBaseText(accountCurrency,bookCurrency)==null)Box(Modifier.focusRequester(baseFocus)){EntryBaseFields(d,accountCurrency,bookCurrency,referenceService,onChange)}
+        missing(EntryIssue.BASE_AMOUNT,word("请填写本位币金额","基準通貨の金額を入力してください"))
+        if(card)CardPaymentDetails(s,d,onChange)
+        if(d.kind==EntryKind.EXPENSE)EntryMerchantInput(s,d,location?.invoke(),onChange)
+        else YField(word("名称","名称"),d.merchant,{onChange(d.copy(merchant=it,merchantId=null,merchantManuallyEdited=true))})
+        YDateFields(listOf(YDateField("date",if(confirmingOccurrence)word("实际付款日期","実際の支払日")else word("日期","日付"),d.date))+if(foreign||!d.settlementConfirmed||d.settlementDate!=d.date||d.rateSource=="statement"||d.id!=null)listOf(YDateField("settlementDate",if(d.settlementConfirmed)word("实际入账日","実際の計上日")else word("预计入账日","計上予定日"),d.settlementDate,upcoming=!d.settlementConfirmed))else emptyList(),activeDate.value,{activeDate.value=it},{index,date->
             onChange(if(index=="date")d.copy(date=date,settlementDate=if(d.settlementDate==d.date)date else d.settlementDate)else d.copy(settlementDate=date))
         })
-        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))}){
-            Column {
-                if(a!=null)HistoricalOpeningToggle(a.openingDate,d.historicalIncluded){onChange(d.copy(historicalIncluded=it))}
-                if(d.kind==EntryKind.EXPENSE)BudgetExcludedToggle(d.budgetExcluded,topDivider=false){onChange(d.copy(budgetExcluded=it))}
-            }
-            if(d.kind==EntryKind.EXPENSE&&a?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,onChange)
-            mediaOption()
-        }
+        EntryDateNotice(s,d,onChange,onRules)
+        if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity)
         mediaContent()
-        if(confirmingOccurrence) {
-            val candidates=s.visibleEvents.filter{e->e.kind==EntryKind.EXPENSE.name&&s.occurrences.none{it.eventId==e.id&&it.status=="COMPLETED"&&it.id!=d.occurrenceId}}
-            YSelect(word("关联已记流水，或新增一次","既存記録に関連付け、または新規"),existingId,
-                listOf(null to word("尚未记账，确认后新增","未記録・確認後に追加"))+candidates.map{it.id as String? to (it.date+" · "+it.merchant.ifBlank{s.path(it.categoryId)}+" · "+s.accountMoney(it).display())},{onChange(d.copy(occurrenceLinkEventId=it))})
-            YText(if(existingId==null&&!d.settlementConfirmed)word("这笔消费按预计入账金额计入预算，保存后解除原周期预留，避免双算。账户实际金额仍待确认；已记过时请选择已有流水。","この支出は計上見込額で予算に含め、保存後に元の定期予定を解除して二重計算を防ぎます。口座の実額は確認待ちです。記録済みなら既存記録を選んでください。")else if(existingId==null)word("已手动记过时请选择对应流水，避免重复记账。实际确认后解除这次预留。","手動記録済みなら関連する記録を選択。重複せず、実際の確認後に予定を解除します。")else word("采用所选已有支出的金额和日期，不使用本表单输入，也不新增记录或附件；确认后解除这次预留。","選択した既存支出の金額・日付を使用します。このフォームの入力や添付は追加せず、確認後に予定を解除します。"),11,Modifier.testTag("occurrence-payment-note"),color=t.muted)
+        val noBudget=word("不计入预算","予算に含めない")
+        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},listOfNotNull(noBudget.takeIf{d.budgetExcluded},d.cardBillingMonth?.takeIf{card}?.let{word("归属 $it 期","$it 締め")})) {
+            if(d.kind==EntryKind.EXPENSE)BudgetExcludedToggle(d.budgetExcluded,topDivider=false){onChange(d.copy(budgetExcluded=it))}
+            if(card)CardBillingMonthField(s,d,onChange)
         }
-        // Docked in the sheet footer normally; inline while the keyboard is up, where its own 12dp above and below keep the former 25dp / 14dp gaps.
-        val saveAmount=if(existingId!=null)null else runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
-        Box(Modifier.padding(top=13.dp)){EntrySaveArea(d.id!=null,busy,existingId!=null||a!=null,{existingId?.let(onPreviewExisting)?:onSave()},onCancelEdit,if(existingId!=null)word("预览关联已有支出","既存支出との関連を確認")else if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount)}
-        if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))Box(Modifier.fillMaxWidth().padding(top=2.dp),contentAlignment=Alignment.Center){YLink(word("把这笔存为模板","この記録をテンプレートに保存"),onSaveTemplate,Modifier.testTag("entry-save-template"))}
+        // Docked in the sheet footer normally; inline while the keyboard is up.
+        val saveAmount=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
+        EntrySaveArea(d.id!=null,busy,a!=null,::save,onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+            if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))YLink(word("存为模板","テンプレートに保存"),onSaveTemplate,Modifier.testTag("entry-save-template"))
+            else if(d.id!=null)YLink(word("改为转账","振替に変更"),onConvert,Modifier.testTag("entry-convert-transfer"))
+        }
+    }
+}
+
+/** Activity, its reserve and the treat split; leaving the recording mode sits beside the activity itself. */
+@Composable private fun EntryActivityFields(s:BookSnapshot,d:EntryDraft,price:Currency,onChange:(EntryDraft)->Unit,onExitActivity:()->Unit) {
+    Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        YSelect(word("活动","シーン"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},Modifier.weight(1f))
+        if(s.features?.activeActivityId!=null)YIconAction("close",word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity,Modifier.padding(top=22.dp).testTag("entry-exit-activity"))
+    }
+    d.activityId?.let{activityId->
+        val choices=s.reserves.filter{it.activityId==activityId&&(it.id==d.reserveId||it.active&&s.reserveRemaining(it,d.id)>0)}
+        if(choices.isNotEmpty()) {
+            YSelect(word("使用预留","確保を使用"),d.reserveId,listOf(null to word("不使用","使用しない"))+choices.map{it.id as String? to it.name+" · "+Money(Currency.valueOf(s.book.currency),s.reserveRemaining(it,d.id)).display()},{onChange(d.copy(reserveId=it,reserveAmount=""))})
+            if(d.reserveId!=null)YField(word("使用金额","使用額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true,placeholder=word("本次支出","今回の支出額"))
+        }
+        YToggle(word("我请客，记录朋友份额","ごちそうした分を記録"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))})
+        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))})
+    }
+}
+
+/** Expenses that may already be this payment, nearest to the planned day first. */
+@Composable private fun OccurrenceLinkChoices(s:BookSnapshot,d:EntryDraft,occurrence:OccurrenceEntity,onSelect:(String)->Unit) {
+    var query by rememberSaveable(d.mediaSession){mutableStateOf("")}
+    val day=LocalDate.parse(occurrence.scheduledDate)
+    val linked=s.occurrences.filter{it.status=="COMPLETED"&&it.id!=d.occurrenceId}.mapNotNull{it.eventId}.toSet()
+    val all=remember(s.visibleEvents,linked,day){s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.id !in linked}.sortedBy{kotlin.math.abs(ChronoUnit.DAYS.between(day,LocalDate.parse(it.date)))}}
+    val matches=all.filter{e->query.isBlank()||listOf(e.merchant,s.path(e.categoryId),e.date,s.accountMoney(e).display()).any{normalizedSearchText(it).contains(normalizedSearchText(query))}}
+    if(all.isNotEmpty())YSearch(word("搜索支出","支出を検索"),query,{query=it})
+    if(matches.isEmpty())YEmpty(if(all.isEmpty())word("还没有可关联的支出","関連付けられる支出がありません")else word("没有匹配的支出","一致する支出がありません"))
+    Column(Modifier.selectableGroup().testTag("occurrence-link-choices")) {
+        // The nearest ones cover ordinary cases; search reaches the rest.
+        matches.take(30).forEach{e->EntryChoiceRow(e.merchant.ifBlank{s.path(e.categoryId)},e.date+" · "+s.accounts.firstOrNull{it.id==e.accountId}?.name.orEmpty(),s.accountMoney(e).display(),e.id==d.occurrenceLinkEventId,{onSelect(e.id)},Modifier.testTag("occurrence-link-${e.id}"))}
     }
 }
 

@@ -36,9 +36,9 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
                 YText(title,if(journal)17 else 14,Modifier.weight(1f),color=if(chosen)t.ink else t.muted,lineHeightMultiplier=1.35f)
             }
-            YIconButton("eye",word("预览$title","${title}をプレビュー"),onPreview,Modifier.testTag("analysis-preview-$id").semantics{selected=previewing},if(previewing)t.warm else t.accent)
+            YIconAction("eye",word("预览$title","${title}をプレビュー"),onPreview,Modifier.testTag("analysis-preview-$id").semantics{selected=previewing},active=previewing)
             if(chosen) {
-                YIconButton("tack",if(pinned)word("取消置顶$title","${title}の固定を解除") else word("置顶$title","${title}を先頭に固定"),{haptics.perform(if(pinned)Haptic.ToggleOff else Haptic.ToggleOn);onPin(!pinned)},Modifier.testTag("analysis-pin-$id").semantics{selected=pinned},if(pinned)t.warm else t.muted)
+                YIconAction("tack",if(pinned)word("取消置顶$title","${title}の固定を解除") else word("置顶$title","${title}を先頭に固定"),{haptics.perform(if(pinned)Haptic.ToggleOff else Haptic.ToggleOn);onPin(!pinned)},Modifier.testTag("analysis-pin-$id").semantics{selected=pinned},active=pinned)
                 handle?.invoke()
             }
         }

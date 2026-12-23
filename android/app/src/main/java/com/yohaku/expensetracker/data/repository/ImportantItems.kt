@@ -64,7 +64,7 @@ fun List<CashTimelineItem>.outlookRows():List<OutlookRow> {
     }
 }
 
-fun CashTimeline.upcomingPaymentGroups()=steps.map{it.item}.outlookRows().filterIsInstance<OutlookRow.Group>()
+fun CashTimeline.upcomingPaymentGroups(listedElsewhere:(CashTimelineItem)->Boolean={false})=steps.map{it.item}.filterNot(listedElsewhere).outlookRows().filterIsInstance<OutlookRow.Group>()
     .filter{it.funding.isNotEmpty()}
     .sortedWith(compareBy<OutlookRow.Group>{it.key.scheduledDate}.thenBy{g->g.funding.any{it.estimated||it.issue!=null}}.thenBy{it.key.stableKey})
     .take(3)

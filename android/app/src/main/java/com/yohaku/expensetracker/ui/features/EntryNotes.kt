@@ -15,10 +15,10 @@ import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-/** Notes plus secondary form options, collapsed whenever the form opens; a note already written stays visible as the summary. */
-@Composable internal fun EntryNotes(id:String?,note:String,onNote:(String)->Unit,others:@Composable ColumnScope.()->Unit={}) {
+/** Notes plus secondary form options, collapsed whenever the form opens; options already set and the note stay visible as the summary. */
+@Composable internal fun EntryNotes(id:String?,note:String,onNote:(String)->Unit,set:List<String> = emptyList(),others:@Composable ColumnScope.()->Unit={}) {
     var expanded by rememberSaveable(id){mutableStateOf(false)}
-    YDisclosure(word("备注和其他","メモとその他"),expanded,{expanded=!expanded},Modifier.testTag("entry-notes"),summary=note,toggleTag="entry-notes-toggle") {
+    YDisclosure(word("备注和其他","メモとその他"),expanded,{expanded=!expanded},Modifier.testTag("entry-notes"),summary=(set+note.lineSequence().firstOrNull{it.isNotBlank()}.orEmpty()).filter{it.isNotBlank()}.joinToString(" · "),toggleTag="entry-notes-toggle") {
         YField(word("备注","メモ"),note,onNote,multiline=true)
         others()
     }

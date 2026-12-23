@@ -127,7 +127,7 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
         if(month!=null)YIconButton("next",word("下个月","次の月"),{shift(1)},Modifier.testTag("analysis-month-next"))
     }
     @Composable fun actions() {
-        YIconButton("filter",word("筛选","絞り込み"),onFilter,Modifier.testTag("analysis-filter").semantics{selected=filtered},if(filtered)t.warm else t.accent)
+        YIconAction("filter",word("筛选","絞り込み"),onFilter,Modifier.testTag("analysis-filter").semantics{selected=filtered},active=filtered)
         if(menu.isNotEmpty())YMenuButton(word("分析的更多操作","分析のその他の操作"),menu,Modifier.testTag("analysis-more"))
     }
     if(stacked)Column(Modifier.fillMaxWidth()){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){period()};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){actions()}}

@@ -48,7 +48,7 @@ internal class WidgetRenderer(private val context:Context) {
             rv.setImageViewBitmap(view,art.text(value,w,size,tint,number,smallSymbol=view==R.id.widget_amount&&number));rv.setContentDescription(view,value)
         }
         if(s==null) {
-            text(R.id.widget_header,"Yohaku",size=13f,tint=warm)
+            text(R.id.widget_header,context.getString(R.string.app_name),size=13f,tint=warm)
             text(R.id.widget_caption,word("账本不可用","帳簿が利用できません"),mainWidth,12f)
             text(R.id.widget_amount,word("重新选择账本","帳簿を選び直す"),mainWidth,18f)
             rv.setViewVisibility(R.id.widget_stats,View.GONE)
@@ -64,35 +64,40 @@ internal class WidgetRenderer(private val context:Context) {
         fun money(value:Long?)=value?.let{Money(m.currency,it).display()}?:"—"
         val days=word("剩 ${m.daysLeft} 天","残り${m.daysLeft}日")
         val caption=when(m.state) {
-            WidgetBudgetState.NORMAL->word(if(wide)"本月预算内还能花"else"预算内还能花","今月の予算内で使える")
+            WidgetBudgetState.NORMAL->word("本月还能花","今月に使える額")
             WidgetBudgetState.NO_BUDGET->word("本月已花","今月の支出")
-            WidgetBudgetState.OVER_BUDGET->word("本月已超出预算","今月の予算オーバー")
+            WidgetBudgetState.OVER_BUDGET->word("本月已超出","今月は超過")
         }
-        val header=when(theme) {
-            "journal"->if(wide&&m.limitMinor!=null)"${money(m.limitMinor)} − ${money(m.spentMinor)} =" else "${today.monthValue}月 · ${s.book.name}"
-            "objects"->"● ${s.book.name} · "+(if(wide)"${today.monthValue}月 · "else "")+days
-            else->if(wide)"Yohaku · ${s.book.name}" else "$days · ${s.book.name}"
-        }
-        // 杂志报头左右分列：刊名靠左，期号靠右（宽版）。
+        // 小物主题的圆点是扣子图形；杂志宽版左右分列：账本名靠左，期号靠右。
         val headerEnd=if(theme=="magazine"&&wide)"${today.year}.${today.monthValue} · $days" else null
-        if(headerEnd!=null)text(R.id.widget_header_end,headerEnd,inner/2,9.5f,muted)
-        text(R.id.widget_header,header,if(theme=="journal")mainWidth else if(headerEnd!=null)inner/2 else inner,if(theme=="journal")13f else 9.5f,if(theme=="journal")warm else if(theme=="objects")color("#8a6a4c")else muted)
-        text(R.id.widget_caption,caption,mainWidth,if(theme=="journal")12f else 9.5f,if(theme=="objects")color("#9b7a58")else muted)
-        text(R.id.widget_amount,money(m.amountMinor),mainWidth,if(wide)38f else 33f,if(over)if(theme=="objects")color("#8f3f2a")else warm else if(theme=="journal")color("#3b5b70")else if(theme=="objects"&&normal)warm else ink,true)
-        val freeLabel=if(normal)word("自由可花","自由に使える")else word("月预算","月予算")
-        val freeValue=if(normal)money(m.availableMinor)else if(over)money(m.limitMinor)else word("未设置","未設定")
-        val dailyLabel=if(normal)word("日均","1日あたり")else word("剩余","残り")
-        val dailyValue=if(normal)money(m.dailyMinor)else word("${m.daysLeft} 天","${m.daysLeft}日")
+        val header=when(theme) {
+            "journal"->"${today.monthValue}月 · ${s.book.name}"
+            "objects"->"● ${s.book.name} · "+(if(wide)"${today.monthValue}月 · "else "")+days
+            else->if(wide)s.book.name else "$days · ${s.book.name}"
+        }
+        if(headerEnd!=null)text(R.id.widget_header_end,headerEnd,inner/2,tint=muted)
+        text(R.id.widget_header,header,if(theme=="journal")mainWidth else if(headerEnd!=null)inner/2 else inner,if(theme=="journal")13f else 11f,if(theme=="journal")warm else if(theme=="objects")color("#8a6a4c")else muted)
+        text(R.id.widget_caption,caption,mainWidth,if(theme=="journal")12f else 11f,if(theme=="objects")color("#8a6a4c")else muted)
+        // 还有待付没填金额时，数字只是上限。
+        val about=if(normal&&m.unknownCount>0)word("约 ","約 ")else ""
+        text(R.id.widget_amount,about+money(m.amountMinor),mainWidth,if(wide)38f else 33f,if(over)if(theme=="objects")color("#8f3f2a")else warm else if(theme=="journal")color("#3b5b70")else if(theme=="objects"&&normal)warm else ink,true)
+        val firstLabel=if(normal)word("待付","支払い待ち")else word("月预算","月予算")
+        val firstValue=if(normal)money(m.pendingMinor)else if(over)money(m.limitMinor)else word("未设置","未設定")
+        val secondLabel=if(normal)word("每天约","1日約")else if(over)word("已花","支出")else word("今天已花","今日の支出")
+        val secondValue=money(if(normal)m.dailyMinor else if(over)m.spentMinor else m.todayMinor)
         if(theme=="journal"||theme=="magazine"&&!wide) {
-            text(R.id.widget_free,if(m.state==WidgetBudgetState.NO_BUDGET)word("未设月预算","月予算未設定")else "$freeLabel  $freeValue",mainWidth,if(theme=="journal")13f else 11f,if(theme=="journal")warm else ink)
-            text(R.id.widget_daily,if(theme=="journal"&&normal)"$days · ${word("每天约","1日約")}${money(m.dailyMinor)}"else "$dailyLabel  $dailyValue",mainWidth,11f,muted)
+            // 手账宽版把算式写出来：预算减已花、再减待付。
+            val sum=if(theme=="journal"&&wide&&m.limitMinor!=null)listOf(m.limitMinor,m.spentMinor,m.pendingMinor).filterIndexed{i,v->i<2||v>0}.joinToString(" − "){money(it).dropWhile{c->!c.isDigit()}}else null
+            if(sum!=null){text(R.id.widget_free,sum,mainWidth,13f,warm,true);rv.setContentDescription(R.id.widget_free,word("预算 ${money(m.limitMinor)}，已花 ${money(m.spentMinor)}，待付 ${money(m.pendingMinor)}","予算 ${money(m.limitMinor)}、支出 ${money(m.spentMinor)}、支払い待ち ${money(m.pendingMinor)}"))}
+            else text(R.id.widget_free,if(m.state==WidgetBudgetState.NO_BUDGET)word("未设月预算","月予算未設定")else "$firstLabel  $firstValue",mainWidth,if(theme=="journal")13f else 11f,if(theme=="journal")warm else ink)
+            text(R.id.widget_daily,if(theme=="journal")if(normal)"$days · $secondLabel ${money(m.dailyMinor)}"else days else "$secondLabel  $secondValue",mainWidth,11f,muted)
         }else {
             val cellWidth=(if(wide)inner-mainWidth else inner)/2-12
-            val labelInk=if(theme=="objects")color("#a58763")else muted
-            text(R.id.widget_free_label,freeLabel,cellWidth,9f,labelInk)
-            text(R.id.widget_free_value,freeValue,cellWidth,13f,ink,normal||over)
-            text(R.id.widget_daily_label,dailyLabel,cellWidth,9f,labelInk)
-            text(R.id.widget_daily_value,dailyValue,cellWidth,13f,ink,normal)
+            val labelInk=if(theme=="objects")color("#8a6a4c")else muted
+            text(R.id.widget_free_label,firstLabel,cellWidth,11f,labelInk)
+            text(R.id.widget_free_value,firstValue,cellWidth,13f,ink,normal||over)
+            text(R.id.widget_daily_label,secondLabel,cellWidth,11f,labelInk)
+            text(R.id.widget_daily_value,secondValue,cellWidth,13f,ink,true)
         }
         if(theme=="journal")rv.setViewVisibility(R.id.widget_wave,if(normal)View.VISIBLE else View.GONE)
         if(theme=="magazine") {
@@ -110,7 +115,7 @@ internal class WidgetRenderer(private val context:Context) {
             DesktopIntent.open(context,s.book.id,template).apply{data=data!!.buildUpon().appendQueryParameter("widget",id.toString()).appendQueryParameter("slot",slot.toString()).build()},PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         rv.setOnClickPendingIntent(R.id.widget_balance,action(null,0))
         if(wide) {
-            if(theme=="journal")text(R.id.widget_list_heading,"${today.monthValue}月 · "+word("记一笔 ↓","記録する ↓"),inner-mainWidth-12,12f,warm)
+            if(theme=="journal")text(R.id.widget_list_heading,word("记一笔","記録する"),inner-mainWidth-12,12f,warm)
             val templates=s.templates.sortedBy{it.sortOrder}.take(4)
             rv.removeAllViews(R.id.widget_templates)
             // 模板格始终按四格定位：不足四个时不拉伸已有格，紧随其后放一个“＋ 模板”入口，其余格留白占位。
@@ -131,12 +136,9 @@ internal class WidgetRenderer(private val context:Context) {
                     child.setImageViewBitmap(view,if(template==null&&!adder&&view==R.id.widget_slot_name)art.paragraph(value,textWidth,size,tint)else art.text(value,textWidth,size,tint,number));child.setContentDescription(view,value)
                 }
                 slotText(R.id.widget_slot_name,name,if(theme=="journal")15f else 12f,if(issue!=null||adder)muted else ink)
-                slotText(R.id.widget_slot_amount,amount,9.5f,muted,true)
+                slotText(R.id.widget_slot_amount,amount,11f,muted,true)
                 child.setViewVisibility(R.id.widget_slot_amount,if(amount.isEmpty())View.GONE else View.VISIBLE)
-                if(theme=="magazine") {
-                    slotText(R.id.widget_slot_mark,"0${index+1}",8.5f,if(adder)muted else warm)
-                    if(index==0)child.setInt(R.id.widget_slot,"setBackgroundColor",android.graphics.Color.TRANSPARENT)
-                }
+                if(theme=="magazine"&&index==0)child.setInt(R.id.widget_slot,"setBackgroundColor",android.graphics.Color.TRANSPARENT)
                 if(theme=="objects") {
                     if(adder)child.setViewVisibility(R.id.widget_slot_icon,View.GONE)
                     else child.setImageViewBitmap(R.id.widget_slot_icon,art.category(resolveCategoryIcon(template?.categoryId,s.categories),index))

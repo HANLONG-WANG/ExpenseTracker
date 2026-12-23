@@ -19,6 +19,25 @@ internal fun resolvedCardPaymentMode(choice:CardPaymentChoice,automatic:Boolean?
     if(choice==CardPaymentChoice.ACCOUNT_RULE)when(automatic){true->FinanceMode.REVOLVING.name;false->FinanceMode.SINGLE.name;null->null}
     else if(choice in listOf(CardPaymentChoice.BONUS,CardPaymentChoice.DEFERRED))FinanceMode.SINGLE.name else choice.name
 
+/** The day the first applicable rule starts, when [date] is earlier. Null when a rule applies or none was ever saved. */
+internal fun List<FinancialRuleEntity>.cardRuleStart(accountId:String,date:String,choice:CardPaymentChoice):String? {
+    fun start(mode:FinanceMode)=if(cardRule(accountId,date,mode.name)!=null)null else filter{it.accountId==accountId&&it.mode==mode.name}.minOfOrNull{it.effectiveFrom}
+    if(choice==CardPaymentChoice.INSTALLMENT)return start(FinanceMode.INSTALLMENT)
+    if(choice==CardPaymentChoice.REVOLVING)return start(FinanceMode.REVOLVING)
+    if(choice!=CardPaymentChoice.ACCOUNT_RULE)return start(FinanceMode.SINGLE)
+    val revolving=cardRule(accountId,date,FinanceMode.REVOLVING.name)?:return start(FinanceMode.REVOLVING)
+    val automatic=Json.decodeFromString<FinancialRuleVersion>(revolving.json).revolving?.automatic
+    return if(automatic==false)start(FinanceMode.SINGLE)else null
+}
+/** Entry dates outside what the account can account for: before its opening day, or before the card rule that dates the debit. */
+data class EntryDateGap(val accountId:String,val openingDate:String?,val ruleStart:String?)
+fun BookSnapshot.entryDateGap(accountId:String,date:String,cardChoice:String?):EntryDateGap? {
+    val account=accounts.firstOrNull{it.id==accountId}?:return null
+    val opening=account.openingDate.takeIf{date<it}
+    val rule=cardChoice?.takeIf{account.type==AccountType.CREDIT.name}?.let{cardRules.cardRuleStart(accountId,date,CardPaymentChoice.valueOf(it))}
+    return if(opening==null&&rule==null)null else EntryDateGap(accountId,opening,rule)
+}
+
 internal fun retainCardPayment(old:EventEntity?,draft:EntryDraft)=old!=null&&!draft.cardPaymentRecheck&&old.accountId==draft.accountId&&old.date==draft.date&&old.cardPaymentChoice==draft.cardPaymentChoice
 internal suspend fun LedgerRepository.cardPayment(event:EventEntity,draft:EntryDraft,old:EventEntity?,account:AccountEntity):EventEntity {
     val card=event.kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)&&account.type==AccountType.CREDIT.name

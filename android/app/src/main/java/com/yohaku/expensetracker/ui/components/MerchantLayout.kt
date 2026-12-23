@@ -76,25 +76,37 @@ import com.yohaku.expensetracker.ui.theme.*
     val shape=RoundedCornerShape(if(objects)16.dp else 0.dp)
     val edge=if(objects)Modifier else if(journal)Modifier.drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))}else Modifier.border(1.dp,t.line)
     Column(modifier.fillMaxWidth().padding(vertical=12.dp).background(if(journal)Color(0xfff7f1dd)else if(objects)Color(0xffefe7d5)else Color.Transparent,shape).then(edge).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        YText(word("附近常去商户","近くのいつものお店"),if(journal)11 else if(objects)10 else 9,color=t.muted,lineHeightMultiplier=if(journal)17f/11 else if(objects)1.5f else 13f/9,cssLineBox=true)
         content()
     }
 }
 
-@Composable internal fun LocatedMerchantChip(name:String,place:String,onClick:()->Unit,modifier:Modifier=Modifier) {
+@Composable internal fun LocatedMerchantChip(name:String,place:String?,onClick:()->Unit,modifier:Modifier=Modifier) {
     val t=LocalYohaku.current
     val objects=t.id=="objects";val journal=t.id=="journal"
     val shape=RoundedCornerShape(if(objects)11.dp else 0.dp)
     val edge=if(objects)Modifier.border(1.dp,Color(0xffe0caa7),shape)else Modifier.drawBehind {
         drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx(),pathEffect=if(journal)PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))else null)
     }
-    Box(modifier.widthIn(min=44.dp).clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)) {
+    Box(modifier.widthIn(min=44.dp).heightIn(min=44.dp).clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)) {
         if(objects)Box(Modifier.matchParentSize().offset(y=2.dp).background(Color(0x12c6ab80),shape))
         Column(Modifier.background(if(objects)Color(0xfffff7e7)else Color.Transparent,shape).then(edge).padding(start=if(objects)11.dp else if(journal)9.dp else 0.dp,end=if(objects)11.dp else if(journal)9.dp else 0.dp,top=if(objects)11.dp else if(journal)8.dp else 10.dp,bottom=if(objects)11.dp else if(journal)9.dp else 11.dp)) {
-            YText(name,if(journal)12 else if(objects)11 else 10,lineHeightMultiplier=if(journal)17f/12 else if(objects)16f/11 else 1.5f,cssLineBox=true)
-            Spacer(Modifier.height(4.dp))
-            YText(place,if(journal)10 else 8,color=t.muted,lineHeightMultiplier=if(journal)1.5f else 11f/8,cssLineBox=true)
+            YText(name,if(journal)14 else 12,lineHeightMultiplier=1.45f,cssLineBox=true)
+            if(place!=null){Spacer(Modifier.height(3.dp));YText(place,11,color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)}
         }
+    }
+}
+
+/** The saved merchant's mark on its field: a proof tick, a red pencil tick, a sewn-on label. */
+@Composable internal fun LinkedMerchantMark(clearLabel:String,onClear:()->Unit,modifier:Modifier=Modifier) {
+    val t=LocalYohaku.current
+    val frame=when(t.id) {
+        "journal"->Modifier.rotate(-1.5f).drawBehind{drawLine(t.warm,Offset(4.dp.toPx(),size.height-2.dp.toPx()),Offset(size.width-4.dp.toPx(),size.height-4.dp.toPx()),1.2.dp.toPx())}
+        "objects"->Modifier.background(Color(0xffe1e4cd),RoundedCornerShape(10.dp)).border(1.dp,Color(0xffc0c8a2),RoundedCornerShape(10.dp))
+        else->Modifier.border(1.dp,t.line)
+    }
+    Row(modifier.semantics{contentDescription=clearLabel}.clickable(role=Role.Button,onClick=onClear).then(frame).heightIn(min=30.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        YText("✓ "+word("已存商户","保存済み"),11,color=t.accent,lineHeightMultiplier=1.4f)
+        YText("×",15,color=t.muted,lineHeightMultiplier=1f)
     }
 }
 
@@ -111,11 +123,12 @@ import com.yohaku.expensetracker.ui.theme.*
         else->Modifier.drawBehind{drawRoundRect(Color(0x12c6ab80),Offset(0f,2.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(11.dp.toPx()))}
             .background(if(chosen)Color(0xfff0e2ca)else Color(0xfffff7e7),shape).border(1.dp,if(chosen)t.accent else Color(0xffe0caa7),shape).padding(horizontal=11.dp,vertical=8.dp)
     }
-    Row(modifier.semantics{selected=chosen}.clickable(role=Role.Button,onClick=onClick).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+    val spokenCount=word("记录 $count 笔","記録 $count 件")
+    Row(modifier.semantics{selected=chosen;if(count>0)stateDescription=spokenCount}.clickable(role=Role.Button,onClick=onClick).heightIn(min=44.dp).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         if(journal)Box(Modifier.size(15.dp).rotate(-4f).background(if(chosen)Color(0xffdae1d3)else Color.Transparent,RoundedCornerShape(2.dp)).border(1.dp,t.accent,RoundedCornerShape(2.dp)),contentAlignment=Alignment.Center){if(chosen)YText("✓",12,color=t.accent,lineHeightMultiplier=1f)}
         YText(name,if(journal)14 else 12,Modifier.weight(1f,fill=false),color=if(chosen)if(t.id=="magazine")t.surface else t.accent else t.ink,lineHeightMultiplier=1.4f,maxLines=1,overflow=TextOverflow.Ellipsis)
         // Record count: tells apart habitual merchants and near-duplicates without a second line.
-        if(count>0)YText(count.toString(),if(journal)11 else 9,color=if(chosen&&t.id=="magazine")t.surface else if(t.id=="magazine")t.warm else t.muted,number=true,lineHeightMultiplier=1.4f)
+        if(count>0)YText(count.toString(),11,Modifier.clearAndSetSemantics{},color=if(chosen&&t.id=="magazine")t.surface else if(t.id=="magazine")t.warm else t.muted,number=true,lineHeightMultiplier=1.4f)
     }
 }
 

@@ -218,7 +218,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
 }
 
 /** Same geometry as a single row; the toggle line and members stay under the title column. */
-@Composable private fun PaymentGroupRow(group:OutlookRow.Group,s:BookSnapshot,onClick:()->Unit,
+@Composable internal fun PaymentGroupRow(group:OutlookRow.Group,s:BookSnapshot,onClick:()->Unit,
     expanded:Boolean?=null,risk:Boolean=false,last:Boolean=false,sourceTotal:StatementSourceTotal?=null,onRepay:(()->Unit)?=null,details:@Composable ()->Unit={}) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=outlookNarrow()
@@ -308,57 +308,6 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     }
 }
 
-@Composable internal fun HomeFinancialOutlook(s:BookSnapshot,vm:AppViewModel,onCalendar:()->Unit,onForecast:()->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
-    val today by vm.today.collectAsStateWithLifecycle();var attempt by remember{mutableIntStateOf(0)}
-    val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
-    ThemeSection(word("重要事项","大事な予定"),word("全部事项","すべて"),onImportant,pageGap=15,linkTag="home-important",afterFrame=true)
-    when(val value=read) {
-        FinancialOutlookRead.Loading->YText(word("正在读取近期安排…","直近の予定を読込中…"),11)
-        is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
-        is FinancialOutlookRead.Ready->{
-            OutlookRange(value.timeline.asOf,value.timeline.through)
-            val shortages=value.risks.filter{it.firstRiskDate!=null}.groupBy{it.opening.account.currency}
-            if(shortages.isEmpty())CashRiskCards(s,value,onRisk,1)
-            else shortages.toSortedMap().forEach{(_,risks)->
-                val earliest=risks.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate},{it.opening.account.name},{it.opening.account.id})).first()
-                val maximum=risks.filter{(it.maximumGapMinor?:0)>0}.maxByOrNull{it.maximumGapMinor!!}
-                val a=earliest.opening.account
-                if(maximum!=null && maximum!=earliest){
-                    val largest=maximum.opening.account
-                    Column(Modifier.fillMaxWidth().testTag("cash-risk-${a.id}").riskFrame(),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                        YText(word("资金缺口","資金不足")+" · "+a.currency,15)
-                        FinancialCompactRow(word("最早缺口","最初の不足")+" · "+a.name,outlookAmount(a.currency,earliest.firstGapMinor,earliest.firstGapEstimated),
-                            requireNotNull(earliest.firstRiskDate),"cash-risk-open-${a.id}"){onRisk(a.id)}
-                        FinancialCompactRow(word("最大缺口","最大の不足")+" · "+largest.name,outlookAmount(largest.currency,maximum.maximumGapMinor,maximum.estimated),
-                            word("期间内，不含预计收入","期間内・収入見込みなし"),"cash-risk-open-${largest.id}"){onRisk(largest.id)}
-                        earliest.incompleteDate?.let{YText(word("${it} 起余额未知","${it} 以降の残高は不明"),12)}
-                    }
-                }else CashRiskCard(earliest,Modifier.testTag("cash-risk-${a.id}")){
-                    val label=if(maximum!=null)word("最早及最大缺口","最初・最大の不足")else word("最早缺口","最初の不足")
-                    YButton(label+" · "+a.name,{onRisk(a.id)},Modifier.testTag("cash-risk-open-${a.id}"),inline=true)
-                }
-            }
-            val pace=value.pace
-            if(pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true)YLink(word("预算已超出或按当前节奏预计超出，查看原因","予算超過・現在のペースで超過見込み。理由を見る"),onForecast,Modifier.testTag("home-budget-risk"))
-            FinancialAttentionList(s,value,onAttention,3)
-            ThemeSection(word("接下来的付款","これからのお支払い"),word("日历","カレンダー"),onCalendar,pageGap=15)
-            // Only debt repayments and fixed payments; card purchases debited together share one row.
-            val groups=value.timeline.upcomingPaymentGroups()
-            val originalTotals=value.originalTotals
-            if(groups.isEmpty())YEmpty(word("未来 90 天暂无已知付款安排","今後90日間、既知の支払予定はありません"))
-            groups.forEach{g->
-                val item=g.funding.singleOrNull()
-                if(item==null || item.kind=="BILL_GROUP" || item.kind=="BILL" && originalTotals[g.key.sourceId to g.key.scheduledDate]!=null)PaymentGroupRow(g,s,{onGroup(g)},last=g===groups.last(),sourceTotal=originalTotals[g.key.sourceId to g.key.scheduledDate])
-                else {
-                    val name=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.displayName() else item.displayName()
-                    ScheduledCashRow(item,s,{onItem(item)},g===groups.last(),title=name)
-                }
-            }
-            YLink(word("查看未来资金与预算风险","将来の資金・予算リスクを見る"),onForecast,Modifier.testTag("home-open-forecast"),arrow=true)
-        }
-    }
-}
-
 @Composable internal fun PaymentCalendarScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onForecast:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle();val current=YearMonth.from(today)
     var monthText by rememberSaveable(s.book.id){mutableStateOf(current.toString())}
@@ -366,7 +315,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     val expanded=rememberSaveable(s.book.id,monthText){mutableStateOf(emptyList<String>())}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,month.atEndOfMonth(),attempt)
-    YPageHeader(pageName("calendar"))
+    YPageHeader(pageName("calendar"),info=word("≈ 表示预计，实际扣款以平台账单为准。","≈ は予測で、実際の引落しは明細で確定します。"))
     MonthChooser(month.toString(),{monthText=it},"payment-calendar-prev","payment-calendar-next","payment-calendar-month",previousEnabled=month>current)
     YText(word("同次扣款可展开查看明细。过期安排按原日期列在本月，已记收支移出，待到账退款和在途转账保留。预计收入尚未到账。","同じ引落しを開くと明細を確認できます。期限経過分は元の日付で今月に表示。記録済みの収支を除き、入金待ちの返金・振替は残ります。収入予定は未入金です。"),11)
     when(val value=read) {

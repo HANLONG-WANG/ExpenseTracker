@@ -74,7 +74,7 @@ internal suspend fun entryDraft(input:JsonObject,run:CommandRun,s:BookSnapshot,o
     val original=v.originalEvent?.let(run::resolve)?:old?.originalEventId
     var d=old?:if(kind==EntryKind.REFUND)s.refundDraft(s.visibleEvents.single{it.id==original},date)else {
         val account=v.account?.let(run::resolve)
-        s.newEntryDraft(kind,date,categoryId=v.category?.let(run::resolve)).let{if(account==null||kind==EntryKind.TRANSFER)it else s.withEntryAccount(it,account).copy(accountChosen=true)}
+        s.newEntryDraft(kind,date,categoryId=v.category?.let(run::resolve)).let{if(kind==EntryKind.TRANSFER)it.copy(fromConfirmed=false,toConfirmed=false)/* actual money needs an explicit statement */ else if(account==null)it else s.withEntryAccount(it,account).copy(accountChosen=true)}
     }
     if(old==null&&kind==EntryKind.REFUND&&v.amount!=null) {
         val source=s.events.single{it.id==original}
