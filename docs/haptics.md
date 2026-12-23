@@ -68,7 +68,8 @@
 |---|---|
 | `YSelect` / `ThemedSelectMenu` 菜单项、时/分选择 | `Select` |
 | `ThemedCalendar` 日期格、快捷日期、直接输入的日期 | `Select`；上一月/下一月 `Step`；输入无效日期 `Error`；“完成”（仅含时间的字段）不震 |
-| `YToggle` 及 `NotificationPreferenceToggle`、`HistoricalOpeningToggle`、`toggleable` | 新值为真 `ToggleOn`，为假 `ToggleOff` |
+| `YToggle` 及 `HistoricalOpeningToggle`、`toggleable` | 新值为真 `ToggleOn`，为假 `ToggleOff` |
+| `YRadioRow`、`YSegments`、`YChip`、`ThemeCard`/`ThemeThumbnails` | `Select`（主题用被选主题的波形） |
 | `YTabs`、`CategoryKindTabs`、`LedgerViewTabs`、`ReceiptInboxTabs`、`FinancialTaskTabs` | `TabSwitch`（选中项改变时） |
 | `YBottomNav`（`NativeApp.kt`）四个页签 | `TabSwitch`；“记一笔” `Compose` |
 | `LedgerCalendar` 横滑（`LedgerCalendar.kt:114`） | 超过 120px 翻月成功 `PageTurn`，翻到未来月被拒绝 `Limit`；拖动中不震 |
@@ -95,7 +96,7 @@
 | 记录生命周期 | `EntryLifecycleSheet.kt:51–58`：`TRASH` / `PURGE` / `EMPTY` 为 `Removed`，`RESTORE` 为 `Restored`；`refreshed` 为 `Warning` | 按操作 |
 | 账户 / 分类 / 活动删除审阅 | `AccountManagementSheet.kt:48–55`、`CategoryManagementSheet.kt:70–77`、`ActivityDeletionSheet.kt:41–48`：删除为 `Removed`，取消归档为 `Restored`，其他为 `Done`；`refreshed` 为 `Warning` | 按操作 |
 | 所有金融草稿提交 | `FinancialDraftSession.commit`（`FinancialDrafts.kt:61`）是唯一出口：返回非空为 `Done`（作废、放弃草稿为 `Removed`，撤销批量转换为 `Restored`），返回空（过时）为 `Warning` | `Done` / `Warning` |
-| 执行异常 | `AppViewModel.execute` 的 catch（`AppViewModel.kt:100–108`），即“请检查”弹层 | `Error` |
+| 执行异常 | `AppViewModel.execute` 的 catch（`AppViewModel.kt:100–108`），即错误弹层 `ErrorSheet` | `Error` |
 | 活动/预留/互请审阅过时 | `ActivityScreens.kt` 三处提交返回 false 时用当前输入重新预览、原地提示“资料已变化，请按当前影响重新确认”，不再弹错误层 | `Warning`；再次确认成功 `Done` |
 | 附件/小票批量导入 | `AppViewModel.kt:328–363`：全部成功 `Done`，部分失败 `Warning`，全部失败 `Error` | 按结果 |
 | 相机无可用应用 | `MediaPanels.kt:99–110` | `Error`；用户取消拍照不震 |
@@ -103,9 +104,9 @@
 | CSV 迁入 / 撤销整批 | `CsvImportViewModel.kt:61–89`：迁入完成 `Done`，撤销 `Removed`，解析错误 `Error` | 按结果 |
 | 流水重复/重叠提示 | `StatementImportScreen.kt:53–63` | `Warning` |
 | 参考汇率主动刷新失败 | `ReferenceRatePanel.kt:26–47` | `Error`；成功不震，自动获取不震 |
-| 提醒偏好保存 | `NotificationSettingsScreen.kt:85–94`：保存 `Done`，校验失败 `Error` | 按结果 |
+| 提醒偏好保存 | `NotificationSettingsScreen.kt`：改动即存，只有开关和选项自身的触感，不另发 `Done`；自定义天数无效时 `Error` | 按结果 |
 | 备份导出 | `BackupScreen.kt:30–43`：`Done` / `Error`；检验备份只出预览，不震 | 按结果 |
-| 从备份恢复 | 重启后结果弹层出现时（`MainActivity.kt:32–39`）：`Done` / `Error` | 按结果 |
+| 从备份恢复 | 重启后读到恢复结果时（`NativeApp.kt`）；成功显示提示条，失败弹层说明原因：`Done` / `Error` | 按结果 |
 | 主动定位失败 | `ForegroundLocation.kt:28–69` | `Error`；成功不震 |
 | 云端连接绑定 / 测试 | `CloudScreens.kt:273–287`：成功 `Done`，失败 `Error` | 按结果 |
 | 云端准备并排队上传、补充资料、报告无法导入 | `CloudScreens.kt:306,429,457,53–55,365` | `Done`（只表示本地排队成功） |

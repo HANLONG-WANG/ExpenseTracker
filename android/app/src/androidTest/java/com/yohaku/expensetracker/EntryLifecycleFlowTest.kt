@@ -88,7 +88,7 @@ class EntryLifecycleFlowTest {
                 assertEquals(9500L,current()!!.balance(current()!!.accounts.first{it.id==bank}))
                 assertEquals("ledger",vm.route.value);ui.runOnIdle{vm.back()};assertEquals("home",vm.route.value);ui.onNodeWithTag("record-cover").assertDoesNotExist()
                 ui.runOnIdle{vm.navigate("trash")}
-                tap("restore-$event")
+                tap("trash-$event");tap("restore-$event")
                 ui.onNodeWithTag("impact-balance-$bank").performScrollTo().onChildren().onLast().assertTextEquals("¥9,500 → ¥8,700")
                 ui.onNodeWithTag("impact-budget").performScrollTo().onChildren().onLast().assertTextEquals("¥10,000 → ¥9,200")
                 shot("$theme-$language-restore");tap("confirm-entry-lifecycle")
@@ -105,7 +105,7 @@ class EntryLifecycleFlowTest {
                 ui.revealOnPage("event-$event");tap("event-$event");tap("record-trash-preview");tap("confirm-entry-lifecycle")
                 ui.waitUntil(10000){current()?.visibleEvents?.isEmpty()==true&&!vm.busy.value}
                 ui.runOnIdle{vm.navigate("trash")}
-                tap("purge-$event");shot("$theme-$language-purge");tap("confirm-entry-lifecycle")
+                tap("trash-$event");tap("purge-$event");shot("$theme-$language-purge");tap("confirm-entry-lifecycle")
                 ui.waitUntil(10000){current()?.events?.size==1&&!vm.busy.value}
                 tap("empty-entry-trash");tap("confirm-entry-lifecycle")
                 ui.waitUntil(10000){current()?.events?.isEmpty()==true&&!vm.busy.value}
