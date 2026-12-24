@@ -275,6 +275,32 @@ class TransferFlowTest {
         }
     }
 
+    @Test fun aRecordTurnedIntoATransferOpensAtItsTwoAccounts() {
+        for((theme,language) in testLooks(this@TransferFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,eventId)=runBlocking {
+                val book=repo.createBook("改为转账 $theme $language",Currency.JPY,theme,language);repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+                val from=repo.saveAccount(book,"出金JPY",AccountType.BANK,Currency.JPY,Money(Currency.JPY,100000),"2026-09-01")
+                repo.saveAccount(book,"入金JPY",AccountType.CASH,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
+                val category=repo.saveCategory(book,"生活",EntryKind.EXPENSE,null)
+                vm.preferences.select(book);book to repo.saveEntry(book,EntryDraft(accountId=from,categoryId=category,amount="1500",date="2026-10-12",merchant="充值"))
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("ledger")}
+            ui.revealOnPage("event-$eventId").performClick();ui.entryAction("record-edit-button").performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("entry-convert-transfer").fetchSemanticsNodes().isNotEmpty()}
+            target(ui.onNodeWithTag("entry-convert-transfer")).performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}
+            val header=ui.onNodeWithTag("sheet-header").getUnclippedBoundsInRoot().bottom
+            for(label in listOf(text("转出账户","出金口座"),text("转入账户","入金口座"))) {
+                val account=ui.onNodeWithTag("select-trigger-$label").assertIsDisplayed()
+                assertTrue(label,account.getUnclippedBoundsInRoot().top>=header)
+            }
+            shot("$theme-$language-converted",false)
+            ui.runOnIdle{vm.leaveEntry(book,false)};ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+        }
+    }
+
     @Test fun accountHistoryUsesItsOwnNameAmountsDatesAndArrivalOrder(){
         for((theme,language) in testLooks(this@TransferFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh

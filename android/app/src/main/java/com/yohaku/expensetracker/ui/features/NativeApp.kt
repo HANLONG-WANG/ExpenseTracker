@@ -300,10 +300,10 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val itemScroll=rememberSaveable(baseRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
             val contentScroll=if(pageItem==null)groupScroll else itemScroll
             // The entry sheet leaves composition while a sub-sheet covers it or its draft waits on another page,
-            // so its place is kept per draft here: only a different draft starts from the top.
+            // so its place is kept per draft here: only a different draft, or the same one becoming a transfer, starts from the top.
             val entryScroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
             var entryScrollDraft by rememberSaveable{mutableStateOf<String?>(null)}
-            SideEffect{draft?.mediaSession?.takeIf{it!=entryScrollDraft}?.let{entryScrollDraft=it;entryScroll.dispatchRawDelta(-entryScroll.value.toFloat())}}
+            SideEffect{draft?.let{it.mediaSession+if(it.kind==EntryKind.TRANSFER)"/transfer" else ""}?.takeIf{it!=entryScrollDraft}?.let{entryScrollDraft=it;entryScroll.dispatchRawDelta(-entryScroll.value.toFloat())}}
             val statementBatch by vm.selectedStatementBatch.collectAsStateWithLifecycle()
             val statementPeriod by vm.statementPeriod.collectAsStateWithLifecycle()
             var submittedStatement by rememberSaveable(book.id,route,accountPage,statementPeriod,statementBatch){mutableStateOf<String?>(null)}
