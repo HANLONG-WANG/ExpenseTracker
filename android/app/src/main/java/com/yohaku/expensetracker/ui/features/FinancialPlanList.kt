@@ -28,6 +28,15 @@ import com.yohaku.expensetracker.ui.theme.*
 /** Single purchases live with their statements; an opening debt has no purchase to be found from. */
 internal val FinancialPlanEntity.listedAsPlan get()=mode!="SINGLE"||origin=="OPENING"
 
+/** Plans one by one; a long run of one-off opening debts folds into a single line. */
+@Composable internal fun PlanGroups(plans:List<FinancialPlanEntity>,row:@Composable (FinancialPlanEntity)->Unit) {
+    val opening=plans.filter{it.mode=="SINGLE"}
+    val folds=opening.size>3
+    var open by rememberSaveable{mutableStateOf(false)}
+    plans.filterNot{folds&&it.mode=="SINGLE"}.forEach{row(it)}
+    if(folds)YDisclosure(word("期初一次付","期首の一括払い"),open,{open=!open},summary=word("${opening.size} 个","${opening.size} 件"),toggleTag="finance-opening-plans"){opening.forEach{row(it)}}
+}
+
 /** "1/27 扣 ¥12,300", or that nothing is left to pay. */
 @Composable internal fun FinancialPlanProgress.nextLabel(currency:Currency)=nextPayment.firstOrNull()?.let{first->
     val amount=nextPayment.cashLabel(currency)

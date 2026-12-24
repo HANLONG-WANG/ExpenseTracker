@@ -524,15 +524,22 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 }
             }
             if(!d.cashOnly&&!d.periodOnly){
+                // With several bills, the name opens the row the notice is about.
+                @Composable fun BillLineLink(row:FinancialStatementRow){
+                    val index=d.rows.indexOfFirst{it.billId==row.bill.id}
+                    if(d.rows.size>1)YLink(rowName(d.rows[index]),{reveal("row-$index")},Modifier.testTag("repay-open-row-$index"),arrow=true)
+                }
                 if(d.singleTarget==true)singleRow?.let{BillRefundHint(s,it,currency){value->update(d.copy(principal=amount(account.currency,value),enteredComponents=d.enteredComponents+"principal"),follow=true)}}
                 // Raising the bill is part of the same correction, so it stays in sight while the bill rows are folded.
                 Column(Modifier.anchor("over"),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    overages.forEach{(row,over)->BillOverageNotice(row,over,currency,rowName(AllocationDraft(row.bill.id)).takeIf{d.rows.size>1}){
-                        keepDraft=true;correctedBill=over.raised;correcting=row.bill.id
-                    }}
+                    overages.forEach{(row,over)->
+                        BillLineLink(row)
+                        BillOverageNotice(row,over,currency){keepDraft=true;correctedBill=over.raised;correcting=row.bill.id}
+                    }
                     if(!d.settlePool)d.rows.mapNotNull{a->proposalRows.find{it.bill.id==a.billId}}.filter{row->!row.bill.confirmed&&(row.outstanding.feeUnknown||suggestion(row.bill.id)?.principal==null)&&overages.none{it.first===row}}.forEach{row->
                         val gap=if(row.outstanding.feeUnknown)word("账单的息费未知","請求の利息・手数料が不明")else word("账单金额未知","請求額が不明")
-                        YText(if(d.rows.size>1)rowName(AllocationDraft(row.bill.id))+" · "+gap else gap,13,Modifier.testTag("repay-bill-unknown-${row.bill.id}"),color=LocalYohaku.current.warm)
+                        BillLineLink(row)
+                        YText(gap,13,Modifier.testTag("repay-bill-unknown-${row.bill.id}"),color=LocalYohaku.current.warm)
                         YButton(word("按原件确认这期","原本どおりに確定"),{correct(row.bill.id)},Modifier.testTag("repay-bill-confirm-${row.bill.id}"))
                     }
                 }
@@ -680,7 +687,6 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     return md(transfer.fromDate)+" · "+name(event.accountId)+" → "+name(transfer.toAccountId)+" · "+Money(Currency.valueOf(transfer.toCurrency),transfer.toMinor).display()
 }
 
-/** What stops this share from fitting the bill: a refund not yet in it, or an amount above what it still asks for. */
 /** A confirmed bill keeps the full purchase, so a later refund has to be taken off by hand. */
 @Composable private fun BillRefundHint(s:BookSnapshot,row:FinancialStatementRow,currency:Currency,onPrincipal:(Long)->Unit) {
     val refunded=row.plan.sourceEventId?.let{s.confirmedRefunds[it]}.orEmpty().filter{it.id in s.visibleById}.sumOf{refund->
@@ -694,9 +700,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 }
 
 /** How far a bill has to be raised before the typed amounts fit it. */
-@Composable private fun BillOverageNotice(row:FinancialStatementRow,over:BillOverage,currency:Currency,name:String?,onRaise:()->Unit) {
-    val prefix=name?.let{word("$it：","$it：")}.orEmpty()
-    YText(prefix+if(over.excessMinor>0)word("比账单待付多 ${Money(currency,over.excessMinor).display()}","請求の未払額より ${Money(currency,over.excessMinor).display()} 多い")
+@Composable private fun BillOverageNotice(row:FinancialStatementRow,over:BillOverage,currency:Currency,onRaise:()->Unit) {
+    YText(if(over.excessMinor>0)word("比账单待付多 ${Money(currency,over.excessMinor).display()}","請求の未払額より ${Money(currency,over.excessMinor).display()} 多い")
         else word("本金或息费超过账单","元金または利息・手数料が請求を超えています"),13,Modifier.testTag("repay-over-${row.bill.id}"),color=LocalYohaku.current.warm)
     YButton(word("把账单改为 ${Money(currency,over.totalMinor).display()}","請求を ${Money(currency,over.totalMinor).display()} に修正"),onRaise,Modifier.testTag("repay-raise-${row.bill.id}"))
 }
