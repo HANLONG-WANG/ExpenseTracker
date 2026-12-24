@@ -465,17 +465,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     val old=snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}
                     if(incomeTarget==null||old!=null)ExpectedIncomeEditor(snapshot,old,incomeArriving,vm,{sheet=null},incomeAccount)
                 }
-                "income-actions"->snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}?.let{income->YSheet(word("核对预计收入","収入予定を確認"),{sheet=null}) {
-                    YText(income.name,18)
-                    RecordFacts(listOf(word("预计金额 / 日期","予定額・日付") to (Money(Currency.valueOf(income.currency),income.amountMinor).display()+" · "+income.date)))
-                    if(income.status!="CANCELLED"&&snapshot.expectedIncomeArrival(income)==null) {
-                        YActionRow {
-                            YButton(word("确认实际到账","入金の確認"),{incomeArriving=true;sheet="outlook-income"},Modifier.testTag("outlook-income-arrive"),primary=true)
-                            YButton(word("修改预计安排","収入予定を修正"),{incomeArriving=false;sheet="outlook-income"},Modifier.testTag("outlook-income-edit"))
-                            YButton(word("取消预计收入","収入予定を取消"),{vm.execute(onSuccess={sheet=null}){vm.repository.cancelExpectedIncome(book.id,income.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("outlook-income-cancel"))
-                        }
-                    }else snapshot.expectedIncomeArrival(income)?.let{event->YButton(word("查看实际收入","実収入を見る"),{sheet=null;openRecord(event)})}?:YText(word("此预计收入已取消。","この収入予定は取消済みです。"))
-                }}
+                "income-actions"->snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}?.let{income->
+                    ExpectedIncomeActions(snapshot,vm,income,{sheet=null},{incomeArriving=true;sheet="outlook-income"},{incomeArriving=false;sheet="outlook-income"}){sheet=null;openRecord(it)}
+                }
 
                 "balance-borrow"->snapshot.accounts.find{it.id==balanceAccountId}?.let{FinancialBorrowingEditor(snapshot,it,vm,{sheet=null})}
                 "balance-repay"->snapshot.accounts.find{it.id==balanceAccountId}?.let{a->

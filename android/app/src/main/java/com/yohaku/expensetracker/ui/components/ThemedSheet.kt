@@ -50,7 +50,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
  * [dismissible]=false is for work in progress: no close button, and neither Back nor the backdrop closes it.
  */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),danger:Boolean=false,dismissible:Boolean=true,info:String?=null,content:@Composable ColumnScope.()->Unit) {
+@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),danger:Boolean=false,dismissible:Boolean=true,info:String?=null,action:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=LocalConfiguration.current.screenWidthDp<=360
@@ -122,6 +122,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                                     YText(title,t.type.title-if(narrow)2 else 0,Modifier.weight(1f,fill=false).testTag("sheet-title").semantics{heading()},cssLineBox=true,lineHeightMultiplier=1.5f,color=if(danger)t.danger else t.ink,weight=if(objects)FontWeight.Medium else FontWeight.Normal)
                                     info?.let{YInfo(title,it)}
                                 }
+                                action?.invoke()
                                 if(dismissible)Box(Modifier.size(if(objects)30.dp else 36.dp).testTag("sheet-close").then(if(objects)Modifier.background(Color(0xfff0e2ca),RoundedCornerShape(11.dp)) else Modifier).semantics{text=AnnotatedString("×");contentDescription=closeLabel}.clickable(onClick=onClose),contentAlignment=Alignment.Center){YIcon("close",Modifier.size(if(objects)16.dp else 18.dp))}
                             }
                         }
