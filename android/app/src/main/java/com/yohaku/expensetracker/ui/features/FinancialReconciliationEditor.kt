@@ -194,7 +194,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
         if(unallocated.any{it.minor>0})Column(targets.at("shares"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             unallocated.filter{it.minor>0}.forEach{p->
                 fun put(v:String){poolSharesJson=vm.repository.json.edited<Map<String,String>>(poolSharesJson){it+(p.eventId to v)}}
-                YField(word("${md(p.date)} 的还款，有多少还的是循环计划","${md(p.date)} の返済のうち循環プラン分"),poolShares[p.eventId].orEmpty(),::put,Modifier.testTag("reconciliation-pool-share-${p.eventId}"),numeric=true,
+                YField(word("${md(p.date)} 的还款，有多少还的是循环计划","${md(p.date)} の返済のうち循環プラン分"),poolShares[p.eventId].orEmpty(),{put(it)},Modifier.testTag("reconciliation-pool-share-${p.eventId}"),numeric=true,
                     labelAccessory={YLink(word("没有","なし"),{put("0")});YLink(word("全部","全額"),{put(value(p.minor))},Modifier.testTag("reconciliation-pool-share-all-${p.eventId}"))})
             }
         }

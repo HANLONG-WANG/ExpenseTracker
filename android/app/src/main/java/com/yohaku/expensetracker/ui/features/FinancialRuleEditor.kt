@@ -95,40 +95,40 @@ import java.time.LocalDate
             if(base!=null && inherit)BillingExample(billing,draft["effective"])
             else {
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    RuleText(draft,"closing",word("账单日","締日"),::change,Modifier.weight(1f),true)
-                    RuleText(draft,"payday",word("扣款日","引落日"),::change,Modifier.weight(1f),true)
+                    RuleText(draft,"closing",word("账单日","締日"),{k,v->change(k,v)},Modifier.weight(1f),true)
+                    RuleText(draft,"payday",word("扣款日","引落日"),{k,v->change(k,v)},Modifier.weight(1f),true)
                 }
-                RuleText(draft,"monthOffset",word("账单后第几个月扣款（0 = 当月）","締月の何か月後に引落し（0 = 当月）"),::change,numeric=true)
-                RuleSegments(draft,"closingIncluded",word("账单日当天的消费","締日当日の利用"),listOf("true" to word("算本期","当期"),"false" to word("算下期","翌期")),::change)
-                RestDayChoice(draft,::edit)
+                RuleText(draft,"monthOffset",word("账单后第几个月扣款（0 = 当月）","締月の何か月後に引落し（0 = 当月）"),{k,v->change(k,v)},numeric=true)
+                RuleSegments(draft,"closingIncluded",word("账单日当天的消费","締日当日の利用"),listOf("true" to word("算本期","当期"),"false" to word("算下期","翌期")),{k,v->change(k,v)})
+                RestDayChoice(draft,{edit(it)})
                 YSelect(word("付款账户","引落口座"),draft["bank"],listOf("" to word("未填写","未入力"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id to (it.name+" · "+it.currency)},{change("bank",it)},columns=2)
                 BillingExample(billing,draft["effective"])
             }
         }
-        ModeBusinessFields(mode,draft,currency,::change)
-        if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",::edit){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),::change)}
+        ModeBusinessFields(mode,draft,currency,{k,v->change(k,v)})
+        if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",{edit(it)}){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),{k,v->change(k,v)})}
         YDateFields(listOf(YDateField("effective",word("从哪天起适用","適用開始日"),draft["effective"])),calendar,{calendar=it;trialCalendar=null;deadlineCalendar=null},{_,v->change("effective",v)})
         val defaultZone=defaultRuleZone(currency)
         YDisclosure(word("更多参数","その他の設定"),advanced,{advanced=!advanced},summary=listOfNotNull(
             zoneLabel(draft["zone"]).takeIf{draft["zone"]!=defaultZone},
             word("${draft.sources.count{it.value!=TechnicalSource.SYSTEM_DEFAULT}} 项已改","${draft.sources.count{it.value!=TechnicalSource.SYSTEM_DEFAULT}} 件変更済み").takeIf{draft.sources.any{it.value!=TechnicalSource.SYSTEM_DEFAULT}},
             word("变更截止 ${draft.deadlines.size} 条","変更締切 ${draft.deadlines.size} 件").takeIf{draft.deadlines.isNotEmpty()}).joinToString(" · "),toggleTag="finance-advanced") {
-            if(mode==FinanceMode.SINGLE)BonusFields(draft,::change)
+            if(mode==FinanceMode.SINGLE)BonusFields(draft,{k,v->change(k,v)})
             if(mode!=FinanceMode.SINGLE)Column(Modifier.testTag("finance-technical-sources"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(interestMode) {
-                    TechnicalField(draft,"balance",::edit){RuleChoice(draft,"balance",word("按哪个余额计息","利息計算の対象残高"),BalanceBasis.entries.map{it.name},::change)}
+                    TechnicalField(draft,"balance",{edit(it)}){RuleChoice(draft,"balance",word("按哪个余额计息","利息計算の対象残高"),BalanceBasis.entries.map{it.name},{k,v->change(k,v)})}
                     if(draft["frequency"]==ChargeFrequency.DAILY.name) {
-                        TechnicalField(draft,"yearDays",::edit){RuleText(draft,"yearDays",word("一年按多少天算","1年の日数"),::change,numeric=true)}
-                        TechnicalField(draft,"includeStart",::edit){RuleSegments(draft,"includeStart",word("开始那天","開始日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
-                        TechnicalField(draft,"includeEnd",::edit){RuleSegments(draft,"includeEnd",word("截止那天","終了日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
+                        TechnicalField(draft,"yearDays",{edit(it)}){RuleText(draft,"yearDays",word("一年按多少天算","1年の日数"),{k,v->change(k,v)},numeric=true)}
+                        TechnicalField(draft,"includeStart",{edit(it)}){RuleSegments(draft,"includeStart",word("开始那天","開始日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),{k,v->change(k,v)})}
+                        TechnicalField(draft,"includeEnd",{edit(it)}){RuleSegments(draft,"includeEnd",word("截止那天","終了日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),{k,v->change(k,v)})}
                     }
-                    TechnicalField(draft,"first",::edit){RuleChoice(draft,"first",word("第一期的手续费","初回の手数料"),FirstCharge.entries.map{it.name},::change)}
-                    TechnicalField(draft,"roundAt",::edit){RuleChoice(draft,"roundAt",word("什么时候去零头","端数処理の時点"),ChargeRounding.entries.map{it.name},::change)}
+                    TechnicalField(draft,"first",{edit(it)}){RuleChoice(draft,"first",word("第一期的手续费","初回の手数料"),FirstCharge.entries.map{it.name},{k,v->change(k,v)})}
+                    TechnicalField(draft,"roundAt",{edit(it)}){RuleChoice(draft,"roundAt",word("什么时候去零头","端数処理の時点"),ChargeRounding.entries.map{it.name},{k,v->change(k,v)})}
                 }
-                if(mode==FinanceMode.INSTALLMENT||mode==FinanceMode.FIXED_LOAN&&draft["loanMethod"]==LoanMethod.EQUAL_PRINCIPAL.name)TechnicalField(draft,"principalRemainder",::edit){RuleChoice(draft,"principalRemainder",word("除不尽的本金","割り切れない元金"),RemainderPlacement.entries.map{it.name},::change)}
-                if(mode==FinanceMode.INSTALLMENT)TechnicalField(draft,"feeRemainder",::edit){RuleChoice(draft,"feeRemainder",word("除不尽的手续费","割り切れない手数料"),RemainderPlacement.entries.map{it.name},::change)}
-                if(revolving||mode==FinanceMode.FIXED_LOAN)TechnicalField(draft,"allocation",::edit){RuleChoice(draft,"allocation",word("还款先抵什么","返済額の充当順"),AllocationOrder.entries.map{it.name},::change)}
-                ConfirmedParameter(draft,::edit)
+                if(mode==FinanceMode.INSTALLMENT||mode==FinanceMode.FIXED_LOAN&&draft["loanMethod"]==LoanMethod.EQUAL_PRINCIPAL.name)TechnicalField(draft,"principalRemainder",{edit(it)}){RuleChoice(draft,"principalRemainder",word("除不尽的本金","割り切れない元金"),RemainderPlacement.entries.map{it.name},{k,v->change(k,v)})}
+                if(mode==FinanceMode.INSTALLMENT)TechnicalField(draft,"feeRemainder",{edit(it)}){RuleChoice(draft,"feeRemainder",word("除不尽的手续费","割り切れない手数料"),RemainderPlacement.entries.map{it.name},{k,v->change(k,v)})}
+                if(revolving||mode==FinanceMode.FIXED_LOAN)TechnicalField(draft,"allocation",{edit(it)}){RuleChoice(draft,"allocation",word("还款先抵什么","返済額の充当順"),AllocationOrder.entries.map{it.name},{k,v->change(k,v)})}
+                ConfirmedParameter(draft,{edit(it)})
             }
             if(mode!=FinanceMode.FIXED_LOAN)FinancialRuleRecovery(s,account,vm,onLimits)
             if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)&&(accountBills.isNotEmpty()||draft.deadlines.isNotEmpty()))YDisclosure(word("改付款方式的截止时间","支払方法の変更締切"),deadlinesOpen,{deadlinesOpen=!deadlinesOpen},summary=if(draft.deadlines.isEmpty())""else word("${draft.deadlines.size} 条","${draft.deadlines.size} 件"),toggleTag="finance-deadlines") {
@@ -151,11 +151,11 @@ import java.time.LocalDate
                 }
             }
             ZoneField(word("时区","タイムゾーン"),draft["zone"],vm.repository.clock.zone,{change("zone",it)},Modifier.testTag("finance-zone"))
-            RuleText(draft,"unsupported",word("App 算不了的特殊算法","アプリで計算できない特殊条件"),::change,info=word("填写后不再自动计算，改用你录入的计划。","入力すると自動計算を行わず、登録した予定を使います。"))
+            RuleText(draft,"unsupported",word("App 算不了的特殊算法","アプリで計算できない特殊条件"),{k,v->change(k,v)},info=word("填写后不再自动计算，改用你录入的计划。","入力すると自動計算を行わず、登録した予定を使います。"))
         }
         YDisclosure(word("试算一笔","試しに計算"),trying,{trying=!trying},toggleTag="finance-trial") {
-            RuleText(draft,"trialAmount",word("本金","元金")+" · "+currency.name,::change,numeric=true)
-            if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))RuleText(draft,"trialCount",word("期数","回数"),::change,numeric=true)
+            RuleText(draft,"trialAmount",word("本金","元金")+" · "+currency.name,{k,v->change(k,v)},numeric=true)
+            if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))RuleText(draft,"trialCount",word("期数","回数"),{k,v->change(k,v)},numeric=true)
             val today=LocalDate.now(vm.repository.clock)
             val defaults=trialDates(draft["trialStart"].ifBlank{null}?.let(LocalDate::parse)?:today,billing,today)
             val dates=mapOf("trialStart" to defaults.start,"trialEnd" to defaults.end,"trialPayment" to defaults.payment)

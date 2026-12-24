@@ -165,7 +165,7 @@ import java.time.YearMonth
         if(old==null) {
             val sources=s.visibleEvents.filter{e->e.accountId==account.id&&!e.historicalIncluded&&e.isFinancialSource(account)&&(e.id==eventId||finance.plans.none{it.active&&it.sourceEventId==e.id})}
             YSelect(word("为哪笔钱做计划","どの金額のプランか"),if(source=="OPENING")"OPENING" else eventId,listOf(null to word("请选择","選択してください"),"OPENING" as String? to word("建账前已有的欠款","記帳前からの残債"))+
-                sources.map{e->e.id as String? to md(e.date)+" · "+e.merchant.ifBlank{e.note}+" · "+s.accountMoney(e).display()},::chooseSource,targets.at("source").testTag("prediction-source"))
+                sources.map{e->e.id as String? to md(e.date)+" · "+e.merchant.ifBlank{e.note}+" · "+s.accountMoney(e).display()},{chooseSource(it)},targets.at("source").testTag("prediction-source"))
             val modes=(if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)).filter{it !in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||finance.plans.none{p->p.accountId==account.id&&p.active&&p.origin=="POOL"}}
             YSelect(word("还款方式","返済方式"),mode,modes.map{it.name to financeLabel(it.name)},{mode=it;baseDate?.let(::suggestDates);reschedule()},Modifier.testTag("prediction-mode"))
         }else YText(financeLabel(mode)+if(source=="EVENT")" · "+(event?.let{it.date+" · "+it.merchant+" · "+s.accountMoney(it).display()}?:word("原记录已删除，请先核对","元の記録が削除されています。先に確認してください"))else "",t.type.body,color=if(source=="EVENT"&&event==null)t.warm else t.muted)

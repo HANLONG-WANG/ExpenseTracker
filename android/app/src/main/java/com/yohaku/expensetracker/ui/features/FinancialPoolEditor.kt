@@ -159,7 +159,7 @@ import java.time.LocalDate
             if(ruleIssues.isNotEmpty())ReviewWarning(word("计算规则缺：","計算条件の不足：")+ruleIssues.joinToString("、"),Modifier.testTag("pool-rule-missing")){onRule?.let{YLink(word("去补齐","条件を補う"),it,Modifier.testTag("pool-open-rule"),arrow=true)}}
             Column(targets.at("schedule"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 if(beforeOpening)ReviewWarning(word("计费从 ${periods.minOf{it.start}} 开始，早于建账日 ${a.openingDate}","計算開始日 ${periods.minOf{it.start}} が記帳開始日 ${a.openingDate} より前です"),Modifier.testTag("pool-before-opening")){
-                    YButton(word("从建账日算起并重新排期","記帳開始日から計算して並べ直す"),::startAtOpening,Modifier.testTag("pool-start-at-opening"))}
+                    YButton(word("从建账日算起并重新排期","記帳開始日から計算して並べ直す"),{startAtOpening()},Modifier.testTag("pool-start-at-opening"))}
                 if(missingDates.isNotEmpty()&&periods.isNotEmpty())ReviewWarning(word("日程没有包含已有的账单：","既存の請求日が日程に入っていません：")+missingDates.joinToString("、"),Modifier.testTag("pool-missing-dates")){
                     if(missingDates.first()<periods.first().date)YButton(word("从 ${missingDates.first()} 开始排期","${missingDates.first()} から並べ直す"),{
                         val back=java.time.temporal.ChronoUnit.MONTHS.between(java.time.YearMonth.parse(missingDates.first().take(7)),java.time.YearMonth.parse(firstPay.take(7)))
@@ -206,7 +206,7 @@ import java.time.LocalDate
                         YText(md(p.date)+word(" 已还本金 "," 返済元金 ")+Money(c,p.minor).display(),t.type.body+1,number=true)
                         YSegments(listOf("ALL" to word("全部","全額"),"PART" to word("部分","一部"),"NONE" to word("不属于","対象外")),choice,{set(when(it){"ALL"->text(p.minor);"NONE"->"0";else->""})},Modifier.testTag("pool-share-choice-${p.eventId}"),"pool-share-${p.eventId}")
                         if(choice=="PART") {
-                            YField(word("属于循环的金额","リボ・循環の金額"),share.orEmpty(),::set,Modifier.testTag("pool-share-amount-${p.eventId}"),numeric=true)
+                            YField(word("属于循环的金额","リボ・循環の金額"),share.orEmpty(),{set(it)},Modifier.testTag("pool-share-amount-${p.eventId}"),numeric=true)
                             val facts=saved?.pool?.facts
                             RecordFacts(listOfNotNull(word("期初循环本金","期首のリボ元金") to (openingMinor?.let{Money(c,it).display()}?:word("未填写","未入力")),
                                 facts?.let{word("之后新增的本金","その後に増えた元金") to Money(c,it.sources.sumOf{source->source.principalMinor}).display()},
