@@ -9,6 +9,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yohaku.expensetracker.data.repository.AppPreferences
 import com.yohaku.expensetracker.receipt.scan.ScanTemporaryFiles
+import com.yohaku.expensetracker.ui.components.rememberLatest
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -42,8 +43,8 @@ private data class ScanFlowState(
     // Use persisted primitive keys: enum/object identity hashes change after process death.
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val latestDone by rememberUpdatedState(onDone)
-    val latestCancel by rememberUpdatedState(onCancel)
+    val latestDone by rememberLatest(onDone)
+    val latestCancel by rememberLatest(onCancel)
     var state by rememberSaveable(stateSaver = Saver(
         save = { Json.encodeToString(it) }, restore = { Json.decodeFromString<ScanFlowState>(it) },
     )) { mutableStateOf(if (request.photo != null && request.source == ScanPhotoSource.CAMERA) {

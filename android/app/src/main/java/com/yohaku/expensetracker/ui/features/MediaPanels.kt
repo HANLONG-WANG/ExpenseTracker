@@ -281,7 +281,8 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
     val image=file.mime.startsWith("image/");val audio=file.mime.startsWith("audio/")
     val openLabel=word("用其他应用打开","他のアプリで開く")
     val zoomed=scale!=1f||x!=0f||y!=0f
-    fun toggleZoom(){if(zoomed){scale=1f;x=0f;y=0f}else scale=2.5f}
+    // Reads the state itself: the double-tap detector keeps the function it started with.
+    fun toggleZoom(){if(scale!=1f||x!=0f||y!=0f){scale=1f;x=0f;y=0f}else scale=2.5f}
     YSheet(if(audio)word("音频","音声")else if(image)word("图片","画像")else word("附件","添付ファイル"),onDismiss) {
         if(image||audio)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {

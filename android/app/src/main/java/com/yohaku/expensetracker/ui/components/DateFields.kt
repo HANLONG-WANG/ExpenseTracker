@@ -30,13 +30,14 @@ data class YDateSelection(val group:String,val field:String)
 @Composable fun YDateFields(fields:List<YDateField>,activeOwner:YDateSelection?,onOwner:(YDateSelection?)->Unit,onDate:(String,String)->Unit,displayValues:List<String>?=null,group:String="dates") {
     val selectedField=fields.firstOrNull{activeOwner==YDateSelection(group,it.id)}
     val currentOwner by rememberUpdatedState(activeOwner)
-    val currentOnOwner by rememberUpdatedState(onOwner)
+    val choose by rememberLatest(onOwner)
+    val pick by rememberLatest(onDate)
     // Reconcile before rendering; a removed field must never open another field's calendar.
     LaunchedEffect(group,fields.map{it.id},activeOwner) {
-        if(activeOwner?.group==group&&selectedField==null)onOwner(null)
+        if(activeOwner?.group==group&&selectedField==null)choose(null)
     }
     DisposableEffect(group) {
-        onDispose { if(currentOwner?.group==group)currentOnOwner(null) }
+        onDispose { if(currentOwner?.group==group)choose(null) }
     }
     val t=LocalYohaku.current
     val focus=LocalFocusManager.current
@@ -52,17 +53,17 @@ data class YDateSelection(val group:String,val field:String)
             val owner=YDateSelection(group,field.id)
             DateTrigger(field.label,displayValues?.get(i)?:field.value.replace("T"," "),activeOwner==owner,modifier.testTag("date-field-$i")){
                 if(activeOwner!=owner){focus.clearFocus();keyboard?.hide()}
-                onOwner(if(activeOwner==owner)null else owner)
+                choose(if(activeOwner==owner)null else owner)
             }
         }
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             // Stacked fields open their calendar right below themselves; side by side, the highlighted field owns it.
             if(stacked)fields.forEachIndexed{i,field->key(field.id) {
                 trigger(i,field,Modifier.fillMaxWidth())
-                if(field.id==selectedField?.id)FieldCalendar(field,onDate){onOwner(null)}
+                if(field.id==selectedField?.id)FieldCalendar(field,{id,value->pick(id,value)}){choose(null)}
             }} else {
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){fields.forEachIndexed{i,field->trigger(i,field,Modifier.weight(1f))}}
-                selectedField?.let{FieldCalendar(it,onDate){onOwner(null)}}
+                selectedField?.let{FieldCalendar(it,{id,value->pick(id,value)}){choose(null)}}
             }
         }
     }

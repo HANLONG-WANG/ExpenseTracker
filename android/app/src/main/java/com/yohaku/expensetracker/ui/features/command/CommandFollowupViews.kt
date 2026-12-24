@@ -104,15 +104,15 @@ import kotlinx.serialization.json.*
         val button=Modifier.fillMaxWidth()
         if(row.status=="RETRY")YButton(word("重试","再試行"),{if(payload.kind=="EXPORT")overwrite=true else retry()},button.testTag("command-followup-retry-${row.stepId}"),enabled=!busy)
         if(waiting)when(payload.kind) {
-            "DRAFT"->YButton(word("打开草稿","下書きを開く"),::openDraft,button.testTag("command-followup-open-draft"),primary=true,enabled=!busy)
+            "DRAFT"->YButton(word("打开草稿","下書きを開く"),{openDraft()},button.testTag("command-followup-open-draft"),primary=true,enabled=!busy)
             "EXPORT"->YButton(word("选择导出位置","保存先を選ぶ"),{picker.launch(null)},button.testTag("command-followup-export"),primary=true,enabled=!busy)
-            "PERMISSION"->YButton(if(location)word("允许定位","位置情報を許可")else word("允许通知","通知を許可"),::allow,button.testTag("command-followup-allow-${row.stepId}"),primary=true,enabled=!busy)
+            "PERMISSION"->YButton(if(location)word("允许定位","位置情報を許可")else word("允许通知","通知を許可"),{allow()},button.testTag("command-followup-allow-${row.stepId}"),primary=true,enabled=!busy)
         }
     }
     if(overwrite)YSheet(word("重新导出","もう一度書き出す"),{overwrite=false},danger=true) {
         payload.input["name"]?.jsonPrimitive?.contentOrNull?.let{YText(it,14,bold=true)}
         YText(word("重试会重写同一目标文件，请先检查现有文件。","再試行は同じ保存先ファイルを上書きします。先に現在のファイルを確認してください。"),13,color=LocalYohaku.current.warm)
-        YButton(word("覆盖并重新导出","上書きして書き出す"),::retry,Modifier.fillMaxWidth().testTag("command-followup-retry-detail-${row.stepId}"),primary=true,danger=true,enabled=!busy)
+        YButton(word("覆盖并重新导出","上書きして書き出す"),{retry()},Modifier.fillMaxWidth().testTag("command-followup-retry-detail-${row.stepId}"),primary=true,danger=true,enabled=!busy)
     }
 }
 

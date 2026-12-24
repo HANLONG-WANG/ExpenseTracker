@@ -36,7 +36,7 @@ internal val PlacePickerCoordinates=SemanticsPropertyKey<Pair<Double,Double>>("P
     var failed by remember{mutableStateOf(false)}
     var center by remember{mutableStateOf(initial?:LatLng(36.2,138.25))}
     var metersPerPixel by remember{mutableDoubleStateOf(1.0)}
-    val centerChanged by rememberUpdatedState(onCenter)
+    val centerChanged by rememberLatest(onCenter)
     var requestedCenter by remember{mutableStateOf<LatLng?>(null)}
     DisposableEffect(mapView,owner) {
         var started=false;var resumed=false

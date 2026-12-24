@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 /** Matching distance in metres: a printed scale, a pencil rule with a paper clip, a bead on a groove. */
 @Composable internal fun RadiusSlider(value:Int,onChange:(Int)->Unit,label:String,modifier:Modifier=Modifier,range:IntRange=20..500,step:Int=10) {
     val t=LocalYohaku.current;val haptics=LocalHaptics.current
-    val current by rememberUpdatedState(value);val change by rememberUpdatedState(onChange)
+    val current by rememberUpdatedState(value);val change by rememberLatest(onChange)
     fun set(raw:Float) {
         val next=((raw/step).roundToInt()*step).coerceIn(range)
         if(next!=current){haptics.perform(Haptic.Step);change(next)}

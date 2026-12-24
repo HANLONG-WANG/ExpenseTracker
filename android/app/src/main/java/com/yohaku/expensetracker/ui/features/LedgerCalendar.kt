@@ -131,7 +131,7 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
         val lead=(month.atDay(1).dayOfWeek.value-weekdays.first().value+7)%7
         val cells=List(lead){null}+days+List((7-(lead+days.size)%7)%7){null}
         var drag by remember{mutableFloatStateOf(0f)}
-        Column(Modifier.fillMaxWidth().testTag("calendar-grid").pointerInput(monthText,haptics,current){
+        Column(Modifier.fillMaxWidth().testTag("calendar-grid").pointerInput(monthText,haptics,current,spent){
             detectHorizontalDragGestures(onDragEnd={val next=if(drag<-120f)month.plusMonths(1) else if(drag>120f)month.minusMonths(1) else null;if(next!=null){haptics.perform(if(next>current)Haptic.Limit else Haptic.PageTurn);changeMonth(next)};drag=0f},onDragCancel={drag=0f}){_,delta->drag+=delta}
         }.then(if(t.id=="journal")Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.5.dp.toPx())} else Modifier),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")5.dp else 0.dp)){
             cells.chunked(7).forEach{week->

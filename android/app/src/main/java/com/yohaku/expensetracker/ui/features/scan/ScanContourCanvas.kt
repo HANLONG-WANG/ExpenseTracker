@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.receipt.scan.*
+import com.yohaku.expensetracker.ui.components.rememberLatest
 import com.yohaku.expensetracker.ui.theme.*
 import kotlin.math.*
 
@@ -32,7 +33,7 @@ internal val ScanMagnifierVisible = SemanticsPropertyKey<Boolean>("ScanMagnifier
     val t = LocalYohaku.current
     val image = remember(bitmap) { bitmap.asImageBitmap() }
     val current by rememberUpdatedState(contour)
-    val changed by rememberUpdatedState(onChange)
+    val changed by rememberLatest(onChange)
     var active by remember { mutableIntStateOf(-1) }
     var dragPosition by remember { mutableStateOf(Offset.Zero) }
     val description = word("拖动左右边框上的控制点调整小票轮廓", "左右の枠の点をドラッグして輪郭を調整")

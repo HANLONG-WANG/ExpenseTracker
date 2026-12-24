@@ -152,7 +152,7 @@ private fun Context.activity(): Activity = when (this) {
     val autoCapture by preferences.scanAutoCapture.collectAsState(initial = false)
     // Null prevents shooting before the stored preference has loaded.
     val autoProcess: Boolean? by preferences.scanAutoProcess.collectAsState(initial = null)
-    val latestCaptured by rememberUpdatedState(onCaptured)
+    val latestCaptured by rememberLatest(onCaptured)
     var cameraFrame by remember { mutableStateOf<ScanCameraFrame?>(null) }
     var ready by remember { mutableStateOf(false) }
     var supports2x by remember { mutableStateOf(false) }

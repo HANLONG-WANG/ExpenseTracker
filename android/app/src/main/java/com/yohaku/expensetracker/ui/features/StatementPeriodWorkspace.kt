@@ -251,7 +251,7 @@ internal class StatementPicker(val label:String,val selected:String,val options:
             },
             onSaved={checked=arrayListOf();declarationAccount=null},
             whole=period?.let{it.accountId==reviewed && it.evaluation.from==from && it.evaluation.to==to}==true)
-    }else if(history)StatementPeriodHistory(book,vm,{history=false},::review)
+    }else if(history)StatementPeriodHistory(book,vm,{history=false},{id,start,end->review(id,start,end)})
 }
 
 /** Everything confirmed or skipped, by account. A line opens to say when and how, and to take it back. */

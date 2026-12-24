@@ -134,7 +134,7 @@ private val bankCommands=listOf("financialRepayment.","financialBorrowing.","fin
                     YButton(if(undo)word("不撤销","取り消さない")else word("拒绝","拒否"),reject,Modifier.testTag("command-reject"),enabled=!busy)
                     val main=Modifier.weight(1f).testTag("command-confirm")
                     when {
-                        model==null||blocked!=null||row.status=="FAILED"||model.conflicts.isNotEmpty()->YButton(word("重新试算","再試算"),::repreview,Modifier.weight(1f).testTag("command-retry"),primary=true,enabled=!busy)
+                        model==null||blocked!=null||row.status=="FAILED"||model.conflicts.isNotEmpty()->YButton(word("重新试算","再試算"),{repreview()},Modifier.weight(1f).testTag("command-retry"),primary=true,enabled=!busy)
                         steps==0->YButton(word("恢复全部步骤","すべての手順を戻す"),{checks=emptySet();vm.execute{commands.restoreFactSelection(row.planId)}},Modifier.weight(1f).testTag("command-restore-steps"),primary=true,enabled=!busy)
                         !model.executable->YButton(word("缺少资料，无法执行","情報不足のため実行できません"),{coroutine.launch{attention.bringIntoView()}},main,enabled=!busy)
                         left.isNotEmpty()->YButton(word("还需确认 ${left.size} 项","あと ${left.size} 件の確認が必要"),{coroutine.launch{anchors.getValue(left.first().key).bringIntoView()}},main,enabled=!busy)

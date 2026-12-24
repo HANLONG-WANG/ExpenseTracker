@@ -75,6 +75,21 @@ class SheetBackdropTest{
         ui.runOnIdle{assertEquals(0,closed)}
         ui.onNodeWithTag("theme-sheet").assertIsDisplayed()
     }
+    /** Two references to one local function are equal whatever they captured, so a sheet must not compare its callback. */
+    @Test fun everyWayOfClosingReachesTheCurrentCallback(){
+        val changed=mutableStateOf(false);val asked=mutableListOf<Boolean>()
+        ui.setContent{YohakuTheme("magazine","zh"){
+            val now=changed.value
+            fun close(){asked+=now}
+            YSheet("修改",::close){YText("内容")}
+        }}
+        ui.runOnIdle{changed.value=true};ui.waitForIdle()
+        ui.onNodeWithTag("sheet-close").performClick()
+        ui.onNodeWithTag("sheet-viewport").performTouchInput{click(Offset(width/2f,5f))}
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.waitUntil(5000){asked.size==3}
+        ui.runOnIdle{assertEquals(listOf(true,true,true),asked)}
+    }
     @Test fun longSheetsScrollGripAwayAndPinTitleLikeHtml(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val open=mutableStateOf(false)

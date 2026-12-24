@@ -28,7 +28,7 @@ import java.io.File
     var operation by remember { mutableStateOf(ScanReviewOperation.LOAD) }
     var attempt by remember { mutableIntStateOf(0) }
     val currentState by rememberUpdatedState(state)
-    val update by rememberUpdatedState(onState)
+    val update by rememberLatest(onState)
     fun run(action: ScanReviewOperation) { operation = action; busy = true; attempt++ }
     LaunchedEffect(attempt) {
         busy = true; failed = false; geometryUnavailable = false

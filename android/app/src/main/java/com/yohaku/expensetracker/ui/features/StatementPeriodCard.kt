@@ -149,7 +149,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val uploadLabel=statementUploadLabel(account.type)
     fun send()=onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
         batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
-    @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(uploadLabel,::send,modifier.testTag("statement-due-import-$id"),primary=primary)
+    @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(uploadLabel,{send()},modifier.testTag("statement-due-import-$id"),primary=primary)
     ThemeAuditPanel(periodTitle(p.start,p.end,year),Modifier.testTag("statement-due-$id"),showRule=false) {
         Column(verticalArrangement=Arrangement.spacedBy(11.dp)) {
             p.state(year,needsInfo)?.let{YStatusTag(it,Modifier.testTag("statement-period-status"),warning=needsInfo)}
@@ -231,7 +231,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 gaps.forEachIndexed{index,gap->
                     GapBar(shortRange(gap.from,gap.to,year),gap.reason,index==0 && lead=="import" && p.cloudTask==null,
                         if(index==0)"statement-due-import-$id" else "statement-gap-import-${gap.from}","no-activity-gap-${account.id}-${gap.from}",
-                        facts.conflicts.any{it.periodDate in gap.from.toString()..gap.to.toString()},::send){onReview(gap.from.toString(),gap.to.toString())}
+                        facts.conflicts.any{it.periodDate in gap.from.toString()..gap.to.toString()},{send()}){onReview(gap.from.toString(),gap.to.toString())}
                 }
                 for((batch,issues) in facts.issues.groupBy{it.batchId}) {
                     val file=p.batches.first{it.batch.id==batch}.file

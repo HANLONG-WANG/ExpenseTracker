@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.collect
     val t=LocalYohaku.current
     val document=state.document
     val wizard=document!=null
-    val tellWizard by rememberUpdatedState(onWizard)
+    val tellWizard by rememberLatest(onWizard)
     LaunchedEffect(wizard){tellWizard(wizard)}
     DisposableEffect(Unit){onDispose{tellWizard(false)}}
     val leavePage=LocalPageBack.current

@@ -21,8 +21,8 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun <T> YReorderColumn(items:List<T>,key:(T)->String,name:@Composable (T)->String,onMove:(Int,Int)->Unit,onSettled:()->Unit={},gap:Dp=0.dp,enabled:Boolean=true,row:@Composable (item:T,handle:@Composable ()->Unit)->Unit) {
     val haptics=LocalHaptics.current
     val order by rememberUpdatedState(items.map(key))
-    val move by rememberUpdatedState(onMove)
-    val settled by rememberUpdatedState(onSettled)
+    val move by rememberLatest(onMove)
+    val settled by rememberLatest(onSettled)
     val heights=remember{mutableMapOf<String,Int>()}
     val spacing=with(LocalDensity.current){gap.toPx()}
     var dragged by remember{mutableStateOf<String?>(null)}

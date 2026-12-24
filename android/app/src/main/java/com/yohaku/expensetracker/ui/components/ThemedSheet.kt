@@ -63,6 +63,8 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
     val border=if(danger)3 else if(objects||journal)1 else 2
     val closeLabel=word("关闭","閉じる")
     val scroll=scrollState
+    // ×, Back and the backdrop must all reach the same, current callback: it may ask before giving up input.
+    val close by rememberLatest(onClose)
     var headerHeight by remember{mutableIntStateOf(0)}
     val viewport=remember(scroll){SheetViewport(scroll)}
     val footer=remember{SheetFooter()}
@@ -75,7 +77,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
     }}
     // HTML scrolls the grip away, then keeps only the title row at the top padding.
     val gripExtent=with(LocalDensity.current){(14+if(objects)5 else if(journal)3 else 2).dp.toPx()}
-    Dialog(onDismissRequest={if(dismissible)onClose()},properties=DialogProperties(dismissOnBackPress=dismissible,usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+    Dialog(onDismissRequest={if(dismissible)close()},properties=DialogProperties(dismissOnBackPress=dismissible,usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
         val window=(LocalView.current.parent as DialogWindowProvider).window
         // Our themed backdrop already applies the design opacity; Android must not dim it again.
         SideEffect {
@@ -86,7 +88,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
             }
         }
         val backdrop=when(t.id){"magazine"->Color(0x6e1a342c);"journal"->Color(0x62615641);else->Color(0x5291694b)}
-        Box(Modifier.fillMaxSize().background(backdrop).statusBarsPadding().navigationBarsPadding().imePadding().testTag("sheet-viewport").pointerInput(onClose,dismissible){detectTapGestures{if(dismissible&&it.y<sheetTop)onClose()}},contentAlignment=Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().background(backdrop).statusBarsPadding().navigationBarsPadding().imePadding().testTag("sheet-viewport").pointerInput(dismissible){detectTapGestures{if(dismissible&&it.y<sheetTop)close()}},contentAlignment=Alignment.BottomCenter) {
             Column(Modifier.onGloballyPositioned{sheetTop=it.positionInParent().y}.fillMaxWidth().heightIn(max=maximum).testTag("theme-sheet").clip(shape).background(background).drawBehind{
                 if(journal){
                     val step=30.dp.toPx();var y=size.height-step
@@ -123,7 +125,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                                     info?.let{YInfo(title,it)}
                                 }
                                 action?.invoke()
-                                if(dismissible)Box(Modifier.size(if(objects)30.dp else 36.dp).testTag("sheet-close").then(if(objects)Modifier.background(Color(0xfff0e2ca),RoundedCornerShape(11.dp)) else Modifier).semantics{text=AnnotatedString("×");contentDescription=closeLabel}.clickable(onClick=onClose),contentAlignment=Alignment.Center){YIcon("close",Modifier.size(if(objects)16.dp else 18.dp))}
+                                if(dismissible)Box(Modifier.size(if(objects)30.dp else 36.dp).testTag("sheet-close").then(if(objects)Modifier.background(Color(0xfff0e2ca),RoundedCornerShape(11.dp)) else Modifier).semantics{text=AnnotatedString("×");contentDescription=closeLabel}.clickable{close()},contentAlignment=Alignment.Center){YIcon("close",Modifier.size(if(objects)16.dp else 18.dp))}
                             }
                         }
                         Column(Modifier.fillMaxWidth().padding(bottom=if(journal)27.dp else 30.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {

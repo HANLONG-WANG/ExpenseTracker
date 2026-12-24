@@ -67,6 +67,7 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
     val t=LocalYohaku.current
     var open by rememberSaveable(from,to){mutableStateOf(false)}
     val quote=state.result?.rate
+    val use by rememberLatest(onUse)
     val expandable=onUse!=null&&quote!=null||onManual!=null
     val reference=quote?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name}"}
     val nearest=quote?.takeIf{state.result?.previousDate==true}
@@ -84,7 +85,7 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
         if(offered&&actual!="$reference · ${rateDay(quote!!.date)}")YText(reference+if(nearest!=null)"" else " · ${rateDay(quote.date)}",12,Modifier.testTag("rate-offered"),color=t.muted,number=true,lineHeightMultiplier=1.4f)
         if(actual==null||offered)nearest?.let{NearestRateDay(it.date)}
         if(open)YActionRow {
-            if(onUse!=null&&quote!=null)YButton(word("按参考值估算","参考値で見積もる"),{state.use(onUse)},Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!state.loading,haptic=Haptic.Select)
+            if(onUse!=null&&quote!=null)YButton(word("按参考值估算","参考値で見積もる"),{state.use{use?.invoke(it)}},Modifier.testTag("rate-use-${from.name}-${to.name}"),enabled=!state.loading,haptic=Haptic.Select)
             if(onManual!=null)YButton(word("手填汇率","レートを手入力"),onManual,Modifier.testTag("entry-manual-rate"))
         }
         ReferenceRateProblems(state)
