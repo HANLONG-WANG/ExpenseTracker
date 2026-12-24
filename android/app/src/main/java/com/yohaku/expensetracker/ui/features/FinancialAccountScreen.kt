@@ -312,7 +312,7 @@ import kotlinx.serialization.encodeToString
         FinancialBatchHistoryList(s.book.id,account.id,vm,{id->navigate("plans");selectedPlan=id;planReturn="manage/history"})
         FinancialDirectoryRow("history-rules",word("计算规则的修改","計算条件の変更")){history=true;navigate("rules",returnTo="manage/history")}
         FinancialDirectoryRow("history-limits",word("额度设置的修改","利用枠設定の変更")){navigate("limits",returnTo="manage/history")}
-        finance.plans.filter{it.accountId==account.id&&it.listedAsPlan}.forEach{plan->
+        PlanGroups(finance.plans.filter{it.accountId==account.id&&it.listedAsPlan}){plan->
             FinancialDirectoryRow("history-plan",plan.name,"finance-plan-history-${plan.id}"){planHistory=plan.id}
         }
     }else if(tab=="plans") {
@@ -320,7 +320,7 @@ import kotlinx.serialization.encodeToString
         if(selectedPlan==null) {
             YButton(word("添加还款安排","返済予定を追加"),{addArrangement=true},Modifier.testTag("finance-add-arrangement"),primary=true,enabled=!busy)
             if(plans.isEmpty())YEmpty(word("暂无期初、分期或循环计划","期首・分割・リボの予定はありません"))
-            plans.forEach{plan->FinancialPlanSummary(s,finance,plan,vm,{selectedPlan=plan.id})}
+            PlanGroups(plans){plan->FinancialPlanSummary(s,finance,plan,vm,{selectedPlan=plan.id})}
             val archived=finance.plans.filter{it.accountId==account.id&&!it.active&&it.origin!="POOL_MEMBER"&&it.listedAsPlan}
             if(archived.isNotEmpty())YDisclosure(word("已替换的计划","置き換え済みの予定"),archivedPlans,{archivedPlans=!archivedPlans},toggleTag="finance-archived-open",summary=archived.size.toString()){
                 archived.forEach{p->FinancialCompactRow(p.name,"",financeLabel(p.mode),"finance-archived-${p.id}"){selectedPlan=p.id}}
