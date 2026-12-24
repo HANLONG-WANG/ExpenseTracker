@@ -62,7 +62,8 @@ import java.time.LocalDate
         PoolAdoptedFeeDraft(change.id,previous?.date?:first,previous?.includedInRetained?:false,Money(c,previous?.waivedMinor?:0).decimal.toPlainString())
     })}
     val feeDrafts=vm.repository.json.decodeFromString<List<PoolAdoptedFeeDraft>>(adoptedFeeJson)
-    fun fee(value:PoolAdoptedFeeDraft){adoptedFeeJson=vm.repository.json.encodeToString(feeDrafts.filter{it.arrangementId!=value.arrangementId}+value)}
+    fun fee(row:PoolAdoptedFeeDraft,change:PoolAdoptedFeeDraft.()->PoolAdoptedFeeDraft){adoptedFeeJson=vm.repository.json.edited<List<PoolAdoptedFeeDraft>>(adoptedFeeJson){now->
+        now.filter{it.arrangementId!=row.arrangementId}+(now.firstOrNull{it.arrangementId==row.arrangementId}?:row).change()}}
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}
     var review by remember{mutableStateOf<FinancialPredictionReview?>(null)}
     var stale by remember{mutableStateOf(false)}
@@ -174,7 +175,7 @@ import java.time.LocalDate
                     periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("pool-draft-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         val number=(firstNumber.toIntOrNull()?:1)+i
                         YText(word("第${number}期","第${number}回"),t.type.label,color=t.muted)
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.encodeToString(rows.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}.copy(typed=p.typed+field)})},group="period-${row.calendarId}")
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.edited<List<PoolPeriodDraft>>(encoded){now->now.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}.copy(typed=p.typed+field)}}},group="period-${row.calendarId}")
                     }}}
                 }
             }
@@ -183,15 +184,15 @@ import java.time.LocalDate
             if(feeChanges.isNotEmpty())Column(targets.at("fees"),verticalArrangement=Arrangement.spacedBy(12.dp)) {feeChanges.forEach{change->
                 val row=feeOf(change.id);val existing=feeBills(row.date)
                 Column(Modifier.testTag("pool-adopted-fee-${change.id}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    YSelect(Money(c,change.changeFeeMinor).display()+word(" 手续费算进"," の手数料を加える支払日"),row.date,listOf("" to word("请选择","選択してください"))+periods.map{it.date to it.date},{fee(row.copy(date=it,included=false))},Modifier.testTag("pool-adopted-fee-date-${change.id}"))
+                    YSelect(Money(c,change.changeFeeMinor).display()+word(" 手续费算进"," の手数料を加える支払日"),row.date,listOf("" to word("请选择","選択してください"))+periods.map{it.date to it.date},{fee(row){copy(date=it,included=false)}},Modifier.testTag("pool-adopted-fee-date-${change.id}"))
                     if(existing.isNotEmpty()&&(row.waived.minorOrNull(c)?:0)<change.changeFeeMinor) {
                         existing.forEach{bill->YText(md(bill.date)+word(" 账单的费用："," の請求の手数料：")+financialAmount(c,bill.feeMinor),t.type.body,number=true)}
                         YText(word("这张账单已经包含它吗？","この請求に含まれていますか？"),t.type.body)
-                        YSegments(listOf(false to word("还没有","まだ"),true to word("已包含","含まれている")),row.included,{fee(row.copy(included=it))},Modifier.testTag("pool-adopted-fee-included-${change.id}"),"pool-adopted-fee-included-${change.id}")
+                        YSegments(listOf(false to word("还没有","まだ"),true to word("已包含","含まれている")),row.included,{fee(row){copy(included=it)}},Modifier.testTag("pool-adopted-fee-included-${change.id}"),"pool-adopted-fee-included-${change.id}")
                         if(!row.included&&onBill!=null)existing.forEach{bill->YLink(word("去改这张账单","この請求を修正"),{onBill(bill.id)},Modifier.testTag("pool-adopted-fee-bill-${bill.id}"),arrow=true)}
                     }
                     FinancialFullDetails("pool-adopted-fee-waiver-${change.id}",word("平台已取消一部分","返済先が一部を取り消した"),if((row.waived.minorOrNull(c)?:0)>0)Money(c,row.waived.minorOrNull(c)!!).display()else "") {
-                        YField(word("取消的金额","取り消された金額"),row.waived,{fee(row.copy(waived=it,included=false))},Modifier.testTag("pool-adopted-fee-waived-${change.id}"),numeric=true)
+                        YField(word("取消的金额","取り消された金額"),row.waived,{fee(row){copy(waived=it,included=false)}},Modifier.testTag("pool-adopted-fee-waived-${change.id}"),numeric=true)
                     }
                 }
             }}
@@ -200,7 +201,7 @@ import java.time.LocalDate
                 unallocated.forEach{p->
                     val share=resolvedShares[p.eventId];val minor=share?.minorOrNull(c)
                     val choice=when{share==null->null;minor==p.minor->"ALL";minor==0L->"NONE";else->"PART"}
-                    fun set(value:String){shareJson=vm.repository.json.encodeToString(shares+(p.eventId to value))}
+                    fun set(value:String){shareJson=vm.repository.json.edited<Map<String,String>>(shareJson){it+(p.eventId to value)}}
                     Column(Modifier.testTag("pool-share-${p.eventId}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         YText(md(p.date)+word(" 已还本金 "," 返済元金 ")+Money(c,p.minor).display(),t.type.body+1,number=true)
                         YSegments(listOf("ALL" to word("全部","全額"),"PART" to word("部分","一部"),"NONE" to word("不属于","対象外")),choice,{set(when(it){"ALL"->text(p.minor);"NONE"->"0";else->""})},Modifier.testTag("pool-share-choice-${p.eventId}"),"pool-share-${p.eventId}")
@@ -215,7 +216,7 @@ import java.time.LocalDate
                 }
             }
             (shares.keys-poolUnallocatedPayments(s,a.id).map{it.eventId}.toSet()).forEach{id->
-                ReviewWarning(word("有一笔还款已删除或改动，之前填的金额作废","返済が削除または変更されたため、以前の入力は無効です")){YLink(word("移除","削除"),{shareJson=vm.repository.json.encodeToString(shares-id)})}
+                ReviewWarning(word("有一笔还款已删除或改动，之前填的金额作废","返済が削除または変更されたため、以前の入力は無効です")){YLink(word("移除","削除"),{shareJson=vm.repository.json.edited<Map<String,String>>(shareJson){it-id}})}
             }
         }
     }

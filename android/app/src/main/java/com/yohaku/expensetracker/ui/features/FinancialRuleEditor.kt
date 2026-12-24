@@ -42,8 +42,8 @@ import java.time.LocalDate
     val draft=vm.repository.json.decodeFromString<FinancialRuleDraft>(encoded)
     var trial by remember{mutableStateOf<Calculation<List<PaymentPeriod>>?>(null)}
     // A field that merely loses focus reports its text once more; that is no change and must not close the trial it just started.
-    fun save(next:FinancialRuleDraft){val text=vm.repository.json.encodeToString(next);if(text!=encoded){encoded=text;trial=null}}
-    fun change(key:String,value:String)=save(draft.with(key,value))
+    fun edit(change:(FinancialRuleDraft)->FinancialRuleDraft){val text=vm.repository.json.edited(encoded,change);if(text!=encoded){encoded=text;trial=null}}
+    fun change(key:String,value:String)=edit{it.with(key,value)}
     var advanced by financialField("advanced"){false}
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}
     var trialCalendar by remember{mutableStateOf<YDateSelection?>(null)}
@@ -86,7 +86,7 @@ import java.time.LocalDate
                 if(!enabled && inherit) {
                     val seeded=base.definition().toForm(currency)
                     val keys=setOf("closing","closingIncluded","monthOffset","payday","bank","shiftWeekend","shiftHolidays")
-                    save(draft.copy(values=(draft.values-keys)+seeded.values.filterKeys{it in keys}))
+                    edit{d->d.copy(values=(d.values-keys)+seeded.values.filterKeys{it in keys})}
                 }
                 linked=true;inherit=enabled;trial=null
             })
@@ -98,13 +98,13 @@ import java.time.LocalDate
                 }
                 RuleText(draft,"monthOffset",word("账单后第几个月扣款（0 = 当月）","締月の何か月後に引落し（0 = 当月）"),::change,numeric=true)
                 RuleSegments(draft,"closingIncluded",word("账单日当天的消费","締日当日の利用"),listOf("true" to word("算本期","当期"),"false" to word("算下期","翌期")),::change)
-                RestDayChoice(draft,::save)
+                RestDayChoice(draft,::edit)
                 YSelect(word("付款账户","引落口座"),draft["bank"],listOf("" to word("未填写","未入力"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id to (it.name+" · "+it.currency)},{change("bank",it)},columns=2)
                 BillingExample(runCatching{draft.build(s.book.id,account.id,currency).billing}.getOrNull(),draft["effective"])
             }
         }
         ModeBusinessFields(mode,draft,currency,::change)
-        if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",::save){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),::change)}
+        if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",::edit){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),::change)}
         YDateFields(listOf(YDateField("effective",word("从哪天起适用","適用開始日"),draft["effective"])),calendar,{calendar=it;trialCalendar=null;deadlineCalendar=null},{_,v->change("effective",v)})
         val defaultZone=if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"
         YDisclosure(word("更多参数","その他の設定"),advanced,{advanced=!advanced},summary=listOfNotNull(
@@ -114,19 +114,19 @@ import java.time.LocalDate
             if(mode==FinanceMode.SINGLE)BonusFields(draft,::change)
             if(mode!=FinanceMode.SINGLE)Column(Modifier.testTag("finance-technical-sources"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(interestMode) {
-                    TechnicalField(draft,"balance",::save){RuleChoice(draft,"balance",word("按哪个余额计息","利息計算の対象残高"),BalanceBasis.entries.map{it.name},::change)}
+                    TechnicalField(draft,"balance",::edit){RuleChoice(draft,"balance",word("按哪个余额计息","利息計算の対象残高"),BalanceBasis.entries.map{it.name},::change)}
                     if(draft["frequency"]==ChargeFrequency.DAILY.name) {
-                        TechnicalField(draft,"yearDays",::save){RuleText(draft,"yearDays",word("一年按多少天算","1年の日数"),::change,numeric=true)}
-                        TechnicalField(draft,"includeStart",::save){RuleSegments(draft,"includeStart",word("开始那天","開始日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
-                        TechnicalField(draft,"includeEnd",::save){RuleSegments(draft,"includeEnd",word("截止那天","終了日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
+                        TechnicalField(draft,"yearDays",::edit){RuleText(draft,"yearDays",word("一年按多少天算","1年の日数"),::change,numeric=true)}
+                        TechnicalField(draft,"includeStart",::edit){RuleSegments(draft,"includeStart",word("开始那天","開始日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
+                        TechnicalField(draft,"includeEnd",::edit){RuleSegments(draft,"includeEnd",word("截止那天","終了日"),listOf("true" to word("计息","利息あり"),"false" to word("不计息","利息なし")),::change)}
                     }
-                    TechnicalField(draft,"first",::save){RuleChoice(draft,"first",word("第一期的手续费","初回の手数料"),FirstCharge.entries.map{it.name},::change)}
-                    TechnicalField(draft,"roundAt",::save){RuleChoice(draft,"roundAt",word("什么时候去零头","端数処理の時点"),ChargeRounding.entries.map{it.name},::change)}
+                    TechnicalField(draft,"first",::edit){RuleChoice(draft,"first",word("第一期的手续费","初回の手数料"),FirstCharge.entries.map{it.name},::change)}
+                    TechnicalField(draft,"roundAt",::edit){RuleChoice(draft,"roundAt",word("什么时候去零头","端数処理の時点"),ChargeRounding.entries.map{it.name},::change)}
                 }
-                if(mode==FinanceMode.INSTALLMENT||mode==FinanceMode.FIXED_LOAN&&draft["loanMethod"]==LoanMethod.EQUAL_PRINCIPAL.name)TechnicalField(draft,"principalRemainder",::save){RuleChoice(draft,"principalRemainder",word("除不尽的本金","割り切れない元金"),RemainderPlacement.entries.map{it.name},::change)}
-                if(mode==FinanceMode.INSTALLMENT)TechnicalField(draft,"feeRemainder",::save){RuleChoice(draft,"feeRemainder",word("除不尽的手续费","割り切れない手数料"),RemainderPlacement.entries.map{it.name},::change)}
-                if(revolving||mode==FinanceMode.FIXED_LOAN)TechnicalField(draft,"allocation",::save){RuleChoice(draft,"allocation",word("还款先抵什么","返済額の充当順"),AllocationOrder.entries.map{it.name},::change)}
-                ConfirmedParameter(draft,::save)
+                if(mode==FinanceMode.INSTALLMENT||mode==FinanceMode.FIXED_LOAN&&draft["loanMethod"]==LoanMethod.EQUAL_PRINCIPAL.name)TechnicalField(draft,"principalRemainder",::edit){RuleChoice(draft,"principalRemainder",word("除不尽的本金","割り切れない元金"),RemainderPlacement.entries.map{it.name},::change)}
+                if(mode==FinanceMode.INSTALLMENT)TechnicalField(draft,"feeRemainder",::edit){RuleChoice(draft,"feeRemainder",word("除不尽的手续费","割り切れない手数料"),RemainderPlacement.entries.map{it.name},::change)}
+                if(revolving||mode==FinanceMode.FIXED_LOAN)TechnicalField(draft,"allocation",::edit){RuleChoice(draft,"allocation",word("还款先抵什么","返済額の充当順"),AllocationOrder.entries.map{it.name},::change)}
+                ConfirmedParameter(draft,::edit)
             }
             if(mode!=FinanceMode.FIXED_LOAN)FinancialRuleRecovery(s,account,vm,onLimits)
             if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)&&(accountBills.isNotEmpty()||draft.deadlines.isNotEmpty()))YDisclosure(word("改付款方式的截止时间","支払方法の変更締切"),deadlinesOpen,{deadlinesOpen=!deadlinesOpen},summary=if(draft.deadlines.isEmpty())""else word("${draft.deadlines.size} 条","${draft.deadlines.size} 件"),toggleTag="finance-deadlines") {
@@ -134,7 +134,7 @@ import java.time.LocalDate
                     val bill=accountBills.firstOrNull{it.id==d.billId}
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         YText((bill?.let{word("第${it.number}期","第${it.number}回")+" · "+it.date}?:word("找不到对应的账期","対象の請求が見つかりません"))+" · "+FinancialDisplayFacts.localTime(java.time.LocalDateTime.parse(d.date+"T"+d.time),d.zoneId,LocalLanguage.current),LocalYohaku.current.type.body,Modifier.weight(1f))
-                        YIconButton("trash",word("移除这条截止时间","この締切を削除"),{save(draft.copy(deadlines=draft.deadlines.filterNot{it==d}))})
+                        YIconButton("trash",word("移除这条截止时间","この締切を削除"),{edit{now->now.copy(deadlines=now.deadlines.filterNot{it==d})}})
                     }
                 }
                 if(accountBills.isNotEmpty()) {
@@ -144,7 +144,7 @@ import java.time.LocalDate
                     YButton(word("加上这条","この締切を追加"),{
                         val billId=deadlineBill?:return@YButton
                         val d=ChangeDeadline(billId,mode,deadlineAt.substringBefore("T"),deadlineAt.substringAfter("T"),draft["zone"])
-                        save(draft.copy(deadlines=draft.deadlines.filterNot{it.billId==billId&&it.changeType==mode}+d));deadlineBill=null
+                        edit{now->now.copy(deadlines=now.deadlines.filterNot{it.billId==billId&&it.changeType==mode}+d)};deadlineBill=null
                     },Modifier.testTag("finance-deadline-apply"),enabled=!busy&&deadlineBill!=null,haptic=Haptic.Select)
                 }
             }
@@ -181,7 +181,7 @@ import java.time.LocalDate
 }
 
 /** One question for two stored answers, because postponing for holidays already covers weekends. */
-@Composable private fun RestDayChoice(draft:FinancialRuleDraft,onSave:(FinancialRuleDraft)->Unit) {
+@Composable private fun RestDayChoice(draft:FinancialRuleDraft,onEdit:((FinancialRuleDraft)->FinancialRuleDraft)->Unit) {
     val current=when {
         draft["shiftHolidays"]=="true"->"ALL"
         draft["shiftWeekend"]=="true"->"WEEKEND"
@@ -189,12 +189,12 @@ import java.time.LocalDate
         else->""
     }
     YSelect(word("扣款日遇到休息日","引落日が休日の場合"),current,listOf("" to word("未填写","未入力"),"NONE" to word("不顺延","繰り下げない"),"WEEKEND" to word("周末顺延","土日のみ繰り下げ"),"ALL" to word("周末和节假日都顺延","土日・祝日とも繰り下げ")),{choice->
-        onSave(if(choice.isEmpty())draft.with("shiftWeekend","").with("shiftHolidays","")else draft.with("shiftWeekend",(choice!="NONE").toString()).with("shiftHolidays",(choice=="ALL").toString()))
+        onEdit{if(choice.isEmpty())it.with("shiftWeekend","").with("shiftHolidays","")else it.with("shiftWeekend",(choice!="NONE").toString()).with("shiftHolidays",(choice=="ALL").toString())}
     },Modifier.testTag("finance-choice-restDay"),info=word("顺延到下一个银行营业日，节假日按日本祝日、振替休日和年末年初（12/31–1/3）算。没有 31 日的月份按月末。平台账单上的日期优先。","翌銀行営業日に繰り下げます。祝日は日本の祝日・振替休日・年末年始（12/31〜1/3）です。31日がない月は月末です。請求書の日付を優先します。"))
 }
 
 /** A parameter with where its value came from, shown only once it is no longer the built-in default. */
-@Composable private fun TechnicalField(draft:FinancialRuleDraft,key:String,onSave:(FinancialRuleDraft)->Unit,control:@Composable ()->Unit) {
+@Composable private fun TechnicalField(draft:FinancialRuleDraft,key:String,onEdit:((FinancialRuleDraft)->FinancialRuleDraft)->Unit,control:@Composable ()->Unit) {
     val source=draft.sources[key]
     var choosing by remember(key){mutableStateOf(false)}
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -202,20 +202,20 @@ import java.time.LocalDate
         if(draft[key].isNotBlank()&&source!=TechnicalSource.SYSTEM_DEFAULT) {
             if(choosing) {
                 val options=TechnicalSource.entries.filter{it!=TechnicalSource.SYSTEM_DEFAULT || draft.defaultsVersion==1 && draft[key]==technicalDefaults[key]}
-                YSelect(word("这个值从哪来","この値の根拠"),source,options.map{it as TechnicalSource? to technicalSourceLabel(it)},{picked->picked?.let{onSave(draft.copy(sources=draft.sources+(key to it)))};choosing=false})
+                YSelect(word("这个值从哪来","この値の根拠"),source,options.map{it as TechnicalSource? to technicalSourceLabel(it)},{picked->picked?.let{source->onEdit{it.copy(sources=it.sources+(key to source))}};choosing=false})
             }else YLink(technicalSourceLabel(source),{choosing=true},Modifier.testTag("finance-source-$key"))
         }
     }
 }
 
 /** Marks a default as checked against a real statement, without changing its value. */
-@Composable private fun ConfirmedParameter(draft:FinancialRuleDraft,onSave:(FinancialRuleDraft)->Unit) {
+@Composable private fun ConfirmedParameter(draft:FinancialRuleDraft,onEdit:((FinancialRuleDraft)->FinancialRuleDraft)->Unit) {
     val defaults=technicalDefaults.keys.filter{draft[it].isNotBlank()&&draft.sources[it]==TechnicalSource.SYSTEM_DEFAULT}
     if(defaults.isEmpty())return
     var marking by remember{mutableStateOf(false)}
     if(!marking)YLink(word("有参数已按账单核对过","明細で確認した項目がある"),{marking=true},Modifier.testTag("finance-source-confirm"))
     else YSelect(word("哪一项已按账单核对","明細で確認した項目"),null as String?,listOf(null to word("请选择","選択してください"))+defaults.map{it as String? to technicalFieldLabel(it)},{key->
-        key?.let{onSave(draft.copy(sources=draft.sources+(it to TechnicalSource.STATEMENT)))};marking=false
+        key?.let{field->onEdit{it.copy(sources=it.sources+(field to TechnicalSource.STATEMENT))}};marking=false
     })
 }
 

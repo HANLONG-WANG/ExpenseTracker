@@ -76,6 +76,13 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
     }
 }
 
+/**
+ * Changes one part of a form stored as text, starting from the text as it is now. Never write back a copy decoded during
+ * composition: Compose keeps a `::localFunction` callback as long as its name is equal, whatever it captured, so such a
+ * callback would put an old form back over everything typed since.
+ */
+internal inline fun <reified T> kotlinx.serialization.json.Json.edited(text:String,change:(T)->T):String=encodeToString(change(decodeFromString<T>(text)))
+
 @Composable internal inline fun <reified T> financialField(key:String,basis:String?=null,noinline initial:()->T):ReadWriteProperty<Any?,T> {
     val session=requireNotNull(LocalFinancialDraft.current)
     val json=session.vm.repository.json

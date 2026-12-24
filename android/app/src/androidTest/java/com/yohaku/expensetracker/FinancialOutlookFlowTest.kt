@@ -373,7 +373,8 @@ class FinancialOutlookFlowTest {
             check(if(language=="ja")"予算・超過見込み"else"预算 · 月底可能超","≈ ¥100","projected")
             runBlocking{repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="300",date="2026-10-25"))}
             check(if(language=="ja")"予算・超過"else"预算 · 已超","¥100","actual")
-            ui.onNodeWithTag("forecast-budget").assert(hasText("¥1,300",substring=true))
+            // The note is the month's projected total, not the amount over.
+            ui.onNodeWithTag("forecast-budget").assert(hasText("¥1,600",substring=true))
             runBlocking {
                 repo.updateBook(repo.dao.book(b)!!.copy(budgetMinor=500))
                 repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"未拆分费用",FinanceMode.SINGLE,
