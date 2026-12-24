@@ -62,7 +62,7 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
 }
 
 /** The sentence itself is the form: tap a blank to choose its day or month. */
-@Composable private fun BillingSentence(billing:BillingRule,onChange:(BillingRule)->Unit) {
+@Composable private fun BillingSentence(billing:BillingRule,onChange:((BillingRule)->BillingRule)->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     var open by rememberSaveable{mutableStateOf<String?>(null)}
@@ -84,11 +84,11 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
         blank("month",billing.paymentMonthOffset?.let{billingMonth(it)},word("扣款月","引落月"));blank("payment",billing.paymentDay?.let{billingDay(it)},word("扣款日","引落日"));words(word("扣款","引落"))
     }
     when(open) {
-        "month"->YSegments((0..2).map{it to billingMonth(it)}+listOfNotNull(billing.paymentMonthOffset?.takeIf{it>2}?.let{it to billingMonth(it)}),billing.paymentMonthOffset?:-1,{onChange(billing.copy(paymentMonthOffset=it));open=null},tag="billing-month")
+        "month"->YSegments((0..2).map{it to billingMonth(it)}+listOfNotNull(billing.paymentMonthOffset?.takeIf{it>2}?.let{it to billingMonth(it)}),billing.paymentMonthOffset?:-1,{onChange{rule->rule.copy(paymentMonthOffset=it)};open=null},tag="billing-month")
         "closing","payment"->{
             val closing=open=="closing"
             DayOfMonthGrid(if(closing)billing.closingDay else billing.paymentDay,if(closing)"billing-closing-day"else "billing-payment-day"){day->
-                onChange(if(closing)billing.copy(closingDay=day)else billing.copy(paymentDay=day));open=null
+                onChange{rule->if(closing)rule.copy(closingDay=day)else rule.copy(paymentDay=day)};open=null
             }
         }
     }
@@ -123,14 +123,14 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
     }
 }
 
-@Composable internal fun BaseBillingFields(s:BookSnapshot,date:String,billing:BillingRule,onChange:(BillingRule)->Unit) {
+@Composable internal fun BaseBillingFields(s:BookSnapshot,date:String,billing:BillingRule,onChange:((BillingRule)->BillingRule)->Unit) {
     BillingSentence(billing,onChange)
-    YToggle(word("结账日当天的消费算本期","締日当日の利用を今回に含める"),billing.closingDayInCurrentBill==true,{onChange(billing.copy(closingDayInCurrentBill=it))})
+    YToggle(word("结账日当天的消费算本期","締日当日の利用を今回に含める"),billing.closingDayInCurrentBill==true,{onChange{rule->rule.copy(closingDayInCurrentBill=it)}})
     val rest=billing.restDay()
     YSelect(word("扣款日遇休息日","引落日が休業日のとき"),rest,listOfNotNull(if(rest==null)null to word("选择","選択")else null)+RestDay.entries.map{it as RestDay? to it.label()},
-        {it?.let{r->onChange(billing.with(r))}},Modifier.testTag("billing-rest-day"),info=word("银行营业日按日本的周末和节假日计算。","銀行営業日は日本の土日・祝日で計算します。"))
+        {it?.let{r->onChange{rule->rule.with(r)}}},Modifier.testTag("billing-rest-day"),info=word("银行营业日按日本的周末和节假日计算。","銀行営業日は日本の土日・祝日で計算します。"))
     YSelect(word("付款账户","引落口座"),billing.paymentAccountId,listOf(null to word("选择账户","口座を選択"))+
-        s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange(billing.copy(paymentAccountId=it))})
+        s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange{rule->rule.copy(paymentAccountId=it)}})
     BillingExample(billing,date)
 }
 
@@ -163,7 +163,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     var definitions by rememberSaveable{mutableStateOf("{}")}
     val drafts=json.decodeFromString<Map<String,FinancialRuleDraft>>(definitions)
     val zone=if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"
-    fun modeDraft(mode:FinanceMode)=(drafts[mode.name]?:newRuleDraft(mode,date,zone)).with("effective",date).with("zone",zone)
+    fun modeDraft(mode:FinanceMode,from:Map<String,FinancialRuleDraft> = drafts)=(from[mode.name]?:newRuleDraft(mode,date,zone)).with("effective",date).with("zone",zone)
     val cards=type==AccountType.CREDIT
     val selected=if(!shared)emptyList() else modes.map{FinanceMode.valueOf(it)}
     var openingMode by rememberSaveable(type){mutableStateOf(if(cards)FinanceMode.SINGLE else FinanceMode.CREDIT_LINE)}
@@ -182,7 +182,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             catch(stale:CommandRepreviewRequired){review=null;throw stale}
             else {
                 val input=AccountInitialization(s.book.id,name,type,Money.parseSigned(opening,currency),date,cardDefault,reminder,
-                    base.takeIf{shared},selected.map(::modeDraft),limit.takeIf{cards&&it.isNotBlank()}?.let{Money.parse(it,currency).minor},
+                    base.takeIf{shared},selected.map{modeDraft(it)},limit.takeIf{cards&&it.isNotBlank()}?.let{Money.parse(it,currency).minor},
                     if(first&&hasOpening)KnownBillInput(pay,Money.parse(amount,currency).minor,paymentAccountId=base.paymentAccountId.takeIf{shared})else null,
                     openingMode)
                 if(combined)review=vm.commands.previewInitialization(input)
@@ -192,7 +192,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     }
     review?.let{r->
         FinancialFlow(word("核对新账户","新しい口座を確認"),1,{review=null},{review=null},actions={
-            YButton(word("添加账户","口座を追加"),::submit,Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy&&required.all{it.key in checks})
+            YButton(word("添加账户","口座を追加"),{submit()},Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy&&required.all{it.key in checks})
         }) {
             val v=r.input
             val rest=v.base?.restDay()?.label()
@@ -223,15 +223,15 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
         if(cards)YField(word("总额度（选填）","総利用枠（任意）")+" · "+currency.name,limit,{limit=it},numeric=true)
         YToggle(word("设置账单日与扣款日","締日と引落日を設定"),shared,{shared=it},Modifier.testTag("account-base-toggle"))
         if(shared) {
-            BaseBillingFields(s,date,base){raw=json.encodeToString(it)}
+            BaseBillingFields(s,date,base){raw=json.edited(raw,it)}
             YText(word("也用于","適用する支払方式"),14)
             val available=if(cards)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                for(mode in available)YChip(financeLabel(mode.name),mode in selected,{modes=if(mode in selected)modes-mode.name else modes+mode.name},Modifier.testTag("billing-mode-${mode.name}"))
+                for(mode in available)YChip(financeLabel(mode.name),mode in selected,{modes=if(mode.name in modes)modes-mode.name else modes+mode.name},Modifier.testTag("billing-mode-${mode.name}"))
             }
             for(mode in available)if(mode in selected && mode!=FinanceMode.SINGLE) {
                 YText(financeLabel(mode.name),14,bold=true)
-                ModeBusinessFields(mode,modeDraft(mode),currency){k,v->definitions=json.encodeToString(drafts+(mode.name to modeDraft(mode).with(k,v)))}
+                ModeBusinessFields(mode,modeDraft(mode),currency){k,v->definitions=json.edited<Map<String,FinancialRuleDraft>>(definitions){it+(mode.name to modeDraft(mode,it).with(k,v))}}
             }
         }
         if(hasOpening) {
@@ -248,7 +248,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
                 YDateFields(listOf(YDateField("pay",word("扣款日","引落日"),pay,upcoming=true)),picker,{picker=it},{_,v->pay=v})
             }
         }
-        YButton(if(combined)word("预览","確認へ進む")else word("保存账户","口座を保存"),::submit,Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy)
+        YButton(if(combined)word("预览","確認へ進む")else word("保存账户","口座を保存"),{submit()},Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy)
     }
 }
 
@@ -295,7 +295,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
         }
     }
     FinancialFlow(title,if(r==null)0 else 1,{editing=false},{review=null},actions={
-        YButton(if(r==null)word("预览","確認へ進む")else word("保存","保存"),::submit,Modifier.fillMaxWidth().testTag("billing-base-save"),primary=true,
+        YButton(if(r==null)word("预览","確認へ進む")else word("保存","保存"),{submit()},Modifier.fillMaxWidth().testTag("billing-base-save"),primary=true,
             enabled=!busy&&r?.model?.requirements.orEmpty().all{it.kind==ConfirmationKind.INFORMATION||it.key in checks})
     }) {
         if(r!=null) {
@@ -304,7 +304,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
                 YToggle(word(item.zh,item.ja),item.key in checks,{yes->checks=if(yes)checks+item.key else checks-item.key})
             return@FinancialFlow
         }
-        BaseBillingFields(s,date,billing){raw=vm.repository.json.encodeToString(it)}
+        BaseBillingFields(s,date,billing){raw=vm.repository.json.edited(raw,it)}
         YDateFields(listOf(YDateField("baseDate",word("从哪天开始生效","適用を始める日"),date)),calendar,{calendar=it},{_,v->date=v})
         YText(word("应用到","適用先"),14)
         val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE)

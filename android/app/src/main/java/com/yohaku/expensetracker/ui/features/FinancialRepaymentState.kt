@@ -90,6 +90,38 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
     fun withSingleAllocation():RepaymentDraft=if(singleTarget==true)copy(rows=rows.map{it.copy(principal=principal,interest=interest,fee=fee)})else this
 }
 
+/** The form as the user sees it: drafts from older versions gain the choices those versions left implicit.
+ * [follows]: the actual debit is kept equal to the amounts it pays. */
+internal fun RepaymentDraft.resumed(currency:Currency,follows:(RepaymentDraft)->Boolean):RepaymentDraft {
+    val draft=if(singleTarget==null)copy(singleTarget=canShareComposition())else this
+    // Resume independent allocations saved by the old editor with stale header suggestions.
+    val normalized=if(draft.paidManual==null && draft.singleTarget==false && draft.existing==null && !draft.periodOnly &&
+        draft.suggestion!=null && draft.rows!=draft.suggestion.rows){
+        val restored=draft.allocate(draft.rows,currency).copy(paidManual=draft.paidEdited)
+        if(follows(restored))restored.followReceipt(currency) else restored
+    }else draft
+    // Pre-v52 drafts could suggest platform confirmation automatically. Only an explicit choice attests it.
+    return normalized.copy(confirmed=normalized.confirmationChoice==true,received=normalized.received.takeUnless{normalized.suggestedReceipt}.orEmpty(),suggestedReceipt=false)
+}
+
+/** [reconfirm]: true once attested bank facts changed, false once the user decided again, null when neither happened. */
+internal data class RepaymentEdit(val draft:RepaymentDraft,val reconfirm:Boolean?)
+/** One change to the form as it is now, with everything derived from it worked out again: interest, pool split and, if [follow], the actual debit. */
+internal fun RepaymentDraft.edit(currency:Currency,recorded:Boolean,follow:Boolean,follows:(RepaymentDraft)->Boolean,
+    settlement:(String)->PoolSettlement?,change:(RepaymentDraft)->RepaymentDraft):RepaymentEdit {
+    var next=change(this).withReceiptInterest(currency).withSingleAllocation()
+    if(next.settlePool)next=settlement(next.date)?.let{next.settled(it,currency)}?:next.copy(settlePool=false)
+    if(follow && follows(next))next=next.followReceipt(currency)
+    if(explainedInSource.isNotBlank() && !next.manualReceipt &&
+        listOf(next.principal,next.interest,next.fee)!=listOf(principal,interest,fee))next=next.copy(explainedInSource="")
+    fun number(value:String)=value.toBigDecimalOrNull()?.stripTrailingZeros()
+    // Changing previously attested bank facts requires a fresh clearing decision.
+    if((recorded||debitObserved||next.existing!=existing) && confirmationChoice==true && next.confirmationChoice==true && (next.source!=source || next.date!=date ||
+            number(next.paid)!=number(paid) || sourceFee.isNotBlank() && next.sourceFee!=sourceFee || existing!=next.existing))
+        return RepaymentEdit(next.copy(confirmationChoice=null),true)
+    return RepaymentEdit(next,false.takeIf{next.confirmationChoice!=confirmationChoice})
+}
+
 internal fun sumAmounts(currency:Currency,values:List<String>):String {
     if(values.isEmpty() || values.any{it.isBlank()})return ""
     return runCatching{values.fold(0L){sum,v->Math.addExact(sum,Money.parse(v,currency).minor)}.plain(currency)}.getOrDefault("")
