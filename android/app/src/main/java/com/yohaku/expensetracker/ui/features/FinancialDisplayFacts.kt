@@ -30,7 +30,47 @@ internal object FinancialDisplayFacts {
 
     private val json=Json { encodeDefaults=true }
     data class RuleDifference(val fieldKey:String,val before:JsonElement?,val after:JsonElement?)
-    data class RuleChanges(val firstVersion:Boolean,val fields:List<RuleDifference>)
+    data class RuleChanges(val firstVersion:Boolean,val fields:List<RuleDifference>) {
+        /** What a reader compares: stored fields that answer one question together are one line. */
+        val lines=RuleLine.entries.filter{line->(!firstVersion||line.first)&&fields.any{line.covers(it.fieldKey)}}
+    }
+    /** [first] marks the conditions worth reading before the first save; the rest stay in the full conditions. */
+    enum class RuleLine(val first:Boolean,vararg val fields:String) {
+        BILLING_DAYS(true,"billing.closingDay","billing.paymentMonthOffset","billing.paymentDay"),
+        PAYMENT_ACCOUNT(true,"billing.paymentAccountId"),
+        BONUS(true,"bonusPayments"),
+        PERIODS(true,"installment.supportedPeriods"),
+        FEE(true,"installment.feeMethod","installment.totalFeeMinor","installment.totalRate","installment.feeTable"),
+        LOAN_METHOD(true,"loanMethod"),
+        RATE(true,"revolving.interest.annualRate","loanInterest.annualRate"),
+        PAYMENT_METHOD(true,"revolving.method"),
+        PAYMENT(true,"revolving.paymentMinor","revolving.tiers"),
+        PERCENTAGE(true,"revolving.percentagePayment"),
+        UNSUPPORTED(true,"unsupportedReason"),
+        CLOSING_DAY_PURCHASES(false,"billing.closingDayInCurrentBill"),
+        REST_DAYS(false,"billing.shiftWeekend","billing.shiftHolidays"),
+        BILLING_BASE(false,"billingBaseId","billingBaseOnly"),
+        FREQUENCY(false,"revolving.interest.frequency","loanInterest.frequency"),
+        BALANCE(false,"revolving.interest.balanceBasis","loanInterest.balanceBasis"),
+        START_DAY(false,"revolving.interest.includeStart","loanInterest.includeStart"),
+        END_DAY(false,"revolving.interest.includeEnd","loanInterest.includeEnd"),
+        YEAR_DAYS(false,"revolving.interest.yearDays","loanInterest.yearDays"),
+        FIRST_CHARGE(false,"revolving.interest.firstCharge","loanInterest.firstCharge"),
+        ROUND_AT(false,"revolving.interest.rounding","loanInterest.rounding"),
+        ROUNDING(false,"installment.roundingMode","revolving.interest.roundingMode","loanInterest.roundingMode"),
+        PRINCIPAL_REMAINDER(false,"installment.principalRemainder","loanPrincipalRemainder"),
+        FEE_REMAINDER(false,"installment.feeRemainder"),
+        TIER_FEES(false,"revolving.tierPaymentIncludesFees"),
+        TIER_BALANCE(false,"revolving.tierBalanceDate"),
+        ALLOCATION(false,"revolving.allocation","allocation"),
+        AUTOMATIC(false,"revolving.automatic"),
+        DEADLINES(false,"deadlines"),
+        LIMIT_RECOVERY(false,"limitRecovery"),
+        SOURCES(false,"technicalSources","technicalDefaultsVersion"),
+        EFFECTIVE(false,"effectiveFrom"),
+        ZONE(false,"zoneId");
+        fun covers(key:String)=fields.any{key==it||key.startsWith("$it.")}
+    }
 
     fun rule(before:FinancialRuleVersion?,after:FinancialRuleVersion):RuleChanges = rule(
         before?.let{json.encodeToJsonElement(FinancialRuleVersion.serializer(),it).jsonObject},

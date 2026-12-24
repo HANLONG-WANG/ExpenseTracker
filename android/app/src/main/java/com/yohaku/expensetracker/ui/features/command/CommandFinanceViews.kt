@@ -7,7 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.db.BILLING_BASE
 import com.yohaku.expensetracker.data.repository.BookSnapshot
+import com.yohaku.expensetracker.domain.finance.FinancialRuleVersion
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.components.*
@@ -126,8 +128,10 @@ internal val financeFieldLabels=mapOf(
         val definition=after["json"] as? JsonObject
         if(definition!=null) {
             Column(Modifier.testTag("command-finance-rule-diff")) {
+                val rule=commandJson.decodeFromJsonElement<FinancialRuleVersion>(definition)
+                YText(financeLabel(if(rule.billingBaseOnly)BILLING_BASE else rule.mode.name)+" · "+word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),13)
                 com.yohaku.expensetracker.ui.features.FinancialRuleChangeSummary(
-                    com.yohaku.expensetracker.ui.features.FinancialDisplayFacts.rule(previous?.get("json") as? JsonObject,definition),s,
+                    (previous?.get("json") as? JsonObject)?.let{commandJson.decodeFromJsonElement<FinancialRuleVersion>(it)},rule,s,
                     Currency.valueOf(effects.firstOrNull{it.type=="account"&&it.key==account?.jsonPrimitive?.contentOrNull}?.let{(it.after as? JsonObject)?.get("currency")?.jsonPrimitive?.contentOrNull}?:s.book.currency),
                     referenceName={stepFinanceName(it,step,s.book.language)})
             }
