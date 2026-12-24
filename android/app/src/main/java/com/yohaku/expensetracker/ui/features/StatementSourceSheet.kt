@@ -110,14 +110,15 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
     var scale by remember(value,page){mutableFloatStateOf(1f)}
     var x by remember(value,page){mutableFloatStateOf(0f)};var y by remember(value,page){mutableFloatStateOf(0f)}
     val zoomed=scale!=1f||x!=0f||y!=0f
-    fun toggleZoom(){if(zoomed){scale=1f;x=0f;y=0f}else scale=2.5f}
+    // Reads the state itself: the double-tap detector keeps the function it started with.
+    fun toggleZoom(){if(scale!=1f||x!=0f||y!=0f){scale=1f;x=0f;y=0f}else scale=2.5f}
     YSheet(source.file.name,onClose) {
         val place=listOfNotNull(if(count>1)word("第 $page 页","$page 頁")else null,value.location?.line?.takeIf{page==(value.location.page?:1)}?.let{word("第 $it 行","$it 行目")})
         if(place.isNotEmpty())YText(place.joinToString(" · "),14,Modifier.testTag("statement-source-place"),bold=true)
         error?.let{YText(bilingual(it),12,color=t.warm)}
         val bitmap=rendered
         when {
-            bitmap!=null->ImageViewer(page-1,count,zoomed,{page--},{page++},::toggleZoom) {
+            bitmap!=null->ImageViewer(page-1,count,zoomed,{page--},{page++},{toggleZoom()}) {
                 // A statement is read in full width first; the picture takes the height that needs.
                 val move=if(zoomed)Modifier.pointerInput(value,page){detectTransformGestures{_,pan,zoom,_->scale=(scale*zoom).coerceIn(1f,6f);x+=pan.x;y+=pan.y}} else Modifier
                 Image(bitmap.asImageBitmap(),source.file.name,Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height).testTag("statement-original-image")

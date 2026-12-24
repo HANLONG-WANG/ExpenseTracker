@@ -102,7 +102,7 @@ import java.time.YearMonth
         return
     }
     fun preview(input:FinancialRequestInput){vm.execute{review=vm.repository.previewRequest(s.book.id,input);v=input}}
-    YSheet(if(currentReview!=null)word("确认修改","変更を確認")else if(editing)word("修改本期扣款信息","今回の引落情報を修正")else title,::close) {
+    YSheet(if(currentReview!=null)word("确认修改","変更を確認")else if(editing)word("修改本期扣款信息","今回の引落情報を修正")else title,{close()}) {
         val t=LocalYohaku.current
         YText(account.name,t.type.body,color=t.muted)
         if(currentReview!=null){
@@ -139,7 +139,7 @@ import java.time.YearMonth
             }
             RequestTodo(s,v,detail,composition,source,opening,amount,busy,{preview(v.copy(basis="gross",reflected=emptyList(),reflectedKnown=false))},
                 {target->if(v.basis=="unknown")v=v.copy(basis="remaining",reflected=emptyList());explain=target;editing=true},
-                {correctingOpening=true},::process,{target->onClose();vm.openStatementConversion(target)},{batch->onClose();vm.openStatementBatch(batch)},
+                {correctingOpening=true},{process(it)},{target->onClose();vm.openStatementConversion(target)},{batch->onClose();vm.openStatementBatch(batch)},
                 {row->if(onBill!=null)onBill(row.bill.id)else{onClose();vm.openAccountPage(account.id,"rules","plans/${row.plan.id}/${row.bill.id}")}})
             RequestBankPanel(s,f,vm,v,detail,current,today,amount)
             val ids=composition.bills.map{it.bill.id}.toSet()

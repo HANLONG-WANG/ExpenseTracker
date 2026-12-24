@@ -346,7 +346,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                             (id!=book.id || v !in retained).also{if(it)financialPages.removeState("statement/$id/$v")}
                         }
                     }
-                    financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},::requestStatementActual,{openFinancial(it)},::editRecord,
+                    financialPages.SaveableStateProvider("statement/${book.id}/$visit"){StatementsScreen(snapshot,vm,{openRecord(it)},{requestStatement(it)},{event,account,row,date,posting,batch->requestStatementActual(event,account,row,date,posting,batch)},{openFinancial(it)},{editRecord(it)},
                         {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),head)}}
 
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},::openGroup,Modifier.weight(1f),head)}
@@ -392,7 +392,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "monthly-history"->key(book.id){MonthlyHistoryScreen(snapshot,vm)}
                         "command-submit"->key(book.id){CommandSubmitScreen(snapshot,vm)}
                         "command-history"->key(book.id){CommandHistoryScreen(snapshot,vm)}
-                        "command-preview"->key(book.id){CommandPreviewScreen(snapshot,vm,::openRecord)}
+                        "command-preview"->key(book.id){CommandPreviewScreen(snapshot,vm){openRecord(it)}}
                         "reference-rates"->ReferenceRatesScreen(vm)
                         "trash"->TrashScreen(snapshot,vm)
                         "budget"->BudgetScreen(snapshot,vm,{recurringInitialMonth=it;vm.navigate("recurring")},{vm.navigate("categories")})

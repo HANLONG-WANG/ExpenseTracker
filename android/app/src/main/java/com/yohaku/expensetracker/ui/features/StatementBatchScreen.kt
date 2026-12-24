@@ -822,8 +822,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     if(showSides)StatementSidesSheet(s,projections,{showSides=false},onRecord)
     val debt=s.accounts.find{it.id==financialAccount}
     fun closeFinancialEditor(){financialSeedJson=null;financialKind=null;financialAccount=null}
-    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,::closeFinancialEditor,RepaymentAnchor.Source(requireNotNull(seed)))
-    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,::closeFinancialEditor,eventId=seed?.reviewedPostingId?.let{postings[it]?.eventId},statementSeed=seed)
+    if(financialKind==EntryKind.REPAYMENT.name&&debt!=null&&graph!=null)FinancialRepaymentEditor(s,debt,graph,vm,{closeFinancialEditor()},RepaymentAnchor.Source(requireNotNull(seed)))
+    if(financialKind==EntryKind.BORROWING.name&&debt!=null)FinancialBorrowingEditor(s,debt,vm,{closeFinancialEditor()},eventId=seed?.reviewedPostingId?.let{postings[it]?.eventId},statementSeed=seed)
 }
 
 @Composable private fun StatementItem(content:@Composable ColumnScope.()->Unit) {
