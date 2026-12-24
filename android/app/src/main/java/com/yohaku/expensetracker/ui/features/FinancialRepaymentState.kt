@@ -104,3 +104,21 @@ internal fun repaymentDateDraft(base:RepaymentDraft,rows:List<FinancialStatement
         principal=amount(total(suggestions.map{it.principal})),interest=amount(total(suggestions.map{it.interest})),fee=amount(total(suggestions.map{it.fee})),
         rows=rows.zip(suggestions).map{(row,s)->AllocationDraft(billId=row.bill.id,principal=amount(s.principal),interest=amount(s.interest),fee=amount(s.fee))},singleTarget=rows.size==1)
 }
+
+/** An allocation that asks for more than its bill still owes, with the bill that would cover it. */
+internal data class BillOverage(val excessMinor:Long,val totalMinor:Long,val raised:KnownBillDraft)
+internal fun billOverage(row:FinancialStatementRow,a:AllocationDraft,currency:Currency):BillOverage? {
+    val owed=row.outstanding
+    val principal=a.principal.minorOrNull(currency)?:return null
+    val charges=(a.interest.minorOrNull(currency)?:return null)+(a.fee.minorOrNull(currency)?:return null)
+    val overPrincipal=owed.principalMinor?.let{(principal-it).coerceAtLeast(0)}?:0
+    val overFee=owed.feeMinor?.let{(charges-it).coerceAtLeast(0)}?:0
+    val excess=principal+charges-owed.totalMinor
+    if(excess<=0&&overPrincipal==0L&&overFee==0L)return null
+    val nextPrincipal=row.bill.principalMinor?.plus(overPrincipal)
+    // An unknown charge is not part of the bill yet; what was paid so far plus what is typed now replaces it.
+    val nextFee=if(owed.feeUnknown)owed.paidFeeMinor+charges else row.bill.feeMinor?.plus(overFee)
+    val total=if(nextPrincipal!=null&&nextFee!=null)nextPrincipal+nextFee else row.bill.totalMinor+excess.coerceAtLeast(0)
+    fun plain(value:Long)=Money(currency,value).decimal.toPlainString()
+    return BillOverage(excess,total,KnownBillDraft(row.bill.date,plain(total),nextPrincipal?.let(::plain).orEmpty(),nextFee?.let(::plain).orEmpty(),row.bill.paymentAccountId))
+}

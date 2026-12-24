@@ -96,6 +96,7 @@ class FinancialBatchRevolvingFlowTest {
         tap("statement-batch-revolving-2026-12-10")
         ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("batch-revolving-fee"))).performScrollTo().performTextReplacement("0")
         tap("batch-revolving-preview");tap("batch-revolving-record")
+        ui.onNodeWithTag("record-only-notice").assertExists()
         val time=if(prefix.endsWith("-ja"))"2026年11月4日 10:59・Asia/Tokyo"else"2026年11月4日 10:59 · Asia/Tokyo"
         ui.onNodeWithTag("finance-time-applied").assert(hasAnyDescendant(hasText(time)))
         // Merely opening/closing the time picker must preserve the exact original instant.
@@ -123,7 +124,7 @@ class FinancialBatchRevolvingFlowTest {
             tap("finance-tab-manage");shot("$prefix-finance-manage-terms");tap("finance-manage-history")
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-batch-history-$group").fetchSemanticsNodes().isNotEmpty()}
             ui.onAllNodesWithTag("finance-batch-open-$group").assertCountEquals(1)
-            ui.onNodeWithText("Grocery · Train").assertExists()
+            ui.onNodeWithTag("finance-batch-open-$group").assert(hasText("¥16,400",substring=true) or hasAnyDescendant(hasText("¥16,400",substring=true)))
             shot("$prefix-batch-history");tap("finance-batch-open-$group")
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Grocery · ¥6,800")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Train · ¥9,600")))

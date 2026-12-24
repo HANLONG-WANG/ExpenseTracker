@@ -51,7 +51,8 @@ import java.time.ZoneId
     val gaps=buildList {
         if(eligible.isEmpty())add(FormGap("amount",word("要转的消费","変更する利用")))
         else if(amountMinor==null||amountMinor !in 1..total)add(FormGap("amount",word("不超过 ${Money(c,total).display()} 的转换金额","${Money(c,total).display()} 以内の変更額")))
-        if((feeMinor?:0)>0&&feeDate==null)add(FormGap("fee",word("手续费付款日","手数料の支払日")))
+        if(feeMinor==null)add(FormGap("fee",word("办理手续费","変更手数料")))
+        else if(feeMinor>0&&feeDate==null)add(FormGap("fee",word("手续费付款日","手数料の支払日")))
     }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState();val applyScroll=rememberScrollState()
     LaunchedEffect(value,applying){if(applying)applyScroll.scrollTo(0)else if(value!=null)reviewScroll.scrollTo(0)}
@@ -125,6 +126,7 @@ import java.time.ZoneId
 
         }else {
             RecordFacts(listOf(word("转入循环还款","リボへ変更") to Money(c,value.input.principalMinor).display(),word("办理手续费","変更手数料") to Money(c,value.input.feeMinor!!).display(),word("账户余额","口座残高") to word("不变","変化なし")))
+            RecordOnlyNotice()
             val zone=ZoneId.of(value.reviews.first().zoneId)
             FinancialTimeField(appliedAt,zone,owner,{owner=it},{appliedAt=it})
         }

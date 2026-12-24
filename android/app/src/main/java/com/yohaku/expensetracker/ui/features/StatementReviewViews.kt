@@ -196,11 +196,11 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String,action:(@Composable ()->Unit)?=null){
+@Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String,label:String=word("撤销这里的上次修改","ここでの直前の変更を取り消す"),tag:String="review-undo",action:(@Composable ()->Unit)?=null){
     val token by remember(bookId,scope){vm.repository.db.fileWorkflowDao().localUndoToken(bookId,scope)}.collectAsState(initial=null)
     var selected by remember(bookId,scope){mutableStateOf<String?>(null)}
     val undoLink:@Composable ()->Unit={
-        token?.let{current->YLink(word("撤销这里的上次修改","ここでの直前の変更を取り消す"),{selected=current},Modifier.testTag("review-undo"))}
+        token?.let{current->YLink(label,{selected=current},Modifier.testTag(tag))}
     }
     if(action!=null)YActionRow { action();undoLink() } else undoLink()
     selected?.let{current->YSheet(word("撤销上次修改","直前の変更を取り消す"),{selected=null}){
@@ -208,6 +208,9 @@ import com.yohaku.expensetracker.ui.theme.*
         YButton(word("撤销","取り消す"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},Modifier.testTag("review-undo-confirm"),primary=true)
     }}
 }
+
+@Composable internal fun UndoRuleStart(vm:AppViewModel,bookId:String,accountId:String)=
+    UndoLocalReview(vm,bookId,ruleStartScope(accountId),word("撤销提前生效日","適用日の前倒しを取り消す"),"review-undo-rule-start")
 
 /** Transfers and repayments with a side no statement has confirmed yet; the rest stay folded. */
 @Composable internal fun StatementSidesSheet(s:BookSnapshot,projections:List<StatementReviewProjection>,onClose:()->Unit,onRecord:(EventEntity)->Unit) {

@@ -51,7 +51,7 @@ import com.yohaku.expensetracker.ui.theme.*
     AccountsOverview(today,totals.map{(currency,value)->Money(Currency.valueOf(currency),value).display()}.ifEmpty{listOf(Money(base,0).display())},
         debtTotals,twoColumns)
     // The account lists come before valuation and planning so the page opens on the accounts themselves.
-    ThemeSection(word("持有的资金","持っている資金"),if(funds.isEmpty())"" else word("＋ 添加","＋ 追加"),onAdd,linkTag="accounts-add")
+    ThemeSection(word("持有的资金","持っている資金"),if(funds.isEmpty())"" else word("＋ 添加","＋ 追加"),onAdd.takeIf{funds.isNotEmpty()},linkTag="accounts-add")
     // Two accounts share a line; narrow screens and enlarged text keep one card per line.
     @Composable fun Accounts(list:List<AccountEntity>,modifier:Modifier,empty:@Composable ()->Unit={}){
         Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(twoColumns&&t.id=="magazine")0.dp else 13.dp)){
