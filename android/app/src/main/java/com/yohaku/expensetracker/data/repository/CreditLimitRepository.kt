@@ -86,7 +86,7 @@ suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitI
     checkAmounts(input.totalMinor,input.installmentMinor,input.revolvingMinor,input.combinedMinor,input.usedTotalMinor,input.usedInstallmentMinor,input.usedRevolvingMinor)
     require(input.recoveryDelayDays>=0){"恢复天数必须大于等于0 / 回復日数は0以上にしてください"}
     val now=today(input.zoneId);require(LocalDate.parse(input.basisDate)<=LocalDate.parse(now)&&LocalDate.parse(input.effectiveFrom)<=LocalDate.parse(now))
-    require(input.basisDate<=input.effectiveFrom){"占用基准不能晚于配置生效日 / 使用額基準日は条件適用日以前にしてください"}
+    require(input.basisDate<=input.effectiveFrom){"已用额度的日期不能晚于生效日 / 利用中の額の日付は適用日以前にしてください"}
     input.usedTotalMinor?.let{total->require(listOfNotNull(input.usedInstallmentMinor,input.usedRevolvingMinor).all{it<=total})}
     if(input.usedTotalMinor!=null&&input.usedInstallmentMinor!=null&&input.usedRevolvingMinor!=null)require(Math.addExact(input.usedInstallmentMinor,input.usedRevolvingMinor)<=input.usedTotalMinor){"分期与リボ占用合计不能超过总占用 / 分割・リボ使用額の合計は総使用額以内にしてください"}
     require(a.type==AccountType.CREDIT.name||input.installmentMinor==null&&input.revolvingMinor==null&&input.combinedMinor==null&&input.usedInstallmentMinor==null&&input.usedRevolvingMinor==null)
@@ -99,7 +99,9 @@ suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitI
 }
 suspend fun LedgerRepository.previewCreditLimitGroup(bookId:String,input:CreditLimitGroupInput):CreditLimitReview=db.withTransaction {
     val state=financialReviewState(bookId);checkAmounts(input.totalMinor,input.usedMinor)
-    require(input.name.isNotBlank()&&input.accountIds.distinct().size==input.accountIds.size&&input.accountIds.size>=2)
+    require(input.name.isNotBlank()){"请填写共享额度组的名称 / 共通枠の名前を入力してください"}
+    require(input.accountIds.distinct().size==input.accountIds.size){"同一账户不能重复加入 / 同じ口座を重複して追加できません"}
+    require(input.accountIds.size>=2){"共享额度至少要有 2 个账户 / 共通枠には口座が 2 件以上必要です"}
     require(LocalDate.parse(input.basisDate)<=LocalDate.now(clock))
     val old=input.id?.let{id->requireNotNull(state.limits.groups.firstOrNull{it.id==id})}
     require(old==null||old.currency==input.currency.name){"共享池币种不可直接改写 / 共通枠の通貨は直接変更できません"}

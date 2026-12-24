@@ -94,10 +94,10 @@ class CreditLimitFlowTest {
             ui.waitUntil(10000){vm.creditLimitState.value?.book?.id==book}
             shot("$theme-$language-limits")
             tapTag("limit-configure")
-            val total=textField(text("总额度 / 未知留空","総枠・不明は空欄"));total.performScrollTo()
-            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("总额度 / 未知留空","総枠・不明は空欄"))
+            val total=textField(text("总额度","総枠"));total.performScrollTo()
+            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("总额度","総枠"))
             total.performTextReplacement("12000")
-            textField(text("总占用基准 / 未知留空","総使用額の基準・不明は空欄")).performScrollTo().performTextReplacement("4000")
+            textField(text("当前已用","現在の利用中の額")).performScrollTo().performTextReplacement("4000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-limit-form-ime")
@@ -107,20 +107,21 @@ class CreditLimitFlowTest {
             tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("limit-preview").fetchSemanticsNodes().isNotEmpty()}
             assertEquals(1,runBlocking{db.creditLimitDao().graph(book).first()!!.configs.count{it.accountId==card}})
-            textField(text("总额度 / 未知留空","総枠・不明は空欄")).assertTextEquals("12000")
+            textField(text("总额度","総枠")).assertTextEquals("12000")
             tapTag("limit-preview");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.configs?.count{it.accountId==card}==2}
             tapTag("limit-observe")
-            textField(text("平台显示可用金额","返済先の利用可能額")).performScrollTo().performTextReplacement("7800")
+            textField(text("可用额","利用可能額")).performScrollTo().performTextReplacement("7800")
             tapTag("limit-fact-preview");ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-time-observation-preview").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("finance-time-observation-preview").assertTextContains("2026年10月15日 09:00",substring=true);shot("$theme-$language-limit-observation-preview");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.observations?.size==1}
             val observation=vm.creditLimitState.value!!.observations.single()
             assertEquals(repo.clock.instant(),Instant.parse(observation.observedAt))
             assertEquals(ZoneOffset.ofHours(9),OffsetDateTime.parse(observation.observedAt).offset)
             tapTag("limit-advanced");tapTag("limit-group-add")
-            textField(text("共享额度组名称","共通枠の名前")).performScrollTo().performTextReplacement("共同枠")
-            textField(text("共享额度上限 / 未知留空","共通枠の上限・不明は空欄")).performScrollTo().performTextReplacement("15000")
-            textField(text("共享额度组占用基准 / 未知留空","共通枠の使用額基準・不明は空欄")).performScrollTo().performTextReplacement("4000")
+            textField(text("名称","名前")).performScrollTo().performTextReplacement("共同枠")
+            textField(text("共享总额度","共通の総枠")).performScrollTo().performTextReplacement("15000")
+            textField(text("当前已用","現在の利用中の額")).performScrollTo().performTextReplacement("4000")
+            ui.onNodeWithTag("limit-group-preview").assertIsNotEnabled()
             ui.onNode(hasText("カード B") and hasClickAction()).performScrollTo().performClick()
             tapTag("limit-group-preview");ui.onAllNodesWithText("¥15,000",substring=true).assertCountEquals(1);shot("$theme-$language-shared-review");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.groups?.size==1}
@@ -135,10 +136,10 @@ class CreditLimitFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.repayments?.any{it.eventId==payment}==true}
             tapTag("limit-recover-$payment")
-            textField(text("已实际恢复本金","実際に回復した元金")).performScrollTo().performTextReplacement("400")
+            textField(text("恢复的本金","回復した元金")).performScrollTo().performTextReplacement("400")
             tapTag("limit-fact-preview");shot("$theme-$language-recovery-review");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.recoveries?.size==1}
-            ui.onNode(hasText(text("作废这次恢复确认","この回復確認を無効にする")) and hasClickAction()).performScrollTo().performClick()
+            tapTag("limit-void-${vm.creditLimitState.value!!.recoveries.single().id}")
             tapTag("limit-void-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.recoveries?.single()?.voidedAt!=null}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -156,8 +157,8 @@ class CreditLimitFlowTest {
             }
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-limits")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-limit-relationship").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("finance-limit-relationship").assert(hasAnyDescendant(hasText(if(language=="ja")"枠の関係は未設定です。"else"额度关系尚未配置。")))
+            ui.waitUntil(10000){ui.onAllNodesWithTag("limit-estimate").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("limit-estimate").assert(hasAnyDescendant(hasText(if(language=="ja")"利用枠が未設定"else"还没设置额度")))
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {
                 runBlocking{repo.commitCreditLimit(repo.previewCreditLimit(book,CreditLimitInput(card,100000,
                     80000L.takeIf{sharing==CreditLimitSharing.SEPARATE_CAPS},60000L.takeIf{sharing==CreditLimitSharing.SEPARATE_CAPS},sharing,
@@ -165,13 +166,16 @@ class CreditLimitFlowTest {
                     2000L.takeIf{sharing!=CreditLimitSharing.TOTAL_ONLY},3000L.takeIf{sharing!=CreditLimitSharing.TOTAL_ONLY},
                     LimitRecovery.MANUAL,CreditLimitUsageBasis.PRINCIPAL_ONLY,"Asia/Tokyo",CreditLimitUsageStart.TRANSACTION_DATE)))}
                 ui.waitUntil(10000){vm.creditLimitState.value?.configs?.count{it.accountId==card}==index+1}
-                val expected=when(sharing) {
-                    CreditLimitSharing.TOTAL_ONLY->if(language=="ja")"分割・リボが共用する総枠 ¥100,000"else"分期与循环还款共用总额度 ¥100,000"
-                    CreditLimitSharing.SEPARATE_CAPS->if(language=="ja")"各個別枠も総枠の制限を受け、合算して利用できません。"else"各子额度仍受总额度约束，不能相加使用。"
-                    CreditLimitSharing.SHARED_SUBPOOL->if(language=="ja")"共通の個別枠は総枠の内枠です。分割・リボで共用します。"else"共用子额度包含在总额度内，分期与循环还款共同使用。"
+                val subLimits=when(sharing) {
+                    CreditLimitSharing.TOTAL_ONLY->emptyMap()
+                    CreditLimitSharing.SEPARATE_CAPS->mapOf("INSTALLMENT" to "≈ ¥78,000","REVOLVING" to "≈ ¥57,000")
+                    CreditLimitSharing.SHARED_SUBPOOL->mapOf("SHARED" to "≈ ¥65,000")
                 }
-                ui.waitUntil(10000){ui.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithTag("finance-limit-relationship").assert(hasAnyDescendant(hasText(expected)))
+                for(tag in listOf("INSTALLMENT","REVOLVING","SHARED")) {
+                    val expected=subLimits[tag]
+                    ui.waitUntil(10000){ui.onAllNodesWithTag("limit-sub-$tag").fetchSemanticsNodes().isNotEmpty()==(expected!=null)}
+                    if(expected!=null)ui.onNodeWithTag("limit-sub-$tag").assert(hasAnyDescendant(hasText(expected)))
+                }
                 ui.onAllNodes(hasText("¥100,000",substring=true) and hasAnyAncestor(hasTestTag("limit-estimate"))).assertCountEquals(1)
                 val suffix=sharing.name.lowercase().replace('_','-')
                 ui.onNodeWithTag("limit-estimate").performScrollTo();shot("$theme-$language-limit-$suffix")
@@ -199,9 +203,9 @@ class CreditLimitFlowTest {
             shot("$theme-$language-stage9-total-only")
             val obs=vm.creditLimitState.value!!.observations.single()
             tapTag("limit-adopt-${obs.id}")
-            val label=if(language=="ja")"確認根拠（同じ対象の上限・実使用額・共通枠制限・回復条件）" else "核实依据（同一范围的上限、实际占用、共享限制及恢复条件）"
+            val label=if(language=="ja")"確認根拠" else "核实依据"
             textField(label).performScrollTo().performTextReplacement("10/15 · JPY 2,200")
-            textField(if(language=="ja")"総使用額の基準・不明は空欄" else "总占用基准 / 未知留空").performScrollTo().performTextReplacement("2200")
+            textField(if(language=="ja")"現在の利用中の額" else "当前已用").performScrollTo().performTextReplacement("2200")
             tapTag("limit-preview");ui.onNodeWithTag("limit-confirm").assertExists()
             shot("$theme-$language-stage9-adoption-preview");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value && vm.creditLimitState.value?.configs?.size==2}

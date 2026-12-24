@@ -94,10 +94,9 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
     }
 }
 
-@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("查看完整依据","すべての根拠を見る"),content:@Composable ColumnScope.()->Unit) {
+@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),content:@Composable ColumnScope.()->Unit) {
     var expanded by remember{mutableStateOf(false)}
-    YButton(title+if(expanded)" −"else" +",{expanded=!expanded},Modifier.testTag(tag))
-    if(expanded)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp),content=content)
+    YDisclosure(title,expanded,{expanded=!expanded},toggleTag=tag,content=content)
 }
 
 /** Notes share the flow paper; only an objects heading gets a small divider tab. */

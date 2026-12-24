@@ -169,13 +169,13 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.size==2}
             tapTag("finance-pay-bill-$second");paid.assertTextEquals("1000")
             ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected();assertNull(vm.error.value)
             tapTag("finance-tab-overview");tapTag("finance-overview-repay")
             paid.assertTextEquals("1000")
             ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
             if(visualEnabled())showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-single-remaining")
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
         }
     }
 
@@ -352,7 +352,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
             tapTag(paid);field.assertTextEquals("2999")
             showSection("financial-draft-status");shot("$prefix-edit-resumed")
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
             ui.runOnIdle{vm.navigate("reminders")}
             ui.onNodeWithTag("important-payment-bill:$card:$due:$bank:JPY").assertDoesNotExist()
             assertNull(vm.error.value)
@@ -393,7 +393,7 @@ class FinancialRepaymentFlowTest {
                 assertEquals(event,input.eventId);assertEquals(bank,input.sourceAccountId)
                 assertEquals(bill,input.allocations.single().billId);assertEquals(3000L,input.paid.minor)
                 top();shot("$theme-$language-6-$entry")
-                if(!fromBank){tapTag("finance-flow-back");tapTag("financial-draft-discard")}
+                if(!fromBank){tapTag("finance-flow-back");discardFinancialDraft(ui)}
             }
             ui.runOnIdle{vm.navigate("home")}
             tapTag("outlook-group-$card:2026-10-14:$bank:JPY")
@@ -419,7 +419,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
             assertEquals(120L,vm.financialLedgerReview.value!!.change!!.repayment!!.unexplainedMinor)
             top();shot("$theme-$language-6-difference")
-            tapTag("finance-flow-back");tapTag("financial-draft-discard")
+            tapTag("finance-flow-back");discardFinancialDraft(ui)
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card)
             ui.onNodeWithTag("finance-overview-next").assertDoesNotExist()
             ui.onNodeWithTag("finance-overdue-"+bill).scrollIfScrollable()

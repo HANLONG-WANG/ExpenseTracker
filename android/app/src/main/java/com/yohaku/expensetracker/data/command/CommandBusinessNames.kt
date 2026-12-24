@@ -22,7 +22,7 @@ private val financeCommandLabels=mapOf(
     "financialBatchRevolving.apply" to ("记录批量转为循环还款" to "一括リボ変更を記録"),"financialBatchRevolving.undo" to ("撤销这次批量转换记录" to "この一括変更の記録を取り消す"),
     "financialBorrowing.save" to ("记录借入与合同" to "借入と契約を記録"),"financialRepayment.save" to ("记录实扣及推导清偿" to "実出金と算出した返済を記録"),
     "financialRepayment.confirm" to ("确认清偿与本金分配" to "返済と元金充当を確定"),"financialContract.linkPlan" to ("关联合同与计划" to "契約とプランを関連付け"),
-    "creditLimit.save" to ("设置额度与占用基准" to "利用枠と使用額基準を設定"),"creditLimitGroup.save" to ("保存共享额度组" to "共通利用枠を保存"),
+    "creditLimit.save" to ("设置额度与已用额度" to "利用枠と利用中の額を設定"),"creditLimitGroup.save" to ("保存共享额度组" to "共通利用枠を保存"),
     "creditLimitRecovery.confirm" to ("确认平台恢复额度" to "返済先の利用枠回復を確認"),"creditLimitRecovery.void" to ("作废额度恢复确认" to "利用枠回復の確認を無効化"),
     "creditLimitObservation.record" to ("记录平台可用额度" to "返済先の利用可能枠を記録"),"financialDraft.reclassify" to ("迁移金融草稿分类" to "金融下書きのカテゴリを移行")
 )

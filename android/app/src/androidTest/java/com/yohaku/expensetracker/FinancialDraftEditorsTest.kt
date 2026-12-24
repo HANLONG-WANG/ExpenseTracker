@@ -70,7 +70,7 @@ class FinancialDraftEditorsTest {
                 }
             }}}
             val cases=listOf(
-                "RULE" to "金融取引のタイムゾーン", "MANUAL" to "プラン名", "PREDICTION" to "プラン名", "POOL" to "プラン名", "ARRANGEMENT" to "新プラン名", "BORROW" to "契約名", "REPAY" to "実出金総額 · JPY", "BILL" to "既知の合計", "LIMIT_CONFIG" to "総枠・不明は空欄", "LIMIT_GROUP" to "共通枠の名前", "LIMIT_FACT" to "返済先の利用可能額", "EXPECTED" to "収入予定名", "ARRIVAL" to "実入金額 · JPY")
+                "RULE" to "金融取引のタイムゾーン", "MANUAL" to "プラン名", "PREDICTION" to "プラン名", "POOL" to "プラン名", "ARRANGEMENT" to "新プラン名", "BORROW" to "契約名", "REPAY" to "実出金総額 · JPY", "BILL" to "既知の合計", "LIMIT_CONFIG" to "総枠", "LIMIT_GROUP" to "名前", "LIMIT_FACT" to "利用可能額", "EXPECTED" to "収入予定名", "ARRIVAL" to "実入金額 · JPY")
             for((kind,label) in cases) {
                 ui.runOnIdle{screen=kind}
                 val field=ui.onNodeWithTag("field-$label")
@@ -89,7 +89,7 @@ class FinancialDraftEditorsTest {
                     ui.onNodeWithTag("repay-basis-1").assertIsSelected()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")
                 }
-                ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()
+                discardFinancialDraft(ui)
                 ui.waitUntil(10000){screen==null&&!vm.busy.value}
             }
             for((theme,language) in testLooks(this)){
@@ -118,7 +118,7 @@ class FinancialDraftEditorsTest {
                         val updated=repo.json.decodeFromString<RepaymentDraft>(repo.json.decodeFromString<String>(payload.toString()))
                         assertEquals(if(index==0)"10000" else "4000",updated.rows.single().principal)
                     }
-                    ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()
+                    discardFinancialDraft(ui)
                     ui.waitUntil(10000){screen==null&&!vm.busy.value}
                 }
             }

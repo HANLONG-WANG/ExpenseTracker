@@ -133,14 +133,14 @@ internal suspend fun financeUsageFact(step:CommandStep,run:CommandRun,effect:Ste
     val source=check?.let{listOfNotNull(observation?.observedAt,observation?.scope,observation?.let{o->Money(currency,o.availableMinor).display()},
         it.movement?.date,it.movement?.total?.let{n->Money(currency,n).display()},it.evidence).joinToString(" · ",prefix=" · ")}.orEmpty()
     val decision=when(check?.decision){
-        LimitBasisDecision.ADOPT_OBSERVATION->"采纳平台观察" to "返済先の確認値を採用"
+        LimitBasisDecision.ADOPT_OBSERVATION->"采用平台显示的可用额" to "返済先の利用可能額を採用"
         LimitBasisDecision.ALREADY_INCLUDED->"补记已含" to "遡及記録は反映済み"
         LimitBasisDecision.NOT_INCLUDED->"补记未含" to "遡及記録は未反映"
         null->"" to ""
     }
     return financeFact(step,run,effect,encoded(v),v.accountId,v.usedTotalMinor,v.basisDate,
-        "我已核对占用基准：总占用 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。${decision.first}$source",
-        "使用額基準を確認しました：総使用額 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。${decision.second}$source")
+        "我已核对已用额度：共 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。${decision.first}$source",
+        "利用中の額を確認しました：合計 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。${decision.second}$source")
 }
 
 internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
