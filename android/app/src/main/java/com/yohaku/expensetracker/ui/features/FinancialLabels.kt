@@ -37,7 +37,7 @@ import com.yohaku.expensetracker.ui.theme.word
     "PRINCIPAL_FIRST"->word("先本金，后费用","元金から手数料の順")
     "BILL_CLOSING"->word("本期计费截止余额","当期計算終了時点の残高")
     "PAYMENT_DATE"->word("实际还款日恢复","実際の返済日に回復")
-    "PLATFORM_CONFIRMATION"->word("平台确认清偿后恢复","返済先の確認後に回復")
+    "PLATFORM_CONFIRMATION"->word("平台确认还款后恢复","返済先の確認後に回復")
     "TOTAL_AMOUNT"->word("已知总费用","既知の総手数料")
     "TOTAL_RATE"->word("本金 × 总费率","元金×総料率")
     "PER_HUNDRED_TABLE"->word("每100单位费用表","100通貨単位当たり手数料表")

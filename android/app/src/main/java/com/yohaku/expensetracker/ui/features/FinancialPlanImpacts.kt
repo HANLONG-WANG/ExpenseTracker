@@ -12,12 +12,8 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun FinancialLedgerPlanImpacts(r:FinancialLedgerReview) {
-    r.repaymentInput?.let{input->
-        val unallocated=r.unallocatedPrincipalMinor
-        if(unallocated>0)YText(word("还没选算在哪期的已还本金：","充当先が未定の返済元金：")+Money(Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency),unallocated).display(),12,color=LocalYohaku.current.warm)
-    }
     if(r.planImpacts.isEmpty())return
-    ThemeSection(word("对还款计划的影响","返済プランへの影響"))
+    if(r.repaymentInput==null)ThemeSection(word("对还款计划的影响","返済プランへの影響"))
     r.planImpacts.forEach{impact->FinancialReviewSection(impact.original.name,Modifier.testTag("finance-plan-impact-${impact.original.id}")) {
         val currency=Currency.valueOf(impact.original.currency)
         val before=impact.originalBills.filter{it.active}

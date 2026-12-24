@@ -25,14 +25,14 @@ import java.time.YearMonth
     "INSTALLMENT"->word("分期","分割払い")
     "REVOLVING"->word("循环还款","リボ払い")
     "ACCOUNT_RULE"->word("采用本卡自动循环还款设置","カードの自動リボ設定を適用")
-    else->word("尚未确认","未確認")
+    else->word("未确认","未確認")
 }
 internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):EntryDraft {
     val next=d.copy(cardPaymentChoice=choice,cardPaymentRecheck=false,cardPaymentPeriods=if(choice=="INSTALLMENT")d.cardPaymentPeriods else "")
     return if(statementMonthMode(next)==null)next.copy(cardBillingMonth=null)else next
 }
-@Composable internal fun cardPaymentOptions()=CardPaymentChoice.entries.map{it.name as String? to cardPaymentLabel(it.name)}+listOf(null to word("尚未确认 · 尚未排期","未確認・支払日未定"))
-@Composable internal fun cardPaymentInfo()=word("记录平台当前的付款方式，不确定时选“尚未确认”；在这里选择不会替你向发卡方办理变更。","カード会社での現在の支払方法を記録します。不明なら「未確認」を選び、ここで選んでもカード会社の手続きは行われません。")
+@Composable internal fun cardPaymentOptions()=CardPaymentChoice.entries.map{it.name as String? to cardPaymentLabel(it.name)}+listOf(null to word("未确认","未確認"))
+@Composable internal fun cardPaymentInfo()=word("记录平台当前的付款方式，不确定时选“未确认”；在这里选择不会替你向发卡方办理变更。","カード会社での現在の支払方法を記録します。不明なら「未確認」を選び、ここで選んでもカード会社の手続きは行われません。")
 @Composable private fun cardPaymentField()=word("平台当前付款方式","現在の支払方法")
 /** The method as its own field, for forms whose account sits elsewhere. */
 @Composable internal fun CardPaymentFields(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit) {

@@ -79,7 +79,7 @@ internal fun deriveRepaymentClearing(input:FinancialRepaymentInput,debt:Currency
     val allocations=input.allocations.map{row->
         if(row in explicit)return@map row
         if(listOf(row.principalMinor,row.interestMinor,row.feeMinor).any{it!=null})
-            return cash("请补齐目标的清偿组成 / 充当先の内訳を補ってください")
+            return cash("请补齐这一项的本金、利息和费用 / 充当先の内訳を補ってください")
         val (proposal,order)=suggestions[row.billId]?:return cash("请补充账单或合同的本金与息费 / 請求・契約の元金と利息・手数料を入力してください")
         val due=proposal.paid
         val total=listOf(proposal.principal,proposal.interest,proposal.fee).knownTotal()
@@ -223,7 +223,7 @@ internal fun FinancialReviewState.periodClearingPlan(input:FinancialRepaymentInp
         return PeriodClearingPlan(period.copy(principal=Money(unit,credit),interest=zero,fee=zero),
             note="本期息费均为零，实扣已计入本期未分配本金。 / 当期の利息・手数料はゼロのため、支払額を当期の未充当元金に計上します。")
     }
-    return pending("本期含息费，尚不清楚这次付款抵了哪笔账单。可指定账单、填写本金与息费，或在余款实扣后合并清偿。 / 当期には利息等があり、今回の充当先が不明です。請求を選ぶか内訳を入力するか、残額の引落後にまとめて精算できます。")
+    return pending("本期含息费，尚不清楚这次付款抵了哪笔账单。可指定账单、填写本金与息费，或等余款扣款后一起结算。 / 当期には利息等があり、今回の充当先が不明です。請求を選ぶか内訳を入力するか、残額の引落後にまとめて精算できます。")
 }
 
 /** Bookkeeping attribution only, for debits that jointly cover every component exactly. */

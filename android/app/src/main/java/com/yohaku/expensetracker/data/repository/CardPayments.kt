@@ -65,11 +65,11 @@ private suspend fun LedgerRepository.chosenCardPayment(event:EventEntity,draft:E
     var month:String?=null;var fee:Long?=null
     if(choice==CardPaymentChoice.BONUS) {
         val date=single?.takeIf{bonusPaymentIssues(it.bonusPayments).isEmpty()}?.let{bonusPaymentDate(LocalDate.parse(event.date),it.bonusPayments)}
-        require(date!=null){"需补齐ボーナス払い设置 / ボーナス払い設定の補完が必要です"}
+        require(date!=null){"请先填写奖金月付款的设置 / 先にボーナス払いの設定を入力してください"}
         month=YearMonth.from(date).toString()
     }
     if(choice==CardPaymentChoice.DEFERRED) {
-        require(single?.billing?.issues()?.isEmpty()==true){"需补齐一次付规则 / 一括払い条件の補完が必要です"}
+        require(single?.billing?.issues()?.isEmpty()==true){"请先填写一次付的账单日与扣款日 / 先に一括払いの締日と引落日を入力してください"}
         month=YearMonth.parse(draft.cardPaymentMonth).toString()
         deferredPaymentDate(LocalDate.parse(event.date),YearMonth.parse(month),single.billing!!)
         fee=draft.cardPaymentFee.takeIf{it.isNotBlank()}?.let{Money.parse(it,Currency.valueOf(account.currency)).minor}
@@ -79,7 +79,7 @@ private suspend fun LedgerRepository.chosenCardPayment(event:EventEntity,draft:E
 }
 
 internal fun recordedSinglePaymentDate(event:EventEntity,rule:FinancialRuleVersion):LocalDate=when(event.cardPaymentChoice) {
-    "BONUS"->requireNotNull(rule.billing).paymentCandidate(requireNotNull(bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)){"需补齐ボーナス払い设置 / ボーナス払い設定の補完が必要です"})
+    "BONUS"->requireNotNull(rule.billing).paymentCandidate(requireNotNull(bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)){"请先填写奖金月付款的设置 / 先にボーナス払いの設定を入力してください"})
     "DEFERRED"->deferredPaymentDate(LocalDate.parse(event.date),YearMonth.parse(event.cardPaymentMonth!!),rule.billing!!)
     else->event.cardBillingMonth?.let { month->
         val billing=requireNotNull(rule.billing)

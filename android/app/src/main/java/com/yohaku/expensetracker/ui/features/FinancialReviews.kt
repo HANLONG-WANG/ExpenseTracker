@@ -92,7 +92,7 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
         ConfirmationImpactFacts("rule.impact",r.periods,r.issues,r.retainedFacts,Currency.valueOf(account.currency))
     }
     r.rule.billingBaseId?.let{id->r.before.finance.storedRules.single{it.id==id}.let{base->
-        YText(word("引用账户基础账期","参照する口座共通条件")+" · v"+base.version+" · "+base.effectiveFrom,12)
+        YText(word("沿用账户的账单日设置（${md(base.effectiveFrom)} 起）","口座の締日設定を使用（${md(base.effectiveFrom)} から）"),12)
     }}
     r.rule.revolving?.percentagePayment?.let{p->
         val c=Currency.valueOf(account.currency)
@@ -104,7 +104,7 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
             p.tiers.forEach{tier->RecordFacts(listOf((tier.upToMinor?.let{"≤ "+Money(c,it).display()}?:word("剩余档","最終区分")) to (tier.rate.toBigDecimal().movePointRight(2).toPlainString()+"%")))}
         }
     }
-    BillingExample(r.rule.billing,r.rule.effectiveFrom,r.before.ledger)
+    BillingExample(r.rule.billing,r.rule.effectiveFrom)
     when(val readiness=r.readiness) {
         is RuleReadiness.Incomplete->{
             val explained=r.issues.map(::ruleIssueKey).toSet()

@@ -131,7 +131,7 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
         {it?.let{r->onChange(billing.with(r))}},Modifier.testTag("billing-rest-day"),info=word("银行营业日按日本的周末和节假日计算。","銀行営業日は日本の土日・祝日で計算します。"))
     YSelect(word("付款账户","引落口座"),billing.paymentAccountId,listOf(null to word("选择账户","口座を選択"))+
         s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange(billing.copy(paymentAccountId=it))})
-    BillingExample(billing,date,s)
+    BillingExample(billing,date)
 }
 
 private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
