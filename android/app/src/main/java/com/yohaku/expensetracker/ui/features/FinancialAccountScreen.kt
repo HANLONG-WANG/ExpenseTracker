@@ -307,7 +307,7 @@ import kotlinx.serialization.encodeToString
         FinancialDirectoryRow("history-rules",word("计算规则的修改","計算条件の変更")){history=true;navigate("rules",returnTo="manage/history")}
         FinancialDirectoryRow("history-limits",word("额度设置的修改","利用枠設定の変更")){navigate("limits",returnTo="manage/history")}
         finance.plans.filter{it.accountId==account.id&&it.mode!="SINGLE"}.forEach{plan->
-            FinancialDirectoryRow("history-plan-${plan.id}",plan.name){planHistory=plan.id}
+            FinancialDirectoryRow("history-plan",plan.name,"finance-plan-history-${plan.id}"){planHistory=plan.id}
         }
     }else if(tab=="plans") {
         val plans=finance.plans.filter{it.accountId==account.id&&it.active&&(it.mode!="SINGLE"||it.origin=="OPENING")}
@@ -335,7 +335,7 @@ import kotlinx.serialization.encodeToString
         confirming=bill
     },{parent->reconciliationParents=listOfNotNull(context.targetId);resumedDraft=null;reconciliationPlan=parent},onPlanSaved=::planSaved,onPool={id->batchPoolReturn=context.targetId;resumedDraft=null;poolTarget=id.orEmpty()})}
     batchDate?.let{date->BatchRevolvingEditor(s,account,finance,date,vm,{batchDate=null},{id->batchPoolReturn=date;batchDate=null;poolTarget=id.orEmpty()})}
-    poolTarget?.let{id->FinancialPoolEditor(s,account,finance,finance.plans.firstOrNull{it.id==id},vm,{poolTarget=null;batchDate=batchPoolReturn;batchPoolReturn=null;arrangementPlan=arrangementReturn;arrangementReturn=null;poolPaymentPlan=poolPaymentReturn;poolPaymentReturn=null},{bill->poolBillReturn=id;poolTarget=null;confirming=bill})}
+    poolTarget?.let{id->FinancialPoolEditor(s,account,finance,finance.plans.firstOrNull{it.id==id},vm,{poolTarget=null;batchDate=batchPoolReturn;batchPoolReturn=null;arrangementPlan=arrangementReturn;arrangementReturn=null;poolPaymentPlan=poolPaymentReturn;poolPaymentReturn=null},{bill->poolBillReturn=id;poolTarget=null;confirming=bill},onRule={poolTarget=null;navigate("rules",returnTo="plans");editMode=(if(account.type==AccountType.CREDIT.name)FinanceMode.REVOLVING else FinanceMode.CREDIT_LINE).name})}
     poolPaymentPlan?.let{id->finance.plans.firstOrNull{it.id==id&&it.active&&it.origin=="POOL"}?.let{plan->FinancialPoolPaymentEditor(s,account,finance,plan,vm,{poolPaymentPlan=null},{poolPaymentReturn=id;poolPaymentPlan=null;poolTarget=id},{bill->poolPaymentReturn=id;poolPaymentPlan=null;confirming=bill})}}
     reconciliationPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{plan->FinancialReconciliationEditor(s,account,finance,plan,vm,{reconciliationPlan=reconciliationParents.lastOrNull();reconciliationParents=reconciliationParents.dropLast(1)},{bill->reconciliationReturn=id;reconciliationPlan=null;confirming=bill},{parent->reconciliationParents=reconciliationParents+id;reconciliationPlan=parent})}}
     arrangementPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialArrangementEditor(s,account,finance,it,vm,{arrangementPlan=null},{pool->arrangementReturn=id;arrangementPlan=null;poolTarget=pool},{bill->arrangementReturn=id;arrangementPlan=null;confirming=bill})}}
@@ -357,7 +357,7 @@ import kotlinx.serialization.encodeToString
         onRule={mode,date->debtReason=null;ruleSourceDate=date;navigate("rules",returnTo="overview");editMode=mode},
         onPlan={id->debtReason=null;if(id==null){openingBill=true;manual=true} else navigate("plans/$id",returnTo="overview")},
         onBill={id->debtReason=null;val b=finance.bills.first{it.id==id};navigate("plans/${b.planId}/$id");periodReturn="overview"})}
-    if(addArrangement)FinancialAddArrangement(account,{addArrangement=false;if(createContract!=null){contractLink=createContract;createContract=null}},{addArrangement=false;manual=true},{addArrangement=false;prediction=""},{addArrangement=false;poolTarget=finance.plans.firstOrNull{it.accountId==account.id&&it.active&&it.origin=="POOL"}?.id?:""},contract=createContract!=null)
+    if(addArrangement)FinancialAddArrangement({addArrangement=false;if(createContract!=null){contractLink=createContract;createContract=null}},{addArrangement=false;manual=true},{addArrangement=false;prediction=""},{addArrangement=false;poolTarget=finance.plans.firstOrNull{it.accountId==account.id&&it.active&&it.origin=="POOL"}?.id?:""},contract=createContract!=null)
     contractLink?.let{id->finance.contracts.firstOrNull{it.id==id}?.let{c->
         FinancialContractPlanPicker(s,finance,c,vm,createdPlan,{contractLink=null},{createContract=c.id;contractLink=null;addArrangement=true},
             {p->vm.execute(onSuccess={vm.haptic(Haptic.Done);contractLink=null;createdPlan=null}){vm.repository.linkFinancialContractPlan(s.book.id,c.id,p)}})

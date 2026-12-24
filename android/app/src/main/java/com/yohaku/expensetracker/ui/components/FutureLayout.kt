@@ -16,13 +16,13 @@ import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
 
-@Composable internal fun FutureTimelineRow(id:String,date:String,name:String,account:String,amount:String,note:String,atRisk:Boolean=false,last:Boolean=false,details:@Composable ColumnScope.()->Unit={}) {
+@Composable internal fun FutureTimelineRow(id:String,date:String,name:String,account:String,amount:String,note:String,atRisk:Boolean=false,last:Boolean=false,onClick:(()->Unit)?=null,details:@Composable ColumnScope.()->Unit={}) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=LocalConfiguration.current.screenWidthDp<=360
     val day=LocalDate.parse(date)
     val frame=if(objects)Modifier.drawBehind{drawRoundRect(Color(0x24c6aa80),Offset(0f,3.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))}.background(if(atRisk)Color(0xfffff3dd)else Color(0xfffff8e8),RoundedCornerShape(14.dp)).border(1.dp,if(atRisk)Color(0xffd7b185)else Color(0xffe3cda8),RoundedCornerShape(14.dp)).padding(horizontal=11.dp,vertical=12.dp)
         else Modifier.drawBehind{if(journal||!last)drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=if(journal)PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))else null)}.padding(vertical=14.dp)
-    Column(Modifier.fillMaxWidth().testTag("future-occurrence-$id").then(if(atRisk&&!objects)Modifier.drawBehind{drawLine(t.warm,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=9.dp)else Modifier).then(frame)) {
+    Column(Modifier.fillMaxWidth().testTag("future-occurrence-$id").then(if(onClick!=null)Modifier.clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)else Modifier).then(if(atRisk&&!objects)Modifier.drawBehind{drawLine(t.warm,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=9.dp)else Modifier).then(frame)) {
         Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp),verticalAlignment=Alignment.Top) {
             // Date block reads like a calendar tab: month, day, weekday — never the bare "MM\ndd" stack.
             val dateFrame=when(t.id) {
@@ -39,7 +39,7 @@ import java.time.LocalDate
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 YText(name,if(narrow)12 else if(journal)15 else 13,weight=if(journal)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=1.45f)
                 YText(account,if(!narrow&&journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
-                YText(note,if(!narrow&&journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
+                if(note.isNotEmpty())YText(note,if(!narrow&&journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
             }
             // Long amounts move below on narrow or large-text screens instead of squeezing the name.
             if(!narrow&&LocalDensity.current.fontScale<=1.1f)YText(amount,if(objects)14 else 16,number=true)
@@ -73,5 +73,22 @@ import java.time.LocalDate
             YText(note,if(journal)13 else 12,color=t.muted,lineHeightMultiplier=1.5f)
         }
         YMark("next",Modifier.size(15.dp),if(journal)t.warm else t.muted)
+    }
+}
+
+/** One of the two figures a future page opens with. The state is part of the label, so a warning never rests on colour alone. */
+@Composable internal fun FutureSummaryCard(tag:String,label:String,amount:String,note:String,warning:Boolean,modifier:Modifier=Modifier,amountTag:String="",isText:Boolean=false,onClick:(()->Unit)?=null) {
+    val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
+    val ink=if(warning)t.warm else t.accent
+    val shape=RoundedCornerShape(topStart=18.dp,topEnd=18.dp,bottomEnd=24.dp,bottomStart=18.dp)
+    val frame=when(t.id) {
+        "magazine"->Modifier.drawBehind{drawLine(if(warning)t.warm else t.ink,Offset.Zero,Offset(size.width,0f),3.dp.toPx());drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=12.dp,bottom=12.dp)
+        "journal"->Modifier.rotate(if(warning)-.7f else .5f).background(if(warning)Color(0xfffff0dc)else Color(0xfffff8e4)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))}.padding(13.dp)
+        else->Modifier.background(if(warning)Color(0xfff4e0c2)else Color(0xffe8ebda),shape).padding(14.dp)
+    }
+    Column(modifier.testTag(tag).then(if(onClick!=null)Modifier.clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)else Modifier).then(frame),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        YText(label,t.type.label,Modifier.testTag("$tag-status"),color=t.muted,lineHeightMultiplier=1.45f)
+        YText(amount,if(isText)if(journal)20 else 17 else if(journal)25 else 23,Modifier.testTag(amountTag.ifEmpty{"$tag-amount"}),number=!isText,color=ink,lineHeightMultiplier=1.3f)
+        if(note.isNotEmpty())YText(note,t.type.label,color=t.muted,lineHeightMultiplier=1.45f)
     }
 }

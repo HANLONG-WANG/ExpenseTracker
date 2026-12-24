@@ -85,13 +85,13 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 }
 
 /** Settings of the account itself, behind the page's ⋯. */
-@Composable internal fun AccountMenu(a:AccountEntity,vm:AppViewModel,onEdit:()->Unit,onManage:()->Unit) {
+@Composable internal fun AccountMenu(a:AccountEntity,vm:AppViewModel?,onEdit:()->Unit,onManage:()->Unit) {
     var balances by rememberSaveable(a.id){mutableStateOf(false)}
-    YMenuButton(word("账户设置","口座の設定"),listOf(
+    YMenuButton(word("账户设置","口座の設定"),listOfNotNull(
         YMenuItem(word("编辑账户","口座を編集"),"account-detail-edit",onClick=onEdit),
-        YMenuItem(word("实际余额记录","実際の残高の記録"),"balance-observations"){balances=true},
+        YMenuItem(word("实际余额记录","実際の残高の記録"),"balance-observations"){balances=true}.takeIf{vm!=null},
         YMenuItem(if(a.active)word("停用或删除","停止・削除")else word("启用或删除","再開・削除"),"account-manage",onClick=onManage)),Modifier.testTag("account-menu"))
-    if(balances)AccountBalanceHistory(a,vm){balances=false}
+    if(balances&&vm!=null)AccountBalanceHistory(a,vm){balances=false}
 }
 
 @Composable internal fun AccountRecentRows(s:BookSnapshot,a:AccountEntity,onRecord:(EventEntity)->Unit,onAll:()->Unit) {

@@ -119,7 +119,7 @@ class FinancialFlowTest {
             alignFinancialFlowSection(ui,"finance-comparison-changes-only")
             ui.onNodeWithTag("finance-comparison-delta-2026-11-27").assertTextEquals("−¥6,600")
             ui.onNodeWithTag("finance-comparison-delta-2026-12-27").assertTextEquals("+¥3,400")
-            ui.onNodeWithTag("finance-comparison-before-2026-12-27").assertTextEquals("—")
+            ui.onNodeWithTag("finance-comparison-before-2026-12-27").assertTextEquals(text("无","なし"))
             shot("$theme-$language-comparison-changed-dates")
             tapTag("finance-comparison-changes-only")
             shot("$theme-$language-comparison-all-dates")
@@ -393,7 +393,7 @@ class FinancialFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules")
             tapTag("finance-edit-SINGLE")
-            val closing=text("结账日（1—31）","締日（1〜31）")
+            val closing=text("结账日","締日")
             textField(closing).performScrollTo().performTextReplacement("30")
             // Finish input before scrolling away: the IME's focus scroll otherwise races performScrollTo.
             androidx.test.espresso.Espresso.closeSoftKeyboard()
@@ -408,7 +408,7 @@ class FinancialFlowTest {
             val otherLanguage=if(language=="zh")"ja"else "zh"
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==otherLanguage&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
-            textField(if(language=="zh")"締日（1〜31）"else "结账日（1—31）").assertTextEquals("30")
+            textField(if(language=="zh")"締日"else "结账日").assertTextEquals("30")
             tapTag("finance-flow-close");ui.runOnIdle{vm.navigate("settings")};tapTag(if(language=="ja")"language-1" else "language-0");tapTag("page-back")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==language&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
@@ -605,7 +605,7 @@ class FinancialFlowTest {
             openFinancialPeriod(ui,vm,first.id);tapTag("finance-validate-bill-${first.id}")
             ui.waitUntil(10000){vm.financialState.value?.ruleValidationStatus(ruleId)=="DIFFERENT"&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules")
-            ui.onNodeWithTag("finance-validation-$ruleId").assertTextEquals(text("与实际账单存在差异","実際の請求と差異あり"))
+            ui.onNodeWithTag("finance-validation-$ruleId").assertTextEquals(text("与账单有差异","請求と差異あり"))
             runBlocking {
                 val snapshot=repo.snapshot(repo.dao.book(book)!!).first()
                 assertEquals(1,snapshot.events.size)

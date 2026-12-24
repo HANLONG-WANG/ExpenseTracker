@@ -95,7 +95,7 @@ import java.time.*
         if(waiting.size>3&&!all)YLink(word("全部 ${waiting.size} 条","全 ${waiting.size} 件"),{all=true},Modifier.testTag("finance-pending-all"))
     }
     if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan)
-    FinancialLoanModes(s,a,f,onPlan,onMovements)
+    FinancialLoanDirectory(s,a,f,onPlan,onMovements)
 }
 
 /** Everything about this account that waits for the user, right under its balance. */

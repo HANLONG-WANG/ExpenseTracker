@@ -100,7 +100,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun FinancialDirectoryRow(id: String, title: String, onOpen: () -> Unit) {
+@Composable internal fun FinancialDirectoryRow(id: String, title: String, tag: String = "finance-manage-$id", onOpen: () -> Unit) {
     val t = LocalYohaku.current
     val surface = when (t.id) {
         "journal" -> Modifier.background(t.surface).drawBehind {
@@ -110,7 +110,7 @@ import com.yohaku.expensetracker.ui.theme.*
         "objects" -> Modifier.background(t.surface, RoundedCornerShape(12.dp))
         else -> Modifier
     }
-    Row(Modifier.fillMaxWidth().testTag("finance-manage-$id").clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (t.id == "journal") YText("·", 14, Modifier.width(22.dp), color = t.accent)
         YText(title, 15, Modifier.weight(1f))
         YText(if (t.id == "objects") "▸" else "→", 16, color = t.accent)

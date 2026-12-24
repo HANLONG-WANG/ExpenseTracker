@@ -12,7 +12,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 /** One bill's payment state: two labels, what is paid and still due, the payments themselves. A stale plan is recalculated before anything new is recorded against it. */
-@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement",onRecalculate:(()->Unit)?=null) {
+@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement",docked:Boolean=false,onRecalculate:(()->Unit)?=null) {
     val bill=row.bill
     val currency=Currency.valueOf(row.plan.currency)
     val allocated=s.repaymentAllocations.filter{it.billId==bill.id}.map{it.eventId}.toSet()
@@ -39,8 +39,12 @@ import com.yohaku.expensetracker.ui.theme.*
     payments.forEach{e->FinancialCompactRow(md(e.date),s.accountMoney(e).display(),"","$prefix-payment-${bill.id}-${e.id}"){onPayment(e)}}
     val payTag=if(prefix=="statement")"statement-repay-${bill.id}"else "finance-pay-bill-${bill.id}"
     val due=row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L
+    @Composable fun record() {
+        if(due)YButton(if(pending&&row.cashRequiredMinor==null)word("记录另一笔还款","別の返済を記録")else word("记录还款","返済を記録"),{onPay(bill.id)},Modifier.testTag(payTag),primary=true)
+    }
+    @Composable fun actions(content:@Composable ()->Unit)=if(docked)PageDock("finance-period-dock",content)else content()
     if(onRecalculate!=null) {
-        YButton(word("重新计算","再計算"),onRecalculate,Modifier.fillMaxWidth().testTag("$prefix-recalculate-${bill.id}"),primary=true)
+        actions{YButton(word("重新计算","再計算"),onRecalculate,Modifier.testTag("$prefix-recalculate-${bill.id}"),primary=true)}
         if(due)YLink(word("记录还款","返済を記録"),{onPay(bill.id)},Modifier.testTag(payTag))
-    }else if(due)YButton(if(pending&&row.cashRequiredMinor==null)word("记录另一笔还款","別の返済を記録")else word("记录还款","返済を記録"),{onPay(bill.id)},Modifier.testTag(payTag),primary=true)
+    }else if(due)actions{record()}
 }

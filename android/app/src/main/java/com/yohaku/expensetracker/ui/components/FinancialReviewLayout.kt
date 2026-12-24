@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -94,9 +95,9 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
     }
 }
 
-@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),content:@Composable ColumnScope.()->Unit) {
-    var expanded by remember{mutableStateOf(false)}
-    YDisclosure(title,expanded,{expanded=!expanded},toggleTag=tag,content=content)
+@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),summary:String="",info:String?=null,content:@Composable ColumnScope.()->Unit) {
+    var expanded by rememberSaveable(tag){mutableStateOf(false)}
+    YDisclosure(title,expanded,{expanded=!expanded},summary=summary,info=info,toggleTag=tag,content=content)
 }
 
 /** Notes share the flow paper; only an objects heading gets a small divider tab. */

@@ -68,7 +68,7 @@ class RepaymentCardPresentationTest {
         fun refresh(){val next=snapshot();val finance=graph();ui.runOnIdle{s.value=next;f.value=finance}}
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=s.value.accounts.first{it.id==(if(scene.value=="loan")loan else card)}
-            if(scene.value=="detail")AccountDetail(s.value,account,{},{},today=today)
+            if(scene.value=="detail")AccountDetail(s.value,account,{},today=today)
             else key(scene.value){Column(Modifier.fillMaxSize().safeDrawingPadding().padding(pageContentPadding()).verticalScroll(rememberScrollState())){
                 when(scene.value){
                     "accounts"->AccountsScreen(s.value,{},{},today=today)
@@ -76,7 +76,7 @@ class RepaymentCardPresentationTest {
                         AccountCard(s.value,s.value.accounts.first{it.id==card},0,{},today)
                         AccountCard(s.value,s.value.accounts.first{it.id==loan},1,{},today)
                     }
-                    else->FinancialAccountLead(s.value,account,s.value.financialAccountSummary(f.value,account.id,today.toString()),today.toString(),null)
+                    else->FinancialAccountLead(s.value,account,today.toString())
                 }
             }}
         }}
@@ -100,7 +100,7 @@ class RepaymentCardPresentationTest {
         refresh()
         for((t,l) in testLooks(this))for(view in listOf("accounts","single","detail","credit","loan")){
             ui.runOnIdle{theme.value=t;language.value=l;scene.value=view}
-            val label=if(l=="ja")"支払済み・返済未反映："else"已付未计入清偿："
+            val label=if(l=="ja")"支払済み・残債未反映："else"已付，欠款未减："
             if(view in listOf("accounts","single")){
                 ui.onNodeWithTag("account-$card").assert(hasText(label+"¥300",substring=true))
                 ui.onNodeWithTag("account-$loan").assert(hasText(label+"¥200",substring=true))

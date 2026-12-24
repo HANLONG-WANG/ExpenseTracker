@@ -110,7 +110,6 @@ internal val financeFieldLabels=mapOf(
         val evidence=effect.before.jsonObject
         val decoder=Json { ignoreUnknownKeys=true }
         FinancialBatchSummary(decoder.decodeFromJsonElement(com.yohaku.expensetracker.data.repository.BatchRestorationFacts.serializer(),evidence))
-        YText(word("这是撤销一次批量转换记录；整份云端方案的撤销是另一个操作。","これは一回の一括変更記録の取消です。クラウドプラン全体の取消とは別の操作です。"),12)
     }
     effects.filter{it.before!=it.after&&it.after is JsonObject&&it.type in setOf("arrangement","poolPaymentChange","creditLimitObservation")}.forEach{effect->
         val row=effect.after.jsonObject

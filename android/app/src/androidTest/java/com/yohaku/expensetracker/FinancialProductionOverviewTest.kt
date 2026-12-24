@@ -115,7 +115,7 @@ class FinancialProductionOverviewTest {
                     assertFalse(result.single().hasVisualOverflow)
                 }
                 shot("$prefix-account-subtitle")
-                ui.onNodeWithText(if(language=="ja")"評価用レートを更新" else "刷新估值汇率").performScrollTo()
+                ui.onNodeWithTag("accounts-rate-refresh").performScrollTo()
                 shot("$prefix-valuation")
                 tap("account-$card")
                 ui.onNodeWithTag("lead-amount").assertTextEquals("¥123,456,789,012")
@@ -247,9 +247,7 @@ class FinancialProductionOverviewTest {
                 tap("finance-manage-history")
                 ui.onNodeWithTag("finance-plan-history-${ids[6]}").assertDoesNotExist()
                 tap("finance-back")
-                tap("finance-manage-drafts")
-                ui.onNodeWithTag("finance-task-title").assertTextEquals(if(language=="ja")"未完了の金融下書き"else"未完成金融草稿")
-                tap("finance-back")
+                ui.onNodeWithTag("finance-manage-drafts").assertDoesNotExist()
                 tap("finance-tab-manage");tap("finance-manage-limits")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("limit-estimate").fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag("limit-estimate").assert(hasAnyDescendant(hasText("≈ ¥208,000")))
@@ -319,28 +317,13 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("lead-amount").assert(hasText(Money.parse("18000",Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-nav-overview")
                 val row=ui.onNodeWithTag("loan-schedule-bill-$first")
-                ui.onNodeWithTag("loan-schedule-scroll-$plan").performScrollTo();ui.waitForIdle()
-                if(unknown)ui.onAllNodes(hasText(if(language=="ja")"不明"else"未知") and hasAnyAncestor(hasTestTag("loan-schedule-bill-$first"))).assertCountEquals(2)
-                else {
-                    row.assert(hasAnyDescendant(hasText(Money.parse("10000",Currency.CNY).display())))
-                    row.assert(hasAnyDescendant(hasText(Money.parse("8000",Currency.CNY).display())))
-                }
-                val primary=if(unknown)listOf("2026.10",if(language=="ja")"不明"else"未知")else listOf("2026.10",Money.parse("8000",Currency.CNY).display(),Money.parse("500",Currency.CNY).display(),Money.parse("10000",Currency.CNY).display())
-                for(value in primary) {
-                    val matches=ui.onAllNodes(hasText(value) and hasAnyAncestor(hasTestTag("loan-schedule-bill-$first")))
-                    for(i in matches.fetchSemanticsNodes().indices)matches[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
-                        val results=mutableListOf<androidx.compose.ui.text.TextLayoutResult>();action(results)
-                        assertEquals("$theme $language $value must remain on one line",1,results.single().lineCount)
-                    }
-                }
-                ui.onNodeWithTag("loan-schedule-scroll-$plan").performSemanticsAction(SemanticsActions.ScrollBy){it(-10000f,0f)}
+                row.performScrollTo();ui.waitForIdle()
+                // Each period reads on its own: date and total first, then principal, fee and what is left afterwards.
+                row.assert(hasText("10/25"))
+                val total=if(unknown)(if(language=="ja")"不明"else"未知")else Money.parse("8500",Currency.CNY).display()
+                row.assert(hasText(total))
+                if(!unknown)for(value in listOf("8000","500","10000"))row.assert(hasText(Money.parse(value,Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-schedule"+if(unknown)"-unknown"else"")
-                if(!unknown) {
-                    val last=ui.onNode(hasText(Money.parse("10000",Currency.CNY).display()) and hasAnyAncestor(hasTestTag("loan-schedule-bill-$first")))
-                    ui.onNodeWithTag("loan-schedule-scroll-$plan").performTouchInput{swipeLeft()};ui.waitForIdle()
-                    last.assertIsDisplayed()
-                    shot("$theme-$language-loan-schedule-end")
-                }
                 tap("loan-schedule-open")
                 ui.onNodeWithTag("finance-plan-row-$plan").assertExists()
                 tap("finance-tab-overview")

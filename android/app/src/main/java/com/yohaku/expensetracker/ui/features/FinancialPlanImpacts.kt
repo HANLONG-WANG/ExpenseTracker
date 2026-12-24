@@ -14,10 +14,10 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun FinancialLedgerPlanImpacts(r:FinancialLedgerReview) {
     r.repaymentInput?.let{input->
         val unallocated=r.unallocatedPrincipalMinor
-        if(unallocated>0)YText(word("本账户已确认但尚未分配到具体义务的本金：","この口座の確定済み・個別債務に未充当の元金：")+Money(Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency),unallocated).display(),12,color=LocalYohaku.current.warm)
+        if(unallocated>0)YText(word("还没选算在哪期的已还本金：","充当先が未定の返済元金：")+Money(Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency),unallocated).display(),12,color=LocalYohaku.current.warm)
     }
     if(r.planImpacts.isEmpty())return
-    ThemeSection(word("还款计划影响","返済予定への影響"))
+    ThemeSection(word("对还款计划的影响","返済プランへの影響"))
     r.planImpacts.forEach{impact->FinancialReviewSection(impact.original.name,Modifier.testTag("finance-plan-impact-${impact.original.id}")) {
         val currency=Currency.valueOf(impact.original.currency)
         val before=impact.originalBills.filter{it.active}
@@ -29,27 +29,24 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         val unknown=word("未知","不明")
         fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
-        FinancialPlanChangeSummary("",FinancialDisplayFacts.plan(impact.original,impact.forecast?.plan?.takeIf{impact.updatesPrediction}?:impact.original,before,after),currency,summary=false)
-        YText(if(impact.updatesPrediction)word("确认后与实际记录一起更新预测","確定時に実記録と予測を一緒に更新")else word("保留原计划；待付金额按实际分配更新","元の予定を保持し、請求残額は実充当に応じて更新"),12,color=if(impact.updatesPrediction)LocalYohaku.current.accent else LocalYohaku.current.muted)
-        impact.issue?.let{YText(planImpactIssue(it),11,color=LocalYohaku.current.muted)}
+        RecordFacts(listOfNotNull(word("待付合计","未払合計") to (amount(total(before,r.before.ledger))+" → "+amount(total(after,r.after))),
+            (word("待付利息费用","未払いの利息・手数料") to (amount(fees(before,r.before.ledger))+" → "+amount(fees(after,r.after)))).takeIf{fees(before,r.before.ledger)!=fees(after,r.after)}))
+        if(impact.updatesPrediction)YText(word("预测同时更新","予測も同時に更新"),LocalYohaku.current.type.label,color=LocalYohaku.current.accent)
+        impact.issue?.let{YText(planImpactIssue(it),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)}
         when(val result=impact.forecast?.calculation) {
             is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("此计划暂不能自动重算","この予定は自動再計算できません"))
             is Calculation.Unsupported->FinancialCalculationResult(result,currency,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(result,currency,compact=true)
             else->Unit
         }
-        RecordFacts(listOf(word("待付合计","請求残額の合計") to (amount(total(before,r.before.ledger))+" → "+amount(total(after,r.after))),
-            word("待付利息及费用","未払利息・手数料") to (amount(fees(before,r.before.ledger))+" → "+amount(fees(after,r.after))),
-            word("保存的计划版本","保存する予定の版") to "${impact.original.revision} → ${impact.original.revision+1}"))
-        YText(word("确认账单金额与原预测依据保持原值，本次清偿会减少对应待付。","確定請求額・元の予測根拠を保持し、今回の返済で対応する請求残額を減らします。"),11)
-        FinancialFullDetails(tag="finance-plan-impact-detail-${impact.original.id}") {
+        FinancialFullDetails(tag="finance-plan-impact-detail-${impact.original.id}",title=word("逐期变化","各回の変化"),summary=word("${after.size} 期","${after.size} 回")) {
         (before+after).distinctBy{it.id}.sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number}).forEach{bill->
             val old=before.firstOrNull{it.id==bill.id};val next=after.firstOrNull{it.id==bill.id}
             FinancialReviewSection(word("第${bill.number}期","第${bill.number}回"),Modifier.testTag("finance-plan-impact-period-${impact.original.id}-${bill.number}")) {
                 RecordFacts(listOf(word("日期","日付") to ((old?.date?:"—")+" → "+(next?.date?:"—")),
                     word("本金","元金") to ((old?.let{amount(it.principalMinor)}?:"—")+" → "+(next?.let{amount(it.principalMinor)}?:"—")),
                     word("利息 / 费用","利息・手数料") to ((old?.let{amount(it.feeMinor)}?:"—")+" → "+(next?.let{amount(it.feeMinor)}?:"—")),
-                    word("实际分配后待付","実充当後の請求残額") to (amount(if(old==null)0L else r.before.ledger.billOutstanding(old).knownTotalMinor)+" → "+amount(if(next==null)0L else r.after.billOutstanding(next).knownTotalMinor))))
+                    word("待付","未払額") to (amount(if(old==null)0L else r.before.ledger.billOutstanding(old).knownTotalMinor)+" → "+amount(if(next==null)0L else r.after.billOutstanding(next).knownTotalMinor))))
             }
         }
         }
@@ -57,14 +54,14 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 @Composable internal fun planImpactIssue(issue:FinancialPlanImpactIssue)=when(issue) {
-    FinancialPlanImpactIssue.POOL_OPENING_CHANGED->word("账户期初日期或金额已变化；本次记录可正常保存，保留原预测，请核对并重算循环还款计划。","口座の期首日・金額が変わっています。今回の記録は保存でき、元の予測を保持します。リボ・循環返済プランを確認・再計算してください。")
-    FinancialPlanImpactIssue.RETAINED_POOL->word("原账单已纳入循环还款计划，保留原金额并通过循环还款计划更新未来预测。","元の請求はリボ・循環返済プランに統合済みです。元の金額を保持し、循環返済プランで将来の予測を更新します。")
-    FinancialPlanImpactIssue.RETAINED_ARRANGEMENT->word("这是已办理变更后保留的义务，按原账单及实际分配核对。","手続き済み変更後に保持する債務です。元の請求・実充当で確認します。")
-    FinancialPlanImpactIssue.MANUAL->word("这是手动已知计划。本次保存实际分配与版本快照，逐期平台金额由用户明确核对。","既知の手動予定です。実充当と版の記録を保存し、各回の返済先金額は明示的に確認します。")
-    FinancialPlanImpactIssue.SOURCE_CHANGED->word("来源资料已变化，请打开原计划核对后重算。","対象情報が変わっています。元の予定を確認して再計算してください。")
-    FinancialPlanImpactIssue.SOURCE_REMOVED->word("来源记录已移入回收站，保留独立计划和本次实际清偿。","対象記録はごみ箱にあります。独立した予定と今回の実返済を保持します。")
-    FinancialPlanImpactIssue.ACCOUNT_INACTIVE->word("计划账户已停用，请先核对原计划。","予定の口座が無効です。元の予定を確認してください。")
-    FinancialPlanImpactIssue.PAYMENT_ACCOUNT->word("计划付款账户已停用，请核对未来实际付款账户。","予定の引落口座が無効です。将来の実支払口座を確認してください。")
-    FinancialPlanImpactIssue.OPENING_PRINCIPAL->word("期初本金或其他计划的分配已变化，请核对来源本金。","期首元金・他の予定への割当てが変わっています。対象元金を確認してください。")
-    FinancialPlanImpactIssue.CONTRACT_PRINCIPAL->word("合同本金与计划来源本金不同，请核对合同和原计划。","契約元金と予定の対象元金が異なります。契約・元の予定を確認してください。")
+    FinancialPlanImpactIssue.POOL_OPENING_CHANGED->word("账户的期初日期或金额变了，请重新计算循环还款计划","口座の期首日または金額が変わりました。リボ・循環返済プランを再計算してください")
+    FinancialPlanImpactIssue.RETAINED_POOL->word("这份账单已归入循环还款计划，金额不变，由循环计划更新预测","この請求はリボ・循環返済プランに集約済みです。金額はそのままで、予測は循環プランで更新します")
+    FinancialPlanImpactIssue.RETAINED_ARRANGEMENT->word("这是更改付款方式后保留的部分，按原账单核对","支払方法の変更後に残した分です。元の請求で確認します")
+    FinancialPlanImpactIssue.MANUAL->word("各期金额由你手动填写，不会自动重算","各回の金額は手入力のため、自動では再計算しません")
+    FinancialPlanImpactIssue.SOURCE_CHANGED->word("原消费或借入有修改，请重新计算这份计划","元の利用・借入が変わりました。このプランを再計算してください")
+    FinancialPlanImpactIssue.SOURCE_REMOVED->word("原消费或借入已在回收站，这份计划仍保留","元の利用・借入はごみ箱にあります。このプランは残っています")
+    FinancialPlanImpactIssue.ACCOUNT_INACTIVE->word("计划所在账户已停用","プランの口座が停止中です")
+    FinancialPlanImpactIssue.PAYMENT_ACCOUNT->word("付款账户已停用，请换一个付款账户","引落口座が停止中です。別の口座を選んでください")
+    FinancialPlanImpactIssue.OPENING_PRINCIPAL->word("期初欠款或其他计划占用的本金变了，请核对这份计划的本金","期首残債または他のプランの元金が変わりました。このプランの元金を確認してください")
+    FinancialPlanImpactIssue.CONTRACT_PRINCIPAL->word("合同本金和计划本金不一致，请核对","契約元金とプランの元金が一致しません。確認してください")
 }

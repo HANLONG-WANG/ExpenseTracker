@@ -1,8 +1,23 @@
 package com.yohaku.expensetracker.ui.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -10,34 +25,50 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialPlanSummary(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,vm:AppViewModel,onOpen:(()->Unit)?=null) {
-    val today=java.time.LocalDate.now(vm.repository.clock).toString()
-    val stale=vm.repository.financialPredictionStale(s,f,plan)
-    val p=s.financialPlanProgress(f,plan,today,stale)
-    val next=p.nextPayment
-    val nextDate=next.firstOrNull()?.bill?.date
-    val currency=Currency.valueOf(plan.currency)
-    val unknown=word("未知","不明")
-    fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
-    FinancialPlanRow(plan.name,financeLabel(plan.mode),if(next.isEmpty())word("暂无下次付款","次の支払予定なし")else next.cashLabel(currency),
-        word("下次付款：","次の支払：")+(nextDate?:"—")+
-            (plan.sourceEventId?.let{id->s.events.firstOrNull{it.id==id}}?.let{event->"\n"+word("来源：","対象：")+event.date+" · "+event.merchant.ifBlank{event.note}}?:""),
-        word("已列未清 ${p.unpaidPeriods}/${p.listedPeriods} 期","記載分の未払 ${p.unpaidPeriods}/${p.listedPeriods} 回")+" · "+(if(p.complete)word("完整安排","全期間")else word("部分安排","一部予定"))+"\n"+
-            word("已列待付本金 / 费用：","記載済みの未払元金・費用：")+amount(p.principalMinor)+" / "+amount(p.feeMinor),
-        listOfNotNull(if(stale)word("待重算","要再計算")else null,if(p.overduePeriods>0)word("逾期 ${p.overduePeriods} 期","延滞 ${p.overduePeriods} 回")else null,
-            if(p.pendingMinor==null||p.pendingMinor>0)word("已付未计入清偿：","支払済み・返済未反映：")+amount(p.pendingMinor)else null,
-            if(p.needsReconciliation)word("分配待核对","充当を要確認")else null).joinToString(" · ").ifEmpty{word("平台确认 ${p.confirmedPeriods} 期 · 预测 ${p.predictedPeriods} 期","返済先確定 ${p.confirmedPeriods} 回・予測 ${p.predictedPeriods} 回")},
-        if(onOpen!=null)"finance-plan-row-${plan.id}"else "finance-plan-summary-${plan.id}",onOpen)
+/** "1/27 扣 ¥12,300", or that nothing is left to pay. */
+@Composable internal fun FinancialPlanProgress.nextLabel(currency:Currency)=nextPayment.firstOrNull()?.let{first->
+    val amount=nextPayment.cashLabel(currency)
+    word("${md(first.bill.date)} 扣 $amount","${md(first.bill.date)} 引落 $amount")
+}?:word("没有待付的期次","未払いの回はありません")
+
+@Composable internal fun FinancialPlanProgress.warnings(currency:Currency):List<String> {
+    val unknown=word("金额未知","金額不明")
+    return listOfNotNull(word("待重算","再計算待ち").takeIf{stale},word("逾期 $overduePeriods 期","延滞 $overduePeriods 回").takeIf{overduePeriods>0},
+        (word("已付，欠款未减 ","支払済み・残債未反映 ")+(pendingMinor?.let{Money(currency,it).display()}?:unknown)).takeIf{pendingMinor==null||pendingMinor>0},
+        word("有多付或分配差额，请核对","過払いまたは充当の差額あり・要確認").takeIf{needsReconciliation},
+        word("只录了部分期次","一部の回のみ記録").takeIf{!complete})
 }
 
-@Composable internal fun FinancialAddArrangement(account:AccountEntity,onClose:()->Unit,onManual:()->Unit,onPrediction:()->Unit,onPool:()->Unit,contract:Boolean=false) {
-    YSheet(word("添加还款安排","返済予定を追加"),onClose) {
-        YText(if(account.type==AccountType.LOAN.name)word("固定合同逐笔安排；循环借入使用账户共同还款计划。","固定契約は個別に予定を作成。循環借入は口座共通の返済予定を使用します。")else word("选择已知账单、规则预测或账户共同循环还款。","既知の請求、条件による予測、口座共通のリボ返済から選びます。"),12)
-        YButton(word("录入已知账单","既知の請求を入力"),onManual,Modifier.testTag("finance-add-plan"))
-        YText(word("平台已给出日期和金额，无需计算规则。","返済先から日付・金額が提示済み。計算条件は不要です。"),11)
-        YButton(word("按规则生成预测","条件から予測を作成"),onPrediction,Modifier.testTag("finance-add-prediction"))
-        YText(word("按已保存规则计算，保存前核对预测。","保存済みの条件で計算し、保存前に予測を確認します。"),11)
-        if(!contract){YButton(word("管理循环还款","リボ・循環返済を管理"),onPool,Modifier.testTag("finance-pool-open"));YText(word("维护共同月付款与循环还款计划，不绑定单一合同。","共通の月払いとリボ・循環返済プランを管理。単一契約には関連付けません。"),11)}
+@Composable internal fun FinancialPlanSummary(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,vm:AppViewModel,onOpen:()->Unit) {
+    val today=java.time.LocalDate.now(vm.repository.clock).toString()
+    val p=s.financialPlanProgress(f,plan,today,vm.repository.financialPredictionStale(s,f,plan))
+    val currency=Currency.valueOf(plan.currency)
+    val paid=p.listedPeriods-p.unpaidPeriods
+    FinancialPlanRow(plan.name,financeLabel(plan.mode),p.nextLabel(currency),if(p.listedPeriods==0)0f else paid.toFloat()/p.listedPeriods,
+        word("已还 $paid/${p.listedPeriods} 期 · 还要付 ","返済済み $paid/${p.listedPeriods} 回・残り ")+(p.totalMinor?.let{Money(currency,it).display()}?:word("未知","不明")),
+        p.warnings(currency),"finance-plan-row-${plan.id}",onOpen)
+}
+
+@Composable internal fun FinancialAddArrangement(onClose:()->Unit,onManual:()->Unit,onPrediction:()->Unit,onPool:()->Unit,contract:Boolean=false) {
+    YSheet(word("添加还款计划","返済プランを追加"),onClose) {
+        ArrangementOption("table",word("平台给了每期金额","各回の金額が分かっている"),"finance-add-plan",onManual)
+        ArrangementOption("calendar",word("只知道利率和期数","利率と回数だけ分かっている"),"finance-add-prediction",onPrediction)
+        if(!contract)ArrangementOption("exchange",word("每月合并还款（循环）","毎月まとめて返済（リボ・循環）"),"finance-pool-open",onPool)
+    }
+}
+
+/** One way to start a plan: a ruled index entry, a taped slip, a drawer front. */
+@Composable private fun ArrangementOption(icon:String,title:String,tag:String,onOpen:()->Unit) {
+    val t=LocalYohaku.current
+    val frame=when(t.id) {
+        "journal"->Modifier.background(Color(0xfffff8e4)).drawBehind{drawRect(Color(0xffb6b39a),style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))));drawRect(Color(0x88f0d98a),Offset(size.width/2-22.dp.toPx(),-5.dp.toPx()),Size(44.dp.toPx(),10.dp.toPx()))}
+        "objects"->Modifier.background(Color(0xfffff9ed),RoundedCornerShape(14.dp)).border(1.dp,Color(0xffe1caa4),RoundedCornerShape(14.dp))
+        else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,0f),Offset(size.width,0f),1.dp.toPx())}
+    }
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onOpen).then(frame).heightIn(min=68.dp).padding(horizontal=if(t.id=="magazine")0.dp else 16.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+        YIcon(icon,Modifier.size(24.dp),t.accent)
+        YText(title,t.type.body+1,Modifier.weight(1f))
+        YText("›",t.type.section,color=t.accent)
     }
 }
 
@@ -50,19 +81,19 @@ internal fun contractPlanCandidates(s:BookSnapshot,f:FinancialGraph,c:DebtContra
 
 @Composable internal fun FinancialContractPlanPicker(s:BookSnapshot,f:FinancialGraph,c:DebtContractEntity,vm:AppViewModel,created:String?,onClose:()->Unit,onCreate:()->Unit,onLink:(String)->Unit) {
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val candidates=contractPlanCandidates(s,f,c)
-    YSheet(word("关联已有计划","既存プランを関連付け"),onClose) {
-        YText(c.name,18)
-        YText(financeLabel(c.mode)+" · "+(c.fundingEventId?.let{id->s.events.firstOrNull{it.id==id}?.let{it.date+" · "+it.merchant}}?:word("期初已有合同","期首の既存契約")),12)
-        YText(word("只列出同账户、同来源、同模式的有效计划；循环还款计划不关联单一合同。已有当前关联或清偿事实时仍遵守原关联限制。","同じ口座・対象・方式の有効なプランのみ表示。リボ・循環返済プランは単一契約に関連付けません。適用中の関連や返済記録がある場合は既存の制限に従います。"),11)
-        if(created!=null)YText(word("计划已保存，尚未关联。请选择新计划确认关联；关闭后计划仍保留。","プランは保存済み・未関連です。新しいプランを選んで関連付けてください。閉じてもプランは保持されます。"),12,Modifier.testTag("finance-contract-saved"),color=LocalYohaku.current.accent)
-        if(candidates.isEmpty())YText(word("暂无可关联计划","関連付けできるプランがありません"),14,Modifier.testTag("finance-contract-link-empty"))
-        candidates.sortedByDescending{it.id==created}.forEach{p->
-            YButton((if(p.id==created)word("新建 · ","新規・")else "")+p.name+" · "+financeLabel(p.mode)+" · "+word("确认关联","関連付ける"),{onLink(p.id)},Modifier.testTag("finance-contract-candidate-${p.id}"),enabled=!busy)
-            if(p.id!=created&&f.contractPlans.none{it.planId==p.id&&it.contractId==c.id})YText(word("计划已保存，尚未关联","プランは保存済み・未関連です"),11,color=LocalYohaku.current.accent)
+    val candidates=contractPlanCandidates(s,f,c).sortedByDescending{it.id==created}
+    var chosen by rememberSaveable(c.id,created){mutableStateOf(created?:f.contractPlans.firstOrNull{link->link.contractId==c.id&&candidates.any{it.id==link.planId}}?.planId)}
+    YSheet(word("关联还款计划","返済プランを関連付け"),onClose,info=word("只列出同一笔借入、同一方式的计划。已关联并有还款记录的计划不能改关联；循环还款计划由全部借入共用，不关联单份合同。",
+        "同じ借入・同じ方式のプランだけを表示します。返済記録のあるプランの関連付けは変更できません。リボ・循環返済プランは借入全体で共有するため、個別の契約には関連付けません。")) {
+        YText(c.name,LocalYohaku.current.type.section)
+        if(created!=null)YText(word("新计划已保存，选它完成关联","新しいプランを保存しました。選んで関連付けてください"),LocalYohaku.current.type.body,Modifier.testTag("finance-contract-saved"),color=LocalYohaku.current.accent)
+        if(candidates.isEmpty())YText(word("没有可关联的计划","関連付けできるプランがありません"),LocalYohaku.current.type.body,Modifier.testTag("finance-contract-link-empty"))
+        candidates.forEach{p->
             val periods=f.bills.count{it.planId==p.id&&it.active}
-            YText(if(p.id==created&&periods==0)word("正在读取期次…","各回の予定を読込中…")else word("已列 $periods 期","記載 $periods 回")+" · "+(if(p.complete)word("完整安排","全期間")else word("部分安排","一部予定")),11)
+            YRadioRow(p.name,chosen==p.id,{chosen=p.id},Modifier.testTag("finance-contract-candidate-${p.id}"),
+                note=(if(p.id==created&&periods==0)word("正在读取期次…","各回の予定を読込中…")else word("$periods 期","$periods 回"))+if(p.complete)"" else " · "+word("只录了部分期次","一部の回のみ記録"),enabled=!busy)
         }
-        YButton(word("为此合同建立计划","この契約のプランを作成"),onCreate,Modifier.testTag("finance-contract-create-plan"),primary=candidates.isEmpty(),enabled=!busy)
+        YLink(word("＋ 新建计划","＋ プランを作成"),onCreate,Modifier.testTag("finance-contract-create-plan"))
+        if(candidates.isNotEmpty())SheetDock{YButton(word("关联","関連付ける"),{chosen?.let(onLink)},Modifier.testTag("finance-contract-link-confirm"),primary=true,enabled=!busy&&candidates.any{it.id==chosen})}
     }
 }

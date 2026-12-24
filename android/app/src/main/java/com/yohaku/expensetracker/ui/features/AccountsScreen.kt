@@ -33,7 +33,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet()) {
+@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet(),onTransfer:()->Unit={}) {
     val t=LocalYohaku.current
     val ordered=remember(s.accounts,timeline,today){
         val overdue=timeline?.steps.orEmpty().map{it.item}.filter{
@@ -66,12 +66,13 @@ import com.yohaku.expensetracker.ui.theme.*
         }
     }
     Accounts(funds,Modifier.padding(top=8.dp,bottom=12.dp).testTag("funds-account-list")){YEmpty(word("添加第一个账户","最初の口座を追加"),onAdd,word("添加账户","口座を追加"),actionTag="accounts-add")}
+    if(funds.size>1)YLink(word("转账 / 换汇","振替・両替"),onTransfer,Modifier.testTag("accounts-transfer"),arrow=true)
     if(debts.isNotEmpty()) {
         ThemeSection(word("信用卡与借款","カードと借入"),previousBottomPadding=12)
         Accounts(debts,Modifier.padding(top=8.dp,bottom=12.dp).testTag("debt-account-list"))
     }
     if(referenceService!=null)ReferenceAssetValuation(s,referenceService,today)
-    ThemeSection(word("付款与资金安排","支払と資金の予定"))
+    ThemeSection(word("资金提醒","資金のお知らせ"))
     financialContent()
 }
 

@@ -31,15 +31,15 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.encodeToString
 
-private enum class RestDay { NONE,WEEKEND,BANK }
-private fun BillingRule.restDay()=when {
+internal enum class RestDay { NONE,WEEKEND,BANK }
+internal fun BillingRule.restDay()=when {
     shiftHolidays==true->RestDay.BANK
     shiftWeekend==true->RestDay.WEEKEND
     shiftWeekend==false->RestDay.NONE
     else->null
 }
 /** Both stored fields are always written: later calculations read each of them on its own. */
-private fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE,shiftHolidays=rest==RestDay.BANK)
+internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE,shiftHolidays=rest==RestDay.BANK)
 @Composable private fun RestDay.label()=when(this) {
     RestDay.NONE->word("不顺延","そのまま")
     RestDay.WEEKEND->word("周末顺延到周一","土日は月曜に繰り下げ")

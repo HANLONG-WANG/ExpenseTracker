@@ -611,7 +611,7 @@ class CommandFlowTest {
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {
                 val section="command-step-limits$index"
                 ui.onNode(hasTestTag("finance-limit-relationship") and hasAnyAncestor(hasTestTag(section))).assertExists()
-                if(sharing==CreditLimitSharing.TOTAL_ONLY)for(label in listOf(if(language=="ja")"分割個別枠上限"else"分期子额度上限",if(language=="ja")"リボ個別枠上限"else"循环还款子额度上限"))
+                if(sharing==CreditLimitSharing.TOTAL_ONLY)for(label in listOf(if(language=="ja")"└ 分割の上限"else"└ 分期上限",if(language=="ja")"└ リボの上限"else"└ 循环还款上限"))
                     ui.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(section))).assertCountEquals(0)
                 ui.onAllNodes(hasText("¥100,000",substring=true) and hasAnyAncestor(hasTestTag(section))).assertCountEquals(1)
                 if(sharing==CreditLimitSharing.SHARED_SUBPOOL)for(amount in listOf("¥80,000","¥60,000"))

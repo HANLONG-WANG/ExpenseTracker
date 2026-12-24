@@ -330,8 +330,8 @@ class StatementDueFlowTest {
             val confirmed=runBlocking{db.fileWorkflowDao().noActivity(book).first().single()}
             assertEquals(start,confirmed.from);assertEquals(end,confirmed.to)
             tap("nav-accounts");tap("account-$card")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("account-review-period").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("account-review-period").assertTextContains("$start — $end",substring=true)
+            ui.waitUntil(10000){ui.onAllNodesWithTag("account-review").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("account-review").assert(hasText(rangeText(start,end),substring=true))
             tap("account-review")
             ui.revealOnPage("statement-complete-$card-$end").assertExists()
             tap("statement-due-history")
@@ -554,7 +554,7 @@ class StatementDueFlowTest {
             tap("statement-due-skip-$october");tap("statement-due-confirm")
             ui.waitUntil(10000){dueLine().isEmpty() && !vm.busy.value}
             tap("nav-accounts");tap("account-$bank")
-            tap("account-detail-edit")
+            ui.openAccountMenu("account-detail-edit")
             ui.onNodeWithTag("account-statement-reminder").performScrollTo().assertIsOff()
             shot("$theme-$language-reminder-setting")
             tap("sheet-close")
