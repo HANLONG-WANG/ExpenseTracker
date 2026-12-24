@@ -233,7 +233,7 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
         val options=listOf("" to word("请选择分类","カテゴリを選択"),newChoice to word("新建为一级分类","親カテゴリを新規作成"))+matching
         Panel {
             fun update(choice:String){onChange(if(value.isBlank())settings.copy(defaults=settings.defaults+(kind to choice))else settings.copy(categories=settings.categories+(mapKey to choice)))}
-            YSelect(label,if(chosen.startsWith("NEW:"))newChoice else chosen,options,::update,Modifier.testTag("csv-category-$mapKey"))
+            YSelect(label,if(chosen.startsWith("NEW:"))newChoice else chosen,options,{update(it)},Modifier.testTag("csv-category-$mapKey"))
             if(chosen.startsWith("NEW:"))YField(word("新分类名称","新しいカテゴリ名"),chosen.removePrefix("NEW:"),{update("NEW:$it")})
         }
     }
