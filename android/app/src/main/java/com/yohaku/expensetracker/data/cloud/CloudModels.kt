@@ -80,10 +80,8 @@ data class CloudTaskView(val task:CloudTaskEntity, val transfers:List<CloudTrans
 
 // A connection failure can interrupt any operation, including a receipt after submission.
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
-/** Submitted, and the next change can only come from the cloud. */
+/** Submitted, and the next change shows up in the cloud. That includes needs_info: the user may add the missing material on the website. */
 internal val CloudTaskEntity.awaitingCloud get() = resumeStage()=="SUBMITTED" && remoteStatus !in setOf("ready","archived")
-/** The analysis is running. A task that needs more information waits for the user, so it is not worth asking about every half minute. */
-internal val CloudTaskEntity.analysisRunning get() = awaitingCloud && remoteStatus!="needs_info"
 internal fun CloudTaskEntity.resumeStage():String = when {
     connectionBlocked -> stage.removePrefix("CONNECTION:")
     stage.startsWith("TRANSFER_ERROR:") -> stage.removePrefix("TRANSFER_ERROR:")

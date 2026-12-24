@@ -21,6 +21,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectIndexed
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -33,13 +34,13 @@ import kotlinx.coroutines.launch
     val connection by cloud.connection.collectAsStateWithLifecycle()
     val tasks by remember(cloud,bookId){cloud.tasks(bookId)}.collectAsStateWithLifecycle(emptyList())
     val connected=connection?.let{it.bound&&!it.needsReconnect}==true
-    val running by rememberUpdatedState(tasks.any{it.task.analysisRunning && it.task.origin==connection?.origin})
+    val waiting by rememberUpdatedState(tasks.any{it.task.awaitingCloud && it.task.origin==connection?.origin})
     val all by rememberUpdatedState(everything)
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(cloud,bookId,connected,lifecycle) {
         if(connected)lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch{snapshotFlow{all}.collectIndexed{i,on->if(i==0 || on)cloud.refreshActive(bookId,waitingOnly=!on)}}
-            while(true){delay(30_000);if(running)cloud.refreshActive(bookId,waitingOnly=true)}
+            snapshotFlow{waiting}.collectLatest{on->while(on){delay(30_000);cloud.refreshActive(bookId,waitingOnly=true)}}
         }
     }
 }
