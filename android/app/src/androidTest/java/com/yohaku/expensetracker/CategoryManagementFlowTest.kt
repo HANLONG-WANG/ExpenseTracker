@@ -96,7 +96,7 @@ class CategoryManagementFlowTest {
                 tap("category-archive-toggle-EXPENSE");pageShot("$theme-$language-archive-shelf","category-restore-$child")
                 tap("category-restore-$child")
                 ui.waitUntil(10000){current()?.categoryEnabled(child)==true&&!vm.busy.value}
-                fun pick(field:String){tap("select-trigger-"+field);ui.onNode(hasText("日常") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performClick()}
+                fun pick(field:String,option:String="日常"){tap("select-trigger-"+field);ui.onNode(hasText(option) and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performClick()}
                 // Its budget moves along with it, so this move shows the change first.
                 tap("category-manage-child-$child");pick(label("分类层级","階層"));tap("category-editor-save")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()}
@@ -115,9 +115,23 @@ class CategoryManagementFlowTest {
                 ui.waitUntil(10000){current()?.categories?.none{it.id==parent}==true&&!vm.busy.value}
                 tap("category-manage-parent-$target");tap("category-delete");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-blocked").fetchSemanticsNodes().isNotEmpty()}
                 shot("$theme-$language-delete-blocked");tap("category-operation-create")
-                ui.onNodeWithTag("category-name").performTextInput("外出");tap("category-editor-save")
-                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-preview").fetchSemanticsNodes().isNotEmpty()}
-                tap("sheet-close");tap("sheet-close")
+                // Leaving the new category unsaved comes back to the same explanation.
+                ui.onNodeWithTag("category-name").assertExists();tap("sheet-close")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-blocked").fetchSemanticsNodes().isNotEmpty()}
+                assertEquals(listOf(target),current()!!.categories.map{it.id});tap("category-operation-create")
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("category-name"))).performTextInput("外出");tap("category-editor-save")
+                // Saving it returns to the deletion, which can now go on.
+                val destination=label("记录移到","記録の移動先")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("select-trigger-$destination").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+                val created=current()!!.categories.single{it.id!=target}
+                assertEquals("外出",created.name);pick(destination,"外出");tap("category-operation-preview")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()}
+                // Closing the consequence only steps back; nothing has moved yet.
+                tap("sheet-close");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-preview").fetchSemanticsNodes().isNotEmpty()}
+                assertEquals(target,current()!!.events.single().categoryId)
+                tap("category-operation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()};tap("confirm-category-operation")
+                ui.waitUntil(10000){current()?.categories?.none{it.id==target}==true&&!vm.busy.value}
+                assertEquals(created.id,current()!!.events.single().categoryId);assertNull(vm.error.value)
             }
         }finally{vm.viewModelScope.cancel();scope.cancel();db.close();path.delete()}
     }
