@@ -152,14 +152,14 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 writeChange(change.withSaveTime(savedAt).copy(skipsDefaults=true),savedAt=savedAt)
             }
             // A bill confirmed from this original would contradict another month chosen by the user.
-            if(action.chosenMonth().let{it==null||it==file.statedClosingMonth(s.cardRules)})applySinglePurchaseBill(file,seed.row,change.event)
+            if(action.chosenMonth().let{it==null||it==file.statedClosingMonth(s.cardRules)})applySinglePurchaseBill(review.counted,seed.row,change.event)
             bind(match.id)
         }
         is StatementAction.Bill->{
             require(review.result.exact.any{it.rowId==action.rowId && it.postingId==action.posting} ||
                 review.decisions.any{it.active && it.saved.rowId==action.rowId && it.saved.postingId==action.posting})
             val event=s.visibleById.getValue(s.storedPostings.single{it.id==action.posting}.eventId)
-            check(applySinglePurchaseBill(file,requireNotNull(row),event)){"原件或账单已变化，请重新核对 / 原本または請求が変わりました。再確認してください"}
+            check(applySinglePurchaseBill(review.counted,requireNotNull(row),event)){"原件或账单已变化，请重新核对 / 原本または請求が変わりました。再確認してください"}
             bind(action.posting)
         }
         is StatementAction.Unlink->{
@@ -186,7 +186,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty())
             s.requireStatementSupplementFacts(seed,d)
             val change=save(d)
-            applySinglePurchaseBill(file,row,change.event)
+            applySinglePurchaseBill(review.counted,row,change.event)
             bind(change.postings.single().id)
             action.occurrence?.let{linkOccurrenceBatch(bookId,listOf(it to change.event.id))}
         }

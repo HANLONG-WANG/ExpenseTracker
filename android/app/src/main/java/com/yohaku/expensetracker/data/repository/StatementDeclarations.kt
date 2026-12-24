@@ -63,16 +63,16 @@ internal data class StatementDeclarationStatus(val row:StatementNoActivityEntity
     }
 }
 
-/** Transaction rows always use the original's date_basis. Only freestanding components have a separate range.
- * [ignored] rows and their components count for no date; components keep their index in the original. */
-private class SourceDates(val file:StatementFile,val account:AccountEntity,val rules:List<FinancialRuleEntity>,val ignored:Set<String>) {
-    val components=file.componentEvidence()
-    private val rows=file.rows.associateBy{it.row_id}
+/** Transaction rows always use the original's date_basis. Only freestanding components have a separate range. */
+private class SourceDates(private val counted:CountedStatement,val account:AccountEntity,val rules:List<FinancialRuleEntity>) {
+    val file=counted.file
+    private val rows=counted.rows.associateBy{it.row_id}
     private val scope=file.from..file.to
     private val months=mutableMapOf<String,ClosedRange<String>>()
-    val componentDates=components.map { part ->
+    /** The component's index in the original, the component, and the days it covers. */
+    val components=counted.components.map { (index,part) ->
         val date=rows[part.row_id]?.date ?: part.original_date
-        when {
+        Triple(index,part,when {
             date!=null -> date..date
             part.original_period!=null -> months.getOrPut(part.original_period) {
                 val month=YearMonth.parse(file.componentMonth(part,rules))
@@ -82,11 +82,11 @@ private class SourceDates(val file:StatementFile,val account:AccountEntity,val r
                 else month.atDay(1).toString()..month.atEndOfMonth().toString()
             }
             else -> scope
-        }
+        })
     }
 
-    fun hasItems(from:String,to:String)=file.rows.any{it.row_id !in ignored && it.date in from..to} ||
-        components.indices.any{i->components[i].row_id !in ignored && componentDates[i].let{it.start<=to && it.endInclusive>=from}}
+    fun hasItems(from:String,to:String)=counted.rows.any{it.date in from..to} ||
+        components.any{(_,_,days)->days.start<=to && days.endInclusive>=from}
 
     fun changesList(from:String,to:String)=hasItems(from,to) ||
         ((!file.complete || file.issues.isNotEmpty()) && file.from<=to && file.to>=from)
@@ -100,8 +100,8 @@ private class DeclarationBatch(val review:StatementReviewProjection,val dates:So
         DeclarationRow(StatementRowKey(review.batch.id,row.row_id),row,postingFacts[reviewRows.postingByRow[row.row_id]],
             row.row_id in settled)
     }
-    val components=dates.components.mapIndexedNotNull { index,part ->
-        if(review.ignores(part))null else DeclarationComponent(review.batch.id,index,part,dates.componentDates[index],reviewRows.links[index.toString()],reviewRows.componentResolved(index))
+    val components=dates.components.map { (index,part,days) ->
+        DeclarationComponent(review.batch.id,index,part,days,reviewRows.links[index.toString()],reviewRows.componentResolved(index))
     }
 }
 
@@ -119,7 +119,7 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
         // File observers can see a newly created account's evidence before the ledger snapshot sees the account.
         val indexed=sourceReviews.mapNotNull { p->
             val account=accounts[p.batch.accountId] ?: return@mapNotNull null
-            DeclarationBatch(p,SourceDates(p.file,account,snapshot.cardRules,p.ignoredRows),graph,facts)
+            DeclarationBatch(p,SourceDates(p.counted,account,snapshot.cardRules),graph,facts)
         }
         reviews=indexed.map{it.review}
         batches=indexed.groupBy{it.review.batch.accountId}
@@ -271,7 +271,7 @@ internal suspend fun LedgerRepository.revokeDeclarationsForSource(batch:Statemen
     val candidates=files.noActivity(batch.bookId).first().filter{it.accountId==batch.accountId && it.confirmedAt>=batch.createdAt}
     if(candidates.isEmpty())return
     val snapshot=snapshot(requireNotNull(dao.book(batch.bookId))).first()
-    val dates=SourceDates(FileProtocols.statement(batch.originalJson),snapshot.accounts.single{it.id==batch.accountId},snapshot.cardRules,batch.links().ignoredRows)
+    val dates=SourceDates(batch.counted(),snapshot.accounts.single{it.id==batch.accountId},snapshot.cardRules)
     for(row in candidates) {
         val affected=if(deleting)dates.hasItems(row.from,row.to) else dates.changesList(row.from,row.to)
         if(affected)files.deleteNoActivity(row.bookId,row.accountId,row.from)

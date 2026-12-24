@@ -16,7 +16,7 @@ import java.time.YearMonth
 /** A component cites an immutable index in the original file. A revised bill needs review again. */
 @Serializable data class StatementComponentLink(val billId:String,val revision:Int,val suppliedAmount:FileMoney?=null)
 @Serializable data class OpeningDebtEvidence(val openingDate:String,val openingMinor:Long,val occurredDate:String,val currency:String,val amountMinor:Long)
-/** [ignoredRows]: rows the user marked as misread. The original keeps them; see [StatementReviewProjection.rows]. */
+/** [ignoredRows]: rows the user marked as misread. The original keeps them; see [CountedStatement]. */
 @Serializable internal data class StatementLinks(val components:Map<String,StatementComponentLink> = emptyMap(),
     val openingRows:Map<String,OpeningDebtEvidence> = emptyMap(),val ignoredRows:Set<String> = emptySet()) {
     fun stored():String?=when {
@@ -95,7 +95,8 @@ internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:Str
     val receiptMonths=periodReceipts.flatMap{r->r.facts().billIds.map{it to YearMonth.parse(r.originalPeriod)}}.groupBy({it.first},{it.second})
     val sourceMonths=finance.requests.filter{it.sourceBatchId!=null}.associate{it.sourceBatchId to it.originalPeriod}
     val allEvidence=batches.filter{it.bookId==ledger.book.id&&it.accountId==accountId}.flatMap{batch->
-        val file=FileProtocols.statement(batch.originalJson)
+        val counted=batch.counted()
+        val file=counted.file
         val statementMonth=YearMonth.parse(file.closingMonth(cardRules)?:assignedPeriods[batch.id]?.toString()?:sourceMonths[batch.id]?:file.to.take(7))
         if(statementMonth==month){
             if(!file.complete||file.issues.isNotEmpty())incomplete+="STATEMENT_PARTIAL"
@@ -103,9 +104,7 @@ internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:Str
             if(file.statement_info?.status=="provisional")incomplete+="STATEMENT_PROVISIONAL"
         }
         val links=batch.componentLinks()
-        val ignored=batch.links().ignoredRows
-        file.componentEvidence().mapIndexedNotNull{index,c->
-            if(c.row_id in ignored)return@mapIndexedNotNull null
+        counted.components.map{(index,c)->
             val link=links[index.toString()]
             val bill=summary.rows.find{it.bill.id==link?.billId}?.bill
             val source=file.rows.find{it.row_id==c.row_id}

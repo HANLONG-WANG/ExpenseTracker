@@ -12,7 +12,7 @@ internal fun BookSnapshot.statementBillingLinks(reviews:List<StatementReviewProj
     val postings=reconciliationPostings().associateBy{it.postingId}
     return reviews.flatMap{p->
         val month=p.file.statedClosingMonth(cardRules)?:return@flatMap emptyList()
-        val later=p.file.rows.filter(p.file::periodComponent).map{it.row_id}.toSet()
+        val later=p.rows.filter(p.file::periodComponent).map{it.row_id}.toSet()
         (p.result.exact.map{it.rowId to it.postingId}+p.decisions.filter{it.active}.map{it.saved.rowId to it.saved.postingId})
             .filter{(row,posting)->row !in later && postings[posting]?.let{p->visibleById[p.eventId]?.let{p.credit&&it.accountId==p.accountId&&it.movableCardPurchase()}}==true}
             .map{(row,posting)->StatementBillingLink(p.batch.id,row,posting,month)}

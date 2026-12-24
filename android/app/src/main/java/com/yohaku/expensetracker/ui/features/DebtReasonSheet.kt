@@ -57,7 +57,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         val rowId=p.result.exact.firstOrNull{it.postingId in ids}?.rowId
                             ?: p.decisions.firstOrNull{it.active && it.saved.postingId in ids}?.saved?.rowId ?: continue
                         val row=p.file.rows.first{it.row_id==rowId}
-                        val facts=p.file.singlePurchaseBill(row,a,event.date)
+                        val facts=p.counted.singlePurchaseBill(row,a,event.date)
                         for((zh,ja) in facts.missing)YText(word(zh,ja),12)
                         YLink(word("查看原件明细","元の明細を見る"),{onClose();vm.openStatementBatch(p.batch.id,source=CommandStatementSource(p.batch.id,rowId,null,true))})
                     }

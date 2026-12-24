@@ -118,11 +118,11 @@ class StatementDueTest {
         val info=StatementInfo(original_period="2026-12",payment_date="2026-12-10",total=FileMoney("JPY","10660"),
             scope="whole_period",status="confirmed")
         val source=file(card,row.date,"2026-11-07").copy(rows=listOf(row),statement_info=info)
-        assertNull(source.singlePurchaseBill(row,card,row.date).input)
+        assertNull(CountedStatement(source,emptySet()).singlePurchaseBill(row,card,row.date).input)
         val stated=row.copy(current_share=amount)
-        assertEquals(5330L,source.singlePurchaseBill(stated,card,stated.date).input?.totalMinor)
-        assertNull(source.copy(statement_info=info.copy(status="unspecified")).singlePurchaseBill(stated,card,row.date).input)
-        assertNull(source.singlePurchaseBill(stated,card.copy(openingMinor=5330,openingDate="2026-10-28"),row.date).input)
+        assertEquals(5330L,CountedStatement(source,emptySet()).singlePurchaseBill(stated,card,stated.date).input?.totalMinor)
+        assertNull(CountedStatement(source.copy(statement_info=info.copy(status="unspecified")),emptySet()).singlePurchaseBill(stated,card,row.date).input)
+        assertNull(CountedStatement(source,emptySet()).singlePurchaseBill(stated,card.copy(openingMinor=5330,openingDate="2026-10-28"),row.date).input)
     }
 
     @Test fun allEligiblePeriodsAppearAfterTheDelay() {

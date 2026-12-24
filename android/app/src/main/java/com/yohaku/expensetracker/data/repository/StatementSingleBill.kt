@@ -9,20 +9,20 @@ import com.yohaku.expensetracker.domain.reconcile.rowComponents
 /** A whole-period total is never assigned to an individual purchase. */
 internal data class StatementSingleBill(val input:KnownBillInput?,val missing:List<Pair<String,String>>)
 
-internal fun StatementFile.singlePurchaseBill(row:StatementRow,account:AccountEntity,occurred:String):StatementSingleBill {
-    val info=statement_info
-    val parts=rowComponents(row)
+internal fun CountedStatement.singlePurchaseBill(row:StatementRow,account:AccountEntity,occurred:String):StatementSingleBill {
+    val info=file.statement_info
+    val parts=file.rowComponents(row)
     val purchase=parts.singleOrNull()?.takeIf{it.kind=="purchase"}
     val methods=(listOfNotNull(row.payment)+parts.mapNotNull{it.payment}).mapNotNull{it.method}.distinct()
-    val currency=Currency.valueOf(account_currency)
-    fun minor(m:FileMoney?)=m?.takeIf{it.currency==account_currency}?.let{Money.parse(it.amount,currency).minor}
+    val currency=Currency.valueOf(file.account_currency)
+    fun minor(m:FileMoney?)=m?.takeIf{it.currency==file.account_currency}?.let{Money.parse(it.amount,currency).minor}
     val shares=listOfNotNull(row.current_share,purchase?.amount)
     val amounts=shares.map(::minor).distinct()
-    val singleHeader=rows.size==1 && singleBillEvidence()
+    val singleHeader=rows.size==1 && file.singleBillEvidence()
     val amount=if(shares.isEmpty() && singleHeader)minor(info?.total)
         else amounts.singleOrNull()
     val missing=buildList {
-        if(issues.isNotEmpty())add("原件疑点待核" to "原本の疑問点を要確認")
+        if(file.issues.isNotEmpty())add("原件疑点待核" to "原本の疑問点を要確認")
         val uncertainAmount=parts.any{it.kind!="purchase"} || amount==null || amount<=0
         if(info?.payment_date==null && uncertainAmount){
             add("原件没写清这笔在哪天扣款、本期扣多少。" to "明細では、この利用分の引落日と今回の引落額が分かりません。")
@@ -47,13 +47,14 @@ internal fun StatementFile.singlePurchaseBill(row:StatementRow,account:AccountEn
 internal val EventEntity.ordinarySinglePurchase get()=kind=="EXPENSE" && cardPaymentMode=="SINGLE" &&
     cardPaymentChoice !in setOf("BONUS","DEFERRED")
 
-internal suspend fun LedgerRepository.applySinglePurchaseBill(file:StatementFile,row:StatementRow,source:EventEntity):Boolean {
+internal suspend fun LedgerRepository.applySinglePurchaseBill(original:CountedStatement,row:StatementRow,source:EventEntity):Boolean {
+    val file=original.file
     if(!source.ordinarySinglePurchase || row.direction!="out")return false
     var state=financialReviewState(source.bookId)
     val event=state.ledger.visibleById.getValue(source.id)
     val account=state.ledger.accounts.single{it.id==event.accountId}
     if(account.type!="CREDIT" || account.id!=file.account_id)return false
-    val input=file.singlePurchaseBill(row,account,event.date).input ?: return false
+    val input=original.singlePurchaseBill(row,account,event.date).input ?: return false
     fun plan()=state.finance.plans.singleOrNull{it.active && it.sourceEventId==event.id}
     fun bill()=plan()?.let{p->state.finance.bills.singleOrNull{it.active && it.planId==p.id}}
     plan()?.let{p->

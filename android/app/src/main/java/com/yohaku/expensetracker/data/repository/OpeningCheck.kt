@@ -51,8 +51,7 @@ internal fun openingCheck(account:AccountEntity,source:StatementReviewProjection
         if(linked.size!=1||linked.single().amount?.let{it.currency==account.currency&&Money.parse(it.amount,currency).minor==amount}!=true)
             problems+=OpeningMissing.AMOUNT
     }
-    for((index,part) in parts.withIndex()){
-        if(source!!.ignores(part))continue
+    for((index,part) in source?.components.orEmpty()){
         val day=date(rows[part.row_id],part)
         if(day==null){problems+=OpeningMissing.DATE;continue}
         if(day>=account.openingDate)continue

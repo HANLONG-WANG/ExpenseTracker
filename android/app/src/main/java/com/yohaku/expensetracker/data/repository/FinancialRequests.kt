@@ -200,8 +200,8 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         // Source-only credits and other evidenced adjustments can be attested as separate
         // from bill principal/fees. A matched posting or a bill component already explains
         // the same row. A repeated external reference is one adjustment within this revision.
-        for((index,c) in parts.withIndex()){
-            if(p.ignores(c)||c.kind !in setOf("credit","other")||c.amount==null||c.row_id in matched||
+        for((index,c) in p.components){
+            if(c.kind !in setOf("credit","other")||c.amount==null||c.row_id in matched||
                 file.componentMonth(c,cardRules)?.let{it!=input.originalPeriod}==true||componentEvidence.any{it.index==index&&it.billId!=null})continue
             val row=file.rows.find{it.row_id==c.row_id}
             if(c.row_id!=null&&(p.result.exact.any{it.rowId==c.row_id}||p.decisions.any{it.saved.rowId==c.row_id}||
@@ -216,8 +216,8 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         val resolvedIndices=options.filter{it.key in resolved}.map{it.index}.toSet()
         matched+=options.filter{it.key in resolved}.mapNotNull{it.sourceRow}
         pending.removeAll(matched)
-        for((index,c) in parts.withIndex()) {
-            if(p.ignores(c) || index in resolvedIndices || c.row_id in pending)continue
+        for((index,c) in p.components) {
+            if(index in resolvedIndices || c.row_id in pending)continue
             if(c.needsPeriodLink()&&active.none{it.index==index}||
                 !c.needsPeriodLink()&&(c.row_id==null||c.row_id !in matched))pending+="component:$index"
         }
@@ -225,7 +225,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
     }
     val complete=p!=null&&p.file.complete&&p.file.issues.isEmpty()&&p.file.statement_info?.components_complete==true
     val details=complete&&p.file.statement_info.status!="provisional"&&pending.isEmpty()&&composition.unknown.none{it !in setOf("STATEMENT_PARTIAL","STATEMENT_COMPONENT_PENDING","STATEMENT_PROVISIONAL")}&&rows.all{it.bill.id in verified}&&
-        (rows.isNotEmpty()||p.rows.isEmpty()&&parts.all(p::ignores)||adjustments.isNotEmpty())
+        (rows.isNotEmpty()||p.rows.isEmpty()&&p.components.isEmpty()||adjustments.isNotEmpty())
     val distinctAdjustments=adjustments.distinctBy{it.key}
     val adjustmentMinor=distinctAdjustments.sumOf{it.minor}
     val local=composition.periodLocalTotal(adjustmentMinor)

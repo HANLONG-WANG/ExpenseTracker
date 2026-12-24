@@ -197,8 +197,7 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             val wholeRange=(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||scope.from<=file.from)&&(scope.through==null||scope.through>=file.to)
             if(wholeRange||scopedRows.isNotEmpty()){
                 val links=batch.componentLinks()
-                val components=file.componentEvidence().mapIndexedNotNull{i,c->
-                    if(c.row_id !in scopedRowIds && !(c.row_id==null&&wholeRange))return@mapIndexedNotNull null
+                val components=p.components.filter{(_,c)->c.row_id in scopedRowIds || c.row_id==null&&wholeRange}.map{(i,c)->
                     buildJsonObject {
                         put("index",i);put("source",encoded(c));put("candidates",JsonArray(s.componentTargets(f,file,c).map{bill->buildJsonObject{put("bill",bill.id);put("revision",bill.revision)}}));val link=links[i.toString()]
                         put("link",encoded(link));put("active",link!=null&&f.bills.any{bill->bill.active&&bill.id==link.billId&&bill.revision==link.revision&&f.plans.any{it.id==bill.planId&&it.active}})

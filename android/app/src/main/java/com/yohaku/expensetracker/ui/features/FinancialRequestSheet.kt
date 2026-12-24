@@ -242,8 +242,8 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
         }
         if(asksRemaining)YLink(listOfNotNull(word("补上算到什么时候","いつ時点かを入力").takeIf{v.asOf==null},word("选出已经扣掉的还款","差し引き済みの返済を選ぶ").takeIf{!v.reflectedKnown}).joinToString(word("，","・")),{onExplain(if(v.asOf==null)"time" else "payments")},Modifier.testTag("request-explain"),arrow=true)
         if(incomplete) {
-            val rows=source!!.file.rows.size
-            val parts=source.file.componentEvidence().size
+            val rows=source.rows.size
+            val parts=source.components.size
             val counts=if(rows>0||parts==0)word("只有 $rows 行","$rows 行のみ")else word("只有 $parts 项","$parts 件のみ")
             val reopen=source.decisions.any{it.active}
             YLink(word("原件没列全明细（$counts），去补充","原本の明細が不足（$counts）・補足する"),{if(reopen)supplementing=true else onSupplement(source.evidenceTarget(""))},Modifier.testTag("request-supplement"),arrow=true)

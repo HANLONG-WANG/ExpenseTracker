@@ -131,9 +131,10 @@ private const val PICK_PENDING="pending:"
     }
 }
 
-@Composable internal fun StatementSupplementSheet(s:BookSnapshot,file:StatementFile,row:StatementRow,vm:AppViewModel,aliases:Map<String,String>,
+@Composable internal fun StatementSupplementSheet(s:BookSnapshot,source:CountedStatement,row:StatementRow,vm:AppViewModel,aliases:Map<String,String>,
     onClose:()->Unit,onFindExisting:(()->Unit)?,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit,previous:StatementAction.Add?=null) {
     val t=LocalYohaku.current
+    val file=source.file
     val account=s.accounts.first{it.id==file.account_id}
     val debt=AccountType.valueOf(account.type).debt
     val known=remember(s,aliases,row){s.suggestStatementMerchant(row.summary,aliases)}
@@ -184,7 +185,7 @@ private const val PICK_PENDING="pending:"
         val choose=word("请选择","選択してください")
         when(chosen) {
             null->{}
-            EntryKind.EXPENSE,EntryKind.INCOME->OrdinarySupplement(s,file,row,account,chosen,occurred,posted,known,waiting,previous,posting,{label,tag,missing,go->Submit(label,tag,missing,go)},onAdd,onStart)
+            EntryKind.EXPENSE,EntryKind.INCOME->OrdinarySupplement(s,source,row,account,chosen,occurred,posted,known,waiting,previous,posting,{label,tag,missing,go->Submit(label,tag,missing,go)},onAdd,onStart)
             EntryKind.REPAYMENT,EntryKind.BORROWING->{
                 YSelect(if(chosen==EntryKind.REPAYMENT)word("还给","返済先")else word("借款账户","借入口座"),debtAccount,listOf(null to choose)+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(chosen!=EntryKind.BORROWING||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it;issue=null},columns=2)
                 Submit(if(chosen==EntryKind.REPAYMENT)word("继续填写还款","返済の入力へ")else word("继续填写借入","借入の入力へ"),"statement-start-supplement",{noAccount.takeIf{debtAccount==null}}){
@@ -203,7 +204,7 @@ private const val PICK_PENDING="pending:"
 }
 
 /** An expense or income the page can preview itself. Suggestions fill the fields and say they are suggestions; saving is what confirms them. */
-@Composable private fun OrdinarySupplement(s:BookSnapshot,file:StatementFile,row:StatementRow,account:AccountEntity,kind:EntryKind,occurred:String,posted:String,known:StatementMerchant?,waiting:OccurrenceEntity?,
+@Composable private fun OrdinarySupplement(s:BookSnapshot,source:CountedStatement,row:StatementRow,account:AccountEntity,kind:EntryKind,occurred:String,posted:String,known:StatementMerchant?,waiting:OccurrenceEntity?,
     previous:StatementAction.Add?,posting:String,submit:@Composable (String,String,()->String?,()->Unit)->Unit,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit) {
     val t=LocalYohaku.current
     val saved=previous?.takeIf{it.seed.kind==kind}
@@ -214,7 +215,7 @@ private const val PICK_PENDING="pending:"
     var merchant by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.merchant?:offered?.name?:row.summary)}
     val suggestion=bill?.categoryId?.takeIf(s::categoryEnabled)?:s.statementCategorySuggestion(row,kind,offered)
     var category by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.category?.takeIf{id->s.categories.any{it.id==id&&it.kind==kind.name}}?:suggestion)}
-    val seed=StatementSupplementSeed(s.book.id,account.id,row,kind,occurred,posted,batchId=file.file_id)
+    val seed=StatementSupplementSeed(s.book.id,account.id,row,kind,occurred,posted,batchId=source.file.file_id)
     val baseRequired=s.book.currency!=account.currency && row.original?.currency!=s.book.currency
     var baseAmount by rememberSaveable(row.row_id){mutableStateOf(previous?.baseAmount.orEmpty())}
     val card=account.type=="CREDIT"&&kind==EntryKind.EXPENSE
@@ -231,7 +232,7 @@ private const val PICK_PENDING="pending:"
         YSelect(word("付款方式","支払方法"),method,listOf(null to cardPaymentLabel(null))+
             listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it},Modifier.testTag("statement-supplement-method"))
         if(method=="SINGLE"){
-            val single=file.singlePurchaseBill(row,account,occurred)
+            val single=source.singlePurchaseBill(row,account,occurred)
             single.input?.let{YText(word("本期扣款 ","今回の引落 ")+md(it.date)+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
             if(single.missing.isNotEmpty())Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                 val gaps=single.missing.map{if(s.book.language=="ja")it.second else it.first}

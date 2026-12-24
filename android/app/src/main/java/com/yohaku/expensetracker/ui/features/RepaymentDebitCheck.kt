@@ -39,7 +39,7 @@ import java.time.temporal.ChronoUnit
     val difference=remember(original,local,reviews,s){
         if(original==null||local==null||original.money.minor==local)null else {
             val source=reviews.filter{r->r.batch.accountId==account.id&&r.file.statement_info?.let{it.scope=="whole_period"&&it.payment_date==date}==true}
-                .maxWithOrNull(compareBy({it.file.complete&&it.file.rows.isNotEmpty()},{it.batch.createdAt}))
+                .maxWithOrNull(compareBy({it.file.complete&&it.rows.isNotEmpty()},{it.batch.createdAt}))
             source?.let{s.periodDifference(finance,it,date,original.money.minor,local)}?:PeriodDifference(original.money.minor-local,emptyList(),emptyList(),emptyList(),0)
         }
     }

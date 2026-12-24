@@ -315,7 +315,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             waitingBill?.let{YText(word("可能是固定支出：","固定費の可能性：")+it.name+" · "+md(it.scheduledDate),12,Modifier.testTag("statement-occurrence-${row.row_id}"))}
             val posting=exact?.postingId ?: manual?.takeIf{it.active}?.saved?.postingId
             if(linked?.ordinarySinglePurchase==true && posting!=null && graph!=null &&
-                !s.financialSourceOwned(graph,linked.id) && file.singlePurchaseBill(row,activeAccount,linked.date).input!=null)
+                !s.financialSourceOwned(graph,linked.id) && active.counted.singlePurchaseBill(row,activeAccount,linked.date).input!=null)
                 YButton(word("按明细金额建立账单","明細の金額で請求を登録"),{stage(StatementAction.Bill(row.row_id,posting))},compact=true)
             if(linked!=null)YLink(linked.merchant.ifBlank{s.path(linked.categoryId).ifBlank{linked.date}}+" "+md(linked.date),{onRecord(linked)},Modifier.testTag("statement-open-record-${row.row_id}"))
         },candidates={
@@ -780,7 +780,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
         }
     }}
-    if(activeAccount.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,file,row,vm,aliases,{supplement=null;supplementDraft=null},
+    if(activeAccount.active)supplement?.let{id->file.rows.find{it.row_id==id}?.let{row->StatementSupplementSheet(s,active.counted,row,vm,aliases,{supplement=null;supplementDraft=null},
         if(postings.values.any{it.accountId==activeAccount.id&&it.direction==row.direction&&it.currency==row.settlement.currency&&it.postingId !in owners})
             ({supplement=null;rowId=id})else null,{add->supplement=null;supplementDraft=null;stage(add)},{draft->supplement=null;onSupplement(draft.copy(batchId=batchId))},{draft:StatementSupplementSeed,debt:String->
         supplement=null;financialAccount=debt;financialKind=draft.kind.name

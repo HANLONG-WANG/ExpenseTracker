@@ -15,6 +15,15 @@ data class ReviewedPostingFact(val bookId:String,val accountId:String,val postin
 fun ReconcilePosting.reviewFact()=ReviewedPostingFact(bookId,accountId,postingId,eventId,currency,amount.toPlainString(),direction,postedDate,occurredDate,credit,paymentMethod.takeIf{credit},periods.takeIf{credit},billingMonth.takeIf{credit})
 data class ReviewedStatementDifference(val saved:StatementDecisionEntity,val original:ReviewedPostingFact,
     val current:ReviewedPostingFact?,val active:Boolean)
+/** What an original says once the rows marked as misread are left out. Every match, total, count, balance and coverage check
+ * reads this; [StatementFile.rows] is only for finding one known row and for showing the original itself. */
+internal class CountedStatement(val file:StatementFile,ignored:Set<String>) {
+    val rows=file.rows.filterNot{it.row_id in ignored}
+    /** Each keeps its index in the original, which links and commands refer to. */
+    val components by lazy{file.componentEvidence().withIndex().filterNot{it.value.row_id in ignored}}
+}
+internal fun StatementBatchEntity.counted()=CountedStatement(FileProtocols.statement(originalJson),links().ignoredRows)
+
 data class StatementReviewProjection(val batch:StatementBatchEntity,val file:StatementFile,
     val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>,val openingRows:Set<String> = emptySet(),
     val contenders:Map<String,List<Pair<String,String>>> = emptyMap(),
@@ -22,16 +31,15 @@ data class StatementReviewProjection(val batch:StatementBatchEntity,val file:Sta
     val periodConflicts:Map<String,String> = emptyMap(),
     /** Rows marked as misread. They stay in the original and can be restored. */
     val ignoredRows:Set<String> = emptySet()) {
-    /** The rows that count: every match, total, balance and coverage check reads these, not [StatementFile.rows]. */
-    val rows get()=file.rows.filterNot{it.row_id in ignoredRows}
-    /** Components keep their index in the original, so an ignored one is skipped rather than removed. */
-    fun ignores(part:StatementComponent)=part.row_id in ignoredRows
+    internal val counted by lazy{CountedStatement(file,ignoredRows)}
+    val rows get()=counted.rows
+    internal val components get()=counted.components
 }
 
 internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
     private val reviewOpeningRows=review?.openingRows.orEmpty()
     val components=review?.file?.componentEvidence().orEmpty()
-    private val counted=components.indices.filterNot{review!!.ignores(components[it])}
+    private val counted=review?.components.orEmpty().map{it.index}
     val periodIndices=counted.filter{components[it].needsPeriodLink()}
     private val plans=graph?.plans.orEmpty().filter{it.active && it.accountId==review?.batch?.accountId}.map{it.id}.toSet()
     private val bills=graph?.bills.orEmpty().filter{it.active && it.planId in plans}.associateBy{it.id}
@@ -90,12 +98,11 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     }
     // Retain the old decision until it is explicitly released, including its unique database key.
     val occupied=reviewed.map{it.saved.postingId}.toMutableSet()
-    val files=batches.associate{it.id to FileProtocols.statement(it.originalJson)}
-    val openingLinks=batches.associate{batch->batch.id to batch.links().reservedOpeningRows(files.getValue(batch.id))}
-    val ignored=batches.associate{it.id to it.links().ignoredRows}
-    val decided=(openingLinks.entries+ignored.entries).flatMap{(batch,rows)->rows.map{batch to it}}.toSet()+reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
+    val counted=batches.associate{it.id to it.counted()}
+    val openingLinks=batches.associate{batch->batch.id to batch.links().reservedOpeningRows(counted.getValue(batch.id).file)}
+    val decided=openingLinks.flatMap{(batch,rows)->rows.map{batch to it}}.toSet()+reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
     data class Identity(val account:String,val currency:String,val basis:String,val date:String,val direction:String,val amount:java.math.BigDecimal)
-    val byIdentity=files.values.flatMap{file->file.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
+    val byIdentity=counted.values.flatMap{c->val file=c.file;c.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
         Identity(file.account_id,row.settlement.currency,file.date_basis,row.date,row.direction,row.settlement.amount.toBigDecimal().stripTrailingZeros()) to (file.file_id to row.row_id)
     }}.groupBy({it.first},{it.second})
     fun sameDay(p:ReconcilePosting):List<Pair<String,String>>{
@@ -104,14 +111,15 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     }
     val contested=postings.filter{sameDay(it).size>1}.map{it.postingId}.toSet()
     val projected=batches.map { batch ->
-        val file=files.getValue(batch.id)
+        val source=counted.getValue(batch.id)
+        val file=source.file
         val manual=reviewed.filter{it.saved.batchId==batch.id}
         val account=accounts.firstOrNull{it.id==batch.accountId}
         val links=batch.links()
-        val openingRows=file.rows.filter{row->links.openingRows[row.row_id]?.let{account?.openingEvidence(file,row)==it}==true}.map{it.row_id}.toSet()
+        val openingRows=source.rows.filter{row->links.openingRows[row.row_id]?.let{account?.openingEvidence(file,row)==it}==true}.map{it.row_id}.toSet()
         val reservedOpening=openingLinks.getValue(batch.id)
-        val excluded=manual.map{it.saved.rowId}.toSet()+reservedOpening+links.ignoredRows
-        val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied,contested,account?.openingDate,
+        val excluded=manual.map{it.saved.rowId}.toSet()+reservedOpening
+        val result=matchStatement(file.copy(rows=source.rows.filter{it.row_id !in excluded}),postings,occupied,contested,account?.openingDate,
             file.statedClosingMonth(cardRules).takeIf{account?.type=="CREDIT"})
         occupied+=result.exact.map{it.postingId}
         StatementReviewProjection(batch,file,result,manual,openingRows,ignoredRows=links.ignoredRows)
@@ -125,7 +133,7 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     // The batch also shows occupied entries whose original merchant matches verbatim.
     data class Merchant(val account:String,val currency:String,val direction:String,val name:String)
     val byMerchant=projected.flatMap{p->
-        p.file.rows.mapNotNull{row->
+        p.rows.mapNotNull{row->
             val key=p.batch.id to row.row_id
             if(key in decided||key in matched||p.file.periodComponent(row)||row.summary.isBlank())null
             else Merchant(p.batch.accountId,row.settlement.currency,row.direction,row.summary.trim().lowercase()) to key

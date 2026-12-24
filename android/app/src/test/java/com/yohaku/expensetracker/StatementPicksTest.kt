@@ -63,13 +63,22 @@ class StatementPicksTest {
         assertEquals(listOf(uid("real")),review.result.exact.map{it.rowId})
         assertTrue(review.result.statementOnly.isEmpty()&&review.result.differences.isEmpty())
         assertEquals(0,StatementReviewRows(review,null).pending)
-        val evidence=StatementEvidence(s,listOf(review),null,emptyList())
-        val evaluated=evidence.evaluateStatementDeclaration(card.id,"2026-11-01","2026-11-15")
-        assertEquals(setOf(uid("f")),evaluated.sourceTimes.keys)
-        assertTrue(evidence.evaluateStatementDeclaration(card.id,"2026-11-04","2026-11-04").sourceTimes.isEmpty())
+        val evaluated=StatementEvidence(s,listOf(review),null,emptyList()).evaluateStatementDeclaration(card.id,"2026-11-01","2026-11-15")
         assertTrue(evaluated.eligible(StatementDeclarationMode.ALL_LISTED));assertEquals(1,evaluated.rows.size)
         assertThrows(IllegalArgumentException::class.java){stored.requireOpenRow(f,uid("misread"))}
         assertEquals(1,StatementReviewRows(s.review(stored.copy(componentLinksJson=stored.links().copy(ignoredRows=emptySet()).stored())).single(),null).pending)
+    }
+
+    @Test fun anOriginalWithOnlyIgnoredRowsLeavesAnEarlierDeclarationValid() {
+        val f=file("f",row("misread","2026-11-04","127"),row("part","2026-11-05","300")).let{it.copy(statement_info=StatementInfo(
+            components=listOf(StatementComponent("purchase",FileMoney("JPY","300"),uid("part")))))}
+        val declared=StatementNoActivityEntity(book.id,card.id,"2026-11-01","2026-11-15",5L,StatementDeclarationMode.NO_ACTIVITY.name)
+        fun valid(vararg ignored:String):Boolean {
+            val later=batch(f,StatementLinks(ignoredRows=ignored.map(::uid).toSet())).copy(createdAt=10L)
+            return StatementEvidence(ledger(),ledger().review(later),null,listOf(declared)).statuses.single().valid
+        }
+        assertTrue(valid("misread","part"))
+        assertFalse(valid("misread"));assertFalse(valid("part"))
     }
 
     @Test fun closerNamesRankFirstAmongEquallyGoodCandidates() {
