@@ -51,12 +51,20 @@ internal val FinancialPlanEntity.listedAsPlan get()=mode!="SINGLE"||origin=="OPE
         word("只录了部分期次","一部の回のみ記録").takeIf{!complete})
 }
 
+/** The record a plan pays for, when its title no longer says so: titles stay as saved while a merchant can be renamed. */
+@Composable internal fun BookSnapshot.planSource(plan:FinancialPlanEntity):String? {
+    val event=events.firstOrNull{it.id==plan.sourceEventId}?:return null
+    val name=event.merchant.ifBlank{event.note}
+    if(name.isBlank()||name in plan.name)return null
+    return word("来源 ","対象 ")+md(event.date)+" · "+name
+}
+
 @Composable internal fun FinancialPlanSummary(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,vm:AppViewModel,onOpen:()->Unit) {
     val today=java.time.LocalDate.now(vm.repository.clock).toString()
     val p=s.financialPlanProgress(f,plan,today,vm.repository.financialPredictionStale(s,f,plan))
     val currency=Currency.valueOf(plan.currency)
     val paid=p.listedPeriods-p.unpaidPeriods
-    FinancialPlanRow(plan.name,financeLabel(plan.mode),p.nextLabel(currency),if(p.listedPeriods==0)0f else paid.toFloat()/p.listedPeriods,
+    FinancialPlanRow(plan.name,s.planSource(plan),financeLabel(plan.mode),p.nextLabel(currency),if(p.listedPeriods==0)0f else paid.toFloat()/p.listedPeriods,
         word("已还 $paid/${p.listedPeriods} 期 · 还要付 ","返済済み $paid/${p.listedPeriods} 回・残り ")+(p.totalMinor?.let{Money(currency,it).display()}?:word("未知","不明")),
         p.warnings(currency),"finance-plan-row-${plan.id}",onOpen)
 }

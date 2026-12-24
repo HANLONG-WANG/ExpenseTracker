@@ -146,7 +146,7 @@ class FinancialPlanPagesTest {
             assertEquals(listOf(AdditionalPeriodFee(1,300)),vm.financialPredictionReview.value!!.input.terms.additionalFees)
             assertEquals(before.map{it.totalMinor},vm.financialPredictionReview.value!!.bills.map{it.totalMinor})
             tapTag("prediction-confirm")
-            tapTag("finance-recalculate-$plan");tapTag("prediction-generate")
+            tapTag("finance-recalculate-$plan");tapTag("prediction-schedule");tapTag("prediction-generate")
             ui.waitUntil(10000){!vm.busy.value}
             ui.onNodeWithTag("prediction-period-0").performScrollTo()
             ui.onNode(hasText("2026-10-15") and hasAnyAncestor(hasTestTag("prediction-period-0"))).assertExists()
@@ -240,7 +240,7 @@ class FinancialPlanPagesTest {
             ui.onNodeWithTag("finance-contract-candidate-${newPlan.id}").assertExists();shot("$theme-$language-contract-link-created")
             tapTag("sheet-close")
             tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-link-contract-$contract")
-            tapTag("finance-contract-candidate-${newPlan.id}")
+            tapTag("finance-contract-candidate-${newPlan.id}");tapTag("finance-contract-link-confirm")
             ui.waitUntil(10000){vm.financialState.value?.contractPlans?.any{it.contractId==contract&&it.planId==newPlan.id}==true&&!vm.busy.value}
             assertEquals(3,vm.financialState.value!!.plans.count{it.accountId==loan})
             tapTag("finance-tab-plans");shot("$theme-$language-loan-plans-list")

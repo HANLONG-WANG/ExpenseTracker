@@ -28,7 +28,7 @@ import java.time.LocalDate
             else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="magazine")18.dp else 12.dp)){FundsSummaryCard(read,Modifier.weight(1f).fillMaxHeight(),onRisk);budget(Modifier.weight(1f).fillMaxHeight())}
             BudgetForecastBasis(read.pace,currency)
             range()
-            YTabs(listOf("timeline" to word("付款时间线","支払タイムライン"),"income" to word("预计收入","収入予定"),"held" to word("预留与在途","確保分・送金中")),tab,"future-tab"){tab=it}
+            YTabs(listOf("timeline" to word("付款时间线","支払予定"),"income" to word("预计收入","収入予定"),"held" to word("预留与在途","確保・送金中")),tab,"future-tab"){tab=it}
             when(tab) {
                 "income"->ExpectedIncomeSection(s,vm,onRecord)
                 "held"->HeldFunds(s,currency,onActivity,onRecord)

@@ -20,7 +20,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val planned=timeline.steps.any{it.item.kind=="EXPECTED_INCOME"}
     val listed=timeline.steps.filter{it.item.date>=maxOf(filter.start,timeline.asOf)&&!(it.item.amountMinor==0L&&it.item.estimated)}
     val shownAccount=account?.takeIf{id->timeline.openings.any{it.account.id==id}}
-    ThemeSection(word("付款时间线","支払タイムライン"),info=word("从今天的余额起算，同一天先扣后入；预留已从余额里扣掉。","本日の残高から計算し、同じ日は出金を先に引きます。確保分は残高から引いています。"))
+    ThemeSection(word("付款时间线","支払予定"),info=word("从今天的余额起算，同一天先扣后入；预留已从余额里扣掉。","本日の残高から計算し、同じ日は出金を先に引きます。確保分は残高から引いています。"))
     if(timeline.openings.size>1)FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         YChip(word("全部","すべて"),shownAccount==null,{account=null},Modifier.testTag("cash-account-all"))
         timeline.openings.forEach{o->YChip(o.account.name+" "+Money(Currency.valueOf(o.account.currency),o.actualMinor).display(),shownAccount==o.account.id,{account=o.account.id},Modifier.testTag("cash-account-${o.account.id}"))}

@@ -53,7 +53,7 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
 }
 
 /** One surface per list; the journal uses ledger rules, objects use date tabs. */
-@Composable internal fun FinancialPlanRow(title:String,kind:String,lead:String,progress:Float,facts:String,warnings:List<String>,tag:String,onOpen:()->Unit) {
+@Composable internal fun FinancialPlanRow(title:String,source:String?,kind:String,lead:String,progress:Float,facts:String,warnings:List<String>,tag:String,onOpen:()->Unit) {
     val t=LocalYohaku.current
     val surface=when(t.id){
         "journal"->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx());drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())}.padding(start=22.dp)
@@ -62,7 +62,10 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
     }
     Column(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onOpen).then(surface).padding(vertical=14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            YText(title,t.type.body+1,Modifier.weight(1f))
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                YText(title,t.type.body+1)
+                if(source!=null)YText(source,t.type.label,color=t.muted,number=true)
+            }
             YText(kind,t.type.label,if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(4.dp)).padding(horizontal=7.dp,vertical=3.dp)else Modifier,color=if(t.id=="objects")t.accent else t.muted)
         }
         YText(lead,t.type.section,number=true)

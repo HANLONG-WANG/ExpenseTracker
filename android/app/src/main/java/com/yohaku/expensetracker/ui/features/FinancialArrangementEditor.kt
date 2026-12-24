@@ -18,7 +18,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.*
 
-@Serializable private data class ArrangementDateDraft(val date:String,val start:String,val end:String,val total:String="",val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString())
+@Serializable private data class ArrangementDateDraft(override val date:String,override val start:String,override val end:String,val total:String="",val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString(),override val typed:Set<String> = emptySet()):DatedPeriod
 @Serializable private data class PoolTransferDraft(val billId:String,val principal:String="",val cancelFee:String="")
 @Serializable private data class ClearingMoveDraft(val allocationId:String,val destination:String?=null,val principal:String="0",val interest:String="0",val fee:String="0")
 
@@ -37,7 +37,11 @@ import java.time.*
     var count by financialField("count"){""}
     var limitDirection by financialField("loanLimitDirection"){""}
     var firstPeriod by financialField("firstPeriod"){"1"}
-    var firstDate by financialField("firstDate"){finance.bills.filter{it.planId==old.id&&it.active&&it.date>=today}.minOfOrNull{it.date}?:LocalDate.parse(today).plusMonths(1).toString()}
+    val nextDue=finance.bills.filter{it.planId==old.id&&it.active&&it.date>=today}.minOfOrNull{it.date}?:LocalDate.parse(today).plusMonths(1).toString()
+    var firstDate by financialField("firstDate"){nextDue}
+    // Changing the method only moves the dates nobody has set by hand.
+    var firstDateTyped by financialField("firstDateTyped"){false}
+    var firstEndTyped by financialField("firstEndTyped"){false}
     var singleDateBasis by financialField("singleDateBasis"){"RULE"}
     var singleMonth by financialField("singleMonth"){""}
     var firstEnd by financialField("firstEnd"){today}
@@ -86,12 +90,12 @@ import java.time.*
 
     fun ruleFor(selectedMode:String,date:String)=finance.rules.filter{it.accountId==account.id&&it.mode==selectedMode&&it.effectiveFrom<=date}.maxWithOrNull(compareBy<FinancialRuleEntity>{it.effectiveFrom}.thenBy{it.version})?.definition()
     fun periodCount()=if(mode==FinanceMode.SINGLE.name)1 else count.periodCount()
-    fun reschedule(redate:Boolean=true) {
-        val n=periodCount()?:return
-        val dates=monthlyCandidates(n,LocalDate.parse(effective),LocalDate.parse(firstDate),LocalDate.parse(firstEnd),ruleFor(mode,effective).takeUnless{manual},FinanceMode.valueOf(mode))
-        encoded=vm.repository.json.encodeToString(mergeSchedule(vm.repository.json.decodeFromString<List<ArrangementDateDraft>>(encoded),dates,redate){row,date,window->
-            row?.copy(date=date,start=window.start,end=window.end)?:ArrangementDateDraft(date,window.start,window.end)})
-        if(redate)owner=null
+    fun reschedule(release:(Int,String)->Boolean={_,_->false}) {
+        val current=vm.repository.json.decodeFromString<List<ArrangementDateDraft>>(encoded)
+        val dates=monthlyCandidates(schedulePeriods(periodCount(),current.size),LocalDate.parse(effective),LocalDate.parse(firstDate),LocalDate.parse(firstEnd),ruleFor(mode,effective).takeUnless{manual},FinanceMode.valueOf(mode))
+        encoded=vm.repository.json.encodeToString(mergeSchedule(current,dates,release){row,date,window,typed->
+            row?.copy(date=date,start=window.start,end=window.end,typed=typed)?:ArrangementDateDraft(date,window.start,window.end)})
+        owner=null
     }
     /** The one payment date a card gives a lump sum, or why it cannot be told yet. */
     fun singleDate():Pair<LocalDate?,String?> {
@@ -109,9 +113,15 @@ import java.time.*
         }
     }
     fun fillFirstDate() {
-        if(account.type==AccountType.CREDIT.name&&mode==FinanceMode.SINGLE.name)singleDate().first?.let{firstDate=it.toString()}
-        else ruleFor(mode,effective)?.billing?.takeIf{it.issues().isEmpty()}?.let{val d=billingDates(LocalDate.parse(effective),it);firstDate=d.paymentDate.toString();firstEnd=d.closingDate.toString()}
+        // A method without its own rule still follows the account's billing days.
+        val billed=(ruleFor(mode,effective)?:finance.storedRules.billingBase(account.id,effective)?.definition())?.billing?.takeIf{it.issues().isEmpty()}
+            ?.let{billingDates(LocalDate.parse(effective),it)}
+        val date=if(account.type==AccountType.CREDIT.name&&mode==FinanceMode.SINGLE.name)singleDate().first else billed?.paymentDate
+        if(!firstDateTyped)firstDate=date?.toString()?:nextDue
+        if(!firstEndTyped)firstEnd=billed?.closingDate?.toString()?:today
     }
+    /** Choosing how a lump sum is dated replaces a date set by hand. */
+    fun followSingleBasis(){firstDateTyped=false;fillFirstDate();reschedule{i,field->i==0&&field=="date"}}
     LaunchedEffect(Unit){if(encoded=="[]")reschedule()}
 
     val periods=periodCount()?.let(rows::take).orEmpty()
@@ -190,16 +200,16 @@ import java.time.*
             val single=account.type==AccountType.CREDIT.name&&selected==FinanceMode.SINGLE
             Column(targets.at("date"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(single) {
-                    YSelect(word("付款日怎么定","支払日の決め方"),singleDateBasis,listOf("RULE" to word("下一次扣款","次回の引落"),"BONUS" to word("奖金月","ボーナス月"),"DEFERRED" to word("指定月份","指定月")),{singleDateBasis=it;fillFirstDate();reschedule()})
-                    if(singleDateBasis=="DEFERRED")YField(word("付款月份","支払月"),singleMonth,{singleMonth=it;fillFirstDate();reschedule()},placeholder="2027-01")
+                    YSelect(word("付款日怎么定","支払日の決め方"),singleDateBasis,listOf("RULE" to word("下一次扣款","次回の引落"),"BONUS" to word("奖金月","ボーナス月"),"DEFERRED" to word("指定月份","指定月")),{singleDateBasis=it;followSingleBasis()})
+                    if(singleDateBasis=="DEFERRED")YField(word("付款月份","支払月"),singleMonth,{if(it!=singleMonth){singleMonth=it;followSingleBasis()}},placeholder="2027-01")
                     singleDate().second?.let{YText(bilingual(it),t.type.body,Modifier.testTag("arrangement-single-date-issue"),color=t.warm)}
                 }
                 YDateFields(listOfNotNull(YDateField("effective",word("从哪天起","適用開始日"),effective),YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate,upcoming=true).takeIf{!merging}),owner,{owner=it},{i,v->
-                    if(i=="effective"){effective=v;if(single)fillFirstDate()}else firstDate=v
-                    reschedule()
+                    if(i=="effective"){effective=v;if(single)fillFirstDate();reschedule()}
+                    else {firstDate=v;firstDateTyped=true;reschedule{n,field->n==0&&field=="date"}}
                 })
             }
-            if(!merging&&selected!=FinanceMode.SINGLE)YField(word("期数","回数"),count,{count=it;reschedule(redate=false)},targets.at("count"),numeric=true)
+            if(!merging&&selected!=FinanceMode.SINGLE)YField(word("期数","回数"),count,{if(it!=count){count=it;reschedule()}},targets.at("count"),numeric=true)
             if(merging)Column(targets.at("merge")){MergePoolCard(destinationPool.name,mergeRows.map{it.date},account.currency){
                 if((feeMinor?:0)>0) {
                     YSelect(word("变更费算进哪次付款","変更手数料を加える支払日"),mergeFeeDate,listOf(null to word("请选择","選択してください"))+mergeRows.map{it.date as String? to it.date},{mergeFeeDate=it;mergeIncluded=false},Modifier.testTag("arrangement-merge-fee-date"))
@@ -243,28 +253,28 @@ import java.time.*
             FeeField(word("变更费用","変更手数料"),fee,{fee=it},targets.at("fee").testTag("arrangement-fee"))
             if(!merging)YSelect(word("付款账户","引落口座"),bank,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
             if(byAmounts&&periods.isNotEmpty())Column(targets.at("periods"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                ThemeSection(word("每期金额","各回の金額"),word("重新按月排期","月ごとに並べ直す"),{reschedule()},linkTag="arrangement-generate")
+                ThemeSection(word("每期金额","各回の金額"),word("重新按月排期","月ごとに並べ直す"),{reschedule{_,_->true}},linkTag="arrangement-generate")
                 periods.forEachIndexed{i,row->key(row.calendarId){
                     fun changeRow(next:ArrangementDateDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k==i)next else r})}
                     PeriodAmountRow(i+1,row.date,row.total,{changeRow(row.copy(total=it))},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow(row.copy(date=v))},group="period-${row.calendarId}")
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow(row.copy(date=v,typed=row.typed+"date"))},group="period-${row.calendarId}")
                         YField(word("其中本金","うち元金"),row.principal,{changeRow(row.copy(principal=it))},Modifier.testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=word("未知","不明"))
                         FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow(row.copy(fee=it))},Modifier.testTag("arrangement-manual-fee-$i"))
                     }
                 }}
                 ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")
             }
-            if(!merging&&!manual)ScheduleDisclosure(periods.map{it.date},"arrangement-schedule","arrangement-generate",{reschedule()}) {
+            if(!merging&&!manual)ScheduleDisclosure(periods.map{it.date},"arrangement-schedule","arrangement-generate",{reschedule{_,_->true}}) {
                 periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("arrangement-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
                     YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),owner,{owner=it},{j,v->
-                        encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k!=i)r else if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)})},group="period-${row.calendarId}")
+                        encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k!=i)r else (if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)).copy(typed=r.typed+j)})},group="period-${row.calendarId}")
                 }}}
             }
             if(!merging&&!manual&&selected!=FinanceMode.SINGLE)FinancialFullDetails("arrangement-more",word("更多条件","その他の条件")) {
                 YField(word("从第几期开始计费","計算を始める回"),firstPeriod,{firstPeriod=it},Modifier.testTag("arrangement-first-period"),numeric=true)
-                if(revolving)YDateFields(listOf(YDateField("firstEnd",word("首次计费截止日","初回計算終了日"),firstEnd)),owner,{owner=it},{_,v->firstEnd=v;reschedule()},group="first-end")
+                if(revolving)YDateFields(listOf(YDateField("firstEnd",word("首次计费截止日","初回計算終了日"),firstEnd)),owner,{owner=it},{_,v->firstEnd=v;firstEndTyped=true;reschedule{i,field->i==0&&field=="end"}},group="first-end")
             }
             if(account.type==AccountType.LOAN.name)Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){YText(word("循环额度","循環枠"),t.type.label,color=t.muted);YInfo(word("循环额度","循環枠"),word("换还款方式不等于释放额度。选“不清楚”时额度预计会标为待核对，之后可以按平台显示的已用额度更正。","返済方式を変えても枠が空くとは限りません。「不明」の場合、枠の予測は要確認になります。後で返済先の利用中の額で修正できます。"))}
@@ -306,6 +316,7 @@ import java.time.*
         }else {
             YText(review.input.name,t.type.section)
             RecordFacts(listOf(word("转入本金","移す元金") to Money(currency,review.target!!.principalMinor!!).display(),word("从哪天起","適用開始日") to review.input.terms.agreementDate,word("变更费用","変更手数料") to Money(currency,review.input.changeFeeMinor!!).display(),word("账户余额","口座残高") to word("不变","変化なし")))
+            RecordOnlyNotice(undoable=false)
             FinancialTimeField(appliedInstant,ZoneId.of(review.zoneId),owner,{owner=it},{appliedInstant=it})
         }
     }

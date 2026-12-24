@@ -38,6 +38,8 @@ import java.time.LocalDate
     var origin by financialField("origin"){if(draftSession.context.opening)"OPENING" else if(sourceContract==null)"MANUAL"else if(sourceContract.fundingEventId==null)"OPENING"else "EVENT"}
     var sourceEvent by financialField<String?>("sourceEvent"){sourceContract?.fundingEventId}
     var principal by financialField("principal"){sourceContract?.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
+    // The amount last filled in from the chosen record; anything else in the field was typed.
+    var filledPrincipal by financialField("filledPrincipal"){principal}
     var complete by financialField<Boolean?>("complete"){null}
     var encoded by financialField("encoded"){vm.repository.json.encodeToString(listOf(KnownBillDraft(LocalDate.now(vm.repository.clock).toString())))}
     val periods=remember(encoded){vm.repository.json.decodeFromString<List<KnownBillDraft>>(encoded)}
@@ -97,8 +99,12 @@ import java.time.LocalDate
             listOf("MANUAL" as String? to word("其他（不关联记录）","その他（記録と関連付けない）"),"OPENING" as String? to word("建账前已有的欠款","記帳前からの残債"))+
                 sources.map{it.id as String? to md(it.date)+" · "+it.merchant.ifBlank{it.note}+" · "+s.accountMoney(it).display()},
             {id->
-                if(id=="MANUAL"||id=="OPENING"){origin=id;sourceEvent=null}
-                else sources.firstOrNull{it.id==id}?.let{picked->origin="EVENT";sourceEvent=picked.id;principal=s.accountMoney(picked).decimal.toPlainString()}
+                val picked=sources.firstOrNull{it.id==id}
+                val own=sourceContract?.takeIf{it.fundingEventId==null&&id=="OPENING"}?.principalMinor
+                val auto=(picked?.let(s::accountMoney)?:own?.let{Money(currency,it)})?.decimal?.toPlainString().orEmpty()
+                origin=if(picked!=null)"EVENT"else requireNotNull(id);sourceEvent=picked?.id
+                if(principal.isBlank()||principal==filledPrincipal)principal=auto
+                filledPrincipal=auto
             },targets.at("source").testTag("finance-plan-source"))
         val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
         YSelect(word("还款方式","返済方式"),mode,modes.map{it.name to financeLabel(it.name)},{mode=it},Modifier.testTag("finance-plan-mode"))

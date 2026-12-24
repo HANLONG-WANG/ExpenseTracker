@@ -115,13 +115,13 @@ class FinancialFlowTest {
             assertTrue(review.calculation.toString(),review.calculation is Calculation.Ready)
             assertEquals(6600L,review.comparison!!.currentReductionMinor);assertEquals(201L,review.comparison!!.totalExtraFeeMinor)
             shot("$theme-$language-arrangement-comparison")
-            alignFinancialFlowSection(ui,"finance-comparison-changes-only")
+            // Every listed date changes here, so there is nothing for the filter to hide.
+            ui.onNodeWithTag("finance-comparison-changes-only").assertDoesNotExist()
+            alignFinancialFlowSection(ui,"finance-comparison-row-2026-11-27")
             ui.onNodeWithTag("finance-comparison-delta-2026-11-27").assertTextEquals("−¥6,600")
             ui.onNodeWithTag("finance-comparison-delta-2026-12-27").assertTextEquals("+¥3,400")
             ui.onNodeWithTag("finance-comparison-before-2026-12-27").assertTextEquals(text("无","なし"))
             shot("$theme-$language-comparison-changed-dates")
-            tapTag("finance-comparison-changes-only")
-            shot("$theme-$language-comparison-all-dates")
             tapTag("finance-review-full-details")
             val firstDate=review.comparison!!.proposed.minOf{it.date}
             val table=ui.onNodeWithTag("arrangement-table-scroll-after")
@@ -199,9 +199,10 @@ class FinancialFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPeriod(ui,vm,first);tapTag("finance-pay-bill-$first")
+            // The date has passed, so the first question is whether it was debited.
+            tapTag("finance-debit-as-shown")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
             val dueDate="2026-10-10"
-            ui.onNodeWithTag("finance-repay-observed").assertDoesNotExist()
             ui.onNodeWithTag("finance-repay-payment-date").assert(hasAnyDescendant(hasText(dueDate)))
             tapTag("finance-repay-preview")
             ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
@@ -354,7 +355,7 @@ class FinancialFlowTest {
             var snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(10000L,snapshot.balance(snapshot.accounts.first{it.id==loan}))
             assertEquals(10000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
-            tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-edit-repayment-${payment.eventId}");tapTag("finance-repay-details")
+            tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-repayment-${payment.eventId}");tapTag("finance-edit-repayment-${payment.eventId}");tapTag("finance-repay-details")
             tapTag("repay-basis-1")
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "2100",text("已还本金","返済元金") to "2000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()

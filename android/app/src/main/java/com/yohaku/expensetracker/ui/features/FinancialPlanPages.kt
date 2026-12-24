@@ -31,6 +31,7 @@ import com.yohaku.expensetracker.ui.theme.*
             YText(plan.name,t.type.section,Modifier.weight(1f))
             YText(financeLabel(plan.mode),t.type.label,color=t.muted)
         }
+        s.planSource(plan)?.let{YText(it,t.type.label,color=t.muted,number=true)}
         if(!plan.active)YText(word("已被新计划替换，当时的金额在历史版本里。","新しいプランに置き換え済みです。当時の金額は履歴で確認できます。"),t.type.body,color=t.muted)
         outdated.forEach{target->ReviewWarning(word("原消费、退款或还款有变化，请重新核对","元の利用・返金・返済が変わりました。再確認してください")){reconcile(target)}}
         if(issue!=null&&outdated.none{it.id==plan.id})ReviewWarning((if(stale)word("资料已变，预测要重算","情報が変わったため、再計算が必要です")+"\n"else "")+confirmationReason(issue),Modifier.testTag("prediction-stale-${plan.id}"),

@@ -20,7 +20,7 @@ import java.time.LocalDate
 
 @Serializable private data class PoolAdoptedFeeDraft(val arrangementId:String,val date:String,val included:Boolean=false,val waived:String="0")
 
-@Serializable private data class PoolPeriodDraft(val date:String,val start:String,val end:String,val calendarId:String=java.util.UUID.randomUUID().toString())
+@Serializable private data class PoolPeriodDraft(override val date:String,override val start:String,override val end:String,val calendarId:String=java.util.UUID.randomUUID().toString(),override val typed:Set<String> = emptySet()):DatedPeriod
 
 @Composable internal fun FinancialPoolEditor(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,onBill:((String)->Unit)?=null,onRule:(()->Unit)?=null) {
     FinancialDraftHost(s,FinancialDraftContext("POOL",a.id,targetId=old?.id),vm,onClose){FinancialPoolEditorContent(s,a,f,old,vm,onClose,onBill,onRule)}
@@ -41,7 +41,18 @@ import java.time.LocalDate
     var firstStart by financialField("firstStart"){saved?.terms?.accrualWindows?.firstOrNull()?.start?:candidate.start.toString()}
     var firstPay by financialField("firstPay"){saved?.terms?.paymentDates?.firstOrNull()?:candidate.payment?.toString()?:LocalDate.now(vm.repository.clock).toString()}
     var firstEnd by financialField("firstEnd"){saved?.terms?.accrualWindows?.firstOrNull()?.end?:candidate.end?.toString()?:LocalDate.now(vm.repository.clock).toString()}
-    var encoded by financialField("encoded"){vm.repository.json.encodeToString(saved?.terms?.paymentDates?.mapIndexed{i,d->PoolPeriodDraft(d,saved.terms.accrualWindows[i].start,saved.terms.accrualWindows[i].end)}.orEmpty())}
+    val memberPlans=f.plans.filter{it.active&&it.accountId==a.id&&it.mode==mode.name&&it.id!=old?.id}
+    val retained=f.bills.filter{b->b.active&&(memberPlans.any{it.id==b.planId}||b.planId==old?.id)&&(b.confirmed||b.date<LocalDate.now(vm.repository.clock).toString()||s.repaymentAllocations.any{it.billId==b.id}||s.billAdjustments.any{it.billId==b.id})}
+    fun schedule(count:Int):ScheduleDates {
+        val rule=f.rules.cardRule(a.id,firstStart,mode.name)?.definition()?:f.storedRules.billingBase(a.id,firstStart)?.definition()
+        // A saved bill in the same month is the period itself, whatever day a rule would suggest.
+        val kept=retained.map{it.date}.associateBy{it.take(7)}
+        return monthlyCandidates(count,LocalDate.parse(firstStart),LocalDate.parse(firstPay),LocalDate.parse(firstEnd),rule,mode).map{(date,window)->(kept[date.take(7)]?:date) to window}
+    }
+    var encoded by financialField("encoded"){
+        val auto=saved?.terms?.paymentDates?.let{schedule(it.size)}.orEmpty()
+        vm.repository.json.encodeToString(saved?.terms?.paymentDates?.mapIndexed{i,d->val w=saved.terms.accrualWindows[i];PoolPeriodDraft(d,w.start,w.end,typed=handSetDates(d,w,auto[i]))}.orEmpty())
+    }
     var shareJson by financialField("shareJson"){vm.repository.json.encodeToString(saved?.pool?.unallocatedShares.orEmpty().mapValues{Money(c,it.value).decimal.toPlainString()})}
     var adopt by financialField("adopt"){saved?.pool?.adoptExisting?:false}
     val adoptable=f.adoptedArrangements(a.id,mode.name,true).filter{it.changeFeeMinor>0}
@@ -58,28 +69,20 @@ import java.time.LocalDate
     val rows=remember(encoded){vm.repository.json.decodeFromString<List<PoolPeriodDraft>>(encoded)}
     val shares=vm.repository.json.decodeFromString<Map<String,String>>(shareJson)
     val busy by vm.busy.collectAsStateWithLifecycle();val form=rememberScrollState();val preview=rememberScrollState()
-    val memberPlans=f.plans.filter{it.active&&it.accountId==a.id&&it.mode==mode.name&&it.id!=old?.id}
-    val retained=f.bills.filter{b->b.active&&(memberPlans.any{it.id==b.planId}||b.planId==old?.id)&&(b.confirmed||b.date<LocalDate.now(vm.repository.clock).toString()||s.repaymentAllocations.any{it.billId==b.id}||s.billAdjustments.any{it.billId==b.id})}
     LaunchedEffect(review){if(review!=null)preview.scrollTo(0)}
     val t=LocalYohaku.current
     val targets=remember{FormTargets()}
-    fun reschedule(redate:Boolean=true) {
-        val n=count.periodCount()?:return
-        val start=LocalDate.parse(firstStart)
-        val rule=f.rules.cardRule(a.id,firstStart,mode.name)?.definition()?:f.storedRules.billingBase(a.id,firstStart)?.definition()
-        val dates=monthlyCandidates(n,start,LocalDate.parse(firstPay),LocalDate.parse(firstEnd),rule,mode)
-        // A saved bill in the same month is the period itself, whatever day a rule would suggest.
-        val kept=retained.map{it.date}.associateBy{it.take(7)}
-        encoded=vm.repository.json.encodeToString(mergeSchedule(vm.repository.json.decodeFromString<List<PoolPeriodDraft>>(encoded),dates,redate){row,date,window->
-            val paid=kept[date.take(7)]?:date
-            row?.copy(date=paid,start=window.start,end=window.end)?:PoolPeriodDraft(paid,window.start,window.end)})
-        if(redate)calendar=null
+    fun reschedule(release:(Int,String)->Boolean={_,_->false}) {
+        val current=vm.repository.json.decodeFromString<List<PoolPeriodDraft>>(encoded)
+        encoded=vm.repository.json.encodeToString(mergeSchedule(current,schedule(schedulePeriods(count.periodCount(),current.size)),release){row,date,window,typed->
+            row?.copy(date=date,start=window.start,end=window.end,typed=typed)?:PoolPeriodDraft(date,window.start,window.end)})
+        calendar=null
     }
     /** Interest cannot start before the books do: move the first period to the opening date and follow from there. */
     fun startAtOpening() {
         firstStart=a.openingDate
         while(firstEnd<firstStart){firstEnd=LocalDate.parse(firstEnd).plusMonths(1).toString();firstPay=LocalDate.parse(firstPay).plusMonths(1).toString()}
-        reschedule()
+        reschedule{_,_->true}
     }
     LaunchedEffect(Unit){if(encoded=="[]"&&candidate.end!=null&&candidate.payment!=null)reschedule()}
     val periods=count.periodCount()?.let(rows::take).orEmpty()
@@ -137,7 +140,7 @@ import java.time.LocalDate
                     labelAccessory={YLink(word("没有","なし"),{opening="0"},Modifier.testTag("pool-opening-none"))})
             }
             Column(targets.at("first").testTag("pool-first-pay")) {
-                YDateFields(listOf(YDateField("firstPay",word("第一次扣款","初回の引落"),firstPay,upcoming=true)),calendar,{calendar=it},{_,v->firstPay=v;reschedule()},group="first-pay")
+                YDateFields(listOf(YDateField("firstPay",word("第一次扣款","初回の引落"),firstPay,upcoming=true)),calendar,{calendar=it},{_,v->firstPay=v;reschedule{i,field->i==0&&field=="date"}},group="first-pay")
             }
             YSelect(word("从哪个账户扣","引落口座"),bank,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{bank=it},columns=2)
             val sourceChoice:@Composable ()->Unit={Column(targets.at("source"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -159,19 +162,19 @@ import java.time.LocalDate
                 if(missingDates.isNotEmpty()&&periods.isNotEmpty())ReviewWarning(word("日程没有包含已有的账单：","既存の請求日が日程に入っていません：")+missingDates.joinToString("、"),Modifier.testTag("pool-missing-dates")){
                     if(missingDates.first()<periods.first().date)YButton(word("从 ${missingDates.first()} 开始排期","${missingDates.first()} から並べ直す"),{
                         val back=java.time.temporal.ChronoUnit.MONTHS.between(java.time.YearMonth.parse(missingDates.first().take(7)),java.time.YearMonth.parse(firstPay.take(7)))
-                        firstPay=missingDates.first();firstEnd=LocalDate.parse(firstEnd).minusMonths(back).toString();firstStart=maxOf(a.openingDate,minOf(firstStart,LocalDate.parse(firstEnd).minusMonths(1).plusDays(1).toString()));reschedule()
+                        firstPay=missingDates.first();firstEnd=LocalDate.parse(firstEnd).minusMonths(back).toString();firstStart=maxOf(a.openingDate,minOf(firstStart,LocalDate.parse(firstEnd).minusMonths(1).plusDays(1).toString()));reschedule{_,_->true}
                     })
                 }
                 FinancialFullDetails("pool-schedule",word("排期细节","日程の詳細"),listOfNotNull(scheduleLabel(periods.map{it.date}).ifEmpty{null},periods.firstOrNull()?.let{word("首次计费到 ","初回の計算終了 ")+md(it.end)}).joinToString(" · ")) {
-                    YField(word("算多少期","計算する回数"),count,{count=it;reschedule(redate=false)},Modifier.testTag("pool-count"),numeric=true)
+                    YField(word("算多少期","計算する回数"),count,{if(it!=count){count=it;reschedule()}},Modifier.testTag("pool-count"),numeric=true)
                     YField(word("第一次是第几期","初回は何回目か"),firstNumber,{firstNumber=it},numeric=true)
                     if(saved!=null)sourceChoice()
-                    Box(Modifier.testTag("pool-first-window")){YDateFields(listOf(YDateField("firstStart",word("首期计费开始","初回計算開始"),firstStart),YDateField("firstEnd",word("首期计费结束","初回計算終了"),firstEnd)),calendar,{calendar=it},{i,v->if(i=="firstStart")firstStart=v else firstEnd=v;reschedule()})}
-                    YLink(word("重新按月排期","月ごとに並べ直す"),{reschedule()},Modifier.testTag("pool-generate"))
+                    Box(Modifier.testTag("pool-first-window")){YDateFields(listOf(YDateField("firstStart",word("首期计费开始","初回計算開始"),firstStart),YDateField("firstEnd",word("首期计费结束","初回計算終了"),firstEnd)),calendar,{calendar=it},{i,v->if(i=="firstStart")firstStart=v else firstEnd=v;reschedule{n,field->n==0&&field==if(i=="firstStart")"start" else "end"}})}
+                    YLink(word("重新按月排期","月ごとに並べ直す"),{reschedule{_,_->true}},Modifier.testTag("pool-generate"))
                     periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("pool-draft-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         val number=(firstNumber.toIntOrNull()?:1)+i
                         YText(word("第${number}期","第${number}回"),t.type.label,color=t.muted)
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.encodeToString(rows.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}})},group="period-${row.calendarId}")
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.encodeToString(rows.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}.copy(typed=p.typed+field)})},group="period-${row.calendarId}")
                     }}}
                 }
             }

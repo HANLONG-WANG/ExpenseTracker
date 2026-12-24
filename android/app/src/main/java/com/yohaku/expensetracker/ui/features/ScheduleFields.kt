@@ -28,13 +28,30 @@ import java.time.LocalDate
 
 internal typealias ScheduleDates=List<Pair<String,AccrualWindow>>
 
-/** Follows a changed schedule without losing typed amounts: rows keep their period number, and
- * rows past the current count stay behind until the form is submitted. */
-internal fun <T> mergeSchedule(rows:List<T>,dates:ScheduleDates,redate:Boolean,row:(T?,String,AccrualWindow)->T):List<T> =
-    List(maxOf(rows.size,dates.size)){i->
-        val old=rows.getOrNull(i);val next=dates.getOrNull(i)
-        if(next==null||old!=null&&!redate)old!! else row(old,next.first,next.second)
+/** One period of an editable schedule. [typed] names the dates ("date", "start", "end") someone set by hand. */
+internal interface DatedPeriod {
+    val date:String
+    val start:String
+    val end:String
+    val typed:Set<String>
+}
+
+/** Periods to work out: rows past the count, or left while it is empty, wait behind the form and must not age there. */
+internal fun schedulePeriods(count:Int?,rows:Int):Int=maxOf(count?:0,rows)
+
+/** Works the schedule out again. Rows keep their period number with every typed amount and hand-set date;
+ * all other dates follow the form. [release] gives a hand-set date of period i back to the form. */
+internal fun <T:DatedPeriod> mergeSchedule(rows:List<T>,dates:ScheduleDates,release:(Int,String)->Boolean={_,_->false},row:(T?,String,AccrualWindow,Set<String>)->T):List<T> =
+    dates.mapIndexed{i,(date,window)->
+        val old=rows.getOrNull(i)
+        val typed=old?.typed.orEmpty().filterNotTo(mutableSetOf()){release(i,it)}
+        fun pick(field:String,own:String?,auto:String)=if(field in typed)own!! else auto
+        row(old,pick("date",old?.date,date),AccrualWindow(pick("start",old?.start,window.start),pick("end",old?.end,window.end)),typed)
     }
+
+/** The dates of a saved period that the form would not arrive at by itself were set by hand. */
+internal fun handSetDates(date:String,window:AccrualWindow?,auto:Pair<String,AccrualWindow>):Set<String> =
+    setOfNotNull("date".takeIf{date!=auto.first},"start".takeIf{window!=null&&window.start!=auto.second.start},"end".takeIf{window!=null&&window.end!=auto.second.end})
 
 internal fun String.minorOrNull(currency:Currency):Long? = takeIf{it.isNotBlank()}?.let{text->runCatching{Money.parse(text,currency).minor}.getOrNull()}
 internal fun String.periodCount():Int? = toIntOrNull()?.takeIf{it in 1..1200}

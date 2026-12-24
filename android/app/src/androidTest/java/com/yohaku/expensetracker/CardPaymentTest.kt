@@ -74,12 +74,13 @@ class CardPaymentTest {
                 assertEquals(due,state.finance.bills.single{it.planId==plan.id&&it.active}.totalMinor)
                 assertFalse(r.financialPredictionStale(state.ledger,state.finance,plan))
             }
+            suspend fun refund(minor:Long)=Money(Currency.JPY,minor).let{r.saveRefund(v.book,RefundInput(purchase,it,v.card,it,it,"2026-10-15",true))}
             check(757)
-            val refund=r.saveEntry(v.book,EntryDraft(kind=EntryKind.REFUND,originalEventId=purchase,accountId=v.card,amount="200",date="2026-10-16"))
+            val refund=refund(200)
             check(557)
             r.deleteEntry(v.book,refund);check(757)
             r.restoreEntry(v.book,refund);check(557)
-            r.saveEntry(v.book,EntryDraft(kind=EntryKind.REFUND,originalEventId=purchase,accountId=v.card,amount="557",date="2026-10-17"));check(0)
+            refund(557);check(0)
         }finally{db.close()}
     }
     @Test fun movingTheRuleStartSchedulesEarlierPurchasesAndCanBeUndone()=runBlocking {

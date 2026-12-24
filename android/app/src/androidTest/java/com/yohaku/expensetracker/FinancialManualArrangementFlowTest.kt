@@ -122,7 +122,7 @@ class FinancialManualArrangementFlowTest {
             shot("$theme-$language-manual-partial-table-end")
             tapTag("finance-flow-back");tapTag("arrangement-manual-complete-0")
             for(i in 0..1) {
-                tapTag("arrangement-period-$i-toggle")
+                if(ui.onAllNodesWithTag("arrangement-manual-principal-$i").fetchSemanticsNodes().isEmpty())tapTag("arrangement-period-$i-toggle")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-principal-$i"))).performScrollTo().performTextReplacement("500")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-fee-$i"))).performScrollTo().performTextReplacement("20")
             }

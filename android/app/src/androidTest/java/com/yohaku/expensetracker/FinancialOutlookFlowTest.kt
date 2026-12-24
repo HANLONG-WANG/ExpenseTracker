@@ -196,7 +196,7 @@ class FinancialOutlookFlowTest {
             textField(text("其中本金","うち元金")).performScrollTo().performTextReplacement("")
             textField(text("其中息费","うち利息・手数料")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
-            ui.onNodeWithText(text("本期本金未知","今回の元金が不明")).performScrollTo()
+            ui.onNodeWithText(text("已确认账单没填本金，后面的余额算不出来","確定した請求の元金が未入力のため、以降の残高を計算できません")).performScrollTo()
             shot("$theme-$language-confirm-total-only")
             tapTag("finance-bill-confirm");tapTag("finance-debit-unpaid")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
@@ -334,13 +334,13 @@ class FinancialOutlookFlowTest {
                     vm.reminderItems.value=listOf(com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"navigation-$month","DEADLINE","$month-10","JPY",null,"navigation",targetAccountId=accountId,targetMonth=month))
                     vm.reminderBook.value=book
                 }
-                ui.waitUntil(10000){vm.reminderBook.value==null && ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText("${month.take(4)}年${month.takeLast(2).toInt()}月"))).fetchSemanticsNodes().isNotEmpty()}
+                ui.waitUntil(10000){vm.reminderBook.value==null && ui.onAllNodes(hasTestTag("finance-statement-month") and hasText("${month.take(4)}年${month.takeLast(2).toInt()}月")).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
             }
             tapTag("finance-statement-previous")
             runBlocking{repo.saveAccount(book,"ゆうちょ 更新",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",bank)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==bank&&it.name=="ゆうちょ 更新"}==true}
-            ui.onNodeWithTag("finance-statement-month").assert(hasAnyDescendant(hasText("2026年11月")))
+            ui.onNodeWithTag("finance-statement-month").assert(hasText("2026年11月"))
             assertNull(vm.error.value)
             ui.runOnIdle{vm.navigate("home")}
         }
@@ -368,9 +368,9 @@ class FinancialOutlookFlowTest {
                 ui.onNode(card).performScrollTo()
                 shot("$theme-$language-budget-$name")
             }
-            check(if(language=="ja")"予算・月末の残り見込み"else"预算 · 月底还剩","≈ ¥100","normal")
+            check(if(language=="ja")"予算・残り見込み"else"预算 · 月底还剩","≈ ¥100","normal")
             runBlocking{repo.updateBook(repo.dao.book(b)!!.copy(budgetMinor=300))}
-            check(if(language=="ja")"予算・月末に超過見込み"else"预算 · 月底可能超","≈ ¥100","projected")
+            check(if(language=="ja")"予算・超過見込み"else"预算 · 月底可能超","≈ ¥100","projected")
             runBlocking{repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="300",date="2026-10-25"))}
             check(if(language=="ja")"予算・超過"else"预算 · 已超","¥100","actual")
             ui.onNodeWithTag("forecast-budget").assert(hasText("¥1,300",substring=true))

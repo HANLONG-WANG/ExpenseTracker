@@ -20,8 +20,8 @@ import com.yohaku.expensetracker.ui.theme.*
         limit==null->card(word("预算","予算"),word("还没设月预算","月予算が未設定"),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),false,true)
         over!=null->card(word("预算 · 已超","予算・超過"),money(over),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),true)
         projected==null->card(word("预算","予算"),word("无法判断","判定できません"),word("有金额待补","未入力の金額があります"),true,true)
-        projected>limit->card(word("预算 · 月底可能超","予算・月末に超過見込み"),"≈ "+money(projected-limit),rough,true)
-        else->card(word("预算 · 月底还剩","予算・月末の残り見込み"),"≈ "+money(limit-projected),rough,false)
+        projected>limit->card(word("预算 · 月底可能超","予算・超過見込み"),"≈ "+money(projected-limit),rough,true)
+        else->card(word("预算 · 月底还剩","予算・残り見込み"),"≈ "+money(limit-projected),rough,false)
     }
 }
 

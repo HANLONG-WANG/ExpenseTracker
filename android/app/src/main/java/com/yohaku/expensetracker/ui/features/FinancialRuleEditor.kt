@@ -41,7 +41,8 @@ import java.time.LocalDate
     var encoded by financialField("encoded"){vm.repository.json.encodeToString(original?.takeIf{it.id.isNotBlank()}?.toForm(currency)?:newRuleDraft(mode,original?.effectiveFrom?:LocalDate.now(vm.repository.clock).toString(),original?.zoneId?:if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"))}
     val draft=vm.repository.json.decodeFromString<FinancialRuleDraft>(encoded)
     var trial by remember{mutableStateOf<Calculation<List<PaymentPeriod>>?>(null)}
-    fun save(next:FinancialRuleDraft){encoded=vm.repository.json.encodeToString(next);trial=null}
+    // A field that merely loses focus reports its text once more; that is no change and must not close the trial it just started.
+    fun save(next:FinancialRuleDraft){val text=vm.repository.json.encodeToString(next);if(text!=encoded){encoded=text;trial=null}}
     fun change(key:String,value:String)=save(draft.with(key,value))
     var advanced by financialField("advanced"){false}
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}

@@ -151,6 +151,7 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
         }else {
             YText(plan.name,t.type.section)
             RecordFacts(listOf(word("新的每月还款","新しい毎月の返済") to poolPaymentLabel(r.input.setting,c),word("从哪次还款开始","適用する最初の返済") to r.input.setting.fromPaymentDate,word("办理手续费","変更手数料") to financialAmount(c,r.input.feeMinor),word("账户余额","口座残高") to word("不变","変化なし")))
+            RecordOnlyNotice(undoable=false)
             FinancialTimeField(appliedAt,ZoneId.of(r.zoneId),calendar,{calendar=it},{appliedAt=it})
         }
     }

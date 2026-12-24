@@ -20,7 +20,7 @@ import kotlinx.serialization.encodeToString
 import java.time.LocalDate
 import java.time.YearMonth
 
-@Serializable private data class PredictionPeriodDraft(val date:String,val start:String,val end:String,val override:Boolean=false,val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString())
+@Serializable private data class PredictionPeriodDraft(override val date:String,override val start:String,override val end:String,val override:Boolean=false,val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString(),override val typed:Set<String> = emptySet()):DatedPeriod
 
 @Composable internal fun FinancialPredictionEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
     FinancialDraftHost(s,FinancialDraftContext("PREDICTION",account.id,targetId=old?.id),vm,onClose){FinancialPredictionEditorContent(s,account,finance,old,vm,onClose,contract,onSaved)}
@@ -48,8 +48,14 @@ import java.time.YearMonth
     var bank by financialField("bank"){saved?.paymentAccountId?:existingBills.firstOrNull()?.paymentAccountId}
     var firstDate by financialField("firstDate"){saved?.terms?.paymentDates?.firstOrNull()?:existingBills.firstOrNull()?.date?:today}
     var firstEnd by financialField("firstEnd"){saved?.terms?.accrualWindows?.firstOrNull()?.end?:today}
-    var encoded by financialField("encoded"){vm.repository.json.encodeToString(saved?.terms?.paymentDates?.mapIndexed{i,date->val w=saved.terms.accrualWindows.getOrNull(i);val o=saved.terms.overrides.firstOrNull{it.number==i+1}
-        PredictionPeriodDraft(date,w?.start?:initialStart,w?.end?:date,o!=null,o?.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty(),o?.feeMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty())}.orEmpty())}
+    // Changing the purchase or method only moves the dates nobody has set by hand.
+    var firstDateTyped by financialField("firstDateTyped"){old!=null}
+    var firstEndTyped by financialField("firstEndTyped"){old!=null}
+    fun ruleFor(date:String)=finance.rules.filter{it.accountId==account.id&&it.mode==mode&&it.effectiveFrom<=date}.maxWithOrNull(compareBy<FinancialRuleEntity>{it.effectiveFrom}.thenBy{it.version})?.definition()
+    var encoded by financialField("encoded"){
+        val auto=saved?.terms?.let{monthlyCandidates(it.paymentDates.size,LocalDate.parse(it.agreementDate),LocalDate.parse(firstDate),LocalDate.parse(firstEnd),ruleFor(it.agreementDate),FinanceMode.valueOf(mode))}.orEmpty()
+        vm.repository.json.encodeToString(saved?.terms?.paymentDates?.mapIndexed{i,date->val w=saved.terms.accrualWindows.getOrNull(i);val o=saved.terms.overrides.firstOrNull{it.number==i+1}
+        PredictionPeriodDraft(date,w?.start?:initialStart,w?.end?:date,o!=null,o?.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty(),o?.feeMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty(),typed=handSetDates(date,w,auto[i]))}.orEmpty())}
     val rows=remember(encoded){vm.repository.json.decodeFromString<List<PredictionPeriodDraft>>(encoded)}
     // This is a fresh user confirmation, not a resumable draft field.
     var arrangementConfirmed by remember{mutableStateOf(if(old!=null)true else null)}
@@ -74,41 +80,47 @@ import java.time.YearMonth
     val targets=remember{FormTargets()}
     var dropping by remember{mutableStateOf(false)}
     fun periodCount()=if(mode==FinanceMode.SINGLE.name)1 else count.periodCount()
-    fun ruleFor(date:String)=finance.rules.filter{it.accountId==account.id&&it.mode==mode&&it.effectiveFrom<=date}.maxWithOrNull(compareBy<FinancialRuleEntity>{it.effectiveFrom}.thenBy{it.version})?.definition()
-    /** Dates always follow the fields; amounts typed for a period stay with its number. */
-    fun reschedule(redate:Boolean=true) {
-        val n=periodCount()?:return
+    fun reschedule(release:(Int,String)->Boolean={_,_->false}) {
+        val current=vm.repository.json.decodeFromString<List<PredictionPeriodDraft>>(encoded)
         val start=(if(source=="EVENT"&&incoming==null)s.visibleById[eventId]?.date else agreement)?:return
-        val dates=monthlyCandidates(n,LocalDate.parse(start),LocalDate.parse(firstDate),LocalDate.parse(firstEnd),ruleFor(start),FinanceMode.valueOf(mode))
-        encoded=vm.repository.json.encodeToString(mergeSchedule(vm.repository.json.decodeFromString<List<PredictionPeriodDraft>>(encoded),dates,redate){row,date,window->
-            row?.copy(date=date,start=window.start,end=window.end)?:PredictionPeriodDraft(date,window.start,window.end)})
-        if(redate)calendar=null
+        val dates=monthlyCandidates(schedulePeriods(periodCount(),current.size),LocalDate.parse(start),LocalDate.parse(firstDate),LocalDate.parse(firstEnd),ruleFor(start),FinanceMode.valueOf(mode))
+        encoded=vm.repository.json.encodeToString(mergeSchedule(current,dates,release){row,date,window,typed->
+            row?.copy(date=date,start=window.start,end=window.end,typed=typed)?:PredictionPeriodDraft(date,window.start,window.end)})
+        calendar=null
     }
     fun suggestDates(date:String) {
-        val rule=ruleFor(date);val billing=rule?.billing?.takeIf{it.issues().isEmpty()}?:return
-        val dates=billingDates(LocalDate.parse(date),billing)
+        // A method without its own rule still follows the account's billing days.
+        val rule=ruleFor(date)?:finance.storedRules.billingBase(account.id,date)?.definition()
+        val billing=rule?.billing?.takeIf{it.issues().isEmpty()}
+        val dates=billing?.let{billingDates(LocalDate.parse(date),it)}
         val chosen=s.visibleById[eventId]?.takeIf{it.date==date}
         // A purchase listed by another period's original starts there.
         val month=chosen?.cardBillingMonth?.let(YearMonth::parse)
-        firstDate=(if(mode==FinanceMode.SINGLE.name&&chosen!=null)runCatching{recordedSinglePaymentDate(chosen,rule)}.getOrDefault(dates.paymentDate)
+        if(!firstDateTyped)firstDate=(if(billing==null||dates==null)today
+            else if(mode==FinanceMode.SINGLE.name&&chosen!=null)runCatching{recordedSinglePaymentDate(chosen,rule)}.getOrDefault(dates.paymentDate)
             else month?.let{billing.paymentCandidate(dayInMonth(it.plusMonths(requireNotNull(billing.paymentMonthOffset).toLong()),requireNotNull(billing.paymentDay)))}?:dates.paymentDate).toString()
-        firstEnd=(month?.let{dayInMonth(it,requireNotNull(billing.closingDay))}?:dates.closingDate).toString()
-        if(bank==null)bank=billing.paymentAccountId
+        if(!firstEndTyped)firstEnd=(if(billing==null||dates==null)today else month?.let{dayInMonth(it,requireNotNull(billing.closingDay))}?:dates.closingDate).toString()
+        if(bank==null)bank=billing?.paymentAccountId
     }
     fun chooseSource(id:String?) {
+        // Dates set for one purchase say nothing about the next.
+        firstDateTyped=false;firstEndTyped=false
         if(id=="OPENING"){source="OPENING";agreement=account.openingDate}
         else {
             source="EVENT";eventId=id
             val chosen=s.visibleById[id]?:return
             agreement=chosen.date
             (s.contracts.firstOrNull{it.fundingEventId==id}?.mode?:chosen.cardPaymentMode)?.takeIf{runCatching{FinanceMode.valueOf(it)}.isSuccess}?.let{mode=it}
-            suggestDates(chosen.date)
         }
-        reschedule()
+        suggestDates(agreement)
+        reschedule{_,_->true}
     }
     LaunchedEffect(Unit){if(encoded=="[]"&&source=="EVENT"&&eventId!=null){suggestDates(agreement);reschedule()}}
     val periods=periodCount()?.let(rows::take).orEmpty()
-    val dropped=rows.drop(periods.size).withIndex().filter{it.value.override}.map{periods.size+it.index+1}
+    // Platform amounts and leftover fees typed for an instalment plan do not follow it into another method.
+    val overriding=old!=null||activeMode==FinanceMode.INSTALLMENT
+    val feeKnown=source=="OPENING"&&activeMode==FinanceMode.INSTALLMENT
+    val dropped=rows.withIndex().filter{(i,p)->p.override&&(i>=periods.size||!overriding)}.map{it.index+1}
     val autoName=(if(source=="EVENT")event?.merchant?.ifBlank{event.note}else sourceContract?.name?:account.name).orEmpty().let{if(it.isBlank())"" else it+" · "+financeLabel(mode)}
     val gaps=buildList {
         if(source=="EVENT"&&event==null)add(FormGap("source",word("为哪笔钱做计划","どの金額のプランか")))
@@ -116,15 +128,15 @@ import java.time.YearMonth
         if(source=="OPENING"&&(principal.minorOrNull(currency)?:0)<=0)add(FormGap("principal",word("还剩多少本金","残りの元金")))
         if(periodCount()==null)add(FormGap("count",word("期数","回数")))
         if(source=="OPENING"&&activeMode!=FinanceMode.SINGLE&&(firstPeriod.toIntOrNull()?:0)<=0)add(FormGap("count",word("从原合同第几期起","元の契約の何回目からか")))
-        periods.forEachIndexed{i,p->if(p.override&&(p.principal.minorOrNull(currency)==null||p.fee.minorOrNull(currency)==null))add(FormGap("schedule",word("第${i+1}期的平台金额","第${i+1}回の返済先金額")))}
+        if(overriding)periods.forEachIndexed{i,p->if(p.override&&(p.principal.minorOrNull(currency)==null||p.fee.minorOrNull(currency)==null))add(FormGap("schedule",word("第${i+1}期的平台金额","第${i+1}回の返済先金額")))}
     }
     fun preview() {
-        encoded=vm.repository.json.encodeToString(periods)
+        encoded=vm.repository.json.encodeToString(if(overriding)periods else periods.map{it.copy(override=false,principal="",fee="")})
         vm.execute {
             val terms=(saved?.terms?:FinancialScheduleTerms(agreement,emptyList())).copy(
                 agreementDate=requireNotNull(baseDate),paymentDates=periods.map{it.date},accrualWindows=if(revolving)periods.map{AccrualWindow(it.start,it.end)}else emptyList(),
-                overrides=periods.mapIndexedNotNull{i,p->if(p.override)PeriodOverride(i+1,Money.parse(p.principal,currency).minor,Money.parse(p.fee,currency).minor)else null},
-                firstPeriodNumber=if(activeMode==FinanceMode.SINGLE)1 else firstPeriod.toIntOrNull()?:1,remainingFeeMinor=remainingFee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor})
+                overrides=periods.mapIndexedNotNull{i,p->if(overriding&&p.override)PeriodOverride(i+1,Money.parse(p.principal,currency).minor,Money.parse(p.fee,currency).minor)else null},
+                firstPeriodNumber=if(activeMode==FinanceMode.SINGLE)1 else firstPeriod.toIntOrNull()?:1,remainingFeeMinor=remainingFee.takeIf{(old!=null||feeKnown)&&it.isNotBlank()}?.let{Money.parse(it,currency).minor})
             val input=FinancialPredictionInput(account.id,name.ifBlank{autoName},activeMode,terms,eventId.takeIf{source=="EVENT"},if(source=="OPENING")Money.parse(principal,currency).minor else null,bank,old?.id,true)
             refreshed=false;vm.financialReviewRefreshed.value=false;vm.financialPredictionReview.value=vm.repository.previewFinancialPrediction(s.book.id,input)
         }
@@ -163,17 +175,17 @@ import java.time.YearMonth
             if(finance.plans.any{it.active&&it.id!=old?.id&&it.accountId==account.id&&it.sourceEventId==null&&it.origin!="POOL"&&it.origin!="ARRANGEMENT"})YText(word("不要重复填写已在别的计划里的本金","ほかのプランに含まれる元金は入れないでください"),t.type.label,color=t.warm)
         }
         if(activeMode!=FinanceMode.SINGLE)Row(targets.at("count"),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            YField(word("分几期","回数"),count,{count=it;reschedule(redate=false)},Modifier.weight(1f).testTag("prediction-count"),numeric=true)
+            YField(word("分几期","回数"),count,{if(it!=count){count=it;reschedule()}},Modifier.weight(1f).testTag("prediction-count"),numeric=true)
             if(source=="OPENING")YField(word("从原合同第几期起","元の契約の何回目からか"),firstPeriod,{firstPeriod=it},Modifier.weight(1f).testTag("prediction-first-period"),numeric=true)
         }
-        YDateFields(listOf(YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate,upcoming=true)),calendar,{calendar=it},{_,v->firstDate=v;reschedule()},group="first-date")
+        YDateFields(listOf(YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate,upcoming=true)),calendar,{calendar=it},{_,v->firstDate=v;firstDateTyped=true;reschedule{i,field->i==0&&field=="date"}},group="first-date")
         YSelect(word("付款账户","引落口座"),bank,listOf(null to word("按规则","条件どおり"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
-        Column(targets.at("schedule")){ScheduleDisclosure(periods.map{it.date},"prediction-schedule","prediction-generate",{reschedule()}) {
+        Column(targets.at("schedule")){ScheduleDisclosure(periods.map{it.date},"prediction-schedule","prediction-generate",{reschedule{_,_->true}}) {
             periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("prediction-period-$i"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 fun change(next:PredictionPeriodDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{n,p->if(n==i)next else p})}
                 YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
                 YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),calendar,{calendar=it},{field,value->
-                    change(if(field=="date")row.copy(date=value)else if(field=="start")row.copy(start=value)else row.copy(end=value))
+                    change((if(field=="date")row.copy(date=value)else if(field=="start")row.copy(start=value)else row.copy(end=value)).copy(typed=row.typed+field))
                 },group="period-${row.calendarId}")
                 if(activeMode==FinanceMode.INSTALLMENT) {
                     YToggle(word("用平台给的金额","返済先の金額を使う"),row.override,{change(row.copy(override=it))})
@@ -184,10 +196,9 @@ import java.time.YearMonth
                 }
             }}}
         }}
-        val feeKnown=source=="OPENING"&&activeMode==FinanceMode.INSTALLMENT
         if(source=="OPENING"||revolving)FinancialFullDetails("prediction-more",word("更多条件","その他の条件"),if(feeKnown&&remainingFee.isBlank())word("剩余费用未填","残り手数料は未入力")else "") {
             if(feeKnown)FeeField(word("还剩多少费用","残りの手数料"),remainingFee,{remainingFee=it},Modifier.testTag("prediction-remaining-fee"))
-            YDateFields(listOfNotNull(YDateField("agreement",word("合同日或建账日","契約日・記帳開始日"),agreement).takeIf{source!="EVENT"},YDateField("firstEnd",word("首次计费截止日","初回計算終了日"),firstEnd).takeIf{revolving}),calendar,{calendar=it},{i,v->if(i=="agreement")agreement=v else firstEnd=v;reschedule()})
+            YDateFields(listOfNotNull(YDateField("agreement",word("合同日或建账日","契約日・記帳開始日"),agreement).takeIf{source!="EVENT"},YDateField("firstEnd",word("首次计费截止日","初回計算終了日"),firstEnd).takeIf{revolving}),calendar,{calendar=it},{i,v->if(i=="agreement"){agreement=v;reschedule()}else {firstEnd=v;firstEndTyped=true;reschedule{n,field->n==0&&field=="end"}}})
         }
         if(old==null)Column(targets.at("confirmed"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             YText(word("这份安排是","この返済予定は"),t.type.label,color=t.muted)
@@ -197,8 +208,10 @@ import java.time.YearMonth
         }
         }
     }
-    if(dropping)YSheet(word("移除后面几期？","後の回を削除しますか？"),{dropping=false},danger=true) {
-        YText(word("期数改为 ${periods.size} 期，第 ${dropped.joinToString("、")} 期已填的平台金额会被移除。","回数を ${periods.size} 回にすると、第 ${dropped.joinToString("、")} 回に入力した返済先の金額が削除されます。"),t.type.body)
+    if(dropping)YSheet(if(overriding)word("移除后面几期？","後の回を削除しますか？")else word("移除已填的金额？","入力した金額を削除しますか？"),{dropping=false},danger=true) {
+        val numbers=dropped.joinToString("、")
+        YText(if(overriding)word("期数改为 ${periods.size} 期，第 $numbers 期已填的平台金额会被移除。","回数を ${periods.size} 回にすると、第 $numbers 回に入力した返済先の金額が削除されます。")
+            else word("${financeLabel(mode)}不用平台的逐期金额，第 $numbers 期已填的会被移除。","${financeLabel(mode)}では各回の返済先金額を使わないため、第 $numbers 回に入力した金額が削除されます。"),t.type.body)
         YButton(word("移除并继续","削除して続ける"),{dropping=false;preview()},Modifier.testTag("prediction-drop-confirm"),primary=true,danger=true)
     }
 }

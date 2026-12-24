@@ -112,19 +112,19 @@ import kotlinx.serialization.encodeToString
 }
 
 /** Cancelling is a second, deliberate step wherever it is offered. */
-@Composable internal fun CancelExpectedIncome(vm:AppViewModel,income:ExpectedIncomeEntity,onClose:()->Unit) {
+@Composable internal fun CancelExpectedIncome(vm:AppViewModel,income:ExpectedIncomeEntity,onClose:()->Unit,onCancelled:()->Unit=onClose) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     YSheet(word("取消预计收入","収入予定を取消"),onClose,danger=true) {
         YText(income.name+" · "+Money(Currency.valueOf(income.currency),income.amountMinor).display(),LocalYohaku.current.type.section)
         YText(word("取消后不再计入预测，余额不变。","取り消すと予測に含まれません。残高は変わりません。"),LocalYohaku.current.type.body)
-        YButton(word("取消这笔预计收入","この収入予定を取り消す"),{vm.execute(onSuccess=onClose){vm.repository.cancelExpectedIncome(income.bookId,income.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("expected-cancel-confirm"),primary=true,danger=true,enabled=!busy)
+        YButton(word("取消这笔预计收入","この収入予定を取り消す"),{vm.execute(onSuccess=onCancelled){vm.repository.cancelExpectedIncome(income.bookId,income.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("expected-cancel-confirm"),primary=true,danger=true,enabled=!busy)
     }
 }
 
 /** One planned income opened from a payment list. */
 @Composable internal fun ExpectedIncomeActions(s:BookSnapshot,vm:AppViewModel,income:ExpectedIncomeEntity,onClose:()->Unit,onArrive:()->Unit,onEdit:()->Unit,onRecord:(EventEntity)->Unit) {
     var cancelling by rememberSaveable(income.id){mutableStateOf(false)}
-    if(cancelling){CancelExpectedIncome(vm,income){cancelling=false;onClose()};return}
+    if(cancelling){CancelExpectedIncome(vm,income,{cancelling=false},{cancelling=false;onClose()});return}
     val actual=s.expectedIncomeArrival(income)
     val editable=s.canEditExpectedIncome(income)
     YSheet(income.name,onClose,action={if(editable&&income.status=="PENDING")
@@ -185,5 +185,5 @@ import kotlinx.serialization.encodeToString
         if(context.targetId==null||old!=null&&s.canEditExpectedIncome(old))ExpectedIncomeEditor(s,old,context.mode=="ARRIVAL",vm,{resumed=null})
         else YSheet(word("原资料待核对","元の情報を要確認"),{resumed=null}) {UnavailableDraft(vm,s.book.id,context){resumed=null}}
     }
-    cancellation?.let{id->s.expectedIncomes.firstOrNull{it.id==id}?.let{CancelExpectedIncome(vm,it){cancellation=null}}}
+    cancellation?.let{id->s.expectedIncomes.firstOrNull{it.id==id}?.let{CancelExpectedIncome(vm,it,{cancellation=null})}}
 }
