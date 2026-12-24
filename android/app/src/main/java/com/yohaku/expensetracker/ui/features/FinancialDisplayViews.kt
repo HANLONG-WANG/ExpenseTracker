@@ -16,9 +16,9 @@ import kotlinx.serialization.json.*
 
 @Composable internal fun FinancialRuleChangeSummary(changes:FinancialDisplayFacts.RuleChanges,s:BookSnapshot,currency:Currency=Currency.valueOf(s.book.currency),referenceName:(String)->String={id->s.accounts.firstOrNull{it.id==id}?.name?:id}) {
     FinancialChangeSummary {
-        YText(if(changes.firstVersion)word("首次建立规则","条件を初めて作成")else word("与上一版相比","前のバージョンとの比較"),15)
+        YText(if(changes.firstVersion)word("第一次填写","初めて設定")else word("改了什么","変更点"),LocalYohaku.current.type.body)
         val conditions=changes.fields.filterNot{it.fieldKey in setOf("effectiveFrom","zoneId","version","mode")}
-        if(conditions.isEmpty()&&!changes.firstVersion)YText(word("计算条件没有变化","計算条件に変更はありません"),12)
+        if(conditions.isEmpty()&&!changes.firstVersion)YText(word("计算条件没有变化","計算条件に変更はありません"),LocalYohaku.current.type.body)
         val visible=if(changes.firstVersion)conditions.filter{it.fieldKey in setOf("billing.closingDay","billing.paymentDay","billing.paymentAccountId","installment.feeMethod","installment.totalFeeMinor","installment.totalRate","revolving.interest.annualRate","revolving.method","revolving.paymentMinor","loanMethod","loanInterest.annualRate","unsupportedReason")||listOf("installment.supportedPeriods.","installment.feeTable.","revolving.tiers.","revolving.percentagePayment.","bonusPayments.").any{prefix->it.fieldKey.startsWith(prefix)}}else conditions
         visible.forEach{d->
             val key=d.fieldKey.substringAfterLast('.')
@@ -66,11 +66,11 @@ import kotlinx.serialization.json.*
     val t=LocalYohaku.current
     var changesOnly by remember(value){mutableStateOf(true)}
     val rows=remember(value){FinancialDisplayFacts.dates(value.original,value.proposed)}
-    YText(word("按付款日期比较","支払日ごとの比較"),17)
-    if(!value.originalComplete||!value.proposedComplete)YText(word("资料不完整，只比较已列付款","資料が不完全なため、記載済みの支払だけを比較"),12,Modifier.testTag("finance-comparison-incomplete"),color=t.warm)
-    YToggle(word("只看变化","変更だけ表示"),changesOnly,{changesOnly=it},Modifier.testTag("finance-comparison-changes-only"))
-    val visible=if(changesOnly)rows.filter{it.changed}else rows
-    if(visible.isEmpty())YText(word("没有变化","変更はありません"),12)
+    YText(word("逐日对比","支払日ごとの比較"),t.type.section)
+    if(!value.originalComplete||!value.proposedComplete)YText(word("有一边的付款没有列全，只比较已列出的日期。","片方の支払予定がそろっていないため、記載済みの日付だけを比較しています。"),t.type.body,Modifier.testTag("finance-comparison-incomplete"),color=t.warm)
+    if(rows.any{it.changed}&&rows.any{!it.changed})YToggle(word("只看有变化的日期","変更のある日だけ表示"),changesOnly,{changesOnly=it},Modifier.testTag("finance-comparison-changes-only"))
+    val visible=if(changesOnly&&rows.any{it.changed})rows.filter{it.changed}else rows
+    if(rows.none{it.changed})YText(word("每个日期的金额和付款账户都没有变化。","各日付の金額・引落口座に変更はありません。"),t.type.body)
     val none=word("无","なし")
     fun money(n:Long?)=n?.let{Money(currency,it).display()}?:none
     val unknown=word("未知","不明")
@@ -91,40 +91,40 @@ import kotlinx.serialization.json.*
                 fun composition(side:FinancialDisplayFacts.DateSide)=component(side.principalMinor)+"/"+component(side.feeMinor)
                 notes+=word("本金/费用：","元金/費用：")+composition(before)+" → "+composition(after)
             }else if(before.rows.map{it.principalMinor to it.feeMinor}.groupingBy{it}.eachCount()!=after.rows.map{it.principalMinor to it.feeMinor}.groupingBy{it}.eachCount()) {
-                notes+=word("逐笔组成有变化，详见完整依据","支払ごとの内訳が変更。すべての根拠で確認")
+                notes+=word("当天各笔的本金和费用分法变了","その日の元金・手数料の内訳が変わりました")
             }
         }
-        if(row.changed&&row.deltaMinor==0L&&notes.isEmpty())notes+=word("逐笔付款有变化，详见完整依据","支払ごとの内容が変更。すべての根拠で確認")
+        if(row.changed&&row.deltaMinor==0L&&notes.isEmpty())notes+=word("当天的付款拆分变了","その日の支払の分け方が変わりました")
         FinancialComparisonLine(row.date,money(row.before?.totalMinor),money(row.after?.totalMinor),
             (if(row.deltaMinor<0)"−"else if(row.deltaMinor>0)"+"else "")+Money(currency,kotlin.math.abs(row.deltaMinor)).display(),
             notes.joinToString("；"),row.changed)
     }
     if(tableRows.isNotEmpty())FinancialComparisonTable(tableRows)
     val unassigned=word("付款账户未定","引落口座未定")
-    FinancialFullDetails {
-        ArrangementRows(word("原安排","変更前"),value.original,currency,value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete},"before",accountName={it?.let(accountName)?:unassigned})
-        ArrangementRows(word("新安排","変更後"),value.proposed,currency,value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete},"after",accountName={it?.let(accountName)?:unassigned})
+    FinancialFullDetails(title=word("两边的逐期明细","両方の各回の明細")) {
+        ArrangementRows(word("现在","変更前"),value.original,currency,value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete},"before",accountName={it?.let(accountName)?:unassigned})
+        ArrangementRows(word("改后","変更後"),value.proposed,currency,value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete},"after",accountName={it?.let(accountName)?:unassigned})
     }
 }
 
 /** Listed bill amounts are not outstanding debt; preservation is based on the two snapshots. */
 @Composable internal fun FinancialPlanChangeSummary(name:String,changes:FinancialDisplayFacts.PlanChanges,currency:Currency,summary:Boolean=true) {
     val facts:@Composable ()->Unit={
-        if(name.isNotBlank())YText(name,18)
+        if(name.isNotBlank())YText(name,LocalYohaku.current.type.section)
         val unknown=word("未知","不明")
         fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
         fun change(old:String?,next:String)=if(old!=null&&old!=next)"$old → $next"else next
-        val noListed=word("无已列付款","記載済みの支払なし")
+        val noListed=word("没有","なし")
         fun first(side:FinancialDisplayFacts.PlanSide)=side.bills.minByOrNull{it.payment.date}?.let{it.payment.date+" · "+amount(it.payment.totalMinor.takeIf{_->it.totalKnown})}?:noListed
         RecordFacts(listOf(
-            word("首个已列账期","最初の記載済み請求") to change(changes.before?.let(::first),first(changes.after)),
-            word("计划来源本金","予定の対象元金") to change(changes.before?.let{amount(it.principalMinor)},amount(changes.after.principalMinor)),
-            word("已列账期 / 合计","記載済みの回数・合計") to change(changes.before?.let{"${it.bills.size} / ${amount(it.totalMinor)}"},"${changes.after.bills.size} / ${amount(changes.after.totalMinor)}"),
-            word("已列利息及费用","記載済みの利息・手数料") to change(changes.before?.let{amount(it.feeMinor)},amount(changes.after.feeMinor))))
-        if(!changes.after.complete)YText(word("安排不完整；未列期次、全期费用和结清时间仍未知。","予定は不完全です。未記載の回・全期間の費用・完済日は不明です。"),12,Modifier.testTag("finance-plan-scope-incomplete"),color=LocalYohaku.current.warm)
+            word("第一次付款","初回の支払") to change(changes.before?.let(::first),first(changes.after)),
+            word("本金","元金") to change(changes.before?.let{amount(it.principalMinor)},amount(changes.after.principalMinor)),
+            word("期数 / 合计","回数・合計") to change(changes.before?.let{"${it.bills.size} / ${amount(it.totalMinor)}"},"${changes.after.bills.size} / ${amount(changes.after.totalMinor)}"),
+            word("其中息费","うち利息・手数料") to change(changes.before?.let{amount(it.feeMinor)},amount(changes.after.feeMinor))))
+        if(!changes.after.complete)YText(word("后面还有没列出的期次，总费用和还清日期还不知道。","未記載の回があるため、総費用と完済日はまだ分かりません。"),LocalYohaku.current.type.body,Modifier.testTag("finance-plan-scope-incomplete"),color=LocalYohaku.current.warm)
         if(changes.before!=null) {
-            listOf(word("平台已确认的账单不变","確定済みの請求はそのまま") to changes.retainedConfirmed,word("保留其他原账期","その他の元請求を保持") to changes.retainedOther,
-                word("不再预测的账期","予測から外れる回") to changes.withdrawn).filter{it.second>0}.forEach{(label,count)->YText("$label · $count",12)}
+            RecordFacts(listOfNotNull((word("保留不变的账单","そのまま残る請求") to (changes.retainedConfirmed+changes.retainedOther).toString()).takeIf{changes.retainedConfirmed+changes.retainedOther>0},
+                (word("不再需要的预测期次","不要になる予測の回") to changes.withdrawn.toString()).takeIf{changes.withdrawn>0}))
         }
     }
     if(summary)FinancialChangeSummary {facts()}else facts()
@@ -149,18 +149,18 @@ import kotlinx.serialization.json.*
         @Composable fun display(v:JsonElement?,previous:Boolean=false)=when {
             v==null&&previous->word("原无此项","元の項目なし")
             key in setOf("sharing","usageBasis","usageStart","recovery")&&v!=null->limitLabel(v.jsonPrimitive.contentOrNull)
-            key=="sourceDate"->when(v?.jsonPrimitive?.contentOrNull){"TRANSACTION"->word("交易日期","取引日");"ACCOUNT_POSTING"->word("账户入账日期","口座計上日");else->value(v)}
+            key=="sourceDate"->when(v?.jsonPrimitive?.contentOrNull){"TRANSACTION"->word("交易当天","取引日");"ACCOUNT_POSTING"->word("入账那天","口座計上日");else->value(v)}
             else->value(v)
         }
         val before=display(change.before,previous=true);val after=display(change.after)
-        val label=when(key){"totalMinor"->word("总额度","総枠");"openingMinor"->word("期初循环本金","期首元金");"principalMinor"->word("生效日转入本金","移行元金");"sourceDate"->word("新增本金起算日期","追加元金の開始日");else->com.yohaku.expensetracker.ui.features.command.fieldName(key)}
+        val label=when(key){"totalMinor"->word("总额度","総枠");"openingMinor"->word("期初循环欠款","期首の循環残高");"principalMinor"->word("转入的本金","移した元金");"sourceDate"->word("新消费从哪天算","新しい利用の起算日");else->com.yohaku.expensetracker.ui.features.command.fieldName(key)}
         RecordFacts(listOf(label to if(first)after else "$before → $after"))
     }
 }
 
 @Composable internal fun FinancialPoolScopeFacts(scope:FinancialDisplayFacts.PoolScope,currency:Currency) {
-    RecordFacts(listOf(word("期初循环本金","期首元金") to ((scope.beforeOpeningMinor?.takeIf{it!=scope.openingMinor}?.let{Money(currency,it).display()+" → "}).orEmpty()+Money(currency,scope.openingMinor).display()),
-        word("纳入本金变动","元金変動") to scope.sources.toString(),word("保留原账单","保持請求") to scope.retained.toString()))
+    RecordFacts(listOf(word("期初循环欠款","期首の循環残高") to ((scope.beforeOpeningMinor?.takeIf{it!=scope.openingMinor}?.let{Money(currency,it).display()+" → "}).orEmpty()+Money(currency,scope.openingMinor).display()),
+        word("计入的消费和还款","含まれる利用・返済") to word("${scope.sources} 笔","${scope.sources} 件"),word("保留不变的账单","そのまま残る請求") to word("${scope.retained} 张","${scope.retained} 件")))
 }
 
 

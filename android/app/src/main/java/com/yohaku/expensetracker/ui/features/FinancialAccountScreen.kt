@@ -185,16 +185,20 @@ import kotlinx.serialization.encodeToString
         if(limitRuleReturn!=null)YButton(word("返回计算规则","計算条件へ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm,onRecord)
     }else if(tab=="manage/rules") {
-        if(account.type==AccountType.LOAN.name)YButton(word("上传还款规则，由云端填写","返済条件を添付してクラウドで入力"),{vm.navigate("command-submit")},Modifier.fillMaxWidth().testTag("finance-rule-cloud"))
         AccountBaseVersions(s,account,finance,vm)
         modes.forEach{mode->
             val latest=rules.filter{it.mode==mode.name}.maxByOrNull{it.version}
             val rule=latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}
             Panel(Modifier.testTag("finance-mode-${mode.name}")) {
-                YText(financeLabel(mode.name),18)
-                if(rule==null)YText(word("未设置","未設定"),color=LocalYohaku.current.muted)
+                val t=LocalYohaku.current
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    YText(financeLabel(mode.name),t.type.section,Modifier.weight(1f))
+                    YLink(if(rule==null)word("填写","設定")else word("修改","変更"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),arrow=true)
+                }
+                if(rule==null)YText(word("未设置","未設定"),t.type.body,color=t.muted)
                 else {
-                    billingSummary(rule.billing)?.let{YText(it,LocalYohaku.current.type.body)}
+                    billingSummary(rule.billing)?.let{YText(it,t.type.body)}
+                    YText(word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),t.type.label,color=t.muted,number=true)
                     FinancialReadiness(rule.readiness())
                     finance.repeatedRuleDeviation(rule.id)?.let{deviation->
                         val label=when(deviation.amount){ComparedAmount.FEE->word("费用","手数料");ComparedAmount.PRINCIPAL->word("本金","元金");ComparedAmount.TOTAL->word("合计","合計")}
@@ -202,28 +206,30 @@ import kotlinx.serialization.encodeToString
                         YLink(if(deviation.minor>0)word("${label}连续两期比预计多，本期 $amount","${label}が2回続けて予測より多い・今回 $amount")else word("${label}连续两期比预计少，本期 $amount","${label}が2回続けて予測より少ない・今回 $amount"),
                             {ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-deviation-${mode.name}"),arrow=true)
                     }
-                    YText(financeLabel(finance.ruleValidationStatus(rule.id)),11,Modifier.testTag("finance-validation-${rule.id}"),color=LocalYohaku.current.muted)
+                    YText(financeLabel(finance.ruleValidationStatus(rule.id)),t.type.label,Modifier.testTag("finance-validation-${rule.id}"),color=t.muted)
                 }
-                YButton(if(rule==null)word("设置","設定する")else word("修改","変更"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),primary=rule==null,enabled=!busy)
             }
         }
+        UndoLocalReview(vm,s.book.id,ruleStartScope(account.id))
+        if(account.type==AccountType.LOAN.name)YLink(word("有规则说明页？让云端帮忙填写","条件の説明ページがあれば、クラウドで入力"),{vm.navigate("command-submit")},Modifier.testTag("finance-rule-cloud"),arrow=true)
         val versions=rules+finance.storedRules.filter{it.accountId==account.id&&it.mode==BILLING_BASE}
         if(versions.isNotEmpty()) {
-            YDisclosure(word("修改历史","変更履歴"),history,{history=!history},toggleTag="finance-rule-history",summary=versions.size.toString()){versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
-                YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),14)
-                YText(word("${version.effectiveFrom} 起生效","${version.effectiveFrom} から適用"),12)
+            YDisclosure(word("历史版本","過去のバージョン"),history,{history=!history},summary=word("${versions.size} 个","${versions.size} 件"),toggleTag="finance-rule-history") {
+            versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
+                YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),LocalYohaku.current.type.body)
+                YText(word("${version.effectiveFrom} 起","${version.effectiveFrom} から"),LocalYohaku.current.type.label,number=true)
                 if(version.mode!=BILLING_BASE) {
                     FinancialReadiness(version.definition().readiness())
-                    YText(financeLabel(finance.ruleValidationStatus(version.id)),11)
+                    YText(financeLabel(finance.ruleValidationStatus(version.id)),LocalYohaku.current.type.label)
                 }
-                YButton(word("查看当时规则","当時の条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id})
+                YLink(if(historyVersion==version.id)word("收起","閉じる")else word("查看条件","条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id},Modifier.testTag("finance-rule-version-${version.id}"))
                 if(historyVersion==version.id) {
                     val definition=version.definition()
-                    definition.billingBaseId?.let{id->YText(word("账单日与扣款日：第${finance.storedRules.single{it.id==id}.version}版","締日と引落日：第${finance.storedRules.single{it.id==id}.version}版"),12)}
+                    definition.billingBaseId?.let{id->YText(word("沿用账户的账单日设置","口座の締日設定を使用")+" · "+word("第${finance.storedRules.single{it.id==id}.version}版","第${finance.storedRules.single{it.id==id}.version}版"),LocalYohaku.current.type.label)}
                     FinancialRuleFacts(definition,s,finance.bills)
                     BillingExample(definition.billing,definition.effectiveFrom)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
-                    saved?.let{id->YLink(word("撤销这次修改","この変更を取り消す"),{vm.execute{
+                    saved?.let{id->YLink(word("撤销这次保存","この保存を取り消す"),{vm.execute{
                         val undo=vm.commands.prepareUndo(id);vm.commands.preview(undo.planId);vm.openCommandPlan(undo.planId)
                     }},Modifier.testTag("rule-undo-${version.id}"))}
                 }
