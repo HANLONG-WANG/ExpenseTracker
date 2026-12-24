@@ -223,9 +223,12 @@ class StatementFileWorkflowTest {
             click("account-$bank")
             capture("balance-gap-$bank","account-gap")
             ui.runOnIdle{vm.navigate("forecast")}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("balance-gap-$bank").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("balance-gap-$bank").performScrollTo()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-risk-open-$bank").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNode(hasTestTag("risk-balance-gap") and hasAnyAncestor(hasTestTag("cash-risk-$bank"))).performScrollTo()
             shot("$theme-$language-4b-risk-gap")
+            click("cash-risk-open-$bank")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("balance-gap-$bank").fetchSemanticsNodes().isNotEmpty()}
+            click("sheet-close")
             show(openingBatch);pageClick("balance-evidence-exhausted");pageClick("balance-opening-preview")
             ui.waitUntil(10000){ui.onAllNodesWithText("¥200 → ¥250").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithText("¥200 → ¥250").performScrollTo()
@@ -458,18 +461,15 @@ class StatementFileWorkflowTest {
             shot("$theme-$language-4a-candidates")
             pageClick("review-link-${ambiguous.row_id}")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("review-confirm").performScrollTo()
             ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertExists()
             ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo().assert(hasAnyDescendant(hasText("書店 B",substring=true)))
             shot("$theme-$language-associate-preview")
-            ui.onNodeWithTag("review-confirm").performScrollTo()
             ui.onNodeWithTag("review-impact-issues").assertTextContains(if(language=="ja")"請求内訳を要確認"else "金额构成待核",substring=true)
             ui.onNodeWithTag("statement-impact").assert(hasAnyDescendant(hasText(if(language=="ja")"請求と残高は変わりません"else "账单和余额不变")))
             shot("$theme-$language-4a-impact");click("sheet-close")
             ui.revealOnPage("review-move-$only:settlement");shot("$theme-$language-4a-ledger-only")
             pageClick("review-move-$only:settlement")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("review-confirm").performScrollTo()
             shot("$theme-$language-4a-next-period");click("sheet-close")
             pageClick("statement-more");shot("$theme-$language-batch-actions");click("statement-sides");click("sheet-close")
             runBlocking{repo.saveEntry(b,EntryDraft(id=occupied,accountId=card,categoryId=cat,date="2026-10-12",amount="1050",merchant="書店",cardPaymentChoice="SINGLE"))}
@@ -524,7 +524,7 @@ class StatementFileWorkflowTest {
             ui.onNodeWithTag("info-"+text("上传银行明细","銀行明細をアップロード")).performClick()
             ui.onNodeWithTag("info-note").assertIsDisplayed()
             shot("$theme-$language-statement-image-hint")
-            androidx.test.espresso.Espresso.pressBack()
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             ui.waitUntil(5000){ui.onAllNodesWithTag("info-note").fetchSemanticsNodes().isEmpty()}
             val screenshot=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
             val resolver=instrumentation.targetContext.contentResolver

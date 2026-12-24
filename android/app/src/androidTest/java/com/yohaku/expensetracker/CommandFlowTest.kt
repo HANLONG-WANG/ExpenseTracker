@@ -266,6 +266,8 @@ class CommandFlowTest {
             val parent=dao.task(followup)!!.statementTarget()!!.previousResult
             assertEquals(StatementResultRef(taskId,versions.last().receipt.resultId,3),parent)
         }
+        // The statement page still observes the database that the teardown closes.
+        ui.runOnIdle{vm.navigate("home")};ui.waitForIdle()
     }
 
     @Test fun monthlyPlanSubmissionReviewHistoryAndAnswerAcrossLooks() {
@@ -581,7 +583,7 @@ class CommandFlowTest {
             alignCommandStep("command-step-poolRuleV2")
             shot("$theme-$language-cloud-rule-new-version-diff")
             ui.onNode(hasText("2026-12-10 · ¥6,000 → 2026-12-10 · ¥7,000") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertExists()
-            ui.onNode(hasTestTag("finance-comparison-changes-only") and hasAnyAncestor(hasTestTag("command-step-payment"))).performScrollTo()
+            ui.onNode(hasTestTag("finance-comparison-changes-only") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertDoesNotExist()
             alignCommandStep("command-finance-comparison")
             ui.onNode(hasTestTag("finance-comparison-row-2026-12-10") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertIsDisplayed()
             shot("$theme-$language-cloud-comparison-changed-dates")

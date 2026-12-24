@@ -218,7 +218,7 @@ suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.wi
     require(db.financialDao().graph(bookId).first()?.requests.orEmpty().none{it.sourceBatchId==batchId}){
         "本期扣款信息用到了这份原件，不能删除 / 引落情報がこの原本を参照しているため削除できません"
     }
-    revokeDeclarationsForSource(FileProtocols.statement(batch.originalJson),batch.createdAt,deleting=true)
+    revokeDeclarationsForSource(batch,deleting=true)
     db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")
     db.fileWorkflowDao().deleteStatement(bookId,batchId)
 }

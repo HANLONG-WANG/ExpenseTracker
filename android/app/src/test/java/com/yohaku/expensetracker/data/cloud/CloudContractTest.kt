@@ -57,6 +57,8 @@ class CloudContractTest {
         val row=CloudTaskEntity("local","book","statement","title",null,null,"https://example.com","key","{}",taskId="remote",stage="SUBMITTED",createdAt=1,updatedAt=1)
         for(status in listOf(null,"queued","analyzing","review","needs_info"))assertTrue(status,row.copy(remoteStatus=status).awaitingCloud)
         for(status in listOf("ready","archived"))assertFalse(row.copy(remoteStatus=status).awaitingCloud)
+        assertTrue(row.copy(remoteStatus="queued").analysisRunning)
+        assertFalse(row.copy(remoteStatus="needs_info").analysisRunning)
         assertFalse(row.copy(stage="UPLOADING",remoteStatus="needs_info").awaitingCloud)
         assertTrue(row.copy(stage="CONNECTION:SUBMITTED",remoteStatus="analyzing").awaitingCloud)
     }

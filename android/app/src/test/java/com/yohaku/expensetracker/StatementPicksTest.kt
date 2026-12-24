@@ -63,7 +63,10 @@ class StatementPicksTest {
         assertEquals(listOf(uid("real")),review.result.exact.map{it.rowId})
         assertTrue(review.result.statementOnly.isEmpty()&&review.result.differences.isEmpty())
         assertEquals(0,StatementReviewRows(review,null).pending)
-        val evaluated=StatementEvidence(s,listOf(review),null,emptyList()).evaluateStatementDeclaration(card.id,"2026-11-01","2026-11-15")
+        val evidence=StatementEvidence(s,listOf(review),null,emptyList())
+        val evaluated=evidence.evaluateStatementDeclaration(card.id,"2026-11-01","2026-11-15")
+        assertEquals(setOf(uid("f")),evaluated.sourceTimes.keys)
+        assertTrue(evidence.evaluateStatementDeclaration(card.id,"2026-11-04","2026-11-04").sourceTimes.isEmpty())
         assertTrue(evaluated.eligible(StatementDeclarationMode.ALL_LISTED));assertEquals(1,evaluated.rows.size)
         assertThrows(IllegalArgumentException::class.java){stored.requireOpenRow(f,uid("misread"))}
         assertEquals(1,StatementReviewRows(s.review(stored.copy(componentLinksJson=stored.links().copy(ignoredRows=emptySet()).stored())).single(),null).pending)

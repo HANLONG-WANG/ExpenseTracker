@@ -20,22 +20,26 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectIndexed
+import kotlinx.coroutines.launch
 
 /**
  * The one place that asks the cloud for news. It follows the app rather than a page, so a result also reaches the submit
  * notice and a single statement, and it asks at once whenever the app comes back to the front: the 30 second wait does not
- * run while the phone sleeps. [everything] also asks about finished tasks, which may have been redone.
+ * run while the phone sleeps. [everything] also asks about finished tasks, which may have been redone; turning it on asks
+ * at once, turning it off does not.
  */
 @Composable internal fun RefreshCloudTasks(cloud:CloudRepository,bookId:String,everything:Boolean) {
     val connection by cloud.connection.collectAsStateWithLifecycle()
     val tasks by remember(cloud,bookId){cloud.tasks(bookId)}.collectAsStateWithLifecycle(emptyList())
     val connected=connection?.let{it.bound&&!it.needsReconnect}==true
-    val waiting=tasks.any{it.task.awaitingCloud && it.task.origin==connection?.origin}
+    val running by rememberUpdatedState(tasks.any{it.task.analysisRunning && it.task.origin==connection?.origin})
+    val all by rememberUpdatedState(everything)
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(cloud,bookId,connected,waiting,everything,lifecycle) {
-        if(connected && (waiting || everything))lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            cloud.refreshActive(bookId,waitingOnly=!everything)
-            while(waiting){delay(30_000);cloud.refreshActive(bookId,waitingOnly=true)}
+    LaunchedEffect(cloud,bookId,connected,lifecycle) {
+        if(connected)lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch{snapshotFlow{all}.collectIndexed{i,on->if(i==0 || on)cloud.refreshActive(bookId,waitingOnly=!on)}}
+            while(true){delay(30_000);if(running)cloud.refreshActive(bookId,waitingOnly=true)}
         }
     }
 }

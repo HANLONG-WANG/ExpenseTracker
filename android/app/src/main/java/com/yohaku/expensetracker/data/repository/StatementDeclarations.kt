@@ -63,8 +63,9 @@ internal data class StatementDeclarationStatus(val row:StatementNoActivityEntity
     }
 }
 
-/** Transaction rows always use the original's date_basis. Only freestanding components have a separate range. */
-private class SourceDates(val file:StatementFile,val account:AccountEntity,val rules:List<FinancialRuleEntity>) {
+/** Transaction rows always use the original's date_basis. Only freestanding components have a separate range.
+ * [ignored] rows and their components count for no date; components keep their index in the original. */
+private class SourceDates(val file:StatementFile,val account:AccountEntity,val rules:List<FinancialRuleEntity>,val ignored:Set<String>) {
     val components=file.componentEvidence()
     private val rows=file.rows.associateBy{it.row_id}
     private val scope=file.from..file.to
@@ -84,8 +85,8 @@ private class SourceDates(val file:StatementFile,val account:AccountEntity,val r
         }
     }
 
-    fun hasItems(from:String,to:String)=file.rows.any{it.date in from..to} ||
-        componentDates.any{it.start<=to && it.endInclusive>=from}
+    fun hasItems(from:String,to:String)=file.rows.any{it.row_id !in ignored && it.date in from..to} ||
+        components.indices.any{i->components[i].row_id !in ignored && componentDates[i].let{it.start<=to && it.endInclusive>=from}}
 
     fun changesList(from:String,to:String)=hasItems(from,to) ||
         ((!file.complete || file.issues.isNotEmpty()) && file.from<=to && file.to>=from)
@@ -118,7 +119,7 @@ internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<St
         // File observers can see a newly created account's evidence before the ledger snapshot sees the account.
         val indexed=sourceReviews.mapNotNull { p->
             val account=accounts[p.batch.accountId] ?: return@mapNotNull null
-            DeclarationBatch(p,SourceDates(p.file,account,snapshot.cardRules),graph,facts)
+            DeclarationBatch(p,SourceDates(p.file,account,snapshot.cardRules,p.ignoredRows),graph,facts)
         }
         reviews=indexed.map{it.review}
         batches=indexed.groupBy{it.review.batch.accountId}
@@ -265,12 +266,12 @@ internal suspend fun LedgerRepository.withdrawStatementDeclaration(seen:Statemen
 }
 
 /** Call after duplicate detection on insert, or before deleting the original, inside its transaction. */
-internal suspend fun LedgerRepository.revokeDeclarationsForSource(file:StatementFile,createdAt:Long,deleting:Boolean) {
+internal suspend fun LedgerRepository.revokeDeclarationsForSource(batch:StatementBatchEntity,deleting:Boolean) {
     val files=db.fileWorkflowDao()
-    val candidates=files.noActivity(file.book_id).first().filter{it.accountId==file.account_id && it.confirmedAt>=createdAt}
+    val candidates=files.noActivity(batch.bookId).first().filter{it.accountId==batch.accountId && it.confirmedAt>=batch.createdAt}
     if(candidates.isEmpty())return
-    val snapshot=snapshot(requireNotNull(dao.book(file.book_id))).first()
-    val dates=SourceDates(file,snapshot.accounts.single{it.id==file.account_id},snapshot.cardRules)
+    val snapshot=snapshot(requireNotNull(dao.book(batch.bookId))).first()
+    val dates=SourceDates(FileProtocols.statement(batch.originalJson),snapshot.accounts.single{it.id==batch.accountId},snapshot.cardRules,batch.links().ignoredRows)
     for(row in candidates) {
         val affected=if(deleting)dates.hasItems(row.from,row.to) else dates.changesList(row.from,row.to)
         if(affected)files.deleteNoActivity(row.bookId,row.accountId,row.from)

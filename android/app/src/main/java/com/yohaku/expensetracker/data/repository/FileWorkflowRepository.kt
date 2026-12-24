@@ -177,13 +177,14 @@ suspend fun LedgerRepository.saveStatement(bookId: String, preview: StatementImp
     val old=fresh.replacedFile
     val known=statementBillingLinks(snapshot(requireNotNull(dao.book(bookId))).first())
     val saved=if(old==null) {
-        revokeDeclarationsForSource(fresh.file,createdAt,deleting=false)
-        files.insertStatement(fresh.batch(createdAt))
+        val added=fresh.batch(createdAt)
+        revokeDeclarationsForSource(added,deleting=false)
+        files.insertStatement(added)
         fresh.file.file_id
     } else {
         val previous=requireNotNull(files.statement(bookId,old.file_id))
-        revokeDeclarationsForSource(old,previous.createdAt,deleting=true)
-        revokeDeclarationsForSource(fresh.file,previous.createdAt,deleting=false)
+        revokeDeclarationsForSource(previous,deleting=true)
+        revokeDeclarationsForSource(fresh.batch(previous.createdAt,previous),deleting=false)
         val obsolete=files.decisions(bookId).first().filter(fresh::invalidates)
         files.deleteDecisions(obsolete)
         files.clearLocalUndo(bookId,"batch:${previous.id}")

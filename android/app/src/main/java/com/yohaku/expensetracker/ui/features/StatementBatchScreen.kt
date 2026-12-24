@@ -702,7 +702,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }}
         }
         file.statement_info?.let{info->item("statement-info"){StatementItem{ThemeAuditPanel(word("账单信息","請求情報")) {
-            StatementInfoFacts(info)
+            StatementInfoFacts(info,showTitle=false)
             StatementLocationLinks(info.locations,origins){originalPage=it}
             if(verified.isNotEmpty()&&!matchedOpen)YLink(word("已核对的金额构成 · ${verified.size}","照合済みの内訳・${verified.size}"),{matchedOpen=true})
             if(file.singleBillEvidence()&&activeAccount.type in listOf("CREDIT","LOAN"))YButton(word("用它确认一期账单","この資料で請求を確認"),{billChooser=true},Modifier.testTag("statement-confirm-bill-info"),enabled=!busy)
