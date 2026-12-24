@@ -198,7 +198,7 @@
 - 付款账户的 `firstRiskDate`、`firstGapMinor`（正数）、`firstGapEstimated` 包含期初即不足的情形。否则按每日同账户全部扣款完成、当日入账前的基础余额计算首次缺口。同日逐笔顺序不影响金额。`incompleteDate` 单列余额首次未知的日期。`firstGapLowerBoundMinor` 仅在该日及此前的余额和义务能证明时给出；区间最大缺口不代表首次不足。
 - 手机的 `cashForecast.periods[].item.kind` 可为 `CARD_RECURRENCE`：`sourceId` 为信用卡账户，`name` 包含卡名与周期付款名，`accountId` 为银行等实际扣款账户，`date` / `scheduledDate` 为银行扣款日（逾期展示时 date 推进至 asOf，scheduledDate 保留原扣款日），`estimated=true`。一次付、奖金付与分期复用真实 CARD_ENTRY 的规则选取、日期和金额计算；多期逐期列出，范围外不列出。已记账的实例由实际 CARD_ENTRY 账单接替；未记账的リボ/自动リボ在消费安排行显示 REVOLVING_OCCURRENCE_UNCOVERED，日期为消费计划日，原消费金额保留，实际扣款账户与增量扣款额未知，非自动 ACCOUNT_RULE 按一次付。
 - 云端确认在尚无真实账单时也纳入这些周期预测的扣款账户；扣款账户尚未确定的条目归在来源卡的 cashForecast 下，余额为未知，不计作现金。跨币种沿用冻结的参考汇率及 `REFERENCE_CONVERSION` / `UNKNOWN_CONVERSION`。
-- 可操作 issue：`CARD_PAYMENT_CHOICE_REQUIRED`（编辑周期付款方式）、`CARD_AUTOMATIC_RULE_INCOMPLETE`、`CARD_SINGLE_RULE_INCOMPLETE`、`CARD_BONUS_RULE_INCOMPLETE`、`CARD_INSTALLMENT_RULE_INCOMPLETE`（补相应卡规则）、`CARD_INSTALLMENT_PERIODS_UNSUPPORTED`（核对回数）、`CARD_PAYMENT_ACCOUNT_REQUIRED`、`CARD_PAYMENT_ACCOUNT_INACTIVE`（核对扣款账户）、`CARD_ACCOUNT_INACTIVE`（核对卡账户）。这些为确认结果中的字符串值，不新增命令输入字段或枚举 schema。
+- 可操作 issue：`CARD_PAYMENT_CHOICE_REQUIRED`（编辑周期付款方式）、`CARD_AUTOMATIC_RULE_INCOMPLETE`、`CARD_SINGLE_RULE_INCOMPLETE`、`CARD_BONUS_RULE_INCOMPLETE`、`CARD_INSTALLMENT_RULE_INCOMPLETE`（补相应卡规则）、`CARD_RULE_STARTS_LATER`（消费日早于规则生效日，提前生效日）、`CARD_INSTALLMENT_PERIODS_UNSUPPORTED`（核对回数）、`CARD_PAYMENT_ACCOUNT_REQUIRED`、`CARD_PAYMENT_ACCOUNT_INACTIVE`（核对扣款账户）、`CARD_ACCOUNT_INACTIVE`（核对卡账户）。这些为确认结果中的字符串值，不新增命令输入字段或枚举 schema。
 - 当前有效 POOL 的 `unallocatedShares` 已指定还款归属，提醒中的未分配清偿须扣除此部分；池 facts 过期时旧份额不再有效。原始份额与实际分配仍分别导出。账户期初日期/金额变化后，实际借还照常保存，原池预测保持待重算；`financialPool.save` 明确提交新的期初定义后恢复。不得为消除提醒重复建立还款或账单。
 
 ## 商户归属、原名整理与追溯

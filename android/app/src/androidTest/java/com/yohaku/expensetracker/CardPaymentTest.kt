@@ -82,6 +82,28 @@ class CardPaymentTest {
             r.saveEntry(v.book,EntryDraft(kind=EntryKind.REFUND,originalEventId=purchase,accountId=v.card,amount="557",date="2026-10-17"));check(0)
         }finally{db.close()}
     }
+    @Test fun movingTheRuleStartSchedulesEarlierPurchasesAndCanBeUndone()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val v=setup(db);val r=v.repo
+            val purchase=r.saveEntry(v.book,v.draft("757","2026-09-28"))
+            suspend fun reason():String? {
+                val state=r.financialReviewState(v.book);val s=state.ledger;val card=s.accounts.first{it.id==v.card}
+                return s.debtAttentionItems(card,state.finance,s.financialAccountSummary(state.finance,v.card,"2026-10-15"),"2026-10-15").singleOrNull()?.reason
+            }
+            suspend fun rule()=db.financialDao().storedRules(v.book,v.card).single{it.mode=="SINGLE"}
+            val before=rule()
+            assertEquals("CARD_RULE_STARTS_LATER",reason())
+            val review=r.previewRuleStart(v.book,v.card,FinanceMode.SINGLE,"2026-09-28")
+            assertEquals(listOf("2026-11-05"),review.periods.map{it.date})
+            assertTrue(r.commitRuleStart(review));assertFalse(r.commitRuleStart(review))
+            // Never checked against a bill: the same version simply starts earlier.
+            assertEquals(before.id to before.version,rule().let{it.id to it.version});assertEquals("2026-09-28",rule().effectiveFrom)
+            assertNull(reason());assertNotNull(db.financialDao().graph(v.book).first()!!.plans.singleOrNull{it.active&&it.sourceEventId==purchase})
+            r.undoLocalReview(v.book,ruleStartScope(v.card),db.fileWorkflowDao().localUndoToken(v.book,ruleStartScope(v.card)).first()!!)
+            assertEquals(before,rule());assertEquals("CARD_RULE_STARTS_LATER",reason())
+        }finally{db.close()}
+    }
     @Test fun statementMethodCorrectionRebuildsOriginalAndComponentKeepsItsPageAndLine()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         try{

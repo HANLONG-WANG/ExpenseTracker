@@ -17,9 +17,10 @@ internal fun FinancialPredictionReview.calculationIssues()=when(val result=calcu
     is Calculation.CannotSettle->listOf("prediction.cannotSettle")
 }
 
-internal fun LedgerRepository.rulePlanImpacts(before:FinancialReviewState,rule:FinancialRuleVersion,row:FinancialRuleEntity,
+internal fun LedgerRepository.rulePlanImpacts(before:FinancialReviewState,rule:FinancialRuleVersion,rows:List<FinancialRuleEntity>,
     until:String?,today:String):List<RulePlanImpact> = buildList {
-    val f=before.finance.copy(storedRules=before.finance.storedRules+row)
+    val ids=rows.map{it.id}.toSet()
+    val f=before.finance.copy(storedRules=before.finance.storedRules.filterNot{it.id in ids}+rows)
     val state=before.copy(finance=f)
     val s=state.ledger
     val account=s.accounts.first{it.id==rule.accountId}

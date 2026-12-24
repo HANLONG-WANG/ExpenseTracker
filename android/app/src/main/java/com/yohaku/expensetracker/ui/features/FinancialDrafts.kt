@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.Haptic
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -39,10 +41,13 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
     var failure by mutableStateOf<String?>(null);private set
     private var generation=0
     @Volatile var consumed=false;private set
-    var hasInput=stored!=null;private set
+    var hasInput by mutableStateOf(stored!=null);private set
+    /** Whether the user has already been told that closing keeps the input. */
+    internal var announced=stored!=null
     private val originalBasis=stored?.basis?:basis
     val key=bookId+"/"+context.slot()
-    fun resume(basis:String,onClose:()->Unit){resumed=true;currentBasis=basis;close=onClose}
+    fun resume(basis:String,onClose:()->Unit){resumed=true;announced=true;currentBasis=basis;close=onClose}
+    internal var restart:()->Unit={}
     fun updateBasis(basis:String){currentBasis=basis}
     private val writes=Mutex()
     private fun payload()=vm.repository.json.encodeToString(defaults+fields.toMap())
@@ -118,47 +123,95 @@ private sealed interface DraftRowsRead {
             catch(e:CancellationException){throw e}
             catch(e:Exception){if(attempt>0)vm.haptic(Haptic.Error);DraftRead.Failure(e.message?:"草稿读取失败 / 下書き読込失敗")}
     }
+    // Reading usually takes a frame or two; only a slow read deserves the editor's shell.
+    @Composable fun shell(content:@Composable ColumnScope.()->Unit) {
+        if(context.kind in setOf("EXPECTED","BILL"))YSheet(financialDraftLabel(context.kind),onClose,content=content)
+        else FinancialFlow(financialDraftLabel(context.kind),0,onClose,onClose,showActions=false,actions={},content=content)
+    }
+    @Composable fun waiting() {
+        val late by produceState(false){delay(300);value=true}
+        if(late)shell{YProgress(Modifier.testTag("financial-draft-loading"))}
+    }
     when(val result=read) {
-        DraftRead.Loading->YSheet(word("金融草稿","金融の下書き"),onClose){YText(word("正在读取…","読込中…"),12)}
-        is DraftRead.Failure->YSheet(word("金融草稿","金融の下書き"),onClose){YText(result.message,12);YButton(word("重新读取","再読込"),{attempt++})}
+        DraftRead.Loading->waiting()
+        is DraftRead.Failure->shell{ReadFailure(word("草稿读取失败","下書きを読み込めません"),result.message){attempt++}}
         is DraftRead.Ready->{
             val a=s.accounts.firstOrNull{it.id==context.accountId}
             val f=finance?.takeIf{it.book.id==s.book.id}
             val limits=limitGraph?.takeIf{it.book.id==s.book.id}
-            if(a!=null&&(f==null||limits==null)){YSheet(word("金融草稿","金融の下書き"),onClose){YText(word("正在读取金融资料…","金融情報を読込中…"),12);YButton(word("重新读取","再読込"),vm::retryRead)};return}
+            if(a!=null&&(f==null||limits==null)){waiting();return}
             val basis=listOf(s.book.currency,a?.currency,a?.openingDate,a?.openingMinor,s.events.firstOrNull{it.id==context.targetId}?.revision,s.contracts.firstOrNull{it.id==context.contractId},f?.plans?.firstOrNull{it.id==context.targetId}?.revision,f?.bills?.firstOrNull{it.id==context.billId}?.revision,f?.rules?.filter{it.accountId==a?.id&&it.mode==context.mode}?.maxByOrNull{it.version}?.id,s.expectedIncomes.firstOrNull{it.id==context.targetId},limits?.configs?.filter{it.accountId==a?.id}?.maxByOrNull{it.version}?.id,limits?.groups?.firstOrNull{it.id==context.targetId}?.revision).joinToString("|")
             val session=remember(s.book.id,context,attempt){
                 val key=s.book.id+"/"+context.slot()
                 vm.financialDraftSessions[key]?.takeUnless{it.consumed||!it.hasInput}?.also{it.resume(basis,onClose)}
                     ?:FinancialDraftSession(vm,s.book.id,context,basis,result.draft,onClose).also{vm.financialDraftSessions[key]=it}
             }
-            SideEffect{session.updateBasis(basis);session.close=onClose}
-            DisposableEffect(session){vm.activeFinancialDraft.value=session;onDispose{if(vm.activeFinancialDraft.value===session)vm.activeFinancialDraft.value=null}}
-            CompositionLocalProvider(LocalFinancialDraft provides session){content()}
+            SideEffect{session.updateBasis(basis);session.close=onClose;session.restart={attempt++}}
+            val activity=LocalActivity.current
+            DisposableEffect(session){onDispose{
+                if(session.hasInput&&!session.consumed&&!session.announced&&activity?.isChangingConfigurations!=true) {
+                    session.announced=true
+                    vm.desktopNotice(s.book.id,"已存为草稿","下書きに保存しました",NoticeTone.SUCCESS)
+                }
+            }}
+            CompositionLocalProvider(LocalFinancialDraft provides session,LocalFlowMenu provides {FinancialDraftMenu()}){content()}
         }
     }
 }
 
+/** A failed read: what could not be read, a way to retry, and the original error for whoever needs it. */
+@Composable internal fun ReadFailure(title:String,detail:String,onRetry:()->Unit) {
+    var open by rememberSaveable{mutableStateOf(false)}
+    YText(title,LocalYohaku.current.type.body,Modifier.testTag("read-failure"),color=LocalYohaku.current.warm)
+    YButton(word("重新读取","再読込"),onRetry,Modifier.testTag("read-retry"))
+    YDisclosure(word("错误详情","エラーの詳細"),open,{open=!open},toggleTag="read-failure-detail"){YText(bilingual(detail),LocalYohaku.current.type.label)}
+}
+
+/** Removing a draft loses typed work, so it always asks first. */
+@Composable internal fun DiscardDraftDialog(onDismiss:()->Unit,busy:Boolean,onDiscard:()->Unit) {
+    YSheet(word("删除这份草稿？","この下書きを削除しますか？"),onDismiss,danger=true) {
+        YText(word("已填内容不能恢复。","入力した内容は元に戻せません。"),LocalYohaku.current.type.body)
+        YButton(word("删除草稿","下書きを削除"),onDiscard,Modifier.testTag("financial-draft-discard-confirm"),primary=true,danger=true,enabled=!busy)
+    }
+}
+
+/** ⋯ of an editor that keeps a draft; there is nothing to discard before the first input. */
+@Composable internal fun FinancialDraftMenu() {
+    val session=LocalFinancialDraft.current?:return
+    if(!session.hasInput)return
+    val busy by session.vm.busy.collectAsStateWithLifecycle()
+    var asking by remember{mutableStateOf(false)}
+    YMenuButton(word("更多操作","その他の操作"),listOf(YMenuItem(word("删除草稿并关闭","下書きを削除して閉じる"),"financial-draft-discard",danger=true,enabled=!busy){asking=true}),Modifier.testTag("financial-draft-menu"))
+    if(asking)DiscardDraftDialog({asking=false},busy){session.vm.execute(onSuccess={asking=false;session.close()}){session.discard()}}
+}
+
+/** Only what the user must know about the draft: it failed to save, it came from an earlier visit, or its basis moved on. */
 @Composable internal fun FinancialDraftNotice() {
     val session=LocalFinancialDraft.current?:return
     val busy by session.vm.busy.collectAsStateWithLifecycle()
-    YText(when{session.failure!=null->session.failure!!;session.saving->word("正在保存草稿…","下書きを保存中…");session.resumed->word("已恢复草稿","下書きを再開しました");else->word("输入自动保存为草稿","入力は下書きに自動保存")},11,Modifier.testTag("financial-draft-status"),color=LocalYohaku.current.muted)
-    if(session.changed)YText(word("原资料已变化，保留草稿输入；请重新预览后核对。","元の情報が変わっています。下書きの入力を保持しています。再度プレビューして確認してください。"),11,color=LocalYohaku.current.warm)
-    YButton(word("放弃草稿并关闭","下書きを破棄して閉じる"),{session.vm.execute(onSuccess=session.close){session.discard()}},Modifier.testTag("financial-draft-discard"),enabled=!busy)
+    val t=LocalYohaku.current
+    var asking by remember{mutableStateOf(false)}
+    session.failure?.let{YText(bilingual(it),t.type.label,Modifier.testTag("financial-draft-failure"),color=t.warm)}
+    if(session.resumed)YActionRow {
+        YText(word("继续上次的草稿","前回の下書きの続き"),t.type.label,Modifier.testTag("financial-draft-status"),color=t.muted)
+        YLink(word("重新开始","最初からやり直す"),{asking=true},Modifier.testTag("financial-draft-restart"))
+    }
+    if(session.changed)YText(word("原资料有更新，请重新核对。","元の情報が更新されています。再確認してください。"),t.type.label,Modifier.testTag("financial-draft-changed"),color=t.warm)
+    if(asking)DiscardDraftDialog({asking=false},busy){session.vm.execute(onSuccess={asking=false;session.restart()}){session.discard()}}
 }
 
 @Composable private fun financialDraftLabel(kind:String)=when(kind) {
-    "RULE"->word("金融规则","金融条件")
-    "MANUAL"->word("已知逐期计划","既知の各回予定")
-    "PREDICTION"->word("预测计划","予測プラン")
+    "RULE"->word("计算规则","計算条件")
+    "MANUAL"->word("已知每期金额","各回の金額が分かる予定")
+    "PREDICTION"->word("按规则预测","条件による予測")
     "POOL"->word("循环还款计划","リボ・循環返済プラン")
     "BATCH_REVOLVING"->word("批量转为循环还款（リボ）","まとめてリボ")
-    "POOL_PAYMENT"->word("共同月付款变更","共通月払いの変更")
-    "ARRANGEMENT"->word("付款方案变更","支払プランの変更")
-    "ARRANGEMENT_REVIEW"->word("核对当前还款安排","現在の返済予定を確認")
-    "BORROW"->word("实际借入 / 期初合同","実際の借入・期首契約")
-    "REPAY"->word("实际还款","実際の返済")
-    "EXPECTED"->word("预计收入 / 到账","収入予定・実入金")
+    "POOL_PAYMENT"->word("调整每月还款","毎月の返済額を変更")
+    "ARRANGEMENT"->word("更改付款方式","支払方法を変更")
+    "ARRANGEMENT_REVIEW"->word("重新核对还款安排","返済予定の再確認")
+    "BORROW"->word("借入","借入")
+    "REPAY"->word("还款","返済")
+    "EXPECTED"->word("预计收入","収入予定")
     "BILL"->word("本期平台账单","当期の返済先請求")
     "LIMIT_CONFIG"->word("额度与占用基准","利用枠の設定")
     "LIMIT_GROUP"->word("跨账户共享额度","口座間の共通枠")
@@ -173,17 +226,43 @@ private sealed interface DraftRowsRead {
         .catch{if(retry){retry=false;vm.haptic(Haptic.Error)};emit(DraftRowsRead.Failure(it.message?:"草稿读取失败 / 下書き読込失敗"))}
     }.collectAsStateWithLifecycle(DraftRowsRead.Loading)
     var expanded by rememberSaveable(s.book.id,account?.id){mutableStateOf(false)}
-    val rows=when(val result=read){DraftRowsRead.Loading->return;is DraftRowsRead.Ready->result.rows;is DraftRowsRead.Failure->{YText(result.message,12);YButton(word("重新读取草稿","下書きを再読込"),{attempt++});return}}
-    if(rows.isEmpty()){if(alwaysExpanded)YEmpty(word("没有未完成金融草稿","未完了の金融下書きはありません"));return}
-    if(!alwaysExpanded)YButton(word("未完成金融草稿","未完了の金融下書き")+" · ${rows.size}"+if(expanded)" −"else" +",{if(onOpen!=null)onOpen()else expanded=!expanded},Modifier.testTag("financial-drafts-open"))
-    if(alwaysExpanded||expanded)rows.forEach{row->
+    val rows=when(val result=read){DraftRowsRead.Loading->return;is DraftRowsRead.Ready->result.rows;is DraftRowsRead.Failure->{ReadFailure(word("草稿读取失败","下書きを読み込めません"),result.message){attempt++};return}}
+    if(rows.isEmpty()){if(alwaysExpanded)YEmpty(word("没有未完成的草稿","未完了の下書きはありません"),inline=true);return}
+    val finance by vm.financialState.collectAsStateWithLifecycle()
+    val title=word("未完成草稿","未完了の下書き")
+    @Composable fun list()=rows.forEach{row->
         val context=vm.repository.json.decodeFromString<FinancialDraftContext>(row.contextJson)
-        Panel {
-            YText(financialDraftLabel(context.kind)+context.paymentDate?.let{" · $it"}.orEmpty(),14)
-            FinancialTime(Instant.ofEpochMilli(row.updatedAt),vm.repository.clock.zone,"draft-${row.slot}",record=true)
-            YButton(word("继续编辑","編集を続ける"),{onResume(context)},Modifier.testTag("financial-draft-resume-${context.kind}"))
-        }
+        val time=Instant.ofEpochMilli(row.updatedAt).atZone(vm.repository.clock.zone).toLocalDateTime()
+        FinancialCompactRow(listOfNotNull(financialDraftLabel(context.kind),draftSubject(context,s,finance?.takeIf{it.book.id==s.book.id})).joinToString(" · "),
+            "%02d:%02d".format(time.hour,time.minute),"%d/%d".format(time.monthValue,time.dayOfMonth),"financial-draft-resume-${context.kind}"){onResume(context)}
     }
+    when {
+        alwaysExpanded->list()
+        onOpen!=null->YLink(title+" · ${rows.size}",onOpen,Modifier.testTag("financial-drafts-open"),arrow=true)
+        else->YDisclosure(title,expanded,{expanded=!expanded},summary=rows.size.toString(),toggleTag="financial-drafts-open"){list()}
+    }
+}
+
+/** What tells two drafts of one kind apart: the plan, purchase, contract or date they belong to. */
+@Composable private fun draftSubject(context:FinancialDraftContext,s:BookSnapshot,f:FinancialGraph?):String? {
+    val bill=f?.bills?.firstOrNull{it.id==context.billId}
+    val plan=f?.plans?.firstOrNull{it.id==(bill?.planId?:context.targetId)}
+    return when {
+        plan!=null->plan.name+if(bill!=null)" · "+word("第${bill.number}期","第${bill.number}回")else ""
+        context.contractId!=null->f?.contracts?.firstOrNull{it.id==context.contractId}?.name
+        context.kind=="RULE"->context.mode?.let{financeLabel(it)}
+        context.paymentDate!=null->context.paymentDate
+        else->s.events.firstOrNull{it.id==context.targetId}?.let{it.merchant.ifBlank{it.note}.ifBlank{it.date}}?:s.expectedIncomes.firstOrNull{it.id==context.targetId}?.name
+    }
+}
+
+/** The draft outlived what it was about. It is kept until the user says otherwise. */
+@Composable internal fun UnavailableDraft(vm:AppViewModel,bookId:String,context:FinancialDraftContext,onClose:()->Unit) {
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    var asking by remember{mutableStateOf(false)}
+    YText(word("草稿还在，但它对应的记录或计划已删除、替换或完成。恢复原资料后可以继续。","下書きは残っていますが、対象の記録・予定が削除・置換・完了しています。元に戻すと続けられます。"),LocalYohaku.current.type.body)
+    YButton(word("删除草稿","下書きを削除"),{asking=true},Modifier.testTag("financial-draft-unavailable-discard"),danger=true,enabled=!busy)
+    if(asking)DiscardDraftDialog({asking=false},busy){vm.execute(onSuccess={asking=false;onClose()}){discardFinancialDraft(vm,bookId,context)}}
 }
 
 @Composable internal fun FinancialDraftResume(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,context:FinancialDraftContext,vm:AppViewModel,onClose:()->Unit,onOpenAdjustment:(FinancialDraftContext)->Unit,onBill:((String)->Unit)?=null,onParent:((String)->Unit)?=null,onLimits:(()->Unit)?=null,onPlanSaved:((String,String?)->Unit)?=null,onPool:((String?)->Unit)?=null) {
@@ -192,7 +271,7 @@ private sealed interface DraftRowsRead {
     val event=s.visibleEvents.firstOrNull{it.id==context.targetId}
     val limits by vm.creditLimitState.collectAsStateWithLifecycle()
     val l=limits?.takeIf{it.book.id==s.book.id}
-    if(context.kind.startsWith("LIMIT_")&&l==null){YSheet(word("金融草稿","金融の下書き"),onClose){YText(word("正在读取额度资料…","利用枠情報を読込中…"),12);YButton(word("重新读取","再読込"),vm::retryRead)};return}
+    if(context.kind.startsWith("LIMIT_")&&l==null){YSheet(financialDraftLabel(context.kind),onClose){YProgress();YButton(word("重新读取","再読込"),vm::retryRead)};return}
     val obs=l?.observations?.find{it.id==context.targetId}
     val config=l?.currentConfig(a.id,java.time.LocalDate.now(vm.repository.clock).toString())
     val late=if(context.mode=="late" && l!=null && config!=null)pendingLimitMovements(s,f,l,config).find{it.id==context.targetId}else null
@@ -211,8 +290,7 @@ private sealed interface DraftRowsRead {
     }
     if(!available) {
         YSheet(word("原资料待核对","元の情報を要確認"),onClose) {
-            YText(word("草稿仍保留。原记录已删除、计划已替换或清偿目标已不可用；请先恢复或核对原资料。","下書きは保持しています。元の記録が削除済み、予定が置換済み、または返済先が利用できません。元の情報を復元・確認してください。"),12)
-            YButton(word("放弃这份草稿","この下書きを破棄"),{vm.execute(onSuccess=onClose){discardFinancialDraft(vm,s.book.id,context)}},Modifier.testTag("financial-draft-unavailable-discard"))
+            UnavailableDraft(vm,s.book.id,context,onClose)
         };return
     }
     when(context.kind) {

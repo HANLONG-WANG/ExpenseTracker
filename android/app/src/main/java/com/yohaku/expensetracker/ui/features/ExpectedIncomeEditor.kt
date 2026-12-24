@@ -1,11 +1,14 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.Haptic
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -37,40 +40,42 @@ import kotlinx.serialization.encodeToString
     var existingId by financialField<String?>("existingId"){null}
     var existingMode by financialField("existingMode"){false}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
-    var review by remember{mutableStateOf<ExpectedIncomeReview?>(null)}
     var receipt by remember{mutableStateOf<ExpectedIncomeArrivalReview?>(null)}
+    var creatingCategory by remember{mutableStateOf(false)}
     var refreshed by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val formScroll=rememberScrollState();val previewScroll=rememberScrollState()
     val account=s.accounts.firstOrNull{it.id==accountId}
-    val preview=review!=null||receipt!=null
-    LaunchedEffect(preview){if(preview)previewScroll.scrollTo(0)}
-    YSheet(if(preview)word("确认收入安排","収入の確認")else if(arriving)word("确认实际到账","入金の確認")else word("手动预计收入","収入予定"),{if(preview){review=null;receipt=null}else onClose()},scrollState=if(preview)previewScroll else formScroll) {
+    val r=receipt
+    val t=LocalYohaku.current
+    LaunchedEffect(r){if(r!=null)previewScroll.scrollTo(0)}
+    YSheet(if(arriving)word("确认到账","入金を確認")else if(old==null)word("添加预计收入","収入予定を追加")else word("修改预计收入","収入予定を修正"),{if(r!=null)receipt=null else onClose()},scrollState=if(r!=null)previewScroll else formScroll,
+        action={if(r==null)FinancialDraftMenu()}) {
         if(refreshed)FinanceRefreshed()
-        if(preview) {
-            val planned=review?.income?:receipt!!.income
-            YText(planned.name,18)
-            RecordFacts(listOf(word("预计金额","予定金額") to Money(Currency.valueOf(planned.currency),planned.amountMinor).display(),word("预计到账日","入金予定日") to planned.date,word("到账账户","入金口座") to s.accounts.first{it.id==planned.accountId}.name))
-            receipt?.let{r->
-                val actual=r.entry?.change?.settlement?.accountMinor?:s.settlements.first{it.eventId==r.event.id}.accountMinor
-                RecordFacts(listOf(word("实际到账金额","実入金額") to Money(Currency.valueOf(account!!.currency),actual).display(),word("实际到账日","実入金日") to (r.entry?.change?.settlement?.settlementDate?:s.settlements.first{it.eventId==r.event.id}.settlementDate)))
-                if(r.entry==null)YText(word("关联已有收入，不再次增加余额。","既存の収入に関連付け、残高を重複加算しません。"),12)
-                r.entry?.impacts?.forEach{EntryImpactPreview(r.before,r.event,it,today.take(7))}
-            }?:YText(word("仅保存预计项。未到账不更新真实余额、已到账收入或预算。","収入予定のみ保存。未入金は実残高・入金済み収入・予算に加えません。"),12)
-            YActionRow {
-                YButton(word("确认保存","確定して保存"),{val r=review;val a=receipt;var saved=false
-                    vm.execute(onSuccess={if(saved)onClose()else{review=null;receipt=null;refreshed=true}}){saved=commitFinancialDraft(draftSession){if(r!=null)vm.repository.commitExpectedIncome(r)else vm.repository.commitExpectedIncomeArrival(a!!)}!=null}
+        if(r!=null) {
+            val settlement=r.entry?.change?.settlement?:s.settlements.first{it.eventId==r.event.id}
+            val target=s.accounts.first{it.id==r.income.accountId}
+            YText(r.income.name,t.type.section)
+            RecordFacts(listOf(word("到账","入金") to Money(Currency.valueOf(target.currency),settlement.accountMinor).display(),word("到账日","入金日") to settlement.settlementDate,word("到账账户","入金口座") to target.name))
+            if(r.entry==null)YText(word("关联已有收入，不再次增加余额。","既存の収入に関連付け、残高を重複加算しません。"),t.type.body)
+            r.entry?.impacts?.forEach{EntryImpactPreview(r.before,r.event,it,today.take(7))}
+            SheetDock{YActionRow {
+                YButton(word("返回修改","修正に戻る"),{receipt=null},Modifier.testTag("expected-back"),enabled=!busy)
+                YButton(word("确认到账","入金を確定"),{var saved=false
+                    vm.execute(onSuccess={if(saved)onClose()else{receipt=null;refreshed=true}}){saved=commitFinancialDraft(draftSession){vm.repository.commitExpectedIncomeArrival(r)}!=null}
                 },Modifier.testTag("expected-confirm"),primary=true,enabled=!busy)
-                YButton(word("返回修改","修正に戻る"),{review=null;receipt=null},Modifier.testTag("expected-back"),enabled=!busy)
-            }
+            }}
         }else if(!arriving) {
             FinancialDraftNotice()
-            YField(word("预计收入名称","収入予定名"),name,{name=it})
+            YField(word("名称","名前"),name,{name=it})
+            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                YField(word("金额","金額"),amount,{amount=it;if(estimateJson!=null)accountAmount="";estimateJson=null},Modifier.weight(1f),numeric=true)
+                Box(Modifier.weight(.6f)){YSelect(word("币种","通貨"),currencyCode,Currency.entries.map{it.name to it.name},{currencyCode=it;accountAmount="";estimateJson=null})}
+            }
+            YDateFields(listOf(YDateField("date",word("预计到账日","入金予定日"),date,upcoming=true)),owner,{owner=it},{_,v->date=v},group="expected")
             YSelect(word("到账账户","入金口座"),accountId,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{accountId=it;accountAmount="";estimateJson=null},columns=2)
-            YSelect(word("预计币种","予定の通貨"),currencyCode,Currency.entries.map{it.name to it.name},{currencyCode=it;accountAmount="";estimateJson=null})
-            YField(word("预计金额","予定金額")+" · "+currencyCode,amount,{amount=it;if(estimateJson!=null)accountAmount="";estimateJson=null},numeric=true)
             if(account!=null&&account.currency!=currencyCode) {
-                YField(word("预计到账账户金额 / 未知留空","口座通貨での予定額・不明は空欄")+" · "+account.currency,accountAmount,{accountAmount=it;estimateJson=null},numeric=true)
+                YField(word("折合到账账户","入金口座での金額")+" · "+account.currency,accountAmount,{accountAmount=it;estimateJson=null},numeric=true,placeholder=word("未知","不明"))
                 fun apply(q:ReferenceRateSnapshot){accountAmount=q.convert(Money.parse(amount,Currency.valueOf(currencyCode))).decimal.toPlainString();estimateJson=vm.repository.json.encodeToString(listOf(q))}
                 val from=Currency.valueOf(currencyCode);val to=Currency.valueOf(account.currency)
                 val reference=rememberReferenceRate(vm.referenceRates,from,to,today,amount+"/"+accountAmount){q->
@@ -78,25 +83,60 @@ import kotlinx.serialization.encodeToString
                 val used=estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}
                 ReferenceRateRow(reference,from,to,used?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name} · ${rateDay(it.date)}"},onUse={apply(it)})
             }
-            YDateFields(listOf(YDateField("date",word("预计到账日","入金予定日"),date)),owner,{owner=it},{_,v->date=v},group="expected")
-            YText(word("只参与收入情景，未到账不更新真实余额，也不增加预算。","収入シナリオのみ。未入金は実残高・予算に加えません。"),11)
-            YButton(word("预览预计收入","収入予定を確認"),{vm.execute{review=vm.repository.previewExpectedIncome(s.book.id,ExpectedIncomeInput(name,Money.parse(amount,Currency.valueOf(currencyCode)),date,accountId?:error("请选择账户 / 口座を選択してください"),account?.takeIf{it.currency!=currencyCode&&accountAmount.isNotBlank()}?.let{Money.parse(accountAmount,Currency.valueOf(it.currency))},old?.id,estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}))}},Modifier.testTag("expected-preview"),primary=true,enabled=!busy)
+            // Saving a plan moves no money, so there is nothing to preview; the commit still rejects a changed basis.
+            SheetDock{YButton(word("保存","保存"),{var saved=false
+                vm.execute(onSuccess={if(saved)onClose()else refreshed=true}) {
+                    val value=vm.repository.previewExpectedIncome(s.book.id,ExpectedIncomeInput(name,Money.parse(amount,Currency.valueOf(currencyCode)),date,accountId?:error("请选择账户 / 口座を選択してください"),account?.takeIf{it.currency!=currencyCode&&accountAmount.isNotBlank()}?.let{Money.parse(accountAmount,Currency.valueOf(it.currency))},old?.id,estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}))
+                    saved=commitFinancialDraft(draftSession){vm.repository.commitExpectedIncome(value)}!=null
+                }
+            },Modifier.testTag("expected-save"),primary=true,enabled=!busy)}
         }else {
             FinancialDraftNotice()
-            YText(old!!.name,18)
-            YToggle(word("关联已有收入","既存の収入を関連付け"),existingMode,{existingMode=it},Modifier.testTag("expected-link-existing"))
+            YText(old!!.name,t.type.section)
+            YToggle(word("这笔收入已经记过","この収入は記録済み"),existingMode,{existingMode=it},Modifier.testTag("expected-link-existing"))
             if(existingMode) {
                 val candidates=s.visibleEvents.filter{it.kind==EntryKind.INCOME.name&&it.accountId==old.accountId&&!it.historicalIncluded&&it.date<=today&&s.settlements.any{p->p.eventId==it.id&&p.confirmed&&p.settlementDate<=today}&&s.expectedIncomes.none{p->p.id!=old.id&&p.eventId==it.id}}
                 YSelect(word("已有收入记录","既存の収入記録"),existingId,listOf(null to word("请选择","選択してください"))+candidates.map{it.id as String? to (it.date+" · "+s.accountMoney(it).display()+" · "+it.note)},{existingId=it})
             }else {
-                YText(account!!.name+" · "+account.currency,14)
+                YText(account!!.name+" · "+account.currency,t.type.body)
                 YField(word("实际到账金额","実入金額")+" · "+account.currency,actualAmount,{actualAmount=it},numeric=true)
                 if(account.currency!=s.book.currency)YField(word("实际本位币金额","実際の基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},numeric=true)
                 YDateFields(listOf(YDateField("actualDate",word("实际到账日","実入金日"),actualDate)),owner,{owner=it},{_,v->actualDate=v},group="actual")
                 YSelect(word("收入分类","収入カテゴリ"),category,listOf(null to word("请选择","選択してください"))+s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.INCOME.name}.map{it.id as String? to s.path(it.id)},{category=it})
-                YLink(word("管理收入分类","収入カテゴリを管理"),{onClose();vm.navigate("categories")})
+                YLink(word("新建收入分类","収入カテゴリを追加"),{creatingCategory=true},Modifier.testTag("expected-new-category"))
             }
-            YButton(word("预览到账影响","入金の影響を確認"),{vm.execute{receipt=vm.repository.previewExpectedIncomeArrival(s.book.id,old.id,if(existingMode)null else s.expectedIncomeReceiptDraft(old,actualDate).copy(categoryId=category,amount=actualAmount,baseAmount=baseAmount),if(existingMode)existingId?:error("请选择已有收入 / 既存の収入を選択してください")else null)}},Modifier.testTag("expected-arrival-preview"),primary=true,enabled=!busy)
+            SheetDock{YButton(word("下一步","次へ"),{vm.execute{receipt=vm.repository.previewExpectedIncomeArrival(s.book.id,old.id,if(existingMode)null else s.expectedIncomeReceiptDraft(old,actualDate).copy(categoryId=category,amount=actualAmount,baseAmount=baseAmount),if(existingMode)existingId?:error("请选择已有收入 / 既存の収入を選択してください")else null)}},Modifier.testTag("expected-arrival-preview"),primary=true,enabled=!busy)}
+        }
+    }
+    if(creatingCategory)CategoryEditor(s,EntryKind.INCOME,null,null,vm,{creatingCategory=false},onUse={category=it;creatingCategory=false})
+}
+
+/** Cancelling is a second, deliberate step wherever it is offered. */
+@Composable internal fun CancelExpectedIncome(vm:AppViewModel,income:ExpectedIncomeEntity,onClose:()->Unit) {
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    YSheet(word("取消预计收入","収入予定を取消"),onClose,danger=true) {
+        YText(income.name+" · "+Money(Currency.valueOf(income.currency),income.amountMinor).display(),LocalYohaku.current.type.section)
+        YText(word("取消后不再计入预测，余额不变。","取り消すと予測に含まれません。残高は変わりません。"),LocalYohaku.current.type.body)
+        YButton(word("取消这笔预计收入","この収入予定を取り消す"),{vm.execute(onSuccess=onClose){vm.repository.cancelExpectedIncome(income.bookId,income.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("expected-cancel-confirm"),primary=true,danger=true,enabled=!busy)
+    }
+}
+
+/** One planned income opened from a payment list. */
+@Composable internal fun ExpectedIncomeActions(s:BookSnapshot,vm:AppViewModel,income:ExpectedIncomeEntity,onClose:()->Unit,onArrive:()->Unit,onEdit:()->Unit,onRecord:(EventEntity)->Unit) {
+    var cancelling by rememberSaveable(income.id){mutableStateOf(false)}
+    if(cancelling){CancelExpectedIncome(vm,income){cancelling=false;onClose()};return}
+    val actual=s.expectedIncomeArrival(income)
+    val editable=s.canEditExpectedIncome(income)
+    YSheet(income.name,onClose,action={if(editable&&income.status=="PENDING")
+        YMenuButton(word("更多操作","その他の操作"),listOf(YMenuItem(word("取消这笔预计收入","この収入予定を取り消す"),"outlook-income-cancel",danger=true){cancelling=true}),Modifier.testTag("outlook-income-menu"))}) {
+        RecordFacts(listOf(word("预计金额","予定金額") to Money(Currency.valueOf(income.currency),income.amountMinor).display(),word("预计到账日","入金予定日") to income.date,word("到账账户","入金口座") to s.accounts.first{it.id==income.accountId}.name))
+        when {
+            actual!=null->YButton(word("查看实际收入","実収入を見る"),{onRecord(actual)})
+            editable->YActionRow {
+                YButton(word("修改","修正"),onEdit,Modifier.testTag("outlook-income-edit"))
+                YButton(word("已到账","入金済み"),onArrive,Modifier.testTag("outlook-income-arrive"),primary=true)
+            }
+            else->YStatusTag(word("已取消","取消済み"))
         }
     }
 }
@@ -108,39 +148,42 @@ import kotlinx.serialization.encodeToString
     var cancellation by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var showHistory by rememberSaveable(s.book.id){mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    ThemeSection(word("手动预计收入","手入力の収入予定"))
-    FinancialDraftList(s,null,vm,{resumed=vm.repository.json.encodeToString(it)})
-    s.expectedIncomes.filter{showHistory||s.canEditExpectedIncome(it)}.sortedBy{it.date}.forEach{income->Panel(Modifier.testTag("expected-item-${income.id}")) {
-        YText(income.name,16)
-        RecordFacts(listOf(word("预计金额 / 日期","予定額・日付") to (Money(Currency.valueOf(income.currency),income.amountMinor).display()+" · "+income.date),word("到账账户","入金口座") to s.accounts.first{it.id==income.accountId}.name))
-        val actual=s.expectedIncomeArrival(income)
-        YText(when{actual!=null->word("已关联实际收入","実収入に関連付け済み");s.expectedIncomeNeedsReview(income)->word("实际收入已删除或改变，请核对关联","実収入が削除・変更されています。関連を確認してください");income.status=="CANCELLED"->word("已取消","取消済み");else->word("未到账 · 仅参与收入情景","未入金・収入シナリオのみ")},12,color=LocalYohaku.current.warm)
-        if(actual!=null)YButton(word("查看实际收入","実収入を見る"),{onRecord(actual)},enabled=!busy)
-        else if(s.canEditExpectedIncome(income)) {
-            YActionRow {
-                YButton(word("确认到账","入金を確認"),{editor=income.id;arriving=true},Modifier.testTag("expected-arrive-${income.id}"),enabled=!busy)
-                YButton(word("修改预计项","予定を編集"),{editor=income.id;arriving=false},Modifier.testTag("expected-edit-${income.id}"),enabled=!busy)
-                if(income.status=="PENDING")YButton(word("取消预计收入","収入予定を取消"),{cancellation=income.id},Modifier.testTag("expected-cancel-${income.id}"),enabled=!busy)
+    val t=LocalYohaku.current
+    val (open,ended)=s.expectedIncomes.sortedBy{it.date}.partition{s.canEditExpectedIncome(it)}
+    @Composable fun row(income:ExpectedIncomeEntity) {
+        val actual=s.expectedIncomeArrival(income);val review=s.expectedIncomeNeedsReview(income)
+        Panel(Modifier.testTag("expected-item-${income.id}")) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    YText(income.name,t.type.body)
+                    YText(income.date.drop(5).replace('-','/')+" · "+s.accounts.first{it.id==income.accountId}.name,t.type.label,color=t.muted)
+                }
+                YText(Money(Currency.valueOf(income.currency),income.amountMinor).display(),t.type.section,number=true)
+                if(actual==null&&s.canEditExpectedIncome(income))YMenuButton(word("更多操作","その他の操作"),listOfNotNull(
+                    YMenuItem(word("修改","修正"),"expected-edit-${income.id}",enabled=!busy){editor=income.id;arriving=false},
+                    if(income.status=="PENDING")YMenuItem(word("取消这笔预计收入","この収入予定を取り消す"),"expected-cancel-${income.id}",danger=true,enabled=!busy){cancellation=income.id}else null),Modifier.testTag("expected-menu-${income.id}"))
+            }
+            when {
+                actual!=null->YLink(word("查看实际收入","実収入を見る"),{onRecord(actual)},arrow=true)
+                s.canEditExpectedIncome(income)->{
+                    if(review)YText(word("实际收入已删除或改变，请核对。","実収入が削除・変更されています。確認してください。"),t.type.label,color=t.warm)
+                    YButton(word("已到账","入金済み"),{editor=income.id;arriving=true},Modifier.testTag("expected-arrive-${income.id}"),enabled=!busy,inline=true)
+                }
+                else->YStatusTag(word("已取消","取消済み"))
             }
         }
-    }}
-    YActionRow {
-        YButton(word("添加手动预计收入","収入見込みを手入力"),{editor="";arriving=false},Modifier.testTag("expected-add"),primary=true,enabled=!busy)
-        YButton(word("已到账 / 已取消记录","入金済み・取消済み")+if(showHistory)" −"else" +",{showHistory=!showHistory})
     }
+    ThemeSection(word("预计收入","収入予定"),"＋ "+word("添加","追加"),{editor="";arriving=false},linkTag="expected-add",info=word("还没到账的钱，只在“算上预计收入”时进入预测。","まだ入金されていないお金です。「収入予定を含める」ときだけ予測に入ります。"))
+    FinancialDraftList(s,null,vm,{resumed=vm.repository.json.encodeToString(it)})
+    if(open.isEmpty())YEmpty(word("还没有预计收入","収入予定はありません"),inline=true)
+    open.forEach{row(it)}
+    if(ended.isNotEmpty())YDisclosure(word("已结束","終了分"),showHistory,{showHistory=!showHistory},summary=ended.size.toString(),toggleTag="expected-history"){ended.forEach{row(it)}}
     editor?.let{id->ExpectedIncomeEditor(s,s.expectedIncomes.firstOrNull{it.id==id},arriving,vm,{editor=null})}
     resumed?.let{encoded->
         val context=vm.repository.json.decodeFromString<FinancialDraftContext>(encoded)
         val old=s.expectedIncomes.firstOrNull{it.id==context.targetId}
         if(context.targetId==null||old!=null&&s.canEditExpectedIncome(old))ExpectedIncomeEditor(s,old,context.mode=="ARRIVAL",vm,{resumed=null})
-        else YSheet(word("原资料待核对","元の情報を要確認"),{resumed=null}) {
-            YText(word("草稿仍保留，原预计收入已取消或到账，请先核对原记录。","下書きは保持しています。元の収入予定は取消・入金済みです。元の記録を確認してください。"),12)
-            YButton(word("放弃这份草稿","この下書きを破棄"),{vm.execute(onSuccess={resumed=null}){discardFinancialDraft(vm,s.book.id,context)}})
-        }
+        else YSheet(word("原资料待核对","元の情報を要確認"),{resumed=null}) {UnavailableDraft(vm,s.book.id,context){resumed=null}}
     }
-    cancellation?.let{id->YSheet(word("取消预计收入","収入予定を取消"),{cancellation=null}) {
-        YText(s.expectedIncomes.first{it.id==id}.name,16)
-        YText(word("从收入情景移除此安排，实际资金和收入记录不变。","収入シナリオから外します。実資金・収入記録は変わりません。"),12)
-        YButton(word("确认取消","取消を確定"),{vm.execute(onSuccess={cancellation=null}){vm.repository.cancelExpectedIncome(s.book.id,id);vm.haptic(Haptic.Removed)}},Modifier.testTag("expected-cancel-confirm"),primary=true,enabled=!busy)
-    }}
+    cancellation?.let{id->s.expectedIncomes.firstOrNull{it.id==id}?.let{CancelExpectedIncome(vm,it){cancellation=null}}}
 }

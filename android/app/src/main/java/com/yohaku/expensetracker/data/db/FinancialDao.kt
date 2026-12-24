@@ -52,6 +52,7 @@ interface FinancialDao {
     @Query("SELECT EXISTS(SELECT 1 FROM credit_limit_configs WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_groups WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM credit_limit_observations WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_rules WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_plans WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM financial_requests WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM debt_contracts WHERE bookId=:bookId)")
     suspend fun hasBookData(bookId:String):Boolean
     @Insert suspend fun insertRule(rule:FinancialRuleEntity)
+    @Update suspend fun updateRule(rule:FinancialRuleEntity)
     @Query("SELECT * FROM financial_rules WHERE bookId=:bookId AND accountId=:accountId ORDER BY mode,effectiveFrom,version")
     suspend fun storedRules(bookId:String,accountId:String):List<FinancialRuleEntity>
     suspend fun rules(bookId:String,accountId:String) = storedRules(bookId,accountId).resolvedModeRules()

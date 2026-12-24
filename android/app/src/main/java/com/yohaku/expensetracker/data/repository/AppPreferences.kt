@@ -33,6 +33,10 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
     private val scanZoom2xKey = booleanPreferencesKey("scan_zoom_2x")
     val scanZoom2x = storage.data.map { it[scanZoom2xKey] ?: false }.distinctUntilChanged()
     suspend fun setScanZoom2x(value: Boolean) { storage.edit { it[scanZoom2xKey] = value } }
+    private val lastBackupExportKey=longPreferencesKey("last_backup_export")
+    /** When this device last wrote a complete backup; null until it has. */
+    val lastBackupExport=storage.data.map{it[lastBackupExportKey]?.let(java.time.Instant::ofEpochMilli)}.distinctUntilChanged()
+    suspend fun recordBackupExport(at:java.time.Instant){storage.edit{it[lastBackupExportKey]=at.toEpochMilli()}}
     private val rateCache = stringPreferencesKey("reference_rates_v2_ecb")
     private val automaticRates = booleanPreferencesKey("automatic_reference_rates")
     override val automaticReferenceRates=storage.data.map{it[automaticRates]?:true}
@@ -142,12 +146,14 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
             scanAutoCapture=p[scanAutoCaptureKey]?:false,scanAutoProcess=p[scanAutoProcessKey]?:true,statementWaits=waits(p)
         )
     }
-    suspend fun restoreBackup(value:com.yohaku.expensetracker.data.backup.BackupPreferences) {
+    /** What is true of this phone rather than of the books is kept from [device]; a backup never carries it. */
+    suspend fun restoreBackup(value:com.yohaku.expensetracker.data.backup.BackupPreferences,device:AppPreferences=this) {
         value.validate()
+        val local=device.storage.data.first()
         storage.edit { p ->
-            val localZoom = p[scanZoom2xKey]
             p.clear()
-            localZoom?.let { p[scanZoom2xKey] = it }
+            local[scanZoom2xKey]?.let{p[scanZoom2xKey]=it}
+            local[lastBackupExportKey]?.let{p[lastBackupExportKey]=it}
             p[commandReceipts]=value.commandEffectReceipts
             p[automaticRates]=value.automaticReferenceRates
             p[photoOriginalKey]=value.photoSaveOriginal

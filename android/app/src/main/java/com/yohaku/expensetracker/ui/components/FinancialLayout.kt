@@ -32,7 +32,7 @@ import com.yohaku.expensetracker.ui.theme.*
     "manage/contracts" -> word("借入与合同", "借入・契約")
     "manage/limits" -> word("额度与恢复", "利用枠と回復")
     "manage/history" -> word("办理与版本历史", "手続き・バージョン履歴")
-    "manage/drafts" -> word("未完成金融草稿", "未完了の金融下書き")
+    "manage/drafts" -> word("未完成草稿", "未完了の下書き")
     else -> error("Unknown financial task: $path")
 }
 
@@ -133,7 +133,7 @@ import com.yohaku.expensetracker.ui.theme.*
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             YText(name,13)
-            YText(detail,10,color=t.muted)
+            YText(detail,t.type.label,color=t.muted)
         }
         YText(amount,14,number=true)
         YText(if(t.id=="objects")"▸"else"→",12,color=t.accent)

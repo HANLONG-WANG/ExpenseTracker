@@ -82,6 +82,7 @@ class CardRecurrenceForecastTest {
             assertNull(t.steps.single().item.accountDeltaMinor)
         }
         check(s,graph(),"CARD_SINGLE_RULE_INCOMPLETE")
+        check(s,graph(single.copy(effectiveFrom="2027-05-01")),"CARD_RULE_STARTS_LATER")
         check(s,graph(single.copy(billing=single.billing!!.copy(paymentAccountId=null))),"CARD_PAYMENT_ACCOUNT_REQUIRED")
         check(s.copy(accounts=listOf(bank.copy(active=false),card)),graph(single),"CARD_PAYMENT_ACCOUNT_INACTIVE")
         check(snapshot(null),graph(single),"CARD_PAYMENT_CHOICE_REQUIRED")

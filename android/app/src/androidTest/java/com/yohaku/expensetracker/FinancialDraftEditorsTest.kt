@@ -114,7 +114,7 @@ class FinancialDraftEditorsTest {
                         ui.onNodeWithTag(if(index==0)"debit-refresh" else "debit-keep").performScrollTo().performClick()
                         ui.onNodeWithTag("debit-stale").assertDoesNotExist()
                         field.assertTextEquals(draft.paid)
-                        val payload=vm.activeFinancialDraft.value!!.fields.getValue("encoded")
+                        val payload=vm.financialDraftSessions.getValue(s.book.id+"/"+resume.slot()).fields.getValue("encoded")
                         val updated=repo.json.decodeFromString<RepaymentDraft>(repo.json.decodeFromString<String>(payload.toString()))
                         assertEquals(if(index==0)"10000" else "4000",updated.rows.single().principal)
                     }

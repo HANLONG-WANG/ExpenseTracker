@@ -20,6 +20,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.yohaku.expensetracker.ui.theme.*
 
+/** The ⋯ menu of whatever owns the flow's input, shown beside close. */
+internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{null}
+
 /** A dedicated window owns Back while a financial flow is open; the account navigator stays below it. */
 @Composable internal fun FinancialFlow(
     title:String, step:Int, onClose:()->Unit, onBack:()->Unit,
@@ -48,7 +51,8 @@ import com.yohaku.expensetracker.ui.theme.*
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     if(step>0)YBackButton(onBack,Modifier.testTag("finance-flow-back"))
                     YText(title,if(journal)24 else 21,Modifier.weight(1f).testTag("finance-flow-title"),weight=if(objects)FontWeight.Medium else FontWeight.Normal)
-                    YButton(word("关闭","閉じる"),onClose,Modifier.testTag("finance-flow-close"))
+                    LocalFlowMenu.current?.invoke()
+                    YIconButton("close",if(LocalFlowMenu.current==null)word("关闭","閉じる")else word("关闭，草稿保留","閉じる・下書きは残ります"),onClose,Modifier.testTag("finance-flow-close"),tint=t.ink)
                 }
                 val labels=listOf(word("填写","入力"),if(trial)word("试算","試算")else if(processing)word("比较","比較")else word("预览","確認"))+if(processing)listOf(word("记录结果","結果を記録"))else emptyList()
                 if(showSteps)when {
@@ -86,7 +90,6 @@ import com.yohaku.expensetracker.ui.theme.*
         "objects"->Modifier.background(t.soft,RoundedCornerShape(12.dp)).padding(14.dp)
         else->Modifier
     }),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        YText(word("本次变化","今回の変更"),18,weight=FontWeight.Medium)
         content()
     }
 }
