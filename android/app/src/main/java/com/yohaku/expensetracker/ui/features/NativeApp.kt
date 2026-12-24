@@ -488,18 +488,18 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     }
                 }
                 "manual-rate"->draft?.let{ManualRateEditor(snapshot,it,vm,{sheet=null})}
-                "record-existing-draft"->selectedEvent?.let{event->DraftConflictSheet(snapshot,if(pendingRecordAction=="confirm")word("放弃草稿，确认入账","下書きを破棄して計上を確認")else word("放弃草稿，编辑记录","下書きを破棄して記録を編集"),busy,::resumeDraft,
+                "record-existing-draft"->selectedEvent?.let{event->DraftConflictSheet(snapshot,if(pendingRecordAction=="confirm")word("放弃草稿，确认入账","下書きを破棄して計上を確認")else word("放弃草稿，编辑记录","下書きを破棄して記録を編集"),busy,{resumeDraft()},
                     {vm.execute({if(pendingRecordAction=="confirm")vm.confirmActual(snapshot,event)else vm.editEntry(snapshot,event);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
-                "statement-existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，按流水记账","下書きを破棄して明細から記録"),busy,::resumeDraft,
+                "statement-existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，按流水记账","下書きを破棄して明細から記録"),busy,{resumeDraft()},
                     {vm.execute(onSuccess={sheet=null;startStatementRequest()}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null;requestedStatement=null;requestedStatementActual=null})
-                "refund-existing-draft"->selectedEvent?.let{original->DraftConflictSheet(snapshot,word("放弃草稿，记录退款","下書きを破棄して返金を記録"),busy,::resumeDraft,
+                "refund-existing-draft"->selectedEvent?.let{original->DraftConflictSheet(snapshot,word("放弃草稿，记录退款","下書きを破棄して返金を記録"),busy,{resumeDraft()},
                     {vm.execute({vm.startRefund(snapshot,original);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
 
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
                 "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},initialName=categoryName,
                     onUse=if(openEntry&&route=="category-picker"&&editCategory==null){id->vm.entry.value?.let{vm.changeEntry(book.id,it.copy(categoryId=id));vm.finishCategoryPick()};sheet=null} else null)
                 "save-template"->draft?.let{SaveTemplateSheet(snapshot,it,vm){sheet=null}}
-                "existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),busy,::resumeDraft,
+                "existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),busy,{resumeDraft()},
                     {vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})
                 "new-book"->BookEditor(null,book,vm,{sheet=null})
                 "rename-book"->(ready.overviews.firstOrNull{it.book.id==editBookId}).let{editing->BookEditor(editing?.book?:book,book,vm,{sheet=null},hasRecords=editing?.hasPlanningOrRecords?:snapshot.events.isNotEmpty(),monthlyBudgetMinor=editing?.monthlyBudgetMinor)}

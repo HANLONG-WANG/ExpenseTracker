@@ -81,25 +81,33 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     var moveJson by financialField("moves"){vm.repository.json.encodeToString(currentMoves)}
     val savedBills=vm.repository.json.decodeFromString<List<ReconciliationBillDraft>>(billJson)
     val changedBills=allBills.filter{b->savedBills.any{it.id==b.id&&changed(it,b)}}
-    val bills=allBills.map{b->val saved=savedBills.firstOrNull{it.id==b.id}
-        if(saved!=null&&!changed(saved,b))saved else s.billOutstanding(b).let{ReconciliationBillDraft(b.id,value(it.principalMinor),value(it.feeMinor),saved?.keep?:mandatoryBill(b),b.revision,billProof(b))}
+    // Edits start from these, never from the copies drawn on screen.
+    fun currentBills():List<ReconciliationBillDraft> {
+        val rows=vm.repository.json.decodeFromString<List<ReconciliationBillDraft>>(billJson)
+        return allBills.map{b->val saved=rows.firstOrNull{it.id==b.id}
+            if(saved!=null&&!changed(saved,b))saved else s.billOutstanding(b).let{ReconciliationBillDraft(b.id,value(it.principalMinor),value(it.feeMinor),saved?.keep?:mandatoryBill(b),b.revision,billProof(b))}
+        }
     }
-    val savedRefunds=vm.repository.json.decodeFromString<List<ReconciliationRefundDraft>>(refundJson)
-    val shares=refunds.map{savedRefunds.firstOrNull{r->r.id==it.eventId}?:ReconciliationRefundDraft(it.eventId)}
+    fun currentShares():List<ReconciliationRefundDraft> {
+        val rows=vm.repository.json.decodeFromString<List<ReconciliationRefundDraft>>(refundJson)
+        return refunds.map{rows.firstOrNull{r->r.id==it.eventId}?:ReconciliationRefundDraft(it.eventId)}
+    }
+    val bills=currentBills();val shares=currentShares()
     // Deleted repayments leave and new ones join by themselves; typed splits stay.
-    val moves=refreshClearingMoves(vm.repository.json.decodeFromString<List<ReconciliationMoveDraft>>(moveJson),currentMoves)
-    fun bill(row:ReconciliationBillDraft){billJson=vm.repository.json.encodeToString(bills.map{if(it.id==row.id)row else it})}
-    fun share(row:ReconciliationRefundDraft) {
+    fun refreshedMoves()=refreshClearingMoves(vm.repository.json.decodeFromString<List<ReconciliationMoveDraft>>(moveJson),currentMoves)
+    val moves=refreshedMoves()
+    fun bill(id:String,change:ReconciliationBillDraft.()->ReconciliationBillDraft){billJson=vm.repository.json.encodeToString(currentBills().map{if(it.id==id)it.change()else it})}
+    fun share(id:String,change:ReconciliationRefundDraft.()->ReconciliationRefundDraft) {
+        val shares=currentShares()
         fun taken(rows:List<ReconciliationRefundDraft>,id:String)=rows.sumOf{it.bills[id].orEmpty().minorOrNull(c)?:0}
-        val next=shares.map{if(it.id==row.id)row else it}
+        val next=shares.map{if(it.id==id)it.change()else it}
         // The unpaid principal follows the refund only while it still shows the calculated amount.
-        val adjusted=bills.map{b->
+        val adjusted=currentBills().map{b->
             val due=allBills.first{it.id==b.id}.takeIf{it.id in sourceBillIds}?.let{s.billOutstanding(it).principalMinor}?:return@map b
             if(taken(shares,b.id)!=taken(next,b.id)&&b.principal.minorOrNull(c)==due-taken(shares,b.id))b.copy(principal=value((due-taken(next,b.id)).coerceAtLeast(0)))else b
         }
         billJson=vm.repository.json.encodeToString(adjusted);refundJson=vm.repository.json.encodeToString(next)
     }
-    fun move(index:Int,row:ReconciliationMoveDraft){moveJson=vm.repository.json.encodeToString(moves.mapIndexed{i,m->if(i==index)row else m})}
     var review by remember{mutableStateOf<ArrangementReconciliationReview?>(null)}
     var refreshed by remember{mutableStateOf(false)}
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}
@@ -170,14 +178,14 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
         }
 
         val refundRows:@Composable (List<PredictionRefundFact>)->Unit={rows->rows.forEach{fact->
-            RefundQuestion(fact,shares.first{it.id==fact.eventId},fact.date>effective,sourceBills,c,::share)
+            RefundQuestion(fact,shares.first{it.id==fact.eventId},fact.date>effective,sourceBills,c){change->share(fact.eventId,change)}
         }}
         val urgentRefunds=refunds.filter{it.eventId in newRefunds||it.date>effective&&shares.first{row->row.id==it.eventId}.target.isBlank()}
         if(urgentRefunds.isNotEmpty())Column(targets.at("refunds"),verticalArrangement=Arrangement.spacedBy(12.dp)){refundRows(urgentRefunds)}
 
-        fun save(rows:List<ReconciliationMoveDraft>){moveJson=vm.repository.json.encodeToString(rows)}
         val paymentRows:@Composable (List<String>)->Unit={ids->clearings.filter{it.id in ids}.forEach{original->
-            PaymentQuestion(s,original,moves.filter{it.id==original.id},allBills,sourceBillIds,c){parts->save(moves.filter{it.id!=original.id}+parts)}
+            PaymentQuestion(s,original,moves.filter{it.id==original.id},allBills,sourceBillIds,c){change->
+                val (own,rest)=refreshedMoves().partition{it.id==original.id};moveJson=vm.repository.json.encodeToString(rest+change(own))}
         }}
         val splitIds=moves.groupBy{it.id}.filterValues{it.size>1}.keys
         val urgentPayments=clearings.map{it.id}.filter{it in newPayments||it in splitIds}
@@ -185,7 +193,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
 
         if(unallocated.any{it.minor>0})Column(targets.at("shares"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             unallocated.filter{it.minor>0}.forEach{p->
-                fun put(v:String){poolSharesJson=vm.repository.json.encodeToString(poolShares+(p.eventId to v))}
+                fun put(v:String){poolSharesJson=vm.repository.json.edited<Map<String,String>>(poolSharesJson){it+(p.eventId to v)}}
                 YField(word("${md(p.date)} 的还款，有多少还的是循环计划","${md(p.date)} の返済のうち循環プラン分"),poolShares[p.eventId].orEmpty(),::put,Modifier.testTag("reconciliation-pool-share-${p.eventId}"),numeric=true,
                     labelAccessory={YLink(word("没有","なし"),{put("0")});YLink(word("全部","全額"),{put(value(p.minor))},Modifier.testTag("reconciliation-pool-share-all-${p.eventId}"))})
             }
@@ -193,7 +201,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
 
         val billRows:@Composable (List<ReconciliationBillDraft>)->Unit={rows->rows.forEach{row->
             val b=allBills.first{it.id==row.id}
-            ReconciliationBillRow(row,b,s.billOutstanding(b),if(b.id in sourceBillIds)word("原计划","元のプラン")else if(destinationPool!=null)word("循环还款计划","循環返済プラン")else word("新计划","新しいプラン"),mandatoryBill(b,zero),c,::bill,onBill)
+            ReconciliationBillRow(row,b,s.billOutstanding(b),if(b.id in sourceBillIds)word("原计划","元のプラン")else if(destinationPool!=null)word("循环还款计划","循環返済プラン")else word("新计划","新しいプラン"),mandatoryBill(b,zero),c,{change->bill(row.id,change)},onBill)
         }}
         val (urgentBills,sameBills)=bills.partition{row->needsBill(allBills.first{it.id==row.id})}
         billRows(urgentBills)
@@ -216,7 +224,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
 }
 
 /** One refund, one question: which plan or bill it takes principal away from. */
-@Composable private fun RefundQuestion(fact:PredictionRefundFact,row:ReconciliationRefundDraft,later:Boolean,sourceBills:List<FinancialBillEntity>,c:Currency,onChange:(ReconciliationRefundDraft)->Unit) {
+@Composable private fun RefundQuestion(fact:PredictionRefundFact,row:ReconciliationRefundDraft,later:Boolean,sourceBills:List<FinancialBillEntity>,c:Currency,onChange:(ReconciliationRefundDraft.()->ReconciliationRefundDraft)->Unit) {
     val t=LocalYohaku.current
     val full=Money(c,fact.principalMinor).decimal.toPlainString()
     fun minor(text:String)=text.minorOrNull(c)?:0
@@ -237,15 +245,15 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
             listOf("REST" as String? to word("原计划还没排期的本金","元のプランの未予定の元金"),"SPLIT" as String? to word("分开填","分けて入力")),{choice->
                 splitting=choice=="SPLIT"
                 when(choice){
-                    "TARGET"->onChange(row.copy(target=full,bills=emptyMap()))
-                    "REST"->onChange(row.copy(target="0",bills=emptyMap()))
+                    "TARGET"->onChange{copy(target=full,bills=emptyMap())}
+                    "REST"->onChange{copy(target="0",bills=emptyMap())}
                     "SPLIT",null->Unit
-                    else->onChange(row.copy(target="0",bills=mapOf(choice to full)))
+                    else->onChange{copy(target="0",bills=mapOf(choice to full))}
                 }
             },Modifier.testTag("reconciliation-refund-choice-${fact.eventId}"))
         if(splitting) {
-            if(later)YField(word("新计划减少","新しいプランから"),row.target,{onChange(row.copy(target=it))},Modifier.testTag("reconciliation-refund-target-${fact.eventId}"),numeric=true)
-            sourceBills.forEach{b->YField(word("原计划 ${md(b.date)} 减少","元のプラン ${md(b.date)} から"),row.bills[b.id].orEmpty(),{onChange(row.copy(bills=row.bills+(b.id to it)))},Modifier.testTag("reconciliation-refund-bill-${fact.eventId}-${b.id}"),numeric=true)}
+            if(later)YField(word("新计划减少","新しいプランから"),row.target,{onChange{copy(target=it)}},Modifier.testTag("reconciliation-refund-target-${fact.eventId}"),numeric=true)
+            sourceBills.forEach{b->YField(word("原计划 ${md(b.date)} 减少","元のプラン ${md(b.date)} から"),row.bills[b.id].orEmpty(),{onChange{copy(bills=bills+(b.id to it))}},Modifier.testTag("reconciliation-refund-bill-${fact.eventId}-${b.id}"),numeric=true)}
             val left=fact.principalMinor-minor(row.target)-row.bills.values.sumOf(::minor)
             YText(if(left<0)word("超出退款 ${Money(c,-left).display()}","返金額を ${Money(c,-left).display()} 超えています")else word("剩下 ${Money(c,left).display()} 从原计划还没排期的本金里减","残り ${Money(c,left).display()} は元のプランの未予定の元金から減らします"),t.type.label,color=if(left<0)t.danger else t.muted,number=true)
         }
@@ -253,30 +261,30 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
 }
 
 /** A repayment belongs to one period unless someone splits it. */
-@Composable private fun PaymentQuestion(s:BookSnapshot,original:FinancialRepaymentAllocationEntity,parts:List<ReconciliationMoveDraft>,bills:List<FinancialBillEntity>,sourceIds:Set<String>,c:Currency,onChange:(List<ReconciliationMoveDraft>)->Unit) {
+@Composable private fun PaymentQuestion(s:BookSnapshot,original:FinancialRepaymentAllocationEntity,parts:List<ReconciliationMoveDraft>,bills:List<FinancialBillEntity>,sourceIds:Set<String>,c:Currency,onChange:((List<ReconciliationMoveDraft>)->List<ReconciliationMoveDraft>)->Unit) {
     val t=LocalYohaku.current
     val date=s.repayments.first{it.eventId==original.eventId}.clearingDate.orEmpty()
     val total=Money(c,original.principalMinor!!+original.interestMinor!!+original.feeMinor!!).display()
     Column(Modifier.fillMaxWidth().testTag("reconciliation-clearing-${original.id}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(word("${md(date)} 还款 $total，算在哪期？","${md(date)} の返済 $total はどの回に充てますか？"),t.type.body+1,number=true)
         parts.forEachIndexed{index,row->
-            fun replace(next:ReconciliationMoveDraft)=onChange(parts.mapIndexed{i,p->if(i==index)next else p})
-            YSelect(word("算在哪期","充当する回")+if(parts.size>1)" ${index+1}" else "",row.billId,listOf(null to word("不算到具体期次","特定の回に充てない"))+bills.map{it.id as String? to ((if(it.id in sourceIds)word("原计划","元のプラン")else word("新计划","新しいプラン"))+" "+md(it.date))},{replace(row.copy(billId=it))},Modifier.testTag("reconciliation-clearing-destination-${original.id}-$index"))
+            fun replace(change:ReconciliationMoveDraft.()->ReconciliationMoveDraft)=onChange{now->now.mapIndexed{i,p->if(i==index)p.change()else p}}
+            YSelect(word("算在哪期","充当する回")+if(parts.size>1)" ${index+1}" else "",row.billId,listOf(null to word("不算到具体期次","特定の回に充てない"))+bills.map{it.id as String? to ((if(it.id in sourceIds)word("原计划","元のプラン")else word("新计划","新しいプラン"))+" "+md(it.date))},{replace{copy(billId=it)}},Modifier.testTag("reconciliation-clearing-destination-${original.id}-$index"))
             if(parts.size>1) {
                 Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    YField(word("本金","元金"),row.principal,{replace(row.copy(principal=it))},Modifier.weight(1f).testTag("reconciliation-clearing-principal-${original.id}-$index"),numeric=true)
-                    YField(word("利息","利息"),row.interest,{replace(row.copy(interest=it))},Modifier.weight(1f),numeric=true)
-                    YField(word("费用","手数料"),row.fee,{replace(row.copy(fee=it))},Modifier.weight(1f),numeric=true)
+                    YField(word("本金","元金"),row.principal,{replace{copy(principal=it)}},Modifier.weight(1f).testTag("reconciliation-clearing-principal-${original.id}-$index"),numeric=true)
+                    YField(word("利息","利息"),row.interest,{replace{copy(interest=it)}},Modifier.weight(1f),numeric=true)
+                    YField(word("费用","手数料"),row.fee,{replace{copy(fee=it)}},Modifier.weight(1f),numeric=true)
                 }
-                YLink(word("移除这部分","この部分を削除"),{onChange(parts.filterIndexed{i,_->i!=index})},danger=true)
+                YLink(word("移除这部分","この部分を削除"),{onChange{now->now.filterIndexed{i,_->i!=index}}},danger=true)
             }
         }
-        YLink(word("分给另一期","別の回にも分ける"),{onChange(parts+ReconciliationMoveDraft(original.id,parts.last().billId,"","0","0"))},Modifier.testTag("reconciliation-clearing-split-${original.id}"))
+        YLink(word("分给另一期","別の回にも分ける"),{onChange{it+ReconciliationMoveDraft(original.id,it.last().billId,"","0","0")}},Modifier.testTag("reconciliation-clearing-split-${original.id}"))
     }
 }
 
 /** What the platform still shows for one period, already filled with the calculated amount. */
-@Composable private fun ReconciliationBillRow(row:ReconciliationBillDraft,b:FinancialBillEntity,due:FinancialBillOutstanding,owner:String,required:Boolean,c:Currency,onChange:(ReconciliationBillDraft)->Unit,onBill:((String)->Unit)?) {
+@Composable private fun ReconciliationBillRow(row:ReconciliationBillDraft,b:FinancialBillEntity,due:FinancialBillOutstanding,owner:String,required:Boolean,c:Currency,onChange:(ReconciliationBillDraft.()->ReconciliationBillDraft)->Unit,onBill:((String)->Unit)?) {
     val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag("reconciliation-bill-${b.id}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -286,10 +294,10 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
             }
             if(onBill!=null)YLink(word("看账单","請求を見る"),{onBill(b.id)},Modifier.testTag("reconciliation-open-bill-${b.id}"),arrow=true)
         }
-        if(!required)YToggle(word("平台已给出这期金额，不重新计算","返済先の確定額として再計算しない"),row.keep,{onChange(row.copy(keep=it))},Modifier.testTag("reconciliation-bill-keep-${b.id}"))
+        if(!required)YToggle(word("平台已给出这期金额，不重新计算","返済先の確定額として再計算しない"),row.keep,{onChange{copy(keep=it)}},Modifier.testTag("reconciliation-bill-keep-${b.id}"))
         if(required||row.keep)Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
-            YField(word("还剩本金","残りの元金"),row.principal,{onChange(row.copy(principal=it))},Modifier.weight(1f).testTag("reconciliation-bill-principal-${b.id}"),numeric=true,placeholder=word("未知","不明"))
-            YField(word("还剩息费","残りの利息・手数料"),row.fee,{onChange(row.copy(fee=it))},Modifier.weight(1f).testTag("reconciliation-bill-fee-${b.id}"),numeric=true,placeholder=word("未知","不明"))
+            YField(word("还剩本金","残りの元金"),row.principal,{onChange{copy(principal=it)}},Modifier.weight(1f).testTag("reconciliation-bill-principal-${b.id}"),numeric=true,placeholder=word("未知","不明"))
+            YField(word("还剩息费","残りの利息・手数料"),row.fee,{onChange{copy(fee=it)}},Modifier.weight(1f).testTag("reconciliation-bill-fee-${b.id}"),numeric=true,placeholder=word("未知","不明"))
         }
     }
 }
