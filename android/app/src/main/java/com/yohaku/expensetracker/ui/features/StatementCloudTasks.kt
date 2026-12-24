@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker.ui.features
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,8 +48,7 @@ import kotlinx.coroutines.delay
 }
 
 @Composable internal fun ReconnectCloudLink(onConnect:()->Unit){
-    YText(word("需要重新连接云端","クラウドへの再接続が必要です"),12,color=LocalYohaku.current.warm)
-    YLink(word("导入连接配置","接続設定を取り込む"),onConnect,Modifier.testTag("statement-reconnect"))
+    YStatusLine(word("云端未连接","クラウド未接続"),word("重新连接","再接続"),onConnect,actionTag="statement-reconnect")
 }
 
 internal fun StatementEvidence.importedSource(view:CloudTaskView):Pair<Int,StatementFile>? =
@@ -58,35 +58,34 @@ internal fun StatementEvidence.importedSource(view:CloudTaskView):Pair<Int,State
 
 @Composable internal fun StatementRequestFacts(view:CloudTaskView,coverage:String?,imported:Pair<Int,StatementFile>?) {
     val color=LocalYohaku.current.muted
-    if(coverage!=null)YText(word("请求核对 $coverage","照合依頼 $coverage"),12,color=color)
-    else view.task.statementTarget()?.paymentDate?.let{YText(word("请求扣款日 $it","依頼対象の引落日 $it"),12,color=color)}
-    imported?.let{(v,file)->YText(word("已导入原件 v$v · ","取込済み原本 v$v・")+rangeText(file.from,file.to),12,color=color)}
+    val asked=coverage?:view.task.statementTarget()?.paymentDate?.let{md(it)+word(" 扣款"," 引落")}
+    asked?.let{YText(word("要核对 ","照合対象 ")+it,12,color=color)}
+    imported?.second?.let{file->YText(word("已导入 ","取込済み ")+rangeText(file.from,file.to),12,color=color)}
 }
 
+/** One cloud task inside a statement page: what it is, where it stands, and the one thing to do about it. */
 @Composable internal fun StatementTaskLine(view:CloudTaskView,coverage:String?,imported:Pair<Int,StatementFile>?,connected:Boolean,busy:Boolean,
     onClaim:()->Unit,onConnect:()->Unit,onView:()->Unit) {
     val t=LocalYohaku.current
+    val claimable=view.claimable!=null && view.phase!=CloudPhase.IMPORTED
     val frame=when(t.id){
         "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(10.dp)
         "magazine"->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=7.dp)
         else->Modifier
     }
-    Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId).then(frame),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                YText(view.task.title+" · "+view.statementStatus(),15,bold=true,color=t.accent)
+    Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId).then(frame),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().then(if(claimable||view.phase==CloudPhase.NEEDS_INFO)Modifier else Modifier.testTag("statement-view-"+view.task.localId).clickable(role=androidx.compose.ui.semantics.Role.Button,onClickLabel=word("查看任务","タスクを見る"),onClick=onView)),
+            verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.weight(1f)){
+                YText(view.task.title,15,bold=true)
                 StatementRequestFacts(view,coverage,imported)
-                val created=java.time.Instant.ofEpochMilli(view.task.createdAt).atZone(java.time.ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                YText(created,12,color=t.muted)
             }
-            if((view.claimable==null || view.phase==CloudPhase.IMPORTED) && view.phase!=CloudPhase.NEEDS_INFO)
-                YLink(word("查看任务 ›","タスクを見る ›"),onView,Modifier.testTag("statement-view-"+view.task.localId))
+            YStatusTag(view.statementStatus(),warning=view.phase in setOf(CloudPhase.NEEDS_INFO,CloudPhase.BLOCKED))
         }
-        if(view.claimable!=null && view.phase!=CloudPhase.IMPORTED){
+        if(claimable){
             YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("statement-claim-"+view.task.localId),primary=true,enabled=connected && !busy)
             if(!connected)ReconnectCloudLink(onConnect)
-        }else if(view.phase==CloudPhase.NEEDS_INFO)YButton(word("查看待补资料","追加が必要な資料を見る"),onView,Modifier.testTag("statement-view-"+view.task.localId),primary=true)
+        }else if(view.phase==CloudPhase.NEEDS_INFO)YButton(word("查看要补的资料","追加が必要な資料を見る"),onView,Modifier.testTag("statement-view-"+view.task.localId),primary=true)
     }
 }
 

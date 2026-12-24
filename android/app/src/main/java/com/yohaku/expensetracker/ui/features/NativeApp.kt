@@ -385,7 +385,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "monthly-history"->key(book.id){MonthlyHistoryScreen(snapshot,vm)}
                         "command-submit"->key(book.id){CommandSubmitScreen(snapshot,vm)}
                         "command-history"->key(book.id){CommandHistoryScreen(snapshot,vm)}
-                        "command-preview"->key(book.id){CommandPreviewScreen(snapshot,vm)}
+                        "command-preview"->key(book.id){CommandPreviewScreen(snapshot,vm,::openRecord)}
                         "reference-rates"->ReferenceRatesScreen(vm)
                         "trash"->TrashScreen(snapshot,vm)
                         "budget"->BudgetScreen(snapshot,vm,{recurringInitialMonth=it;vm.navigate("recurring")},{vm.navigate("categories")})

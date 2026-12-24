@@ -63,7 +63,7 @@ import com.yohaku.expensetracker.ui.haptics.*
             val all=selected.size==pending.size
             YLink(if(all)word("取消全选","選択解除")else word("全选","全選択"),{onSelect(if(all)emptyList()else pending)},Modifier.testTag("receipt-select-all"),arrow=false)
             YButton(word("交给云端整理","クラウドで整理")+if(selected.isEmpty())"" else "（${selected.size}）",{title=defaultTitle;open=true},Modifier.weight(1f).testTag("receipt-cloud-upload"),primary=true,enabled=!busy&&selected.isNotEmpty())
-        }else YButton(word("连接云端分析台","クラウド分析デスクに接続"),{vm.navigate("cloud")},Modifier.fillMaxWidth().testTag("receipt-cloud-connect"),primary=true)
+        }else YButton(word("连接云端","クラウドに接続"),{vm.navigate("cloud")},Modifier.fillMaxWidth().testTag("receipt-cloud-connect"),primary=true)
     }
     if(open)YSheet(word("交给云端整理","クラウドで整理"),{if(!busy)open=false}) {
         YText(word("${selected.size} 组小票的图片会上传到你的云端。","レシート ${selected.size} 組の画像をあなたのクラウドへ送信します。"),LocalYohaku.current.type.body,Modifier.testTag("receipt-cloud-scope"))
