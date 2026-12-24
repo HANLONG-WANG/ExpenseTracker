@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -176,52 +177,52 @@ import kotlinx.serialization.encodeToString
         if(limitRuleReturn!=null)YButton(word("返回规则草稿","条件の下書きへ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm,onRecord)
     }else if(tab=="manage/rules") {
-        if(account.type==AccountType.LOAN.name)FinancialReviewSection(word("按借款规则设置共同月还","借入条件から共通月額を設定")){
-            YText(word("可提交还款规则页或口述余额取值、阶梯、取整和付款日。仅有本期账单时可先确认本期。","条件の説明ページを添付するか、基準残高・区分・丸め・返済日を記入できます。当期請求だけでも当期の確認ができます。"),12)
-            YButton(word("去云端办理","クラウドで依頼"),{vm.navigate("command-submit")})
-        }
         AccountBaseVersions(s,account,finance,vm)
         modes.forEach{mode->
             val latest=rules.filter{it.mode==mode.name}.maxByOrNull{it.version}
             val rule=latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}
             Panel(Modifier.testTag("finance-mode-${mode.name}")) {
-                YText(financeLabel(mode.name),18)
-                if(rule==null)YText(word("尚未填写；仍可录入已知账单与计划。","未設定です。既知の請求・予定は入力できます。"),11,color=LocalYohaku.current.muted)
+                val t=LocalYohaku.current
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    YText(financeLabel(mode.name),t.type.section,Modifier.weight(1f))
+                    YLink(if(rule==null)word("填写","設定")else word("修改","変更"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),arrow=true)
+                }
+                if(rule==null)YText(word("还没填写","未設定"),t.type.body,color=t.muted)
                 else {
-                    RecordFacts(listOf(word("版本 / 生效日","バージョン・適用日") to "${latest.version} · ${rule.effectiveFrom}",word("时区","タイムゾーン") to rule.zoneId))
+                    YText(word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),t.type.body,number=true)
                     FinancialReadiness(rule.readiness())
                     finance.repeatedRuleDeviation(rule.id)?.let{deviation->
                         val label=when(deviation.amount){ComparedAmount.FEE->word("费用","手数料");ComparedAmount.PRINCIPAL->word("本金","元金");ComparedAmount.TOTAL->word("合计","合計")}
-                        YText(label+" · "+word("连续两期与预计同向偏差。本期差额","2回続けて予測と同じ方向にずれています。今回の差額")+" "+Money(Currency.valueOf(account.currency),deviation.minor).display()+
-                            word("，可核对未来规则的取整与计息。","。今後の条件の端数処理・計息を確認できます。"),12)
+                        ReviewWarning(word("连续两期实际账单和预计不同，本期${label}差 ${Money(Currency.valueOf(account.currency),deviation.minor).display()}。检查取整和计息设置。","2回続けて実際の請求と予測が違います。今回の${label}の差は ${Money(Currency.valueOf(account.currency),deviation.minor).display()} です。端数処理と計息の設定を確認してください。"))
                     }
-                    YText(financeLabel(finance.ruleValidationStatus(rule.id)),11,Modifier.testTag("finance-validation-${rule.id}"),color=LocalYohaku.current.muted)
+                    YText(financeLabel(finance.ruleValidationStatus(rule.id)),t.type.label,Modifier.testTag("finance-validation-${rule.id}"),color=t.muted)
                 }
-                YButton(if(rule==null)word("填写规则","条件を設定")else word("编辑为新版本","新バージョンとして編集"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),primary=rule==null,enabled=!busy)
             }
         }
+        UndoLocalReview(vm,s.book.id,ruleStartScope(account.id))
+        if(account.type==AccountType.LOAN.name)YLink(word("有规则说明页？让云端帮忙填写","条件の説明ページがあれば、クラウドで入力"),{vm.navigate("command-submit")},Modifier.testTag("finance-rule-cloud"),arrow=true)
         val versions=rules+finance.storedRules.filter{it.accountId==account.id&&it.mode==BILLING_BASE}
         if(versions.isNotEmpty()) {
-            YButton(word("规则版本历史","条件のバージョン履歴")+if(history)" −"else " +",{history=!history},Modifier.testTag("finance-rule-history"))
-            if(history)versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
-                YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),14)
-                YText(version.effectiveFrom,12)
+            YDisclosure(word("历史版本","過去のバージョン"),history,{history=!history},summary=word("${versions.size} 个","${versions.size} 件"),toggleTag="finance-rule-history") {
+            versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
+                YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),LocalYohaku.current.type.body)
+                YText(word("${version.effectiveFrom} 起","${version.effectiveFrom} から"),LocalYohaku.current.type.label,number=true)
                 if(version.mode!=BILLING_BASE) {
                     FinancialReadiness(version.definition().readiness())
-                    YText(financeLabel(finance.ruleValidationStatus(version.id)),11)
+                    YText(financeLabel(finance.ruleValidationStatus(version.id)),LocalYohaku.current.type.label)
                 }
-                YButton(word("查看当时规则","当時の条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id})
+                YLink(if(historyVersion==version.id)word("收起","閉じる")else word("查看条件","条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id},Modifier.testTag("finance-rule-version-${version.id}"))
                 if(historyVersion==version.id) {
                     val definition=version.definition()
-                    definition.billingBaseId?.let{id->YText(word("引用的基础版本","参照先の共通条件")+" v"+finance.storedRules.single{it.id==id}.version,12)}
+                    definition.billingBaseId?.let{id->YText(word("沿用账户账期","口座共通の条件を使用")+" · "+word("第${finance.storedRules.single{it.id==id}.version}版","第${finance.storedRules.single{it.id==id}.version}版"),LocalYohaku.current.type.label)}
                     FinancialRuleFacts(definition,s,finance.bills)
                     BillingExample(definition.billing,definition.effectiveFrom)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
-                    saved?.let{id->YLink(word("预览撤销这次规则保存","条件保存の取消内容を確認"),{vm.execute{
+                    saved?.let{id->YLink(word("撤销这次保存","この保存を取り消す"),{vm.execute{
                         val undo=vm.commands.prepareUndo(id);vm.commands.preview(undo.planId);vm.openCommandPlan(undo.planId)
                     }},Modifier.testTag("rule-undo-${version.id}"))}
                 }
-            }}
+            }}}
         }
     }else if(tab=="manage/contracts") {
         YButton(word("＋ 记录实际借入","＋ 実際の借入を記録"),{movementTarget=null;movement="borrow"},Modifier.testTag("finance-add-borrowing"),primary=true,enabled=!busy)
