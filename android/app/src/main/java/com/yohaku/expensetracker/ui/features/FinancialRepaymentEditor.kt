@@ -4,6 +4,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -14,6 +15,7 @@ import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
 
@@ -142,8 +144,16 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     // Pre-v52 drafts could suggest platform confirmation automatically. Only an explicit choice attests it.
     val d=normalized.copy(confirmed=normalized.confirmationChoice==true,received=normalized.received.takeUnless{normalized.suggestedReceipt}.orEmpty(),suggestedReceipt=false)
     var needsConfirmation by remember{mutableStateOf(false)}
+    val pool=finance.plans.firstOrNull{it.active&&it.origin=="POOL"&&it.accountId==account.id}
+    val poolSettlement=remember(s,finance,proposalRows,d.date){
+        if(pool==null)null else {
+            val book=if(eventId==null)s else s.copy(repayments=s.repayments.filterNot{it.eventId==eventId},repaymentAllocations=s.repaymentAllocations.filterNot{it.eventId==eventId})
+            book.poolSettlement(finance.copy(repayments=book.repayments,repaymentAllocations=book.repaymentAllocations),account.id,proposalRows,d.date)
+        }
+    }
     fun update(value:RepaymentDraft,follow:Boolean=false){
         var next=value.withReceiptInterest(currency).withSingleAllocation()
+        if(next.settlePool)next=poolSettlement?.let{next.settled(it,currency)}?:next.copy(settlePool=false)
         if(follow && statementSeed==null && s.accounts.find{it.id==next.source}?.currency==account.currency)
             next=next.followReceipt(currency)
         if(d.explainedInSource.isNotBlank() && !next.manualReceipt &&
@@ -175,28 +185,17 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val bills=statement.map{it.bill}
     val selectedIds=d.rows.mapNotNull{it.billId}.toSet()
     val candidates=proposalRows.filter{it.bill.id in selectedIds || it.outstanding.hasUnpaidObligation&&it.rollingMinor!=0L}
-    fun label(row:FinancialStatementRow):String {
-        val purchase=row.plan.sourceEventId?.let{s.visibleById[it]?.date}
-        val due=suggestion(row.bill.id)?.paid?.let{Money(currency,it).display()}
-        return listOfNotNull(row.plan.name,row.bill.number.toString(),row.bill.date,purchase,due).joinToString(" · ")
-    }
     val early=d.type in listOf("EARLY","SETTLEMENT")
     val settlementRows=if(early && account.type=="CREDIT")candidates.filter{
         it.bill.id in selectedIds && it.plan.mode in setOf("SINGLE","INSTALLMENT") && it.outstanding.principalMinor!=null
     }.associateBy{it.bill.id} else emptyMap()
     var waiving by remember{mutableStateOf(false)}
-    if(waiving)RepaymentBillPicker(settlementRows.values.toList(),emptySet(),::label,{waiving=false},waive=true){chosen->
+    if(waiving)RepaymentBillPicker(settlementRows.values.toList(),emptyList(),emptySet(),emptySet(),currency,{suggestion(it)?.paid},{waiving=false},BillPickerUse.WAIVE){chosen,_->
         val rows=d.rows.map{a->if(a.billId in chosen)a.copy(interest=amount(account.currency,0),fee=amount(account.currency,0),settleBill=true) else a}
         if(d.singleTarget==true)update(d.copy(rows=rows,interest=rows.single().interest,fee=rows.single().fee,
             enteredComponents=d.enteredComponents-setOf("interest","fee"),interestManual=false,interestDerived=false),follow=true)
         else allocate(rows)
         waiving=false
-    }
-    var choosing by remember{mutableStateOf(false)}
-    if(choosing)RepaymentBillPicker(candidates,selectedIds,::label,{choosing=false}){chosen->
-        val retained=d.rows.filter{it.billId in chosen || it.billId==null&&it.contractId!=null}
-        allocate(retained+chosen.filterNot{it in selectedIds}.map(::allocation))
-        choosing=false
     }
     val contracts=finance.contracts.filter{it.accountId==account.id}
     fun contractOrder(id:String?):AllocationOrder? {
@@ -210,7 +209,9 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     var details by financialField("repaymentDetails"){false}
     var links by financialField("repaymentLinks"){old!=null||d.linkedTransfer!=null||d.existing!=null}
     var multiple by financialField("repaymentMultiple"){old!=null && d.singleTarget!=true}
-    var other by financialField("repaymentOther"){old!=null||d.type!=RepaymentType.NORMAL.name||d.note.isNotBlank()}
+    var other by financialField("repaymentOther"){d.note.isNotBlank()}
+    var editParts by remember{mutableStateOf(false)}
+    var moreParts by remember{mutableStateOf(sourceCurrency!=account.currency||d.sourceFee.isNotBlank()||d.explainedInSource.isNotBlank()||d.paymentEvidence.isNotBlank()||d.clearingDate!=d.date)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.financialLedgerReview.collectAsStateWithLifecycle()
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
@@ -225,7 +226,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         val next=suggestion(targetBill)
         val payer=d.source?:statement.firstOrNull{it.bill.id==targetBill}?.cashAccountId?.takeIf{id->funds.any{it.id==id}}
         val currency=s.accounts.firstOrNull{it.id==payer}?.currency
-        update(d.copy(source=payer,paid=if(d.debitObserved || d.paidEdited || request!=null)d.paid else amount(currency?:account.currency,next?.paid?.takeIf{currency==account.currency}),principal=amount(account.currency,next?.principal),interest=amount(account.currency,next?.interest),interestManual=false,fee=amount(account.currency,next?.fee),enteredComponents=emptySet(),interestDerived=false,rows=if(value==null)emptyList()else listOf(AllocationDraft(targetBill,targetContract))),follow=next?.split==true && request==null)
+        update(d.copy(source=payer,paid=if(d.debitObserved || d.paidEdited || request!=null)d.paid else amount(currency?:account.currency,next?.paid?.takeIf{currency==account.currency}),principal=amount(account.currency,next?.principal),interest=amount(account.currency,next?.interest),interestManual=false,fee=amount(account.currency,next?.fee),enteredComponents=emptySet(),interestDerived=false,singleTarget=true,allocationsEdited=false,settlePool=false,rows=if(value==null)emptyList()else listOf(AllocationDraft(targetBill,targetContract))),follow=next?.split==true && request==null)
         if(next?.split!=true||currency!=account.currency)details=true
     }
     val possibleDebits=remember(s,d.source,d.date,d.paid,eventId){
@@ -244,154 +245,155 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
     val receipt=d.receipt(currency)
     val missingLabels=listOf(word("目标","充当先"),word("本金","元金"),word("利息","利息"),word("费用","手数料"))
-    val unresolvedRows=d.rows.mapIndexedNotNull{i,a->
-        val missing=listOf(a.billId==null&&a.contractId==null,a.principal.isBlank(),a.interest.isBlank(),a.fee.isBlank())
-        if(missing.none{it})null else {
-            val target=candidates.find{it.bill.id==a.billId}
-            val name=target?.let{"${it.plan.name} · ${it.bill.date} · "}.orEmpty()
-            "#${i+1}  "+name+missingLabels.filterIndexed{index,_->missing[index]}.joinToString(" / ")
-        }
-    }
+    fun missing(a:AllocationDraft)=listOf(a.billId==null&&a.contractId==null,a.principal.isBlank(),a.interest.isBlank(),a.fee.isBlank())
+    fun rowName(a:AllocationDraft)=candidates.find{it.bill.id==a.billId}?.let{it.plan.name to it}?.let{(name,row)->name+" · "+md(row.bill.date)}
+        ?:contracts.find{it.id==a.contractId}?.name?:"—"
+    val unresolvedRows=d.rows.indices.filter{true in missing(d.rows[it])}
+    fun missingText(index:Int)=missing(d.rows[index]).let{gaps->missingLabels.filterIndexed{i,_->gaps[i]}.joinToString(" / ")}
     val r=review?.takeIf{it.repaymentInput?.debtAccountId==account.id&&it.before.ledger.book.id==s.book.id}
     val priorPayments=s.recordedPeriodPayments(account.id,targets.map{it.bill.id}.toSet(),request?.requestId,scheduled,scope.payer)
     var debitAnswered by financialField("debitAnswered"){false}
     val overdue=scheduled!=null && scheduled<initialDate && old==null && event==null && statementSeed==null
     var correcting by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf<String?>(null)}
+    var correctedBill by remember{mutableStateOf<KnownBillDraft?>(null)}
+    var pickingCorrection by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(false)}
+    // A bill amount raised from this form is part of the same correction, so the draft keeps what was typed.
+    var keepDraft by remember{mutableStateOf(false)}
     correcting?.let{id->
-        FinancialBillConfirmationEditor(s,account.id,finance.bills.first{it.id==id},currency,vm,{correcting=null})
+        FinancialBillConfirmationEditor(s,account.id,finance.bills.first{it.id==id},currency,vm,{correcting=null;correctedBill=null},correctedBill)
         return
     }
-    @Composable fun correction(){
-        if(targets.size==1)YLink(word("纠正账单实数","請求の実額を訂正"),{correcting=targets.single().bill.id},Modifier.testTag("debit-correct"))
-        else if(targets.isNotEmpty())YSelect(word("纠正账单实数","請求の実額を訂正"),null as String?,
-            listOf(null to word("选择要纠正的账单","訂正する請求を選択"))+targets.map{it.bill.id as String? to (it.plan.name+" · "+it.bill.date)},{correcting=it})
+    if(pickingCorrection){
+        RepaymentBillPicker(targets,emptyList(),emptySet(),emptySet(),currency,{suggestion(it)?.paid},{pickingCorrection=false},BillPickerUse.CORRECT){chosen,_->
+            pickingCorrection=false;correcting=chosen.single()
+        }
+        return
     }
+    fun correct(id:String?){if(id!=null)correcting=id else pickingCorrection=true}
     if(overdue && priorPayments.isEmpty() && !debitAnswered && "encoded" !in requireNotNull(LocalFinancialDraft.current).fields){
-        val date=requireNotNull(scheduled)
-        val all=balanceReviewProjections()
-        val original=remember(finance,date){finance.statementTotalsByDebitDate()[account.id to date]?.takeIf{it.status=="confirmed"&&it.money.currency==currency}}
-        val cycle=remember(original,date,s.cardRules,account){
-            if(original==null)null else statementCycles(account,s.cardRules).takeWhile{it.start.toString()<=date}.singleOrNull{
-                if(original.month!=null)it.closingMonth.toString()==original.month else it.paymentDate.toString()==date
-            }
-        }
-        val local=remember(s,finance,all,cycle,initialDate){
-            cycle?.let{
-                val saved=finance.currentRequests().find{it.accountId==account.id&&it.originalPeriod==cycle.closingMonth.toString()}
-                val today=LocalDate.parse(initialDate)
-                if(saved!=null)s.requestDetail(finance,saved.input(),today,all,saved).localMinor
-                else s.periodComposition(finance,account.id,cycle.closingMonth,today,finance.statementBatches).periodLocalTotal(0)
-            }
-        }
-        val difference=if(original!=null&&local!=null)original.money.minor-local else null
-        val mismatch=difference!=null&&difference!=0L
-        FinancialFlow(word("扣了吗？","引き落とされましたか？"),0,onClose,onClose,showActions=false,actions={}){
-            FinancialRepaymentSummary(account.name,"finance-debit-check"){
-                RecordFacts(listOf(word("原约定日 · 已逾期","引落予定日・期日超過") to scheduled.orEmpty(),
-                    word("付款账户","支払口座") to (source?.name?:word("未确定","未定"))))
-                if(original!=null){
-                    val closing=original.closing?.let{md(it)}
-                    ReviewComparison(original.money.display()+if(closing!=null)"\n"+account.name+word(" · $closing 结账","・$closing 締め") else "",
-                        financialAmount(currency,local),word("原件确定额","原本の確定額"),word("账本本期合计","帳簿の今回分合計"))
-                    if(mismatch)RecordFacts(listOf(word("相差","差額") to signedMoney(currency,requireNotNull(difference))))
-                }
-                RecordFacts(listOf(word("本次建议扣款","今回の引落見込") to financialAmount(currency,scope.suggestedMinor)))
-                if(targets.size>1)YText(word("含 ${targets.size} 项账单","請求 ${targets.size} 件分"),13)
-                if(targets.size>1){
-                    var expanded by androidx.compose.runtime.saveable.rememberSaveable{mutableStateOf(false)}
-                    YLink(if(expanded)word("收起组成 ▴","内訳を閉じる ▴")else word("查看组成 ▾","内訳を見る ▾"),{expanded=!expanded},Modifier.testTag("finance-debit-parts"))
-                    if(expanded)targets.forEach{row->
-                        val amount=suggestion(row.bill.id)?.paid?.let{financialAmount(currency,it)} ?: word("金额未知","金額不明")
-                        YText(billDetailName(row.plan.name,row.plan.origin)+" · "+row.bill.date+" · "+amount,13)
-                    }
-                }
-            }
-            if(mismatch){
-                ReviewWarning(word("原件确定额和账本本期合计不一致。可能是账本缺记录、期初金额有误，或原件口径不同。建议先回核对页查看。","原本の確定額と帳簿の今回分合計が一致しません。未記録の取引、期首金額の誤り、または原本の基準の違いが考えられます。先に照合画面で確認してください。"))
-                YButton(word("回核对页查看","照合画面で確認"),{
-                    val period=requireNotNull(cycle)
-                    onClose();vm.openStatementPeriod(StatementPeriodTarget(s.book.id,account.id,period.start.toString(),period.end.toString()))
-                },Modifier.fillMaxWidth().testTag("debit-review-period"),primary=true)
-            }
-            val suggested=financialAmount(currency,scope.suggestedMinor)
-            YButton(if(scope.suggestedMinor==null)word("已按此金额扣款","この金額で引落済み")else word("已按 $suggested 扣款","$suggested で引落済み"),{debitAnswered=true;update(d.copy(debitObserved=true))},
-                Modifier.fillMaxWidth().testTag("finance-debit-as-shown"),primary=!mismatch,enabled=d.paid.isNotEmpty())
-            YButton(word("扣了，但金额不同","別の金額で引落済み"),{debitAnswered=true;update(d.copy(paid="",debitObserved=true))},
-                Modifier.fillMaxWidth().testTag("finance-debit-different"))
-            YButton(word("还没扣","まだ引き落とされていない"),onClose,Modifier.fillMaxWidth().testTag("finance-debit-unpaid"))
-            correction()
-        };return
+        RepaymentDebitCheck(s,account,finance,vm,scope,proposals,stale,initialDate,{same->
+            debitAnswered=true;update(if(same)d.copy(debitObserved=true) else d.copy(paid="",debitObserved=true))
+        },::correct,onClose)
+        return
     }
     val outdated="encoded" in requireNotNull(LocalFinancialDraft.current).fields && d.suggestion?.basis!=basis
     var refreshedPaid by remember(basis){mutableStateOf<String?>(null)}
     val fresh=if(outdated)freshDraft()else null
-    if(fresh!=null && d.untouched)LaunchedEffect(basis,encoded){
-        refreshedPaid=d.paid
-        update(d.reallocated(fresh))
-        vm.financialLedgerReview.value=null
+    if(fresh!=null)LaunchedEffect(basis,encoded){
+        if(keepDraft){encoded=vm.repository.json.encodeToString(d.copy(suggestion=fresh.suggestion));keepDraft=false}
+        else if(d.untouched){refreshedPaid=d.paid;update(d.reallocated(fresh));vm.financialLedgerReview.value=null}
     }
-    FinancialFlow(word("记录还款","返済を記録"),step=if(r!=null)1 else 0,
-        onClose={vm.financialLedgerReview.value=null;onClose()},onBack={vm.financialLedgerReview.value=null},
-        scrollState=if(r!=null)reviewScroll else formScroll,actions={
-            if(r!=null)FinancialLedgerReviewActions(r,vm,onClose,enabled=canSaveActual,onStale={update(d.copy(confirmationChoice=false))})else {
-                YButton(word("预览实际还款","実際の返済を確認"),{focus.clearFocus();keyboard?.hide();vm.execute {
+    fun minor(value:String,unit:String=account.currency)=runCatching{money(unit,value)?.minor}.getOrNull()
+    val required=word("必填，没有填 0","必須・ない場合は 0")
+    val issues=buildMap {
+        if(source==null)put("source",word("请选择付款账户","支払口座を選択してください"))
+        if((minor(d.paid,sourceCurrency)?:0)<=0)put("paid",word("请填写实际扣款金额","実出金額を入力してください"))
+        if(d.confirmed)for((key,value) in listOf("received" to receipt,"principal" to d.principal,"interest" to d.interest,"fee" to d.fee))
+            if(minor(value)==null)put(key,required)
+        if(!d.confirmed && d.rows.any{it.settleBill})put("basis",word("结清要按平台明细记录","完済は返済先の明細どおりに記録します"))
+        d.rows.forEachIndexed{i,a->
+            if(a.billId==null&&a.contractId==null || d.confirmed&&true in missing(a))put("row-$i",word("待补：","未入力：")+missingText(i))
+        }
+    }
+    var checked by remember{mutableStateOf(false)}
+    val anchors=remember{mutableMapOf<String,androidx.compose.foundation.relocation.BringIntoViewRequester>()}
+    fun Modifier.anchor(key:String)=bringIntoViewRequester(anchors.getOrPut(key){androidx.compose.foundation.relocation.BringIntoViewRequester()})
+    val movement=rememberCoroutineScope()
+    var openRow by remember{mutableStateOf<Int?>(null)}
+    fun reveal(key:String){
+        if(key in setOf("received","principal","interest","fee","basis"))details=true
+        if(key.startsWith("row-")){multiple=true;openRow=key.removePrefix("row-").toInt()}
+        movement.launch{withFrameNanos{};withFrameNanos{};anchors[key]?.bringIntoView()}
+    }
+    @Composable fun Issue(key:String){if(checked)issues[key]?.let{YText(it,12,Modifier.testTag("repay-issue-$key"),color=LocalYohaku.current.danger)}}
+    fun preview(){
+        focus.clearFocus();keyboard?.hide()
+        checked=true
+        issues.keys.firstOrNull()?.let{reveal(it);return}
+        vm.execute {
             val suggested=d.rows.any(::suggestedRow)
-            require(d.rows.none{it.billId==null && it.contractId==null}){"请选择分配目标或移除空行 / 充当先を選ぶか空の行を削除してください"}
-            require(!d.confirmed || unresolvedRows.isEmpty()){"请补齐分配明细 / 充当明細を入力してください\n"+unresolvedRows.joinToString("\n")}
-            require(d.confirmed || d.rows.none{it.settleBill}){"请先确认平台提供的结清明细 / 返済先の完済明細を確認してください"}
             fun allocationInput(a:AllocationDraft):RepaymentAllocationInput {
                 val infer=suggestedRow(a)
                 fun part(v:String)=money(account.currency,v)?.minor.takeUnless{infer}
                 val interest=part(a.interest)
                 val fee=part(a.fee)
                 val finalFee=if(a.settleBill){
-                    val bill=requireNotNull(settlementRows[a.billId])
+                    val bill=proposalRows.first{it.bill.id==a.billId}
                     Math.addExact(bill.outstanding.paidFeeMinor,Math.addExact(requireNotNull(interest),requireNotNull(fee)))
                 }else null
                 return RepaymentAllocationInput(a.billId,a.contractId,part(a.principal),interest,fee,money(account.currency,a.credited),a.creditEvidence.ifBlank{null},finalFee)
             }
-            val input=FinancialRepaymentInput(requireNotNull(d.source){"请选择付款账户 / 支払口座を選択してください"},account.id,requireNotNull(money(sourceCurrency,d.paid)){"请填写实际扣款总额 / 実出金総額を入力してください"},d.date,money(account.currency,if(d.confirmed)receipt else d.received),money(account.currency,d.principal).takeUnless{suggested},money(account.currency,d.interest).takeUnless{suggested},money(account.currency,d.fee).takeUnless{suggested},money(s.book.currency,d.feeBase),d.confirmed,d.clearingDate,RepaymentType.valueOf(d.type),money(sourceCurrency,d.sourceFee),money(s.book.currency,d.sourceFeeBase),
-                d.withSingleAllocation().rows.filterNot{d.periodOnly && (suggestedRow(it) || it.principal.isBlank() || it.interest.isBlank() || it.fee.isBlank())}.map(::allocationInput),d.linkedTransfer,eventId?:d.existing,d.note,money(sourceCurrency,d.explainedInSource),d.paymentEvidence.ifBlank{null},
+            val input=FinancialRepaymentInput(requireNotNull(d.source),account.id,requireNotNull(money(sourceCurrency,d.paid)),d.date,
+                money(account.currency,if(suggested)"" else if(d.confirmed)receipt else d.received),money(account.currency,if(suggested)"" else d.principal),money(account.currency,if(suggested)"" else d.interest),money(account.currency,if(suggested)"" else d.fee),money(s.book.currency,d.feeBase),
+                d.confirmed,d.clearingDate,RepaymentType.valueOf(d.type),money(sourceCurrency,d.sourceFee),money(s.book.currency,d.sourceFeeBase),d.rows.map(::allocationInput),d.linkedTransfer,d.existing,d.note,
+                explainedInSource=if(sameCurrency)null else money(sourceCurrency,d.explainedInSource),paymentEvidence=d.paymentEvidence.ifBlank{null},
                 cashOnly=d.cashOnly,periodPaymentDate=scheduled.takeIf{d.periodOnly},platformConfirmationDate=if(d.confirmed)d.platformDate?:d.clearingDate else null,separateDebitCandidates=if(separateDebit)possibleDebits.map{DebitCandidate(it.id,it.revision)}else emptyList(),expectedEventRevision=d.eventRevision,requestId=request?.requestId?:old?.requestId,requestVersion=d.requestVersion?:request?.version?:old?.requestVersion)
             vm.financialReviewRefreshed.value=false;vm.financialLedgerReview.value=vm.repository.previewRepayment(s.book.id,input)
-        }},Modifier.fillMaxWidth().testTag("finance-repay-preview"),primary=true,enabled=!busy&&!chooseDebit)
+        }
+    }
+    var choosing by remember{mutableStateOf(false)}
+    if(choosing)RepaymentBillPicker(candidates,contracts,selectedIds,d.rows.filter{it.billId==null}.mapNotNull{it.contractId}.toSet(),currency,{suggestion(it)?.paid},{choosing=false}){chosen,named->
+        val retained=d.rows.filter{it.billId in chosen || it.billId==null&&it.contractId in named}
+        val added=chosen.filterNot{it in selectedIds}.map(::allocation)+named.filter{id->retained.none{it.billId==null&&it.contractId==id}}.map{AllocationDraft(contractId=it)}
+        if(chosen.size+named.size>1)allocate(retained+added)
+        else if(added.isNotEmpty() || retained.size!=d.rows.size)selectTarget(chosen.singleOrNull()?.let{"bill:$it"}?:named.singleOrNull()?.let{"contract:$it"})
+        choosing=false
+    }
+    FinancialFlow(word("记录还款","返済を記録"),step=if(r!=null)1 else 0,
+        onClose={vm.financialLedgerReview.value=null;onClose()},onBack={vm.financialLedgerReview.value=null},
+        scrollState=if(r!=null)reviewScroll else formScroll,actions={
+            if(r!=null) {
+                if(!canSaveActual&&!chooseDebit)YText(word("${md(d.date)} 扣款后才能保存","${md(d.date)} の引落後に保存できます"),13,Modifier.testTag("repay-not-yet"))
+                FinancialLedgerReviewActions(r,vm,onClose,enabled=canSaveActual,onStale={update(d.copy(confirmationChoice=false))})
+            }else {
+                if(chooseDebit)YLink(word("先确认是否已记过这笔扣款","この引落が記録済みか先に確認"),{reveal("existing")},Modifier.testTag("repay-check-existing"))
+                YButton(word("预览","確認へ進む"),::preview,Modifier.fillMaxWidth().testTag("finance-repay-preview"),primary=true,enabled=!busy&&!chooseDebit)
             }
         }) {
+        fun paidLabel(value:String)=runCatching{money(sourceCurrency,value)?.display()}.getOrNull()?:value.ifBlank{"—"}
         if(r!=null){
-            if(canSaveActual){
+            if(canSaveActual)FinancialLedgerReviewContent(r,vm,onClose){
                 val input=r.repaymentInput!!
-                if(!d.periodOnly && sameCurrency && scheduled!=null && d.rows.size>1 && r.change?.repayment?.clearingSource==ClearingSource.NONE){
-                    if(input.periodPaymentDate==null)YButton(word("分配到本期，不指定账单","今回は期間のみに充当"),{
-                        update(d.copy(periodOnly=true));vm.financialLedgerReview.value=null
-                    },Modifier.testTag("repayment-period-only"))
-                    val unresolved=d.rows.filter{it.billId!=null && it.credited.isBlank() && (suggestedRow(it)||it.principal.isBlank())}
-                    if(unresolved.isNotEmpty())YSelect(word("将剩余实扣分配给账单","残りの実出金を充当する請求"),null as String?,
-                        listOf(null to word("选择可归属的账单","充当先の請求を選択"))+unresolved.map{a->val bill=bills.first{it.id==a.billId}
-                            bill.id as String? to (finance.plans.first{it.id==bill.planId}.name+" · "+bill.date)
-                        },{id->
-                            if(id==null)return@YSelect
-                            val retained=d.rows-unresolved.toSet()
-                            val selected=unresolved.single{it.billId==id}
-                            update(d.copy(rows=retained+selected.copy(principal="",interest="",fee=""),principal="",interest="",fee="",singleTarget=false,allocationsEdited=false))
-                            vm.financialLedgerReview.value=null
-                        })
-                    else YText(word("当前没有待选账单，可在独立分配中添加目标。","選択できる請求がありません。個別充当で対象を追加できます。"),12)
-                    YLink(word("分别填写分配额","個別の充当額を入力"),{multiple=true;vm.financialLedgerReview.value=null})
+                val payment=r.change?.repayment
+                if(payment?.clearingSource==ClearingSource.NONE && !d.cashOnly)FinancialRepaymentSummary(word("保存后不会减少欠款","保存しても債務は減りません"),"repay-not-clearing"){
+                    r.clearingNote?.let{YText(word(it.substringBefore(" / "),it.substringAfter(" / ")),13,color=LocalYohaku.current.warm)}
+                    if(!d.periodOnly && sameCurrency && scheduled!=null && d.rows.size>1){
+                        val free=input.paid.minor-(input.sourceFee?.minor?:0)-input.allocations.sumOf{(it.principalMinor?:0)+(it.interestMinor?:0)+(it.feeMinor?:0)}
+                        if(free>0)YText(word("还有 ${Money(currency,free).display()} 未分配","${Money(currency,free).display()} が未充当です"),16,bold=true)
+                        if(input.periodPaymentDate==null)YButton(word("归入本期","今回の期間に充当"),{
+                            update(d.copy(periodOnly=true));vm.financialLedgerReview.value=null
+                        },Modifier.fillMaxWidth().testTag("repayment-period-only"))
+                        val unresolved=d.rows.filter{it.billId!=null && it.credited.isBlank() && (suggestedRow(it)||it.principal.isBlank())}
+                        if(unresolved.isNotEmpty())YSelect(word("归入某张账单","特定の請求に充当"),null as String?,
+                            listOf(null to word("选择账单","請求を選択"))+unresolved.map{it.billId to rowName(it)},{id->
+                                if(id==null)return@YSelect
+                                val retained=d.rows-unresolved.toSet()
+                                val selected=unresolved.single{it.billId==id}
+                                update(d.copy(rows=retained+selected.copy(principal="",interest="",fee=""),principal="",interest="",fee="",singleTarget=false,allocationsEdited=false))
+                                vm.financialLedgerReview.value=null
+                            })
+                        YButton(word("逐项填写","個別に入力"),{multiple=true;vm.financialLedgerReview.value=null},Modifier.fillMaxWidth().testTag("repay-fill-rows"))
+                    }
+                    YButton(word("按平台明细记录","返済先の明細どおりに記録"),{
+                        update(d.copy(confirmationChoice=true,cashOnly=false,platformDate=d.platformDate?:initialDate));details=true;vm.financialLedgerReview.value=null
+                    },Modifier.fillMaxWidth().testTag("repay-use-platform"))
+                    if(d.rows.any{it.billId!=null})YButton(word("清空手填，按账单推算","入力を消して請求から計算"),{
+                        val rows=d.rows.map{if(it.billId!=null)allocation(it.billId).copy(contractId=it.contractId) else AllocationDraft(contractId=it.contractId)}
+                        update(d.allocate(rows,currency,reset=true).copy(singleTarget=rows.size==1,allocationsEdited=false,confirmationChoice=false,cashOnly=false,type=if(d.settlePool)"NORMAL" else d.type))
+                        vm.financialLedgerReview.value=null
+                    },Modifier.fillMaxWidth().testTag("repay-use-bills"))
                 }
-                FinancialLedgerReviewContent(r,vm,onClose)
             }
             else FinancialRepaymentSummary(word("预计扣款","引落予定"),"finance-repay-scheduled-preview") {
                 val input=requireNotNull(r.repaymentInput)
                 YText(source?.name.orEmpty()+" · "+input.paid.display(),18)
                 input.allocations.mapNotNull{a->bills.firstOrNull{it.id==a.billId}}.forEach{bill->
-                    YText(bill.date+" · "+finance.plans.first{it.id==bill.planId}.name+" · "+word("第${bill.number}期","第${bill.number}回"),13)
+                    YText(md(bill.date)+" · "+finance.plans.first{it.id==bill.planId}.name+" · "+word("第${bill.number}期","第${bill.number}回"),13)
                 }
-                YText(word("银行实际出账后，返回核对实扣金额与日期即可保存。","銀行から実際に引き落とされたら、戻って実出金額と日付を確認して保存できます。"),12)
             }
             return@FinancialFlow
         }
-        fun paidLabel(value:String)=runCatching{money(sourceCurrency,value)?.display()}.getOrNull()?:value.ifBlank{"—"}
-        if(fresh!=null && !d.untouched){
+        if(fresh!=null && !d.untouched && !keepDraft){
             val amount=paidLabel(d.paid)
             val latest=paidLabel(fresh.paid)
             ReviewWarning(word("草稿保存后账单有变化","下書き保存後に請求が変わりました")+"\n"+
@@ -403,141 +405,232 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         refreshedPaid?.let{
             ReviewWarning(word("账单已变化，金额与分配已按最新账单更新","請求が変わったため、金額と充当を最新の請求で更新しました")+"：${paidLabel(it)} → ${paidLabel(d.suggestion?.paid.orEmpty())}",Modifier.testTag("debit-updated"))
         }
-        if(d.debitObserved)YText(word("已选：","選択済み：")+listOf(d.date,source?.name?:"—",paidLabel(d.paid)).joinToString(" · "),14,Modifier.testTag("debit-selected"),bold=true)
         if(refreshed)FinanceRefreshed()
-        if(chooseDebit){
-            FinancialRepaymentSummary(word("核对已记银行出账","計上済みの出金を確認"),"finance-repay-existing-options"){
+        if(chooseDebit)Column(Modifier.anchor("existing")){
+            FinancialRepaymentSummary(word("这笔扣款已经记过了吗？","この引落は記録済みですか？"),"finance-repay-existing-options"){
                 possibleDebits.forEach{e->
-                    YButton(word("复用这笔出账","この出金を使用")+" · "+e.merchant.ifBlank{e.date}+" · "+s.accountMoney(e).display(),{
+                    YButton(e.merchant.ifBlank{word("未命名","名称なし")}+" · "+md(e.date)+" · "+s.accountMoney(e).display(),{
                         if(s.repayments.any{it.eventId==e.id})onOriginal(e.id)
                         else update(d.copy(existing=e.id,eventRevision=e.revision,debitObserved=true))
                     },Modifier.fillMaxWidth().testTag("finance-repay-use-"+e.id),enabled=s.repayments.none{it.eventId==e.id&&it.debtAccountId!=account.id})
                 }
-                YLink(word("已核实是另一笔实扣","別の引落であることを確認"),{separateDebit=true})
+                YButton(word("都不是","どれでもない"),{separateDebit=true},Modifier.fillMaxWidth().testTag("finance-repay-separate"))
             }
         }
-        if(eventId==null&&statementSeed==null){
-            priorPayments.forEach{e->YButton(word("查看原付款","元の支払を見る")+" · "+e.date+" · "+s.accountMoney(e).display(),{onOriginal(e.id)},Modifier.fillMaxWidth())}
-            if(overdue)correction()
+        if(eventId==null&&statementSeed==null)priorPayments.forEach{e->
+            YButton(word("查看原付款","元の支払を見る")+" · "+md(e.date)+" · "+s.accountMoney(e).display(),{onOriginal(e.id)},Modifier.fillMaxWidth())
         }
-        if(d.singleTarget==true) {
-            val target=d.rows.singleOrNull()
-            YSelect(word("还款目标","返済の対象"),target?.billId?.let{"bill:$it"}?:target?.contractId?.let{"contract:$it"},
-                listOf(null to (account.name+" · "+word("不指定账单","請求を指定しない")))+
-                    candidates.map{"bill:${it.bill.id}" as String? to label(it)}+
-                    contracts.map{"contract:${it.id}" as String? to it.name},::selectTarget,Modifier.testTag("finance-repay-target"))
-        }else YText(account.name+" · "+word("分到 ${d.rows.size} 项账单","${d.rows.size} 件の請求に充当"),14)
-        YSelect(word("实际付款账户","実際の支払口座"),d.source,listOf(null to word("请选择","選択してください"))+funds.map{it.id as String? to (it.name+" · "+it.currency)},{
-            val newCurrency=s.accounts.find{a->a.id==it}?.currency
-            val changedCurrency=newCurrency!=sourceCurrency
-            update(d.copy(source=it,paid=when{d.source==null && d.paid.isBlank() && newCurrency==account.currency->amount(account.currency,scope.suggestedMinor);changedCurrency->"";else->d.paid},sourceFee=if(changedCurrency)"" else d.sourceFee,
-                sourceFeeBase=if(changedCurrency)"" else d.sourceFeeBase,existing=eventId,eventRevision=d.eventRevision.takeIf{eventId!=null},
-                linkedTransfer=null,debitObserved=false,
-                paymentEvidence=if(changedCurrency)"" else d.paymentEvidence,explainedInSource=if(changedCurrency)"" else d.explainedInSource,
-                paidManual=if(changedCurrency)false else d.paidManual),follow=d.allocationsEdited && newCurrency==account.currency)
-            if(s.accounts.firstOrNull{a->a.id==it}?.currency!=account.currency)details=true
-        },columns=2)
-        YField(word("实际扣款总额","実出金総額")+" · "+sourceCurrency,d.paid,{
-            if(it!=d.paid)update(d.copy(paid=it,paidManual=true))
-            if(paidSuggestion?.differsFromPaid(it,Currency.valueOf(sourceCurrency))==true)details=true
-        },numeric=true)
-        if(!outdated&&refreshedPaid==null&&old==null&&currentSuggestion?.paid!=null)YText(word("本期已知待付建议：","当期の既知の未払推奨額：")+Money(Currency.valueOf(account.currency),currentSuggestion.paid).display()+word("。已扣除分配到本期但尚未计入清偿的付款，请核对实际付款。","。この回に割り当てた返済未反映の支払額を差し引いています。実支払額をご確認ください。"),11)
-        Column(Modifier.testTag("finance-repay-payment-date")) { YDateFields(listOf(YDateField("date",word("实际付款日期","実際の支払日"),d.date)),dateOwner,{dateOwner=it},{_,v->update(d.copy(date=v,dateManual=true,clearingDate=if(d.suggestedReceipt || d.clearingDate==d.date)v else d.clearingDate))},group="payment") }
-        if(old==null && (request!=null || d.rows.isNotEmpty()) && scheduled!=null)
-            YText(word("账单约定扣款日 $scheduled。请以银行实际日期为准。","請求の引落予定日は $scheduled です。銀行の実出金日を確認してください。"),12)
-        if(!early && account.type=="CREDIT" && old==null && d.rows.isNotEmpty())
-            YLink(word("提前还款","繰上返済"),{
-                update(d.copy(type="EARLY").let{if(statementSeed==null)it.earlyDate(initialDate) else it})
-                multiple=true;other=true
-            },Modifier.testTag("repay-early"))
-        FinancialRepaymentSummary(word("组成摘要","内訳の概要"),"finance-repay-allocation-summary"){
+        val single=d.rows.singleOrNull()
+        val targetName=when{
+            d.rows.isEmpty()->if(d.settlePool)word("循环余额全额","循環残高の全額") else word("不指定账单","請求を指定しない")
+            single!=null->rowName(single)+(suggestion(single.billId)?.paid?.let{" · "+Money(currency,it).display()}.orEmpty())
+            else->word("${d.rows.size} 项账单","請求 ${d.rows.size} 件")
+        }
+        Column(Modifier.testTag("finance-repay-target")){
+            YSelectTrigger(word("还款目标","返済の対象"),choosing,{choosing=true}){
+                YText(targetName,if(LocalYohaku.current.id=="journal")15 else 13,Modifier.weight(1f),lineHeightMultiplier=1.4f)
+            }
+        }
+        YSegments(RepaymentType.entries.map{it.name to word(when(it){RepaymentType.NORMAL->"正常";RepaymentType.PARTIAL->"部分";RepaymentType.EARLY->"提前";RepaymentType.SETTLEMENT->"结清"},
+            when(it){RepaymentType.NORMAL->"通常";RepaymentType.PARTIAL->"一部";RepaymentType.EARLY->"繰上";RepaymentType.SETTLEMENT->"完済"})},d.type,{type->
+            if(type==d.type)return@YSegments
+            val advance=type in listOf("EARLY","SETTLEMENT")
+            var next=d.copy(type=type)
+            if(d.settlePool)next=next.reallocated(freshDraft())
+            if(!advance)next=next.copy(rows=next.rows.map{it.copy(settleBill=false)})
+            else {
+                if(statementSeed==null)next=next.earlyDate(initialDate)
+                multiple=true
+                if(type=="SETTLEMENT" && poolSettlement!=null){
+                    // The platform's collected interest is what ends the period, so this is recorded from its statement.
+                    next=next.copy(settlePool=true,interest=if(old==null)"" else d.interest,fee=d.fee.ifBlank{"0"},enteredComponents=emptySet(),received="",receiptEntered=false,
+                        cashOnly=false,confirmationChoice=true,platformDate=d.platformDate?:initialDate)
+                    details=true
+                }
+            }
+            update(next,follow=advance)
+        },Modifier.testTag("repay-type"),tag="repay-type")
+        if(early && !d.settlePool) {
+            if(d.type=="SETTLEMENT" && pool!=null)YText(word("循环计划的剩余本金未知，请先重算计划，或手动填写。","循環プランの残元金が不明です。先に再計算するか、手入力してください。"),13,color=LocalYohaku.current.warm)
+            YActionRow{
+                if(candidates.isNotEmpty())YButton(word("选择账单","請求を選ぶ"),{choosing=true},Modifier.testTag("repay-pick-bills"))
+                if(settlementRows.isNotEmpty())YButton(word("免息费结清","利息・手数料なしで完済"),{waiving=true},Modifier.testTag("repay-waive"))
+            }
+            val count=d.rows.count{it.settleBill}
+            if(count>0)YText(word("按实付息费结清 $count 期","実際の利息・手数料で $count 回分を完済"),13,color=LocalYohaku.current.accent)
+        }
+        Column(Modifier.anchor("source")){
+            YSelect(word("实际付款账户","実際の支払口座"),d.source,listOf(null to word("请选择","選択してください"))+funds.map{it.id as String? to (it.name+" · "+it.currency)},{
+                val newCurrency=s.accounts.find{a->a.id==it}?.currency
+                val changedCurrency=newCurrency!=sourceCurrency
+                update(d.copy(source=it,paid=when{d.source==null && d.paid.isBlank() && newCurrency==account.currency->amount(account.currency,scope.suggestedMinor);changedCurrency->"";else->d.paid},sourceFee=if(changedCurrency)"" else d.sourceFee,
+                    sourceFeeBase=if(changedCurrency)"" else d.sourceFeeBase,existing=eventId,eventRevision=d.eventRevision.takeIf{eventId!=null},
+                    linkedTransfer=null,debitObserved=false,
+                    paymentEvidence=if(changedCurrency)"" else d.paymentEvidence,explainedInSource=if(changedCurrency)"" else d.explainedInSource,
+                    paidManual=if(changedCurrency)false else d.paidManual),follow=d.allocationsEdited && newCurrency==account.currency)
+                if(newCurrency!=null&&newCurrency!=account.currency){details=true;moreParts=true}
+            },columns=2)
+            Issue("source")
+        }
+        val billAmount=(if(d.singleTarget==true)currentSuggestion?.paid else scope.suggestedMinor.takeUnless{d.allocationsEdited})?.takeIf{sameCurrency&&old==null&&!outdated}
+        Column(Modifier.anchor("paid")){
+            YField(word("实际扣款总额","実出金総額")+" · "+sourceCurrency,d.paid,{
+                if(it!=d.paid)update(d.copy(paid=it,paidManual=true))
+                if(paidSuggestion?.differsFromPaid(it,Currency.valueOf(sourceCurrency))==true){details=true;editParts=true}
+            },numeric=true,info=billAmount?.let{word("账单金额已扣除分到本期、但还没减少欠款的付款。","請求額からは、今回に充当済みでまだ残債に反映していない支払を差し引いています。")})
+            if(billAmount!=null && billAmount!=minor(d.paid))YLink(word("账单 ${Money(currency,billAmount).display()}","請求額 ${Money(currency,billAmount).display()}"),
+                {update(d.copy(paid=amount(account.currency,billAmount),paidManual=false))},Modifier.testTag("repay-use-bill-amount"))
+            Issue("paid")
+        }
+        Column(Modifier.testTag("finance-repay-payment-date")) {
+            YDateFields(listOf(YDateField("date",word("实际付款日期","実際の支払日"),d.date)),dateOwner,{dateOwner=it},{_,v->update(d.copy(date=v,dateManual=true,clearingDate=if(d.suggestedReceipt || d.clearingDate==d.date)v else d.clearingDate))},group="payment")
+            if(old==null && scheduled!=null && scheduled!=d.date)YLink(word("约定 ${md(scheduled)}","予定日 ${md(scheduled)}"),
+                {update(d.copy(date=scheduled,dateManual=true,clearingDate=if(d.clearingDate==d.date)scheduled else d.clearingDate))},Modifier.testTag("repay-use-bill-date"))
+        }
+        FinancialRepaymentSummary(word("组成","内訳"),"finance-repay-allocation-summary"){
             val unknown=word("未知","不明")
             fun display(value:String)=runCatching{money(account.currency,value)?.display()}.getOrNull()?:unknown
-            YText(repaymentComposition(display(d.principal),display(d.interest),display(d.fee)),13)
-            if(receipt.isNotBlank()){
-                val receiptLabel=when{
-                    d.manualReceipt->word("平台实收","返済先の受取額")
-                    d.confirmed->word("平台实收 · 自动合计","返済先の受取額・自動計算")
-                    else->word("预计实收 · 自动合计","受取見込額・自動計算")
+            if(d.cashOnly)YText(word("只记扣款，不会减少欠款","引落だけを記録し、債務は減りません"),13,color=LocalYohaku.current.warm)
+            else {
+                YText(repaymentComposition(display(d.principal),display(d.interest),display(d.fee)),13)
+                if(d.rows.isNotEmpty()&&!d.periodOnly || d.settlePool) {
+                    val total=sumAmounts(currency,listOf(d.principal,d.interest,d.fee))
+                    val assigned=if(d.settlePool)total else sumAmounts(currency,d.rows.flatMap{listOf(it.principal,it.interest,it.fee)})
+                    fun difference(left:String,right:String)=minor(left)?.let{l->minor(right)?.let{l-it}}
+                    @Composable fun gap(more:String,less:String,value:Long?,target:String){
+                        if(value==null||value==0L)return
+                        YLink((if(value>0)more else less)+" "+Money(currency,Math.abs(value)).display(),{reveal(target)},Modifier.testTag("repay-gap-$target"))
+                    }
+                    if(sameCurrency)gap(word("实扣比实收多","実出金が受取額より多い"),word("实扣比实收少","実出金が受取額より少ない"),difference(d.paid,sumAmounts(currency,listOf(receipt,d.sourceFee.ifBlank{"0"}))),"paid")
+                    if(d.manualReceipt)gap(word("平台实收比组成多","受取額が内訳より多い"),word("平台实收比组成少","受取額が内訳より少ない"),difference(receipt,total),"received")
+                    gap(word("组成比各账单合计多","内訳が請求ごとの合計より多い"),word("组成比各账单合计少","内訳が請求ごとの合計より少ない"),difference(total,assigned),"principal")
+                    if(unresolvedRows.isNotEmpty()&&d.rows.size>1){
+                        YText(word("${unresolvedRows.size} 项金额未填","${unresolvedRows.size} 件の金額が未入力"),13,Modifier.testTag("repay-unresolved"),color=LocalYohaku.current.warm)
+                        unresolvedRows.forEach{i->YLink(rowName(d.rows[i])+" · "+missingText(i),{reveal("row-$i")},Modifier.testTag("repay-unresolved-$i"))}
+                    }
+                    if(!d.settlePool&&(d.manualReceipt || d.enteredComponents.isNotEmpty()))YLink(word("恢复自动合计","自動集計に戻す"),{
+                        update(d.allocate(d.rows,currency,reset=true).copy(singleTarget=d.singleTarget),follow=true)
+                    },Modifier.testTag("repay-reset-totals"))
+                    if(d.paidEdited && sameCurrency && !d.debitObserved && d.existing==null && statementSeed==null)
+                        YLink(word("按组成更新实扣","内訳から実出金額を更新"),{update(d.copy(paidManual=false),follow=true)},Modifier.testTag("repay-follow-parts"))
                 }
-                YText(receiptLabel+"  "+display(receipt),15,bold=true)
-            }
-            if(d.rows.isNotEmpty()&&!d.periodOnly) {
-                val total=sumAmounts(currency,listOf(d.principal,d.interest,d.fee))
-                val assigned=sumAmounts(currency,d.rows.flatMap{listOf(it.principal,it.interest,it.fee)})
-                fun minor(value:String)=runCatching{money(account.currency,value)?.minor}.getOrNull()
-                fun difference(left:String,right:String):String? {
-                    val diff=(minor(left)?:return null)-(minor(right)?:return null)
-                    return if(diff==0L)null else Money(currency,diff).display()
-                }
-                difference(total,assigned)?.let{YText(word("组成减去分配合计","内訳と充当合計の差額")+"  "+it,12,color=LocalYohaku.current.warm)}
-                difference(receipt,total)?.let{YText(word("实收减去组成合计","受取額と内訳合計の差額")+"  "+it,12,color=LocalYohaku.current.warm)}
-                if(sameCurrency)difference(d.paid,sumAmounts(currency,listOf(receipt,d.sourceFee.ifBlank{"0"})))?.let{
-                    YText(word("实扣扣除实收及付款端费用后相差","実出金額と受取額・出金側手数料の差額")+"  "+it,12,color=LocalYohaku.current.warm)
-                }
-                if(unresolvedRows.isNotEmpty())YText(word("以下项目待补","未入力の項目")+"\n"+unresolvedRows.joinToString("\n"),12,color=LocalYohaku.current.warm)
-                if(d.manualReceipt || d.enteredComponents.isNotEmpty())YLink(word("恢复按分配自动合计","充当額の自動集計に戻す"),{
-                    update(d.allocate(d.rows,currency,reset=true).copy(singleTarget=d.singleTarget),follow=true)
-                },Modifier.testTag("repay-reset-totals"))
-                if(d.paidEdited && sameCurrency && !d.debitObserved && d.existing==null && statementSeed==null)
-                    YLink(word("按实收和付款端费用更新实扣","受取額と出金側手数料から実出金額を更新"),{update(d.copy(paidManual=false),follow=true)})
             }
             if(needsConfirmation)YText(word("扣款信息已变更，请重新确认平台明细。","引落情報が変わりました。返済先の明細を再確認してください。"),12,color=LocalYohaku.current.warm)
-            if(early)YText(repaymentTypeLabel(RepaymentType.valueOf(d.type))+" · "+
-                if(d.confirmed)word("已核对平台明细","返済先の明細を確認済み") else word("请按平台金额核对各期息费","各回の利息・手数料を明細と照合してください"),12)
-            if(settlementRows.isNotEmpty()) {
-                YButton(word("选择免息费结清的期次","利息・手数料なしで完済する回を選択"),{waiving=true;details=true},Modifier.fillMaxWidth().testTag("repay-waive"))
-                val count=d.rows.count{it.settleBill}
-                if(count>0)YText(word("按实付息费结清 $count 期","実際の利息・手数料で $count 回分を完済")+
-                    if(d.confirmed)"" else word("，请确认平台明细。","。返済先の明細を確認してください。"),12,color=LocalYohaku.current.accent)
+        }
+        val basisMode=if(d.cashOnly)2 else if(d.confirmed)1 else 0
+        val basisNames=listOf(word("按账单推算","請求から計算"),word("按平台明细","返済先の明細"),word("只记扣款","引落のみ"))
+        fun short(value:String)=runCatching{money(account.currency,value)?.display()}.getOrNull()?:"?"
+        val charges=sumAmounts(currency,listOf(d.interest,d.fee))
+        YDisclosure(word("付款组成","支払いの内訳"),details,{details=!details},Modifier.anchor("basis"),toggleTag="finance-repay-details",
+            summary=basisNames[basisMode]+if(d.cashOnly){if(d.principal.isNotBlank()||d.received.isNotBlank())word(" · 已填写"," · 入力あり") else ""} else word(" · 本金 ${short(d.principal)} · 息费 ${short(charges)}"," · 元金 ${short(d.principal)} · 利息等 ${short(charges)}")){
+            YSegments(basisNames.withIndex().map{it.index to it.value},basisMode,{mode->
+                update(d.copy(confirmationChoice=mode==1,cashOnly=mode==2,platformDate=if(mode==1)d.platformDate?:initialDate else null))
+            },Modifier.testTag("repay-basis"),tag="repay-basis")
+            Issue("basis")
+            if(d.cashOnly)YText(word("保存后不会减少欠款","保存しても債務は減りません"),13,color=LocalYohaku.current.warm)
+            else {
+                val unknownParts=listOf(d.principal,d.interest,d.fee).any{it.isBlank()}
+                val fields=d.confirmed||editParts||unknownParts||d.enteredComponents.isNotEmpty()||d.receiptEntered||!sameCurrency
+                if(currentSuggestion?.split==false)YText(word("账单的利息和费用未知，请按实际填写。","請求の利息・手数料が不明です。実際の額を入力してください。"),12,color=LocalYohaku.current.warm)
+                if(!fields){
+                    RecordFacts(listOf(word("本金","元金") to short(d.principal),word("利息","利息") to short(d.interest),word("费用","手数料") to short(d.fee)))
+                    YLink(word("修改","修正"),{editParts=true},Modifier.testTag("repay-edit-parts"))
+                }else {
+                    val follow=d.rows.isNotEmpty()||d.settlePool
+                    Column(Modifier.anchor("received")){
+                        YField(word("平台实际收到","返済先の実受取額")+" · "+account.currency,receipt,{if(it!=receipt)update(d.copy(received=it,suggestedReceipt=false,receiptEntered=true,explainedInSource=""),follow=true)},numeric=true,
+                            placeholder=if(!d.confirmed)word("本金＋利息＋费用（自动）","元金＋利息＋手数料（自動）") else null)
+                        Issue("received")
+                    }
+                    Column(Modifier.anchor("principal")){
+                        YField(word("清偿本金","返済元金")+" · "+account.currency,d.principal,{if(!d.settlePool)update(d.copy(principal=it,enteredComponents=d.enteredComponents+"principal"),follow=follow)},numeric=true,readOnly=d.settlePool)
+                        Issue("principal")
+                    }
+                    Column(Modifier.anchor("interest")){
+                        YField(word("实付利息","実支払利息")+" · "+account.currency,d.interest,{update(d.copy(interest=it,interestManual=true,interestDerived=false,enteredComponents=d.enteredComponents+"interest"),follow=follow)},numeric=true)
+                        Issue("interest")
+                    }
+                    Column(Modifier.anchor("fee")){
+                        YField(word("平台费用","返済先手数料")+" · "+account.currency,d.fee,{update(d.copy(fee=it,enteredComponents=d.enteredComponents+"fee"),follow=follow)},numeric=true)
+                        Issue("fee")
+                    }
+                }
+                if(account.currency!=s.book.currency)YField(word("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · "+s.book.currency,d.feeBase,{update(d.copy(feeBase=it))},numeric=true)
+                if(d.confirmed)YDateFields(listOf(YDateField("platform",word("平台确认日","返済先の確認日"),d.platformDate?:d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(platformDate=v))},group="platform")
+            }
+            val filled=listOf(d.sourceFee,d.explainedInSource,d.paymentEvidence,d.sourceFeeBase).count{it.isNotBlank()}+(if(d.clearingDate!=d.date)1 else 0)
+            YDisclosure(word("更多明细","その他の明細"),moreParts,{moreParts=!moreParts},toggleTag="repay-more-parts",
+                summary=if(filled>0)word("已填 $filled 项","$filled 件入力済み") else ""){
+                YField(word("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · "+sourceCurrency,d.sourceFee,{update(d.copy(sourceFee=it),follow=d.rows.isNotEmpty()&&!d.periodOnly)},numeric=true,placeholder=if(sameCurrency)"0" else null)
+                if(sourceCurrency!=s.book.currency)YField(word("付款端费用统计金额","出金側手数料の集計額")+" · "+s.book.currency,d.sourceFeeBase,{update(d.copy(sourceFeeBase=it))},numeric=true)
+                if(!sameCurrency)YField(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額")+" · "+sourceCurrency,d.explainedInSource,{update(d.copy(explainedInSource=it))},numeric=true)
+                YField(word("付款核对凭据","支払照合の根拠"),d.paymentEvidence,{update(d.copy(paymentEvidence=it))})
+                Column(Modifier.testTag("finance-repay-clearing-date")) { YDateFields(listOf(YDateField("clearingDate",word("清偿生效日","返済の適用日"),d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(clearingDate=v))},group="clearing") }
             }
         }
-        if(d.periodOnly)YLink(word("已分配到本期 · 修改归属","期間に充当済み・帰属を変更"),{update(d.copy(periodOnly=false));multiple=true})
-        YActionRow {
-            YButton(word("清偿组成（按账单推导）","返済内訳（請求から算出）")+if(details)" −"else" +",{details=!details},Modifier.testTag("finance-repay-details"))
-            YButton(word("关联已有付款或转账","既存の支払・振替に関連付け")+if(links)" −"else" +",{links=!links},Modifier.testTag("finance-repay-link-existing"))
-            YButton(word("分配到多个目标","複数の対象へ充当")+if(multiple)" −"else" +",{multiple=!multiple},Modifier.testTag("finance-repay-multiple-targets"))
-            YButton(word("还款类型与备注","返済種別・メモ")+if(other)" −"else" +",{other=!other},Modifier.testTag("finance-repay-other"))
-        }
-        if(details) {
-            YToggle(word("这是平台给出的明细","返済先が提示した明細です"),d.confirmed,{
-                update(d.copy(confirmationChoice=it,cashOnly=false,platformDate=if(it)d.platformDate?:initialDate else null))
-            },Modifier.testTag("finance-repay-cleared"))
-            YToggle(word("只记录付款","支払のみ記録"),d.cashOnly,{update(d.copy(cashOnly=it,confirmationChoice=if(it)false else d.confirmationChoice))})
-            if(d.singleTarget==true && d.rows.size==1){
-                val a=d.rows.single()
-                if(a.billId in settlementRows)SettlementToggle(a){update(d.copy(rows=listOf(it)))}
-                CreditEvidenceFields(a,account.currency,contractOrder(a.billId),currentSuggestion.takeIf{bills.find{b->b.id==a.billId}?.confirmed==true}){v->update(d.copy(rows=listOf(v),principal=v.principal,interest=v.interest,fee=v.fee))}
-                if(a.credited.isNotBlank())YButton(word("只确认归属，清偿组成待补","帰属のみ確認・返済内訳は保留"),{
-                    update(d.copy(rows=listOf(a.copy(principal="",interest="",fee="")),principal="",interest="",fee="",
-                        received="",suggestedReceipt=false,receiptEntered=false,interestDerived=false,confirmationChoice=false,enteredComponents=emptySet()))
-                },Modifier.fillMaxWidth())
+        val assignedTotal=sumAmounts(currency,d.rows.flatMap{listOf(it.principal,it.interest,it.fee)})
+        YDisclosure(word("账单","請求"),multiple,{multiple=!multiple},toggleTag="finance-repay-multiple-targets",
+            summary=if(d.periodOnly)word("归入本期","今回の期間に充当") else if(d.singleTarget!=true&&d.rows.isNotEmpty())listOfNotNull(word("${d.rows.size} 项","${d.rows.size} 件"),minor(assignedTotal)?.let{Money(currency,it).display()}).joinToString(" · ") else targetName){
+            if(d.periodOnly){
+                YText(word("已归入本期，未指定账单","今回の期間に充当済み・請求は未指定"),13)
+                YLink(word("改为指定账单","請求を指定する"),{update(d.copy(periodOnly=false))},Modifier.testTag("repay-leave-period"))
             }
-            if(currentSuggestion?.split==false)YText(word("账单利息/费用未知，请按实际组成填写。","請求の利息・手数料が不明です。実際の内訳を入力してください。"),11,color=LocalYohaku.current.warm)
-            YText(word("未知留空，已知为零填 0。实扣与组成不同的部分留在这笔付款上待查；取得凭据后可编辑原付款补齐。","不明は空欄、判明したゼロは0を入力。実出金と内訳の差額はこの支払に残ります。根拠が揃ったら元の支払を編集できます。"),11)
-            YField(word("平台实际收到","返済先の実受取額")+" · "+account.currency,receipt,{if(it!=receipt)update(d.copy(received=it,suggestedReceipt=false,receiptEntered=true,explainedInSource=""),follow=true)},numeric=true,
-                placeholder=if(!d.confirmed && !d.cashOnly)word("本金＋利息＋费用（自动）","元金＋利息＋手数料（自動）") else null)
-            YField(word("清偿本金","返済元金")+" · "+account.currency,d.principal,{update(d.copy(principal=it,enteredComponents=d.enteredComponents+"principal"),follow=d.rows.isNotEmpty())},numeric=true)
-            YField(word("实付利息","実支払利息")+" · "+account.currency,d.interest,{update(d.copy(interest=it,interestManual=true,interestDerived=false,enteredComponents=d.enteredComponents+"interest"),follow=d.rows.isNotEmpty())},numeric=true)
-            YField(word("平台费用","返済先手数料")+" · "+account.currency,d.fee,{update(d.copy(fee=it,enteredComponents=d.enteredComponents+"fee"),follow=d.rows.isNotEmpty())},numeric=true)
-            if(account.currency!=s.book.currency)YField(word("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · "+s.book.currency,d.feeBase,{update(d.copy(feeBase=it))},numeric=true)
-            YField(word("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · "+sourceCurrency,d.sourceFee,{update(d.copy(sourceFee=it),follow=d.rows.isNotEmpty()&&!d.periodOnly)},numeric=true,placeholder=if(sameCurrency)"0" else null)
-            if(!sameCurrency)YField(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額")+" · "+sourceCurrency,d.explainedInSource,{update(d.copy(explainedInSource=it))},numeric=true)
-            YField(word("付款核对凭据","支払照合の根拠"),d.paymentEvidence,{update(d.copy(paymentEvidence=it))})
-            if(sourceCurrency!=s.book.currency)YField(word("付款端费用统计金额","出金側手数料の集計額")+" · "+s.book.currency,d.sourceFeeBase,{update(d.copy(sourceFeeBase=it))},numeric=true)
-            Column(Modifier.testTag("finance-repay-clearing-date")) { YDateFields(listOf(YDateField("clearingDate",word("清偿生效日","返済の適用日"),d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(clearingDate=v))},group="clearing") }
+            val principalLeft=if(d.settlePool)null else minor(d.principal)?.let{all->minor(sumAmounts(currency,d.rows.map{it.principal}))?.let{all-it}?:all.takeIf{d.rows.isEmpty()}}
+            if(principalLeft!=null&&principalLeft>0)YText(word("${Money(currency,principalLeft).display()} 本金未分配，不会自动结清账单","元金 ${Money(currency,principalLeft).display()} は未充当です。請求は自動で精算されません"),13,Modifier.testTag("repay-unassigned"),color=LocalYohaku.current.warm)
+            if(d.settlePool&&d.rows.isNotEmpty())YText(word("其余本金归入循环计划","残りの元金は循環プランに充当します"),13)
+            d.rows.forEachIndexed{i,a->
+                val target=proposalRows.find{it.bill.id==a.billId}
+                val total=minor(sumAmounts(currency,listOf(a.principal,a.interest,a.fee)))
+                val open=openRow==i||d.singleTarget==true
+                @Composable fun body(){
+                    Issue("row-$i")
+                    target?.let{row->BillAllocationHints(s,row,a,currency,!a.settleBill,{value->row(i,a.copy(principal=amount(account.currency,value)))}){next->
+                        keepDraft=true;correctedBill=next;correcting=row.bill.id
+                    }}
+                    if(a.billId in settlementRows)SettlementToggle(a){if(d.singleTarget==true)update(d.copy(rows=listOf(it))) else row(i,it)}
+                    if(d.singleTarget!=true){
+                        YField(word("分配本金","充当元金"),a.principal,{row(i,a.copy(principal=it))},numeric=true)
+                        YField(word("分配利息","充当利息"),a.interest,{row(i,a.copy(interest=it))},numeric=true)
+                        YField(word("分配费用","充当手数料"),a.fee,{row(i,a.copy(fee=it))},numeric=true)
+                    }
+                    var more by remember(a.billId){mutableStateOf(false)}
+                    YDisclosure(word("更多","その他"),more,{more=!more},toggleTag="repay-row-more-$i",summary=listOfNotNull(contracts.find{it.id==a.contractId&&a.billId!=null}?.name,a.credited.takeIf{it.isNotBlank()}).joinToString(" · ")){
+                        if(contracts.isNotEmpty()&&a.billId!=null)YSelect(word("目标合同","対象の契約"),a.contractId,listOf(null to word("不指定","指定なし"))+contracts.map{it.id as String? to it.name},{id->
+                            val changed=a.copy(contractId=id,credited="",creditEvidence="")
+                            if(d.singleTarget==true)update(d.copy(rows=listOf(changed))) else row(i,changed)
+                        })
+                        val confirmed=suggestion(a.billId).takeIf{bills.find{b->b.id==a.billId}?.confirmed==true}
+                        CreditEvidenceFields(a,account.currency,contractOrder(a.billId),confirmed){v->
+                            if(d.singleTarget==true)update(d.copy(rows=listOf(v),principal=v.principal,interest=v.interest,fee=v.fee)) else row(i,v)}
+                        if(d.singleTarget==true && a.credited.isNotBlank())YButton(word("只确认归属，清偿组成待补","帰属のみ確認・返済内訳は保留"),{
+                            update(d.copy(rows=listOf(a.copy(principal="",interest="",fee="")),principal="",interest="",fee="",
+                                received="",suggestedReceipt=false,receiptEntered=false,interestDerived=false,confirmationChoice=false,enteredComponents=emptySet()))
+                        },Modifier.fillMaxWidth())
+                        if(d.singleTarget==true)YButton(word("单独填写分配额","充当額を個別に入力"),{update(d.copy(singleTarget=false,allocationsEdited=true));openRow=0},Modifier.testTag("finance-repay-independent"),haptic=Haptic.ToggleOn)
+                    }
+                    if(!d.settlePool)YLink(word("移除","外す"),{openRow=null;allocate(d.rows.filterIndexed{n,_->n!=i})},Modifier.testTag("repay-row-remove-$i"),danger=true)
+                }
+                Column(Modifier.fillMaxWidth().anchor("row-$i").testTag("finance-repay-allocation-$i")){
+                    if(d.singleTarget==true)Column(verticalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.ui.unit.Dp(14f))){body()}
+                    else YDisclosure(rowName(a),open,{openRow=if(open)null else i},toggleTag="finance-repay-row-$i",
+                        summary=if(true in missing(a))word("待补：","未入力：")+missingText(i) else (if(a.settleBill)word("结清 ","完済 ") else word("分配 ","充当 "))+(total?.let{Money(currency,it).display()}?:"—")){body()}
+                }
+            }
+            if(!early&&!d.settlePool)YButton(word("选择账单","請求を選ぶ"),{choosing=true},Modifier.fillMaxWidth().testTag("repay-pick-bills"),enabled=candidates.isNotEmpty()||contracts.isNotEmpty())
         }
-        if(details && d.confirmed)YDateFields(listOf(YDateField("platform",word("平台确认日","返済先の確認日"),d.platformDate?:d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(platformDate=v))},group="platform")
-        if(links) {
+        val transfers=s.transfers.filter{it.toAccountId==d.source&&it.eventId in s.visibleById}
+        val reused=d.existing?.let{s.visibleById[it]}
+        YDisclosure(word("关联","関連付け"),links,{links=!links},toggleTag="finance-repay-link-existing",summary=listOfNotNull(
+            reused?.takeIf{eventId==null}?.let{it.merchant.ifBlank{word("已有付款","既存の支払")}+" · "+md(it.date)},d.linkedTransfer?.let{transferLabel(s,it)}).ifEmpty{listOf(word("无","なし"))}.joinToString(" / ")) {
             if(eventId==null) {
-                val candidates=s.visibleEvents.mapNotNull{e->
+                val payments=s.visibleEvents.mapNotNull{e->
                     if(e.kind !in listOf(EntryKind.EXPENSE.name,EntryKind.REPAYMENT.name) || s.repayments.any{it.eventId==e.id} || funds.none{it.id==e.accountId})return@mapNotNull null
                     val debit=s.storedPostingsByEvent[e.id].orEmpty().singleOrNull{it.accountId==e.accountId && it.confirmed && it.deltaMinor== -s.accountMoney(e).minor}
                     debit?.let{e to it}
                 }
                 YSelect(word("付款来源","支払の記録"),d.existing,listOf(null to word("记录新的实际付款","新しい支払を記録"))+
-                    candidates.map{(e,p)->e.id as String? to (p.date+" · "+e.merchant+" · "+s.accountMoney(e).display())},{id->
-                    val payment=candidates.firstOrNull{it.first.id==id}
+                    payments.map{(e,p)->e.id as String? to (p.date+" · "+e.merchant+" · "+s.accountMoney(e).display())},{id->
+                    val payment=payments.firstOrNull{it.first.id==id}
                     val event=payment?.first
                     val debit=payment?.second
                     update(d.copy(existing=id,eventRevision=event?.revision,source=event?.accountId?:d.source,paid=debit?.let{amount(it.currency,-it.deltaMinor)}?:d.paid,
@@ -545,51 +638,59 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         sourceFee=if(event?.accountId==d.source)d.sourceFee else "",sourceFeeBase=if(event?.accountId==d.source)d.sourceFeeBase else ""))
                     details=true
                 })
-            }else YText(word("编辑原付款，保留记录编号；不会重复扣款。","元の支払を編集し、記録IDを保持。重複出金はしません。"),11)
-            if(d.existing!=null)YText(word("保留已有付款编号与原扣款，请核对账户、日期和金额。","既存支払のID・出金を保持。口座・日付・金額をご確認ください。"),11)
-            val transfers=s.transfers.filter{it.toAccountId==d.source&&s.visibleEvents.any{e->e.id==it.eventId}}
-            YSelect(word("关联先前换汇 / 转账","先行する両替・振替に関連付け"),d.linkedTransfer,listOf(null to word("不关联 / 直接付款","関連なし・直接支払"))+transfers.map{it.eventId as String? to (s.events.first{e->e.id==it.eventId}.date+" · "+it.eventId.take(8))},{update(d.copy(linkedTransfer=it))})
-        }
-        if(multiple) {
-            if(candidates.isNotEmpty())YButton(word("按扣款日或计划选择账单","引落日・プラン別に請求を選ぶ"),{choosing=true},Modifier.fillMaxWidth().testTag("repay-pick-bills"))
-            YText(word("单目标沿用上面的组成；启用独立分配后可分别填写各目标。未分配本金不会自动结清账单。","単一対象は上の内訳を使用。個別充当を有効にすると対象別に入力できます。未充当元金で請求を自動精算しません。"),11)
-            if(d.singleTarget==true)YButton(word("启用独立分配","個別充当を有効にする"),{update(d.copy(singleTarget=false))},Modifier.testTag("finance-repay-independent"),haptic=Haptic.ToggleOn)
-            else d.rows.forEachIndexed{i,a->FinancialRepaymentSummary(word("分配目标 ${i+1}","充当先 ${i+1}"),"finance-repay-allocation-$i") {
-                if(d.rows.size>4 && a.billId!=null){
-                    var expanded by remember(a.billId){mutableStateOf(false)}
-                    val target=candidates.find{it.bill.id==a.billId}
-                    YLink((target?.let(::label)?:a.billId)+if(expanded)" −" else " +",{expanded=!expanded})
-                    if(!expanded){
-                        val total=sumAmounts(currency,listOf(a.principal,a.interest,a.fee))
-                        YText((if(a.settleBill)word("提前结清","繰上完済") else word("本次分配","今回の充当額"))+" · "+
-                            (money(account.currency,total)?.display()?:word("待补齐","要入力")),13)
-                        return@FinancialRepaymentSummary
-                    }
-                }
-                YSelect(word("目标账单","対象の請求"),a.billId,listOf(null to word("不指定账单","請求を指定しない"))+candidates.filter{it.bill.id==a.billId || it.bill.id !in selectedIds}.map{it.bill.id as String? to label(it)},{id->row(i,allocation(id))})
-                if(a.billId in settlementRows)SettlementToggle(a){row(i,it)}
-                if(contracts.isNotEmpty())YSelect(word("目标合同","対象の契約"),a.contractId,listOf(null to word("按账单关联 / 不指定","請求の関連先・指定なし"))+contracts.map{it.id as String? to it.name},{row(i,a.copy(contractId=it,credited="",creditEvidence=""))})
-                CreditEvidenceFields(a,account.currency,contractOrder(a.billId),suggestion(a.billId).takeIf{bills.find{b->b.id==a.billId}?.confirmed==true}){row(i,it)}
-                YField(word("分配本金","充当元金"),a.principal,{row(i,a.copy(principal=it))},numeric=true)
-                YField(word("分配利息","充当利息"),a.interest,{row(i,a.copy(interest=it))},numeric=true)
-                YField(word("分配费用","充当手数料"),a.fee,{row(i,a.copy(fee=it))},numeric=true)
-                YButton(word("移除此分配","この充当を削除"),{allocate(d.rows.filterIndexed{n,_->n!=i})},enabled=!busy)
-            }}
-            YActionRow {
-                YButton(word("＋ 添加清偿目标","＋ 充当先を追加"),{allocate(d.rows+AllocationDraft())},Modifier.testTag("finance-repay-add-allocation"),enabled=!busy)
             }
+            if(d.existing!=null)YText(word("不会重复扣款","重複して出金しません"),12)
+            YSelect(word("先前的换汇或转账","先行する両替・振替"),d.linkedTransfer,listOf(null to word("不关联","関連付けない"))+transfers.map{it.eventId as String? to transferLabel(s,it.eventId)},{update(d.copy(linkedTransfer=it))},Modifier.testTag("repay-linked-transfer"))
         }
-        if(other) {
-            YSelect(word("还款类型","返済種別"),d.type,RepaymentType.entries.map{it.name to repaymentTypeLabel(it)},{update(d.copy(type=it).let{next->
-                if(it in listOf("EARLY","SETTLEMENT")) { if(statementSeed==null)next.earlyDate(initialDate) else next }
-                else next.copy(rows=next.rows.map{a->a.copy(settleBill=false)})
-            })})
+        YDisclosure(word("备注","メモ"),other,{other=!other},toggleTag="finance-repay-other",summary=d.note){
             YField(word("备注","メモ"),d.note,{update(d.copy(note=it))})
         }
 
         FinancialDraftNotice()
         statementSeed?.let{StatementFundingSource(s,it)}
     }
+}
+
+/** A transfer or exchange named by its day, accounts and amount. */
+@Composable internal fun transferLabel(s:BookSnapshot,eventId:String):String {
+    val transfer=s.transfers.firstOrNull{it.eventId==eventId}
+    val event=s.visibleById[eventId]
+    if(transfer==null||event==null)return word("记录已移入回收站","記録はごみ箱にあります")
+    fun name(id:String)=s.accounts.firstOrNull{it.id==id}?.name?:"—"
+    return md(transfer.fromDate)+" · "+name(event.accountId)+" → "+name(transfer.toAccountId)+" · "+Money(Currency.valueOf(transfer.toCurrency),transfer.toMinor).display()
+}
+
+/** What stops this share from fitting the bill: a refund not yet in it, or an amount above what it still asks for. */
+@Composable private fun BillAllocationHints(s:BookSnapshot,row:FinancialStatementRow,a:AllocationDraft,currency:Currency,limited:Boolean,onPrincipal:(Long)->Unit,onRaise:(KnownBillDraft)->Unit) {
+    fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
+    val refunded=row.plan.sourceEventId?.let{s.confirmedRefunds[it]}.orEmpty().filter{it.id in s.visibleById}.sumOf{refund->
+        s.storedPostingsByEvent[refund.id].orEmpty().filter{it.confirmed&&it.accountId==row.plan.accountId}.sumOf{-it.deltaMinor}}
+    val gross=row.plan.sourceEventId?.let{s.visibleById[it]}?.let{s.accountMoney(it).minor}
+    val owed=row.outstanding.principalMinor
+    // A recalculated bill already leaves the refund out; one that was confirmed or paid keeps the full purchase.
+    if(refunded>0&&owed!=null&&row.plan.mode=="SINGLE"&&row.bill.principalMinor==gross) {
+        val left=(owed-refunded).coerceAtLeast(0)
+        YLink(word("含退款 −${Money(currency,refunded).display()}，可抵 ${Money(currency,left).display()}","返金 −${Money(currency,refunded).display()} を含む・充当可能 ${Money(currency,left).display()}"),
+            {onPrincipal(left)},Modifier.testTag("repay-refund-${row.bill.id}"))
+    }
+    if(!limited||row.outstanding.feeUnknown)return
+    val principal=minor(a.principal)?:return
+    val interest=minor(a.interest)?:return
+    val fee=minor(a.fee)?:return
+    val due=row.outstanding.totalMinor
+    val overPrincipal=owed?.let{(principal-it).coerceAtLeast(0)}?:0
+    val overFee=row.outstanding.feeMinor?.let{(interest+fee-it).coerceAtLeast(0)}?:0
+    val over=principal+interest+fee-due
+    if(over<=0&&overPrincipal==0L&&overFee==0L)return
+    val nextPrincipal=row.bill.principalMinor?.plus(overPrincipal)
+    val nextFee=row.bill.feeMinor?.plus(overFee)
+    val next=if(nextPrincipal!=null&&nextFee!=null)nextPrincipal+nextFee else row.bill.totalMinor+over.coerceAtLeast(0)
+    fun plain(value:Long)=Money(currency,value).decimal.toPlainString()
+    YText(if(over>0)word("比账单待付多 ${Money(currency,over).display()}","請求の未払額より ${Money(currency,over).display()} 多い")
+        else word("本金或息费超过账单","元金または利息・手数料が請求を超えています"),13,Modifier.testTag("repay-over-${row.bill.id}"),color=LocalYohaku.current.warm)
+    YButton(word("把账单改为 ${Money(currency,next).display()}","請求を ${Money(currency,next).display()} に修正"),{
+        onRaise(KnownBillDraft(row.bill.date,plain(next),nextPrincipal?.let(::plain).orEmpty(),nextFee?.let(::plain).orEmpty(),row.bill.paymentAccountId))
+    },Modifier.testTag("repay-raise-${row.bill.id}"))
 }
 
 @Composable private fun CreditEvidenceFields(a:AllocationDraft,currency:String,order:AllocationOrder?,suggestion:RepaymentSuggestion?,onChange:(AllocationDraft)->Unit){
@@ -617,32 +718,4 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 @Composable private fun SettlementToggle(row:AllocationDraft,change:(AllocationDraft)->Unit){
     YToggle(word("按本次实付息费结清本期","今回の利息・手数料でこの回を完済"),row.settleBill,
         {change(row.copy(settleBill=it))},Modifier.testTag("repay-settle-"+row.billId))
-}
-
-@Composable private fun RepaymentBillPicker(
-    candidates:List<FinancialStatementRow>,initial:Set<String>,label:(FinancialStatementRow)->String,
-    close:()->Unit,waive:Boolean=false,apply:(Set<String>)->Unit
-){
-    var selected by remember{mutableStateOf(initial)}
-    var byPlan by remember{mutableStateOf(false)}
-    val title=if(waive)word("免息费结清","利息・手数料の免除") else word("选择还款账单","返済する請求を選択")
-    FinancialFlow(title,0,close,close,actions={
-        YButton((if(waive)word("将所选期次息费设为 0","選んだ回の利息・手数料を 0 にする") else word("使用所选账单","選んだ請求を反映"))+" · ${selected.size}",
-            {apply(selected)},Modifier.fillMaxWidth().testTag("repay-picker-apply"),primary=true,enabled=!waive||selected.isNotEmpty())
-    }){
-        if(waive)YText(word("仅选择平台已免除剩余息费、且本次付清剩余本金的期次。此前已付息费保留。","残りの利息・手数料が免除され、残元金を全額支払う回を選択してください。過去の支払分は残ります。"),13)
-        YToggle(word("按计划分组","プラン別に表示"),byPlan,{byPlan=it},Modifier.testTag("repay-picker-by-plan"))
-        candidates.groupBy{if(byPlan)it.plan.id else it.bill.date}.forEach{(key,group)->
-            val ids=group.map{it.bill.id}
-            val heading=if(byPlan)group.first().plan.name else key
-            FinancialRepaymentSummary(heading,"repay-picker-group-$key"){
-                if(group.size>1)YToggle(word("全选本组 · ${ids.size} 期","グループを全選択・${ids.size} 回分"),selected.containsAll(ids),
-                    {selected=if(it)selected+ids else selected-ids.toSet()},Modifier.testTag("repay-picker-all-$key"))
-                group.forEach{row->
-                    val id=row.bill.id
-                    YToggle(label(row),id in selected,{selected=if(it)selected+id else selected-id},Modifier.testTag("repay-picker-$id"),labelSize=13)
-                }
-            }
-        }
-    }
 }

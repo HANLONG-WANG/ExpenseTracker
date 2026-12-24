@@ -61,7 +61,7 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         debtAttentionItems(a,f,summary,asOf).groupBy{it.reason}.forEach{(reason,rows)->
             add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,name=rows.size.toString()))
         }
-        if(repaymentPrincipalNeedingAllocation(f,a.id,stalePlanIds)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
+        if(repaymentPrincipalNeedingAllocation(f,a.id)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
     }
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}
     timeline.steps.map{it.item}.filter{item->

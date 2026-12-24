@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -20,8 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.haptics.*
 import com.yohaku.expensetracker.ui.theme.LocalYohaku
 
-/** One selectable record: an index line with a square proof mark, a slip circled by hand, a drawer tile with a coat button. */
-@Composable internal fun EntryChoiceRow(title:String,detail:String,amount:String?,chosen:Boolean,onSelect:()->Unit,modifier:Modifier=Modifier) {
+/** One selectable record, alone or, with [multiple], ticked together with others: an index line with a square proof mark, a slip circled by hand, a drawer tile with a coat button. */
+@Composable internal fun EntryChoiceRow(title:String,detail:String,amount:String?,chosen:Boolean,onSelect:()->Unit,modifier:Modifier=Modifier,multiple:Boolean=false) {
     val t=LocalYohaku.current
     val haptics=LocalHaptics.current
     val objects=t.id=="objects";val journal=t.id=="journal"
@@ -36,7 +37,8 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
             if(chosen)drawLine(t.ink,Offset(1.5.dp.toPx(),0f),Offset(1.5.dp.toPx(),size.height),3.dp.toPx())
         }.padding(start=if(chosen)12.dp else 0.dp)
     }
-    Row(modifier.fillMaxWidth().selectable(chosen,role=Role.RadioButton){if(!chosen)haptics.perform(Haptic.Select);onSelect()}.then(frame).heightIn(min=56.dp).padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().then(if(multiple)Modifier.toggleable(chosen,role=Role.Checkbox){haptics.perform(if(it)Haptic.ToggleOn else Haptic.ToggleOff);onSelect()}
+        else Modifier.selectable(chosen,role=Role.RadioButton){if(!chosen)haptics.perform(Haptic.Select);onSelect()}).then(frame).heightIn(min=56.dp).padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         when {
             objects->Box(Modifier.size(18.dp).border(1.dp,Color(0xffb98a60),CircleShape).padding(4.dp).background(if(chosen)Color(0xffb97550)else Color.Transparent,CircleShape))
             journal->Box(Modifier.size(18.dp).rotate(-5f).drawBehind{drawOval(if(chosen)t.warm else t.line,style=Stroke(1.4.dp.toPx()))},contentAlignment=Alignment.Center){if(chosen)YText("✓",14,color=t.warm,lineHeightMultiplier=1f)}

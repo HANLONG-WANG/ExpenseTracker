@@ -83,7 +83,7 @@ class FinancialPoolTest {
             assertEquals(1736L,(preview.calculation as Calculation.Ready).value.first().period.feeMinor)
             val plan=r.commitFinancialPrediction(preview)!!
             assertFalse(r.financialPredictionStale(x.s(),x.f(),x.f().plans.first{it.id==plan}))
-            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a,emptySet()))
+            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
             val ids=x.f().bills.map{it.id}
             val extra=r.saveEntry(x.b,x.draft("30000","2026-10-28"))
             var f=x.f();assertEquals(ids,f.bills.filter{it.active}.map{it.id})
@@ -97,8 +97,8 @@ class FinancialPoolTest {
             f=x.f();assertEquals(first,f.bills.first{it.id==first.id});assertTrue(f.bills.first{it.number==2}.feeMinor!!<secondFee)
             assertEquals(145000L,x.s().balance(x.s().accounts.first{it.id==x.a}));assertEquals(170000L,x.s().balance(x.s().accounts.first{it.id==x.bank}))
             r.deleteEntry(x.b,extra);assertTrue(r.financialPredictionStale(x.s(),x.f(),x.f().plans.first{it.id==plan}))
-            val stale=x.f().plans.filter{r.financialPredictionStale(x.s(),x.f(),it)}.map{it.id}.toSet()
-            assertEquals(20000L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a,stale))
+            // The payment itself is unchanged, so its declared share survives the stale forecast.
+            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
             assertNull(x.s().financialAccountSummary(x.f(),x.a,"2026-10-15",setOf(plan)).rows.statementTotals().cashRequiredMinor)
             assertEquals(1,x.f().plans.count{it.origin=="POOL"});assertEquals(5,x.s().events.size)
             db.close();db=Room.databaseBuilder(context,YohakuDatabase::class.java,file).build();r=LedgerRepository(db,clock);x=x.copy(r=r)
@@ -218,7 +218,7 @@ class FinancialPoolTest {
                 assertTrue(recalculated.calculation is Calculation.Ready)
                 assertNotNull(r.commitFinancialPrediction(recalculated))
                 assertFalse(r.financialPredictionStale(x.s(),x.f(),x.f().plans.single()))
-                assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a,emptySet()))
+                assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
             }finally{db.close()}
         }
     }
@@ -229,17 +229,36 @@ class FinancialPoolTest {
             val input=FinancialRepaymentInput(x.bank,x.a,Money(Currency.JPY,1000),"2026-10-16",Money(Currency.JPY,1000),Money(Currency.JPY,1000),Money(Currency.JPY,0),Money(Currency.JPY,0),platformConfirmed=true,clearingDate="2026-10-16")
             val payment=r.commitFinancialLedger(r.previewRepayment(x.b,input))!!
             r.commitFinancialPrediction(r.previewFinancialPool(x.b,x.input(shares=mapOf(payment to 1000L))))
-            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a,emptySet()))
+            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
             val changed=r.previewRepayment(x.b,input.copy(eventId=payment,paid=Money(Currency.JPY,1500),received=Money(Currency.JPY,1500),principal=Money(Currency.JPY,1500)))
             assertEquals(1500L,changed.unallocatedPrincipalMinor)
             assertFalse(changed.planImpacts.single().updatesPrediction)
             assertTrue((changed.planImpacts.single().forecast!!.calculation as Calculation.Incomplete).fields.contains("pool.repaymentShare"))
             r.commitFinancialLedger(changed)
-            val f=x.f();val s=x.s();val stale=f.plans.filter{r.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
-            assertEquals(1500L,s.repaymentPrincipalNeedingAllocation(f,x.a,stale))
+            assertEquals(1500L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
             r.deleteEntry(x.b,payment)
             assertTrue(r.financialPredictionStale(x.s(),x.f(),x.f().plans.single()))
-            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a,x.f().plans.map{it.id}.toSet()))
+            assertEquals(0L,x.s().repaymentPrincipalNeedingAllocation(x.f(),x.a))
+        }finally{db.close()}
+    }
+    @Test fun settlementClearsThePoolAndItsPredictedInterestInOneStep()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val x=fixture(db);val r=x.r
+            fun yen(n:Long)=Money(Currency.JPY,n)
+            r.commitFinancialPrediction(r.previewFinancialPool(x.b,x.input()))
+            val first=x.f().bills.single{it.number==1}
+            val input=FinancialRepaymentInput(x.bank,x.a,yen(100900),"2026-10-21",yen(100900),yen(100000),yen(900),yen(0),platformConfirmed=true,clearingDate="2026-10-21",type=RepaymentType.SETTLEMENT,
+                allocations=listOf(RepaymentAllocationInput(first.id,null,10000,900,0,finalBillFeeMinor=900)))
+            val review=r.previewRepayment(x.b,input)
+            assertEquals(0L,review.unallocatedPrincipalMinor)
+            assertTrue(review.planImpacts.single().updatesPrediction)
+            r.commitFinancialLedger(review)
+            val s=x.s();val f=x.f()
+            assertEquals(0L,s.balance(s.accounts.first{it.id==x.a}))
+            assertTrue(f.bills.filter{it.active}.all{s.billOutstanding(it).settled})
+            assertEquals(0L,s.repaymentPrincipalNeedingAllocation(f,x.a))
+            assertFalse(r.financialPredictionStale(s,f,f.plans.single()))
         }finally{db.close()}
     }
 }

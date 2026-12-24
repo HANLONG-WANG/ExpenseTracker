@@ -26,6 +26,7 @@ import com.yohaku.expensetracker.ui.theme.*
     processing:Boolean=false, trial:Boolean=false,
     scrollState:ScrollState=rememberScrollState(),
     showActions:Boolean=true,
+    showSteps:Boolean=true,
     actions:@Composable ColumnScope.()->Unit,
     content:@Composable ColumnScope.()->Unit
 ) {
@@ -50,7 +51,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     YButton(word("关闭","閉じる"),onClose,Modifier.testTag("finance-flow-close"))
                 }
                 val labels=listOf(word("填写","入力"),if(trial)word("试算","試算")else if(processing)word("比较","比較")else word("预览","確認"))+if(processing)listOf(word("记录结果","結果を記録"))else emptyList()
-                when {
+                if(showSteps)when {
                     journal->Row(Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(bottom=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
                         YText(labels[step],14,color=t.accent)
                         YText("${step+1} / ${labels.size}",14,number=true)

@@ -77,7 +77,7 @@ class FinancialDraftEditorsTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag("field-$label").fetchSemanticsNodes().isNotEmpty()}
                 field.performScrollTo().performTextReplacement("1234.")
                 if(kind=="REPAY") {
-                    ui.onNodeWithTag("finance-repay-cleared").performScrollTo().performClick()
+                    ui.onNodeWithTag("repay-basis-1").performScrollTo().performClick()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").performScrollTo().performTextReplacement("1200")
                 }
                 if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").performScrollTo().performClick()
@@ -86,7 +86,7 @@ class FinancialDraftEditorsTest {
                 field.assertTextEquals("1234.")
                 if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").assertIsOff()
                 if(kind=="REPAY") {
-                    ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
+                    ui.onNodeWithTag("repay-basis-1").assertIsSelected()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")
                 }
                 ui.onNodeWithTag("financial-draft-discard").performScrollTo().performClick()

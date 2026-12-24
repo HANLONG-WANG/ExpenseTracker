@@ -47,11 +47,9 @@ private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,
         if(old==updated)null else FinancialCreditLimitChange(a,old,updated)
     }
     val impacts=financialPlanImpacts(state,next,change,contract,changedIds)
-    val updated=impacts.filter{it.updatesPrediction}.map{it.original.id}.toSet()
-    val unallocated=repay?.let{input->
-        val stale=nextFinance.plans.filter{it.id !in updated&&financialPredictionStale(next,nextFinance,it)}.map{it.id}.toSet()
-        next.repaymentPrincipalNeedingAllocation(nextFinance,input.debtAccountId,stale)
-    }?:0
+    // Other payments keep their own state; the preview only answers for the one being recorded.
+    val forecast=nextFinance.copy(plans=nextFinance.plans.map{p->impacts.firstOrNull{it.original.id==p.id&&it.updatesPrediction}?.forecast?.plan?:p})
+    val unallocated=change?.repayment?.let{next.unallocatedPrincipalByPayment(forecast,it.debtAccountId)[it.eventId]}?:0
     val firstPool=poolRequest?.let {
         require(borrow?.mode==FinanceMode.CREDIT_LINE && !borrow.opening && borrow.accountId==it.accountId && it.mode==borrow.mode && it.planId==null)
         prepareFinancialPool(state.copy(ledger=next,finance=nextFinance),it)
@@ -246,8 +244,10 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         val billPlan=bill?.let{b->f.plans.first{it.id==b.planId}}
         if(billPlan?.origin=="POOL"&&contractId!=null)require(f.contracts.firstOrNull{it.id==contractId}?.mode==billPlan.mode||f.poolArrangements(billPlan.id).any{change->json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson).contractId==contractId}){"此合同尚未并入该循环池，请先核对归属 / この契約はこの循環プールに未統合です。帰属を先に確認してください"}
         contractId?.let{id->require(f.contracts.any{it.id==id&&it.accountId==debt.id}){"合同不属于本债务账户 / 契約はこの債務口座のものではありません"}}
-        if(a.finalBillFeeMinor!=null)require(input.platformConfirmed && debt.type=="CREDIT" &&
-            input.type in setOf(RepaymentType.EARLY,RepaymentType.SETTLEMENT) && billPlan?.mode in setOf("SINGLE","INSTALLMENT")){
+        // Paying a pool off replaces the interest predicted for the period in progress, on cards and loans alike.
+        val poolSettled=input.type==RepaymentType.SETTLEMENT && billPlan?.origin in setOf("POOL","POOL_RETAINED")
+        if(a.finalBillFeeMinor!=null)require(input.platformConfirmed && (poolSettled || debt.type=="CREDIT" &&
+            input.type in setOf(RepaymentType.EARLY,RepaymentType.SETTLEMENT) && billPlan?.mode in setOf("SINGLE","INSTALLMENT"))){
             "请在提前还款或结清时确认该期平台明细 / 繰上返済・完済時に返済先の明細を確認してください"
         }
         val credit=a.credited
