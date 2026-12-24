@@ -90,9 +90,14 @@ import java.time.temporal.ChronoUnit
 
 /** The two totals, their difference, and the records or rows it comes from. */
 @Composable internal fun PeriodDifferenceNote(s:BookSnapshot,original:Long,local:Long,difference:PeriodDifference,currency:Currency) {
-    var open by rememberSaveable{mutableStateOf(false)}
     ReviewComparison(Money(currency,original).display(),Money(currency,local).display(),word("原件确定额","原本の確定額"),word("账本合计","帳簿の合計"))
     ReviewWarning(word("与原件相差 ${Money(currency,Math.abs(difference.totalMinor)).display()}，请先核对","原本との差額 ${Money(currency,Math.abs(difference.totalMinor)).display()}。先に照合してください"),Modifier.testTag("debit-difference"))
+    PeriodDifferenceParts(difference,currency)
+}
+
+/** The records and rows a difference comes from, once the two totals are already on screen. */
+@Composable internal fun PeriodDifferenceParts(difference:PeriodDifference,currency:Currency) {
+    var open by rememberSaveable{mutableStateOf(false)}
     val groups=listOf(word("只在原件里","原本のみ") to difference.originalOnly,word("只在账本里","帳簿のみ") to difference.ledgerOnly,word("金额不同","金額の違い") to difference.changed)
         .filter{it.second.isNotEmpty()}
     if(groups.isEmpty()&&difference.openingMinor==0L)return
