@@ -1,6 +1,9 @@
 package com.yohaku.expensetracker.ui.components
 internal val iconPaths=mapOf(
     "file" to listOf("M6 3h8l4 4v14H6ZM14 3v5h4M9 12h6m-6 4h6"),
+    "bank" to listOf("M3 10 12 4l9 6ZM5.500 10v7m4.300-7v7m4.400-7v7m4.300-7v7M3 20h18"),
+    "card" to listOf("M4 6h16q1 0 1 1v10q0 1-1 1H4q-1 0-1-1V7q0-1 1-1ZM3 10h18M6 15h4"),
+    "loan" to listOf("M7 3h10v18l-2.500-1.700L12 21l-2.500-1.700L7 21ZM9.500 7l2.500 3 2.500-3M12 10v5M10 11.500h4"),
     "camera" to listOf("M3 8h4l2-3h6l2 3h4v12H3Z","M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7"),
     "paperclip" to listOf("m8 14 7-7a3 3 0 0 1 4 4L9 21a5 5 0 0 1-7-7L13 3a4 4 0 0 1 6 6L9 19"),
     "star" to listOf("m12 3.500 2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900-4.300-4.100 5.900-.8Z"),

@@ -41,12 +41,14 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
 }
 /** What the chosen payment method still needs; the method itself is picked beside the account. */
 @Composable internal fun CardPaymentDetails(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit) {
-    if(s.statementMonthMode(d)!=null)d.cardBillingMonth?.let{RecordFacts(listOf(word("实际归属账期","実際の請求締め月") to it))}
-    if(d.id!=null&&d.cardPaymentChoice=="ACCOUNT_RULE")YToggle(word("重新核对本次自动方式","今回の自動方式を再確認"),d.cardPaymentRecheck,{onChange(d.copy(cardPaymentRecheck=it))},Modifier.testTag("card-payment-recheck"))
+    if(s.statementMonthMode(d)!=null)d.cardBillingMonth?.let{RecordFacts(listOf(word("账单月","請求月") to it))}
+    if(d.id!=null&&d.cardPaymentChoice=="ACCOUNT_RULE")YToggle(word("用现在的卡片设置重新计算","現在のカード設定で計算し直す"),d.cardPaymentRecheck,{onChange(d.copy(cardPaymentRecheck=it))},Modifier.testTag("card-payment-recheck"))
     if(d.cardPaymentChoice=="INSTALLMENT")YField(word("分期次数","分割回数"),d.cardPaymentPeriods,{onChange(d.copy(cardPaymentPeriods=it))},Modifier.testTag("card-payment-periods"),numeric=true)
     if(d.cardPaymentChoice=="DEFERRED") {
-        YField(word("付款月","支払月"),d.cardPaymentMonth,{onChange(d.copy(cardPaymentMonth=it))},Modifier.testTag("card-payment-month"),placeholder="YYYY-MM")
-        YField(word("手续费","手数料"),d.cardPaymentFee,{onChange(d.copy(cardPaymentFee=it))},numeric=true,placeholder=word("未知可留空，没有填 0","不明なら空欄、無料は 0"))
+        val purchase=YearMonth.from(LocalDate.parse(d.date))
+        val months=((1L..12L).map{purchase.plusMonths(it).toString()}+listOfNotNull(d.cardPaymentMonth.takeIf{it.isNotBlank()})).distinct().sorted()
+        YSelect(word("付款月","支払月"),d.cardPaymentMonth,listOf("" to word("选择","選択"))+months.map{it to trendLabel(it)},{onChange(d.copy(cardPaymentMonth=it))},Modifier.testTag("card-payment-month"),columns=2)
+        FeeField(word("手续费","手数料"),d.cardPaymentFee,{onChange(d.copy(cardPaymentFee=it))})
     }
 }
 /** Account and payment method share one row; whichever is open owns the menu below both. */
@@ -78,19 +80,28 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
     Column(Modifier.testTag("entry-date-gap"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         gap.openingDate?.let{YText(word("早于「${account.name}」的期初日 $it，保存后仍会改变余额。","「${account.name}」の期首日 $it より前です。保存すると残高が変わります。"),12,color=t.warm)}
         gap.ruleStart?.let{
-            YText(word("本卡的付款规则从 $it 起生效，这笔不会进入扣款预测。","このカードの支払条件は $it から有効です。この支出は引落予測に入りません。"),12,color=t.warm)
-            YLink(word("查看本卡规则","カードの支払条件を見る"),{onRules(accountId)},Modifier.testTag("entry-open-rules"))
+            YText(word("账单日与扣款日从 $it 起生效，这笔不会进入扣款预测。","締日と引落日は $it から有効です。この支出は引落予測に入りません。"),12,color=t.warm)
+            YLink(word("修改生效日","適用日を変更"),{onRules(accountId)},Modifier.testTag("entry-open-rules"))
         }
     }
 }
 @Composable internal fun CardPaymentFacts(e:EventEntity,rule:FinancialRuleEntity?=null,accountCurrency:String=e.currency) {
     if(e.cardPaymentChoice==null)return
-    RecordFacts(listOf(word("记录的付款方式","記録した支払方法") to cardPaymentLabel(e.cardPaymentChoice))+listOfNotNull(if(cardPaymentLabel(e.cardPaymentMode)!=cardPaymentLabel(e.cardPaymentChoice))word("采用的方式","適用した方式") to cardPaymentLabel(e.cardPaymentMode)else null,e.cardPaymentPeriods?.let{word("分期次数","分割回数") to it.toString()}))
-    e.cardBillingMonth?.let{RecordFacts(listOf(word("实际归属账期","実際の請求締め月") to it))}
-    e.cardPaymentMonth?.let{RecordFacts(listOf(word("付款月","支払月") to it))}
+    val chosen=cardPaymentLabel(e.cardPaymentChoice)
+    val used=cardPaymentLabel(e.cardPaymentMode)
+    val method=word("付款方式","支払方法")
+    val versioned=e.cardPaymentChoice in listOf("ACCOUNT_RULE","BONUS","DEFERRED")
+    val shown=when {
+        chosen==used->chosen
+        e.cardPaymentChoice=="ACCOUNT_RULE"->word("自动设置","自動設定")+" → "+used
+        else->"$chosen → $used"
+    }
+    RecordFacts(listOfNotNull(method to shown,(word("计算条件","計算条件") to word("尚未匹配规则","条件は未確定")).takeIf{versioned&&rule==null},
+        e.cardPaymentPeriods?.let{word("分期次数","分割回数") to it.toString()}),
+        info=if(versioned&&rule!=null)mapOf(method to word("按消费时的第 ${rule.version} 版设置（${rule.effectiveFrom} 起），之后修改不影响这笔。","利用時の第 ${rule.version} 版（${rule.effectiveFrom} から）で計算し、後の変更はこの記録に影響しません。"))else emptyMap())
+    e.cardBillingMonth?.let{RecordFacts(listOf(word("账单月","請求月") to it))}
+    e.cardPaymentMonth?.let{RecordFacts(listOf(word("付款月","支払月") to trendLabel(it)))}
     if(e.cardPaymentChoice=="DEFERRED")RecordFacts(listOf(word("手续费","手数料") to (e.cardPaymentFeeMinor?.let{com.yohaku.expensetracker.domain.model.Money(com.yohaku.expensetracker.domain.model.Currency.valueOf(accountCurrency),it).display()}?:word("未知","不明"))))
-    val version=word("采用规则版本","適用した条件の版")
-    if(e.cardPaymentChoice in listOf("ACCOUNT_RULE","BONUS","DEFERRED"))RecordFacts(listOf(version to (rule?.let{"v${it.version} · ${it.effectiveFrom}"}?:word("尚未匹配规则","条件は未確定"))),info=mapOf(version to word("保留消费时采用的版本，之后修改规则不会重写这笔记录。","利用時に適用した版を保持します。後で条件を変えてもこの記録は変わりません。")))
 }
 
 /** Statement-month override for a card purchase the issuer posts in a later cycle. Empty follows the purchase date. */
@@ -101,8 +112,8 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
     val byDate=s.cardRules.ruleBillingMonth(accountId,d.date,mode)
     val anchor=byDate ?: YearMonth.from(LocalDate.parse(d.date))
     val months=((-1L..2L).map{anchor.plusMonths(it).toString()}+listOfNotNull(d.cardBillingMonth)).distinct().sorted()
-    YSelect(word("归属账单月","請求締め月"),d.cardBillingMonth,
-        listOf(null as String? to (word("按消费日","利用日どおり")+(byDate?.let{" · $it"}?:"")))+months.map{it as String? to word("$it 期","$it 締め")},
+    YSelect(word("账单月","請求月"),d.cardBillingMonth,
+        listOf(null as String? to (word("自动","自動")+(byDate?.let{" · $it"}?:"")))+months.map{it as String? to it},
         {onChange(d.copy(cardBillingMonth=it))},Modifier.testTag("card-billing-month"),columns=2,
-        info=word("原件把这笔列在下一期时，选原件上的结账月。已与原件对上的以原件为准。","原本で翌期に載っている場合は、原本の締め月を選びます。照合済みの利用は原本に従います。"))
+        info=word("入账较晚时，选择原账单上的结账月份。","計上が遅れたときは、元の明細の締め月を選びます。"))
 }

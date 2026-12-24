@@ -349,10 +349,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),head)}}
 
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},::openGroup,Modifier.weight(1f),head)}
-                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),head,onEvidence={seed->vm.openStatementConversion(seed)},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
+                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},Modifier.weight(1f),head,onEvidence={seed->vm.openStatementConversion(seed)},menu={AccountMenu(a,vm,{editAccountId=a.id;sheet="account"},{managedAccountId=a.id})})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
-                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
+                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)},
+                        menu={AccountMenu(detailAccount,vm,{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id})})
                 }
                 else if(baseRoute=="csv-import")CsvImportScreen(snapshot,vm,Modifier.weight(1f)){csvWizard=it}
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {

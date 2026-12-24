@@ -18,7 +18,7 @@ import kotlinx.serialization.json.*
     FinancialChangeSummary {
         YText(if(changes.firstVersion)word("首次建立规则","条件を初めて作成")else word("与上一版相比","前のバージョンとの比較"),15)
         val conditions=changes.fields.filterNot{it.fieldKey in setOf("effectiveFrom","zoneId","version","mode")}
-        if(conditions.isEmpty()&&!changes.firstVersion)YText(word("业务条件相同；版本与生效信息另列。","計算条件は同じです。版・適用情報は別に表示します。"),12)
+        if(conditions.isEmpty()&&!changes.firstVersion)YText(word("计算条件没有变化","計算条件に変更はありません"),12)
         val visible=if(changes.firstVersion)conditions.filter{it.fieldKey in setOf("billing.closingDay","billing.paymentDay","billing.paymentAccountId","installment.feeMethod","installment.totalFeeMinor","installment.totalRate","revolving.interest.annualRate","revolving.method","revolving.paymentMinor","loanMethod","loanInterest.annualRate","unsupportedReason")||listOf("installment.supportedPeriods.","installment.feeTable.","revolving.tiers.","revolving.percentagePayment.","bonusPayments.").any{prefix->it.fieldKey.startsWith(prefix)}}else conditions
         visible.forEach{d->
             val key=d.fieldKey.substringAfterLast('.')
@@ -67,17 +67,18 @@ import kotlinx.serialization.json.*
     var changesOnly by remember(value){mutableStateOf(true)}
     val rows=remember(value){FinancialDisplayFacts.dates(value.original,value.proposed)}
     YText(word("按付款日期比较","支払日ごとの比較"),17)
-    if(!value.originalComplete||!value.proposedComplete)YText(word("只比较已列付款；资料范围不完整，不代表全部债务。","記載済みの支払のみ比較します。資料の範囲が不完全なため、債務全体を表しません。"),12,Modifier.testTag("finance-comparison-incomplete"),color=t.warm)
-    YToggle(if(changesOnly)word("只看变化日期","変更日のみ")else word("查看全部日期","すべての日付"),changesOnly,{changesOnly=it},Modifier.testTag("finance-comparison-changes-only"))
+    if(!value.originalComplete||!value.proposedComplete)YText(word("资料不完整，只比较已列付款","資料が不完全なため、記載済みの支払だけを比較"),12,Modifier.testTag("finance-comparison-incomplete"),color=t.warm)
+    YToggle(word("只看变化","変更だけ表示"),changesOnly,{changesOnly=it},Modifier.testTag("finance-comparison-changes-only"))
     val visible=if(changesOnly)rows.filter{it.changed}else rows
-    if(visible.isEmpty())YText(word("已列日期的金额、付款账户和组成均无变化。","記載済みの日付の金額・引落口座・内訳に変更はありません。"),12)
-    fun money(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
+    if(visible.isEmpty())YText(word("没有变化","変更はありません"),12)
+    val none=word("无","なし")
+    fun money(n:Long?)=n?.let{Money(currency,it).display()}?:none
     val unknown=word("未知","不明")
     fun component(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
     val unassignedAccount=word("未定","未定")
     val tableRows=visible.map{row->
         val notes=mutableListOf<String>()
-        // A missing side has no payment to compare. The dash and legend describe it;
+        // A missing side has no payment to compare;
         // the complete basis retains the new/removed payment's account and composition.
         if(row.before!=null&&row.after!=null) {
             val before=row.before;val after=row.after
@@ -99,11 +100,10 @@ import kotlinx.serialization.json.*
             notes.joinToString("；"),row.changed)
     }
     if(tableRows.isNotEmpty())FinancialComparisonTable(tableRows)
-    YText(word("— 表示该日无已列付款；差额只针对已列范围。小注仅列两侧不同的账户或组成。","— はその日の記載済み支払なし。差額は記載範囲のみ。注記は両側の口座・内訳の違いのみです。"),11,color=t.muted)
     val unassigned=word("付款账户未定","引落口座未定")
     FinancialFullDetails {
-        ArrangementRows(word("原方案完整依据","変更前のすべての根拠"),value.original,currency,value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete},"before",accountName={it?.let(accountName)?:unassigned})
-        ArrangementRows(word("新方案完整依据","変更後のすべての根拠"),value.proposed,currency,value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete},"after",accountName={it?.let(accountName)?:unassigned})
+        ArrangementRows(word("原安排","変更前"),value.original,currency,value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete},"before",accountName={it?.let(accountName)?:unassigned})
+        ArrangementRows(word("新安排","変更後"),value.proposed,currency,value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete},"after",accountName={it?.let(accountName)?:unassigned})
     }
 }
 
@@ -123,9 +123,8 @@ import kotlinx.serialization.json.*
             word("已列利息及费用","記載済みの利息・手数料") to change(changes.before?.let{amount(it.feeMinor)},amount(changes.after.feeMinor))))
         if(!changes.after.complete)YText(word("安排不完整；未列期次、全期费用和结清时间仍未知。","予定は不完全です。未記載の回・全期間の費用・完済日は不明です。"),12,Modifier.testTag("finance-plan-scope-incomplete"),color=LocalYohaku.current.warm)
         if(changes.before!=null) {
-            YText(word("已确认账单保持不变","確定済みの請求は変更しません")+" · "+changes.retainedConfirmed,12)
-            YText(word("保留其他原账期","その他の元請求を保持")+" · "+changes.retainedOther,12)
-            YText(word("退出当前预测的账期","現在の予測から除外する回")+" · "+changes.withdrawn,12)
+            listOf(word("平台已确认的账单不变","確定済みの請求はそのまま") to changes.retainedConfirmed,word("保留其他原账期","その他の元請求を保持") to changes.retainedOther,
+                word("不再预测的账期","予測から外れる回") to changes.withdrawn).filter{it.second>0}.forEach{(label,count)->YText("$label · $count",12)}
         }
     }
     if(summary)FinancialChangeSummary {facts()}else facts()
@@ -194,14 +193,12 @@ import kotlinx.serialization.json.*
         when(facts.sharing) {
             "TOTAL_ONLY"->YText(word("分期与循环还款共用总额度","分割・リボが共用する総枠")+if("totalMinor" !in omitCaps)" "+(amount(facts.total)?:unknown)else"",12)
             "SEPARATE_CAPS"->{
-                RecordFacts(listOf(Triple("totalMinor",word("总额度上限","総枠上限"),facts.total),Triple("installmentMinor",word("分期子额度上限","分割個別枠上限"),facts.installment),Triple("revolvingMinor",word("循环还款子额度上限","リボ個別枠上限"),facts.revolving)).filterNot{it.first in omitCaps}.map{it.second to (amount(it.third)?:unknown)})
-                YText(word("各子额度仍受总额度约束，不能相加使用。","各個別枠も総枠の制限を受け、合算して利用できません。"),11)
+                RecordFacts(listOf(Triple("totalMinor",word("总额度","総枠"),facts.total),Triple("installmentMinor",word("└ 分期上限","└ 分割の上限"),facts.installment),Triple("revolvingMinor",word("└ 循环还款上限","└ リボの上限"),facts.revolving)).filterNot{it.first in omitCaps}.map{it.second to (amount(it.third)?:unknown)})
             }
             "SHARED_SUBPOOL"->{
-                RecordFacts(listOf(Triple("totalMinor",word("总额度上限","総枠上限"),facts.total),Triple("combinedMinor",word("其中：分期与循环还款共用子额度","うち分割・リボの共通枠"),facts.combined)).filterNot{it.first in omitCaps}.map{it.second to (amount(it.third)?:unknown)})
-                YText(word("共用子额度包含在总额度内，分期与循环还款共同使用。","共通の個別枠は総枠の内枠です。分割・リボで共用します。"),11)
+                RecordFacts(listOf(Triple("totalMinor",word("总额度","総枠"),facts.total),Triple("combinedMinor",word("└ 分期与循环还款共用","└ 分割・リボ共通"),facts.combined)).filterNot{it.first in omitCaps}.map{it.second to (amount(it.third)?:unknown)})
             }
-            else->YText(if(facts.configured)word("额度关系未知，不推定独立子额度。","枠の関係が不明です。独立した個別枠とは推定しません。")else word("额度关系尚未配置。","枠の関係は未設定です。"),12)
+            else->YText(if(facts.configured)word("额度关系未知","枠の関係は不明")else word("额度关系未设置","枠の関係は未設定"),12)
         }
     }
 }

@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -57,45 +60,46 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
     }
 }
 
-@Composable private fun BankDayTotals(total:String,after:String){
+@Composable private fun BankDayTotals(total:String?,short:Boolean,after:String){
     val t=LocalYohaku.current
-    val facts=listOf(word("合计","合計") to total,word("扣后预计余额","引落後の予測残高") to after)
+    val facts=listOfNotNull(total?.let{word("合计","合計") to it},word("扣后预计余额","引落後の予測残高") to after)
     if(t.id=="journal"){
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-        facts.forEach{(label,amount)->YText("$label  $amount",13,color=t.ink)}
+        facts.forEachIndexed{index,(label,amount)->YText("$label  $amount",13,color=if(short&&index==facts.lastIndex)t.warm else t.ink)}
     }else{
-        @Composable fun value(label:String,amount:String,modifier:Modifier){
+        @Composable fun value(index:Int,modifier:Modifier){
+            val (label,amount)=facts[index]
             val panel=if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(8.dp)).padding(6.dp)else Modifier
             Column(modifier.then(panel)){
-                YText(label,10,color=t.muted)
-                BasicText(amount,Modifier.fillMaxWidth(),maxLines=1,style=TextStyle(color=t.ink,fontFamily=t.number),
-                    autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=16.sp,stepSize=.5.sp))
+                YText(label,t.type.label,color=t.muted)
+                BasicText(amount,Modifier.fillMaxWidth(),maxLines=1,style=TextStyle(color=if(short&&index==facts.lastIndex)t.warm else t.ink,fontFamily=t.number),
+                    autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=16.sp,stepSize=.5.sp))
             }
         }
-        if(facts.any{it.second.length>11})Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
-            facts.forEach{(label,amount)->value(label,amount,Modifier.fillMaxWidth())}
+        if(facts.size==1||facts.any{it.second.length>11})Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+            facts.indices.forEach{value(it,Modifier.fillMaxWidth())}
         }else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            facts.forEach{(label,amount)->value(label,amount,Modifier.weight(1f))}
+            facts.indices.forEach{value(it,Modifier.weight(1f))}
         }
     }
 }
 
-@Composable internal fun AccountTaskActions(statement:()->Unit,plans:()->Unit,more:()->Unit) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        for((id,action) in listOf("statement" to statement,"plans" to plans,"manage" to more)){
-            val modifier=Modifier.weight(1f).testTag("finance-tab-$id")
-            if(LocalYohaku.current.id=="magazine")YLink(financialTaskLabel(id),action,modifier)
-            else YButton(financialTaskLabel(id),action,modifier,inline=true)
-        }
-    }
+/** Settings of the account itself, behind the page's ⋯. */
+@Composable internal fun AccountMenu(a:AccountEntity,vm:AppViewModel,onEdit:()->Unit,onManage:()->Unit) {
+    var balances by rememberSaveable(a.id){mutableStateOf(false)}
+    YMenuButton(word("账户设置","口座の設定"),listOf(
+        YMenuItem(word("编辑账户","口座を編集"),"account-detail-edit",onClick=onEdit),
+        YMenuItem(word("实际余额记录","実際の残高の記録"),"balance-observations"){balances=true},
+        YMenuItem(if(a.active)word("停用或删除","停止・削除")else word("启用或删除","再開・削除"),"account-manage",onClick=onManage)),Modifier.testTag("account-menu"))
+    if(balances)AccountBalanceHistory(a,vm){balances=false}
 }
 
 @Composable internal fun AccountRecentRows(s:BookSnapshot,a:AccountEntity,onRecord:(EventEntity)->Unit,onAll:()->Unit) {
     val recent=remember(s,a.id){s.visibleEvents.filter{e->e.accountId==a.id||s.storedPostingsByEvent[e.id].orEmpty().any{it.accountId==a.id}}
         .sortedByDescending{s.transactionRowDate(it,a.id)}.take(3)}
-    ThemeSection(word("原流水","元の取引"))
+    ThemeSection(word("最近流水","最近の記録"),if(recent.isEmpty())"" else word("全部","すべて"),onAll,linkTag="account-all-records")
+    if(recent.isEmpty())YEmpty(word("还没有流水","記録はまだありません"),inline=true)
     recent.forEach{e->EventRow(s,e,{onRecord(e)},a.id,last=e==recent.last())}
-    YLink(word("全部流水","すべての記録"),onAll,Modifier.testTag("account-all-records"),arrow=true)
 }
 
 @Composable internal fun AccountRecentEvidence(s:BookSnapshot,a:AccountEntity,f:FinancialGraph?,vm:AppViewModel,today:LocalDate){
@@ -103,30 +107,19 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
     val periods=book.periods.filter{it.accountId==a.id}
     val nextReview=periods.firstOrNull{it.unfinished} ?: periods.firstOrNull{it.closed}
     val review=book.evidence.reviews.filter{it.batch.accountId==a.id}.maxByOrNull{it.batch.createdAt}
-    ThemeSection(word("最近对账","直近の照合"))
     when {
         nextReview!=null->{
-            val n=periods.count{it.unfinished}
-            YText(rangeText(nextReview.start.toString(),nextReview.end.toString())+" · "+nextReview.label(today.year),15,Modifier.testTag("account-review-period"))
-            if(nextReview.status==StatementPeriodStatus.COMPLETE){
-                val declarations=nextReview.history.filter{it.valid}
-                declarations.forEach{YText(statementDeclarationLabel(it,includeDates=it.row.from!=nextReview.evaluation.from || it.row.to!=nextReview.evaluation.to),13)}
-                if(declarations.isEmpty())YText(StatementDeclarationMode.ALL_LISTED.label(),13)
-            }
-            if(n>0)YText(word("还有 ${n} 期未完成","未完了の照合期間：${n} 件"),13)
-            YButton(word("查看账期","照合期間を見る"),{vm.openStatementPeriod(nextReview.target())},Modifier.testTag("account-review"))
+            val others=periods.count{it.unfinished&&it!=nextReview}
+            FinancialCompactRow(word("对账 ","照合 ")+rangeText(nextReview.start.toString(),nextReview.end.toString()),"",
+                nextReview.label(today.year)+if(others>0)word("，另有 $others 期未完成","・ほか $others 期が未完了")else "","account-review"){vm.openStatementPeriod(nextReview.target())}
         }
         review!=null->{
             val file=review.file
             val pending=remember(review,f){StatementReviewRows(review,f).pending}
-            YText(rangeText(file.from,file.to)+" · "+(if(file.complete&&file.issues.isEmpty())word("完整","全期間")else word("资料不全","資料不足"))+
-                " · "+word("待处理 $pending","要確認 $pending 件"),13)
-            YButton(word("去对正","明細を照合"),{vm.openStatementBatch(review.batch.id)},Modifier.testTag("account-review"))
+            FinancialCompactRow(word("对账 ","照合 ")+rangeText(file.from,file.to),"",
+                (if(file.complete&&file.issues.isEmpty())"" else word("资料不全 · ","資料不足 · "))+word("待处理 $pending","要確認 $pending 件"),"account-review"){vm.openStatementBatch(review.batch.id)}
         }
-        else->{
-            YButton(statementUploadLabel(a.type),{vm.openStatementConversion(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},
-                Modifier.testTag("account-evidence"))
-        }
+        else->YLink(statementUploadLabel(a.type),{vm.openStatementConversion(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.testTag("account-evidence"),arrow=true)
     }
 }
 
@@ -141,6 +134,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
     val t=LocalYohaku.current
     val key=group.key
     var expanded by rememberSaveable(day,key.stableKey){mutableStateOf(false)}
+    val state=if(expanded)word("已展开","展開中")else word("已收起","折りたたみ")
     val frame=when(t.id){
         "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(8.dp)
         "journal"->Modifier.padding(vertical=3.dp)
@@ -150,23 +144,23 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
         val n=group.fundingCount()
         val name=s.accounts.first{it.id==key.sourceId}.name
         val paid=s.paidFor(group.members) ?: group.paid.mapNotNull{it.paidTowardEstimateMinor}.takeIf{it.isNotEmpty()}?.sum()
-        Column(Modifier.fillMaxWidth().testTag("bank-group-$day-${key.stableKey}").clickable{expanded=!expanded}){
+        Column(Modifier.fillMaxWidth().testTag("bank-group-$day-${key.stableKey}").semantics{stateDescription=state}.clickable(role=Role.Button){expanded=!expanded}){
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 YText((if(t.id=="journal")"· " else "")+name+word(" · $n 笔"," · $n 件").takeIf{n>0}.orEmpty(),13,Modifier.weight(1f),bold=true)
                 val amount=if(n>0)outlookAmount(key.currency,group.cashRequiredMinor,group.cashEstimated) else word("已付 ","支払済み ")+outlookAmount(key.currency,paid)
                 YText(amount,15,number=true)
-                YText(if(expanded)word("收起 ▴","閉じる ▴")else word("展开 ▾","表示 ▾"),12,color=t.accent)
+                YIcon(if(expanded)"up"else "down",Modifier.size(16.dp),t.accent)
             }
             val awaiting=group.paid.count{it.paidTowardEstimateMinor!=null}
             val uncleared=group.paid.size-awaiting
-            if(awaiting>0)YText(if(n==0)word("等实际请求额","実請求額待ち")else word("另有 $awaiting 笔已付款，等实际请求额","ほか $awaiting 件は支払済み・実請求額待ち"),11,color=t.warm)
-            if(uncleared>0)YText(word("已付 $uncleared 笔，尚未计入清偿","$uncleared 件は支払済み・返済未反映"),11,color=t.warm)
+            if(awaiting>0)YText(if(n==0)word("等平台确认金额","返済先の金額確定待ち")else word("另有 $awaiting 笔已付，等平台确认金额","ほか $awaiting 件は支払済み・返済先の金額確定待ち"),11,color=t.warm)
+            if(uncleared>0)YText(word("已付 $uncleared 笔，欠款未减","$uncleared 件は支払済み・残債未反映"),11,color=t.warm)
         }
         if(expanded)group.members.forEach{member->
             val amount=when {
                 member.needsFunding->outlookAmount(member.currency,member.amountMinor,member.estimated)
                 member.paidTowardEstimateMinor!=null->word("已付 ","支払済み ")+outlookAmount(member.currency,member.paidTowardEstimateMinor)
-                else->word("已付款，尚未计入清偿","支払済み・返済未反映")
+                else->word("已付，欠款未减","支払済み・残債未反映")
             }
             YText((if(t.id=="journal")"· " else "")+member.displayName()+" · "+amount,
                 12,Modifier.padding(start=8.dp,top=4.dp).testTag("bank-member-${member.id}"))
@@ -180,12 +174,17 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt,includeSavedDates=true)
     val graph by vm.financialState.collectAsStateWithLifecycle()
     LazyPage(head,a.id,modifier,top={
-        YPageHeader(a.name)
+        YPageHeader(a.name,action={AccountMenu(a,vm,onEdit,onManage)})
         YLead(word("当前余额","現在の残高"),Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display(),status=bankBalanceStatus(a),fitAmount=true)
+        if(a.active)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            YButton(word("记一笔","記録する"),onEntry,Modifier.weight(1f).testTag("bank-entry"),primary=true)
+            YButton(word("转账","振替"),onTransfer,Modifier.weight(1f).testTag("account-detail-transfer"),haptic=Haptic.Compose)
+        }
+        BalanceGapActions(a)
         AccountTransitPanel(s,a)
-        ThemeSection(word("从本行扣款","この口座の引落予定"))
+        ThemeSection(word("从本行扣款","この口座の引落予定"),word("未来资金","今後の資金"),onRisk,linkTag="account-cash-risk")
         when(val result=read){
-            FinancialOutlookRead.Loading->YText(word("读取中…","読込中…"),12)
+            FinancialOutlookRead.Loading->YProgress()
             is FinancialOutlookRead.Failure->{YText(result.message,12);YLink(word("重新读取","再読込"),{attempt++})}
             is FinancialOutlookRead.Ready->{
                 val steps=result.accountTimeline.steps.filter{it.item.accountId==a.id}
@@ -193,11 +192,11 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
                     .filterValues{day->day.any{it.isPaymentRequest()}}
                 val risk=result.risks.find{it.opening.account.id==a.id}
                 if(risk?.firstRiskDate!=null&&(groups.isEmpty()||risk.firstRiskDate<groups.keys.first()))
-                    YLink(risk.firstRiskDate+" · "+word("首次不足 ","初回不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
+                    YLink(md(risk.firstRiskDate)+" · "+word("首次不足 ","初回不足 ")+outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),onRisk)
                 val overdue=steps.map{it.item}.filter{it.isPaymentRequest() && it.needsFunding && it.scheduledDate<today.toString()}.outlookRows().filterIsInstance<OutlookRow.Group>()
                 if(overdue.isNotEmpty()){
                     val t=LocalYohaku.current
-                    YText(word("已逾期待确认","期日超過・確認待ち"),14,bold=true,color=t.warm)
+                    YText(word("已逾期","期日超過"),14,bold=true,color=t.warm)
                     overdue.forEach{g->
                         val frame=when(t.id){
                             "magazine"->Modifier.border(1.dp,t.warm).padding(6.dp)
@@ -205,20 +204,19 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
                             else->Modifier.background(t.warm.copy(alpha=.12f),RoundedCornerShape(12.dp)).padding(9.dp)
                         }
                         val name=s.accounts.first{it.id==g.key.sourceId}.name
-                        YText(word("已逾期","期日超過")+" · "+g.key.scheduledDate.takeLast(5)+" · "+name+word(" · ${g.fundingCount()} 笔 ","・${g.fundingCount()} 件 ")+
+                        YText(md(g.key.scheduledDate)+" · "+name+word(" · ${g.fundingCount()} 笔 ","・${g.fundingCount()} 件 ")+
                             outlookAmount(g.key.currency,g.cashRequiredMinor,g.cashEstimated)+" ›",13,
-                            Modifier.fillMaxWidth().testTag("bank-overdue-${g.key.stableKey}").clickable{onGroup(g)}.then(frame),color=t.warm)
+                            Modifier.fillMaxWidth().testTag("bank-overdue-${g.key.stableKey}").clickable(role=Role.Button){onGroup(g)}.then(frame),color=t.warm)
                     }
                 }
-                if(groups.isNotEmpty() || overdue.isNotEmpty())YText(word("今日起的扣款","本日以降の引落"),14,bold=true)
-                if(groups.isEmpty() && overdue.isNotEmpty())YText(word("今日起没有其他已知扣款","本日以降の引落予定はほかにありません"),13)
-                if(groups.isEmpty() && overdue.isEmpty())YText(word("期间内没有已知请求","期間内の引落予定はありません"),13)
+                if(groups.isNotEmpty() && overdue.isNotEmpty())YText(word("今日起的扣款","本日以降の引落"),14,bold=true)
+                if(groups.isEmpty())YText(if(overdue.isEmpty())word("90 天内没有扣款","90 日以内の引落はありません")else word("今日起没有其他扣款","本日以降の引落はほかにありません"),13)
                 var expanded by rememberSaveable(a.id){mutableStateOf(false)}
                 val days=groups.entries.toList()
                 (if(expanded)days else days.take(3)).forEach{(day,rows)->
                     // Keep paid companions only when the same debit still has a request.
                     val dayRows=rows.outlookRows().filterIsInstance<OutlookRow.Group>().filter{g->g.members.any{it.isPaymentRequest()}}
-                    AccountDayPanel(day,"bank-day-$day",fullWidth=dayRows.any{it.members.size>1}){
+                    AccountDayPanel(md(day),"bank-day-$day",fullWidth=dayRows.any{it.members.size>1}){
                         dayRows.forEach{row->
                             if(row.members.size>1){BankDebitGroup(s,day,row);return@forEach}
                             val item=row.members.single()
@@ -227,12 +225,12 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
                             Column(frame){
                                 YText(s.accounts.find{it.id==item.sourceId}?.name?:item.name,12)
                                 YText(item.paidTowardEstimateMinor?.let{word("已付 ","支払済み ")+outlookAmount(item.currency,it)}?:outlookAmount(item.currency,item.amountMinor,item.estimated),16)
-                                if(item.paidTowardEstimateMinor!=null)YText(word("等实际请求额","実請求額待ち"),12)
+                                if(item.paidTowardEstimateMinor!=null)YText(word("等平台确认金额","返済先の金額確定待ち"),12)
                             }
                         }
                         val after=steps.last{it.item.date==day&&!it.item.incoming}
                         val requests=rows.filter{it.isPaymentRequest()}
-                        BankDayTotals(outlookAmount(a.currency,requests.map{it.accountDeltaMinor?.let(Math::negateExact)}.knownTotal(),requests.any{it.estimated}),
+                        BankDayTotals(if(requests.size>1)outlookAmount(a.currency,requests.map{it.accountDeltaMinor?.let(Math::negateExact)}.knownTotal(),requests.any{it.estimated})else null,after.baselineAfterMinor?.let{it<0}==true,
                             outlookAmount(a.currency,after.baselineAfterMinor,after.baselineEstimated))
                     }
                 }
@@ -241,14 +239,5 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
         }
         AccountRecentEvidence(s,a,graph,vm,today)
         AccountRecentRows(s,a,onRecord,onAll)
-        if(a.active)YButton(word("记一笔","記録する"),onEntry,Modifier.fillMaxWidth().testTag("bank-entry"),primary=true)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YLink(word("资金风险","資金不足"),onRisk,Modifier.weight(1f).testTag("account-cash-risk"))
-            if(a.active)YLink(word("转账","振替"),onTransfer,Modifier.weight(1f).testTag("account-detail-transfer"),haptic=Haptic.Compose)
-            YLink(word("编辑账户","口座を編集"),onEdit,Modifier.weight(1f).testTag("account-detail-edit"))
-        }
-        AccountBalanceEvidence(a,vm) {
-            YLink(word("账户状态与停用","口座の状態・停止"),onManage,Modifier.testTag("account-manage"))
-        }
     }){}
 }

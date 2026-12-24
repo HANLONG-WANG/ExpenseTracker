@@ -22,7 +22,7 @@ import com.yohaku.expensetracker.ui.theme.word
  * An empty page: illustration, one sentence, and the button that creates the first item.
  * [inline] is for an empty section among other content: one quiet line, no illustration.
  */
-@Composable fun YEmpty(message:String,onAction:(()->Unit)?=null,action:String="",inline:Boolean=false) {
+@Composable fun YEmpty(message:String,onAction:(()->Unit)?=null,action:String="",inline:Boolean=false,actionTag:String="empty-action") {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     if(inline) {
@@ -33,7 +33,7 @@ import com.yohaku.expensetracker.ui.theme.word
         }
         Row(Modifier.fillMaxWidth().testTag("theme-empty-inline").then(frame).heightIn(min=44.dp).padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             YText(message,t.type.body,Modifier.weight(1f),color=t.muted,lineHeightMultiplier=1.5f)
-            if(onAction!=null)YLink(action,onAction)
+            if(onAction!=null)YLink(action,onAction,Modifier.testTag(actionTag))
         }
         return
     }
@@ -55,7 +55,7 @@ import com.yohaku.expensetracker.ui.theme.word
         Column(Modifier.fillMaxWidth().then(frame).padding(horizontal=20.dp,vertical=if(t.id=="magazine")26.dp else 24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)){
             AnalysisArtwork(Modifier.size(if(objects)125.dp else 100.dp,if(objects)90.dp else if(journal)80.dp else 96.dp))
             YText(message,if(journal)17 else 15,color=t.ink,lineHeightMultiplier=1.7f,textAlign=TextAlign.Center)
-            if(onAction!=null)YButton(action,onAction,primary=true)
+            if(onAction!=null)YButton(action,onAction,Modifier.testTag(actionTag),primary=true)
         }
     }
 }

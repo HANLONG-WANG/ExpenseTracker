@@ -72,7 +72,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit) {
+@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit,onRecalculate:()->Unit) {
     val currency=Currency.valueOf(plan.currency)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val stale=vm.repository.financialPredictionStale(s,finance,plan)
@@ -95,7 +95,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)})
                 }
                 summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->
-                    FinancialBillPayment(s,row,onPay,onPayment,"period")
+                    FinancialBillPayment(s,row,onPay,onPayment,"period",onRecalculate.takeIf{stale&&plan.active&&plan.termsJson!=null})
                 }
                 current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}
                 if(plan.termsJson!=null&&bill.basisJson!=null)FinancialPredictionBasis(bill,finance,currency,vm,s,historical=manualReview||current?.facts?.retainedBills?.any{it.id==bill.id}==true)

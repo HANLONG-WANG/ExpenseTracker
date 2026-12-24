@@ -235,12 +235,8 @@ import java.time.LocalDate
     val month=java.time.YearMonth.from(from)
     val boundary=dayInMonth(month,billing.closingDay!!)
     val date=if(boundary<from)dayInMonth(month.plusMonths(1),billing.closingDay)else boundary
-    val dates=billingDates(date,billing)
-    Column(Modifier.testTag("billing-example")) { RecordFacts(listOf(word("消费日（结账当天）","利用日（締日当日）") to date.toString(),
-        word("归入结账日","対象の締日") to dates.closingDate.toString(),
-        word("候选扣款日","引落予定日") to dates.paymentDate.toString(),
-        word("付款银行","引落口座") to s.accounts.firstOrNull{it.id==billing.paymentAccountId}?.name.orEmpty(),
-        word("平台实际扣款日","実際の引落日") to word("待账单确认","明細で確認"))) }
+    val payment=billingDates(date,billing).paymentDate
+    YText(word("例：${md(date.toString())} 消费 → ${md(payment.toString())} 扣款","例：${md(date.toString())} の利用 → ${md(payment.toString())} 引落"),12,Modifier.testTag("billing-example"),color=LocalYohaku.current.muted)
 }
 
 @Composable internal fun technicalSourceLabel(source:TechnicalSource?)=when(source){
