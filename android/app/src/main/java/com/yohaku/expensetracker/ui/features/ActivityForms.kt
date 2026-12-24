@@ -136,7 +136,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
     YSheet(word("把${friend.name}移出活动","${friend.name}をシーンから外す"),{if(!busy)onDismiss()}) {
         YText(word("已有 $treats 笔互请和差额保留，只是不再出现在新互请里。","記録済みのごちそう $treats 件と差額は残り、新しいごちそうの候補に出なくなります。"),LocalYohaku.current.type.body)
-        YButton(word("移出活动","シーンから外す"),::remove,Modifier.testTag("participant-remove-confirm"),primary=true,enabled=!busy)
+        YButton(word("移出活动","シーンから外す"),{remove()},Modifier.testTag("participant-remove-confirm"),primary=true,enabled=!busy)
         YButton(word("取消","キャンセル"),{if(!busy)onDismiss()})
     }
 }

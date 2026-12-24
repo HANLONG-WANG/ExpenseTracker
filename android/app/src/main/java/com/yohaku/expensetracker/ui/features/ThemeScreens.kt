@@ -51,7 +51,7 @@ import java.time.YearMonth
         // Templates come before the records so a habitual expense is near the top of the home page.
         HomeTemplates(s,onTemplate,{navigate("templates")})
         ThemeSection(word("最近记录","最近の記録"),word("全部流水","すべて"),{navigate("ledger")})
-        TransactionList(s,s.visibleEvents.filter{it.kind=="EXPENSE"}.take(5),onEvent,emptyContent={YEmpty(word("还没有记录","記録はまだありません"),{haptics.perform(Haptic.Compose);onAdd()},word("记一笔","記録"))})
+        TransactionList(s,s.visibleEvents.filter{it.kind=="EXPENSE"}.take(5),onEvent,emptyContent={YEmpty(word("还没有支出","支出はまだありません"),{haptics.perform(Haptic.Compose);onAdd()},word("记一笔","記録"))})
         payments()
         ThemeSection(word("账户现金","口座の現金"),info=word("今天为止已确认的余额，不含信用额度和未来记账。","今日までに確定した残高です。利用枠と今後の記録は含みません。"))
         HomeCashNote(Currency.entries.mapNotNull{c->s.accounts.filter{it.currency==c.name&&!AccountType.valueOf(it.type).debt}.takeIf{it.isNotEmpty()}?.let{accounts->Money(c,accounts.sumOf{s.cashBalanceAt(it,today.toString())})}},{navigate("accounts")})

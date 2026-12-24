@@ -675,6 +675,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 共用组件整改（2026-12-23，UI 审查第三节准备阶段，待视觉验收）：页眉、封面、弹层、小节、面板和空状态不再承载口号、英文眉题、页脚句子和常驻说明，上文各条中关于版记、页脚、眉题、`YTitle`/`YBackBar`/`YBackLink`/`SheetStillLife` 的描述以本条为准。
 
 - `YPageHeader`（`PageHeader.kt`）合并页标题与返回栏，每页自己调用一次；返回动作取自 `LocalPageBack`，四个主页签为空。`YLead` 只用于有主数字的页面。`YInfo` 用点按展开的小注代替常驻说明，整行可点的行里排在行尾箭头或开关旁，不紧跟标题；`YDisclosure` 收起时保留摘要。后果、错误、金额状态和必填要求仍在正文。
+- 捕获了状态的局部函数不要以 `::函数名` 传给可组合函数或 `rememberUpdatedState`，用 `{f(it)}`：函数引用的 equals 不比较捕获的变量，Compose 会当作没变，一直用第一次的回调。整份草稿的写入以最新保存的内容为基础，只改自己那一项。
 - `YSheet` 去掉说明和页脚句，增加 `danger`（危险操作的边线与标题色）、`dismissible`（处理中不可关闭）；`YButton`/`YLink` 增加 `danger`。
 - 字号集中在 `ThemeStyle.type`（title/section/body/label/number），共用组件最小 11sp（`MIN_TEXT_SP`）。
 - 日历紧跟所属字段展开并滚动到完整可见；提供快捷日期与直接输入（`20261023`、`1023`、`10/23`，无年份取最近一年）；只有含时间的字段才有“完成”。下拉菜单与日历不再重复字段名。

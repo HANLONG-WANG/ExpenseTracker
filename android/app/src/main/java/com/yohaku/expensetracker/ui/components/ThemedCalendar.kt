@@ -99,7 +99,7 @@ internal fun calendarWeeks(month:YearMonth)=(month.atDay(1).dayOfWeek.value-1+mo
                 decorationBox={input->Box(contentAlignment=Alignment.CenterStart){if(text.isEmpty())YText(example,t.type.label,color=t.muted,maxLines=1);input()}})
             if(parsed!=null) {
                 val take=word("填入 $parsed","$parsed を入力")
-                Box(Modifier.size(28.dp).testTag("calendar-input-take").semantics{contentDescription=take}.clickable(role=Role.Button,onClick=::submit),contentAlignment=Alignment.Center){YIcon("check",Modifier.size(17.dp),if(journal)t.warm else t.accent,stroke=2.2f)}
+                Box(Modifier.size(28.dp).testTag("calendar-input-take").semantics{contentDescription=take}.clickable(role=Role.Button,onClick={submit()}),contentAlignment=Alignment.Center){YIcon("check",Modifier.size(17.dp),if(journal)t.warm else t.accent,stroke=2.2f)}
             }
         }
         // The year is inferred from two parts, so the full date is shown before it is taken.

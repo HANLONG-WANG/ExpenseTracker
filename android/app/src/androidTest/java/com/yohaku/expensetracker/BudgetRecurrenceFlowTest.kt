@@ -144,6 +144,27 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.templates?.any{it.id==template&&it.note=="改訂"}==true}
         }
     }
+    /** The list refreshes from the ledger after each drop; the next drop must save the order it shows, not the first one again. */
+    @Test fun templatesKeepEveryReorderInTheSameVisit() {
+        val (book,ids)=runBlocking {
+            val book=repo.createBook("Order",Currency.JPY,startDate="2026-10-01")
+            repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+            val account=repo.saveAccount(book,"银行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01")
+            val category=repo.saveCategory(book,"生活",EntryKind.EXPENSE,null)
+            val ids=listOf("水","巴士","咖啡").map{repo.saveTemplate(book,TemplateInput(it,EntryKind.EXPENSE,category,account,Currency.JPY))}
+            vm.preferences.select(book);book to ids
+        }
+        fun saved()=(vm.state.value as? AppState.Ready)?.snapshot?.takeIf{it.book.id==book}?.templates?.map{it.id}
+        ui.waitUntil(10000){saved()==ids&&!vm.busy.value}
+        ui.runOnIdle{vm.navigate("templates")}
+        val (water,bus,coffee)=ids
+        for(order in listOf(listOf(water,coffee,bus),listOf(coffee,water,bus))) {
+            val up=ui.onNodeWithTag("reorder-$coffee").fetchSemanticsNode().config[SemanticsActions.CustomActions].first()
+            ui.runOnIdle{assertTrue(up.action())}
+            ui.waitUntil(10000){saved()==order&&!vm.busy.value}
+            ui.waitForIdle()
+        }
+    }
     @Test fun homeAndRecurringOverviewUseTheSameBudgetAndFutureTasks() {
         for((theme,language) in testLooks(this@BudgetRecurrenceFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh

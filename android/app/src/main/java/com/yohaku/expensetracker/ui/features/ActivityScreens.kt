@@ -51,7 +51,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     fun create(){if(enabled)creating=true else vm.execute(onSuccess={creating=true}){vm.repository.setActivityMode(s.book.id,true)}}
     YPageHeader(word("生活","暮らし")) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            YIconButton("add",word("创建活动","シーンを作成"),::create,Modifier.testTag("activity-create"),enabled=!busy)
+            YIconButton("add",word("创建活动","シーンを作成"),{create()},Modifier.testTag("activity-create"),enabled=!busy)
             YMenuButton(word("活动的更多操作","シーンのその他の操作"),listOf(YMenuItem(if(enabled)word("关闭活动功能","シーン機能をオフにする") else word("开启活动功能","シーン機能をオンにする"),"activity-mode-toggle"){
                 vm.haptic(if(enabled)Haptic.ToggleOff else Haptic.ToggleOn);vm.execute{vm.repository.setActivityMode(s.book.id,!enabled,s.features?.activeActivityId)}
             }),Modifier.testTag("activity-list-more"))
@@ -61,7 +61,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val shown=s.availableActivities.sortedByDescending{it.startDate}
     val running=shown.filter{!it.ended}
     val main=running.firstOrNull{today.toString() in it.startDate..it.endDate}?:running.firstOrNull()?:shown.firstOrNull()
-    if(main==null)YEmpty(word("还没有活动","シーンはまだありません"),::create,word("创建活动","シーンを作成"))
+    if(main==null)YEmpty(word("还没有活动","シーンはまだありません"),{create()},word("创建活动","シーンを作成"))
     else ActivityCard(s.activitySummary(main),{vm.navigate("life/"+main.id)},Modifier.testTag("activity-open-${main.id}"))
     fun open(a:ActivityEntity)=vm.navigate("life/"+a.id)
     running.filter{it!=main}.let{others->if(others.isNotEmpty())YList{others.forEach{ActivityRow(s.activitySummary(it),{open(it)},Modifier.testTag("activity-open-${it.id}"))}}}
