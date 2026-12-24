@@ -288,11 +288,11 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
                 if(image)YText(file.originalName,LocalYohaku.current.type.body,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 YText(fileSummary(file),11,Modifier.testTag("media-preview-meta"),color=LocalYohaku.current.muted)
             }
-            YIconAction("open",openLabel,::external,Modifier.testTag("media-external-open"))
+            YIconAction("open",openLabel,{external()},Modifier.testTag("media-external-open"))
         }
         failure?.let{MediaFailure(it,13,Modifier.testTag("media-preview-error"))}
         when {
-            image->ImageViewer(index,count,zoomed,onPrevious,onNext,::toggleZoom) {
+            image->ImageViewer(index,count,zoomed,onPrevious,onNext,{toggleZoom()}) {
                 bitmap?.let{BoxWithConstraints(Modifier.fillMaxWidth().height(380.dp).clipToBounds(),contentAlignment=Alignment.Center) {
                     val ratio=it.width.toFloat()/it.height
                     val width=minOf(maxWidth,380.dp*ratio)
@@ -317,7 +317,7 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
             audio->AudioPreview(repository,file,{failure=it})
             else->{
                 ExternalFileCover(file.originalName,fileSummary(file))
-                YButton(openLabel,::external,Modifier.testTag("media-external-open"),primary=true)
+                YButton(openLabel,{external()},Modifier.testTag("media-external-open"),primary=true)
             }
         }
     }

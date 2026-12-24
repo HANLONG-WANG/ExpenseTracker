@@ -118,7 +118,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
         }
         // Docked in the sheet footer normally; inline while the keyboard is up.
         val saveAmount=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
-        EntrySaveArea(d.id!=null,busy,a!=null,::save,onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
+        EntrySaveArea(d.id!=null,busy,a!=null,{save()},onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
             if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))YLink(word("存为模板","テンプレートに保存"),onSaveTemplate,Modifier.testTag("entry-save-template"))
             else if(d.id!=null)YLink(word("改为转账","振替に変更"),onConvert,Modifier.testTag("entry-convert-transfer"))

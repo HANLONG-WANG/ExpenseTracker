@@ -127,7 +127,7 @@ private fun Context.activity(): Activity = when (this) {
                         YButton(word("前往系统设置", "設定を開く"), {
                             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
                         }, Modifier.testTag("scan-open-settings"), primary = true)
-                    } else YButton(word("允许使用相机", "カメラを許可"), ::askPermission, Modifier.testTag("scan-request-permission"), primary = true)
+                    } else YButton(word("允许使用相机", "カメラを許可"), { askPermission() }, Modifier.testTag("scan-request-permission"), primary = true)
                 })
             }
         } else {
@@ -190,7 +190,7 @@ private fun Context.activity(): Activity = when (this) {
             busy = false; captureError = true
         })
     }
-    val shootLatest by rememberUpdatedState(::shoot)
+    val shootLatest by rememberUpdatedState { shoot() }
     LaunchedEffect(autoCapture) { gate.interrupt(); progress = 0f }
     LaunchedEffect(cameraFrame?.timestampMs) {
         delay(ScanThresholds.MAX_FRAME_GAP_MS)
@@ -283,7 +283,7 @@ private fun Context.activity(): Activity = when (this) {
                         enabled = ready && !busy, active = torch)
                 }
             }
-            ScanShutter(ready && active && !busy && autoProcess != null, busy, ::shoot)
+            ScanShutter(ready && active && !busy && autoProcess != null, busy, { shoot() })
             Spacer(Modifier.weight(1f))
         }
     }
