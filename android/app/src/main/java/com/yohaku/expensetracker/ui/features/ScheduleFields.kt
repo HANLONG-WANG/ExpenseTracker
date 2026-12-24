@@ -64,11 +64,11 @@ internal data class FormGap(val target:String,val label:String)
 }
 
 /** A generated name stays out of the way until someone wants to change it. */
-@Composable internal fun PlanNameField(name:String,onName:(String)->Unit,tag:String,fallback:String="") {
+@Composable internal fun PlanNameField(name:String,onName:(String)->Unit,tag:String,fallback:String="",label:String=word("计划名称","プラン名")) {
     val t=LocalYohaku.current
     var editing by rememberSaveable{mutableStateOf(false)}
     val shown=name.ifBlank{fallback}
-    if(editing||shown.isBlank())YField(word("计划名称","プラン名"),name,{editing=true;onName(it)},Modifier.testTag(tag),placeholder=fallback.ifBlank{null})
+    if(editing||shown.isBlank())YField(label,name,{editing=true;onName(it)},Modifier.testTag(tag),placeholder=fallback.ifBlank{null})
     else Row(Modifier.fillMaxWidth().testTag("$tag-edit").clickable(role=Role.Button){editing=true},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(shown,t.type.section,Modifier.weight(1f,fill=false))
         YIcon("edit",Modifier.size(17.dp),t.accent)

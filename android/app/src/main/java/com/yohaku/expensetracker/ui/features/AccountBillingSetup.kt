@@ -27,7 +27,7 @@ import kotlinx.serialization.encodeToString
     YToggle(word("周末和日本节假日顺延至下个银行营业日","土日・祝日は翌銀行営業日へ繰り下げ"),billing.shiftHolidays==true,{onChange(billing.copy(shiftHolidays=it))})
     YSelect(word("付款银行","引落口座"),billing.paymentAccountId,listOf(null to word("选择账户","口座を選択"))+
         s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange(billing.copy(paymentAccountId=it))})
-    BillingExample(billing,date,s)
+    BillingExample(billing,date)
 }
 
 @Composable internal fun AccountBillingSetup(s:BookSnapshot,vm:AppViewModel,name:String,type:AccountType,currency:Currency,
@@ -109,7 +109,7 @@ import kotlinx.serialization.encodeToString
                     FinancialRuleFacts(rule,s,currency=currency)
                 }
             }
-            BillingExample(v.base,v.date,s)
+            BillingExample(v.base,v.date)
             for(item in required)YToggle(word(item.zh,item.ja),item.key in checks,{checks=if(it)checks+item.key else checks-item.key})
             YButton(word("返回填写","入力に戻る"),{review=null})
         }}

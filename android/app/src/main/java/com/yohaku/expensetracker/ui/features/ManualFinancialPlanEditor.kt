@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -37,60 +38,108 @@ import java.time.LocalDate
     var origin by financialField("origin"){if(draftSession.context.opening)"OPENING" else if(sourceContract==null)"MANUAL"else if(sourceContract.fundingEventId==null)"OPENING"else "EVENT"}
     var sourceEvent by financialField<String?>("sourceEvent"){sourceContract?.fundingEventId}
     var principal by financialField("principal"){sourceContract?.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
-    var complete by financialField("complete"){false}
+    var complete by financialField<Boolean?>("complete"){null}
     var encoded by financialField("encoded"){vm.repository.json.encodeToString(listOf(KnownBillDraft(LocalDate.now(vm.repository.clock).toString())))}
     val periods=remember(encoded){vm.repository.json.decodeFromString<List<KnownBillDraft>>(encoded)}
-    fun update(index:Int,value:KnownBillDraft){encoded=vm.repository.json.encodeToString(periods.mapIndexed{i,p->if(i==index)value else p})}
+    fun save(rows:List<KnownBillDraft>){encoded=vm.repository.json.encodeToString(rows)}
+    fun update(index:Int,value:KnownBillDraft)=save(periods.mapIndexed{i,p->if(i==index)value else p})
+    var bank by financialField<String?>("bank"){periods.first().paymentAccountId}
+    var repeating by rememberSaveable{mutableStateOf(false)}
+    var repeatTo by rememberSaveable{mutableStateOf("12")}
+    // Each added period starts as a copy of the one before it, a month later.
+    fun extend(count:Int)=save(generateSequence(periods.last()){it.copy(date=LocalDate.parse(it.date).plusMonths(1).toString(),calendarId=java.util.UUID.randomUUID().toString())}
+        .drop(1).take(count).toList().let{periods+it})
+    var opened by rememberSaveable{mutableStateOf<String?>(null)}
     var activeDate by remember{mutableStateOf<YDateSelection?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.manualFinancialPlanReview.collectAsStateWithLifecycle()
     val r=review?.takeIf{it.plan.accountId==account.id&&it.plan.bookId==s.book.id}
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState()
     LaunchedEffect(r){if(r!=null)reviewScroll.scrollTo(0)}
-    FinancialFlow(word("已知账单与逐期计划","既知の返済予定"),step=if(r!=null)1 else 0,
+    val t=LocalYohaku.current
+    val targets=remember{FormTargets()}
+    val event=s.visibleEvents.firstOrNull{it.id==sourceEvent&&origin=="EVENT"}
+    val modeName=financeLabel(mode)
+    val autoName=(event?.let{it.merchant.ifBlank{it.note}}?.ifBlank{null}?:account.name)+" "+modeName
+    val filled=periods.map{it.total.minorOrNull(currency)}
+    val principals=periods.map{it.principal.minorOrNull(currency)}
+    val planned=principal.minorOrNull(currency)
+    val ordered=periods.zipWithNext().all{(a,b)->a.date<b.date}
+    val mismatch=if(complete==true&&planned!=null&&principals.all{it!=null})principals.sumOf{it!!}-planned else 0L
+    val gaps=buildList {
+        if(origin=="EVENT"&&event==null)add(FormGap("source",word("为哪笔钱做计划","どの金額のプランか")))
+        filled.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期金额","第${it+1}回の金額")))}
+        if(!ordered)add(FormGap("periods",word("按先后排列的付款日","日付順の支払日")))
+        if(complete==true&&planned==null)add(FormGap("principal",word("总本金","元金の合計")))
+        if(complete==true)principals.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期本金","第${it+1}回の元金")))}
+        if(mismatch!=0L)add(FormGap("periods",word("与总本金一致的各期本金","合計と一致する各回の元金")))
+    }
+    FinancialFlow(word("录入已知的还款计划","決まっている返済予定を入力"),step=if(r!=null)1 else 0,
         onClose={vm.manualFinancialPlanReview.value=null;onClose()},onBack={vm.manualFinancialPlanReview.value=null},
         scrollState=if(r!=null)reviewScroll else formScroll,actions={
             if(r!=null)ManualFinancialPlanReviewActions(r,vm){id->if(onSaved!=null)onSaved(id,contractId)else onClose()}else {
-        YButton(word("预览已知计划","既知の予定を確認"),{
-            val inputName=name;val inputMode=mode;val inputOrigin=origin;val event=sourceEvent;val amount=principal;val all=complete;val rows=periods
+        FormGapHint(gaps,targets)
+        YButton(word("预览","確認する"),{
+            val input=ManualFinancialPlanInput(account.id,name.ifBlank{autoName},FinanceMode.valueOf(mode),periods.map{it.input(currency)},planned,complete==true,origin=="OPENING",if(origin=="EVENT")sourceEvent else null)
             vm.execute {
-                require(inputOrigin!="EVENT"||event!=null){"请选择关联记录 / 関連する記録を選択してください"}
-                val input=ManualFinancialPlanInput(account.id,inputName,FinanceMode.valueOf(inputMode),rows.map{it.input(currency)},amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},all,inputOrigin=="OPENING",if(inputOrigin=="EVENT")event else null)
                 vm.financialReviewRefreshed.value=false
                 vm.manualFinancialPlanReview.value=vm.repository.previewManualFinancialPlan(s.book.id,input)
             }
-        },Modifier.testTag("finance-plan-preview"),primary=true,enabled=!busy)
+        },Modifier.testTag("finance-plan-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
             }
         }) {
         if(r!=null){ManualFinancialPlanReviewContent(r,vm);return@FinancialFlow}
         FinancialDraftNotice()
-        if(contract!=null&&contractId!=contract.id)YText(word("已恢复原有草稿，未覆盖为此合同的资料。如需新建，请先完成或放弃原草稿。","既存の下書きを再開し、この契約の情報で上書きしていません。新規作成するには既存の下書きを完了または破棄してください。"),12,color=LocalYohaku.current.warm)
-        FinancialReviewSection(account.name) {YText(word("录入平台已知金额，不需要先配置计算规则。保存计划不代表已付款，不改变账户余额。","返済先の既知金額を入力します。計算条件は不要です。予定の保存は支払済みを意味せず、口座残高は変えません。"),11,lineHeightMultiplier=1.9f)}
-        YField(word("计划名称","プラン名"),name,{name=it},Modifier.testTag("finance-plan-name"))
+        if(contract!=null&&contractId!=contract.id)ReviewWarning(word("打开的是以前的草稿，没有套用这份合同。要新建，请先完成或删除草稿。","以前の下書きを開いています。この契約の内容は反映していません。新しく作るには、下書きを完了または削除してください。"))
+        PlanNameField(name,{name=it},"finance-plan-name",autoName)
+        val sources=s.visibleEvents.filter{it.isFinancialSource(account)}
+        YSelect(word("为哪笔钱做计划","どの金額のプランか"),if(origin=="EVENT")sourceEvent else origin,
+            listOf("MANUAL" as String? to word("其他（不关联记录）","その他（記録と関連付けない）"),"OPENING" as String? to word("建账前已有的欠款","記帳前からの残債"))+
+                sources.map{it.id as String? to md(it.date)+" · "+it.merchant.ifBlank{it.note}+" · "+s.accountMoney(it).display()},
+            {id->
+                if(id=="MANUAL"||id=="OPENING"){origin=id;sourceEvent=null}
+                else sources.firstOrNull{it.id==id}?.let{picked->origin="EVENT";sourceEvent=picked.id;principal=s.accountMoney(picked).decimal.toPlainString()}
+            },targets.at("source").testTag("finance-plan-source"))
         val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
-        YSelect(word("支付 / 借款模式","支払・借入方式"),mode,modes.map{it.name to financeLabel(it.name)},{mode=it},Modifier.testTag("finance-plan-mode"))
-        YSelect(word("计划来源","プランの対象"),origin,listOf("MANUAL" to word("手动已知安排","手動の既知予定"),"OPENING" to word("期初已有欠款","期首の既存残高"),"EVENT" to word("关联已有消费 / 借入","既存の支出・借入に関連付け")),{origin=it},Modifier.testTag("finance-plan-origin"))
-        if(origin=="EVENT") {
-            YSelect(word("已有记录","既存の記録"),sourceEvent,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.isFinancialSource(account)}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{sourceEvent=it},Modifier.testTag("finance-plan-source"))
+        YSelect(word("还款方式","返済方式"),mode,modes.map{it.name to financeLabel(it.name)},{mode=it},Modifier.testTag("finance-plan-mode"))
+        YField(word("总本金","元金の合計"),principal,{principal=it},targets.at("principal").testTag("finance-plan-principal"),numeric=true,placeholder=word("未知","不明"))
+        YSelect(word("付款账户","引落口座"),bank,listOf(null to word("未定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},
+            {next->val old=bank;bank=next;save(periods.map{if(it.paymentAccountId==old)it.copy(paymentAccountId=next)else it})},Modifier.testTag("finance-plan-bank"),columns=2)
+        Column(targets.at("periods"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 2.dp)) {
+            periods.forEachIndexed{i,p->key(p.calendarId) {
+                val differs=p.paymentAccountId!=bank
+                PeriodAmountRow(i+1,p.date,p.total,{update(i,p.copy(total=it))},"finance-known-period-$i","finance-known-$i-total",opened==p.calendarId,{opened=if(opened==p.calendarId)null else p.calendarId},
+                    note=if(differs)s.accounts.firstOrNull{it.id==p.paymentAccountId}?.name?:word("账户未定","口座未定")else "") {
+                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i")
+                    if(periods.size>1)YLink(word("移除这一期","この回を削除"),{save(periods.filterIndexed{n,_->n!=i})},Modifier.testTag("finance-known-$i-remove"),danger=true)
+                }
+            }}
+            Row(horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically) {
+                YLink(word("＋ 下一期","＋ 次の回"),{extend(1)},Modifier.testTag("finance-plan-add-period"),haptic=Haptic.Step)
+                YLink(word("按月重复","毎月くり返す"),{repeating=!repeating},Modifier.testTag("finance-plan-repeat"))
+            }
+            if(repeating)Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
+                YField(word("一共几期","全部で何回"),repeatTo,{repeatTo=it},Modifier.weight(1f).testTag("finance-plan-repeat-count"),numeric=true)
+                val more=(repeatTo.periodCount()?:0)-periods.size
+                YButton(if(more>0)word("再加 $more 期","あと $more 回追加")else word("再加几期","回を追加"),{extend(more);repeating=false},Modifier.testTag("finance-plan-repeat-apply"),enabled=more>0,inline=true)
+            }
         }
-        YField(word("计划本金 / 不明可留空","プラン元金・不明なら空欄")+" · "+currency.name,principal,{principal=it},Modifier.testTag("finance-plan-principal"),numeric=true)
-        YToggle(word("已知完整逐期计划","全回の予定が判明している"),complete,{complete=it},Modifier.testTag("finance-plan-complete"))
-        periods.forEachIndexed{i,p->key(p.calendarId){Panel(Modifier.testTag("finance-known-period-$i")) {
-            YText(word("第${i+1}期","第${i+1}回"),16)
-            KnownBillFields(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i")
-            if(periods.size>1)YButton(word("移除此期","この回を削除"),{encoded=vm.repository.json.encodeToString(periods.filterIndexed{n,_->n!=i})},enabled=!busy)
-        }}}
-        YButton(word("＋ 添加下一期","＋ 次の回を追加"),{encoded=vm.repository.json.encodeToString(periods+KnownBillDraft(LocalDate.parse(periods.last().date).plusMonths(1).toString(),paymentAccountId=periods.last().paymentAccountId))},Modifier.testTag("finance-plan-add-period"),enabled=!busy,haptic=Haptic.Step)
-
+        ScheduleEnd(complete,{complete=it},"finance-plan-complete")
     }
 }
 
 @Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String) {
-    YDateFields(listOf(YDateField("date",word("实际扣款 / 到期日","実引落日・支払期日"),p.date)),activeDate,onDateOwner,{_,v->onChange(p.copy(date=v))},group="bill-${p.calendarId}")
-    YField(word("已知合计","既知の合計"),p.total,{onChange(p.copy(total=it))},Modifier.testTag("$tag-total"),numeric=true)
-    YField(word("其中本金 / 不明留空","うち元金・不明なら空欄"),p.principal,{onChange(p.copy(principal=it))},Modifier.testTag("$tag-principal"),numeric=true)
-    YField(word("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄"),p.fee,{onChange(p.copy(fee=it))},Modifier.testTag("$tag-fee"),numeric=true)
-    YSelect(word("付款账户 / 尚未确定可留空","引落口座・未定なら未選択"),p.paymentAccountId,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{onChange(p.copy(paymentAccountId=it))},Modifier.testTag("$tag-bank"),columns=2)
+    YField(word("本期金额","今回の金額"),p.total,{onChange(p.copy(total=it))},Modifier.testTag("$tag-total"),numeric=true)
+    KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag)
+}
+
+@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String) {
+    YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date)),activeDate,onDateOwner,{_,v->onChange(p.copy(date=v))},group="bill-${p.calendarId}")
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
+        YField(word("其中本金","うち元金"),p.principal,{onChange(p.copy(principal=it))},Modifier.weight(1f).testTag("$tag-principal"),numeric=true,placeholder=word("未知","不明"))
+        YField(word("其中息费","うち利息・手数料"),p.fee,{onChange(p.copy(fee=it))},Modifier.weight(1f).testTag("$tag-fee"),numeric=true,placeholder=word("未知","不明"))
+    }
+    YSelect(word("付款账户","引落口座"),p.paymentAccountId,listOf(null to word("未定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{onChange(p.copy(paymentAccountId=it))},Modifier.testTag("$tag-bank"),columns=2)
 }
 
 @Composable private fun ManualFinancialPlanReviewContent(r:ManualFinancialPlanReview,vm:AppViewModel) {
@@ -98,14 +147,13 @@ import java.time.LocalDate
     val currency=Currency.valueOf(r.plan.currency)
     if(refreshed)FinanceRefreshed()
     FinancialPlanChangeSummary(r.plan.name,FinancialDisplayFacts.plan(null,r.plan,emptyList(),r.bills),currency)
-    YText(word("只保存待付义务；实际资金与消费不会变化。","支払予定のみ保存し、実際の資金・支出は変えません。"),11,color=LocalYohaku.current.muted)
     FinancialFullDetails { r.bills.forEach{FinancialBillFacts(it,currency)} }
 }
 
 @Composable private fun ManualFinancialPlanReviewActions(r:ManualFinancialPlanReview,vm:AppViewModel,onSaved:(String)->Unit) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YButton(word("确认保存已知计划","既知の予定を保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved(r.plan.id)}) {
+    YButton(word("保存计划","プランを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved(r.plan.id)}) {
         saved=commitFinancialDraft(draftSession){vm.repository.commitManualFinancialPlan(r)}!=null
         if(saved)vm.manualFinancialPlanReview.value=null else {
             val input=ManualFinancialPlanInput(r.plan.accountId,r.plan.name,FinanceMode.valueOf(r.plan.mode),r.bills.map{KnownBillInput(it.date,it.totalMinor,it.principalMinor,it.feeMinor,it.paymentAccountId)},r.plan.principalMinor,r.plan.complete,r.plan.origin=="OPENING",r.plan.sourceEventId)

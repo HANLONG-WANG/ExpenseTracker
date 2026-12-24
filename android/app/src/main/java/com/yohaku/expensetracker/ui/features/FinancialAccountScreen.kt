@@ -215,7 +215,7 @@ import kotlinx.serialization.encodeToString
                     val definition=version.definition()
                     definition.billingBaseId?.let{id->YText(word("引用的基础版本","参照先の共通条件")+" v"+finance.storedRules.single{it.id==id}.version,12)}
                     FinancialRuleFacts(definition,s,finance.bills)
-                    BillingExample(definition.billing,definition.effectiveFrom,s)
+                    BillingExample(definition.billing,definition.effectiveFrom)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
                     saved?.let{id->YLink(word("预览撤销这次规则保存","条件保存の取消内容を確認"),{vm.execute{
                         val undo=vm.commands.prepareUndo(id);vm.commands.preview(undo.planId);vm.openCommandPlan(undo.planId)
@@ -323,7 +323,7 @@ import kotlinx.serialization.encodeToString
     arrangementPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialArrangementEditor(s,account,finance,it,vm,{arrangementPlan=null},{pool->arrangementReturn=id;arrangementPlan=null;poolTarget=pool},{bill->arrangementReturn=id;arrangementPlan=null;confirming=bill})}}
     planHistory?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialPlanHistory(it,vm,{planHistory=null},{planId->planHistory=null;val source=tab;navigate("plans");selectedPlan=planId;if(source=="manage/history")planReturn=source})}}
     movement?.let{kind->
-        if(kind in listOf("borrow","opening"))FinancialBorrowingEditor(s,account,vm,{movement=null},kind=="opening",finance.contracts.firstOrNull{it.id==movementTarget})
+        if(kind in listOf("borrow","opening"))FinancialBorrowingEditor(s,account,vm,{movement=null},kind=="opening",finance.contracts.firstOrNull{it.id==movementTarget},onRules={movement=null;navigate("rules",returnTo="manage/contracts");editMode=FinanceMode.CREDIT_LINE.name})
         else FinancialRepaymentEditor(s,account,finance,vm,{movement=null},when(kind){
             "repay-anchor"->vm.repository.json.decodeFromString<RepaymentAnchor>(requireNotNull(movementTarget))
             "repay-edit"->RepaymentAnchor.Event(requireNotNull(movementTarget))

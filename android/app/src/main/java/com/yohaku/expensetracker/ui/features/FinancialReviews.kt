@@ -104,7 +104,7 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
             p.tiers.forEach{tier->RecordFacts(listOf((tier.upToMinor?.let{"≤ "+Money(c,it).display()}?:word("剩余档","最終区分")) to (tier.rate.toBigDecimal().movePointRight(2).toPlainString()+"%")))}
         }
     }
-    BillingExample(r.rule.billing,r.rule.effectiveFrom,r.before.ledger)
+    BillingExample(r.rule.billing,r.rule.effectiveFrom)
     when(val readiness=r.readiness) {
         is RuleReadiness.Incomplete->{
             val explained=r.issues.map(::ruleIssueKey).toSet()
