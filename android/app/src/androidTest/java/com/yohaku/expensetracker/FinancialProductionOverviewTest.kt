@@ -486,8 +486,10 @@ class FinancialProductionOverviewTest {
                     val id=repo.createBook("空白核对",Currency.JPY,theme,language,startDate="2026-10-01");additionalBooks+=id
                     repo.updateBook(repo.dao.book(id)!!.copy(initialized=true));app.preferences.select(id);id
                 }
+                // Only main pages carry the book's name. With nothing to do, the way in is at the foot of the home page.
+                ui.onNodeWithTag("nav-home").performClick()
                 ui.waitUntil(10000){ui.onAllNodesWithText("空白核对").fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithTag("nav-home").performClick();tap("home-important")
+                ui.onAllNodesWithTag("home-todo").assertCountEquals(0);tap("home-reminders")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("important-empty").fetchSemanticsNodes().isNotEmpty()}
                 ui.onAllNodesWithTag("important-payment-bill:$card:2026-10-25:$bank:JPY").assertCountEquals(0)
                 ui.onAllNodesWithTag("important-risk-$bank").assertCountEquals(0)
