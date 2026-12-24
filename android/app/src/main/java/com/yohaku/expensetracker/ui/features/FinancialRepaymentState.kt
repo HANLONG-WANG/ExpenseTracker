@@ -107,18 +107,38 @@ internal fun repaymentDateDraft(base:RepaymentDraft,rows:List<FinancialStatement
 
 /** An allocation that asks for more than its bill still owes, with the bill that would cover it. */
 internal data class BillOverage(val excessMinor:Long,val totalMinor:Long,val raised:KnownBillDraft)
-internal fun billOverage(row:FinancialStatementRow,a:AllocationDraft,currency:Currency):BillOverage? {
+/** [stated]: the amounts are copied from the platform's details, not worked out from the bill. */
+internal fun billOverage(row:FinancialStatementRow,a:AllocationDraft,currency:Currency,stated:Boolean):BillOverage? {
     val owed=row.outstanding
     val principal=a.principal.minorOrNull(currency)?:return null
-    val charges=(a.interest.minorOrNull(currency)?:return null)+(a.fee.minorOrNull(currency)?:return null)
-    val overPrincipal=owed.principalMinor?.let{(principal-it).coerceAtLeast(0)}?:0
-    val overFee=owed.feeMinor?.let{(charges-it).coerceAtLeast(0)}?:0
+    val charges=a.chargesMinor(currency)?:return null
     val excess=principal+charges-owed.totalMinor
-    if(excess<=0&&overPrincipal==0L&&overFee==0L)return null
-    val nextPrincipal=row.bill.principalMinor?.plus(overPrincipal)
-    // An unknown charge is not part of the bill yet; what was paid so far plus what is typed now replaces it.
-    val nextFee=if(owed.feeUnknown)owed.paidFeeMinor+charges else row.bill.feeMinor?.plus(overFee)
+    if(excess<=0&&principal<=(owed.principalMinor?:principal)&&charges<=(owed.feeMinor?:charges))return null
+    val (total,raised)=coveringBill(row,principal,charges,currency,stated)
+    return BillOverage(excess,total,raised)
+}
+
+/** The bill as the platform's details describe it, once they cover everything it still owes. */
+internal fun statedBill(row:FinancialStatementRow,a:AllocationDraft,currency:Currency):KnownBillDraft? {
+    val principal=a.principal.minorOrNull(currency)?:return null
+    val charges=a.chargesMinor(currency)?:return null
+    if(principal+charges<row.outstanding.totalMinor)return null
+    return coveringBill(row,principal,charges,currency,true).second
+}
+
+private fun AllocationDraft.chargesMinor(currency:Currency):Long? =
+    interest.minorOrNull(currency)?.let{i->fee.minorOrNull(currency)?.let{i+it}}
+
+private fun coveringBill(row:FinancialStatementRow,principal:Long,charges:Long,currency:Currency,stated:Boolean):Pair<Long,KnownBillDraft> {
+    val owed=row.outstanding
+    val excess=principal+charges-owed.totalMinor
+    // A part the bill does not know is what was paid so far plus what is stated now, but only when this payment covers the rest.
+    val whole=stated&&excess>=0
+    val nextPrincipal=row.bill.principalMinor?.plus(owed.principalMinor?.let{(principal-it).coerceAtLeast(0)}?:0)
+        ?:(owed.paidPrincipalMinor+principal).takeIf{whole}
+    val nextFee=row.bill.feeMinor?.takeUnless{owed.feeUnknown}?.plus(owed.feeMinor?.let{(charges-it).coerceAtLeast(0)}?:0)
+        ?:(owed.paidFeeMinor+charges).takeIf{whole}
     val total=if(nextPrincipal!=null&&nextFee!=null)nextPrincipal+nextFee else row.bill.totalMinor+excess.coerceAtLeast(0)
     fun plain(value:Long)=Money(currency,value).decimal.toPlainString()
-    return BillOverage(excess,total,KnownBillDraft(row.bill.date,plain(total),nextPrincipal?.let(::plain).orEmpty(),nextFee?.let(::plain).orEmpty(),row.bill.paymentAccountId))
+    return total to KnownBillDraft(row.bill.date,plain(total),nextPrincipal?.let(::plain).orEmpty(),nextFee?.let(::plain).orEmpty(),row.bill.paymentAccountId)
 }

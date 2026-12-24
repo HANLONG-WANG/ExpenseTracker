@@ -302,7 +302,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     }
     val singleRow=d.rows.singleOrNull()?.let{a->proposalRows.find{it.bill.id==a.billId}}
     val overages=if(d.cashOnly||d.periodOnly)emptyList()else d.rows.filterNot{it.settleBill}.mapNotNull{a->
-        proposalRows.find{it.bill.id==a.billId}?.let{row->billOverage(row,a,currency)?.let{row to it}}
+        proposalRows.find{it.bill.id==a.billId}?.let{row->billOverage(row,a,currency,stated=d.confirmed)?.let{row to it}}
     }
     var checked by remember{mutableStateOf(false)}
     val anchors=remember{mutableMapOf<String,androidx.compose.foundation.relocation.BringIntoViewRequester>()}
@@ -543,7 +543,10 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         val gap=if(row.outstanding.feeUnknown)word("账单的息费未知","請求の利息・手数料が不明")else word("账单金额未知","請求額が不明")
                         BillLineLink(row)
                         YText(gap,13,Modifier.testTag("repay-bill-unknown-${row.bill.id}"),color=LocalYohaku.current.warm)
-                        YButton(word("按原件确认这期","原本どおりに確定"),{correct(row.bill.id)},Modifier.testTag("repay-bill-confirm-${row.bill.id}"))
+                        YButton(word("按原件确认这期","原本どおりに確定"),{
+                            correctedBill=if(d.confirmed)statedBill(row,d.rows.first{it.billId==row.bill.id},currency)else null
+                            keepDraft=correctedBill!=null;correct(row.bill.id)
+                        },Modifier.testTag("repay-bill-confirm-${row.bill.id}"))
                     }
                 }
             }

@@ -97,7 +97,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
 @Composable internal fun AccountRecentRows(s:BookSnapshot,a:AccountEntity,onRecord:(EventEntity)->Unit,onAll:()->Unit) {
     val recent=remember(s,a.id){s.visibleEvents.filter{e->e.accountId==a.id||s.storedPostingsByEvent[e.id].orEmpty().any{it.accountId==a.id}}
         .sortedByDescending{s.transactionRowDate(it,a.id)}.take(3)}
-    ThemeSection(word("最近流水","最近の記録"),if(recent.isEmpty())"" else word("全部","すべて"),onAll,linkTag="account-all-records")
+    ThemeSection(word("最近流水","最近の記録"),if(recent.isEmpty())"" else word("全部","すべて"),onAll.takeIf{recent.isNotEmpty()},linkTag="account-all-records")
     if(recent.isEmpty())YEmpty(word("还没有流水","記録はまだありません"),inline=true)
     recent.forEach{e->EventRow(s,e,{onRecord(e)},a.id,last=e==recent.last())}
 }
