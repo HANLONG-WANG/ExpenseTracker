@@ -79,7 +79,7 @@ internal fun BookSnapshot.validateRepaymentAllocationCapacity(f:FinancialGraph,e
     }
     allocations.filter{it.contractId!=null}.groupBy{it.contractId}.forEach{(id,values)->
         val contract=f.contracts.first{it.id==id}
-        require(values.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}<=contractRemaining(contract,eventId)){"合同分配超过剩余本金，请先调整还款关联 / 契約への充当額が残元金を超えています。返済の関連付けを先に調整してください"}
+        require(values.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}<=contractUnallocated(contract,eventId)){"合同分配超过剩余本金，请先调整还款关联 / 契約への充当額が残元金を超えています。返済の関連付けを先に調整してください"}
     }
     allocations.filter{row->row.contractId!=null&&row.billId!=null&&f.bills.any{b->b.id==row.billId&&f.plans.any{p->p.id==b.planId&&p.origin=="POOL"&&f.contracts.first{it.id==row.contractId}.mode!=p.mode}}}.groupBy{row->f.bills.first{it.id==row.billId}.planId to row.contractId!!}.forEach{(key,rows)->
         val (poolId,contractId)=key

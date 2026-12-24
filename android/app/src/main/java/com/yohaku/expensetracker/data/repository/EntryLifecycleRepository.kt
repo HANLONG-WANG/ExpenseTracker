@@ -87,7 +87,8 @@ suspend fun LedgerRepository.commitEntryLifecycle(review:EntryLifecycleReview):B
             val restored=review.before.ledger.copy(events=review.before.ledger.events.map{if(it.id in ids)it.copy(deletedAt=null)else it})
             validateRestoredRepayments(restored,review.before.finance,ids)
             review.events.forEach{e->val restored=e.copy(deletedAt=null,deletionGroupId=null);dao.putEvent(restored);recheckOccurrences(b,e.id)
-                if(restored.cardPaymentMode!=null)refreshCardEntryPrediction(restored)}
+                if(restored.cardPaymentMode!=null)refreshCardEntryPrediction(restored)
+                refreshRefundedPurchase(b,e.id)}
         }
         EntryLifecycleOperation.PURGE,EntryLifecycleOperation.EMPTY->{
             review.events.forEach{e->if(dao.event(b,e.id)!=null)purgeEntryGroup(b,e.id)}
@@ -128,6 +129,7 @@ internal suspend fun LedgerRepository.trashEntrySet(bookId:String,events:List<Ev
         recheckOccurrences(bookId,e.id)
         // Same protection as editing: confirmed, past-due or repaid card bills stay for explicit review.
         if(trashed.cardPaymentMode!=null)refreshCardEntryPrediction(trashed)
+        refreshRefundedPurchase(bookId,e.id)
         db.openHelper.writableDatabase.execSQL("UPDATE statement_decisions SET invalidatedAt=? WHERE bookId=? AND postingId IN (SELECT id FROM postings WHERE bookId=? AND eventId=?)",arrayOf<Any>(now,bookId,bookId,e.id))
     }
     return group

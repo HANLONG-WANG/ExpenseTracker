@@ -63,6 +63,25 @@ class CardPaymentTest {
             assertEquals(s.storedPostings,v.snapshot().storedPostings)
         }finally{db.close()}
     }
+    @Test fun refundReschedulesItsPurchaseWhenSavedTrashedAndRestored()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val v=setup(db);val r=v.repo
+            val purchase=r.saveEntry(v.book,v.draft("757"))
+            suspend fun check(due:Long) {
+                val state=r.financialReviewState(v.book)
+                val plan=state.finance.plans.single{it.sourceEventId==purchase}
+                assertEquals(due,state.finance.bills.single{it.planId==plan.id&&it.active}.totalMinor)
+                assertFalse(r.financialPredictionStale(state.ledger,state.finance,plan))
+            }
+            check(757)
+            val refund=r.saveEntry(v.book,EntryDraft(kind=EntryKind.REFUND,originalEventId=purchase,accountId=v.card,amount="200",date="2026-10-16"))
+            check(557)
+            r.deleteEntry(v.book,refund);check(757)
+            r.restoreEntry(v.book,refund);check(557)
+            r.saveEntry(v.book,EntryDraft(kind=EntryKind.REFUND,originalEventId=purchase,accountId=v.card,amount="557",date="2026-10-17"));check(0)
+        }finally{db.close()}
+    }
     @Test fun statementMethodCorrectionRebuildsOriginalAndComponentKeepsItsPageAndLine()=runBlocking {
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         try{

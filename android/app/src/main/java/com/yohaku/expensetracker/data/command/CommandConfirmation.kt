@@ -152,7 +152,7 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
         for(v in f.validations.filter{v->f.rules.any{it.id==v.ruleVersionId&&it.accountId in accounts}})add("ruleValidation",v.id,JsonObject(row(encoded(v))+("currency" to JsonPrimitive(s.accounts.first{a->f.rules.any{it.id==v.ruleVersionId&&it.accountId==a.id}}.currency))))
         for(c in f.contracts.filter{it.accountId in accounts}) {
             add("contract",c.id,row(encoded(c)))
-            add("contractBalance",c.id,buildJsonObject{put("name",c.name);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingMinor",s.contractRemaining(c))})
+            add("contractBalance",c.id,buildJsonObject{put("name",c.name);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingMinor",s.contractRemaining(f,c))})
         }
         for(r in f.repayments.filter{it.debtAccountId in accounts})add("repayment",r.eventId,JsonObject(row(encoded(r))+("currency" to JsonPrimitive(s.accounts.first{it.id==r.debtAccountId}.currency))))
         val repaymentIds=f.repayments.filter{it.debtAccountId in accounts}.map{it.eventId}.toSet()

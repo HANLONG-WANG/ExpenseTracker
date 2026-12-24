@@ -149,7 +149,9 @@ fun reconciledSchedule(
         if(forecast>freePrincipal)return Calculation.Incomplete(listOf("plan.retainedBillExceedsPrincipal"),mapOf("reserved" to forecast,"available" to freePrincipal))
         if(forecast>0)planned+=PrincipalChange(date,-forecast)
         val remaining=position(date,true)
-        if(known==null&&candidate.totalMinor==0L&&remaining==0L)continue
+        // A refunded purchase keeps its period: the refund may post to a later statement than the charge.
+        val refunded=mode==FinanceMode.SINGLE&&facts.any{it.kind=="REFUND"}
+        if(known==null&&candidate.totalMinor==0L&&remaining==0L&&!refunded)continue
         val segments=charge?.segments.orEmpty().map{InterestSegmentSnapshot(it.start.toString(),it.endInclusive.toString(),it.balanceMinor,it.days,it.annualRate!!,it.yearDays!!,it.ruleId?:rule.id)}
         val rateIds=if(revolving)listOfNotNull(rates.lastOrNull{it.effectiveDate<=start}?.ruleId)+rates.filter{it.effectiveDate>start&&it.effectiveDate<=end}.mapNotNull{it.ruleId}else emptyList()
         val basis=FinancialCalculationBasis((listOf(rule.id)+rateIds+segments.mapNotNull{it.ruleId}).distinct(),remaining,

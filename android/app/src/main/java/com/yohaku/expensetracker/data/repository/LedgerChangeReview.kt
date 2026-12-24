@@ -66,7 +66,7 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
         db.financialDao().insertRepaymentAllocations(change.repaymentAllocations)
     }
     if(refreshFinance) {
-        if(change.before!=null||e.cardPaymentChoice!=null)refreshCardEntryPrediction(e,change.before)
+        refreshCardPredictions(change)
         refreshFinancialPools(change)
     }
     dao.putRevision(RevisionEntity(e.bookId,id(),e.id,e.revision,savedAt,change.before?.let{json.encodeToString(it)},json.encodeToString(e),beforeDetails?.let{json.encodeToString(it)},json.encodeToString(LedgerDetails(change.settlement,change.transfer,change.components,change.activityId,change.occurrenceId,change.reserveUses,change.treat?.treat,change.treat?.allocations.orEmpty(),merchantId,dao.attachments(e.bookId,e.id).map{it.fileId},dao.receipt(e.bookId,e.id)?.revision,contract=change.contract,repayment=change.repayment,repaymentAllocations=change.repaymentAllocations,postings=change.postings)),skipsDefaults=change.skipsDefaults))

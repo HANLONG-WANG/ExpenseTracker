@@ -353,7 +353,7 @@ class FinancialFlowTest {
             val payment=vm.financialState.value!!.repayments.first{it.debtAccountId==loan}
             var snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(10000L,snapshot.balance(snapshot.accounts.first{it.id==loan}))
-            assertEquals(10000L,snapshot.contractRemaining(contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
+            assertEquals(10000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
             tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-edit-repayment-${payment.eventId}");tapTag("finance-repay-details")
             tapTag("finance-repay-cleared")
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "2100",text("清偿本金","返済元金") to "2000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
@@ -364,7 +364,7 @@ class FinancialFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialState.value?.repayments?.firstOrNull{it.eventId==payment.eventId}?.platformConfirmed==true&&!vm.busy.value}
             snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
-            assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(8000L,snapshot.balance(snapshot.accounts.first{it.id==loan}));assertEquals(8000L,snapshot.contractRemaining(contract));assertEquals(400L,snapshot.monthExpense("2026-10"));assertEquals(2,snapshot.events.size)
+            assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(8000L,snapshot.balance(snapshot.accounts.first{it.id==loan}));assertEquals(8000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertEquals(400L,snapshot.monthExpense("2026-10"));assertEquals(2,snapshot.events.size)
             assertNull(vm.error.value)
             ui.runOnIdle{vm.navigate("ledger")}
             ui.revealOnPage("event-${payment.eventId}");tapTag("event-${payment.eventId}")

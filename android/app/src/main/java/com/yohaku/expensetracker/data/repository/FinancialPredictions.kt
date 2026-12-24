@@ -62,12 +62,16 @@ internal fun predictionEvidenceIssue(s:BookSnapshot,finance:FinancialGraph,plan:
     val input=plan.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}?:return null
     val savedFacts=input.facts?:return "plan.missingBasis"
     val current=predictionFacts(s,finance,plan.id,input.sourceEventId,savedFacts.asOf)
-    // Older plans created with already past dates captured retained rows before insertion.
-    // Only the very same generated projection can account for such an extra row.
+    // A forecast bill can become retained by falling due or by receiving only interest.
+    // Its amounts are still the generated projection, so the principal timeline has not moved.
+    val adjusted=finance.billAdjustments.map{it.billId}.toSet()
+    fun forecastOnly(row:PredictionBillFact)=!row.confirmed&&row.id !in adjusted&&
+        input.projections.any{it.number==row.number&&it.date==row.date&&it.principalMinor==row.principalMinor&&it.feeMinor==row.feeMinor}
     val savedIds=savedFacts.retainedBills.map{it.id}.toSet()
-    val comparable=current.retainedBills.filterNot{row->row.id !in savedIds&&!row.confirmed&&row.date<savedFacts.asOf&&
-        input.projections.any{it.number==row.number&&it.date==row.date&&it.principalMinor==row.principalMinor&&it.feeMinor==row.feeMinor}}
-    if(current.copy(retainedBills=comparable)!=savedFacts)return "plan.factsChanged"
+    val currentIds=current.retainedBills.map{it.id}.toSet()
+    val compared=current.copy(retainedBills=current.retainedBills.filterNot{it.id !in savedIds&&forecastOnly(it)}).forecastBasis()
+    val basis=savedFacts.copy(retainedBills=savedFacts.retainedBills.filterNot{it.id !in currentIds&&forecastOnly(it)}).forecastBasis()
+    if(compared!=basis)return "plan.factsChanged"
     input.sourceEventId?.takeUnless{arranged}?.let{id->
         val source=s.visibleEvents.firstOrNull{it.id==id}?:return "plan.sourceChanged"
         if(plan.origin=="CARD_ENTRY") {

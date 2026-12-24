@@ -156,7 +156,7 @@ class FinancialPoolMergeTest {
             assertEquals(100L,limitPayments(s,f,x.card).single().principalMinor)
             val moves=creditLimitMovements(s,f,limits,x.card,"2026-10-26",LimitRecovery.PAYMENT_DATE.name)
             assertEquals(1000L,moves.single{it.kind=="ARRANGEMENT"}.total);assertEquals(-100L,moves.single{it.kind=="RULE_RECOVERY"}.total)
-            assertEquals(900L,s.contractRemaining(contract));assertEquals(2900L,s.balance(s.accounts.first{it.id==x.card}));assertEquals(9900L,s.balance(s.accounts.first{it.id==x.bank}))
+            assertEquals(900L,s.contractRemaining(f,contract));assertEquals(2900L,s.balance(s.accounts.first{it.id==x.card}));assertEquals(9900L,s.balance(s.accounts.first{it.id==x.bank}))
             assertFalse(r.financialPredictionStale(s,f,f.plans.first{it.id==x.pool}))
         }finally{db.close()}
     }

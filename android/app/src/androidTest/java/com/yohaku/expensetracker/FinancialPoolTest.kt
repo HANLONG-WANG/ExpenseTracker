@@ -186,7 +186,7 @@ class FinancialPoolTest {
             val pay=FinancialRepaymentInput(x.bank,x.a,Money(Currency.JPY,1000),"2026-10-25",Money(Currency.JPY,1000),Money(Currency.JPY,1000),Money(Currency.JPY,0),Money(Currency.JPY,0),platformConfirmed=true,clearingDate="2026-10-25",allocations=listOf(RepaymentAllocationInput(first.id,fixed.id,1000,0,0)))
             try{r.previewRepayment(x.b,pay);fail("fixed contract cannot clear circular pool bill")}catch(_:IllegalArgumentException){}
             r.commitFinancialLedger(r.previewRepayment(x.b,pay.copy(allocations=listOf(RepaymentAllocationInput(first.id,line.id,1000,0,0)))))
-            assertEquals(2000L,x.s().contractRemaining(line));assertEquals(5000L,x.s().contractRemaining(fixed))
+            assertEquals(2000L,x.s().contractRemaining(x.f(),line));assertEquals(5000L,x.s().contractRemaining(x.f(),fixed))
             assertEquals(9000L,x.s().balance(x.s().accounts.first{it.id==x.a}));assertEquals(209000L,x.s().balance(x.s().accounts.first{it.id==x.bank}))
         }finally{db.close()}
     }
