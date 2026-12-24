@@ -92,7 +92,7 @@ private fun ruleIssueKey(code:String)=if(code=="billing.paymentAccount")"CARD_PA
     YText(r.untilExclusive?.let{word("${r.rule.effectiveFrom} 起，到 $it 前","${r.rule.effectiveFrom} から $it の前日まで")}?:word("${r.rule.effectiveFrom} 起","${r.rule.effectiveFrom} から"),t.type.section,number=true)
     val names=r.before.finance.storedRules.filter{it.mode==BILLING_BASE}.associate{it.id to word("${it.effectiveFrom} 起的账单日设置","${it.effectiveFrom} からの締日設定")}+r.before.ledger.accounts.associate{it.id to it.name}+r.before.finance.bills.associate{bill->bill.id to ((r.before.finance.plans.firstOrNull{it.id==bill.planId}?.name?.plus(" · ").orEmpty())+word("第${bill.number}期","第${bill.number}回")+" · "+bill.date)}
     val unavailable=word("找不到原资料","元の情報が見つかりません")
-    FinancialRuleChangeSummary(FinancialDisplayFacts.rule(previous,r.rule),r.before.ledger,currency,referenceName={names[it]?:unavailable})
+    FinancialRuleChangeSummary(previous,r.rule,r.before.ledger,currency,referenceName={names[it]?:unavailable})
     when(val readiness=r.readiness) {
         is RuleReadiness.Incomplete->{
             val explained=r.issues.map(::ruleIssueKey).toSet()

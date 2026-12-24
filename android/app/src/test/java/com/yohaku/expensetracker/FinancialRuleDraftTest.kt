@@ -59,6 +59,19 @@ class FinancialRuleDraftTest {
         assertEquals(listOf("2026-02-28","2026-03-31","2026-04-30"),preview.value.map{it.date.toString()})
     }
 
+    @Test fun trialStartsFromTheBillTheRuleGivesAndKeepsItsPaydayAfterAWeekendShift() {
+        val today=LocalDate.parse("2026-12-25")
+        val billing=BillingRule(25,true,1,10,"bank",true)
+        val dates=trialDates(today,billing,today)
+        assertEquals("2026-12-25",dates.end.toString())
+        assertEquals("2027-01-11",dates.payment.toString())
+        assertEquals(today,trialDates(today,billing.copy(paymentDay=null),today).payment)
+        val rule=FinancialRuleVersion("r","b","a",FinanceMode.INSTALLMENT,"2026-12-25","Asia/Tokyo",billing,InstallmentRule(listOf(3),InstallmentFeeMethod.TOTAL_AMOUNT,30,
+            principalRemainder=RemainderPlacement.LAST,feeRemainder=RemainderPlacement.FIRST,roundingMode="DOWN"))
+        val preview=calculateRulePreview(rule,RulePreviewInput(1000,3,dates.start,dates.end,dates.payment)) as Calculation.Ready
+        assertEquals(listOf("2027-01-11","2027-02-10","2027-03-10"),preview.value.map{it.date.toString()})
+    }
+
     @Test fun userPercentAndAccountCurrencyAmountsReachTheCalculatorExactly() {
         val billing=mapOf("effective" to "2026-10-01","zone" to "Asia/Shanghai","closing" to "31","closingIncluded" to "true","monthOffset" to "1","payday" to "27","bank" to "bank")
         val split=FinancialRuleDraft(FinanceMode.INSTALLMENT,billing+mapOf("periods" to "3","feeMethod" to "PER_HUNDRED_TABLE","feeTable" to "3:2.01","principalRemainder" to "LAST","feeRemainder" to "FIRST","rounding" to "DOWN"))

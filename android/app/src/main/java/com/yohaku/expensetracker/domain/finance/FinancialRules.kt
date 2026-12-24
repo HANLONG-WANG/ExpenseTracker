@@ -215,6 +215,10 @@ internal fun BillingRule.exceptionsFrom(base:BillingRule)=BillingRule(
     fun instant() = LocalDate.parse(date).atTime(LocalTime.parse(time)).atZone(ZoneId.of(zoneId)).toInstant()
 }
 
+/** Statements follow the issuer's own clock, which the account currency tells us. */
+internal fun defaultRuleZone(currency:com.yohaku.expensetracker.domain.model.Currency)=
+    if(currency==com.yohaku.expensetracker.domain.model.Currency.CNY)"Asia/Shanghai" else "Asia/Tokyo"
+
 fun dayInMonth(month: YearMonth, day: Int): LocalDate {
     require(day in 1..31)
     return month.atDay(minOf(day, month.lengthOfMonth()))
