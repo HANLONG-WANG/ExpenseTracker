@@ -22,11 +22,11 @@ import java.time.YearMonth
 
 @Serializable private data class PredictionPeriodDraft(val date:String,val start:String,val end:String,val override:Boolean=false,val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString())
 
-@Composable internal fun FinancialPredictionEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,suggestedPrincipal:Long?=null) {
-    FinancialDraftHost(s,FinancialDraftContext("PREDICTION",account.id,targetId=old?.id),vm,onClose){FinancialPredictionEditorContent(s,account,finance,old,vm,onClose,contract,onSaved,suggestedPrincipal)}
+@Composable internal fun FinancialPredictionEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
+    FinancialDraftHost(s,FinancialDraftContext("PREDICTION",account.id,targetId=old?.id),vm,onClose){FinancialPredictionEditorContent(s,account,finance,old,vm,onClose,contract,onSaved)}
 }
 
-@Composable private fun FinancialPredictionEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,suggestedPrincipal:Long?=null) {
+@Composable private fun FinancialPredictionEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity?,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val contractId by financialField<String?>("contractId"){if(draftSession.resumed)null else contract?.id}
     val sourceContract=s.contracts.firstOrNull{it.id==contractId}
@@ -40,7 +40,7 @@ import java.time.YearMonth
     var mode by financialField("mode"){old?.mode?:sourceContract?.mode?:if(account.type==AccountType.CREDIT.name)FinanceMode.SINGLE.name else FinanceMode.FIXED_LOAN.name}
     var source by financialField("source"){if(old?.sourceEventId!=null||sourceContract?.fundingEventId!=null)"EVENT"else"OPENING"}
     var eventId by financialField("eventId"){old?.sourceEventId?:sourceContract?.fundingEventId}
-    var principal by financialField("principal"){(suggestedPrincipal?:old?.principalMinor?:sourceContract?.principalMinor)?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
+    var principal by financialField("principal"){(old?.principalMinor?:sourceContract?.principalMinor)?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()}
     var agreement by financialField("agreement"){initialStart}
     var count by financialField("count"){saved?.terms?.paymentDates?.size?.toString()?:existingBills.size.takeIf{it>0}?.toString().orEmpty()}
     var firstPeriod by financialField("firstPeriod"){saved?.terms?.firstPeriodNumber?.toString().orEmpty()}

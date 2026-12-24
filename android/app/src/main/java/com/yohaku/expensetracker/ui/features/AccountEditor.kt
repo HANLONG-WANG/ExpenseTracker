@@ -18,7 +18,7 @@ import com.yohaku.expensetracker.ui.haptics.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 
-@Composable internal fun AccountEditor(s:BookSnapshot,vm:AppViewModel,onClose:()->Unit,accountId:String?=null,debtOnly:Boolean?=null,openingProof:OpeningProof?=null,suggestedOpening:Long?=null) {
+@Composable internal fun AccountEditor(s:BookSnapshot,vm:AppViewModel,onClose:()->Unit,accountId:String?=null,debtOnly:Boolean?=null,openingProof:OpeningProof?=null) {
     val original=s.accounts.firstOrNull{it.id==accountId}
     if(accountId!=null&&original==null) {
         YSheet(word("编辑账户与期初信息","口座・期首情報を編集"),onClose) {
@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.first
     var name by rememberSaveable(original?.id){mutableStateOf(original?.name.orEmpty())}
     var type by rememberSaveable(original?.id,debtOnly){mutableStateOf(original?.let{AccountType.valueOf(it.type)} ?: types.first())}
     var currency by rememberSaveable(original?.id){mutableStateOf(Currency.valueOf(original?.currency ?: s.book.currency))}
-    var opening by rememberSaveable(original?.id){mutableStateOf(original?.let{Money(currency,suggestedOpening?:openingProof?.suggested?:it.openingMinor).decimal.toPlainString()} ?: "0")}
+    var opening by rememberSaveable(original?.id){mutableStateOf(original?.let{Money(currency,openingProof?.suggested?:it.openingMinor).decimal.toPlainString()} ?: "0")}
     var date by rememberSaveable(original?.id){mutableStateOf(original?.openingDate ?: s.book.startDate)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     var saving by remember(original?.id){mutableStateOf(false)}
@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.first
         if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("在首页提醒核对","ホームで照合を知らせる"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
         if(type==AccountType.CREDIT)YSelect(word("卡片默认付款方式","カードの既定支払方法"),cardDefault,cardPaymentDefaults.map{it to cardPaymentLabel(it)},{cardDefault=it},Modifier.testTag("account-default-card-payment"))
         YField(if(type.debt)word("期初欠款","期首借入残高") else word("期初余额","期首残高"),opening,{opening=it},Modifier.padding(bottom=16.dp),numeric=true,displayLabel=(if(type.debt)word("开始记账时的欠款","記録開始時の借入残高") else word("开始记账时的余额","記録開始時の残高"))+" · "+currency.name,info=word("填开始记账那天之前的金额，当天的收支另外记录。不算收入或支出。","記録開始日の前の金額を入力し、当日の入出金は別に記録します。収入・支出には含めません。"))
-        if(suggestedOpening!=null)YText(word("预填值来自期初校正，请核对后保存","期首の確認から入力した値です。確認して保存してください"),13)
         YDateFields(listOf(YDateField("date",word("从哪天开始记账","記録を始める日"),date)),owner,{owner=it},{_,v->date=v})
         if(original!=null){
             val proposed=opening.toBigDecimalOrNull()?.let{runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()}

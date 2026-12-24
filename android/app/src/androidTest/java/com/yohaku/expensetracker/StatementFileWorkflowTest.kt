@@ -336,17 +336,12 @@ class StatementFileWorkflowTest {
                 continue
             }
             pageClick("opening-correct");shot("$prefix-start")
-            click("opening-step-1");click("account-save-button")
+            ui.onNodeWithTag("opening-save").assertIsEnabled()
+            click("opening-save")
+            ui.waitUntil(10000){vm.financialState.value?.let{f->f.plans.find{it.id==input.planId}?.principalMinor==3500L&&f.bills.find{it.planId==input.planId}?.principalMinor==3500L}==true}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==source.account_id}?.openingMinor==5500L}
-            shot("$prefix-mid")
-            click("sheet-close");pageClick("opening-correct")
-            ui.onNodeWithTag("opening-step-2").assertIsEnabled()
-            click("opening-step-2");click("prediction-preview");click("prediction-confirm")
-            ui.waitUntil(10000){vm.financialState.value?.plans?.find{it.id==input.planId}?.principalMinor==3500L}
-            click("opening-step-3");click("finance-bill-preview");click("finance-bill-confirm")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("opening-done").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("opening-done").assertTextContains(if(language=="ja")"目標額" else "达到目标",substring=true)
-            shot("$prefix-done");click("sheet-close")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("opening-save").fetchSemanticsNodes().isEmpty()}
+            ui.revealOnPage("opening-complete").assertTextContains("一致",substring=true);shot("$prefix-done")
             pageClick(tag);ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             shot("$prefix-mark");click("review-confirm")
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-next").fetchSemanticsNodes().isNotEmpty()}
