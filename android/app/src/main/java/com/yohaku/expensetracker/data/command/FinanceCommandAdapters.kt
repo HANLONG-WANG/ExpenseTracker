@@ -133,14 +133,14 @@ internal suspend fun financeUsageFact(step:CommandStep,run:CommandRun,effect:Ste
     val source=check?.let{listOfNotNull(observation?.observedAt,observation?.scope,observation?.let{o->Money(currency,o.availableMinor).display()},
         it.movement?.date,it.movement?.total?.let{n->Money(currency,n).display()},it.evidence).joinToString(" · ",prefix=" · ")}.orEmpty()
     val decision=when(check?.decision){
-        LimitBasisDecision.ADOPT_OBSERVATION->"采纳平台观察" to "返済先の確認値を採用"
+        LimitBasisDecision.ADOPT_OBSERVATION->"按平台显示的值更新" to "返済先の表示額で更新"
         LimitBasisDecision.ALREADY_INCLUDED->"补记已含" to "遡及記録は反映済み"
         LimitBasisDecision.NOT_INCLUDED->"补记未含" to "遡及記録は未反映"
         null->"" to ""
     }
     return financeFact(step,run,effect,encoded(v),v.accountId,v.usedTotalMinor,v.basisDate,
-        "我已核对占用基准：总占用 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。${decision.first}$source",
-        "使用額基準を確認しました：総使用額 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。${decision.second}$source")
+        "我已核对已用额度：合计 ${amount(v.usedTotalMinor,"未知")}，分期 ${amount(v.usedInstallmentMinor,"未知")}，循环 ${amount(v.usedRevolvingMinor,"未知")}。${decision.first}$source",
+        "利用中の額を確認しました：合計 ${amount(v.usedTotalMinor,"不明")}、分割 ${amount(v.usedInstallmentMinor,"不明")}、リボ ${amount(v.usedRevolvingMinor,"不明")}。${decision.second}$source")
 }
 
 internal fun financeCommandAdapters():List<CommandAdapter> = listOf(
@@ -277,7 +277,7 @@ private fun arrangementAdapter()=financeAdapter("financialArrangement.record",Fi
         val exception=review.deadlines.any{Instant.parse(v.appliedAt)>it.instant()}
         val id=checkNotNull(run.ledger.commitFinancialArrangement(review,v.appliedAt,true,exception))
         run.output(step.id,"prediction",id,true);run.output(step.id,"arrangement",review.arrangementId,true)
-        val effect=financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),review.original.accountId,review.target?.principalMinor,v.appliedAt,"我已在平台完成此安排，原费用处理和清偿迁移均与平台一致。","返済先で手続き済みで、元の費用と返済充当の移行も一致しています。")
+        val effect=financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),review.original.accountId,review.target?.principalMinor,v.appliedAt,"我已在平台完成此安排，原费用的处理和已还款的归属均与平台一致。","返済先で手続き済みで、元の費用と返済充当の移行も一致しています。")
         deadlineFact(step,run,effect,encoded(v),exception)
     }
 private fun deadlineFact(step:CommandStep,run:CommandRun,effect:StepEffect,input:JsonElement,exception:Boolean)=if(!exception)effect else effect.copy(requirements=effect.requirements+requirement(step.id,ConfirmationKind.USER_FACT,
@@ -292,7 +292,7 @@ private fun reconciliationAdapter()=financeAdapter("financialArrangement.reconci
     schemaPatch=mapOf("poolUnallocatedShares" to nullableSchema(integerMapSchema()))) {step,run,v->
         val before=run.state();val rows=financeRows(run);val review=run.ledger.previewArrangementReconciliation(run.bookId,v);requireReady(review.calculation)
         run.output(step.id,"prediction",checkNotNull(run.ledger.commitArrangementReconciliation(review,true)),false)
-        financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),review.original.accountId,v.principalMinor,v.effectiveDate,"当前来源本金、退款和清偿归属已与平台重新核对。","現在の対象元金・返金・返済充当の帰属を返済先と再確認しました。")
+        financeFact(step,run,financeEffect(step,run,before,rows),encoded(v),review.original.accountId,v.principalMinor,v.effectiveDate,"当前本金、退款和已还款的归属已与平台重新核对。","現在の対象元金・返金・返済充当の帰属を返済先と再確認しました。")
     }
 private fun integerMapSchema()=buildJsonObject{put("type","object");put("additionalProperties",localConstraintSchema(buildJsonObject{put("type","integer")},"Matched repayment share in the selected pool; also bounded by the unallocated principal.",rangeSchema(0)));put("properties",buildJsonObject{});put("required",JsonArray(emptyList()))}
 private fun poolPaymentAdapter()=financeAdapter("financialPool.changePayment",FinanceApplied.serializer(PoolPaymentChangeInput.serializer()),mapOf("prediction" to "prediction"),
@@ -376,7 +376,7 @@ private fun repaymentAdapter(cleared:Boolean)=financeAdapter(if(cleared)"financi
         val effect=changes.copy(objects=changes.objects+targets.map{bill->
             ObjectEffect("repaymentFunding",run.semantic(JsonPrimitive(bill)).jsonPrimitive.content,prior[bill]?:JsonNull,next[bill]?:JsonNull)
         })
-        if(cleared)financeFact(step,run,effect,encoded(v),v.debtAccountId,v.principal?.minor,requireNotNull(v.clearingDate),"平台已确认清偿；实收、本金、利息、费用和分配对象均已核对。","返済先が返済を確定済みで、受取額・元金・利息・手数料・充当先を確認しました。")else financeFact(step,run,effect,encoded(v),v.sourceAccountId,v.paid.minor,v.date,"我核对了这笔实扣。","この実出金を確認しました。")
+        if(cleared)financeFact(step,run,effect,encoded(v),v.debtAccountId,v.principal?.minor,requireNotNull(v.clearingDate),"平台已确认这笔还款；实收、本金、利息、费用和对应的账单均已核对。","返済先が返済を確定済みで、受取額・元金・利息・手数料・充当先を確認しました。")else financeFact(step,run,effect,encoded(v),v.sourceAccountId,v.paid.minor,v.date,"我核对了这笔实扣。","この実出金を確認しました。")
     }
 private fun limitConfigAdapter()=financeAdapter("creditLimit.save",CreditLimitInput.serializer(),mapOf("config" to "creditLimitConfig"),
     creditLimitInputGuide,
@@ -398,8 +398,8 @@ private fun limitGroupAdapter()=financeAdapter("creditLimitGroup.save",CreditLim
         val effect=financeEffect(step,run,before,rows)
         if(v.usedMinor==null)effect else effect.copy(requirements=effect.requirements+requirement(step.id,ConfirmationKind.USER_FACT,
             buildJsonObject{put("input",run.semantic(encoded(v)));put("objects",encoded(effect.objects))},
-            "我已核对共享组「${v.name}」在 ${v.basisDate} 的占用为 ${Money(v.currency,v.usedMinor).display()}，成员账户与平台一致。${v.adoption?.let{"采纳观察 "+it.observationId+" · "+it.evidence}.orEmpty()}",
-            "共通枠「${v.name}」の ${v.basisDate} の使用額 ${Money(v.currency,v.usedMinor).display()} と所属口座を返済先で確認しました。${v.adoption?.let{"確認値を採用 "+it.observationId+" · "+it.evidence}.orEmpty()}"))
+            "我已核对共享组「${v.name}」在 ${v.basisDate} 的已用额度为 ${Money(v.currency,v.usedMinor).display()}，成员账户与平台一致。${v.adoption?.let{"依据："+it.evidence}.orEmpty()}",
+            "共通枠「${v.name}」の ${v.basisDate} の利用中の額 ${Money(v.currency,v.usedMinor).display()} と所属口座を返済先で確認しました。${v.adoption?.let{"根拠："+it.evidence}.orEmpty()}"))
     }
 private fun limitRecoveryAdapter()=financeAdapter("creditLimitRecovery.confirm",CreditLimitRecoveryInput.serializer(),mapOf("recovery" to "creditLimitRecovery"),
     "All fields required; installmentMinor/revolvingMinor null remain unknown. Explicit account/event/date/principal. No cloud-confirmed flag.",
@@ -463,5 +463,5 @@ private fun requestAdapter()=financeAdapter("financialRequest.confirm",Financial
     financeFact(step,run,effect.copy(objects=effect.objects+ObjectEffect("requestPeriod",v.requestId,run.semantic(buildJsonObject{
             put("version",v.expectedVersion);put("paymentDate",prior?.paymentDate);put("amountMinor",prior?.amountMinor);put("bankBalances",balances(before))
         }),run.semantic(period))),
-        encoded(v),v.accountId,v.amountMinor,v.paymentDate,"已核对原账期、扣款日、金额口径、覆盖项与已抵付款。","元の請求期間・引落日・金額基準・対象範囲・充当済み支払を確認しました。")
+        encoded(v),v.accountId,v.amountMinor,v.paymentDate,"已核对账期、扣款日、金额类型、包含的账单与已付款。","元の請求期間・引落日・金額基準・対象範囲・充当済み支払を確認しました。")
 }

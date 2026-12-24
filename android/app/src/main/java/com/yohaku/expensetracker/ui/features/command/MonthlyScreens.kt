@@ -142,9 +142,9 @@ import java.time.YearMonth
                 note=word("月初 ","月初 ")+(a.beforeMinor?.let{monthlyAmount(a.currency,it)}?:absent)+word(" → 月末 "," → 月末 ")+(a.afterMinor?.let{monthlyAmount(a.currency,it)}?:absent))}}
         }
         YDisclosure(word("账本结构（含当前余额）","帳簿の構成（現在の残高を含む）"),open=="structure",{toggle("structure")},Modifier.testTag("monthly-upload-structure"),summary=word("${bundle.context.items.size} 项","${bundle.context.items.size} 件"),toggleTag="monthly-toggle-structure",
-            info=word("包含账户余额、分类、商户与地点、朋友、模板、预算、固定支出、还款规则与计划、额度、活动、偏好、CSV 导入概要和月度计划。不含连接配置、草稿和过去的评语。","口座残高、カテゴリ、お店と場所、友人、テンプレート、予算、固定費、返済の条件とプラン、利用枠、シーン、設定、CSV取込の概要、月の計画を含みます。接続設定・下書き・過去の振り返りは含みません。")) {
+            info=word("包含账户余额、分类、商户与地点、朋友、模板、预算、固定支出、计算规则与计划、额度、活动、偏好、CSV 导入概要和月度计划。不含连接配置、草稿和过去的评语。","口座残高、カテゴリ、お店と場所、友人、テンプレート、予算、固定費、計算条件と返済プラン、利用枠、シーン、設定、CSV取込の概要、月の計画を含みます。接続設定・下書き・過去の振り返りは含みません。")) {
             bundle.context.items.forEach{item->
-                val name=when(item.kind){"preference"->localizedCommand(monthlyPreferenceName(item.name));"financial_rule"->word("还款规则","返済条件");"financial_bill"->word("第 ${item.name} 期付款","${item.name} 回目の支払");"rule_validation","financial_arrangement","contract_plan","credit_limit_recovery","credit_limit_observation","activity_budget","analysis_preferences","monthly_plan"->localizedCommand(item.name);else->item.name}
+                val name=when(item.kind){"preference"->localizedCommand(monthlyPreferenceName(item.name));"financial_rule"->word("计算规则","計算条件");"financial_bill"->word("第 ${item.name} 期付款","${item.name} 回目の支払");"rule_validation","financial_arrangement","contract_plan","credit_limit_recovery","credit_limit_observation","activity_budget","analysis_preferences","monthly_plan"->localizedCommand(item.name);else->item.name}
                 YText(name,12)
             }
         }

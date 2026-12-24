@@ -107,8 +107,8 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
         if(ready==null&&exportError==null)YProgress(Modifier.padding(vertical=12.dp))
         ready?.let{content->
             YDisclosure(word("账本结构（含账户余额）","帳簿の構成（口座残高を含む）"),structure,{structure=!structure},summary=word("${content.context.items.size} 项","${content.context.items.size} 件"),toggleTag="command-upload-structure") {
-                YText(word("账户余额、分类、商户与地点、朋友、模板、预算、固定支出、还款规则与计划、额度、活动、可调整的偏好、CSV 导入概要、月度计划，以及本 App 能办理的事项说明。",
-                    "口座残高、カテゴリ、お店と場所、友人、テンプレート、予算、固定費、返済の条件とプラン、利用枠、シーン、変更できる設定、CSV取込の概要、月の計画、このアプリでできる手続きの説明。"),13)
+                YText(word("账户余额、分类、商户与地点、朋友、模板、预算、固定支出、计算规则与计划、额度、活动、可调整的偏好、CSV 导入概要、月度计划，以及本 App 能办理的事项说明。",
+                    "口座残高、カテゴリ、お店と場所、友人、テンプレート、予算、固定費、計算条件と返済プラン、利用枠、シーン、変更できる設定、CSV取込の概要、月の計画、このアプリでできる手続きの説明。"),13)
             }
             val records=content.records?.records?.size?:0
             val extras=listOfNotNull(content.records?.activityTreats?.size?.takeIf{it>0}?.let{word("他人请客 $it 笔","友達のごちそう $it 件")},

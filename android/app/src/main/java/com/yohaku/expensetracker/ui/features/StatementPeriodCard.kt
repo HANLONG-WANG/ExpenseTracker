@@ -269,7 +269,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 YText(word("余额差","残高差"),14,bold=true)
                 p.balanceDifferences.forEach{BalanceRow(account,it.reading)}
             }
-            if(p.cardDues.isNotEmpty() || p.cardRequest!=null)YText(word("本期应付","当期の請求額"),14,bold=true)
+            if(p.cardDues.isNotEmpty() || p.cardRequest!=null)YText(word("本期应付","今回の請求額"),14,bold=true)
             p.cardDues.forEach{gap->
                 BalanceRow(account,gap.reading,showTitle=false)
                 val batch=gap.batchId
@@ -401,10 +401,10 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
             facts.previous?.let{old->YText(word("会替换 ","次の確認を置き換えます：")+rangeText(old.from,old.to)+word(" 的确认",""),13,color=t.warm)}
             if(changed)ReviewWarning(word("资料已变化，请再核对一遍","資料が変わりました。もう一度確認してください"))
             evidence.reviews.filter{it.batch.id in facts.sourceTimes}.mapNotNull{it.file.statement_info?.takeIf{info->info.scope=="whole_period"}?.total}.forEach{total->
-                val label=word("整期应付","今回の請求額")
+                val label=word("本期应付总额","今回の請求総額")
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     YText(label+" "+receiptCurrencyText(total.amount,total.currency),14,bold=true)
-                    YInfo(label,word("这里核对的是这段时间的交易，和整期应付不是同一个数。","この一覧は期間内の取引を照合するもので、請求額とは一致しません。"))
+                    YInfo(label,word("这里核对的是这段时间的交易，和本期应付总额不是同一个数。","この一覧は期間内の取引を照合するもので、請求総額とは一致しません。"))
                 }
             }
             if(left>0) {
