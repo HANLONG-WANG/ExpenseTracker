@@ -152,7 +152,7 @@ class FinancialScaleFlowTest {
             tapTag("finance-tab-manage");ui.onNodeWithTag("finance-task-title").assertDoesNotExist();shot("$theme-$language-manage")
             tapTag("finance-manage-history");ui.onNodeWithTag("finance-task-title").assertTextEquals(text("办理与版本历史","手続き・バージョン履歴"))
             ui.onNodeWithTag("finance-plan-history-$six").assertExists();ui.onNodeWithTag("finance-plan-history-$pool").assertExists()
-            singles.forEach{ui.onNodeWithTag("finance-plan-history-${it.id}").assertDoesNotExist()}
+            ui.onNodeWithTag("finance-plan-history-$opening").assertExists();singles.filter{it.id!=opening}.forEach{ui.onNodeWithTag("finance-plan-history-${it.id}").assertDoesNotExist()}
             shot("$theme-$language-history")
             assertNull(vm.error.value)
         }

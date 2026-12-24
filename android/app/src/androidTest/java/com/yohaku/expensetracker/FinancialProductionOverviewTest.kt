@@ -245,7 +245,7 @@ class FinancialProductionOverviewTest {
                 tap("finance-back")
                 ui.onNodeWithTag("finance-manage-rules").assertExists()
                 tap("finance-manage-history")
-                ui.onNodeWithTag("finance-plan-history-${ids[6]}").assertDoesNotExist()
+                ui.onNodeWithTag("finance-plan-history-${ids[6]}").assertExists()
                 tap("finance-back")
                 ui.onNodeWithTag("finance-manage-drafts").assertDoesNotExist()
                 tap("finance-tab-manage");tap("finance-manage-limits")
