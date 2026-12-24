@@ -98,7 +98,7 @@ internal suspend fun LedgerRepository.recheckOccurrences(bookId:String,eventId:S
 }
 fun BookSnapshot.pendingOccurrences()=occurrences.filter{o->o.status in listOf("PENDING","COMPLETED")&&!activities.any{it.id==o.activityId&&it.ended&&o.scheduledDate !in it.startDate..it.endDate}&&(o.eventId==null||visibleEvents.none{it.id==o.eventId&&it.kind==EntryKind.EXPENSE.name})}
 
-data class OccurrenceLinkReview(val snapshot:BookSnapshot,val occurrence:OccurrenceEntity,val event:EventEntity,val before:BudgetProjection,val after:BudgetProjection)
+data class OccurrenceLinkReview(val snapshot:BookSnapshot,val occurrence:OccurrenceEntity,val event:EventEntity,val before:BudgetHeadline,val after:BudgetHeadline)
 suspend fun LedgerRepository.previewOccurrenceLink(bookId:String,occurrenceId:String,eventId:String):OccurrenceLinkReview=db.withTransaction {
     val snapshot=snapshot(dao.book(bookId)?:error("账本不存在 / 帳簿がありません")).first()
     prepareOccurrenceLink(snapshot,occurrenceId,eventId)
@@ -113,7 +113,7 @@ internal fun prepareOccurrenceLink(snapshot:BookSnapshot,occurrenceId:String,eve
     require(snapshot.occurrences.none{it.eventId==eventId&&it.id!=occurrenceId&&it.status=="COMPLETED"}){"支出已关联别的固定支出 / 他の固定費の予定に関連済みです"}
     val next=snapshot.copy(occurrences=snapshot.occurrences.map{if(it.id==occurrence.id)it.copy(status="COMPLETED",eventId=event.id)else it})
     val month=occurrence.scheduledDate.take(7)
-    return OccurrenceLinkReview(snapshot,occurrence,event,snapshot.budgetProjection(month),next.budgetProjection(month))
+    return OccurrenceLinkReview(snapshot,occurrence,event,snapshot.budgetHeadline(month),next.budgetHeadline(month))
 }
 fun EntryDraft?.isOccurrencePaymentDraft(occurrenceId:String)=this?.let{it.id==null&&it.occurrenceId==occurrenceId}==true
 fun BookSnapshot.occurrencePaymentDraft(occurrence:OccurrenceEntity,resumeStored:Boolean=false):EntryDraft =

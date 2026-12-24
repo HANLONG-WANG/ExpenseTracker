@@ -26,15 +26,21 @@ import java.time.YearMonth
         YButton("›",{onMonth(YearMonth.parse(month).plusMonths(1).toString())},Modifier.testTag(nextTag).semantics{contentDescription=next},haptic=Haptic.Step)
     }
 }
-@Composable internal fun BudgetChanges(before:BudgetProjection,after:BudgetProjection) {
-    val unknown=word("未设置 / 未定","未設定・未定")
-    fun value(n:Long?,currency:Currency=before.currency)=n?.let{Money(currency,it).display()}?:unknown
-    RecordFacts(listOf(
-        word("预算","予算") to (value(before.limitMinor)+" → "+value(after.limitMinor,after.currency)),
-        word("预算内消费","予算内の支出") to (value(before.spentMinor)+" → "+value(after.spentMinor,after.currency)),
-        word("待付","支払予定") to (value(before.reserveMinor)+" → "+value(after.reserveMinor,after.currency)),
-        word("还能花","使える額") to (value(before.availableMinor)+" → "+value(after.availableMinor,after.currency))
+/** What a confirmed change does to a month's budget, in the same figures as Home and the budget page. */
+@Composable internal fun BudgetChanges(before:BudgetHeadline,after:BudgetHeadline,currency:Currency,nextCurrency:Currency=currency) {
+    val t=LocalYohaku.current
+    val japanese=LocalLanguage.current=="ja"
+    val unset=word("不设预算","予算なし");val about=word("约 ","約 ")
+    fun row(label:String,value:(BudgetHeadline,Currency)->String)=label to value(before,currency).let{old->val new=value(after,nextCurrency);if(old==new)new else "$old → $new"}
+    RecordFacts(listOfNotNull(
+        row(word("预算","予算")){h,c->h.limitMinor?.let{Money(c,it).display()}?:unset},
+        row(word("已花","支出")){h,c->Money(c,h.spentMinor).display()},
+        row(word("待付","支払予定")){h,c->pendingLabel(c,h.knownReserveMinor,h.unknownCount,japanese)},
+        if(before.leftMinor==null&&after.leftMinor==null)null else row(word("还能花","使える額")){h,c->h.leftMinor?.let{(if(h.unknownCount>0)about else "")+Money(c,it).display()}?:unset}
     ),audit=true)
+    val unknown=maxOf(before.unknownCount,after.unknownCount)
+    if(unknown>0)YText(if(after.unknownCount>0)word("另有 ${after.unknownCount} 笔待付金额未定，没有算进去。","ほかに金額未定の支払予定が ${after.unknownCount} 件あり、含めていません。")
+        else word("变化前有 $unknown 笔待付金额未定，没有算进去。","変更前は金額未定の支払予定が $unknown 件あり、含めていません。"),t.type.label,Modifier.testTag("budget-changes-unknown"),color=t.warm)
 }
 @Composable internal fun BudgetScreen(s:BookSnapshot,vm:AppViewModel,onRecurring:(String)->Unit,onCategories:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()

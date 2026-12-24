@@ -25,3 +25,5 @@ internal fun ComposeTestRule.press(tag:String)=press(hasTestTag(tag))
 internal fun ComposeTestRule.pressMenu(menu:String,item:String){press(menu);press(item)}
 /** Turns a switch over. Its row also holds an info mark, which may sit where a touch at the row's centre lands. */
 internal fun SemanticsNodeInteraction.flip()=performSemanticsAction(SemanticsActions.OnClick)
+/** A control of the open date calendar; the page behind the sheet can hold a month switch with the same names. */
+internal fun ComposeTestRule.calendarButton(label:String)=onNode(hasContentDescription(label) and hasAnyAncestor(hasTestTag("shared-calendar")))
