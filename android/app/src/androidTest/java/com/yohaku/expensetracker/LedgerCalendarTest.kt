@@ -94,4 +94,24 @@ class LedgerCalendarTest {
         ui.waitUntil(10000){vm.entry.value!=null}
         assertEquals("2026-10-24",vm.entry.value!!.date)
     }
+    @Test fun swipingAfterAFilterOpensTheMonthOnADayOfTheFilteredRecords() {
+        val book=runBlocking {
+            val book=repo.createBook("筛选",Currency.JPY,startDate="2026-09-01");repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+            val cash=repo.saveAccount(book,"现金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,300000),"2026-09-01")
+            val food=repo.saveCategory(book,"餐饮",EntryKind.EXPENSE,null);val daily=repo.saveCategory(book,"日用",EntryKind.EXPENSE,null)
+            repo.saveEntry(book,EntryDraft(accountId=cash,categoryId=daily,amount="500",date="2026-09-12"))
+            repo.saveEntry(book,EntryDraft(accountId=cash,categoryId=food,amount="900",date="2026-09-30"))
+            vm.preferences.select(book);book
+        }
+        ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+        ui.runOnIdle{vm.navigate("ledger")}
+        ui.onNodeWithTag("ledger-view-calendar").performScrollTo().performClick()
+        ui.onNodeWithTag("calendar-grid").assertExists()
+        ui.onNodeWithTag("ledger-filters").performScrollTo().performClick()
+        ui.onNodeWithTag("select-trigger-分类").performScrollTo().performClick()
+        ui.onNode(hasText("日用") and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role,androidx.compose.ui.semantics.Role.RadioButton)).performScrollTo().performClick()
+        ui.onNodeWithTag("ledger-filters").performScrollTo().performClick()
+        ui.onNodeWithTag("calendar-grid").performScrollTo().performTouchInput{swipeRight()}
+        ui.onNodeWithTag("calendar-day-2026-09-12").assertIsSelected()
+    }
 }

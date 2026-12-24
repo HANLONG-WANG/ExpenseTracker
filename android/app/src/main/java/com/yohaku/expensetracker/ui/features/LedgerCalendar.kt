@@ -131,8 +131,10 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
         val lead=(month.atDay(1).dayOfWeek.value-weekdays.first().value+7)%7
         val cells=List(lead){null}+days+List((7-(lead+days.size)%7)%7){null}
         var drag by remember{mutableFloatStateOf(0f)}
+        // The gesture outlives a filter change; the month it turns to opens on a day of the current figures.
+        val turnTo by rememberUpdatedState<(YearMonth)->Unit>{changeMonth(it)}
         Column(Modifier.fillMaxWidth().testTag("calendar-grid").pointerInput(monthText,haptics,current){
-            detectHorizontalDragGestures(onDragEnd={val next=if(drag<-120f)month.plusMonths(1) else if(drag>120f)month.minusMonths(1) else null;if(next!=null){haptics.perform(if(next>current)Haptic.Limit else Haptic.PageTurn);changeMonth(next)};drag=0f},onDragCancel={drag=0f}){_,delta->drag+=delta}
+            detectHorizontalDragGestures(onDragEnd={val next=if(drag<-120f)month.plusMonths(1) else if(drag>120f)month.minusMonths(1) else null;if(next!=null){haptics.perform(if(next>current)Haptic.Limit else Haptic.PageTurn);turnTo(next)};drag=0f},onDragCancel={drag=0f}){_,delta->drag+=delta}
         }.then(if(t.id=="journal")Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.5.dp.toPx())} else Modifier),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")5.dp else 0.dp)){
             cells.chunked(7).forEach{week->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(if(t.id=="objects")5.dp else 0.dp)){
@@ -150,7 +152,6 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
     }
 }
 
-/** Integer major units; ten thousand and above as 1.2万 so seven columns fit narrow screens. */
 /** The day's amount from most to least exact; a cell shows the first one that fits at a readable size. */
 internal fun compactAmounts(currency:Currency,minor:Long,japanese:Boolean):List<String> {
     val major=Money(currency,minor).decimal.abs()
