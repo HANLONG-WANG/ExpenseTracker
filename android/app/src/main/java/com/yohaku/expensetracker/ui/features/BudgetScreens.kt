@@ -1,12 +1,13 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -18,13 +19,18 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.domain.category.*
 import java.time.YearMonth
 
+/** Every page steps through months the same way. With [onPick] the month itself opens a choice of dates. */
+@Composable internal fun RowScope.MonthSteps(month:String,onMonth:(String)->Unit,previousTag:String,nextTag:String,monthTag:String,previousEnabled:Boolean=true,onPick:(()->Unit)?=null) {
+    val haptics=LocalHaptics.current
+    fun shift(by:Long){haptics.perform(Haptic.Step);onMonth(YearMonth.parse(month).plusMonths(by).toString())}
+    YIconButton("previous",word("上个月","前の月"),{shift(-1)},Modifier.testTag(previousTag),enabled=previousEnabled)
+    val pick=onPick?.let{Modifier.clickable(role=Role.Button,onClickLabel=word("选择日期范围","期間を選ぶ"),onClick=it)}?:Modifier
+    Box(Modifier.weight(1f).heightIn(min=44.dp).testTag(monthTag).then(pick).semantics(mergeDescendants=true){},contentAlignment=androidx.compose.ui.Alignment.Center) {MonthTitle(trendLabel(month))}
+    YIconButton("next",word("下个月","次の月"),{shift(1)},Modifier.testTag(nextTag))
+}
+@Composable internal fun MonthTitle(text:String)=YText(text,if(LocalYohaku.current.id=="journal")19 else 17,number=true,textAlign=androidx.compose.ui.text.style.TextAlign.Center,lineHeightMultiplier=1.3f)
 @Composable internal fun MonthChooser(month:String,onMonth:(String)->Unit,previousTag:String="month-previous",nextTag:String="month-next",monthTag:String="month-current",previousEnabled:Boolean=true) {
-    val previous=word("上个月","前の月");val next=word("下个月","次の月")
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
-        YButton("‹",{onMonth(YearMonth.parse(month).minusMonths(1).toString())},Modifier.testTag(previousTag).semantics{contentDescription=previous},enabled=previousEnabled,haptic=Haptic.Step)
-        YText(month,19,Modifier.weight(1f).testTag(monthTag),number=true,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-        YButton("›",{onMonth(YearMonth.parse(month).plusMonths(1).toString())},Modifier.testTag(nextTag).semantics{contentDescription=next},haptic=Haptic.Step)
-    }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {MonthSteps(month,onMonth,previousTag,nextTag,monthTag,previousEnabled)}
 }
 /** What a confirmed change does to a month's budget, in the same figures as Home and the budget page. */
 @Composable internal fun BudgetChanges(before:BudgetHeadline,after:BudgetHeadline,currency:Currency,nextCurrency:Currency=currency) {
@@ -99,7 +105,7 @@ import java.time.YearMonth
     val next=entered.getOrNull().let{limit->s.copy(budgets=s.budgets.filter{it.month!=month||it.scope!=categoryId.orEmpty()}+BudgetEntity(s.book.id,month,categoryId.orEmpty(),categoryId,limit?.minor))}
     val previous=s.budgetLimit(YearMonth.parse(month).minusMonths(1).toString(),categoryId)
     val t=LocalYohaku.current
-    YSheet((if(categoryId==null)word("月预算","月予算")else s.path(categoryId))+" · "+month,onClose) {
+    YSheet((if(categoryId==null)word("月预算","月予算")else s.path(categoryId))+" · "+trendLabel(month),onClose) {
         YField(word("预算金额","予算額")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="budget-amount")
         previous?.let{YChip(word("上月 ","前月 ")+money(it),text(it)==amount,{amount=text(it)},Modifier.testTag("budget-previous"))}
         if(entered.isSuccess) {

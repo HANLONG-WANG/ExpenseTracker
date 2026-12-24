@@ -117,14 +117,9 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
     val t=LocalYohaku.current
     val month=wholeMonth(start,end)
     val stacked=LocalConfiguration.current.screenWidthDp<=345||LocalDensity.current.fontScale>1.2f
-    val haptics=LocalHaptics.current
-    fun shift(by:Long)=month?.plusMonths(by)?.let{haptics.perform(Haptic.Step);onPeriod(it.atDay(1).toString(),it.atEndOfMonth().toString())}
     @Composable fun RowScope.period() {
-        if(month!=null)YIconButton("previous",word("上个月","前の月"),{shift(-1)},Modifier.testTag("analysis-month-previous"))
-        Box(Modifier.weight(1f).heightIn(min=44.dp).testTag("analysis-period").clickable(role=Role.Button,onClickLabel=word("选择日期范围","期間を選ぶ"),onClick=onFilter),contentAlignment=if(month==null)Alignment.CenterStart else Alignment.Center) {
-            YText(if(month!=null)trendLabel(month.toString()) else shortPeriod(start,end),if(t.id=="journal")19 else 17,number=true,textAlign=TextAlign.Center,lineHeightMultiplier=1.3f)
-        }
-        if(month!=null)YIconButton("next",word("下个月","次の月"),{shift(1)},Modifier.testTag("analysis-month-next"))
+        if(month!=null)MonthSteps(month.toString(),{YearMonth.parse(it).let{m->onPeriod(m.atDay(1).toString(),m.atEndOfMonth().toString())}},"analysis-month-previous","analysis-month-next","analysis-period",onPick=onFilter)
+        else Box(Modifier.weight(1f).heightIn(min=44.dp).testTag("analysis-period").clickable(role=Role.Button,onClickLabel=word("选择日期范围","期間を選ぶ"),onClick=onFilter),contentAlignment=Alignment.CenterStart) {MonthTitle(shortPeriod(start,end))}
     }
     @Composable fun actions() {
         YIconAction("filter",word("筛选","絞り込み"),onFilter,Modifier.testTag("analysis-filter").semantics{selected=filtered},active=filtered)

@@ -37,7 +37,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val kept=listOfNotNull(value.templateCount.takeIf{it>0}?.let{word("改为日常的模板","日常に変わるテンプレート") to it.toString()},value.treatCount.takeIf{it>0}?.let{word("保留的互请","残るごちそう") to it.toString()})
         if(months.isNotEmpty()||kept.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=if(months.isEmpty())"" else word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
             months.forEach{(before,after)->
-                YText(before.month,LocalYohaku.current.type.body)
+                YText(trendLabel(before.month),LocalYohaku.current.type.body)
                 val planned=word("待付","支払予定")
                 val old=value.before.budgetHeadline(before.month);val next=value.after.budgetHeadline(before.month)
                 RecordFacts(listOfNotNull(

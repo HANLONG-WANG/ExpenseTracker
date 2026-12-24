@@ -171,7 +171,8 @@ internal data class MonthlyBudgetItem(val id:String,val parentId:String?,val nam
             }else {group(first,Modifier.fillMaxWidth());index++}
         }
         if(unbudgeted.isNotEmpty()) {
-            ThemeSection(word("未设预算","予算なし"))
+            // With nothing budgeted yet these are the whole section, not a second one under an empty title.
+            if(budgeted.isNotEmpty())ThemeSection(word("未设预算","予算なし"))
             unbudgeted.forEach{root->
                 val children=children(root)
                 Column(Modifier.fillMaxWidth().testTag("budget-group-${root.id}").then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(14.dp)).padding(12.dp)else Modifier.padding(vertical=8.dp)),verticalArrangement=Arrangement.spacedBy(6.dp)) {

@@ -108,7 +108,7 @@ import kotlin.math.abs
         if(match!=null)YStatusLine(word("可能已经记过：","記録済みかもしれません：")+match.merchant.ifBlank{s.path(match.categoryId)}+" · "+match.date.substring(5).replace('-','.')+" · "+s.accountMoney(match).display(),word("关联","関連付け"),{vm.previewOccurrenceLink(s.book.id,o.id,match.id)},Modifier.testTag("occurrence-match-${o.id}"),"occurrence-match-link-${o.id}")
     }
     val groups=if(current)listOf(
-        Triple("due",word("到期还没记账","期日を過ぎて未記録"),waiting.filter{it.scheduledDate<=today.toString()}),
+        Triple("due",word("到期还没记账","期日になった未記録分"),waiting.filter{it.scheduledDate<=today.toString()}),
         Triple("soon",word("7 天内","7日以内"),waiting.filter{it.scheduledDate>today.toString()&&it.scheduledDate<=today.plusDays(7).toString()}),
         Triple("later",word("本月稍后","今月のこの先"),waiting.filter{it.scheduledDate>today.plusDays(7).toString()})
     )else listOf(Triple("pending",word("待付","支払予定"),waiting))

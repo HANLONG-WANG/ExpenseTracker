@@ -314,7 +314,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
             ui.press("month-next")
             ui.waitUntil(10000){!vm.busy.value}
-            ui.onNodeWithTag("month-current").assertTextEquals("2026-11")
+            ui.onNodeWithTag("month-current").assertTextEquals("2026年11月")
             ui.onNodeWithTag("budget-unknown-reserve").assertExists()
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(3,after.events.size);assertEquals(174000L,after.balance(after.accounts.first{it.name=="銀行"}));assertEquals(0L,after.balance(after.accounts.first{it.name=="受取口座"}))
@@ -323,7 +323,7 @@ class AnalysisFlowTest {
             assertNull(after.budgetProjection("2026-11").availableMinor)
             ui.press("budget-unknown-reserve")
             assertEquals("recurring",vm.route.value)
-            ui.onNodeWithText("2026-11").assertExists()
+            ui.onNodeWithTag("month-current").assertTextEquals("2026年11月")
         }
     }
 

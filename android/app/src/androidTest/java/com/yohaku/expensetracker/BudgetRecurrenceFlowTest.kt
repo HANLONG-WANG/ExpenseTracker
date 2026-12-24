@@ -176,7 +176,7 @@ class BudgetRecurrenceFlowTest {
             shot("$theme-$language-planning-overview-recurring",false,false)
             ui.onNodeWithTag("month-next").performScrollTo().performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.any{it.scheduledDate=="2026-11-14"}==true&&!vm.busy.value}
-            ui.onNodeWithTag("recurring-month").assert(hasAnyDescendant(hasText("2026-11")))
+            ui.onNodeWithTag("recurring-month").assert(hasAnyDescendant(hasText("2026年11月")))
             ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText("¥20,000")))
             ui.onNodeWithTag("recurring-reserve-summary").performScrollTo()
             shot("$theme-$language-planning-overview-recurring-future",false,false)

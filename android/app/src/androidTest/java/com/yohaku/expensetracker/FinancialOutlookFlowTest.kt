@@ -125,7 +125,7 @@ class FinancialOutlookFlowTest {
             }
             tapTag("sheet-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
-            tapTag("payment-calendar-next");ui.onNodeWithTag("payment-calendar-month").assertTextEquals("2026-11")
+            tapTag("payment-calendar-next");ui.onNodeWithTag("payment-calendar-month").assertTextEquals("2026年11月")
             ui.onNodeWithTag("outlook-item-bill:$bill").performScrollTo();shot("$theme-$language-calendar")
             tapTag("outlook-item-bill:$bill")
             tapTag("finance-flow-close");tapTag("payment-calendar-prev")
