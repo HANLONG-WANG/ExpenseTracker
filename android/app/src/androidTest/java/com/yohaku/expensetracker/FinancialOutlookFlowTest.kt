@@ -27,6 +27,7 @@ import java.time.*
 class FinancialOutlookFlowTest {
     @get:Rule(order=-2) val testPreferences=TestAppPreferencesRule()
     @get:Rule val ui=createComposeRule()
+    @get:Rule(order=1) val failureArtifacts=RegressionFailureArtifacts(ui)
     private lateinit var db:YohakuDatabase
     private lateinit var repo:LedgerRepository
     private lateinit var vm:AppViewModel
@@ -143,7 +144,12 @@ class FinancialOutlookFlowTest {
             textField(text("转出金额","出金額")+" · JPY").performScrollTo().performTextReplacement("400")
             ui.entryAction("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value&&vm.route.value=="ledger"}
-            ui.onNodeWithTag("nav-accounts").performClick();tapTag("accounts-forecast")
+            // The tab bar rides on the keyboard, which only starts closing once the ledger has replaced the form.
+            ui.waitUntil(10000){ui.onAllNodesWithTag("ledger-view-tabs").fetchSemanticsNodes().isNotEmpty()}
+            ui.settleKeyboard()
+            ui.onNodeWithTag("nav-accounts").assertIsDisplayed().performClick();ui.waitForIdle()
+            assertEquals("$theme-$language","accounts",vm.route.value)
+            tapTag("accounts-forecast")
             ui.waitUntil(10000){ui.onAllNodesWithTag("forecast-budget").fetchSemanticsNodes().isNotEmpty()&&ui.onAllNodesWithTag("cash-risk-$bank").fetchSemanticsNodes().isEmpty()}
             val resolved=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(500L,resolved.balance(resolved.accounts.first{it.id==bank}));assertEquals(9600L,resolved.balance(resolved.accounts.first{it.id==other}))
