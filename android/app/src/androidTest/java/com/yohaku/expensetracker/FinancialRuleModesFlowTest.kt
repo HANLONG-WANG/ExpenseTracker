@@ -134,7 +134,7 @@ class FinancialRuleModesFlowTest {
                 tapTag("select-trigger-"+text("付款账户","引落口座"));ui.onNodeWithText("支払口座 · JPY").performScrollTo().performClick()
             }
             if(mode==FinanceMode.INSTALLMENT) {
-                tapTag("finance-periods-3");choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
+                tapTag("finance-periods-3");ui.onNodeWithTag("finance-periods-3").assertIsSelected();choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
             }
             if(mode==FinanceMode.FIXED_LOAN)choice("loanMethod",LoanMethod.valueOf(case).ordinal+1)
             val interest=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||mode==FinanceMode.FIXED_LOAN&&case!="MANUAL"
@@ -191,7 +191,9 @@ class FinancialRuleModesFlowTest {
             val principals=when(case){"SINGLE"->listOf(1000L);"INSTALLMENT","EQUAL_PRINCIPAL"->listOf(333L,333L,334L);"REVOLVING"->listOf(200L);"CREDIT_LINE"->listOf(190L);"ANNUITY"->listOf(330L,334L,336L);"INTEREST_ONLY"->listOf(0L,0L,1000L);else->emptyList()}
             val fees=when(case){"SINGLE"->listOf(0L);"INSTALLMENT","INTEREST_ONLY"->listOf(10L,10L,10L);"EQUAL_PRINCIPAL","ANNUITY"->listOf(10L,6L,3L);"REVOLVING","CREDIT_LINE"->listOf(10L);else->emptyList()}
             if(principals.isNotEmpty()) {
-                ui.waitUntil(10000){ui.onAllNodesWithTag("finance-trial-period-${principals.size}").fetchSemanticsNodes().isNotEmpty()}
+                ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow-back").fetchSemanticsNodes().isNotEmpty()}
+                // The result page can also say why nothing could be calculated.
+                assertTrue("$case: "+ui.onNodeWithTag("finance-flow-scroll").printToString(20),ui.onAllNodesWithTag("finance-trial-period-${principals.size}").fetchSemanticsNodes().isNotEmpty())
                 for(i in principals.indices) {
                     val row=ui.onNodeWithTag("finance-trial-period-${i+1}")
                     row.assert(hasAnyDescendant(hasText(Money(Currency.JPY,principals[i]).display())))

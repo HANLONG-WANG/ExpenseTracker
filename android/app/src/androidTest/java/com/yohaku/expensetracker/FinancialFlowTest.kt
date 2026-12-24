@@ -229,11 +229,12 @@ class FinancialFlowTest {
             val impact=vm.financialLedgerReview.value!!.planImpacts.single()
             // October accrues 9 days on ¥100,000 and 22 on ¥95,000, at 18% / 365 rounded down.
             assertTrue(impact.updatesPrediction);assertEquals(listOf(1479L,1474L,1301L),impact.nextBills.map{it.feeMinor});assertEquals(original.first(),impact.nextBills.first())
+            tapTag("finance-plan-impacts")
             ui.onNodeWithTag("finance-plan-impact-$plan").performScrollTo();shot("$theme-$language-linked-plan-summary")
             tapTag("finance-flow-back")
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("5100")
             assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.isEmpty()});assertEquals(original,runBlocking{db.financialDao().bills(book,plan)})
-            tapTag("finance-repay-preview");tapTag("finance-plan-impact-detail-$plan")
+            tapTag("finance-repay-preview");tapTag("finance-plan-impacts");tapTag("finance-plan-impact-detail-$plan")
             ui.onNodeWithTag("finance-plan-impact-period-$plan-3").performScrollTo();shot("$theme-$language-linked-plan-period")
             runBlocking{repo.saveAccount(book,"支払銀行 更新",AccountType.BANK,Currency.JPY,Money(Currency.JPY,200000),"2026-09-01",bank)}
             tapTag("finance-ledger-confirm")
@@ -602,7 +603,7 @@ class FinancialFlowTest {
             shot("$theme-$language-confirm-changed-impact")
             tapTag("finance-bill-confirm")
             ui.waitUntil(10000){vm.financialBillReview.value==null&&!vm.busy.value}
-            openFinancialPeriod(ui,vm,first.id);tapTag("finance-validate-bill-${first.id}")
+            openFinancialPeriod(ui,vm,first.id);tapTag("prediction-basis-${first.id}");tapTag("finance-validate-bill-${first.id}")
             ui.waitUntil(10000){vm.financialState.value?.ruleValidationStatus(ruleId)=="DIFFERENT"&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules")
             ui.onNodeWithTag("finance-validation-$ruleId").assertTextEquals(text("与账单有差异","請求と差異あり"))

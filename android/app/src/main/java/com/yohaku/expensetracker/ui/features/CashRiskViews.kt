@@ -106,7 +106,7 @@ import java.time.*
     val range=shortPeriod(ready.timeline.asOf,ready.timeline.through)
     Row(Modifier.fillMaxWidth().testTag("outlook-range"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         YText(if(open==0)word("90 天内资金够用","90日以内の資金は足りています")else word("已知部分够用 · $open 项待核对","既知の分は足ります・要確認 $open 件"),t.type.body,color=t.accent)
-        YInfo("funds-status",word("$range，只算已知安排，不含预计收入。","$range の既知の予定のみ。収入予定は含みません。"))
+        YInfo(word("资金提醒","資金の目安"),word("$range，只算已知安排，不含预计收入。","$range の既知の予定のみ。収入予定は含みません。"))
     }
 }
 

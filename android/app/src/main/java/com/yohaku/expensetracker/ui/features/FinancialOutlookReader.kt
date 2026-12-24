@@ -24,7 +24,8 @@ internal sealed interface FinancialOutlookRead {
         val handledAttempt=remember{intArrayOf(attempt)}
         produceState<FinancialOutlookRead>(FinancialOutlookRead.Loading,s,finance,today,through,attempt,rateRevision,waits,includeSavedDates) {
         val retry=attempt!=handledAttempt[0];handledAttempt[0]=attempt
-        value=FinancialOutlookRead.Loading
+        // A refresh replaces the figures in place: going back to loading would drop whatever is open on the page.
+        if(value !is FinancialOutlookRead.Ready)value=FinancialOutlookRead.Loading
         try {
             suspend fun read(rates:List<ReferenceRateSnapshot>)=vm.repository.db.withTransaction {
                 val state=vm.repository.financialReviewState(s.book.id)
