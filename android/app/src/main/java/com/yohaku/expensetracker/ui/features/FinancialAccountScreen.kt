@@ -65,6 +65,7 @@ import kotlinx.serialization.encodeToString
     var reconciliationParents by rememberSaveable(s.book.id,account.id){mutableStateOf<List<String>>(emptyList())}
     var reconciliationReturn by rememberSaveable(s.book.id,account.id){mutableStateOf<String?>(null)}
     var prediction by rememberSaveable(s.book.id,account.id){mutableStateOf<String?>(null)}
+    var recalculateRequest by rememberSaveable(s.book.id,account.id){mutableStateOf(initialTab.substringAfter("recalculate/","").ifEmpty{null})}
     var movement by rememberSaveable(s.book.id,account.id){mutableStateOf<String?>(null)}
     var movementTarget by rememberSaveable(s.book.id,account.id){mutableStateOf<String?>(null)}
     var contractLink by rememberSaveable(s.book.id,account.id){mutableStateOf<String?>(null)}
@@ -110,6 +111,7 @@ import kotlinx.serialization.encodeToString
     LaunchedEffect(requestId) {
         if(consumedRequest!=requestId) {
             debtReason=initialTab.substringAfter("attention/","").ifEmpty{null}
+            recalculateRequest=initialTab.substringAfter("recalculate/","").ifEmpty{null}
             fromOverview=false; navigate(initialTab)
             initialMonth?.let{statementMonth=it}
             editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null
@@ -142,6 +144,17 @@ import kotlinx.serialization.encodeToString
         val scroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
         Column(Modifier.weight(1f).verticalScroll(scroll).testTag("page-scroll")) {
         Column(Modifier.padding(pageContentPadding()).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) content@{
+    fun recalculate(plan:FinancialPlanEntity) {
+        when {
+            plan.origin=="POOL"->poolTarget=plan.id
+            plan.origin=="POOL_RETAINED"->poolTarget=requireNotNull(finance.reconciliationPool(plan)?:finance.plans.firstOrNull{it.accountId==plan.accountId&&it.active&&it.origin=="POOL"}).id
+            vm.repository.arrangementBaselineIssue(s,finance,plan)!=null->{reconciliationParents=emptyList();reconciliationPlan=plan.id}
+            else->prediction=plan.id
+        }
+    }
+    LaunchedEffect(recalculateRequest) {
+        recalculateRequest?.let{id->finance.plans.firstOrNull{it.id==id&&it.active}?.let(::recalculate);recalculateRequest=null}
+    }
     val rules=finance.rules.filter{it.accountId==account.id}
     val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
     fun openRuleLimits(mode:String) {
@@ -294,7 +307,7 @@ import kotlinx.serialization.encodeToString
                 "",month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
             if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
-                {if(plan.origin=="POOL")poolTarget=it else prediction=it},{reconciliationParents=emptyList();reconciliationPlan=it})
+                {recalculate(plan)},{reconciliationParents=emptyList();reconciliationPlan=it})
         }
     }
 

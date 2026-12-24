@@ -95,7 +95,8 @@ internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,ru
     fun failed(issue:String)=CardEntrySchedule(issue=issue)
     val mode=FinanceMode.valueOf(event.cardPaymentMode!!)
     val incomplete=if(mode==FinanceMode.INSTALLMENT)"CARD_INSTALLMENT_RULE_INCOMPLETE"else if(event.cardPaymentChoice=="BONUS")"CARD_BONUS_RULE_INCOMPLETE"else "CARD_SINGLE_RULE_INCOMPLETE"
-    val row=rules.cardRule(account.id,event.date,mode.name)?:return failed(incomplete)
+    val row=rules.cardRule(account.id,event.date,mode.name)
+        ?:return failed(if(rules.any{it.accountId==account.id&&it.mode==mode.name})"CARD_RULE_STARTS_LATER"else incomplete)
     val rule=Json.decodeFromString<FinancialRuleVersion>(row.json)
     val billing=rule.billing?:return failed(incomplete)
     val payer=accounts.firstOrNull{it.id==billing.paymentAccountId}

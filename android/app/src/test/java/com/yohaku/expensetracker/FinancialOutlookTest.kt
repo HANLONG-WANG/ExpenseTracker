@@ -28,6 +28,16 @@ class FinancialOutlookTest {
         assertNull(total(source("801","confirmed")))
     }
 
+    @Test fun aStalePlanIsOneTaskThatNamesThePlanHoweverManyPeriodsItHas() {
+        val x=CashProjectionFixture()
+        val f=x.graph.copy(bills=listOf(x.bill,x.bill.copy(id="next",number=2,confirmedDate="2026-11-20")))
+        val current=x.snapshot().cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-12-31"))
+        val timeline=current.copy(steps=current.steps.map{it.copy(item=it.item.copy(issue="STALE_PLAN",accountDeltaMinor=null))})
+        assertEquals(2,timeline.steps.size)
+        val attention=x.snapshot().financialAttention(f,"2026-10-15",timeline,setOf(x.plan.id)).single{it.reason=="STALE_PLAN"}
+        assertEquals("STALE_PLAN",attention.kind);assertEquals(x.plan.id,attention.sourceId);assertEquals(x.card.id,attention.accountId)
+    }
+
     private val bank=AccountEntity("b","bank","引落","BANK","JPY",100,"2026-10-01")
     private fun item(id:String,date:String,delta:Long?,incoming:Boolean=false)=CashTimelineItem(id,"BILL",id,date,id,bank.id,"JPY",delta?.let{kotlin.math.abs(it)},incoming,delta)
     @Test fun preparationGapAndFutureMaximumAreSeparateAndIncomeDoesNotMaskBaseline() {

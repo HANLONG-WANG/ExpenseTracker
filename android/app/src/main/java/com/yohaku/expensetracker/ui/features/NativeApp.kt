@@ -191,7 +191,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 vm.financialRuleReview.value=null;vm.financialPredictionReview.value=null;vm.manualFinancialPlanReview.value=null
                 vm.financialArrangementReview.value=null;vm.financialLedgerReview.value=null;vm.financialBillReview.value=null
                 sheet=null
-                vm.openAccountPage(id,"rules",if(target.startsWith("attention/"))target else FinancialDestination.from(target).path,month)
+                vm.openAccountPage(id,"rules",if(target.startsWith("attention/")||target.startsWith("recalculate/"))target else FinancialDestination.from(target).path,month)
             }
             fun openRepayment(account:String,target:RepaymentAnchor){
                 repaymentReturn=sheet.takeIf{it=="cash-risk"||it=="notification-items"}
@@ -206,6 +206,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 else {mixedItems=vm.repository.json.encodeToString(members);sheet="payment-members"}
             }
             fun openTimelineItem(item:CashTimelineItem) {
+                // A forecast whose evidence changed needs recalculating; recording a payment here would invent one.
+                if(item.issue=="STALE_PLAN"&&item.scheduledDate>=today.toString()) {
+                    val billId=item.periodBillIds.firstOrNull()?:item.id.removePrefix("bill:")
+                    vm.financialState.value?.bills?.firstOrNull{it.id==billId}?.let{openFinancial(item.sourceId,target="recalculate/"+it.planId);return}
+                }
                 when(item.kind) {
                     "PAID"->{openRepayment(item.sourceId,item.repaymentAnchor());return}
                     "BILL","REQUEST","BILL_GROUP"->{
@@ -221,7 +226,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 when(item.kind) {
                     "CARD_RECURRENCE"->when(item.issue) {
                         "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
-                        "CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
+                        "CARD_RULE_STARTS_LATER","CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
                         else->openFinancial(item.sourceId)
                     }
                     "RECURRENCE"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
@@ -233,6 +238,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             fun openAttention(item:com.yohaku.expensetracker.data.repository.FinancialAttention) {
                 if(item.kind=="DEBT_ATTENTION")openFinancial(item.sourceId,target="attention/"+item.reason)
+                else if(item.kind=="STALE_PLAN")openFinancial(requireNotNull(item.accountId),target="recalculate/"+item.sourceId)
                 else if(item.kind=="ACCOUNT")openFinancial(item.sourceId)
                 else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason))
             }
