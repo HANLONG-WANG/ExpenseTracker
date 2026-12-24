@@ -273,9 +273,9 @@ class FinancialProductionOverviewTest {
 
                 tap("finance-tab-manage");tap("finance-manage-records");tap("finance-add-repayment")
                 shot("$theme-$language-repayment-open")
-                // The only unpaid bill is suggested. This payment has no established target.
+                // A payment recorded from the records page starts without a target.
                 tap("select-trigger-"+(if(language=="ja")"返済の対象"else"还款目标"))
-                ui.onNode(isOn() and hasAnyAncestor(hasTestTag("finance-flow"))).performScrollTo().performClick()
+                ui.onAllNodes(isOn() and hasAnyAncestor(hasTestTag("finance-flow"))).assertCountEquals(0)
                 tap("repay-picker-apply")
                 tap("select-trigger-"+(if(language=="ja")"実際の支払口座"else"实际付款账户"))
                 shot("$theme-$language-repayment-accounts")

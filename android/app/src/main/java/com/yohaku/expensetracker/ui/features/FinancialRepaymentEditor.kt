@@ -213,7 +213,10 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     var multiple by financialField("repaymentMultiple"){old!=null && d.singleTarget!=true}
     var other by financialField("repaymentOther"){d.note.isNotBlank()}
     var editParts by remember{mutableStateOf(false)}
-    var moreParts by remember{mutableStateOf(sourceCurrency!=account.currency||d.sourceFee.isNotBlank()||d.explainedInSource.isNotBlank()||d.paymentEvidence.isNotBlank()||d.clearingDate!=d.date)}
+    // Saving a same-currency payment stores its empty payer fee as zero, which says nothing the user entered.
+    fun entered(value:String)=value.isNotBlank()&&!(sameCurrency&&value.toBigDecimalOrNull()?.signum()==0)
+    val filledParts=listOf(d.sourceFee,d.sourceFeeBase).count(::entered)+listOf(d.explainedInSource,d.paymentEvidence).count{it.isNotBlank()}+(if(d.clearingDate!=d.date)1 else 0)
+    var moreParts by remember{mutableStateOf(sourceCurrency!=account.currency||filledParts>0)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.financialLedgerReview.collectAsStateWithLifecycle()
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
@@ -587,9 +590,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 if(account.currency!=s.book.currency)YField(word("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · "+s.book.currency,d.feeBase,{update(d.copy(feeBase=it))},numeric=true)
                 if(d.confirmed)YDateFields(listOf(YDateField("platform",word("平台确认日","返済先の確認日"),d.platformDate?:d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(platformDate=v))},group="platform")
             }
-            val filled=listOf(d.sourceFee,d.explainedInSource,d.paymentEvidence,d.sourceFeeBase).count{it.isNotBlank()}+(if(d.clearingDate!=d.date)1 else 0)
             YDisclosure(word("更多明细","その他の明細"),moreParts,{moreParts=!moreParts},toggleTag="repay-more-parts",
-                summary=if(filled>0)word("已填 $filled 项","$filled 件入力済み") else ""){
+                summary=if(filledParts>0)word("已填 $filledParts 项","$filledParts 件入力済み") else ""){
                 YField(word("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · "+sourceCurrency,d.sourceFee,{update(d.copy(sourceFee=it),follow=d.rows.isNotEmpty()&&!d.periodOnly)},numeric=true,placeholder=if(sameCurrency)"0" else null)
                 if(sourceCurrency!=s.book.currency)YField(word("付款端费用统计金额","出金側手数料の集計額")+" · "+s.book.currency,d.sourceFeeBase,{update(d.copy(sourceFeeBase=it))},numeric=true)
                 if(!sameCurrency)YField(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額")+" · "+sourceCurrency,d.explainedInSource,{update(d.copy(explainedInSource=it))},numeric=true)

@@ -141,6 +141,8 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("finance-pay-bill-$first").assertDoesNotExist()
             ui.onNodeWithTag("period-payment-$first-$payment").performScrollTo();shot("$theme-$language-statement-pending-payment")
             tapTag("period-payment-$first-$payment");tapTag("finance-repay-details");tapTag("repay-edit-parts")
+            // The zero stored for an empty payer fee keeps the extra details folded.
+            ui.onNodeWithTag("field-"+text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").assertDoesNotExist()
             textField(text("已还本金","返済元金")+" · JPY").assertTextEquals("10000")
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()
             ui.onNodeWithTag("finance-repay-allocation-summary").assert(hasAnyDescendant(hasText(text("本金 ¥10,000 · 利息 ¥0 · 费用 ¥0","元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"))))
@@ -464,7 +466,7 @@ class FinancialRepaymentFlowTest {
             assertEquals(800L,saved.ledger.balance(saved.ledger.accounts.first{it.id==card}))
             ui.runOnIdle{vm.openAccountPage(card,"rules","statement","2026-10")}
             tapTag("finance-period-2026-09")
-            ui.onNodeWithTag("request-repay").performScrollTo().assert(hasText(if(language=="ja")"記録済みの引落を見る" else "查看已记扣款",substring=true))
+            ui.onNodeWithTag("request-repay").assertIsDisplayed().assert(hasText(if(language=="ja")"記録済みの引落を見る" else "查看已记扣款",substring=true))
             ui.onNodeWithTag("request-recorded").assert(hasAnyDescendant(hasText("みどり銀行",substring=true)))
             shot("$theme-$language-debit-recorded")
             tapTag("request-repay");tapTag("finance-flow-close")

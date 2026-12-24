@@ -142,7 +142,7 @@ class FinancialScaleFlowTest {
             tapTag("finance-pay-bill-${bill.id}");ui.onNodeWithTag("finance-repay-preview").assertExists();discardFinancialDraft(ui)
             tapTag("finance-period-source-${plan.sourceEventId}");tapTag("sheet-close")
             tapTag("plan-more");tapTag("finance-compare-plan-${plan.id}");ui.onNodeWithTag("finance-flow").assertExists();tapTag("finance-flow-close")
-            tapTag("finance-plan-history-${plan.id}");ui.onNodeWithTag("finance-plan-version-open-1").assertExists();tapTag("sheet-close")
+            tapTag("plan-more");tapTag("finance-plan-history-${plan.id}");ui.onNodeWithTag("finance-plan-version-open-1").assertExists();tapTag("sheet-close")
             ui.onNodeWithTag("finance-confirm-bill-${bill.id}").performScrollTo();shot("$theme-$language-period-actions")
             tapTag("finance-period-plan-${plan.id}")
             ui.onNodeWithTag("finance-plan-detail-${plan.id}").assertExists()
