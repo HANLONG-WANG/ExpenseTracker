@@ -705,3 +705,11 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - 活动列表只有当前活动用大卡，其余为紧凑行；杂志目录行、手账票根、小物行李牌。朋友卡以差额为主数字，三主题都有两边对比图形。
 - 固定支出 `RecurringLayout`、模板 `PresetLayout` 去掉英文和装饰眉题，保留三主题外形；汇率 `RateBoard` 三主题各一套版式。
 - `BasicAnalysis.kt` 等旧版死代码、`MerchantLocationNotice`、`AnalysisOrderSummary`、完整版 `ReferenceRatePanel` 已删除。
+
+账户、信用卡、额度与还款整改（2026-12-24，UI 审查第 3 块，待视觉验收）：上文关于账户详情按钮位置、总览不显示页签、账期开关、还款编辑折叠按钮、期初三步校正和余额观察的描述以本条为准。行为见 [Android README](../android/README.md#账户信用卡额度与还款整改2026-12-24)。
+
+- 账户页 `AccountsScreen`：资金与欠款并列为大字，类型用图标，余额对不上和已付未减各占一行警示色；「＋ 添加」在标题右侧，没有欠款账户时不显示欠款区。
+- 详情 `FinancialAccountScreen` / `FinancialAccountOverview`、`AccountDetail`、`AccountPaymentHome`；「⋯」为 `AccountMenu`；借款逐期还款为行卡（`loan-schedule`），不再横向滚动。
+- 账单日 `AccountBillingSetup`：句子里的空格三主题各异（杂志墨线、手账虚线、小物圆角格），日期从 1–31/月末网格选（`billing-closing-day-*`、`billing-payment-day-*`）。
+- 还款 `FinancialRepaymentEditor`（四行折叠）、`RepaymentDebitCheck`（扣了吗）、状态与分配 `FinancialRepaymentState`；额度 `CreditLimitScreen` 与编辑器 `CreditLimitEditors`；期初 `OpeningCorrectionSheet`；余额 `BalanceComparisonViews`。
+- 用词：清偿改为还款或已还本金，占用基准改为已用额度，余额观察改为实际余额，基础账期改为账单日与扣款日，金融草稿改为未完成草稿；字段名的统一文案在 `FinancialLabels`，云端预览共用。
