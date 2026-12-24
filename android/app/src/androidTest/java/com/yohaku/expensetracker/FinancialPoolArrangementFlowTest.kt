@@ -131,8 +131,8 @@ class FinancialPoolArrangementFlowTest {
             openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-compare-plan-$pool");tapTag("finance-compare-plan-$pool");tapTag("finance-flow-close")
             if(loan) {
                 val target=f.arrangements.single().targetPlanId
-                tapTag("finance-tab-overview");tapTag("analysis-tab-FIXED_LOAN")
-                ui.onNodeWithTag("loan-mode-plan-$target").performScrollTo();shot("$theme-$language-pool-fixed-overview")
+                tapTag("finance-tab-overview");tapTag("loan-plans")
+                ui.onNodeWithTag("finance-plan-row-$target").performScrollTo();shot("$theme-$language-pool-fixed-overview")
             }
             assertNull(vm.error.value)
         }
