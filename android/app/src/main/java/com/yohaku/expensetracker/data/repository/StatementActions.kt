@@ -19,16 +19,21 @@ internal sealed interface StatementAction {
     data class Associate(override val rowId:String,val posting:String,val note:String=""):StatementAction
     data class Amount(override val rowId:String,val posting:String):StatementAction
     data class Method(override val rowId:String,val posting:String,val choice:String,val periods:Int?,val paymentMonth:String="",val fee:String=""):StatementAction
-    data class Add(val seed:StatementSupplementSeed,val category:String,val baseAmount:String="",val method:String?=seed.row.payment?.method?.uppercase(),val periods:Int?=seed.row.payment?.installment_count):StatementAction {
+    data class Add(val seed:StatementSupplementSeed,val category:String,val baseAmount:String="",val method:String?=seed.row.payment?.method?.uppercase(),val periods:Int?=seed.row.payment?.installment_count,
+        /** Null keeps the statement's own wording. [occurrence] is the waiting bill this row pays. */
+        val merchant:String?=null,val merchantId:String?=null,val occurrence:String?=null):StatementAction {
         override val rowId get()=seed.row.row_id
     }
     data class Move(val posting:String,val month:String,override val rowId:String?=null):StatementAction
     data class Opening(override val rowId:String,val included:Boolean,val reconfirm:Boolean=false):StatementAction
+    /** The row was misread. It stops counting anywhere until restored. */
+    data class Ignore(override val rowId:String,val ignored:Boolean):StatementAction
     data class Component(val index:Int,val billId:String?,override val rowId:String?,val suppliedAmount:String?=null):StatementAction
 }
 
-internal fun BookSnapshot.statementCategorySuggestion(row:StatementRow,kind:EntryKind):String? =
-    visibleEvents.filter{it.kind==kind.name && it.merchant.isNotBlank() && normalizedMerchantName(it.merchant)==normalizedMerchantName(row.summary)}
+internal fun BookSnapshot.statementCategorySuggestion(row:StatementRow,kind:EntryKind,merchant:MerchantEntity?=null):String? =
+    visibleEvents.filter{it.kind==kind.name && (merchant!=null && merchantByEvent[it.id]==merchant.id ||
+        it.merchant.isNotBlank() && normalizedMerchantName(it.merchant)==normalizedMerchantName(row.summary))}
         .sortedWith(compareByDescending<EventEntity>{it.date}.thenByDescending{it.createdAt})
         .firstNotNullOfOrNull{it.categoryId?.takeIf(::categoryEnabled)}
 
@@ -177,12 +182,13 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             requireOpenFinancialStatementRow(seed,s)
             requireNotNull(row)
             val draft=s.statementSupplementDraft(seed)
-            val d=draft.copy(categoryId=action.category,merchant=row.summary,baseAmount=draft.baseAmount.ifBlank{action.baseAmount},
+            val d=draft.copy(categoryId=action.category,merchant=action.merchant?:row.summary,merchantId=action.merchantId,baseAmount=draft.baseAmount.ifBlank{action.baseAmount},
                 cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty())
             s.requireStatementSupplementFacts(seed,d)
             val change=save(d)
             applySinglePurchaseBill(file,row,change.event)
             bind(change.postings.single().id)
+            action.occurrence?.let{linkOccurrenceBatch(bookId,listOf(it to change.event.id))}
         }
         is StatementAction.Amount->{
             val post=target(action.posting)
@@ -219,6 +225,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
         is StatementAction.Opening->{
             val source=requireNotNull(row)
             val links=batch.links()
+            require(source.row_id !in links.ignoredRows)
             val updated=if(action.included){
                 val account=s.accounts.single{it.id==file.account_id}
                 val evidence=requireNotNull(account.openingEvidence(file,source))
@@ -231,10 +238,18 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             }
             files.updateComponentLinks(bookId,batchId,links.copy(openingRows=updated).stored())
         }
+        is StatementAction.Ignore->{
+            val source=requireNotNull(row)
+            val links=batch.links()
+            if(action.ignored)require(review.decisions.none{it.saved.rowId==source.row_id} && source.row_id !in links.reservedOpeningRows(file)){
+                "请先解除这行的关联 / 先にこの明細の関連を解除してください"
+            }else require(source.row_id in links.ignoredRows)
+            files.updateComponentLinks(bookId,batchId,links.copy(ignoredRows=if(action.ignored)links.ignoredRows+source.row_id else links.ignoredRows-source.row_id).stored())
+        }
         is StatementAction.Component->{
             val c=file.componentEvidence()[action.index]
             require(c.row_id==action.rowId)
-            require(action.billId==null || c.row_id !in batch.links().openingRows)
+            require(action.billId==null || c.row_id !in batch.links().run{openingRows.keys+ignoredRows})
             val links=batch.componentLinks().toMutableMap()
             val key=action.index.toString()
             if(action.billId==null)links.remove(key) else {

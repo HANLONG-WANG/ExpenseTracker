@@ -16,10 +16,11 @@ import java.time.YearMonth
 /** A component cites an immutable index in the original file. A revised bill needs review again. */
 @Serializable data class StatementComponentLink(val billId:String,val revision:Int,val suppliedAmount:FileMoney?=null)
 @Serializable data class OpeningDebtEvidence(val openingDate:String,val openingMinor:Long,val occurredDate:String,val currency:String,val amountMinor:Long)
+/** [ignoredRows]: rows the user marked as misread. The original keeps them; see [StatementReviewProjection.rows]. */
 @Serializable internal data class StatementLinks(val components:Map<String,StatementComponentLink> = emptyMap(),
-    val openingRows:Map<String,OpeningDebtEvidence> = emptyMap()) {
+    val openingRows:Map<String,OpeningDebtEvidence> = emptyMap(),val ignoredRows:Set<String> = emptySet()) {
     fun stored():String?=when {
-        openingRows.isNotEmpty()->FileProtocols.json.encodeToString(serializer(),this)
+        openingRows.isNotEmpty() || ignoredRows.isNotEmpty()->FileProtocols.json.encodeToString(serializer(),this)
         components.isNotEmpty()->FileProtocols.json.encodeToString(components)
         else->null
     }
@@ -27,7 +28,7 @@ import java.time.YearMonth
 internal fun StatementBatchEntity.links():StatementLinks {
     val raw=componentLinksJson?:return StatementLinks()
     val objectValue=FileProtocols.json.parseToJsonElement(raw).jsonObject
-    return if("openingRows" in objectValue)FileProtocols.json.decodeFromJsonElement(StatementLinks.serializer(),objectValue)
+    return if("openingRows" in objectValue || "ignoredRows" in objectValue)FileProtocols.json.decodeFromJsonElement(StatementLinks.serializer(),objectValue)
         else StatementLinks(components=FileProtocols.json.decodeFromString(raw))
 }
 fun StatementBatchEntity.componentLinks():Map<String,StatementComponentLink> = links().components
@@ -102,7 +103,9 @@ internal fun BookSnapshot.periodComposition(finance:FinancialGraph,accountId:Str
             if(file.statement_info?.status=="provisional")incomplete+="STATEMENT_PROVISIONAL"
         }
         val links=batch.componentLinks()
-        file.componentEvidence().mapIndexed{index,c->
+        val ignored=batch.links().ignoredRows
+        file.componentEvidence().mapIndexedNotNull{index,c->
+            if(c.row_id in ignored)return@mapIndexedNotNull null
             val link=links[index.toString()]
             val bill=summary.rows.find{it.bill.id==link?.billId}?.bill
             val source=file.rows.find{it.row_id==c.row_id}

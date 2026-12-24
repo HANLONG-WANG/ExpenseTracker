@@ -47,12 +47,12 @@ import kotlinx.coroutines.CancellationException
     var claim by remember(s.book.id){mutableStateOf<CloudReview?>(null)}
     var notice by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var noticeTask by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
+    var discarding by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     var showCompleted by rememberSaveable(s.book.id){mutableStateOf(false)}
     val connected=connection?.let{it.bound&&!it.needsReconnect}==true
     var connectionDetails by rememberSaveable(connected){mutableStateOf(false)}
     fun report(taskId:String?,message:String){noticeTask=taskId;notice=message}
     val focus by vm.cloudTaskFocus.collectAsStateWithLifecycle()
-    RefreshCloudTasks(cloud,s.book.id,connected,tasks)
     val supplement=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
         val id=supplementFor
         if(id!=null&&uris.isNotEmpty())vm.execute(onSuccess={vm.haptic(Haptic.Done);supplementFor=null;report(id,"已补充资料，正在重新提交 / 資料を追加しました。再提出しています")}){cloud.addSupplement(id,uris)}
@@ -77,7 +77,7 @@ import kotlinx.coroutines.CancellationException
                         if(received.purpose in setOf("command","monthly-review"))commandId=cloud.receiveCommand(received).planId else result=cloud.prepareReview(vm,s.book.id,received)
                     }},
                 onSupplement={supplementFor=view.task.localId;supplement.launch(arrayOf("*/*"))},
-                onDiscard={vm.execute{cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)}},
+                onDiscard={discarding=view.task.localId},
                 onOpenBatch={batchId->
                     vm.execute(onSuccess={vm.openStatementBatch(batchId,location?.account)}){
                         checkNotNull(vm.repository.db.fileWorkflowDao().statement(s.book.id,batchId)){"此批次已移除 / この資料は削除済みです"}
@@ -124,6 +124,15 @@ import kotlinx.coroutines.CancellationException
         YActionRow {
             YButton(word("解除连接","接続を解除"),{vm.execute(onSuccess={unbind=false}){cloud.unbind();vm.haptic(Haptic.Removed)}},Modifier.testTag("cloud-confirm-unbind"),primary=true,enabled=!busy)
             YLink(word("保留连接","接続を保持"),{unbind=false})
+        }
+    }
+    tasks.find{it.task.localId==discarding}?.let{view->
+        val files=view.sources.size
+        YSheet(word("删除这个未上传的任务？","この未送信のタスクを削除しますか？"),{if(!busy)discarding=null},danger=true) {
+            YText(view.task.title,15,bold=true)
+            YText(word("已选的 $files 份文件会从任务中删除，以后要重新选择。","選択した $files 件のファイルもタスクから削除されます。使うときは選び直してください。"),13,Modifier.testTag("cloud-discard-consequence"))
+            YButton(word("删除任务","タスクを削除"),{vm.execute(onSuccess={discarding=null}){cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)}},
+                Modifier.fillMaxWidth().testTag("cloud-discard-confirm"),primary=true,danger=true,enabled=!busy)
         }
     }
     if(general)CloudGeneralSheet(s,vm,cloud,{general=false},{id->general=false;report(id,"任务已排队上传 / タスクのアップロードを予約しました")})
@@ -277,7 +286,7 @@ private fun CloudPhase.step()=when(this) {
             }
             notice?.let{YText(localized(it),12,Modifier.testTag("cloud-notice"),color=t.accent)}
             if(compact&&!expanded)return@Column
-            val sources=view.transfers.filterNot{task.type=="statement" && java.io.File(it.path).name=="identifiers.json"}
+            val sources=view.sources
             val uploaded=sources.count{it.fileId!=null}
             YText(listOf(java.time.Instant.ofEpochMilli(task.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
                 word("资料 $uploaded/${sources.size} 份","資料 $uploaded/${sources.size} 件"),
@@ -435,10 +444,23 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
                     catch(e:Exception){cloud.reportFailed(claim);throw e}})
         }
         if(claim.type=="general") {
-            ReceiptPaper{YText(claim.text.take(4000),11)}
+            CloudTextResult(claim.text)
             YButton(word("选择文件夹保存结果","フォルダを選んで保存"),{directory.launch(null)},Modifier.fillMaxWidth().testTag("cloud-general-save"),primary=true,enabled=!busy)
         }
         if(review.statement==null&&!busy)YLink(word("稍后再领取","あとで受け取る"),onClose,Modifier.testTag("cloud-claim-later"))
+    }
+}
+
+/** A long result starts folded. Very long text is cut for the preview only, and says so. */
+@Composable private fun CloudTextResult(text:String) {
+    val limit=20_000
+    var expanded by rememberSaveable(text){mutableStateOf(false)}
+    var overflow by remember(text){mutableStateOf(false)}
+    ReceiptPaper {
+        YText(text.take(limit),14,Modifier.testTag("cloud-general-text"),maxLines=if(expanded)Int.MAX_VALUE else 14,
+            overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,onTextLayout={if(!expanded)overflow=it.hasVisualOverflow})
+        if(overflow)YLink(if(expanded)word("收起","閉じる")else word("展开全部","すべて表示"),{expanded=!expanded},Modifier.testTag("cloud-general-expand"))
+        if(text.length>limit)YText(word("仅预览前 $limit 字，完整内容请保存。","先頭 $limit 文字のみ表示しています。全文は保存して確認してください。"),12,Modifier.testTag("cloud-general-cut"),color=LocalYohaku.current.warm)
     }
 }
 
@@ -609,7 +631,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
                 }
             },Modifier.fillMaxWidth().testTag("statement-target-submit"),primary=true,enabled=!busy&&files.isNotEmpty()&&title.isNotBlank())
         }else {
-            YButton(word("连接后上传银行明细","接続して銀行明細をアップロード"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-target-connect"),primary=true)
+            YButton(word("连接云端","クラウドに接続"),{connecting=true},Modifier.fillMaxWidth().testTag("statement-target-connect"),primary=true)
             pick()
         }
     }

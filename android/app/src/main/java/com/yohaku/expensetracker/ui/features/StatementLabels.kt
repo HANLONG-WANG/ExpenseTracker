@@ -5,12 +5,21 @@ import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.reconcile.*
 import com.yohaku.expensetracker.ui.theme.*
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** "11 月期"; the year only when it is not this one. */
+@Composable internal fun billMonthName(month:String):String {
+    val value=YearMonth.parse(month)
+    val year=if(value.year==LocalDate.now().year)"" else word("${value.year} 年 ","${value.year}年")
+    return year+word("${value.monthValue} 月期","${value.monthValue}月期")
+}
 
 @Composable internal fun rowRef(file:StatementFile,row:StatementRow):String {
     val location=row.locations?.firstOrNull{it.page!=null&&it.line!=null}
     if(location!=null)return word("p.${location.page} 第 ${location.line} 行","p.${location.page} ${location.line}行目")
     val n=file.rows.indexOfFirst{it.row_id==row.row_id}+1
-    return word("本批第 $n 条","この資料の $n 件目")
+    return word("第 $n 行","$n 行目")
 }
 
 @Composable private fun factDate(basis:String,date:String)=
@@ -34,7 +43,7 @@ import com.yohaku.expensetracker.ui.theme.*
         receiptCurrencyText(post.amount,post.currency)).joinToString(separator)
 }
 
-@Composable internal fun batchTitle(name:String,file:StatementFile)=name+word(" · 原件 ","・原本 ")+md(file.from)+"–"+md(file.to)
+@Composable internal fun batchTitle(name:String,file:StatementFile)=name+" · "+md(file.from)+"–"+md(file.to)
 
 @Composable internal fun periodDisplayName(closing:String?,payment:String?,month:String):String{
     if(payment.isNullOrBlank())return month

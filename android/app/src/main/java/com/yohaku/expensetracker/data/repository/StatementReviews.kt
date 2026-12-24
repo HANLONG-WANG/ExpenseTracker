@@ -19,18 +19,26 @@ data class StatementReviewProjection(val batch:StatementBatchEntity,val file:Sta
     val result:StatementMatchingResult,val decisions:List<ReviewedStatementDifference>,val openingRows:Set<String> = emptySet(),
     val contenders:Map<String,List<Pair<String,String>>> = emptyMap(),
     /** Rows whose linked card purchase is recorded in another statement month, with that purchase's event. */
-    val periodConflicts:Map<String,String> = emptyMap())
+    val periodConflicts:Map<String,String> = emptyMap(),
+    /** Rows marked as misread. They stay in the original and can be restored. */
+    val ignoredRows:Set<String> = emptySet()) {
+    /** The rows that count: every match, total, balance and coverage check reads these, not [StatementFile.rows]. */
+    val rows get()=file.rows.filterNot{it.row_id in ignoredRows}
+    /** Components keep their index in the original, so an ignored one is skipped rather than removed. */
+    fun ignores(part:StatementComponent)=part.row_id in ignoredRows
+}
 
 internal class StatementReviewRows(review:StatementReviewProjection?,graph:FinancialGraph?) {
     private val reviewOpeningRows=review?.openingRows.orEmpty()
     val components=review?.file?.componentEvidence().orEmpty()
-    val periodIndices=components.indices.filter{components[it].needsPeriodLink()}
+    private val counted=components.indices.filterNot{review!!.ignores(components[it])}
+    val periodIndices=counted.filter{components[it].needsPeriodLink()}
     private val plans=graph?.plans.orEmpty().filter{it.active && it.accountId==review?.batch?.accountId}.map{it.id}.toSet()
     private val bills=graph?.bills.orEmpty().filter{it.active && it.planId in plans}.associateBy{it.id}
     val links=review?.batch?.componentLinks().orEmpty()
     val postingByRow=review?.result?.exact.orEmpty().associate{it.rowId to it.postingId}+
         review?.decisions.orEmpty().filter{it.active}.associate{it.saved.rowId to it.saved.postingId}
-    val openingPurchases=components.indices.filter{index->
+    val openingPurchases=counted.filter{index->
         val bill=bills[links[index.toString()]?.billId]
         components[index].kind=="purchase" && bill!=null && graph?.plans?.any{it.id==bill.planId && it.origin=="OPENING"}==true
     }
@@ -46,7 +54,7 @@ internal class StatementReviewRows(review:StatementReviewProjection?,graph:Finan
     private val partsByRow=components.indices.groupBy{components[it].row_id}
     /** The user can still align these; once the bill is settled the difference is only stated. */
     val openPeriodConflicts=review?.periodConflicts.orEmpty().filterValues{graph==null||!graph.periodSettled(it)}.keys
-    val rows=review?.file?.rows.orEmpty().partition{row->
+    val rows=review?.rows.orEmpty().partition{row->
         val parts=partsByRow[row.row_id].orEmpty()
         if(row.row_id in openPeriodConflicts)false else row.row_id in reviewOpeningRows || row.row_id in postingByRow || (review?.file?.periodComponent(row)==true || parts.any{it in openingPurchases}) &&
             parts.isNotEmpty() && parts.all(::componentResolved)
@@ -60,7 +68,9 @@ internal fun StatementLinks.reservedOpeningRows(file:StatementFile):Set<String> 
     openingRows.keys + file.componentEvidence().mapIndexedNotNull{index,part->
         part.row_id.takeIf{part.kind=="purchase" && index.toString() in components}
     }
-internal fun StatementBatchEntity.requireNoOpeningLink(file:StatementFile,rowId:String){
+/** The row is free to take a record: not part of the opening balance and not marked as misread. */
+internal fun StatementBatchEntity.requireOpenRow(file:StatementFile,rowId:String){
+    require(rowId !in links().ignoredRows){"这行已忽略，请先恢复 / この明細は除外済みです。先に戻してください"}
     require(rowId !in links().reservedOpeningRows(file)){"请先解除这行的期初关联 / 先にこの明細の期首関連を解除してください"}
 }
 
@@ -82,7 +92,8 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
     val occupied=reviewed.map{it.saved.postingId}.toMutableSet()
     val files=batches.associate{it.id to FileProtocols.statement(it.originalJson)}
     val openingLinks=batches.associate{batch->batch.id to batch.links().reservedOpeningRows(files.getValue(batch.id))}
-    val decided=openingLinks.flatMap{(batch,rows)->rows.map{batch to it}}.toSet()+reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
+    val ignored=batches.associate{it.id to it.links().ignoredRows}
+    val decided=(openingLinks.entries+ignored.entries).flatMap{(batch,rows)->rows.map{batch to it}}.toSet()+reviewed.map{it.saved.batchId to it.saved.rowId}.toSet()
     data class Identity(val account:String,val currency:String,val basis:String,val date:String,val direction:String,val amount:java.math.BigDecimal)
     val byIdentity=files.values.flatMap{file->file.rows.filter{(file.file_id to it.row_id) !in decided && !file.periodComponent(it)}.map{row->
         Identity(file.account_id,row.settlement.currency,file.date_basis,row.date,row.direction,row.settlement.amount.toBigDecimal().stripTrailingZeros()) to (file.file_id to row.row_id)
@@ -99,11 +110,11 @@ fun BookSnapshot.reviewStatements(batches:List<StatementBatchEntity>,decisions:L
         val links=batch.links()
         val openingRows=file.rows.filter{row->links.openingRows[row.row_id]?.let{account?.openingEvidence(file,row)==it}==true}.map{it.row_id}.toSet()
         val reservedOpening=openingLinks.getValue(batch.id)
-        val excluded=manual.map{it.saved.rowId}.toSet()+reservedOpening
+        val excluded=manual.map{it.saved.rowId}.toSet()+reservedOpening+links.ignoredRows
         val result=matchStatement(file.copy(rows=file.rows.filter{it.row_id !in excluded}),postings,occupied,contested,account?.openingDate,
             file.statedClosingMonth(cardRules).takeIf{account?.type=="CREDIT"})
         occupied+=result.exact.map{it.postingId}
-        StatementReviewProjection(batch,file,result,manual,openingRows)
+        StatementReviewProjection(batch,file,result,manual,openingRows,ignoredRows=links.ignoredRows)
     }
     // Keep occupied candidates visible in both directions without changing availability.
     val contenders=mutableMapOf<String,MutableList<Pair<String,String>>>()
@@ -148,7 +159,7 @@ internal suspend fun LedgerRepository.requireOpenFinancialStatementRow(seed:Stat
     val projection=s.reviewStatements(files.statements(seed.bookId).first(),files.decisions(seed.bookId).first())
         .firstOrNull{it.batch.id==seed.batchId}
     require(projection!=null&&projection.file.account_id==seed.accountId&&seed.row in projection.file.rows){"原流水已变化，请返回核对 / 元明細が変わりました。照合画面で確認してください"}
-    projection.batch.requireNoOpeningLink(projection.file,seed.row.row_id)
+    projection.batch.requireOpenRow(projection.file,seed.row.row_id)
     require(!projection.file.periodComponent(seed.row)){"请将账单组成关联到具体期次 / 請求内訳を対象回に関連付けてください"}
     require(seed.postedDate==(seed.row.posted_date?:seed.row.date.takeIf{projection.file.date_basis=="posted_date"}?:seed.postedDate) &&
         seed.occurredDate==(seed.row.occurred_date?:seed.row.date.takeIf{projection.file.date_basis=="occurred_date"}?:seed.occurredDate)){
@@ -169,7 +180,7 @@ suspend fun LedgerRepository.previewStatementDifference(bookId:String,batchId:St
     val projections=s.reviewStatements(batches,decisions)
     val projection=projections.firstOrNull{it.batch.id==batchId}?:error("核对资料不存在 / 照合資料がありません")
     val row=projection.file.rows.firstOrNull{it.row_id==rowId}?:error("流水行不存在 / 明細行がありません")
-    projection.batch.requireNoOpeningLink(projection.file,rowId)
+    projection.batch.requireOpenRow(projection.file,rowId)
     val posting=s.reconciliationPostings().firstOrNull{it.postingId==postingId}?:error("资金端已变化 / 資金側の記録が変わりました")
     require(posting.accountId==projection.file.account_id&&posting.direction==row.direction&&posting.currency==row.settlement.currency){"账户、方向或币种不一致 / 口座・方向・通貨が一致しません"}
     projections.requireAvailablePosting(batchId,rowId,postingId)

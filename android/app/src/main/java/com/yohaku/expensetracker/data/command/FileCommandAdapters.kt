@@ -47,7 +47,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         val before=run.state();val s=before.ledger
         val batch=requireNotNull(r.db.fileWorkflowDao().statement(run.bookId,v.batch))
         val file=FileProtocols.statement(batch.originalJson);val row=file.rows.single{it.row_id==v.row}
-        batch.requireNoOpeningLink(file,row.row_id)
+        batch.requireOpenRow(file,row.row_id)
         val basis=ObjectEffect("statementRow",v.batch+":"+v.row,encoded(row),encoded(row))
         val known=if(action=="unlink")emptySet() else r.statementBillingLinks(s)
         var ids=emptySet<String>()

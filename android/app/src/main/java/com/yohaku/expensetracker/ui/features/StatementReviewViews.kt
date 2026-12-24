@@ -21,28 +21,6 @@ import com.yohaku.expensetracker.domain.reconcile.ReconcilePosting
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun ReviewCounts(exact:Int,pending:Int,parts:List<Pair<String,Int?>>) {
-    val t=LocalYohaku.current
-    val total=exact+pending
-    YText(word("原件 $total 行：已对上 $exact · 待处理 $pending","原本 $total 行：照合済み $exact・未処理 $pending"),15,bold=true,balanced=true)
-    Spacer(Modifier.height(8.dp))
-    val breakdown=parts.mapIndexedNotNull{index,(label,n)->when{
-        n==null||n==0->null
-        index==1->label+word(" $n 笔"," $n 件")
-        index==6->label+word(" $n 项"," $n 件")
-        else->label+word(" $n 行"," $n 行")
-    }}
-    if(breakdown.isEmpty())return
-    val prefix=word("分类","分類")
-    if(t.id=="objects")FlowRow(Modifier.testTag("review-count-parts"),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        YText(prefix,11,color=t.muted)
-        breakdown.forEach{YText(it,11,Modifier.background(t.soft,RoundedCornerShape(12.dp)).padding(horizontal=6.dp),color=t.muted)}
-    }else {
-        if(t.id=="magazine")Spacer(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-        YText(prefix+" "+breakdown.joinToString(" · "),11,Modifier.testTag("review-count-parts").padding(top=8.dp),color=t.muted)
-    }
-}
-
 @Composable internal fun ReviewCompactRow(line:Int?,date:String,title:String,amount:String,tag:String,onClick:()->Unit,
     trailing:@Composable RowScope.()->Unit={}) {
     val t=LocalYohaku.current
@@ -65,11 +43,14 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun ReviewGroup(index:Int,label:String,count:String) {
+@Composable internal fun ReviewGroup(index:Int,label:String,count:String,info:String?=null) {
     val t=LocalYohaku.current
-    Row(Modifier.fillMaxWidth().testTag("review-group-$index"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        YText(when(t.id){"magazine"->index.toString().padStart(2,'0');"journal"->"✳";else->"▌"},14,color=t.accent)
-        YText(label,16,Modifier.weight(1f),bold=true)
+    Row(Modifier.fillMaxWidth().testTag("review-group-$index"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        YText(when(t.id){"magazine"->"—";"journal"->"✳";else->"▌"},14,color=t.accent)
+        Row(Modifier.weight(1f),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            YText(label,16,Modifier.weight(1f,fill=false),bold=true)
+            info?.let{YInfo(label,it)}
+        }
         YText(count,13,bold=true)
     }
 }
@@ -83,7 +64,7 @@ import com.yohaku.expensetracker.ui.theme.*
         "magazine"->Column(base.drawBehind{drawLine(line,Offset.Zero,Offset(size.width,0f))}.padding(vertical=10.dp),verticalArrangement=space){
             Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
                 Column(Modifier.weight(.47f),verticalArrangement=space){
-                    if(ledgerOnly){YText(word("原件","原本"),11,color=t.muted);ledger()}else{if(sourceLabel!=null)YText(sourceLabel,11);source();evidence()}
+                    if(ledgerOnly){YText(word("明细","明細"),11,color=t.muted);ledger()}else{if(sourceLabel!=null)YText(sourceLabel,11);source();evidence()}
                 }
                 Spacer(Modifier.fillMaxHeight().width(1.dp).background(line))
                 Column(Modifier.weight(.53f),verticalArrangement=space){
@@ -96,13 +77,13 @@ import com.yohaku.expensetracker.ui.theme.*
         "journal"->Row(base.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             YText(if(date.length==7)date.takeLast(2)+"月" else date.takeLast(5).replace('-','/'),12,Modifier.widthIn(min=40.dp),number=true)
             Column(Modifier.weight(1f).drawBehind{drawLine(line,Offset.Zero,Offset(0f,size.height))}.padding(start=12.dp),verticalArrangement=space){
-                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本","帳簿"),11,color=t.muted);ledger();candidates();actions()
+                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("明细","明細")else ledgerLabel?:word("账本","帳簿"),11,color=t.muted);ledger();candidates();actions()
             }
         }
         else->Column(base.background(t.soft,RoundedCornerShape(18.dp)).padding(14.dp),verticalArrangement=space){
             if(ledgerOnly||sourceLabel!=null)YText(if(ledgerOnly)word("账本记录","帳簿の記録")else sourceLabel.orEmpty(),11,color=t.muted)
             source();evidence()
-            YText("⇣  "+if(ledgerOnly)word("原件","原本")else ledgerLabel?:word("账本记录","帳簿の記録"),11,color=t.muted)
+            YText("⇣  "+if(ledgerOnly)word("明细","明細")else ledgerLabel?:word("账本记录","帳簿の記録"),11,color=t.muted)
             Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=space){ledger();candidates()}
             // Statement rows keep their actions on the card itself; a second inset panel made them read as a separate block.
             if(actionPanel)Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
@@ -131,25 +112,22 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun ReviewMethodDifference(post:ReconcilePosting,statedMethod:String?,statedCount:Int?) {
     YText(word("账本","帳簿")+" "+reviewMethodLabel(post.paymentMethod?.uppercase(),post.periods)+" → "+
-        word("原件","原本")+" "+reviewMethodLabel(statedMethod,statedCount),12,bold=true)
+        word("明细","明細")+" "+reviewMethodLabel(statedMethod,statedCount),12,bold=true)
 }
-
-@Composable internal fun reviewAssociationLabel(sourceAmount:String,postingAmount:String)=
-    if(sourceAmount.toBigDecimal().compareTo(postingAmount.toBigDecimal())==0)word("关联此记录","この記録に関連付け")
-    else word("关联此记录，保留金额差异","記録に関連付け、金額差を保持")
 
 @Composable internal fun reviewIssue(code:String)=when(code){
     "PAYMENT_ACCOUNT_ABSENT"->word("该时点尚无此付款银行","この時点で引落口座が未登録")
-    "NO_DEBT_PERIOD"->word("没有对应的债务期次","対象の債務回なし")
+    "NO_DEBT_PERIOD"->word("没有对应的账单","対応する請求なし")
     "STATEMENT_PARTIAL"->word("交易区间有缺页或待核项","取引明細に不足・要確認項目あり")
     "STATEMENT_PROVISIONAL"->word("平台账单暂定","請求額は暫定")
-    "STATEMENT_COMPONENT_PENDING"->word("组成或期次待核","内訳・請求回を要確認")
-    "COMPONENT_FEE_DIFFERENCE"->word("原件息费与账单待对正","原本の利息・手数料と請求額を要照合")
-    "BILLING_MONTH_REQUIRED"->word("归属账期待核","締め月を要確認")
+    "STATEMENT_COMPONENT_PENDING"->word("金额构成待核","請求内訳を要確認")
+    "COMPONENT_FEE_DIFFERENCE"->word("明细的息费与账单不同","明細の利息・手数料が請求と相違")
+    "BILLING_MONTH_REQUIRED"->word("账期待核","締め月を要確認")
     else->attentionLabel(code)
 }
 
-@Composable internal fun ReviewImpactPanel(impact:StatementPeriodImpact,confirm:@Composable ()->Unit={}) {
+/** Amounts a change moves. Unchanged ones stay folded; what cannot be computed is always named. */
+@Composable internal fun ReviewImpactPanel(impact:StatementPeriodImpact) {
     val t=LocalYohaku.current
     @Composable fun amount(a:ReviewAmount):String {
         val unknown=word("未知","不明")
@@ -158,10 +136,24 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     @Composable fun label(index:Int):String{
         val dates=impact.dates.getOrNull(index)
-        return periodDisplayName(dates?.first,dates?.second,impact.month.plusMonths(index.toLong()).toString())+word(" 应付"," の請求")
+        return periodDisplayName(dates?.first,dates?.second,billMonthName(impact.month.plusMonths(index.toLong()).toString()))+word(" 应付"," の請求")
     }
     val rows=listOf(label(0) to impact.current,label(1) to impact.following)+
         impact.banks.map{bankBalanceTitle(it.name,it.date) to it.change}
+    val (same,changed)=rows.partition{(_,change)->change.before==change.after}
+    val issues=rows.flatMap{(_,change)->change.before.issues+change.after.issues}.distinct()
+    @Composable fun Unknowns() {
+        if(issues.isNotEmpty())YText(word("未知部分","不明分")+" · "+issues.map{reviewIssue(it)}.joinToString(" / "),11,
+            Modifier.testTag("review-impact-issues"),color=t.muted)
+    }
+    if(changed.isEmpty()) {
+        Column(Modifier.fillMaxWidth().testTag("statement-impact"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            YText(word("账单和余额不变","請求と残高は変わりません"),13)
+            Unknowns()
+        }
+        return
+    }
+    var open by remember(impact){mutableStateOf(false)}
     val fold=t.warm
     val frame=when(t.id){
         "journal"->Modifier.background(t.soft).drawBehind{
@@ -172,39 +164,28 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     Column(Modifier.fillMaxWidth().testTag("statement-impact").then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)){
         YText(when(t.id){"magazine"->word("变更影响","変更の影響");"journal"->word("这样改之后","変更後の見込み");else->word("影响预览","変更の影響")},14,bold=true)
-        @Composable fun cell(label:String,change:ReviewChange,mod:Modifier=Modifier){
-            val before=amount(change.before)
-            val same=change.before==change.after
-            val after=if(same)word("不变","変更なし")else amount(change.after)
-            val changed=change.before.minor!=change.after.minor
-            val ink=if(changed)t.accent else t.muted
-            if(t.id=="magazine")Row(mod.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        @Composable fun Cell(label:String,change:ReviewChange){
+            val before=amount(change.before);val after=amount(change.after)
+            if(t.id=="magazine")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 YText(label,11,Modifier.weight(1.05f),color=t.muted)
                 YText(before,13,Modifier.weight(1.15f),number=true,lineHeightMultiplier=1.25f,balanced=true)
                 YText("→",12)
-                YText(after,13,Modifier.weight(1.15f),color=ink,number=true,bold=changed,lineHeightMultiplier=1.25f,balanced=true)
-            }else Column(mod.then(if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(9.dp)).padding(7.dp)else Modifier)){
+                YText(after,13,Modifier.weight(1.15f),color=t.accent,number=true,bold=true,lineHeightMultiplier=1.25f,balanced=true)
+            }else Column(Modifier.fillMaxWidth().then(if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(9.dp)).padding(9.dp)else Modifier)){
                 YText(label,11,color=t.muted)
-                if(t.id=="objects"){
-                    YText(before,14,number=true,lineHeightMultiplier=1.3f)
-                    YText("→ "+after,13,color=ink,number=true,bold=changed,lineHeightMultiplier=1.3f)
-                }else Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    YText(before,14,number=true);YText("→",12,color=t.muted);YText(after,14,color=ink,number=true,bold=changed)
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    YText(before,14,number=true);YText("→",12,color=t.muted);YText(after,14,color=t.accent,number=true,bold=true)
                 }
             }
         }
-        if(t.id=="magazine")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Spacer(Modifier.weight(1.05f));YText(word("变更前","変更前"),10,Modifier.weight(1.15f));Spacer(Modifier.width(12.dp));YText(word("变更后","変更後"),10,Modifier.weight(1.15f))
+        changed.forEach{(label,change)->Cell(label,change)}
+        if(impact.banks.isEmpty())YText(word("还没有确定付款银行，扣后余额未知","引落口座が未確定のため、引落後の残高は不明です"),12)
+        Unknowns()
+        if(same.isNotEmpty())YDisclosure(word("另有 ${same.size} 项不变","ほかの ${same.size} 項目は変更なし"),open,{open=!open},toggleTag="review-impact-same") {
+            same.forEach{(label,change)->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                YText(label,12,Modifier.weight(1f),color=t.muted);YText(amount(change.after),12,number=true)
+            }}
         }
-        if(t.id=="objects")Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            rows.take(2).forEach{(label,v)->cell(label,v,Modifier.weight(1f))}
-        }else rows.take(2).forEach{(label,v)->cell(label,v)}
-        rows.drop(2).forEach{(label,v)->cell(label,v,Modifier.fillMaxWidth())}
-        if(impact.banks.isEmpty())YText(word("付款银行扣后余额 · 未知，尚未确定付款银行","引落後残高 · 不明、引落口座が未確定"),12)
-        val issues=rows.flatMap{(_,change)->change.before.issues+change.after.issues}.distinct()
-        if(issues.isNotEmpty())YText(word("未知部分","不明分")+" · "+issues.map{reviewIssue(it)}.joinToString(" / "),11,
-            Modifier.testTag("review-impact-issues"),color=t.muted)
-        confirm()
     }
 }
 
@@ -222,17 +203,28 @@ import com.yohaku.expensetracker.ui.theme.*
         token?.let{current->YLink(word("撤销这里的上次修改","ここでの直前の変更を取り消す"),{selected=current},Modifier.testTag("review-undo"))}
     }
     if(action!=null)YActionRow { action();undoLink() } else undoLink()
-    selected?.let{current->YSheet(word("撤销上次核对","直前の照合を取り消す"),{selected=null}){
-        YText(word("只恢复上次在此处修改的账目和关联。要撤回账期确认，请打开核对历史。","ここで直前に変更した記録と関連を戻します。期間の確認は照合履歴から取り消せます。"),13)
-        YButton(word("确认撤销","取消を確定"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},Modifier.testTag("review-undo-confirm"),primary=true)
+    selected?.let{current->YSheet(word("撤销上次修改","直前の変更を取り消す"),{selected=null}){
+        YText(word("上次在这里改动的账目和关联都会恢复原样。","ここで直前に変更した記録と関連をすべて元に戻します。"),13)
+        YButton(word("撤销","取り消す"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},Modifier.testTag("review-undo-confirm"),primary=true)
     }}
 }
 
+/** Transfers and repayments with a side no statement has confirmed yet; the rest stay folded. */
 @Composable internal fun StatementSidesSheet(s:BookSnapshot,projections:List<StatementReviewProjection>,onClose:()->Unit,onRecord:(EventEntity)->Unit) {
-    YSheet(word("同一交易，两端各核对","同じ取引の両側を照合"),onClose) {
-        val events=s.visibleEvents.filter{it.kind in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name)}
-        if(events.isEmpty())YEmpty(word("尚无转账或还款记录。","振替・返済記録はありません。"))
-        events.forEach{event->ThemeAuditPanel(event.merchant.ifBlank{event.date}){StatementSideFacts(s,event,projections);YLink(word("查看原记账","元の記録を見る"),{onClose();onRecord(event)})}}
+    val statuses=statementEvidence()?.statuses.orEmpty()
+    val rows=remember(s,projections,statuses){s.visibleEvents.filter{it.kind in listOf(EntryKind.TRANSFER.name,EntryKind.REPAYMENT.name)}.map{it to s.statementSides(it,projections,statuses)}}
+    val (checked,open)=rows.partition{(_,sides)->sides.all{it.how!=null}}
+    var showChecked by remember{mutableStateOf(false)}
+    @Composable fun Side(event:EventEntity,sides:List<StatementSide>) {
+        val gap=word("未核对","未照合")
+        YListRow(event.merchant.ifBlank{entryKindName(EntryKind.valueOf(event.kind))},Modifier.testTag("statement-side-${event.id}"),value=s.accountMoney(event).display(),
+            note=md(event.date)+" · "+sides.joinToString(" → "){it.account+" "+(if(it.how!=null)"✓" else gap)},onClick={onClose();onRecord(event)})
+    }
+    YSheet(word("转账与还款的两端","振替・返済の両側"),onClose) {
+        if(rows.isEmpty())YEmpty(word("还没有转账或还款","振替・返済の記録はありません"))
+        else if(open.isEmpty())YText(word("两端都已核对","両側とも照合済み"),14)
+        if(open.isNotEmpty())YList{open.forEach{(event,sides)->Side(event,sides)}}
+        if(checked.isNotEmpty())YDisclosure(word("已核对 ${checked.size} 笔","照合済み ${checked.size} 件"),showChecked,{showChecked=!showChecked},toggleTag="statement-sides-checked"){checked.forEach{(event,sides)->Side(event,sides)}}
     }
 }
 

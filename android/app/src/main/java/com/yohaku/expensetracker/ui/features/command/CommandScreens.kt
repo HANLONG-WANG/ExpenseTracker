@@ -144,6 +144,7 @@ import java.time.format.DateTimeFormatter
     val model=remember(row?.confirmationJson){row?.let{commands.confirmation(it)}}
     var checks by remember(model){mutableStateOf<Set<String>>(emptySet())}
     var details by remember(model){mutableStateOf<List<ObjectEffect>?>(null)}
+    var rejecting by rememberSaveable(planId){mutableStateOf(false)}
     LaunchedEffect(row?.sourceKey) {row?.planId?.let{id->vm.execute{val p=commands.plan(id);if(p.status=="PENDING"&&p.confirmationJson==null&&(p.undoOf!=null||readCommandDocument<CommandPlan>(p.planJson).steps.isNotEmpty())&&vm.repository.db.monthlyDao().submission(p.localId)==null)commands.preview(id)}}}
     val title=when {
         monthly!=null->word("这个月，留下了什么？","今月、どんな一歩を残した？")
@@ -330,8 +331,13 @@ import java.time.format.DateTimeFormatter
         YActionRow {
             if(row.excludedStepsJson!="[]")YLink(word("恢复全部原步骤并重算","元の手順をすべて戻して再試算"),{checks=emptySet();if(!busy)vm.execute{commands.restoreFactSelection(row.planId)}})
             YButton(word("重新试运行","再び試算"),{checks=emptySet();vm.execute{commands.preview(row.planId)}},Modifier.testTag("command-repreview"),enabled=!busy)
-            YLink(word("拒绝此方案","このプランを拒否"),{if(!busy)vm.execute{commands.reject(row.planId);vm.haptic(Haptic.Removed)}},Modifier.testTag("command-reject"))
+            YLink(word("拒绝此方案","このプランを拒否"),{if(!busy)rejecting=true},Modifier.testTag("command-reject"))
         }
+    }
+    if(rejecting)YSheet(word("不采用这份方案？","このプランを採用しませんか？"),{if(!busy)rejecting=false},danger=true) {
+        YText(word("之后不能再执行，内容仍可在历史查看。","以後は実行できません。内容は履歴で確認できます。"),13,Modifier.testTag("command-reject-consequence"))
+        YButton(word("拒绝方案","プランを拒否"),{vm.execute(onSuccess={rejecting=false}){commands.reject(row.planId);vm.haptic(Haptic.Removed)}},
+            Modifier.fillMaxWidth().testTag("command-reject-confirm"),primary=true,danger=true,enabled=!busy)
     }
     details?.let{effects->CommandEffectsSheet(effects,s,model!!){details=null}}
 }

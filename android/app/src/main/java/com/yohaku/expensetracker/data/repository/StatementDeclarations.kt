@@ -37,7 +37,8 @@ internal data class StatementDeclarationEvaluation(val bookId:String,val account
     // an empty checklist if the only original explaining a local posting is outside this window.
     private val listedRows=rows.map{it.key}.toSet()
     val conflicts=postings.filter{!it.posting.confirmed || it.explainedBy !in listedRows}
-    val blockerCount get()=StatementTodos(rows.filterNot{it.resolved}.map{it.key},components.filterNot{it.resolved},conflicts,issues).count
+    /** What stands between this checklist and a confirmation, by kind. */
+    val blockers get()=StatementTodos(rows.filterNot{it.resolved}.map{it.key},components.filterNot{it.resolved},conflicts,issues)
     fun eligible(mode:StatementDeclarationMode):Boolean {
         if(issues.isNotEmpty() || rows.any{!it.resolved} || components.any{!it.resolved})return false
         return when(mode) {
@@ -94,17 +95,17 @@ private class DeclarationBatch(val review:StatementReviewProjection,val dates:So
     postingFacts:Map<String,ReviewedPostingFact>) {
     private val reviewRows=StatementReviewRows(review,graph)
     private val settled=reviewRows.rows.first.map{it.row_id}.toSet()
-    val rows=review.file.rows.map { row ->
+    val rows=review.rows.map { row ->
         DeclarationRow(StatementRowKey(review.batch.id,row.row_id),row,postingFacts[reviewRows.postingByRow[row.row_id]],
             row.row_id in settled)
     }
-    val components=dates.components.mapIndexed { index,part ->
-        DeclarationComponent(review.batch.id,index,part,dates.componentDates[index],reviewRows.links[index.toString()],reviewRows.componentResolved(index))
+    val components=dates.components.mapIndexedNotNull { index,part ->
+        if(review.ignores(part))null else DeclarationComponent(review.batch.id,index,part,dates.componentDates[index],reviewRows.links[index.toString()],reviewRows.componentResolved(index))
     }
 }
 
 /** Matching and component resolution are global to this immutable book. Coverage never enters eligibility. */
-internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<StatementReviewProjection>,graph:FinancialGraph?,
+internal class StatementEvidence(val snapshot:BookSnapshot,sourceReviews:List<StatementReviewProjection>,val graph:FinancialGraph?,
     declarations:List<StatementNoActivityEntity>,val balances:Map<String,AccountBalances> = emptyMap()) {
     val currentRequests by lazy { graph?.currentRequests().orEmpty().associateBy{it.accountId to it.originalPeriod} }
     private val accounts=snapshot.accounts.associateBy{it.id}

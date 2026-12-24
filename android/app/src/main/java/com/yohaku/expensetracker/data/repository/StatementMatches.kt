@@ -14,7 +14,7 @@ data class StatementMerchant(val merchant:MerchantEntity,val confirmed:Boolean)
 
 /**
  * What each statement wording turned out to be: normalized summary -> merchant id. Nothing extra is stored; saving a purchase under a
- * merchant is the confirmation. Rows linked to a purchase count, and so do supplements, which keep the original wording as their note.
+ * merchant is the confirmation. Rows linked to a purchase count, and so do older supplements, which kept the original wording as their note.
  * The most recent purchase decides when one wording was filed under two merchants.
  */
 fun BookSnapshot.statementMerchantAliases(linked:List<Pair<StatementRow,String>>):Map<String,String> {

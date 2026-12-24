@@ -72,12 +72,16 @@ data class CloudTaskView(val task:CloudTaskEntity, val transfers:List<CloudTrans
     val claimable:CloudResult?, val remote:CloudTask?, val ackWarnings:List<String> = emptyList(), val latestSentAck:CloudAckEntity?=null) {
     val savedAckPending get() = pendingAcks.any { ack -> ack.status == "imported" &&
         imports.any { it.resultId == ack.resultId && it.taskId == ack.taskId } }
+    /** What the user picked; the account list the app adds to a statement task is not theirs to count. */
+    val sources get() = transfers.filterNot { task.type=="statement" && File(it.path).name=="identifiers.json" }
     val failedAckPending get() = pendingAcks.any { it.status == "failed" }
     val latestEventMessages:List<String> get() = remote?.events.orEmpty().sortedByDescending { it.createdAt }.mapNotNull { it.message }
 }
 
 // A connection failure can interrupt any operation, including a receipt after submission.
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
+/** Submitted, and the next change can only come from the cloud. */
+internal val CloudTaskEntity.awaitingCloud get() = resumeStage()=="SUBMITTED" && remoteStatus !in setOf("ready","archived")
 internal fun CloudTaskEntity.resumeStage():String = when {
     connectionBlocked -> stage.removePrefix("CONNECTION:")
     stage.startsWith("TRANSFER_ERROR:") -> stage.removePrefix("TRANSFER_ERROR:")

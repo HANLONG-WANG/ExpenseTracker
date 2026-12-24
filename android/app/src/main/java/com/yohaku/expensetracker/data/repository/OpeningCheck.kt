@@ -25,7 +25,7 @@ internal fun openingCheck(account:AccountEntity,source:StatementReviewProjection
     if(file==null||!file.complete||file.issues.isNotEmpty()||info?.components_complete!=true)problems+=OpeningMissing.PARTIAL
     val parts=file?.componentEvidence().orEmpty()
     val byRow=parts.groupBy{it.row_id}
-    val rows=file?.rows.orEmpty().associateBy{it.row_id}
+    val rows=source?.rows.orEmpty().associateBy{it.row_id}
     val currency=Currency.valueOf(account.currency)
     val amounts=mutableMapOf<String,Long>()
     val marked=mutableSetOf<String>()
@@ -52,6 +52,7 @@ internal fun openingCheck(account:AccountEntity,source:StatementReviewProjection
             problems+=OpeningMissing.AMOUNT
     }
     for((index,part) in parts.withIndex()){
+        if(source!!.ignores(part))continue
         val day=date(rows[part.row_id],part)
         if(day==null){problems+=OpeningMissing.DATE;continue}
         if(day>=account.openingDate)continue

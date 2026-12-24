@@ -53,6 +53,13 @@ class CloudContractTest {
         assertTrue(failed.failedAckPending);assertFalse(failed.savedAckPending);assertEquals(CloudPhase.READY,failed.phase)
         assertEquals("failed",cloudTaskView(row,emptyList(),emptyList(),listOf(ack.copy(status="failed",sentAt=3))).latestSentAck?.status)
     }
+    @Test fun onlyTasksTheCloudStillOwesAnAnswerArePolled() {
+        val row=CloudTaskEntity("local","book","statement","title",null,null,"https://example.com","key","{}",taskId="remote",stage="SUBMITTED",createdAt=1,updatedAt=1)
+        for(status in listOf(null,"queued","analyzing","review","needs_info"))assertTrue(status,row.copy(remoteStatus=status).awaitingCloud)
+        for(status in listOf("ready","archived"))assertFalse(row.copy(remoteStatus=status).awaitingCloud)
+        assertFalse(row.copy(stage="UPLOADING",remoteStatus="needs_info").awaitingCloud)
+        assertTrue(row.copy(stage="CONNECTION:SUBMITTED",remoteStatus="analyzing").awaitingCloud)
+    }
     @Test fun httpUsesTwoHeadersFixedLengthAndNeverFollowsRedirects() = runBlocking {
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
         val received=mutableMapOf<String,String?>(); val redirects=AtomicInteger()

@@ -307,6 +307,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val statementBatch by vm.selectedStatementBatch.collectAsStateWithLifecycle()
             val statementPeriod by vm.statementPeriod.collectAsStateWithLifecycle()
             var submittedStatement by rememberSaveable(book.id,route,accountPage,statementPeriod,statementBatch){mutableStateOf<String?>(null)}
+            vm.cloud?.let{RefreshCloudTasks(it,book.id,everything=baseRoute in setOf("statements","cloud"))}
             BalanceEvidenceHost(snapshot,vm,enabled=baseRoute in setOf("home","accounts","account-detail","account-records","forecast","rules","reminders","statements","cloud") || sheet=="cash-risk",
                 onAdd={account,kind->
                     sheet=null

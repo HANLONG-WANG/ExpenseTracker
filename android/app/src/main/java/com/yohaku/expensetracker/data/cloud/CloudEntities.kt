@@ -35,7 +35,7 @@ interface CloudDao {
     @Transaction @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId ORDER BY createdAt DESC")
     fun tasks(bookId:String):Flow<List<CloudTaskRelations>>
     @Query("SELECT * FROM cloud_tasks WHERE localId=:localId") suspend fun task(localId:String):CloudTaskEntity?
-    @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId AND taskId IS NOT NULL AND (remoteStatus IS NULL OR remoteStatus!='archived')")
+    @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId AND taskId IS NOT NULL AND (remoteStatus IS NULL OR remoteStatus!='archived') ORDER BY createdAt DESC")
     suspend fun active(bookId:String):List<CloudTaskEntity>
     @Query("SELECT * FROM cloud_tasks WHERE stage IN ('PREPARED','UPLOADING')") suspend fun unfinished():List<CloudTaskEntity>
     @Query("SELECT localId FROM cloud_tasks WHERE origin=:origin AND (stage GLOB 'CONNECTION:*' OR stage='BLOCKED')")

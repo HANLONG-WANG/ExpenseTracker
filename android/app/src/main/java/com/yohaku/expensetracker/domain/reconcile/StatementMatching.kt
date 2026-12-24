@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.domain.reconcile
 import com.yohaku.expensetracker.data.files.StatementFile
 import com.yohaku.expensetracker.data.files.StatementRow
 import java.math.BigDecimal
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -51,8 +52,21 @@ fun StatementFile.consistent(row:StatementRow,p:ReconcilePosting):Boolean {
         (row.occurred_date==null || row.occurred_date==p.occurredDate) && (row.posted_date==null || row.posted_date==p.postedDate)
 }
 
-/** Compatibility determines the searchable list. Four days is a ranking preference. */
-fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosting>,openingDate:String?=null):List<ReconcilePosting> {
+private fun comparableName(text:String)=Normalizer.normalize(text,Normalizer.Form.NFKC).lowercase().filter(Char::isLetterOrDigit)
+/** 0..1: the same name, one inside the other, or shared letter pairs. Below half the overlap says nothing and counts as 0. */
+fun nameSimilarity(left:String,right:String):Double {
+    val a=comparableName(left);val b=comparableName(right)
+    if(a.isEmpty()||b.isEmpty())return 0.0
+    if(a==b)return 1.0
+    if(minOf(a.length,b.length)>=2 && (a in b||b in a))return .9
+    val x=a.windowed(2).toSet();val y=b.windowed(2).toSet()
+    if(x.isEmpty()||y.isEmpty())return 0.0
+    return (2.0*(x intersect y).size/(x.size+y.size)).takeIf{it>=.5}?:0.0
+}
+
+/** Compatibility determines the searchable list. Four days is a ranking preference, then the closer name wins.
+ * [merchant] is what this wording was filed under before. Ranking never links anything. */
+fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosting>,openingDate:String?=null,merchant:String?=null):List<ReconcilePosting> {
     val amount=row.settlement.amount.toBigDecimal()
     val candidates=postings.filter{it.bookId==book_id&&it.accountId==account_id&&it.currency==row.settlement.currency&&it.direction==row.direction}
     val days=candidates.associate{it.postingId to abs(dayDifference(row,it))}
@@ -70,8 +84,15 @@ fun StatementFile.rankedCandidates(row:StatementRow,postings:List<ReconcilePosti
     val plausible=if(openingDate!=null && row.date<openingDate)candidates.filter{
         postingDate(it)<openingDate || days.getValue(it.postingId)<=4 || it.merchant.isNotBlank() && it.merchant.equals(row.summary.trim(),true)
     }else candidates
-    return plausible.sortedWith(compareBy<ReconcilePosting>(::priority).thenBy{days.getValue(it.postingId)}
+    val names=plausible.associate{it.postingId to maxOf(nameSimilarity(row.summary,it.merchant),merchant?.let{known->nameSimilarity(known,it.merchant)}?:0.0)}
+    return plausible.sortedWith(compareBy<ReconcilePosting>(::priority).thenByDescending{names.getValue(it.postingId)}.thenBy{days.getValue(it.postingId)}
         .thenBy{(it.amount-amount).abs()}.thenBy{it.postingId})
+}
+
+/** A free record that fits a linked row better by name than the record it is linked to. Offered as a relink; never applied by itself. */
+fun StatementFile.closerCandidate(row:StatementRow,current:ReconcilePosting,free:List<ReconcilePosting>,merchant:String?=null):ReconcilePosting? {
+    fun fit(p:ReconcilePosting)=maxOf(nameSimilarity(row.summary,p.merchant),merchant?.let{nameSimilarity(it,p.merchant)}?:0.0)
+    return rankedCandidates(row,free.filter{it.amount.compareTo(row.settlement.amount.toBigDecimal())==0 && abs(dayDifference(row,it))<=4 && fit(it)>fit(current)},merchant=merchant).firstOrNull()
 }
 
 /** One row occupies one posting globally. Caller supplies postings occupied by other batches.

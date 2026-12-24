@@ -26,11 +26,11 @@ class CloudApi(private val baseUrl:String, private val config:CloudConnectionCon
     init { require(baseUrl == config.baseUrl) { "连接来源不一致 / 接続元が一致しません" } }
     private fun encode(value:String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     private fun safe(message:String) = message.replace(config.deviceToken, "[redacted]").replace(config.platformAccessToken, "[redacted]")
-    private suspend fun <T> request(path:String, method:String="GET", block:(HttpURLConnection)->T):T = withContext(Dispatchers.IO) {
+    private suspend fun <T> request(path:String, method:String="GET", readTimeout:Int=180_000, block:(HttpURLConnection)->T):T = withContext(Dispatchers.IO) {
         val connection = openConnection(URL(baseUrl + path))
         try {
             connection.instanceFollowRedirects=false
-            connection.connectTimeout=15000; connection.readTimeout=180000; connection.requestMethod=method
+            connection.connectTimeout=15000; connection.readTimeout=readTimeout; connection.requestMethod=method
             connection.setRequestProperty("OAI-Sites-Authorization", "Bearer ${config.platformAccessToken}")
             connection.setRequestProperty("Authorization", "Bearer ${config.deviceToken}")
             block(connection)
@@ -71,7 +71,8 @@ class CloudApi(private val baseUrl:String, private val config:CloudConnectionCon
     suspend fun createTask(idempotencyKey:String, bodyJson:String):CloudTask = request("/api/v1/tasks", "POST") {
         it.setRequestProperty("Idempotency-Key", idempotencyKey); body(it,bodyJson); taskResponse(response(it))
     }
-    suspend fun task(taskId:String):CloudTask = request("/api/v1/tasks/${encode(taskId)}") { taskResponse(response(it)) }
+    // A status check is small. A connection frozen with the app must not hold the task for minutes after it comes back.
+    suspend fun task(taskId:String):CloudTask = request("/api/v1/tasks/${encode(taskId)}",readTimeout=20_000) { taskResponse(response(it)) }
     suspend fun uploadFile(taskId:String, name:String, file:File, size:Long, sha256:String, mime:String):String {
         require(size in 1 until CLOUD_FILE_LIMIT && validCloudName(name)) { "文件大小或名称无效 / ファイルサイズまたは名前が無効です" }
         return request("/api/v1/tasks/${encode(taskId)}/files?name=${encode(name)}", "POST") {

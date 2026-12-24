@@ -191,7 +191,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
         projections.forEach{p->
             val batch=p.batch
             val file=p.file
-            val scopedRows=file.rows.filter{row->(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||row.date>=scope.from)&&(scope.through==null||row.date<=scope.through)}
+            // Rows the user marked as misread are not offered for work.
+            val scopedRows=p.rows.filter{row->(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||row.date>=scope.from)&&(scope.through==null||row.date<=scope.through)}
             val scopedRowIds=scopedRows.map{it.row_id}.toSet()
             val wholeRange=(scope.mode!="account"||file.account_id==scope.account)&&(scope.from==null||scope.from<=file.from)&&(scope.through==null||scope.through>=file.to)
             if(wholeRange||scopedRows.isNotEmpty()){

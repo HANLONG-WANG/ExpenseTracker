@@ -103,7 +103,7 @@ private fun BookSnapshot.trace(a:AccountEntity,p:StatementReviewProjection):Batc
     val postById=postings.filter{it.accountId==a.id && it.currency==a.currency && it.deltaMinor!=0L}.associateBy{it.id}
     val links=p.result.exact.associate{it.rowId to it.postingId}+
         p.decisions.filter{it.active}.associate{it.saved.rowId to it.saved.postingId}
-    val rows=f.rows.filterNot(f::periodComponent)
+    val rows=p.rows.filterNot(f::periodComponent)
     val directions=pageDirections(rows)
     val readings=mutableListOf<BalanceReading>()
     val begin=f.opening_balance
@@ -135,7 +135,8 @@ private fun BookSnapshot.trace(a:AccountEntity,p:StatementReviewProjection):Batc
     var aligned=initialShift==BigInteger.ZERO
     val localByDay=postById.values.filter{it.date in f.from..f.to}.groupBy{it.date}
     val rowsByDay=datedRows
-    val missingPages=rows.flatMap{it.locations.orEmpty()}.groupBy{it.file_id}.values.any{locations->
+    // An ignored row still proves that its page is here.
+    val missingPages=f.rows.filterNot(f::periodComponent).flatMap{it.locations.orEmpty()}.groupBy{it.file_id}.values.any{locations->
         locations.mapNotNull{it.page}.distinct().sorted().zipWithNext().any{(left,right)->right-left>1}
     }
     var continuous=f.complete && f.issues.isEmpty() && !missingPages && f.from>=a.openingDate &&

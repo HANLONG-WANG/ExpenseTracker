@@ -34,6 +34,20 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
     }
 }
 
+/** Items [LazyPage] puts before the page's own. */
+private const val LAZY_PAGE_LEAD=2
+/** Knows where each keyed item ended up, so a page can scroll to a section by name however its sections are arranged. */
+internal class LazyOrder {
+    private var keys=emptyList<String>()
+    fun indexOf(key:String)=keys.indexOf(key).takeIf{it>=0}?.plus(LAZY_PAGE_LEAD)
+    fun fill(scope:LazyListScope,content:Items.()->Unit){keys=Items(scope).apply(content).keys}
+    class Items(private val scope:LazyListScope) {
+        internal val keys=mutableListOf<String>()
+        fun item(key:String,content:@Composable ()->Unit){keys+=key;scope.item(key){content()}}
+        fun <T> items(rows:List<T>,key:(T)->String,content:@Composable (T)->Unit){keys+=rows.map(key);scope.items(rows.size,{key(rows[it])}){content(rows[it])}}
+    }
+}
+
 /** Rows of a [TransactionList] prepared once per snapshot and filter. */
 internal class TransactionRows(val days:List<Pair<String,List<EventEntity>>>,val rows:List<EventEntity>,val spent:Map<String,Long>,val byDay:Boolean)
 internal fun BookSnapshot.transactionRowDate(event:EventEntity,accountId:String?)=

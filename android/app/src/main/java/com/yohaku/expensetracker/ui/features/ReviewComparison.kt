@@ -31,7 +31,7 @@ internal fun md(value:String)=LocalDate.parse(value).let{"${it.monthValue}/${it.
 }
 
 @Composable internal fun ReviewComparison(left:String,right:String,
-    leftTitle:String=word("原件","原本"),rightTitle:String=word("账本","帳簿"),receipt:Boolean=false){
+    leftTitle:String=word("明细","明細"),rightTitle:String=word("账本","帳簿"),receipt:Boolean=false){
     val t=LocalYohaku.current
     val narrow=LocalConfiguration.current.screenWidthDp<360
     val journal=t.id=="journal"

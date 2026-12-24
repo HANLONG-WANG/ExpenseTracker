@@ -107,7 +107,7 @@ data class StatementImportPreview(val file: StatementFile, val originalJson: Str
         }
         val links=previous?.links()?.let{old->
             old.copy(components=old.components.takeIf{replacedFile?.statement_info?.components==file.statement_info?.components}.orEmpty(),
-                openingRows=old.openingRows.filterKeys{it in unchangedRowIds}).stored()
+                openingRows=old.openingRows.filterKeys{it in unchangedRowIds},ignoredRows=old.ignoredRows.intersect(unchangedRowIds)).stored()
         }
         return StatementBatchEntity(file.book_id, id, file.account_id, fingerprint, json, createdAt, links)
     }

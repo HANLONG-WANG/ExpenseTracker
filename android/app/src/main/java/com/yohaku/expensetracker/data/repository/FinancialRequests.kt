@@ -153,7 +153,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
     val matched=mutableSetOf<String>()
     if(p!=null) {
         val file=p.file
-        for(row in file.rows) {
+        for(row in p.rows) {
             val linked=p.result.exact.find{it.rowId==row.row_id}?.postingId?:
                 p.decisions.find{it.saved.rowId==row.row_id&&it.active}?.saved?.postingId
             val post=posts[linked]
@@ -201,7 +201,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         // from bill principal/fees. A matched posting or a bill component already explains
         // the same row. A repeated external reference is one adjustment within this revision.
         for((index,c) in parts.withIndex()){
-            if(c.kind !in setOf("credit","other")||c.amount==null||c.row_id in matched||
+            if(p.ignores(c)||c.kind !in setOf("credit","other")||c.amount==null||c.row_id in matched||
                 file.componentMonth(c,cardRules)?.let{it!=input.originalPeriod}==true||componentEvidence.any{it.index==index&&it.billId!=null})continue
             val row=file.rows.find{it.row_id==c.row_id}
             if(c.row_id!=null&&(p.result.exact.any{it.rowId==c.row_id}||p.decisions.any{it.saved.rowId==c.row_id}||
@@ -217,7 +217,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
         matched+=options.filter{it.key in resolved}.mapNotNull{it.sourceRow}
         pending.removeAll(matched)
         for((index,c) in parts.withIndex()) {
-            if(index in resolvedIndices || c.row_id in pending)continue
+            if(p.ignores(c) || index in resolvedIndices || c.row_id in pending)continue
             if(c.needsPeriodLink()&&active.none{it.index==index}||
                 !c.needsPeriodLink()&&(c.row_id==null||c.row_id !in matched))pending+="component:$index"
         }
@@ -225,7 +225,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
     }
     val complete=p!=null&&p.file.complete&&p.file.issues.isEmpty()&&p.file.statement_info?.components_complete==true
     val details=complete&&p.file.statement_info.status!="provisional"&&pending.isEmpty()&&composition.unknown.none{it !in setOf("STATEMENT_PARTIAL","STATEMENT_COMPONENT_PENDING","STATEMENT_PROVISIONAL")}&&rows.all{it.bill.id in verified}&&
-        (rows.isNotEmpty()||p.file.rows.isEmpty()&&parts.isEmpty()||adjustments.isNotEmpty())
+        (rows.isNotEmpty()||p.rows.isEmpty()&&parts.all(p::ignores)||adjustments.isNotEmpty())
     val distinctAdjustments=adjustments.distinctBy{it.key}
     val adjustmentMinor=distinctAdjustments.sumOf{it.minor}
     val local=composition.periodLocalTotal(adjustmentMinor)
@@ -238,7 +238,7 @@ internal fun BookSnapshot.requestDetail(f:FinancialGraph,input:FinancialRequestI
     }
     val prior=saved?.facts()
     val checked=RequestFacts(if(input.coverage=="period")rows.map{it.bill.id} else input.billIds,input.reflected,
-        p?.file?.rows.orEmpty().map{it.row_id},rows.filter{it.bill.id in verified}.associate{it.bill.id to it.bill.revision},
+        p?.rows.orEmpty().map{it.row_id},rows.filter{it.bill.id in verified}.associate{it.bill.id to it.bill.revision},
         input.reflectedKnown,distinctAdjustments,details,prior?.observedPayments?:allocatedPayments(covered.map{it.bill.id}.toSet()).orEmpty())
     val r=saved?:input.toEntity(book.id,null,checked)
     val cash=periodCashRows(f,rows,composition.refunds)
@@ -345,7 +345,7 @@ internal suspend fun LedgerRepository.commitRequest(review:RequestReview,localUn
             it.bill.id to if(it.bill.id in v.confirmBillIds)it.bill.revision+1 else it.bill.revision
         }
         val facts=RequestFacts(if(v.coverage=="period")review.detail.composition.bills.map{it.bill.id} else v.billIds,
-            v.reflected,review.detail.source?.file?.rows.orEmpty().map{it.row_id},verified,v.reflectedKnown,review.detail.adjustments,review.detail.detailsVerified,
+            v.reflected,review.detail.source?.rows.orEmpty().map{it.row_id},verified,v.reflectedKnown,review.detail.adjustments,review.detail.detailsVerified,
             review.before.state.ledger.allocatedPayments(review.detail.funding?.covered.orEmpty()).orEmpty())
         db.financialDao().insertRequest(v.toEntity(bookId,prior?.id,facts))
     }

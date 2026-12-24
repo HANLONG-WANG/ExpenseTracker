@@ -14,7 +14,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
-import com.yohaku.expensetracker.domain.reconcile.rankedCandidates
+import com.yohaku.expensetracker.domain.reconcile.*
 
 internal data class PendingSettlements(val postings:List<PostingEntity>,val repayments:List<EventEntity>)
 internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,direction:String):PendingSettlements {
@@ -27,206 +27,254 @@ internal fun BookSnapshot.statementPendingSettlements(file:StatementFile,directi
     return PendingSettlements(posts,transfers)
 }
 
+/** The statement line itself, once, with whatever else it printed about the amount. */
+@Composable internal fun StatementLine(row:StatementRow) {
+    val t=LocalYohaku.current
+    YText(row.summary,t.type.section)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        YText(row.date,13,Modifier.weight(1f),color=t.muted,number=true)
+        YText((if(row.direction=="out")"−" else "+")+receiptCurrencyText(row.settlement.amount,row.settlement.currency),t.type.section,number=true)
+    }
+    val extra=listOfNotNull(row.original?.let{receiptCurrencyText(it.amount,it.currency)+row.exchange_rate?.let{rate->" × $rate"}.orEmpty()},
+        row.fees?.let{word("手续费 ","手数料 ")+receiptCurrencyText(it.amount,it.currency)},row.note)
+    if(extra.isNotEmpty())YText(extra.joinToString(" · "),12,color=t.muted)
+}
+
+private const val PICK_POSTING="post:"
+private const val PICK_PENDING="pending:"
+/** Shows what a row is linked to, or lets the user pick what it should be linked to. The choice goes back to the page, which confirms it like any other change. */
 @Composable internal fun StatementDifferenceSheet(s:BookSnapshot,p:StatementReviewProjection,all:List<StatementReviewProjection>,row:StatementRow,
-    vm:AppViewModel,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,onUnlink:()->Unit,onAdd:(()->Unit)?=null,onCloud:(()->Unit)?=null) {
+    vm:AppViewModel,aliases:Map<String,String>,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,
+    onAssociate:(String,String)->Unit,onUnlink:()->Unit,onAdd:(()->Unit)?=null,onCloud:(()->Unit)?=null) {
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val t=LocalYohaku.current
     val manual=p.decisions.find{it.saved.rowId==row.row_id}
-    val occupied=all.flatMap{other->other.result.exact.filterNot{other.batch.id==p.batch.id&&it.rowId==row.row_id}.map{it.postingId}+
-        other.decisions.filterNot{other.batch.id==p.batch.id&&it.saved.rowId==row.row_id}.map{it.saved.postingId}}.toSet()
-    val candidates=p.file.rankedCandidates(row,s.reconciliationPostings(),s.accounts.first{it.id==p.batch.accountId}.openingDate).filter{it.postingId !in occupied}
-    var selected by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}})}
-    var note by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.note.orEmpty())}
-    var review by remember(p.batch.id,row.row_id){mutableStateOf<StatementDifferenceReview?>(null)}
-    var trial by remember(p.batch.id,row.row_id){mutableStateOf<StatementActionReview?>(null)}
-    val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
-    var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
-    var confirmedDate by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted!=null)}
-    var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
-    YSheet(if(manual!=null)word("查看关联","関連を確認")else word("选择对应记录","対応する記録を選ぶ"),{if(!busy)onClose()}) {
-        if(manual?.active==false)ReviewWarning(word("原关联已失效：账本记录在关联后被修改过","記録が関連付け後に変更されたため、元の関連は無効です"))
-        ThemeAuditPanel(word("外部流水","外部明細"),status=rowRef(p.file,row)) {
-            RecordFacts(listOf(word("日期","日付") to row.date,word("方向","方向") to if(row.direction=="in")word("流入","入金")else word("流出","出金"),
-                (if(s.accounts.first{it.id==p.batch.accountId}.type=="BANK")word("入账金额","計上額")else word("金额","金額")) to (receiptCurrencyText(row.settlement.amount,row.settlement.currency))))
-            YText(row.summary,12)
-            row.original?.let{YText(word("原币辅助资料：","元通貨の補足：")+receiptCurrencyText(it.amount,it.currency),11,color=LocalYohaku.current.muted)}
-            row.fees?.let{YText(word("文件手续费（辅助）：","明細手数料（補足）：")+receiptCurrencyText(it.amount,it.currency),11,color=LocalYohaku.current.muted)}
-            row.exchange_rate?.let{YText(word("文件汇率（辅助）：","明細レート（補足）：")+it,11,color=LocalYohaku.current.muted)}
-            row.note?.let{YText(it,11,color=LocalYohaku.current.muted)}
-            row.event_hint?.let{hint->
-                YText(word("转换辅助类型：","変換の補助種別：")+eventHintLabel(hint),11,color=LocalYohaku.current.muted)
-            }
-        }
+    var changing by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual==null)}
+    YSheet(if(changing)word("选择对应记录","対応する記録を選ぶ")else word("查看关联","関連を確認"),{if(!busy)onClose()}) {
+        StatementLine(row)
         val question=word("核对这行差额","この明細行の差額を照合")+" · "+row.date+" · "+row.summary+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)
         StatementEvidenceLink(vm,p.evidenceTarget(question,row.row_id),onOpen=onClose)
         if(manual!=null) {
-            ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,manual.original,s,separator="\n"))
-            RecordFacts(listOf(word("原决定依据","旧判断の根拠") to "${manual.original.postedDate} · ${manual.original.currency} ${manual.original.amount}",
-                word("当前依据","現在の根拠") to (manual.current?.let{"${it.postedDate} · ${it.currency} ${it.amount}"}?:word("已不存在","存在しません"))))
-            if(manual.saved.note.isNotBlank())YText(manual.saved.note,12)
-            YButton(word("解除关联","関連を解除"),onUnlink,Modifier.testTag("statement-unlink"),enabled=!busy)
-        }
-        val currentReview=review
-        if(currentReview!=null) {
-            ThemeAuditPanel(reviewAssociationLabel(row.settlement.amount,currentReview.posting.amount)) {
-                val posting=currentReview.posting
-                ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,posting,s,separator="\n"))
-                RecordFacts(listOf(word("记账实际金额","記録の実金額") to receiptCurrencyText(posting.amount,posting.currency),
-                    word("记账入账日","記録の計上日") to posting.postedDate,word("记账发生日","記録の利用日") to posting.occurredDate))
-                trial?.let{DeclarationImpact(it.affectedDeclarations,s);ReviewImpactPanel(it.impact)}
-                Spacer(Modifier.height(16.dp))
-                Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    YButton(word("确认关联","関連付けを確定"),{vm.execute(onSuccess=onClose){if(!vm.repository.commitStatementActions(requireNotNull(trial))){
-                        val action=StatementAction.Associate(row.row_id,currentReview.posting.postingId,note)
-                        trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,listOf(action))
-                        error("资料已变化，请重新核对预览 / 資料が変わりました。プレビューを再確認してください")
-                    };vm.haptic(Haptic.Done)}},Modifier.testTag("statement-confirm-difference"),primary=true,enabled=!busy)
-                    YButton(word("返回选择","候補に戻る"),{review=null},enabled=!busy)
-                }
+            if(!manual.active) {
+                val now=manual.current
+                ReviewWarning(word("账本记录在关联后改动过","関連付け後に帳簿の記録が変わりました"),Modifier.testTag("statement-decision-stale"))
+                RecordFacts(if(now==null)listOf(word("账本记录","帳簿の記録") to word("已不存在","存在しません")) else listOfNotNull(
+                    (word("金额","金額") to receiptCurrencyText(manual.original.amount,manual.original.currency)+" → "+receiptCurrencyText(now.amount,now.currency)).takeIf{manual.original.amount.toBigDecimal().compareTo(now.amount.toBigDecimal())!=0},
+                    (word("消费日","利用日") to md(manual.original.occurredDate)+" → "+md(now.occurredDate)).takeIf{manual.original.occurredDate!=now.occurredDate},
+                    (word("入账日","計上日") to md(manual.original.postedDate)+" → "+md(now.postedDate)).takeIf{manual.original.postedDate!=now.postedDate}),audit=true)
             }
-        }else if(candidates.isNotEmpty()) {
-            YSelect(word("账本里的候选记录","帳簿の候補記録"),selected,listOf(null to word("请选择","選択してください"))+candidates.map{post->post.postingId as String? to
-                postingFacts(p.file,post,s)},{selected=it},Modifier.testTag("statement-posting-candidate"))
-            YField(word("差异说明","差異のメモ"),note,{note=it},multiline=true)
-            YButton(word("预览关联","関連付けを確認"),{var r:StatementDifferenceReview?=null;vm.execute(onSuccess={review=r}){r=vm.repository.previewStatementDifference(s.book.id,p.batch.id,row.row_id,selected!!,note)
-                trial=vm.repository.previewStatementActions(s.book.id,p.batch.id,listOf(StatementAction.Associate(row.row_id,selected!!,note)))}},Modifier.fillMaxWidth().testTag("statement-preview-difference"),primary=true,enabled=!busy&&selected!=null)
-        }
-        if(review==null)YActionRow {
-            onAdd?.let{YLink(word("另行补记","別の記録として追加"),it)}
-            onCloud?.let{YLink(word("另发云端办理","別のクラウド手続きを依頼"),it)}
-        }
-        val (pending,pendingRepayments)=s.statementPendingSettlements(p.file,row.direction)
-        if(pending.isNotEmpty()||pendingRepayments.isNotEmpty()) {
-            ThemeSection(word("预计资金端，实际入账待确认","見込みの資金側・実計上未確認"))
-            if(knownPosted==null) {
-                YText(word("原件缺少入账日，建议沿用发生日。请核实实际入账日。","原本に計上日がないため、利用日を候補として表示しています。実際の計上日をご確認ください。"),12,color=LocalYohaku.current.warm)
-                YDateFields(listOf(YDateField("posted",word("实际入账日（建议）","実計上日（候補）"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
-                YToggle(word("已确认实际入账日","実計上日を確認済み"),confirmedDate,{confirmedDate=it})
+            if(!changing) {
+                ReviewComparison(rowFacts(p.file,row,separator="\n"),postingFacts(p.file,manual.current?:manual.original,s,separator="\n"))
+                if(manual.saved.note.isNotBlank())YText(manual.saved.note,12)
             }
-            pendingRepayments.forEach{event->YButton(word("查看原还款，补充平台明细","元の返済記録に明細を追加"),{onRepayment(event)},Modifier.testTag("statement-confirm-clearing-${event.id}"),enabled=!busy)}
-            pending.forEach { post->
-                val event=s.visibleEvents.first{it.id==post.eventId}
-                val fee=post.id==event.id+":fee"
-                YText(post.date+" · "+event.merchant+" · "+(if(fee)word("独立手续费","別途手数料")else word("尚未确认实际","実計上未確認"))+" · "+receiptCurrencyText(Money(Currency.valueOf(post.currency),kotlin.math.abs(post.deltaMinor)).decimal.toPlainString(),post.currency),12)
-                YButton(word("进入原记录，预览实际确认","元記録で実計上を確認"),{onActual(event.id,posted,post.id)},Modifier.testTag("statement-confirm-actual-${event.id}"+if(fee)"-fee"else""),enabled=!busy&&confirmedDate)
+            YActionRow {
+                if(!changing)YButton(word("换一笔","別の記録にする"),{changing=true},Modifier.testTag("statement-change-link"),enabled=!busy)
+                YLink(word("解除关联","関連を解除"),onUnlink,Modifier.testTag("statement-unlink"))
             }
         }
+        if(changing)CandidateChoice(s,p,all,row,vm,aliases,manual,busy,onClose,onActual,onRepayment,onAssociate,onAdd,onCloud)
     }
 }
 
-@Composable internal fun StatementSupplementSheet(s:BookSnapshot,file:StatementFile,row:StatementRow,vm:AppViewModel,
-    onClose:()->Unit,onFindExisting:(()->Unit)?,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit) {
+@Composable private fun CandidateChoice(s:BookSnapshot,p:StatementReviewProjection,all:List<StatementReviewProjection>,row:StatementRow,vm:AppViewModel,aliases:Map<String,String>,manual:ReviewedStatementDifference?,
+    busy:Boolean,onClose:()->Unit,onActual:(String,String,String)->Unit,onRepayment:(EventEntity)->Unit,onAssociate:(String,String)->Unit,onAdd:(()->Unit)?,onCloud:(()->Unit)?) {
+    val t=LocalYohaku.current
+    val occupied=remember(all,row){all.flatMap{other->other.result.exact.filterNot{other.batch.id==p.batch.id&&it.rowId==row.row_id}.map{it.postingId}+
+        other.decisions.filterNot{other.batch.id==p.batch.id&&it.saved.rowId==row.row_id}.map{it.saved.postingId}}.toSet()}
+    val candidates=remember(s,p,row,occupied,aliases){p.file.rankedCandidates(row,s.reconciliationPostings(),s.accounts.first{it.id==p.batch.accountId}.openingDate,
+        s.suggestStatementMerchant(row.summary,aliases)?.merchant?.name).filter{it.postingId !in occupied}}
+    val pending=remember(s,p,row){s.statementPendingSettlements(p.file,row.direction)}
+    val only=(candidates.map{PICK_POSTING+it.postingId}+pending.postings.map{PICK_PENDING+it.id}).singleOrNull()
+    var selected by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.postingId?.takeIf{id->candidates.any{it.postingId==id}}?.let{PICK_POSTING+it}?:only)}
+    var note by rememberSaveable(p.batch.id,row.row_id,manual?.saved){mutableStateOf(manual?.saved?.note.orEmpty())}
+    var noteOpen by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(false)}
+    var limit by rememberSaveable(p.batch.id,row.row_id){mutableIntStateOf(5)}
+    val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
+    var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
+    var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
+    if(candidates.isEmpty()&&pending.postings.isEmpty()&&pending.repayments.isEmpty())YText(word("账本里没有可对应的记录","帳簿に対応する記録がありません"),14,Modifier.testTag("statement-no-candidate"),color=t.muted)
+    // Records still waiting to be booked belong to the same question, so they share the list.
+    YList(Modifier.testTag("statement-candidates")) {
+        pending.postings.forEach{post->
+            val event=s.visibleById.getValue(post.eventId)
+            EntryChoiceRow(event.merchant.ifBlank{s.path(event.categoryId).ifBlank{entryKindName(EntryKind.valueOf(event.kind))}},
+                listOfNotNull(word("待入账","未計上"),if(post.id==event.id+":fee")word("手续费","手数料")else null,md(post.date)).joinToString(" · "),
+                Money(Currency.valueOf(post.currency),kotlin.math.abs(post.deltaMinor)).display(),selected==PICK_PENDING+post.id,{selected=PICK_PENDING+post.id},Modifier.testTag("statement-pending-${post.id}"))
+        }
+        candidates.take(limit).forEach{post->
+            val days=kotlin.math.abs(p.file.dayDifference(row,post));val delta=row.settlement.amount.toBigDecimal()-post.amount
+            EntryChoiceRow(post.displayMerchant(s),listOfNotNull(md(p.file.postingDate(post)),if(days!=0L)word("相差 $days 天","${days} 日差")else null,
+                if(delta.signum()!=0)word("金额差 ","金額差 ")+receiptCurrencyText(delta.abs().toPlainString(),post.currency)else null).joinToString(" · "),
+                receiptCurrencyText(post.amount.toPlainString(),post.currency),selected==PICK_POSTING+post.postingId,{selected=PICK_POSTING+post.postingId},Modifier.testTag("statement-candidate-${post.postingId}"))
+        }
+        pending.repayments.forEach{event->YListRow(event.merchant.ifBlank{entryKindName(EntryKind.REPAYMENT)},Modifier.testTag("statement-confirm-clearing-${event.id}"),
+            value=s.accountMoney(event).display(),note=md(event.date)+" · "+word("还款，待补平台明细","返済・返済先の明細を追加"),onClick={onRepayment(event)})}
+    }
+    if(candidates.size>limit)YLink(word("另有 ${candidates.size-limit} 笔","ほかに ${candidates.size-limit} 件"),{limit+=20},Modifier.testTag("statement-more-candidates"))
+    val chosen=candidates.find{PICK_POSTING+it.postingId==selected}
+    val waiting=pending.postings.find{PICK_PENDING+it.id==selected}
+    if(waiting!=null&&knownPosted==null)YDateFields(listOf(YDateField("posted",word("入账日 · 按消费日推算","計上日・利用日から推定"),posted)),dateOwner,{dateOwner=it},{_,value->posted=value})
+    if(chosen!=null)YDisclosure(word("加备注","メモを追加"),noteOpen,{noteOpen=!noteOpen},summary=note,toggleTag="statement-note"){
+        YField(word("备注","メモ"),note,{note=it},multiline=true,inputTag="statement-association-note")
+    }
+    YActionRow {
+        onAdd?.let{YLink(word("都不是，补记","どれも違う・追加記録"),it,Modifier.testTag("statement-add-instead"))}
+        onCloud?.let{YLink(word("另发云端办理","クラウドに依頼"),it)}
+    }
+    if(waiting!=null)SheetDock {
+        YButton(word("按 ${md(posted)} 入账","${md(posted)} に計上"),{onActual(waiting.eventId,posted,waiting.id)},
+            Modifier.fillMaxWidth().testTag("statement-confirm-actual-${waiting.eventId}"+if(waiting.id==waiting.eventId+":fee")"-fee"else""),primary=true,enabled=!busy)
+    }else if(candidates.isNotEmpty())SheetDock {
+        val differs=chosen!=null&&chosen.amount.compareTo(row.settlement.amount.toBigDecimal())!=0
+        YButton(if(chosen==null)word("先选一笔","先に記録を選択")else if(differs)word("关联，保留差额","関連付け・差額を保持")else word("关联","関連付け"),
+            {onAssociate(requireNotNull(chosen).postingId,note)},Modifier.fillMaxWidth().testTag("statement-preview-difference"),primary=true,enabled=!busy&&chosen!=null)
+    }
+}
+
+@Composable internal fun StatementSupplementSheet(s:BookSnapshot,file:StatementFile,row:StatementRow,vm:AppViewModel,aliases:Map<String,String>,
+    onClose:()->Unit,onFindExisting:(()->Unit)?,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit,onFinancial:(StatementSupplementSeed,String)->Unit,previous:StatementAction.Add?=null) {
+    val t=LocalYohaku.current
     val account=s.accounts.first{it.id==file.account_id}
     val debt=AccountType.valueOf(account.type).debt
+    val known=remember(s,aliases,row){s.suggestStatementMerchant(row.summary,aliases)}
+    // The bill a row pays is an expense, so finding one settles the kind too.
+    val waiting=remember(s,row){s.occurrenceForStatementRow(account.id,row)}
     val ordinary=if(row.direction=="out")EntryKind.EXPENSE else EntryKind.INCOME.takeUnless{debt}
-    var kind by rememberSaveable(row.row_id){mutableStateOf(ordinary?.takeIf{
-        row.event_hint==it.name.lowercase()||row.event_hint==null&&s.statementCategorySuggestion(row,it)!=null
-    }?.name)}
+    var kind by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.kind ?: ordinary?.takeIf{
+        row.event_hint==it.name.lowercase()||row.event_hint==null&&(s.statementCategorySuggestion(row,it,known?.merchant)!=null||it==EntryKind.EXPENSE&&waiting!=null)
+    })}
     var original by rememberSaveable(row.row_id){mutableStateOf<String?>(null)}
     var debtAccount by rememberSaveable(row.row_id){mutableStateOf(account.id.takeIf{debt})}
     val knownOccurred=row.occurred_date?:row.date.takeIf{file.date_basis=="occurred_date"}
     val knownPosted=row.posted_date?:row.date.takeIf{file.date_basis=="posted_date"}
-    var occurred by rememberSaveable(row.row_id){mutableStateOf(knownOccurred?:knownPosted?:row.date)}
-    var posted by rememberSaveable(row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
-    var dateConfirmed by rememberSaveable(row.row_id){mutableStateOf(knownOccurred!=null&&knownPosted!=null)}
+    var occurred by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.occurredDate?:knownOccurred?:knownPosted?:row.date)}
+    var posted by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.postedDate?:knownPosted?:row.occurred_date?:row.date)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
-    val options=buildList<Pair<String?,String>> {
-        add(null to word("请选择类型","種類を選択"))
+    var issue by remember(kind){mutableStateOf<String?>(null)}
+    val options=buildList<EntryKind> {
         if(row.direction=="out") {
-            add(EntryKind.EXPENSE.name to word("消费支出","消費支出"))
-            if(account.type!=AccountType.LOAN.name)add(EntryKind.TRANSFER.name to word("账户转账 / 换汇","口座振替・両替"))
-            if(!debt)add(EntryKind.REPAYMENT.name to word("偿还信用卡 / 借款","カード・借入返済"))
-            if(account.type==AccountType.LOAN.name)add(EntryKind.BORROWING.name to word("借入，非收入","借入・収入ではありません"))
+            add(EntryKind.EXPENSE)
+            if(account.type!=AccountType.LOAN.name)add(EntryKind.TRANSFER)
+            if(!debt)add(EntryKind.REPAYMENT)
+            if(account.type==AccountType.LOAN.name)add(EntryKind.BORROWING)
         }else {
-            if(!debt){add(EntryKind.BORROWING.name to word("借入到账","借入金の入金"));add(EntryKind.INCOME.name to word("实际收入","実際の収入"));add(EntryKind.TRANSFER.name to word("账户转账 / 换汇","口座振替・両替"))}
-            if(debt)add(EntryKind.REPAYMENT.name to word("偿还信用卡 / 借款","カード・借入返済"))
-            add(EntryKind.REFUND.name to word("原消费的退款","元購入の返金"))
+            if(!debt){add(EntryKind.INCOME);add(EntryKind.TRANSFER);add(EntryKind.BORROWING)}
+            else add(EntryKind.REPAYMENT)
+            add(EntryKind.REFUND)
         }
     }
+    val haptic=LocalResultHaptic.current
+    @Composable fun Submit(label:String,tag:String,missing:()->String?,go:()->Unit)=SheetDock {
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            issue?.let{YText(it,12,Modifier.testTag("statement-supplement-issue"),color=t.danger)}
+            YButton(label,{issue=missing();if(issue==null)go()else haptic(Haptic.Error)},Modifier.fillMaxWidth().testTag(tag),primary=true)
+        }
+    }
+    val posting=word("入账 ${md(posted)}","${md(posted)} 計上")
     YSheet(word("补记","追加記録"),onClose) {
-        YText(row.date+" · "+receiptCurrencyText(row.settlement.amount,row.settlement.currency)+" · "+row.summary,13)
-        YSelect(word("补记类型","記録の種類"),kind,options,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"))
-        if(kind!=null){
-            YDateFields(listOf(YDateField("occurred",if(knownOccurred==null)word("交易发生日（建议）","利用日（候補）")else word("交易发生日","利用日"),occurred),
-                YDateField("posted",if(knownPosted==null)word("实际入账日（建议）","実計上日（候補）")else word("实际入账日","実計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
-            if(knownOccurred==null||knownPosted==null) {
-                YText(if(knownPosted==null)word("原件只有消费日，入账日先按同一天填写，请核实。","原本には利用日のみのため、計上日も同じ日で仮入力しています。ご確認ください。")
-                    else word("原件只有入账日，消费日先按同一天填写，请核实。","原本には計上日のみのため、利用日も同じ日で仮入力しています。ご確認ください。"),11,color=LocalYohaku.current.warm)
-                YToggle(word("已核对缺少的日期","不足している日付を確認済み"),dateConfirmed,{dateConfirmed=it})
-            }
+        StatementLine(row)
+        YSegments(options.map{it to entryKindName(it)},kind,{if(kind!=it){kind=it;original=null;debtAccount=account.id.takeIf{debt}}},Modifier.testTag("statement-supplement-kind"),"statement-supplement-kind")
+        val chosen=kind
+        if(chosen==null)YText(word("先选这笔是什么","この取引の種類を選んでください"),13,color=t.muted)
+        else {
+            YDateFields(listOf(YDateField("occurred",if(knownOccurred==null)word("消费日 · 推算","利用日・推定")else word("消费日","利用日"),occurred),
+                YDateField("posted",if(knownPosted==null)word("入账日 · 推算","計上日・推定")else word("入账日","計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
         }
-        val ordinaryEntry=kind in setOf("EXPENSE","INCOME")
-        var deferredSeed:StatementSupplementSeed?=null
-        if(ordinaryEntry) {
-            val entryKind=EntryKind.valueOf(requireNotNull(kind))
-            val suggestion=s.statementCategorySuggestion(row,entryKind)
-            var category by rememberSaveable(row.row_id,kind){mutableStateOf(suggestion)}
-            val seed=StatementSupplementSeed(s.book.id,account.id,row,entryKind,occurred,posted,batchId=file.file_id)
-            val baseRequired=s.book.currency!=account.currency && row.original?.currency!=s.book.currency
-            var baseAmount by rememberSaveable(row.row_id){mutableStateOf("")}
-            val card=account.type=="CREDIT"&&entryKind==EntryKind.EXPENSE
-            val stated=row.payment?.method?.uppercase()?.takeIf{it in setOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED")}
-            var method by rememberSaveable(row.row_id,kind){mutableStateOf(stated)}
-            var periods by rememberSaveable(row.row_id,kind){mutableStateOf(row.payment?.installment_count?.toString().orEmpty())}
-            if(card){
-                YSelect(word("本次付款方式","今回の支払方法"),method,listOf(null to cardPaymentLabel(null))+
-                    listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
-                if(method=="SINGLE"){
-                    val bill=file.singlePurchaseBill(row,account,occurred)
-                    bill.input?.let{YText(word("采用原件应付","原本の請求額を使用")+" · "+it.date+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
-                    if(bill.missing.isNotEmpty()){
-                        val gaps=bill.missing.map{if(s.book.language=="ja")it.second else it.first}
-                        YText(gaps.joinToString(""){it.removeSuffix("。")+"。"}+word("暂按预测处理。","今回は見込みとして記録します。"),13)
-                    }
+        val noAccount=word("请选择借款或信用卡账户","借入・カード口座を選んでください");val noOriginal=word("请选择原消费","元の支出を選んでください")
+        val choose=word("请选择","選択してください")
+        when(chosen) {
+            null->{}
+            EntryKind.EXPENSE,EntryKind.INCOME->OrdinarySupplement(s,file,row,account,chosen,occurred,posted,known,waiting,previous,posting,{label,tag,missing,go->Submit(label,tag,missing,go)},onAdd,onStart)
+            EntryKind.REPAYMENT,EntryKind.BORROWING->{
+                YSelect(if(chosen==EntryKind.REPAYMENT)word("还给","返済先")else word("借款账户","借入口座"),debtAccount,listOf(null to choose)+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(chosen!=EntryKind.BORROWING||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it;issue=null},columns=2)
+                Submit(if(chosen==EntryKind.REPAYMENT)word("继续填写还款","返済の入力へ")else word("继续填写借入","借入の入力へ"),"statement-start-supplement",{noAccount.takeIf{debtAccount==null}}){
+                    onFinancial(StatementSupplementSeed(s.book.id,account.id,row,chosen,occurred,posted),requireNotNull(debtAccount))
                 }
-                if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
             }
-            if(row.event_hint!=null)YText(word("云端推测类型","クラウドによる種別の推定")+" · "+eventHintLabel(row.event_hint),11)
-            suggestion?.let{id->YText(word("历史同名商户建议","同名店舗の履歴による提案")+" · "+s.categories.first{it.id==id}.name,11)}
-            val categories=s.categories.filter{it.kind==entryKind.name}
-            CategorySelectField(word("记账分类","記録のカテゴリ"),categories,categories.filter{s.categoryEnabled(it.id)},
-                category,{category=it},Modifier.testTag("review-category"))
-            if(category!=null)YLink(word("清除分类选择","カテゴリの選択を解除"),{category=null})
-            if(baseRequired)YField(word("本位币金额","基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},numeric=true)
-            YButton(word("预览补记","追加記録を確認"),{onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull()))},
-                Modifier.fillMaxWidth().testTag("review-add"),primary=true,enabled=dateConfirmed&&category!=null&&(!baseRequired||baseAmount.isNotBlank())&&
-                    method!="DEFERRED"&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0))
-            if(method=="DEFERRED")deferredSeed=seed
-        }else if(kind==EntryKind.REPAYMENT.name||kind==EntryKind.BORROWING.name) {
-            YSelect(word("债务账户","債務口座"),debtAccount,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(kind!=EntryKind.BORROWING.name||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},columns=2)
-            YButton(word("打开正式金融表单","正式な金融フォームを開く"),{onFinancial(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted),debtAccount!!)},Modifier.testTag("statement-start-supplement"),primary=true,enabled=debtAccount!=null&&dateConfirmed)
-        }else if(kind!=null) {
-            if(kind==EntryKind.REFUND.name)YSelect(word("关联原消费","元の支出と関連付け"),original,listOf(null to word("请选择","選択してください"))+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it})
-            YButton(word("打开普通记账表单","通常の記録フォームを開く"),{onStart(StatementSupplementSeed(s.book.id,account.id,row,EntryKind.valueOf(kind!!),occurred,posted,original))},Modifier.testTag("statement-start-supplement"),primary=true,enabled=dateConfirmed&&(kind!=EntryKind.REFUND.name||original!=null))
+            else->{
+                if(chosen==EntryKind.REFUND)YSelect(word("原消费","元の支出"),original,listOf(null to choose)+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it;issue=null})
+                Submit(if(chosen==EntryKind.REFUND)word("继续填写退款","返金の入力へ")else word("继续填写转账","振替の入力へ"),"statement-start-supplement",{noOriginal.takeIf{chosen==EntryKind.REFUND&&original==null}}){
+                    onStart(StatementSupplementSeed(s.book.id,account.id,row,chosen,occurred,posted,original))
+                }
+            }
         }
-        if(ordinaryEntry||onFindExisting!=null)YActionRow {
-            deferredSeed?.let{seed->YLink(word("打开原表单填写指定月和费用","通常フォームで指定月と手数料を入力"),{onStart(seed)})}
-            if(ordinaryEntry)YLink(word("暂留这行","この行を保留"),onClose)
-            onFindExisting?.let{YLink(word("查找已有记账","既存の記録を探す"),it)}
+        onFindExisting?.let{YLink(word("查找已有记录","既存の記録を探す"),it,Modifier.testTag("statement-find-existing"))}
+    }
+}
+
+/** An expense or income the page can preview itself. Suggestions fill the fields and say they are suggestions; saving is what confirms them. */
+@Composable private fun OrdinarySupplement(s:BookSnapshot,file:StatementFile,row:StatementRow,account:AccountEntity,kind:EntryKind,occurred:String,posted:String,known:StatementMerchant?,waiting:OccurrenceEntity?,
+    previous:StatementAction.Add?,posting:String,submit:@Composable (String,String,()->String?,()->Unit)->Unit,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit) {
+    val t=LocalYohaku.current
+    val saved=previous?.takeIf{it.seed.kind==kind}
+    val bill=waiting?.takeIf{kind==EntryKind.EXPENSE}
+    val rule=bill?.let{b->s.recurrences.find{it.id==b.recurrenceId}}
+    var linkBill by rememberSaveable(row.row_id,kind){mutableStateOf(bill!=null&&(saved==null||saved.occurrence==bill.id))}
+    val offered=known?.merchant?.takeIf{kind==EntryKind.EXPENSE}
+    var merchant by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.merchant?:offered?.name?:row.summary)}
+    val suggestion=bill?.categoryId?.takeIf(s::categoryEnabled)?:s.statementCategorySuggestion(row,kind,offered)
+    var category by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.category?.takeIf{id->s.categories.any{it.id==id&&it.kind==kind.name}}?:suggestion)}
+    val seed=StatementSupplementSeed(s.book.id,account.id,row,kind,occurred,posted,batchId=file.file_id)
+    val baseRequired=s.book.currency!=account.currency && row.original?.currency!=s.book.currency
+    var baseAmount by rememberSaveable(row.row_id){mutableStateOf(previous?.baseAmount.orEmpty())}
+    val card=account.type=="CREDIT"&&kind==EntryKind.EXPENSE
+    val stated=row.payment?.method?.uppercase()?.takeIf{it in setOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED")}
+    var method by rememberSaveable(row.row_id,kind){mutableStateOf(previous?.method?:stated)}
+    var periods by rememberSaveable(row.row_id,kind){mutableStateOf((previous?.periods?:row.payment?.installment_count)?.toString().orEmpty())}
+    val suggested=word("建议","候補")
+    val linkedId=offered?.id?.takeIf{merchant.trim()==offered.name}
+    if(bill!=null)YToggle(word("这是固定支出「${bill.name}」${md(bill.scheduledDate)}","固定費「${bill.name}」${md(bill.scheduledDate)} の支払い"),linkBill,{linkBill=it},Modifier.testTag("statement-supplement-occurrence"))
+    YField(word("商户","お店"),merchant,{merchant=it},displayLabel=word("商户","お店")+if(offered!=null&&!known.confirmed&&linkedId!=null)" · $suggested" else "",inputTag="statement-supplement-merchant")
+    val categories=s.categories.filter{it.kind==kind.name}
+    CategorySelectField(word("分类","カテゴリ")+if(saved==null&&suggestion!=null&&category==suggestion)" · $suggested" else "",categories,categories.filter{s.categoryEnabled(it.id)},category,{category=it},Modifier.testTag("review-category"))
+    if(card){
+        YSelect(word("付款方式","支払方法"),method,listOf(null to cardPaymentLabel(null))+
+            listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it},Modifier.testTag("statement-supplement-method"))
+        if(method=="SINGLE"){
+            val single=file.singlePurchaseBill(row,account,occurred)
+            single.input?.let{YText(word("本期扣款 ","今回の引落 ")+md(it.date)+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
+            if(single.missing.isNotEmpty())Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                val gaps=single.missing.map{if(s.book.language=="ja")it.second else it.first}
+                YText(word("扣款日和金额先按预计算","引落日と金額は見込みで計算"),13,Modifier.weight(1f,fill=false).testTag("statement-supplement-estimated"))
+                YInfo(word("为什么是预计","見込みの理由"),gaps.joinToString(""){it.removeSuffix("。")+"。"})
+            }
         }
+        if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
+    }
+    if(baseRequired)YField(word("折合 ${s.book.currency}","${s.book.currency} 換算額"),baseAmount,{baseAmount=it},numeric=true,inputTag="statement-supplement-base")
+    val noCategory=word("请选择分类","カテゴリを選んでください");val noBase=word("请填写折合金额","換算額を入力してください");val noPeriods=word("请填写分期次数","分割回数を入力してください")
+    if(method=="DEFERRED"&&card)submit(word("继续填写付款月","支払月の入力へ"),"statement-start-supplement",{null}){onStart(seed)}
+    else submit(word("补记 · ","追加記録・")+posting,"review-add",{when {
+        category==null->noCategory
+        baseRequired&&baseAmount.isBlank()->noBase
+        method=="INSTALLMENT"&&(periods.toIntOrNull()?:0)<=0->noPeriods
+        else->null
+    }}){
+        // A bill's rule already names its merchant; the statement's own wording stays the fallback.
+        val name=merchant.trim().ifBlank{row.summary}
+        val billMerchant=rule?.merchantId?.takeIf{linkBill&&name==row.summary}
+        onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull(),merchant=if(billMerchant!=null)rule.merchant else name,merchantId=billMerchant?:linkedId,occurrence=bill?.id?.takeIf{linkBill}))
     }
 }
 
 @Composable internal fun StatementFundingSource(s:BookSnapshot,seed:StatementSupplementSeed) {
-    val row=seed.row
-    FinancialReviewSection(s.accounts.first{it.id==seed.accountId}.name+" · "+word("原流水","元明細")) {
-        YText(row.summary,13)
-        RecordFacts(listOf(word("发生日 / 入账日","利用日・計上日") to (seed.occurredDate+" / "+seed.postedDate),
-            (if(s.accounts.first{it.id==seed.accountId}.type=="BANK")word("入账金额","計上額")else word("金额","金額")) to receiptCurrencyText(row.settlement.amount,row.settlement.currency))+
-            listOfNotNull(row.original?.let{word("原币金额","元通貨額") to receiptCurrencyText(it.amount,it.currency)}))
-        YText(word("来源行","元の行")+" · "+(row.source_ref?:row.row_id),11)
+    FinancialReviewSection(s.accounts.first{it.id==seed.accountId}.name+" · "+word("明细","明細")) {
+        StatementLine(seed.row)
+        RecordFacts(listOf(word("消费日","利用日") to seed.occurredDate,word("入账日","計上日") to seed.postedDate))
     }
 }
 
 @Composable internal fun StatementBillChooser(s:BookSnapshot,p:StatementReviewProjection,graph:FinancialGraph?,onClose:()->Unit,onSelect:(String)->Unit,onManage:()->Unit) {
     val account=s.accounts.first{it.id==p.file.account_id}
-    val info=p.file.statement_info!!
     val plans=graph?.plans?.filter{it.accountId==account.id}?.map{it.id}.orEmpty().toSet()
-    val bills=graph?.bills?.filter{it.active&&it.planId in plans}.orEmpty()
-    YSheet(word("选择账单补充资料的目标","請求補足資料の対象を選択"),onClose) {
-        StatementInfoFacts(info)
-        if(bills.isEmpty())YEmpty(word("还没有可对应的账单，请先在金融账户中建立。","対応できる請求がありません。先に金融口座で作成してください。"))
-        bills.forEach { bill->YButton(bill.date+" · "+Money(Currency.valueOf(account.currency),bill.totalMinor).display(),{onSelect(bill.id)},Modifier.testTag("statement-bill-${bill.id}"),haptic=Haptic.Select) }
-        if(AccountType.valueOf(account.type).debt)YLink(word("打开金融账户管理","金融口座の管理を開く"),onManage)
+    val bills=graph?.bills?.filter{it.active&&it.planId in plans}.orEmpty().sortedBy{it.date}
+    val debt=AccountType.valueOf(account.type).debt
+    YSheet(word("对应哪期账单","対応する請求"),onClose) {
+        StatementInfoFacts(requireNotNull(p.file.statement_info),showTitle=false)
+        if(bills.isEmpty())YEmpty(word("还没有可对应的账单","対応できる請求がありません"),if(debt)onManage else null,word("去建立账单","請求を作成"))
+        else YList{bills.forEach{bill->YListRow(word("${md(bill.date)} 扣款 · 第 ${bill.number} 期","${md(bill.date)} 引落・第 ${bill.number} 回"),Modifier.testTag("statement-bill-${bill.id}"),
+            value=Money(Currency.valueOf(account.currency),bill.totalMinor).display(),onClick={onSelect(bill.id)})}}
+        if(debt&&bills.isNotEmpty())YLink(word("管理账单","請求を管理"),onManage)
     }
 }
 

@@ -327,8 +327,10 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val remote=authenticated(api(task)) { it.task(taskId) }; remember(localId,remote); return remote
     }
     suspend fun refresh(localId:String) { taskOperation(localId) { refreshUnlocked(localId) } }
-    suspend fun refreshActive(bookId:String,statementOnly:Boolean=false) {
-        dao.active(bookId).filter{!statementOnly || it.type=="statement" && it.origin==connection.value?.origin}.forEach { try { refresh(it.localId) } catch(e:CancellationException) { throw e }
+    /** [waitingOnly] asks only about tasks the cloud still has to answer; finished ones can be many and would hold up the new result. */
+    suspend fun refreshActive(bookId:String,waitingOnly:Boolean=false) {
+        val origin=connection.value?.origin
+        dao.active(bookId).filter{it.origin==origin && (!waitingOnly || it.awaitingCloud)}.forEach { try { refresh(it.localId) } catch(e:CancellationException) { throw e }
             catch(_:Exception) { /* refresh has persisted the per-task error. */ } }
     }
     private suspend fun registerSubmitted(localId:String,remote:CloudTask) = db.withTransaction {

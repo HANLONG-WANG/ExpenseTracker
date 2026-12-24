@@ -48,7 +48,7 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
                 originalEventId=original?.id,originalCurrency=Currency.valueOf(originalCurrency),
                 amount=originalAmount,baseAmount=baseAmount,accountAmount=row.settlement.amount,
                 date=seed.occurredDate,settlementDate=seed.postedDate,settlementConfirmed=true,
-                rateSource="statement",rateDate=seed.postedDate,note=row.summary,merchant=original?.merchant.orEmpty())
+                rateSource="statement",rateDate=seed.postedDate,merchant=original?.merchant ?: row.summary)
         }
         EntryKind.TRANSFER -> {
             val outgoing=row.direction=="out"
@@ -56,7 +56,7 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
             EntryDraft(kind=EntryKind.TRANSFER,accountId=if(outgoing)account.id else null,
                 toAccountId=if(outgoing)null else account.id,amount=if(outgoing)row.settlement.amount else "",
                 toAmount=if(outgoing)""else row.settlement.amount,date=seed.postedDate,toDate=seed.postedDate,
-                fromConfirmed=outgoing,toConfirmed=!outgoing,note=row.summary)
+                fromConfirmed=outgoing,toConfirmed=!outgoing)
         }
         else->error("请选择对应金融表单 / 対応する金融フォームを選択してください")
     }

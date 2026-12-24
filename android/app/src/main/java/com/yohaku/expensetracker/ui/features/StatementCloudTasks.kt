@@ -10,19 +10,31 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.delay
 
-@Composable internal fun RefreshCloudTasks(cloud:CloudRepository,bookId:String,connected:Boolean,views:List<CloudTaskView>,statementOnly:Boolean=false) {
-    val working=views.any{it.phase in setOf(CloudPhase.SUBMITTED,CloudPhase.QUEUED,CloudPhase.ANALYZING,CloudPhase.REVIEW)}
-    LaunchedEffect(cloud,bookId,connected,working) {
-        if(connected){
-            cloud.refreshActive(bookId,statementOnly)
-            while(working){delay(30_000);cloud.refreshActive(bookId,statementOnly)}
+/**
+ * The one place that asks the cloud for news. It follows the app rather than a page, so a result also reaches the submit
+ * notice and a single statement, and it asks at once whenever the app comes back to the front: the 30 second wait does not
+ * run while the phone sleeps. [everything] also asks about finished tasks, which may have been redone.
+ */
+@Composable internal fun RefreshCloudTasks(cloud:CloudRepository,bookId:String,everything:Boolean) {
+    val connection by cloud.connection.collectAsStateWithLifecycle()
+    val tasks by remember(cloud,bookId){cloud.tasks(bookId)}.collectAsStateWithLifecycle(emptyList())
+    val connected=connection?.let{it.bound&&!it.needsReconnect}==true
+    val waiting=tasks.any{it.task.awaitingCloud && it.task.origin==connection?.origin}
+    val lifecycle=LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(cloud,bookId,connected,waiting,everything,lifecycle) {
+        if(connected && (waiting || everything))lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            cloud.refreshActive(bookId,waitingOnly=!everything)
+            while(waiting){delay(30_000);cloud.refreshActive(bookId,waitingOnly=true)}
         }
     }
 }
