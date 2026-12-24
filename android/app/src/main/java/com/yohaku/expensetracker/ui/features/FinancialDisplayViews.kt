@@ -6,60 +6,145 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.repository.*
-import com.yohaku.expensetracker.domain.finance.rateValue
+import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.components.*
-import com.yohaku.expensetracker.ui.features.command.fieldName
+import com.yohaku.expensetracker.ui.features.FinancialDisplayFacts.RuleLine
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.json.*
 
-@Composable internal fun FinancialRuleChangeSummary(changes:FinancialDisplayFacts.RuleChanges,s:BookSnapshot,currency:Currency=Currency.valueOf(s.book.currency),referenceName:(String)->String={id->s.accounts.firstOrNull{it.id==id}?.name?:id}) {
+@Composable internal fun FinancialRuleChangeSummary(before:FinancialRuleVersion?,after:FinancialRuleVersion,s:BookSnapshot,currency:Currency=Currency.valueOf(s.book.currency),referenceName:(String)->String={id->s.accounts.firstOrNull{it.id==id}?.name?:id}) {
+    val changes=remember(before,after){FinancialDisplayFacts.rule(before,after)}
     FinancialChangeSummary {
         YText(if(changes.firstVersion)word("第一次填写","初めて設定")else word("改了什么","変更点"),LocalYohaku.current.type.body)
-        val conditions=changes.fields.filterNot{it.fieldKey in setOf("effectiveFrom","zoneId","version","mode")}
-        if(conditions.isEmpty()&&!changes.firstVersion)YText(word("计算条件没有变化","計算条件に変更はありません"),LocalYohaku.current.type.body)
-        val visible=if(changes.firstVersion)conditions.filter{it.fieldKey in setOf("billing.closingDay","billing.paymentDay","billing.paymentAccountId","installment.feeMethod","installment.totalFeeMinor","installment.totalRate","revolving.interest.annualRate","revolving.method","revolving.paymentMinor","loanMethod","loanInterest.annualRate","unsupportedReason")||listOf("installment.supportedPeriods.","installment.feeTable.","revolving.tiers.","revolving.percentagePayment.","bonusPayments.").any{prefix->it.fieldKey.startsWith(prefix)}}else conditions
-        visible.forEach{d->
-            val key=d.fieldKey.substringAfterLast('.')
-            Column(Modifier.testTag("finance-rule-diff-${d.fieldKey}"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                val parts=d.fieldKey.split('.').map{if(it.toIntOrNull()!=null)(it.toInt()+1).toString()else if(it=="billId")word("对应账期","対象請求")else if(it=="changeType")word("变更方式","変更方式")else if(it=="time")word("截止时间","締切時刻")else if(it=="annualRate")word("年率（%）","年利率（%）")else if(it=="totalRate")word("总费率（%）","総料率（%）")else fieldName(it)}
-                YText(when(d.fieldKey){
-                    "billing.paymentAccountId"->financialIssueName("billing.paymentAccount")
-                    "billing.closingDay","billing.paymentDay"->financialIssueName(d.fieldKey)
-                    else->parts.joinToString(" · ")
-                },11,color=LocalYohaku.current.muted)
-                val before=ruleDisplayValue(d.before,key,currency,referenceName);val after=ruleDisplayValue(d.after,key,currency,referenceName)
-                YText(if(changes.firstVersion)after else "$before → $after",14)
+        if(!changes.firstVersion&&changes.lines.all{it==RuleLine.EFFECTIVE||it==RuleLine.ZONE})YText(word("计算条件没有变化","計算条件に変更はありません"),LocalYohaku.current.type.body)
+        val empty=word("未填写","未入力")
+        val otherZone=changes.firstVersion&&after.zoneId!=defaultRuleZone(currency)
+        (changes.lines+listOfNotNull(RuleLine.ZONE.takeIf{otherZone})).forEach{line->
+            Column(Modifier.testTag("finance-rule-diff-${line.fields.first()}"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                YText(ruleLineName(line,after),11,color=LocalYohaku.current.muted)
+                val next=ruleLineValue(line,after,currency,referenceName)?:empty
+                YText(if(before==null)next else (ruleLineValue(line,before,currency,referenceName)?:empty)+" → "+next,14)
             }
-        }
-        changes.fields.filter{it.fieldKey in setOf("effectiveFrom","zoneId","mode")}.forEach{d->
-            YText(fieldName(d.fieldKey)+" · "+(if(changes.firstVersion)""else ruleDisplayValue(d.before,d.fieldKey,currency,referenceName)+" → ")+ruleDisplayValue(d.after,d.fieldKey,currency,referenceName),12)
         }
     }
 }
 
-@Composable private fun ruleDisplayValue(value:JsonElement?,key:String,currency:Currency,referenceName:(String)->String):String {
-    if(key=="upToMinor"&&value==JsonNull)return word("无上限","上限なし")
-    if(value==null)return word("已移除","削除済み")
-    val raw=(value as? JsonPrimitive)?.contentOrNull
-    if(raw==null)return word("未填写","未入力")
-    if(key in setOf("annualRate","totalRate","rate")) {
-        val rate=raw.rateValue() ?: return word("无效费率","無効な料率")+" · "+raw
-        return rate.movePointRight(2).stripTrailingZeros().toPlainString()+"%"
+@Composable private fun ruleLineName(line:RuleLine,rule:FinancialRuleVersion):String=when(line) {
+    RuleLine.BILLING_DAYS->word("账单日和扣款日","締日と引落日")
+    RuleLine.PAYMENT_ACCOUNT->financialIssueName("billing.paymentAccount")
+    RuleLine.BONUS->word("奖金月付款","ボーナス払い")
+    RuleLine.PERIODS->word("可以分","選べる回数")
+    RuleLine.FEE->word("总手续费","総手数料")
+    RuleLine.LOAN_METHOD->word("怎么还","返済方式")
+    RuleLine.RATE->financialIssueName("interest.annualRate")
+    RuleLine.PAYMENT_METHOD->financialIssueName("revolving.method")
+    RuleLine.PAYMENT->word("每月还款额","毎月の返済額")
+    RuleLine.PERCENTAGE->word("每月按余额的比例还","毎月の返済割合")
+    RuleLine.UNSUPPORTED->word("App 算不了的特殊算法","アプリで計算できない特殊条件")
+    RuleLine.CLOSING_DAY_PURCHASES->word("账单日当天的消费","締日当日の利用")
+    RuleLine.REST_DAYS->word("扣款日遇到休息日","引落日が休日の場合")
+    RuleLine.BILLING_BASE->word("沿用账户的账单日设置","口座の締日設定を使用")
+    RuleLine.FREQUENCY->financialIssueName("interest.frequency")
+    RuleLine.BALANCE->financialIssueName("interest.balanceBasis")
+    RuleLine.START_DAY->word("开始那天","開始日")
+    RuleLine.END_DAY->word("截止那天","終了日")
+    RuleLine.YEAR_DAYS->financialIssueName("interest.yearDays")
+    RuleLine.FIRST_CHARGE->financialIssueName("interest.firstCharge")
+    RuleLine.ROUND_AT->financialIssueName("interest.rounding")
+    RuleLine.ROUNDING->word("零头怎么处理","端数の扱い")
+    RuleLine.PRINCIPAL_REMAINDER->word("除不尽的本金","割り切れない元金")
+    RuleLine.FEE_REMAINDER->word("除不尽的手续费","割り切れない手数料")
+    RuleLine.TIER_FEES->financialIssueName("revolving.tierPaymentIncludesFees")
+    RuleLine.TIER_BALANCE->financialIssueName("revolving.tierBalanceDate")
+    RuleLine.ALLOCATION->word("还款先抵什么","返済額の充当順")
+    RuleLine.AUTOMATIC->word("消费自动转循环还款","利用分を自動でリボに")
+    RuleLine.DEADLINES->word("改付款方式的截止时间","支払方法の変更締切")
+    RuleLine.LIMIT_RECOVERY->word("额度什么时候恢复","利用枠の回復時期")
+    RuleLine.SOURCES->word("参数从哪来","設定の根拠")
+    RuleLine.EFFECTIVE->word("从哪天起适用","適用開始日")
+    RuleLine.ZONE->word("时区","タイムゾーン")
+}
+
+/** The whole answer on one line, or null while it is still blank. */
+@Composable private fun ruleLineValue(line:RuleLine,rule:FinancialRuleVersion,currency:Currency,referenceName:(String)->String):String? {
+    val billing=rule.billing;val installment=rule.installment;val revolving=rule.revolving
+    val interest=revolving?.interest?:rule.loanInterest
+    val stop=word("；","、")
+    fun money(n:Long)=Money(currency,n).display()
+    fun percent(raw:String)=raw.rateValue()?.movePointRight(2)?.stripTrailingZeros()?.toPlainString()?.plus("%")?:raw
+    @Composable fun yesNo(v:Boolean?,yes:String=word("是","はい"),no:String=word("否","いいえ"))=v?.let{if(it)yes else no}
+    @Composable fun tiers(rows:List<Pair<Long?,String>>):String? {
+        val above=word("以上","それ以上")
+        return rows.map{(upTo,value)->(upTo?.let{"≤ "+money(it)}?:above)+" "+value}.takeIf{it.isNotEmpty()}?.joinToString(stop)
     }
-    if(raw.isEmpty())return word("未填写","未入力")
-    if(key=="source" && raw in listOf("RULE_PAGE","USER_DESCRIPTION"))return financeLabel(raw)
-    if(key=="field")return technicalFieldLabel(raw)
-    if(key=="source")com.yohaku.expensetracker.domain.finance.TechnicalSource.entries.firstOrNull{it.name==raw}?.let{return technicalSourceLabel(it)}
-    if(key in setOf("billingBaseId","paymentAccountId","billId"))return referenceName(raw)
-    if(key.endsWith("Minor"))return Money(currency,raw.toLong()).display()
-    if(raw=="true")return word("是","はい")
-    if(raw=="false")return word("否","いいえ")
-    if(key in setOf("frequency","balanceBasis","rounding","roundingMode","firstCharge","method","allocation","feeMethod","principalRemainder","feeRemainder","loanMethod","loanPrincipalRemainder","mode","changeType"))return financeLabel(raw)
-    if(key=="tierBalanceDate")return if(raw=="LAST_BORROWING")financeLabel(raw)else if(raw=="BILL_CLOSING")word("计费截止余额","計算終了時点の残高")else word("付款日前余额","支払前残高")
-    if(key=="limitRecovery")return limitLabel(raw)
-    return raw
+    return when(line) {
+        RuleLine.BILLING_DAYS->billing?.let{billingDaysText(it)}
+        RuleLine.PAYMENT_ACCOUNT->billing?.paymentAccountId?.let(referenceName)
+        RuleLine.BONUS->rule.bonusPayments.map{word("${it.startMonth}/${it.startDay}–${it.endMonth}/${it.endDay} 的消费，${it.paymentMonth}/${it.paymentDay} 扣款","${it.startMonth}/${it.startDay}〜${it.endMonth}/${it.endDay} の利用は ${it.paymentMonth}/${it.paymentDay} 引落し")}.takeIf{it.isNotEmpty()}?.joinToString(stop)
+        RuleLine.PERIODS->installment?.supportedPeriods?.takeIf{it.isNotEmpty()}?.sorted()?.let{word(it.joinToString("、")+" 期",it.joinToString("・")+"回")}
+        RuleLine.FEE->when(installment?.feeMethod) {
+            InstallmentFeeMethod.TOTAL_AMOUNT->installment.totalFeeMinor?.let(::money)
+            InstallmentFeeMethod.TOTAL_RATE->installment.totalRate?.let{word("本金的 ","元金の ")+percent(it)}
+            InstallmentFeeMethod.PER_HUNDRED_TABLE->installment.feeTable.map{word("${it.periods} 期每 100 收 ${it.feePerHundred}","${it.periods}回 100当たり${it.feePerHundred}")}.takeIf{it.isNotEmpty()}?.joinToString(stop)
+            null->null
+        }
+        RuleLine.LOAN_METHOD->rule.loanMethod?.let{financeLabel(it.name)}
+        RuleLine.RATE->interest?.annualRate?.let(::percent)
+        RuleLine.PAYMENT_METHOD->revolving?.method?.let{financeLabel(it.name)}
+        RuleLine.PAYMENT->if(revolving?.method==PaymentMethod.BALANCE_TIERS)tiers(revolving.tiers.map{it.upToMinor to money(it.paymentMinor)})else revolving?.paymentMinor?.let(::money)
+        RuleLine.PERCENTAGE->revolving?.percentagePayment?.let{p->
+            val monthEnd=word("月末","月末")
+            listOfNotNull(tiers(p.tiers.map{it.upToMinor to percent(it.rate)}),
+                word("按 ${money(p.roundingUnitMinor)} 取整，","${money(p.roundingUnitMinor)}単位・")+financeLabel(p.roundingMode),
+                word("可选扣款日 ","選べる返済日 ")+p.allowedPaymentDays.joinToString(" / "){if(it==31)monthEnd else it.toString()},
+                word("依据：","根拠：")+financeLabel(p.source.name)).joinToString(stop)
+        }
+        RuleLine.UNSUPPORTED->rule.unsupportedReason?.ifBlank{null}
+        RuleLine.CLOSING_DAY_PURCHASES->yesNo(billing?.closingDayInCurrentBill,word("算本期","当期"),word("算下期","翌期"))
+        RuleLine.REST_DAYS->when {
+            billing?.shiftHolidays==true->word("周末和节假日都顺延","土日・祝日とも繰り下げ")
+            billing?.shiftWeekend==true->word("周末顺延","土日のみ繰り下げ")
+            billing?.shiftWeekend==false||billing?.shiftHolidays==false->word("不顺延","繰り下げない")
+            else->null
+        }
+        RuleLine.BILLING_BASE->rule.billingBaseId?.let(referenceName)?:word("否","いいえ")
+        RuleLine.FREQUENCY->interest?.frequency?.let{financeLabel(it.name)}
+        RuleLine.BALANCE->interest?.balanceBasis?.let{financeLabel(it.name)}
+        RuleLine.START_DAY->yesNo(interest?.includeStart,word("计息","利息あり"),word("不计息","利息なし"))
+        RuleLine.END_DAY->yesNo(interest?.includeEnd,word("计息","利息あり"),word("不计息","利息なし"))
+        RuleLine.YEAR_DAYS->interest?.yearDays?.toString()
+        RuleLine.FIRST_CHARGE->interest?.firstCharge?.let{financeLabel(it.name)}
+        RuleLine.ROUND_AT->interest?.rounding?.let{financeLabel(it.name)}
+        RuleLine.ROUNDING->(installment?.roundingMode?:interest?.roundingMode)?.let{financeLabel(it)}
+        RuleLine.PRINCIPAL_REMAINDER->(installment?.principalRemainder?:rule.loanPrincipalRemainder)?.let{financeLabel(it.name)}
+        RuleLine.FEE_REMAINDER->installment?.feeRemainder?.let{financeLabel(it.name)}
+        RuleLine.TIER_FEES->yesNo(revolving?.tierPaymentIncludesFees)
+        RuleLine.TIER_BALANCE->revolving?.tierBalanceDate?.let{if(it==TierBalanceDate.PAYMENT_DATE)word("付款日前的余额","支払前の残高")else financeLabel(it.name)}
+        RuleLine.ALLOCATION->(revolving?.allocation?:rule.allocation)?.let{financeLabel(it.name)}
+        RuleLine.AUTOMATIC->yesNo(revolving?.automatic)
+        RuleLine.DEADLINES->rule.deadlines.map{referenceName(it.billId)+" "+FinancialDisplayFacts.localTime(java.time.LocalDateTime.parse(it.date+"T"+it.time),zoneLabel(it.zoneId),LocalLanguage.current)}.takeIf{it.isNotEmpty()}?.joinToString(stop)
+        RuleLine.LIMIT_RECOVERY->rule.limitRecovery?.let{limitLabel(it.name)}
+        RuleLine.SOURCES->(rule.technicalSources.map{technicalFieldLabel(it.field)+" "+technicalSourceLabel(it.source)}+
+            listOfNotNull(rule.technicalDefaultsVersion?.let{word("默认参数","既定の設定")+" v"+it})).takeIf{it.isNotEmpty()}?.joinToString(stop)
+        RuleLine.EFFECTIVE->rule.effectiveFrom
+        RuleLine.ZONE->zoneLabel(rule.zoneId)
+    }
+}
+
+/** "每月 25 日结账，次月 10 日扣款"; only the parts that have been filled in. */
+@Composable private fun billingDaysText(rule:BillingRule):String? {
+    val closing=rule.closingDay?.let{if(it==31)word("每月月末结账","毎月末締め")else word("每月 $it 日结账","毎月${it}日締め")}
+    val month=when(val offset=rule.paymentMonthOffset) {
+        null->""
+        0->word("当月","当月")
+        1->word("次月","翌月")
+        2->word("2 个月后的","翌々月")
+        else->word("$offset 个月后的","${offset}か月後の")
+    }
+    val payment=rule.paymentDay?.let{if(it==31)month+word("月末扣款","末日引落し")else month+word(" $it 日扣款","${it}日引落し").let{text->if(month.isEmpty())text.trimStart()else text}}
+    return listOfNotNull(closing,payment).takeIf{it.isNotEmpty()}?.joinToString(word("，","・"))
 }
 
 @Composable internal fun FinancialDateComparison(value:FinancialArrangementComparison,currency:Currency,s:BookSnapshot,accountName:(String)->String={id->s.accounts.firstOrNull{it.id==id}?.name?:id}) {
