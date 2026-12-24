@@ -39,7 +39,6 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     val route by vm.route.collectAsStateWithLifecycle()
     val entryReturnRoute by vm.entryReturnRoute.collectAsStateWithLifecycle()
     val draft by vm.entry.collectAsStateWithLifecycle()
-    val financialDraft by vm.activeFinancialDraft.collectAsStateWithLifecycle()
     val pendingNegative by vm.negativeBalanceReview.collectAsStateWithLifecycle()
     val occurrenceConfirmation by vm.occurrenceConfirmation.collectAsStateWithLifecycle()
     val amountFocusSession by vm.amountFocusSession.collectAsStateWithLifecycle()
@@ -111,7 +110,6 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var categoryKind by remember{mutableStateOf(EntryKind.EXPENSE)}
     var categoryName by remember{mutableStateOf("")}
     var editCategory by remember{mutableStateOf<CategoryEntity?>(null)}
-    var switchTarget by remember{mutableStateOf<String?>(null)}
     val libraryAppearance=ready?.books?.firstOrNull{it.deletedAt==null}?:ready?.books?.firstOrNull()
     val book=snapshot?.book
     YohakuTheme(book?.theme?:openingBook?.theme?:libraryAppearance?.theme?:firstSetup?.theme?:"magazine",book?.language?:openingBook?.language?:libraryAppearance?.language?:firstSetup?.language?:"zh") {
@@ -278,9 +276,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     vm.reminderBook.value=null
                 }
             }
-            fun requestLeave(target:String=entryReturnRoute,switchBook:String?=null) {
-                if(vm.entryHasManualInput()){if(switchBook!=null){switchTarget=switchBook;sheet="switch-entry"}else{leaveTarget=target;sheet="leave-entry"}}
-                else vm.leaveEntry(book.id,false,if(target=="new-book"||switchBook!=null)"home"else target){if(switchBook!=null)vm.selectBook(switchBook);sheet=if(target=="new-book")"new-book"else null}
+            fun requestLeave(target:String=entryReturnRoute) {
+                if(vm.entryHasManualInput()){leaveTarget=target;sheet="leave-entry"}
+                else vm.leaveEntry(book.id,false,target){sheet=null}
             }
             fun resumeDraft(){requestedStatement=null;requestedStatementActual=null;vm.resumeEntry(snapshot);sheet=null}
             fun requestOccurrence(occurrence:OccurrenceEntity,amount:String,baseAmount:String) {
@@ -323,7 +321,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 var csvWizard by remember{mutableStateOf(false)}
                 val mainPage=baseRoute in listOf("home","analysis","life","accounts")
                 val pageDock=remember{SheetFooter()}
-                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry||financialDraft?.hasInput==true)sheet="books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
+                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
                 CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock) {
@@ -501,34 +499,15 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
                 "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},initialName=categoryName,
                     onUse=if(openEntry&&route=="category-picker"&&editCategory==null){id->vm.entry.value?.let{vm.changeEntry(book.id,it.copy(categoryId=id));vm.finishCategoryPick()};sheet=null} else null)
-                "books"->YSheet(pageName("books"),{sheet=null}) {
-                    ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null}.forEach{overview->val b=overview.book
-                        BookCard(overview,b.id==book.id){if(b.id==book.id)sheet=null else if(openEntry){requestLeave(switchBook=b.id)}else if(financialDraft?.hasInput==true){switchTarget=b.id;sheet="switch-financial"}else{vm.selectBook(b.id);sheet=null}}
-                    }
-                    YButton(word("新建账本","帳簿を作成"),{if(openEntry){requestLeave("new-book")}else sheet="new-book"},Modifier.testTag("books-create"),primary=true)
-                }
                 "save-template"->draft?.let{SaveTemplateSheet(snapshot,it,vm){sheet=null}}
                 "existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，记新的一笔","下書きを破棄して新しく記録"),busy,::resumeDraft,
                     {vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})
                 "new-book"->BookEditor(null,book,vm,{sheet=null})
                 "rename-book"->(ready.overviews.firstOrNull{it.book.id==editBookId}).let{editing->BookEditor(editing?.book?:book,book,vm,{sheet=null},hasRecords=editing?.hasPlanningOrRecords?:snapshot.events.isNotEmpty(),monthlyBudgetMinor=editing?.monthlyBudgetMinor)}
-                "leave-entry","switch-entry"->draft?.let{d->
-                    val target=switchTarget.takeIf{sheet=="switch-entry"}
-                    fun leave(keep:Boolean)=vm.leaveEntry(book.id,keep,if(target!=null||leaveTarget=="new-book")"home" else leaveTarget){
-                        if(!keep)vm.haptic(Haptic.Removed)
-                        sheet=if(target==null&&leaveTarget=="new-book")"new-book" else null
-                        target?.let(vm::selectBook)
-                    }
-                    LeaveEntrySheet(snapshot,d,target!=null,busy,{leave(true)},{leave(false)},{sheet=null})
+                "leave-entry"->draft?.let{d->
+                    fun leave(keep:Boolean)=vm.leaveEntry(book.id,keep,leaveTarget){if(!keep)vm.haptic(Haptic.Removed);sheet=null}
+                    LeaveEntrySheet(snapshot,d,busy,{leave(true)},{leave(false)},{sheet=null})
                 }
-                "switch-financial"->financialDraft?.let{session->YSheet(word("切换前保存草稿？","切替前に下書きを残しますか？"),{sheet=null}) {
-                    val target=requireNotNull(switchTarget)
-                    YButton(word("保留草稿并切换","下書きを残して切替"),{vm.execute(onSuccess={session.close();vm.navigate("home");sheet=null}){session.flush();vm.preferences.select(target)}},Modifier.testTag("financial-draft-switch-keep"),primary=true,enabled=!busy)
-                    YActionRow {
-                        YButton(word("放弃草稿并切换","下書きを破棄して切替"),{vm.execute(onSuccess={session.close();vm.navigate("home");sheet=null}){session.discard();vm.preferences.select(target)}},Modifier.testTag("financial-draft-switch-discard"),enabled=!busy,danger=true)
-                        YButton(word("继续编辑","編集を続ける"),{sheet=null},Modifier.testTag("financial-draft-switch-continue"))
-                    }
-                }}
                 "delete"->selectedEvent?.takeIf{it.deletedAt==null}?.let{event->EntryLifecycleSheet(snapshot,vm,event.id,EntryLifecycleOperation.TRASH,{sheet=null},{sheet=null;vm.returnToRoute("ledger")})}
 
             }

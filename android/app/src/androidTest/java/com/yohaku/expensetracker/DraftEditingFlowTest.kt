@@ -258,15 +258,11 @@ class DraftEditingFlowTest {
         tap("餐饮")
         tap("咖啡")
         ui.onNodeWithTag("field-金额 · JPY").performTextInput("777")
+        // The entry covers the page, so it is left before another book can be chosen.
+        ui.onNodeWithText("×").performClick();ui.onNodeWithTag("entry-leave-keep").performClick()
+        ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="home"}
         ui.onNodeWithTag("header-book").performScrollTo().performClick()
-        tap("別の生活")
-        captureScreen("draft-switch-prompt","default")
-        ui.onNodeWithTag("draft-summary").assert(hasAnyDescendant(hasText("¥777")))
-        ui.onNodeWithTag("sheet-close").performClick()
-        ui.onNodeWithTag("field-金额 · JPY").assertTextEquals("777")
-        ui.onNodeWithTag("header-book").performScrollTo().performClick()
-        tap("別の生活")
-        tap("保留草稿并切换")
+        ui.onNodeWithTag("book-choice-$b").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b && vm.entry.value==null}
         assertEquals("777",snapshot(a).draft!!.amount)
         assertNull(snapshot(b).draft)
@@ -708,25 +704,6 @@ class DraftEditingFlowTest {
             assertEquals("ja",other.book.language)
             assertTrue(other.accounts.isEmpty())
         }
-    }
-    @Test fun discardWhileSwitchingBookDoesNotChangeOriginalRecord() {
-        tap("喫茶と余白")
-        ui.entryAction("record-edit-button").performClick()
-        ui.onNodeWithTag("field-金额 · JPY").performTextReplacement("680")
-        ui.onNodeWithTag("header-book").performScrollTo().performClick()
-        tap("別の生活")
-        ui.onNodeWithTag("entry-leave-discard").performClick()
-        ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b&&vm.entry.value==null}
-        val source=snapshot(a)
-        assertNull(source.draft)
-        assertEquals(event,source.events.single().id)
-        assertEquals(300L,source.events.single().amountMinor)
-        assertEquals(9700L,source.balance(source.accounts.single()))
-        assertNull(snapshot(b).draft)
-        ui.onNodeWithTag("header-book").performScrollTo().performClick()
-        ui.onNodeWithTag("book-choice-$a").performScrollTo().performClick()
-        ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
-        ui.onAllNodesWithTag("home-resume-draft").assertCountEquals(0)
     }
     @Test fun customDateRangeUsesBothBoundsAndDoesNotAlterEntries() {
         val month=java.time.YearMonth.now()

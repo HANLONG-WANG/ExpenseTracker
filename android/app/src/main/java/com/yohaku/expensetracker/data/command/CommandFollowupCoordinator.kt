@@ -178,6 +178,8 @@ class CommandFollowupCoordinator internal constructor(private val commands:Comma
         if(recovering&&!created&&!already)error("导出目标未完成或已被改动；请先检查，重试会重写同一个文件 / 出力先が未完了または変更されています。確認してください。再試行は同じファイルを上書きします")
         if(!already)app.contentResolver.openOutputStream(uri,"wt")!!.use{output->prepared.inputStream().use{it.copyTo(output)}}
         check(app.contentResolver.openInputStream(uri)?.use{streamHash(it)}==hash){"导出文件校验失败，可重试同一目标 / 出力ファイルの検証に失敗しました。同じ保存先へ再試行できます"}
+        // The archive holds what the books were when it was prepared, however late it reached the folder.
+        if(f.input["exportType"]?.jsonPrimitive?.content=="EXPORT")preferences.recordBackupExport(java.time.Instant.ofEpochMilli(prepared.lastModified()))
         afterWrite?.invoke(row)
         dao.updateEffect(requireNotNull(dao.effect(row.id)).copy(status="DONE"))
         prepared.delete() // Only this operation's temporary archive; never the exported document.

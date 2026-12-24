@@ -2,13 +2,15 @@ package com.yohaku.expensetracker.data.backup
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
+import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
@@ -20,6 +22,9 @@ import java.util.zip.ZipOutputStream
     val books:List<BackupBook>,val attachmentCount:Int,val attachmentBytes:Long,val entries:List<BackupEntry>
 )
 
+/** A backup that cannot be used, in words for the person who picked it; [detail] keeps the technical reason. */
+class BackupFileException(message:String,val detail:String?=null,cause:Throwable?=null):IllegalArgumentException(message,cause)
+
 /** Platform independent wire format. Only the declared payload is accepted, never arbitrary paths. */
 object BackupArchive {
     val json=Json { encodeDefaults=true }
@@ -29,7 +34,8 @@ object BackupArchive {
     }
     fun validate(manifest:BackupManifest,currentSchema:Int) {
         require(manifest.format=="yohaku.backup"&&manifest.formatVersion==1) { "不支持的备份格式 / 未対応のバックアップ形式です" }
-        require(manifest.schemaVersion in 1..currentSchema) { "备份需要更新版本，请先更新应用 / このバックアップにはアプリの更新が必要です" }
+        if(manifest.schemaVersion>currentSchema)throw BackupFileException("备份需要更新版本，请先更新应用 / このバックアップにはアプリの更新が必要です")
+        require(manifest.schemaVersion>0)
         Instant.parse(manifest.createdAt)
         require(manifest.versionName.isNotBlank()&&manifest.versionCode>0)
         require(manifest.books.map{it.id}.distinct().size==manifest.books.size&&manifest.books.all{it.id.isNotBlank()&&it.name.isNotBlank()&&it.recordCount>=0})
@@ -74,7 +80,14 @@ object BackupArchive {
             require(seen==manifest.entries.map{it.path}.toSet()+"manifest.json") { "备份清单与文件不一致 / 一覧とファイルが一致しません" }
             verify(root,manifest,currentSchema)
             return manifest
-        }catch(e:Exception){root.deleteRecursively();throw e}
+        }catch(e:Exception){
+            val ours=runCatching{json.decodeFromString<JsonObject>(File(root,"manifest.json").readText())["format"]?.jsonPrimitive?.content=="yohaku.backup"}.getOrDefault(false)
+            root.deleteRecursively()
+            // Anything else, such as a full disk or a file provider that stopped answering, says nothing about the file itself.
+            if(e is BackupFileException&&ours||e !is IllegalArgumentException&&e !is ZipException&&e !is EOFException)throw e
+            val detail=e.message?:e.javaClass.simpleName
+            throw BackupFileException(if(ours)"备份文件不完整或已损坏 / バックアップが不完全か、破損しています" else "这不是余量的备份文件 / ヨハクのバックアップではありません",detail,e)
+        }
     }
     fun verify(root:File,manifest:BackupManifest,currentSchema:Int) {
         validate(manifest,currentSchema)
