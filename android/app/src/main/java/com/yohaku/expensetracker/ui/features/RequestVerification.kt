@@ -4,66 +4,49 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.domain.model.Currency
-import com.yohaku.expensetracker.ui.components.YText
-import com.yohaku.expensetracker.ui.components.signedMoney
-import com.yohaku.expensetracker.ui.theme.LocalYohaku
-import com.yohaku.expensetracker.ui.theme.word
+import com.yohaku.expensetracker.domain.model.Money
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.theme.*
 
+/** The verdict in one line: do the totals agree, and have the lines behind them been checked. */
 @Composable internal fun RequestVerification(
     currency: Currency, platform: Long?, comparable: Long?, totalsMatch: Boolean,
     detailsVerified: Boolean, pendingCount: Int
 ) {
-    val totalStatus = when {
-        platform == null -> word("无平台合计", "返済先の合計なし")
-        comparable == null -> word("暂无法比较", "同じ基準で比較できず")
-        totalsMatch -> word("是", "一致")
-        else -> word("否", "不一致")
-    }
-    val difference = if (platform != null && comparable != null && !totalsMatch) {
-        val delta = platform - comparable
-        val direction = if (delta < 0) word("平台低于本地", "返済先の方が少ない")
-            else word("平台高于本地", "返済先の方が多い")
-        "$direction  ${signedMoney(currency, delta)}"
-    } else null
-    val pending = if(!detailsVerified && pendingCount>0)word("还有 $pendingCount 项待核","未照合 $pendingCount 件")else null
     val t = LocalYohaku.current
-    @Composable fun criterion(total: Boolean, modifier: Modifier) {
-        val label = if (total) word("合计相符", "合計の一致") else word("明细已核", "明細の照合")
-        val status = if (total) totalStatus else if (detailsVerified) word("已完成", "完了") else word("未完成", "未完了")
-        val note = if (total) difference else pending
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            YText("$label：$status", 14, bold = true,balanced=true)
-            if (note != null) YText(note, 12, color = t.muted,balanced=true)
-        }
+    fun money(n: Long) = Money(currency, kotlin.math.abs(n)).display()
+    val open = platform == null || comparable == null
+    val verdict = when {
+        platform == null -> word("平台没给合计", "返済先の合計なし")
+        comparable == null -> word("还不能比较", "まだ比較できません")
+        totalsMatch -> word("一致 ", "一致 ") + money(platform)
+        platform > comparable -> word("平台多 ", "返済先が多い ") + money(platform - comparable)
+        else -> word("平台少 ", "返済先が少ない ") + money(platform - comparable)
+    }
+    val details = when {
+        detailsVerified -> word("明细已核完", "明細は照合済み")
+        pendingCount > 0 -> word("明细还有 $pendingCount 项没核", "明細の未照合 $pendingCount 件")
+        else -> word("明细未核完", "明細は照合中")
+    }
+    val color = if (totalsMatch) t.accent else if (open) t.ink else t.warm
+    val texts: @Composable ColumnScope.() -> Unit = {
+        YText(verdict, t.type.number, Modifier.testTag("request-verdict"), color = color, number = true)
+        YText(details, t.type.label, color = t.muted)
     }
     when (t.id) {
-        "magazine" -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            criterion(true, Modifier.weight(1f))
-            Spacer(Modifier.fillMaxHeight().width(1.dp).background(t.line))
-            criterion(false, Modifier.weight(1f))
+        "journal" -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            YText(if (totalsMatch) "✓" else if (open) "…" else "✗", t.type.section, Modifier.rotate(-6f).background(t.soft, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp), color = color, bold = true)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp), content = texts)
         }
-        "journal" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(true, false).forEach { total ->
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val checked = if (total) totalsMatch else detailsVerified
-                    val stamp=when{
-                        checked->"✓"
-                        total&&comparable!=null&&platform!=null->"✗"
-                        else->"…"
-                    }
-                    YText(stamp,16,Modifier.background(t.soft,RoundedCornerShape(4.dp)).padding(horizontal=6.dp),color=t.accent,bold=true)
-                    criterion(total, Modifier.weight(1f))
-                }
-            }
-        }
-        else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val card = Modifier.weight(1f).background(t.surface, RoundedCornerShape(10.dp)).padding(9.dp)
-            criterion(true, card)
-            criterion(false, card)
-        }
+        "objects" -> Column(Modifier.fillMaxWidth().background(t.soft, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp), content = texts)
+        else -> Column(Modifier.fillMaxWidth().drawBehind { drawLine(color, Offset.Zero, Offset(44.dp.toPx(), 0f), 2.dp.toPx()) }.padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp), content = texts)
     }
 }
