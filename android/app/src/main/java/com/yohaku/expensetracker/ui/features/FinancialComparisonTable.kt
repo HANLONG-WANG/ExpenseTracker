@@ -45,12 +45,12 @@ import com.yohaku.expensetracker.ui.theme.*
     val remainingInfo=if(remainingByRow!=null)word("按这次试算得出，不是实际欠款。","今回の試算値で、実際の残債ではありません。")else if(canProject)word("按这份方案的未付金额推算，不是实际欠款。","このプランの未払額からの見積もりで、実際の残債ではありません。")
         else word("安排不完整或本金未知时无法推算，显示未知，不代表已结清。","予定が不完全、または元金が不明な場合は計算できません。完済という意味ではありません。")
     ThemeSection(title)
-    if(ordered.isEmpty()) {YEmpty(word("没有已列付款","記載済みの支払はありません"));return}
+    if(ordered.isEmpty()) {YEmpty(word("没有列出的付款","支払予定はありません"),inline=true);return}
     val sameAccount=if(accountName==null)null else ordered.map{it.paymentAccountId}.distinct().singleOrNull()?.let(accountName)
     if(sameAccount!=null)YText(word("付款账户：","引落口座：")+sameAccount,t.type.label,color=t.muted)
     val headers=listOf(word("本金","元金"),word("费用","費用"),word("合计","合計"),word("期后本金","支払後元金"))
-    val size=12
-    val headerSize=11
+    val size=t.type.label
+    val headerSize=t.type.label
     val measure=rememberTextMeasurer();val density=LocalDensity.current
     fun width(text:String,number:Boolean,fontSize:Int)=with(density){measure.measure(text,TextStyle(fontFamily=if(number)t.number else t.body,fontSize=fontSize.sp)).size.width.toDp()+2.dp}
     val dateWidth=maxOf(66.dp,ordered.maxOf{width(it.date,true,size)})
@@ -83,7 +83,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         }}
                     }
                     ordered.forEachIndexed{i,row->
-                        if(accountName!=null&&sameAccount==null)YText(word("付款账户：","引落口座：")+accountName(row.paymentAccountId),11,Modifier.padding(horizontal=inset,vertical=4.dp),color=t.muted)
+                        if(accountName!=null&&sameAccount==null)YText(word("付款账户：","引落口座：")+accountName(row.paymentAccountId),t.type.label,Modifier.padding(horizontal=inset,vertical=4.dp),color=t.muted)
                         Row(Modifier.fillMaxWidth().testTag(rowTag?.invoke(i)?:"arrangement-row-$basisId-${row.date}-${ordered.take(i).count{it.date==row.date}}").rule().padding(horizontal=inset,vertical=11.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Column(Modifier.width(dateWidth)) {
                                 periodNumbers?.get(i)?.let{YText(word("第${it}期","第${it}回"),headerSize,color=t.muted)}

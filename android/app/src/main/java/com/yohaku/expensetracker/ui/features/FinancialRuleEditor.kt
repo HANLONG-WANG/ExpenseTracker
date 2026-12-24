@@ -138,7 +138,7 @@ import java.time.LocalDate
                 }
                 if(accountBills.isNotEmpty()) {
                     YSelect(word("哪一期","対象の回"),deadlineBill,listOf(null to word("请选择","選択してください"))+accountBills.sortedBy{it.date}.map{b->b.id as String? to (accountPlans.first{it.id==b.planId}.name+" · "+word("第${b.number}期","第${b.number}回")+" · "+b.date)},{deadlineBill=it},Modifier.testTag("finance-deadline-bill"))
-                    YDateFields(listOf(YDateField("deadlineAt",word("截止时间","締切日時"),deadlineAt)),deadlineCalendar,{deadlineCalendar=it;calendar=null;trialCalendar=null},{_,v->deadlineAt=v},
+                    YDateFields(listOf(YDateField("deadlineAt",word("截止时间","締切日時"),deadlineAt,upcoming=true)),deadlineCalendar,{deadlineCalendar=it;calendar=null;trialCalendar=null},{_,v->deadlineAt=v},
                         displayValues=listOf(FinancialDisplayFacts.localTime(java.time.LocalDateTime.parse(deadlineAt),draft["zone"],LocalLanguage.current)),group="deadline")
                     YButton(word("加上这条","この締切を追加"),{
                         val billId=deadlineBill?:return@YButton

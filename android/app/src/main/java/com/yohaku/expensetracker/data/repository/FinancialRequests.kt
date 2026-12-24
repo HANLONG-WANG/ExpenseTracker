@@ -268,7 +268,7 @@ internal suspend fun LedgerRepository.previewRequest(bookId:String,input:Financi
     require(YearMonth.parse(input.originalPeriod).toString()==input.originalPeriod)
     require(input.requestId==requestId(bookId,a.id,input.originalPeriod,a.currency))
     val prior=f.currentRequests().find{it.requestId==input.requestId}
-    require(input.expectedVersion==(prior?.version?:0)){"凭据版本已变化 / 証憑が改訂されています"}
+    require(input.expectedVersion==(prior?.version?:0)){"本期扣款信息已更新 / 引落情報が更新されています"}
     LocalDate.parse(input.paymentDate)
     require(input.paymentAccountId==null||s.accounts.any{it.id==input.paymentAccountId&&it.active&&!AccountType.valueOf(it.type).debt})
     require(input.status in setOf("confirmed","provisional","unspecified")&&input.basis in setOf("gross","remaining","unknown"))
@@ -301,7 +301,7 @@ internal suspend fun LedgerRepository.previewRequest(bookId:String,input:Financi
     val elsewhere=f.currentRequests().filter{it.accountId==input.accountId&&it.requestId!=input.requestId}
     val currentRows=s.statementRows(f,f.plans.filter{it.accountId==a.id&&it.active},emptySet(),basis.today.toString())
     require(elsewhere.none{r->s.requestFunding(f,currentRows,r)?.covered.orEmpty().any{it in detail.funding?.covered.orEmpty()}}){
-        "同一账单已有其他原期凭据，请核对覆盖范围 / 同じ請求が他の期間の証憑に含まれています"
+        "同一账单已算在其他期的扣款信息里，请核对包含的账单 / 同じ請求が他の回の引落情報に含まれています。含まれる請求を確認してください"
     }
     if(input.reflected.isNotEmpty()){
         require(input.basis=="remaining"&&input.reflectedKnown&&at!=null&&input.coverage!="unknown")

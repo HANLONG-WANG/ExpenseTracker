@@ -282,7 +282,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
             outlook(s).zip(outlook(after)).filter{(old,new)->old.opening.account.id==a.id||old!=new}
         }
     }
-    YText(word("未来 90 天备款","今後90日間の資金準備"),15,bold=true)
+    YText(word("未来 90 天要准备","今後90日間に必要な金額"),15,bold=true)
     val changes=risks
     if(changes==null)YProgress()
     else if(changes.isEmpty())YText(word("现有扣款安排下，付款账户的预计缺口不变。","現在の引落予定では、引落口座の予測不足額は変わりません。"),12)
@@ -291,7 +291,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         YText(bank.name,13)
         RecordFacts(listOf(word("当前账面","現在の帳簿残高") to
             (outlookAmount(bank.currency,old.opening.actualMinor)+" → "+outlookAmount(bank.currency,new.opening.actualMinor)),
-            word("最大备款缺口","最大の資金不足") to
+            word("最多还差","最大の不足額") to
             (outlookAmount(bank.currency,old.maximumGapMinor,old.estimated)+" → "+outlookAmount(bank.currency,new.maximumGapMinor,new.estimated))))
     }
     if(changes!=null)edit()

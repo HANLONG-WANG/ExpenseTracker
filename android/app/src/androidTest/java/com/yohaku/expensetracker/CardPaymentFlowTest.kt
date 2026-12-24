@@ -108,10 +108,10 @@ class CardPaymentFlowTest {
                 shot("$theme-$language-payment-ime")
             }
             tapTag("entry-notes-toggle")
-            val billingMonth=text("归属账单月","請求締め月")
+            val billingMonth=text("账单月","請求月")
             ui.onNodeWithTag("card-billing-month").performScrollTo()
             tapTag("select-trigger-$billingMonth")
-            ui.onNodeWithTag("select-option-$billingMonth-0").performScrollTo().assertTextContains(text("按消费日 · 2026-10","利用日どおり · 2026-10"),substring=true)
+            ui.onNodeWithTag("select-option-$billingMonth-0").performScrollTo().assertTextContains(text("自动 · 2026-10","自動 · 2026-10"),substring=true)
             shot("$theme-$language-card-billing-month")
             tapTag("select-option-$billingMonth-0")
             ui.entryAction("entry-save-button").performClick()

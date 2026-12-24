@@ -167,7 +167,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     require(input.expectedEventRevision==null || old?.revision==input.expectedEventRevision){"付款版本已变化，请重新核对 / 支払記録が改訂されました。再確認してください"}
     require((input.requestId==null)==(input.requestVersion==null))
     if(input.requestId!=null)require(state.finance.currentRequests().any{it.requestId==input.requestId&&it.version==input.requestVersion&&it.accountId==debt.id}){
-        "本期扣款信息已变化，请返回核对 / 今回の引落情報が変わりました。再確認してください"
+        "本期扣款信息有更新，请返回核对 / 引落情報が更新されました。戻って確認してください"
     }
     if(old==null) {
         val candidates=s.repaymentDebitCandidates(source.id,input.date,input.paid)
@@ -231,7 +231,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
 
 private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput,applied:Boolean):List<FinancialRepaymentAllocationEntity> {
     val s=state.ledger;val f=state.finance
-    require(input.allocations.map{it.billId to it.contractId}.distinct().size==input.allocations.size){"同一笔付款不能重复关联相同义务 / 同じ支払を同じ債務に重複関連付けできません"}
+    require(input.allocations.map{it.billId to it.contractId}.distinct().size==input.allocations.size){"同一笔付款不能重复关联同一笔待付 / 同じ支払を同じ未払いに重複関連付けできません"}
     val previous=s.repaymentAllocations.filter{it.eventId==eventId}.associateBy{it.billId to it.contractId}
     val revision=(s.visibleById[eventId]?.revision?:0)+1
     val allocations=input.allocations.mapIndexed{index,a->
@@ -263,7 +263,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         FinancialRepaymentAllocationEntity(debt.bookId,allocationId,eventId,bill?.id,contractId,a.principalMinor,a.interestMinor,a.feeMinor,
             credit?.minor,credit?.currency?.name,a.creditEvidence?.trim()?.takeIf{it.isNotEmpty()},a.finalBillFeeMinor)
     }
-    require(allocations.map{it.billId to it.contractId}.distinct().size==allocations.size){"同一义务被重复分配 / 同じ債務に重複充当されています"}
+    require(allocations.map{it.billId to it.contractId}.distinct().size==allocations.size){"同一笔待付被重复分配 / 同じ未払いに重複充当されています"}
     require(repaymentAllocationsWithinAmounts(allocations,input.principal?.minor,input.interest?.minor,input.fee?.minor,input.received?.minor,
         input.paid.minor.takeIf{input.paid.currency.name==debt.currency}?.let{subtractExact(it,input.sourceFee?.minor?:0)})) {
         "分配超过已知付款或还款金额，请先核对分配 / 充当額が既知の支払・返済額を超えています。充当を確認してください"
@@ -275,7 +275,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         val bill=f.bills.first{it.id==billId}
         val cap=if(rows.any{it.finalBillFeeMinor!=null})null else s.billOutstanding(bill,eventId).knownTotalMinor
         require(cap==null||rows.sumOf{it.creditedMinor?:it.componentTotal()?:0}<=subtractExact(cap,other)){
-            "目标可抵额超过本期剩余义务 / 対象の充当可能額がこの回の残額を超えています"
+            "目标可抵额超过本期剩余待付 / 対象の充当可能額がこの回の残額を超えています"
         }
     }
     if(input.eventId!=null)s.requireSettlementShares(setOf(eventId),if(applied)allocations else emptyList())

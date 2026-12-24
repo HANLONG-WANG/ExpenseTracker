@@ -102,21 +102,21 @@ class FinancialPoolPaymentFlowTest {
             val original=runBlocking{db.financialDao().bill(book,ids[4])!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);tapTag("finance-pool-payment-$pool")
-            tapTag("select-trigger-"+text("从哪次付款起采用","適用する最初の支払日"))
+            tapTag("select-trigger-"+text("从哪次还款开始","適用する最初の返済"))
             ui.onNode(hasText("2026-12-05") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-            tapTag("select-trigger-"+text("新的月付款方式","新しい月支払方式"))
+            tapTag("select-trigger-"+text("还款方式","返済方式"))
             ui.onNode(hasText(if(course)text("余额阶梯","残高別コース")else text("含费用总额","手数料込み総額")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             fun replace(tag:String,value:String){ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)}
             if(course) {
-                tapTag("select-trigger-"+text("阶梯金额包含费用吗","残高別の支払額は手数料込みか"))
-                ui.onNode(hasText(text("含费用总金额","手数料込みの総額")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-                tapTag("select-trigger-"+text("阶梯余额判定日","残高の判定日"))
-                ui.onNode(hasText(text("付款日还本前","支払日の元金返済前")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+                tapTag("select-trigger-"+text("每档金额","各区分の金額"))
+                ui.onNode(hasText(text("已含利息费用","利息・手数料込み")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+                tapTag("select-trigger-"+text("按哪天的余额分档","残高を判定する日"))
+                ui.onNode(hasText(text("付款日（还本前）","支払日（元金返済前）")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
+                replace("pool-payment-tier-amount-0","800")
                 tapTag("pool-payment-add-tier");replace("pool-payment-tier-bound-0","1000");replace("pool-payment-tier-amount-0","400")
-                tapTag("pool-payment-add-tier");replace("pool-payment-tier-amount-1","800")
             }else replace("pool-payment-amount","600")
             replace("pool-payment-fee","100")
-            tapTag("select-trigger-"+text("办理费付款日 / 无费用可不选","手数料支払日・無料は未選択"))
+            tapTag("select-trigger-"+text("手续费付款日","手数料の支払日"))
             ui.onNode(hasText("2026-12-05") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             if(loan) {
                 tapTag("finance-flow-close")
@@ -124,15 +124,15 @@ class FinancialPoolPaymentFlowTest {
                 tapTag("financial-drafts-open")
                 tapTag("financial-draft-resume-POOL_PAYMENT")
                 tapTag("pool-payment-review-original");ui.onNodeWithTag("pool-opening").assertExists();tapTag("finance-flow-close")
-                textField(text("办理费 / 未知留空，无费用填0","変更手数料・不明は空欄、無料は0")+" · JPY","pool-payment-fee").assertTextContains("100")
+                textField(text("办理手续费","変更手数料"),"pool-payment-fee").assertTextContains("100")
             }
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("办理费 / 未知留空，无费用填0","変更手数料・不明は空欄、無料は0")+" · JPY","pool-payment-fee")
+                tapTag("field-"+text("办理手续费","変更手数料"),"pool-payment-fee")
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-payment-ime")
             }
             if(loan) {
-                ui.onNodeWithTag("select-trigger-"+text("办理费付款日 / 无费用可不选","手数料支払日・無料は未選択")).performScrollTo()
+                ui.onNodeWithTag("select-trigger-"+text("手续费付款日","手数料の支払日")).performScrollTo()
                 shot("$theme-$language-payment-fee-date")
             }
             tapTag("pool-payment-preview")
@@ -144,7 +144,7 @@ class FinancialPoolPaymentFlowTest {
             ui.onNodeWithTag("finance-comparison-row-${original.date}").assertExists()
             shot("$theme-$language-comparison-all-dates")
             tapTag("finance-comparison-changes-only")
-            tapTag("pool-payment-record");ui.onNodeWithTag("pool-payment-confirm").assertIsNotEnabled();shot("$theme-$language-pool-payment-confirm");tapTag("pool-payment-platform-confirmed");tapTag("pool-payment-confirm")
+            tapTag("pool-payment-record");shot("$theme-$language-pool-payment-confirm");tapTag("pool-payment-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.plans?.firstOrNull{it.id==pool}?.termsJson?.contains("paymentChanges")==true}
             val f=runBlocking{db.financialDao().graph(book).first()!!};val s=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val plan=f.plans.single();val saved=repo.json.decodeFromString<FinancialPredictionInput>(plan.termsJson!!)
@@ -159,11 +159,10 @@ class FinancialPoolPaymentFlowTest {
                 openFinancialPeriod(ui,vm,bill.id)
                 tapTag("prediction-basis-${bill.id}")
                 ui.onNodeWithTag("pool-payment-basis-${bill.id}").performScrollTo();shot("$theme-$language-payment-basis")
-                ui.onNodeWithTag("prediction-additional-fee-${bill.id}").assertExists()
-                ui.onNodeWithTag("prediction-additional-fee-${bill.id}").performScrollTo();shot("$theme-$language-payment-charge")
+                ui.onNodeWithText(text("本期追加费用","この回の追加手数料")).performScrollTo();shot("$theme-$language-payment-charge")
             }
             openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-plan-history-$pool");tapTag("finance-plan-history-$pool");tapTag("finance-plan-version-open-${plan.revision}")
-            ui.onNodeWithTag("pool-payment-history-summary").performScrollTo();shot("$theme-$language-payment-history");tapTag("sheet-close")
+            ui.onNodeWithTag("pool-payment-history").performScrollTo();shot("$theme-$language-payment-history");tapTag("sheet-close")
             if(loan)runBlocking {
                 val bill=f.bills.first{it.active&&it.date=="2026-12-05"}
                 repo.commitFinancialLedger(repo.previewRepayment(book,FinancialRepaymentInput(bank,card,Money(Currency.JPY,200),"2026-12-02",Money(Currency.JPY,200),Money(Currency.JPY,100),Money(Currency.JPY,0),Money(Currency.JPY,100),platformConfirmed=true,clearingDate="2026-12-02",allocations=listOf(RepaymentAllocationInput(bill.id,f.contracts.single().id,100,0,100)))))
@@ -207,16 +206,16 @@ class FinancialPoolPaymentFlowTest {
             tapTag("finance-flow-close");tapTag("statement-batch-revolving-2026-11-10")
             field("batch-revolving-amount").assertTextEquals("16400");field("batch-revolving-fee").assertTextEquals("0")
             tapTag("batch-revolving-preview")
-            ui.onNodeWithTag("finance-change-summary").performScrollTo();shot("$theme-$language-batch-comparison")
+            ui.onNodeWithTag("comparison-figures").performScrollTo();shot("$theme-$language-batch-comparison")
             ui.onAllNodes(SemanticsMatcher("aligned dates"){it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.TestTag)&&it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag].startsWith("finance-comparison-row-")}).assertCountEquals(14)
             alignFinancialFlowSection(ui,"finance-comparison-changes-only");shot("$theme-$language-batch-comparison-changed-dates")
             tapTag("finance-comparison-changes-only");shot("$theme-$language-batch-comparison-all-dates")
             tapTag("batch-revolving-record")
-            ui.onNodeWithTag("batch-revolving-confirm").assertIsNotEnabled()
-            tapTag("batch-revolving-platform");tapTag("finance-flow-back");tapTag("batch-revolving-record")
-            ui.onNodeWithTag("batch-revolving-platform").assertIsOff()
+            tapTag("finance-flow-back");tapTag("batch-revolving-record")
+            ui.onNodeWithTag("batch-revolving-confirm").assertIsEnabled()
+            assertTrue(vm.financialState.value!!.arrangements.isEmpty())
             shot("$theme-$language-batch-confirm")
-            tapTag("batch-revolving-platform");tapTag("batch-revolving-confirm")
+            tapTag("batch-revolving-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.size==2}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(before.storedPostings,after.storedPostings)

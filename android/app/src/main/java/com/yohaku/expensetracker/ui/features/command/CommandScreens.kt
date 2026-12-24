@@ -59,7 +59,7 @@ private fun planDay(at:Long):String {
     return word("撤销「${title}」","「${title}」を取り消す")
 }
 @Composable internal fun undoObjectType(table:String)=when(table) {
-    "financial_requests"->word("账单核对记录","請求の確認記録")
+    "financial_requests"->word("本期扣款信息的修改","引落情報の変更")
     "statement_no_activity"->word("无交易确认","取引なしの確認")
     "statement_batches"->word("流水明细","取引明細")
     "balance_observations"->word("实际余额记录","実際の残高の記録")

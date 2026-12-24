@@ -299,13 +299,13 @@ import kotlinx.serialization.encodeToString
             val target=finance.plans.first{it.id==change.targetPlanId}
             val original=finance.plans.first{it.id==change.originalPlanId}
             ThemeAuditPanel(original.name+" → "+target.name){
-                vm.repository.arrangementBaselineIssue(s,finance,target)?.let{YText(confirmationReason(it),12)}
+                vm.repository.arrangementBaselineIssue(s,finance,target)?.let{ReviewWarning(confirmationReason(it))}
                 YActionRow {
-                    original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("查看原流水","元の取引を見る"),{onRecord(event)})}
-                    YLink(word("原安排","元の予定"),{planHistory=original.id})
-                    YLink(word("新安排","新しい予定"),{planHistory=target.id})
                     if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)
-                        YButton(word("重新核对","再確認"),{reconciliationPlan=target.id},Modifier.testTag("finance-reconcile-${target.id}"))
+                        YLink(word("重新核对","再確認"),{reconciliationPlan=target.id},Modifier.testTag("finance-reconcile-${target.id}"),arrow=true)
+                    original.sourceEventId?.let{s.visibleById[it]}?.let{event->YLink(word("原消费或借入","元の利用・借入"),{onRecord(event)},arrow=true)}
+                    YLink(word("改之前的版本","変更前の履歴"),{planHistory=original.id},arrow=true)
+                    YLink(word("改之后的版本","変更後の履歴"),{planHistory=target.id},Modifier.testTag("finance-arrangement-history-${change.id}"),arrow=true)
                 }
             }
         }
@@ -378,11 +378,14 @@ import kotlinx.serialization.encodeToString
 }
 
 @Composable internal fun FinancialBillFacts(bill:FinancialBillEntity,currency:Currency,showAmountStatus:Boolean=true) {
+    val t=LocalYohaku.current
+    val unknown=word("未知","不明")
     fun money(value:Long?)=value?.let{Money(currency,it).display()}
-    YText(word("第${bill.number}期","第${bill.number}回")+" · "+bill.date,14)
-    if(showAmountStatus)YText(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测","予測"),LocalYohaku.current.type.label,color=LocalYohaku.current.accent)
-    RecordFacts(listOf(word("本金","元金") to (money(bill.principalMinor)?:word("未知","不明")),word("利息与费用","利息・手数料") to (money(bill.feeMinor)?:word("未知","不明")),word("合计","合計") to (if(bill.hasUnknownPredictedFee())word("未知（缺手续费）","不明（手数料未入力）")else Money(currency,bill.totalMinor).display())))
-    if(bill.confirmed&&bill.predictedTotalMinor!=null)YText(word("原预测：","元の予測：")+money(bill.predictedTotalMinor)+bill.predictedDate?.let{" · "+md(it)}.orEmpty(),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
+    YText(word("第${bill.number}期","第${bill.number}回")+" · "+bill.date,t.type.body,number=true)
+    if(showAmountStatus)YText(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测","予測"),t.type.label,color=t.accent)
+    RecordFacts(listOfNotNull(word("合计","合計") to (if(bill.hasUnknownPredictedFee())word("未知（手续费没填）","不明（手数料未入力）")else Money(currency,bill.totalMinor).display()),
+        word("本金","元金") to (money(bill.principalMinor)?:unknown),word("息费","利息・手数料") to (money(bill.feeMinor)?:unknown),
+        bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来的预测","元の予測") to money(it)+bill.predictedDate?.let{d->" · "+d}.orEmpty()}))
 }
 
 @Composable internal fun FinancialBillConfirmationEditor(s:BookSnapshot,accountId:String,bill:FinancialBillEntity,currency:Currency,vm:AppViewModel,onClose:()->Unit,initial:KnownBillDraft?=null) {
@@ -413,45 +416,39 @@ import kotlinx.serialization.encodeToString
     if(review?.bill?.id==bill.id&&review?.bill?.bookId==s.book.id) {
         val r=review!!
         val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
-        YSheet(word("核对账单调整","請求の修正を確認"),{vm.financialBillReview.value=null}) {
+        YSheet(word("确认修改","変更を確認"),{vm.financialBillReview.value=null}) {
             if(refreshed)FinanceRefreshed()
             val t=LocalYohaku.current
-            fun money(n:Long)=Money(currency,n).display()
-            YText(word("第${r.bill.number}期 · ${md(r.bill.date)}","第${r.bill.number}回 · ${md(r.bill.date)}"),t.type.label,color=t.muted)
-            YText(if(r.original.totalMinor==r.bill.totalMinor)money(r.bill.totalMinor)else money(r.original.totalMinor)+" → "+money(r.bill.totalMinor),26,Modifier.testTag("finance-bill-total"),number=true,lineHeightMultiplier=1.25f)
             val beforeOutstanding=s.billOutstanding(r.original)
             val afterOutstanding=s.billOutstanding(r.bill)
-            val unset=word("未指定","未指定")
-            fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
             val paid=beforeOutstanding.paidPrincipalMinor!=0L||beforeOutstanding.paidFeeMinor!=0L
-            RecordFacts(listOfNotNull(
+            fun change(before:Long,after:Long)=if(before==after)Money(currency,after).display()else Money(currency,before).display()+" → "+Money(currency,after).display()
+            YText(word("第${r.bill.number}期","第${r.bill.number}回")+" · "+if(r.original.date==r.bill.date)r.bill.date else r.original.date+" → "+r.bill.date,t.type.body,number=true)
+            YText(change(r.original.totalMinor,r.bill.totalMinor),t.type.section+4,Modifier.testTag("finance-bill-total"),number=true)
+            val unset=word("未定","未定")
+            fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
+            RecordFacts(listOfNotNull((word("扣掉已还后的待付","返済済みを引いた未払額") to change(beforeOutstanding.totalMinor,afterOutstanding.totalMinor)).takeIf{paid},
                 (word("本金","元金") to financialAmount(currency,r.original.principalMinor)+" → "+financialAmount(currency,r.bill.principalMinor)).takeIf{r.original.principalMinor!=r.bill.principalMinor},
-                (word("利息与费用","利息・手数料") to financialAmount(currency,r.original.feeMinor)+" → "+financialAmount(currency,r.bill.feeMinor)).takeIf{r.original.feeMinor!=r.bill.feeMinor},
-                (word("扣款日","引落日") to md(r.original.date)+" → "+md(r.bill.date)).takeIf{r.original.date!=r.bill.date},
-                (word("付款账户","引落口座") to bank(r.original.paymentAccountId)+" → "+bank(r.bill.paymentAccountId)).takeIf{r.original.paymentAccountId!=r.bill.paymentAccountId},
-                (word("未付","未払い") to money(beforeOutstanding.totalMinor)+" → "+money(afterOutstanding.totalMinor)).takeIf{paid&&beforeOutstanding.totalMinor!=afterOutstanding.totalMinor}))
-            if(paid&&afterOutstanding.totalMinor<0)YText(word("调整后多付 ${money(Math.negateExact(afterOutstanding.totalMinor))}。已付款不会撤销，请核对退款或抵扣。","修正後は ${money(Math.negateExact(afterOutstanding.totalMinor))} の過払いになります。支払は取り消されません。返金・充当を確認してください。"),t.type.body,color=t.warm)
+                (word("息费","利息・手数料") to financialAmount(currency,r.original.feeMinor)+" → "+financialAmount(currency,r.bill.feeMinor)).takeIf{r.original.feeMinor!=r.bill.feeMinor},
+                (word("付款账户","引落口座") to bank(r.original.paymentAccountId)+" → "+bank(r.bill.paymentAccountId)).takeIf{r.original.paymentAccountId!=r.bill.paymentAccountId}))
+            if(paid&&afterOutstanding.totalMinor<0)ReviewWarning(word("改后会多付 ${Money(currency,-afterOutstanding.totalMinor).display()}。已经付的钱不会撤销，请另外核对退款或抵扣。","変更後は ${Money(currency,-afterOutstanding.totalMinor).display()} の過払いになります。支払済みの分は取り消されないため、返金・充当を別途確認してください。"))
             ConfirmationImpactFacts(r.kind,r.periods,r.issues-"plan.retainedBillExceedsPrincipal",r.retainedFacts,currency)
             r.updates.filter{"plan.retainedBillExceedsPrincipal" in it.issues}.forEach{
                 RetainedIssue(s,r.before.finance,it.plan,it.amounts,vm,bill.date){date->vm.financialBillReview.value=null;openingDate=date}
             }
-            FinancialFullDetails("finance-bill-full"){FinancialBillFacts(r.bill,currency)}
-            YActionRow {
-                YButton(word("返回修改","戻って修正"),{vm.financialBillReview.value=null},Modifier.testTag("finance-review-back"),enabled=!busy)
-                YButton(word("确认","確定する"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()}) {
-                    saved=commitFinancialDraft(draftSession){if(vm.repository.commitFinancialBillConfirmation(r))bill.id else null}!=null
-                    if(saved)vm.financialBillReview.value=null else {
-                        vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,KnownBillInput(r.bill.date,r.bill.totalMinor,r.bill.principalMinor,r.bill.feeMinor,r.bill.paymentAccountId));vm.financialReviewRefreshed.value=true
-                    }
-                }},Modifier.testTag("finance-bill-confirm"),primary=true,enabled=!busy)
-            }
+            SheetDock{YButton(word("保存","保存"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()}) {
+                saved=commitFinancialDraft(draftSession){if(vm.repository.commitFinancialBillConfirmation(r))bill.id else null}!=null
+                if(saved)vm.financialBillReview.value=null else {
+                    vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,KnownBillInput(r.bill.date,r.bill.totalMinor,r.bill.principalMinor,r.bill.feeMinor,r.bill.paymentAccountId));vm.financialReviewRefreshed.value=true
+                }
+            }},Modifier.fillMaxWidth().testTag("finance-bill-confirm"),primary=true,enabled=!busy)}
         }
         return
     }
-    YSheet(word("本期账单","今回の請求"),{vm.financialBillReview.value=null;onClose()}) {
+    YSheet(word("平台账单金额","返済先の請求額"),{vm.financialBillReview.value=null;onClose()},action={FinancialDraftMenu()}) {
         FinancialDraftNotice()
         KnownBillFields(s,draft,{encoded=vm.repository.json.encodeToString(it)},date,{date=it},"finance-actual")
-        YButton(word("预览","確認へ進む"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency))}},Modifier.testTag("finance-bill-preview"),primary=true,enabled=!busy)
+        SheetDock{YButton(word("预览","確認する"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&draft.total.minorOrNull(currency)!=null)}
     }
 }
 

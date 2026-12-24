@@ -31,7 +31,7 @@ suspend fun LedgerRepository.discardFinancialDraft(bookId:String,slot:String) {
 suspend fun LedgerRepository.reclassifyFinancialDraft(bookId:String,slot:String,categoryId:String)=db.withTransaction {
     val row=requireNotNull(db.financialDao().draft(bookId,slot)){"草稿不存在 / 下書きがありません"}
     val context=json.decodeFromString<FinancialDraftContext>(row.contextJson)
-    require(context.kind=="EXPECTED"){"此金融草稿没有分类字段 / この金融下書きにはカテゴリがありません"}
+    require(context.kind=="EXPECTED"){"这份未完成草稿没有分类字段 / この未完了の下書きにはカテゴリがありません"}
     val category=requireNotNull(dao.category(bookId,categoryId))
     require(category.kind=="INCOME"&&categoryEnabled(bookId,categoryId)){"请选择启用的收入分类 / 有効な収入カテゴリを選択してください"}
     val fields=json.parseToJsonElement(row.valuesJson).jsonObject

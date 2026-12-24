@@ -101,7 +101,7 @@ class FinancialBatchRevolvingFlowTest {
         // Merely opening/closing the time picker must preserve the exact original instant.
         tap("date-field-0");tap("date-field-0")
         shot("$prefix-financial-time-confirm")
-        tap("batch-revolving-platform");tap("batch-revolving-confirm")
+        tap("batch-revolving-confirm")
         ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.size==2}
         val history=runBlocking{repo.financialBatchHistory(x.book,x.card)}.single()
         assertEquals(clock.instant().toString(),history.archive.arrangements.first().appliedAt)
@@ -134,11 +134,11 @@ class FinancialBatchRevolvingFlowTest {
             assertEquals(listOf("Grocery","Train","Monthly"),facts.restore.map{it.name})
             shot("$prefix-batch-undo-summary")
             val beforeCancel=runBlocking{db.financialDao().graph(x.book).first()!!}
-            tap("finance-batch-undo-cancel")
+            tap("sheet-close")
             assertEquals(beforeCancel,runBlocking{db.financialDao().graph(x.book).first()!!})
             tap("finance-batch-open-$group");haptics.clear();tap("batch-revolving-undo-confirm")
             ui.waitUntil(10000){haptics.calls.isNotEmpty()};assertEquals(listOf(Haptic.Restored),haptics.calls.map{it.second})
-            ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.isEmpty()==true&&ui.onAllNodesWithText(if(language=="ja")"取消済み・元の予定を復元。手続き履歴は保持します。"else"已撤销，原安排已恢复；办理历史保留。").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.isEmpty()==true&&ui.onAllNodesWithText(if(language=="ja")"リボへの一括変更 ・取消済み"else"批量转循环 · 已撤销").fetchSemanticsNodes().isNotEmpty()}
             val restored=runBlocking{db.financialDao().graph(x.book).first()!!}
             for(bill in original.bills)assertEquals(bill.totalMinor,restored.bills.first{it.id==bill.id}.totalMinor)
             assertEquals(0L,restored.plans.first{it.id==x.pool}.principalMinor)
@@ -148,7 +148,7 @@ class FinancialBatchRevolvingFlowTest {
             shot("$prefix-batch-undone-history")
             tap("finance-batch-open-$group")
             ui.onNodeWithTag("batch-revolving-undo-confirm").assertDoesNotExist()
-            tap("finance-batch-undo-cancel")
+            tap("sheet-close")
         }
     }
     @Test fun subsequentPaymentBlocksUndoAndLinksTheCurrentArrangementAcrossLooks() {

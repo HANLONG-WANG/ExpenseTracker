@@ -146,31 +146,32 @@ class FinancialPoolFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-pool-open")
-            val opening=textField(text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0"));opening.performScrollTo()
-            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0"))
+            val opening=textField(text("期初循环欠款（本金）","期首のリボ残高（元金）"));opening.performScrollTo()
+            if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-"+text("期初循环欠款（本金）","期首のリボ残高（元金）"))
             opening.performTextReplacement(if(loan)"0"else"100000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-pool-ime")
             }
-            tapTag("select-trigger-"+text("新增本金起算日期","追加元金の開始日"));ui.onNodeWithText(text("交易 / 借入发生日","取引・借入日")).performClick()
-            textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("2")
-            textField(text("起始账期序号","開始請求回数")).assertTextEquals("1")
-            ui.onNodeWithTag("date-field-0").assert(hasText("2026-10-01"))
-            ui.onNodeWithTag("date-field-1").assert(hasText(if(loan)"2026-10-15"else"2026-10-31"))
-            ui.onNodeWithTag("date-field-2").assert(hasText(if(loan)"2026-10-15"else"2026-11-05"))
+            tapTag("pool-source-transaction");tapTag("pool-schedule")
+            textField(text("算多少期","計算する回数")).performScrollTo().performTextReplacement("2")
+            textField(text("第一次是第几期","初回は何回目か")).assertTextEquals("1")
+            fun date(index:Int,group:String)=ui.onNode(hasTestTag("date-field-$index") and hasAnyAncestor(hasTestTag(group)))
+            date(0,"pool-first-window").assert(hasText("2026-10-01"))
+            date(1,"pool-first-window").assert(hasText(if(loan)"2026-10-15"else"2026-10-31"))
+            date(0,"pool-first-pay").assert(hasText(if(loan)"2026-10-15"else"2026-11-05"))
             if(loan) {
                 // The loan has no billing schedule. Enter the borrowing date and the agreed end and payment dates.
-                tapTag("select-trigger-"+text("付款账户 / 可留空","引落口座・未定は空欄"));ui.onNodeWithText("銀行").performClick()
-                tapTag("date-field-0");ui.onNodeWithContentDescription("2026-10-15").performScrollTo().performClick()
-                tapTag("date-field-1");ui.onNodeWithContentDescription("2026-10-30").performScrollTo().performClick()
-                tapTag("date-field-2")
+                tapTag("select-trigger-"+text("从哪个账户扣","引落口座"));ui.onNodeWithText("銀行").performClick()
+                tapTag("date-field-0","pool-first-window");ui.onNodeWithContentDescription("2026-10-15").performScrollTo().performClick()
+                tapTag("date-field-1","pool-first-window");ui.onNodeWithContentDescription("2026-10-30").performScrollTo().performClick()
+                tapTag("date-field-0","pool-first-pay")
                 ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick()
                 ui.onNodeWithContentDescription("2026-11-05").performScrollTo().performClick()
             }
             tapTag("pool-generate");if(!loan)tapTag("pool-adopt");tapTag("pool-preview")
             // Card period 2 charges Nov 1–4 on ¥150,000, then Nov 5–30 on ¥140,000.
-            ui.onNodeWithTag("finance-change-summary").assert(hasAnyDescendant(hasText(if(loan)"2 / ¥2,057"else"2 / ¥23,291")))
+            ui.onNodeWithTag("pool-result").assert(hasAnyDescendant(hasText(if(loan)"≈ ¥57"else"≈ ¥3,291")))
             shot("$theme-$language-pool-change-summary")
             tapTag("finance-review-full-details")
             ui.onNode(hasText(if(loan)"¥1,024"else"¥11,200") and hasAnyAncestor(hasTestTag("pool-period-1"))).assertExists()

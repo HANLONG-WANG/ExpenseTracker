@@ -107,13 +107,11 @@ class FinancialPoolMergeFlowTest {
             tapTag("select-trigger-"+text("新付款方式","新しい支払方式"))
             val modeText=if(loan)text("循环贷款","利用枠内の借入")else text("循环还款","リボ")
             ui.onNode(hasText(modeText) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-            tapTag("arrangement-merge-pool")
-            tapTag("select-trigger-"+text("办理费计入的付款日 / 费用0时可不选","変更手数料を含む支払日・無料は未選択可"))
-            ui.onNode(hasText("2026-11-05") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-            tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"))
-            ui.onNode(hasText(text("平台取消原费用","返済先が元の手数料を取消")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-            val feeLabel=text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY"
+            ui.onNodeWithTag("arrangement-merge-pool").performScrollTo().assertIsDisplayed()
+            val feeLabel=text("变更费用","変更手数料")
             textField(feeLabel).performScrollTo().performTextReplacement("100")
+            tapTag("select-trigger-"+text("变更费算进哪次付款","変更手数料を加える支払日"))
+            ui.onNode(hasText("2026-11-05") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
             if(loan) {
                 tapTag("finance-flow-close")
                 tapTag("finance-tab-overview")
@@ -130,14 +128,14 @@ class FinancialPoolMergeFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-merge-ime")
             }
-            if(loan)textField(text("循环额度占用变动 / 未知留空，增加为正，释放为负","循環枠の利用額変動・不明は空欄、増加は正、解放は負")+" · JPY").performScrollTo().performTextReplacement("-1000")
+            if(loan){tapTag("arrangement-loan-limit-1");textField(text("释放多少","空く額")).performScrollTo().performTextReplacement("1000")}
             tapTag("arrangement-preview")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value?.calculation is Calculation.Ready}
             val review=vm.financialArrangementReview.value!!
             val first=review.mergedPool!!.bills.first{it.date=="2026-11-05"}
             assertEquals(900L,first.principalMinor);assertEquals(100L,first.feeMinor);assertEquals(100L,review.comparison!!.totalExtraFeeMinor)
             ui.onNodeWithTag("pool-merge-review").performScrollTo();shot("$theme-$language-merge-review")
-            tapTag("arrangement-record-applied");tapTag("arrangement-platform-confirmed");tapTag("arrangement-confirm")
+            tapTag("arrangement-record-applied");tapTag("arrangement-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.any{it.originalPlanId==source}==true}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val f=runBlocking{db.financialDao().graph(book).first()!!}
             assertEquals(before.storedPostings,after.storedPostings);assertEquals(before.expenseComponents,after.expenseComponents);assertTrue(after.events.isEmpty())
@@ -147,7 +145,7 @@ class FinancialPoolMergeFlowTest {
             assertNull(runBlocking{db.financialDao().draft(book,FinancialDraftContext("ARRANGEMENT",debt,targetId=source).slot())})
             val change=f.arrangements.single()
             if(loan)openFinancialPlan(ui,vm,source)
-            revealPlanAction(ui,"finance-arrangement-history-${change.id}");tapTag("finance-arrangement-history-${change.id}");tapTag("finance-plan-version-open-1")
+            tapTag("plan-changes");tapTag("finance-arrangement-history-${change.id}");tapTag("finance-plan-version-open-1")
             ui.onNodeWithTag("pool-merge-history").performScrollTo();shot("$theme-$language-merge-history");tapTag("sheet-close")
             assertNull(vm.error.value)
         }

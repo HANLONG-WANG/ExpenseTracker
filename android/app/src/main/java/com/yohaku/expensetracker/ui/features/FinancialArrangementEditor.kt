@@ -194,7 +194,7 @@ import java.time.*
                     if(singleDateBasis=="DEFERRED")YField(word("付款月份","支払月"),singleMonth,{singleMonth=it;fillFirstDate();reschedule()},placeholder="2027-01")
                     singleDate().second?.let{YText(bilingual(it),t.type.body,Modifier.testTag("arrangement-single-date-issue"),color=t.warm)}
                 }
-                YDateFields(listOfNotNull(YDateField("effective",word("从哪天起","適用開始日"),effective),YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate).takeIf{!merging}),owner,{owner=it},{i,v->
+                YDateFields(listOfNotNull(YDateField("effective",word("从哪天起","適用開始日"),effective),YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate,upcoming=true).takeIf{!merging}),owner,{owner=it},{i,v->
                     if(i=="effective"){effective=v;if(single)fillFirstDate()}else firstDate=v
                     reschedule()
                 })
@@ -248,7 +248,7 @@ import java.time.*
                     fun changeRow(next:ArrangementDateDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k==i)next else r})}
                     PeriodAmountRow(i+1,row.date,row.total,{changeRow(row.copy(total=it))},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date)),owner,{owner=it},{_,v->changeRow(row.copy(date=v))},group="period-${row.calendarId}")
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow(row.copy(date=v))},group="period-${row.calendarId}")
                         YField(word("其中本金","うち元金"),row.principal,{changeRow(row.copy(principal=it))},Modifier.testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=word("未知","不明"))
                         FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow(row.copy(fee=it))},Modifier.testTag("arrangement-manual-fee-$i"))
                     }
@@ -258,7 +258,7 @@ import java.time.*
             if(!merging&&!manual)ScheduleDisclosure(periods.map{it.date},"arrangement-schedule","arrangement-generate",{reschedule()}) {
                 periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("arrangement-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
-                    YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),owner,{owner=it},{j,v->
+                    YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),owner,{owner=it},{j,v->
                         encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k!=i)r else if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)})},group="period-${row.calendarId}")
                 }}}
             }

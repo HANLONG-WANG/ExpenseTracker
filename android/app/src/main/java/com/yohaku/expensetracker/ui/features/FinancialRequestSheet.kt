@@ -288,7 +288,7 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
     Column(Modifier.testTag("request-date"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        YDateFields(listOf(YDateField("paymentDate",word("扣款日","引落日"),v.paymentDate.ifEmpty{today.toString()})),
+        YDateFields(listOf(YDateField("paymentDate",word("扣款日","引落日"),v.paymentDate.ifEmpty{today.toString()},upcoming=true)),
             calendar,{calendar=it},{_,date->onChange(v.copy(paymentDate=date,dateSource="manual"))},
             displayValues=listOf(v.paymentDate.ifEmpty{word("选择日期","日付を選択")}),group="request-payment")
         val day=runCatching{LocalDate.parse(v.paymentDate)}.getOrNull()

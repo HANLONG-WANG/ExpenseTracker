@@ -615,8 +615,8 @@ class CommandFlowTest {
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Grocery · ¥6,800")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Train · ¥9,600")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("¥16,400")))
-            val complete=if(language=="ja")"全期間の予定"else"完整安排"
-            val restoredTops=listOf("Grocery","Train","Monthly").map{name->ui.onNodeWithText("$name · $complete").getUnclippedBoundsInRoot().top.value}
+            ui.onNode(SemanticsMatcher("restored payments"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("finance-batch-restore-")}).performScrollTo().performClick();ui.waitForIdle()
+            val restoredTops=listOf("Grocery","Train","Monthly").map{name->ui.onNode(hasText(name) and hasAnyAncestor(hasTestTag("finance-batch-undo-summary"))).getUnclippedBoundsInRoot().top.value}
             assertTrue(restoredTops.zipWithNext().all{(before,after)->before<after})
             alignCommandSection("finance-batch-undo-summary");shot("$theme-$language-cloud-batch-undo-summary")
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {

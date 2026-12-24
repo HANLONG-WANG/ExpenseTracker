@@ -216,7 +216,7 @@ suspend fun LedgerRepository.clearStatementDecision(bookId:String,batchId:String
 suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.withTransaction {
     val batch=requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
     require(db.financialDao().graph(bookId).first()?.requests.orEmpty().none{it.sourceBatchId==batchId}){
-        "本期扣款信息引用了这份明细，请保留 / 今回の引落情報が参照しているため、この明細は残してください"
+        "本期扣款信息用到了这份原件，不能删除 / 引落情報がこの原本を参照しているため削除できません"
     }
     revokeDeclarationsForSource(FileProtocols.statement(batch.originalJson),batch.createdAt,deleting=true)
     db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")

@@ -146,7 +146,7 @@ internal fun LedgerRepository.prepareFinancialPrediction(state:FinancialReviewSt
     require(input.name.isNotBlank()){"请输入计划名称 / プラン名を入力してください"}
     val old=input.planId?.let{id->requireNotNull(state.finance.plans.firstOrNull{it.id==id&&it.accountId==account.id&&it.active})}
     require(old!=null||input.mode !in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||state.finance.plans.none{it.active&&it.origin=="POOL"&&it.accountId==account.id}){"本账户循环部分已由余额池计算，请从余额池更新 / この口座の循環分はプールで計算中です。プールから更新してください"}
-    require(state.finance.arrangements.none{it.originalPlanId==old?.id}){"此安排已变更，保留义务请核对原账单 / この予定は変更済みです。保持する債務は元の請求を確認してください"}
+    require(state.finance.arrangements.none{it.originalPlanId==old?.id}){"此安排已变更，保留的待付请核对原账单 / この予定は変更済みです。残した未払いは元の請求を確認してください"}
     require(old?.origin!="POOL_MEMBER"){"已并入账户余额池，请从原池核对 / 口座プールに統合済みです。元のプールから確認してください"}
     require(old?.origin!="POOL_RETAINED"){"此计划已归并余额池，请核对原账单并从余额池重算 / この予定は残高プールに統合済みです。元の請求を確認し、プールで再計算してください"}
     val incoming=state.finance.currentArrangements.firstOrNull{it.targetPlanId==old?.id}

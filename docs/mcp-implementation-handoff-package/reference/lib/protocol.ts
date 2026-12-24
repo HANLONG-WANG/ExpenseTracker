@@ -102,7 +102,7 @@ function statementEvidenceErrors(data:any,context:any):string[] {
  });
  return errors;
 }
-export const commandBatchRules = '额度观察带日期；只在本机能力支持 basisCheck / adoption 时提议主动采纳或逐笔核实。未知是否已含时保留旧基准，等待手机核对。按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交整期凭据。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。当手机能力声明 allocations[].credited 时，有目标归属凭据才填该目标的 credited 与 creditEvidence。零息费的同币种部分实扣可先清偿未分配本金，分次付清由手机按本期组成合并推导。期初前消费优先关联对应期初预测，能力支持 statement.openingDebt 且原行 openingEligible 时可请用户核实已含在期初欠款。已有实际出账传 eventId，补证时完整保存原分配；linkedTransferEventId 仅指先前转入付款账户的换汇。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。能力支持 billingBaseOnly 时，单存账期使用该标记；启用方式时按业务日期引用 billingBaseId。只建户可跳过规则。保留技术参数值、来源与版本及平台实际日期。手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。结果旁按任务语言用一句话说明缺项、影响金额和下一步。例如：费用未确认，备款为估值，请核对账单费用。付款账户未定，扣后余额未知，请指定实际付款账户。缺少币种折算，账户变动额未知，请核对实际到账或扣款金额。日文例：手数料が未確定のため必要額は見込みです。明細の手数料を確認してください。';
+export const commandBatchRules = '额度观察带日期；只在本机能力支持 basisCheck / adoption 时提议主动采纳或逐笔核实。未知是否已含时保留旧基准，等待手机核对。按任务的能力附件和范围记录选择命令。仅当能力列出 financialRequest.confirm 时，按原账期和版本提交本期扣款信息。不得拆成多条 financialBill.confirm。还款后余额应注明截至时点和已抵分配。当手机能力声明 allocations[].credited 时，有目标归属凭据才填该目标的 credited 与 creditEvidence。零息费的同币种部分实扣可先清偿未分配本金，分次付清由手机按本期组成合并推导。期初前消费优先关联对应期初预测，能力支持 statement.openingDebt 且原行 openingEligible 时可请用户核实已含在期初欠款。已有实际出账传 eventId，补证时完整保存原分配；linkedTransferEventId 仅指先前转入付款账户的换汇。每个流水步骤只引用一条来源。依赖前序金额或办理结果的步骤填写 depends_on；以原行修正指定消费可附 evidence={batch,row,sourceVersion}。仅在能力声明 batch-selection-v1 时使用这些扩展。批次事实由手机重算并由用户开关确认。能力支持 billingBaseOnly 时，单存账期使用该标记；启用方式时按业务日期引用 billingBaseId。只建户可跳过规则。保留技术参数值、来源与版本及平台实际日期。手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。结果旁按任务语言用一句话说明缺项、影响金额和下一步。例如：费用未确认，备款为估值，请核对账单费用。付款账户未定，扣后余额未知，请指定实际付款账户。缺少币种折算，账户变动额未知，请核对实际到账或扣款金额。日文例：手数料が未確定のため必要額は見込みです。明細の手数料を確認してください。';
 
 const rowCommands = new Set(['statement.accept','statement.unlink','statement.supplement','statement.confirmActual','statement.openingDebt']);
 export function commandResultReview(plan:any,context:any,catalog:any,records:any,ledger:any=null) {
@@ -183,7 +183,7 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
    if(!header?.wholeHeader||header.scope!=='whole_period'||header.accountId!==v.accountId||
       (header.originalPeriod!=null&&header.originalPeriod!==v.originalPeriod)||
       (header.requestId!=null&&typeof v.requestId==='string'&&header.requestId!==v.requestId))
-    fail(path+'：整期凭据必须引用此次导出中的原账期与完整账单头');
+    fail(path+'：本期扣款信息必须引用此次导出中的原账期与完整账单头');
    if(header&&(header.status??'unspecified')!==v.status)fail(path+'：必须保留原件的金额状态');
    if(v.reflected?.length&&(!v.reflectedKnown||v.basis!=='remaining'||!v.asOf))fail(path+'：已抵付款需要核实剩余口径与截至时点');
   }

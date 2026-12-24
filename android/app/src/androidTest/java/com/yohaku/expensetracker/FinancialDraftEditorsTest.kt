@@ -70,7 +70,7 @@ class FinancialDraftEditorsTest {
                 }
             }}}
             val cases=listOf(
-                "RULE" to "金融取引のタイムゾーン", "MANUAL" to "プラン名", "PREDICTION" to "プラン名", "POOL" to "プラン名", "ARRANGEMENT" to "新プラン名", "BORROW" to "契約名", "REPAY" to "実出金総額 · JPY", "BILL" to "既知の合計", "LIMIT_CONFIG" to "総枠", "LIMIT_GROUP" to "名前", "LIMIT_FACT" to "利用可能額", "EXPECTED" to "収入予定名", "ARRIVAL" to "実入金額 · JPY")
+                "RULE" to "締日", "MANUAL" to "元金の合計", "PREDICTION" to "回数", "POOL" to "期首のリボ残高（元金）", "ARRANGEMENT" to "変更手数料", "BORROW" to "借入額", "REPAY" to "実出金総額 · JPY", "BILL" to "今回の金額", "LIMIT_CONFIG" to "総枠", "LIMIT_GROUP" to "名前", "LIMIT_FACT" to "利用可能額", "EXPECTED" to "名前", "ARRIVAL" to "実入金額 · JPY")
             for((kind,label) in cases) {
                 ui.runOnIdle{screen=kind}
                 val field=ui.onNodeWithTag("field-$label")
@@ -84,7 +84,7 @@ class FinancialDraftEditorsTest {
                 ui.runOnIdle{screen=null};ui.waitForIdle();ui.runOnIdle{screen=kind}
                 ui.waitUntil(10000){ui.onAllNodesWithTag("field-$label").fetchSemanticsNodes().isNotEmpty()}
                 field.assertTextEquals("1234.")
-                if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").assertIsOff()
+                if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").assertIsNotSelected()
                 if(kind=="REPAY") {
                     ui.onNodeWithTag("repay-basis-1").assertIsSelected()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")

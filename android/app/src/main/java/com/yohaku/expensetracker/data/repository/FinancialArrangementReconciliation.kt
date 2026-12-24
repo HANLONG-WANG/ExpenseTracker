@@ -243,7 +243,7 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
 }
 
 suspend fun LedgerRepository.commitArrangementReconciliation(review:ArrangementReconciliationReview,confirmed:Boolean):String?=db.withTransaction {
-    require(confirmed){"请确认已核对平台当前义务 / 返済先の現在の債務を確認してください"}
+    require(confirmed){"请先核对平台现在的待付 / 返済先の現在の未払いを確認してください"}
     require(review.calculation is Calculation.Ready)
     if(financialReviewState(review.original.bookId)!=review.before)return@withTransaction null
     val dao=db.financialDao();val b=review.original.bookId

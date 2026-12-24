@@ -45,7 +45,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         };return
     }
     if(target is RepaymentAnchor.Debit && scope.memberIds.isEmpty() && resume==null){
-        YSheet(word("本次扣款","今回の引落"),onClose){YText(word("这次扣款已无需备款。","この引落の準備は完了しています。"),14)};return
+        YSheet(word("本次扣款","今回の引落"),onClose){YText(word("这次扣款不用再准备。","この引落の準備は完了しています。"),14)};return
     }
     val context=resume?.takeIf{selection==null}?:FinancialDraftContext("REPAY",account.id,
         targetId=scope.event,billId=(target as? RepaymentAnchor.Bill)?.id?.takeIf{scope.resolvedAnchor==null},contractId=scope.contract,

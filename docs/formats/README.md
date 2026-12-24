@@ -115,13 +115,13 @@ command-plan schema 由注册表完整生成，含全部命令的 inputSchema、
 
 流水事实确认能力通过 statementFactReview 的 batch-selection-v1 标记协商。范围记录可查来源版本、实际关联、组成候选及账单修订。手机按批次重算保留步骤、两期与实际付款银行，依赖声明见办理协议。
 
-### 整期请求凭据（Room 49）
+### 本期扣款信息（Room 49）
 
 云端按本任务能力清单使用 financialRequest.confirm。仅在流水任务声明 request_amount_basis=true 和 period-evidence-v1 时，原件金额口径与截至时点可写入 statement_info.amount_basis、amount_as_of；旧任务省略。单期仍用已有命令。示例及撤销语义见 yohaku-command-protocol-v1.md。
 
-还款按目标记录归属。financialRepayment.save / confirm 的 allocations 可分别传债务币种的 credited 与 creditEvidence。记录范围内导出 creditedMinor、creditedCurrency、creditEvidence。既有银行出账传 eventId，可附 expectedEventRevision；整期凭据可传 requestId 和 requestVersion。补证与确认都修订原付款，只有经确认的本金减少欠款。
+还款按目标记录归属。financialRepayment.save / confirm 的 allocations 可分别传债务币种的 credited 与 creditEvidence。记录范围内导出 creditedMinor、creditedCurrency、creditEvidence。既有银行出账传 eventId，可附 expectedEventRevision；本期扣款信息可传 requestId 和 requestVersion。补证与确认都修订原付款，只有经确认的本金减少欠款。
 
-账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
+账户的账单日与扣款日按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
 
 手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。
 

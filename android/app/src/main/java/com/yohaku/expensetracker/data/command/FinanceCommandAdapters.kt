@@ -463,5 +463,5 @@ private fun requestAdapter()=financeAdapter("financialRequest.confirm",Financial
     financeFact(step,run,effect.copy(objects=effect.objects+ObjectEffect("requestPeriod",v.requestId,run.semantic(buildJsonObject{
             put("version",v.expectedVersion);put("paymentDate",prior?.paymentDate);put("amountMinor",prior?.amountMinor);put("bankBalances",balances(before))
         }),run.semantic(period))),
-        encoded(v),v.accountId,v.amountMinor,v.paymentDate,"已核对账期、扣款日、金额类型、包含的账单与已付款。","元の請求期間・引落日・金額基準・対象範囲・充当済み支払を確認しました。")
+        encoded(v),v.accountId,v.amountMinor,v.paymentDate,"已核对账期、扣款日、金额含义、包含的账单和已扣掉的还款。","請求期間・引落日・金額の意味・含まれる請求・差し引き済みの返済を確認しました。")
 }

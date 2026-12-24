@@ -75,7 +75,7 @@ internal fun BookSnapshot.validateRepaymentAllocationCapacity(f:FinancialGraph,e
             return@forEach
         }
         require(rows.none{it.finalBillFeeMinor!=null})
-        require(addExact(principal,fee)<=addExact(outstanding.totalMinor,addExact(movedPrincipal,movedFee))&&outstanding.principalMinor?.let{principal<=addExact(it,movedPrincipal)}!=false&&outstanding.feeMinor?.let{fee<=addExact(it,movedFee)}!=false){"该账期累计分配超过剩余义务，请先调整还款关联 / この回の合計充当額が残額を超えています。返済の関連付けを先に調整してください"}
+        require(addExact(principal,fee)<=addExact(outstanding.totalMinor,addExact(movedPrincipal,movedFee))&&outstanding.principalMinor?.let{principal<=addExact(it,movedPrincipal)}!=false&&outstanding.feeMinor?.let{fee<=addExact(it,movedFee)}!=false){"这一期累计分配超过剩余待付，请先调整还款关联 / この回の合計充当額が残額を超えています。返済の関連付けを先に調整してください"}
     }
     allocations.filter{it.contractId!=null}.groupBy{it.contractId}.forEach{(id,values)->
         val contract=f.contracts.first{it.id==id}

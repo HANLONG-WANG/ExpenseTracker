@@ -378,3 +378,7 @@ rg -n 'preferences\.|saveCsvProfile|saveDraft|storeFinancialDraft|commitFinancia
 - `mergeMerchants`、`deleteMerchant` 仍为本机边界，不授权云端正式合并或物理删除。来源原名通过 `merchant.save(originalName, targetMerchant)` 归入已有商户，不是正式商户合并。
 - `synchronizeRefundMerchant` 是消费保存内部维护；`writeMerchantOperationInTransaction`、`recordMerchantCloudUndoInTransaction` 是对应操作及云端撤销的同事务历史维护，不是独立编辑历史能力。
 - 地点保存／删除边界保持；云端原名处理和正式地点保存均不会静默清理未决定的临时位置。只读历史快照的旧 ID 不作为活引用，但业务引用、后续修改及撤销后商户一致性继续校验。完整链路和执行撤销验收见 [Android README](../../android/README.md#商户改造最终验收2026-11-10)。
+
+## 提前规则生效日（2026-12-24）
+
+`FinancialRuleStart.kt` 的 `commitRuleStart` 只在本机：把某付款方式最早一版规则的生效日提前到消费日，并重排受影响的预测，一次撤销。云端没有对应命令，`financialRule.addVersion` 仍只能新增版本；消费日早于生效日时云端返回 `CARD_RULE_STARTS_LATER`，需在手机上处理。

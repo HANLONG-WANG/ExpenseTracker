@@ -101,7 +101,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()
             ui.onNodeWithTag("budget-hero").assertExists()
             ui.onNodeWithTag("analysis-tab-future").performScrollTo().performClick()
-            ui.onNodeWithText(text("这个期间没有已知资金安排。","この期間の既知の資金予定はありません。")).performScrollTo().assertExists()
+            ui.onNodeWithText(text("这段时间没有已知安排","この期間の既知の予定はありません")).performScrollTo().assertExists()
             ui.onNodeWithTag("analysis-tab-spend").performScrollTo().performClick()
             ui.onNodeWithTag("lead-amount").assertTextContains("¥6,000",substring=true)
             shot("$theme-$language-first-choice",false)

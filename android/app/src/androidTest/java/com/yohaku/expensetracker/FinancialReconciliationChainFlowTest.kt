@@ -101,42 +101,44 @@ class FinancialReconciliationChainFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,child);revealPlanAction(ui,"finance-reconcile-$child");tapTag("finance-reconcile-$child")
             fun replace(tag:String,value:String){ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)}
-            fun principal()=textField(text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal")
-            replace("reconciliation-principal","1200")
+            fun principal()=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reconciliation-principal")))
+            fun showBill(id:String){if(ui.onAllNodesWithTag("reconciliation-bill-$id").fetchSemanticsNodes().isEmpty())tapTag("reconciliation-same")}
+            // The child stands on the parent plan, so nothing can be filled in here before that one is checked.
+            ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-parent-$parent").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("reconciliation-principal").assertDoesNotExist();ui.onNodeWithTag("reconciliation-preview").assertDoesNotExist()
+            shot("$theme-$language-chain-parent-required")
+            tapTag("reconciliation-parent-$parent")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-principal").fetchSemanticsNodes().isNotEmpty()}
+            principal().assertTextContains("1000");replace("reconciliation-principal","1200")
+            showBill(rootBill.id);ui.onNodeWithTag("reconciliation-bill-${rootBill.id}").assertExists()
+            val previousBill=graph.bills.first{it.planId==parent&&it.number==1}
+            if(cancelParentFee){showBill(previousBill.id);replace("reconciliation-bill-fee-${previousBill.id}","10")}
+            tapTag("reconciliation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-save").fetchSemanticsNodes().isNotEmpty()}
+            shot("$theme-$language-chain-parent-review");tapTag("reconciliation-save")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-preview").fetchSemanticsNodes().isNotEmpty()}
+            // Back on the child: its own figure is untouched by what was entered for the parent.
+            principal().assertTextContains("1000");replace("reconciliation-principal","1200")
+            if(visualEnabled())alignFinancialFlowSection(ui,"reconciliation-principal")
+            shot("$theme-$language-reconciliation-parent-return")
             if(InstrumentationRegistry.getArguments().getString("resume")=="true") {
                 tapTag("finance-flow-close");tapTag("finance-tab-overview");tapTag("financial-drafts-open");tapTag("financial-draft-resume-ARRANGEMENT_REVIEW")
                 principal().assertTextContains("1200")
             }
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal")
+                principal().performScrollTo().performClick()
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-chain-ime")
             }
-            tapTag("reconciliation-preview");ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-flow-back").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("reconciliation-save").assertDoesNotExist();shot("$theme-$language-chain-parent-required");tapTag("finance-flow-back")
             if(resolve) {
                 tapTag("reconciliation-open-bill-${first.id}")
                 replace("finance-actual-principal","500");replace("finance-actual-fee","100")
                 tapTag("finance-bill-preview");tapTag("finance-bill-confirm")
                 ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-bills-refreshed").fetchSemanticsNodes().isNotEmpty()}
-                principal().assertTextContains("1200")
-                textField(text("仍待付本金 / 不明可留空","未払元金・不明は空欄")+" · JPY","reconciliation-bill-principal-${first.id}").assertTextContains("500")
+                principal().assertTextContains("1200");showBill(first.id)
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reconciliation-bill-principal-${first.id}"))).assertTextContains("500")
             }
-            ui.onNodeWithTag("reconciliation-parent-$parent").performScrollTo()
-            ui.onNodeWithTag("finance-flow-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-300f*InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density)}
-            shot("$theme-$language-chain-parent-link")
-            tapTag("reconciliation-parent-$parent")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-bill-${rootBill.id}").fetchSemanticsNodes().isNotEmpty()}
-            principal().assertTextContains("1000");replace("reconciliation-principal","1200")
-            val previousBill=graph.bills.first{it.planId==parent&&it.number==1}
-            if(cancelParentFee)replace("reconciliation-bill-fee-${previousBill.id}","10")
-            tapTag("reconciliation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-confirmed").fetchSemanticsNodes().isNotEmpty()}
-            shot("$theme-$language-chain-parent-review");tapTag("reconciliation-confirmed");tapTag("reconciliation-save")
-            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-parent-$parent").fetchSemanticsNodes().isNotEmpty()}
-            principal().assertTextContains("1200")
-            if(visualEnabled())alignFinancialFlowSection(ui,"reconciliation-principal")
-            shot("$theme-$language-reconciliation-parent-return")
-            if(cancelParentFee)textField(text("仍待付费用 / 不明可留空","未払手数料・不明は空欄")+" · JPY","reconciliation-bill-fee-${previousBill.id}").assertTextContains("10")
-            tapTag("reconciliation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-confirmed").fetchSemanticsNodes().isNotEmpty()}
+            if(cancelParentFee){showBill(previousBill.id);ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reconciliation-bill-fee-${previousBill.id}"))).assertTextContains("10")}
+            tapTag("reconciliation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("reconciliation-save").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("reconciliation-unknown").assertExists()
             alignFinancialFlowSection(ui,"reconciliation-review")
             shot("$theme-$language-review-incomplete-inline")
@@ -146,7 +148,7 @@ class FinancialReconciliationChainFlowTest {
             ui.onAllNodesWithText(text("未知 / 未知","不明 / 不明")).onLast().performScrollTo()
             ui.onNodeWithTag("finance-flow-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,140f*InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density)}
             shot("$theme-$language-chain-unknown")
-            tapTag("reconciliation-confirmed");tapTag("reconciliation-save")
+            tapTag("reconciliation-save")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.plans?.firstOrNull{it.id==child}?.reconciliationJson!=null}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val f=runBlocking{db.financialDao().graph(book).first()!!};val plan=f.plans.first{it.id==child}
             assertEquals(before.storedPostings,after.storedPostings);assertEquals(before.visibleEvents,after.visibleEvents);assertEquals(before.expenseComponents,after.expenseComponents)

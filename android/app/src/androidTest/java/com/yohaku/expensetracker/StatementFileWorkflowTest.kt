@@ -290,7 +290,7 @@ class StatementFileWorkflowTest {
             click("request-time-restore")
             ui.onNodeWithTag("request-preview").assertIsEnabled()
             click("sheet-close");click("request-abandon")
-            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("11/05", substring=true)))
+            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("11/5", substring=true)))
             click("sheet-close")
             val plan=runBlocking{
                 val revise=v.copy(expectedVersion=1,dateSource="manual",paymentDate="2026-11-06")
@@ -787,8 +787,8 @@ class StatementFileWorkflowTest {
         shot("$theme-$language-statement-borrowing-option")
         click("select-trigger-"+text("借款账户","借入口座"));click("select-option-"+text("借款账户","借入口座")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){ui.onAllNodesWithTag("finance-borrow-preview").fetchSemanticsNodes().isNotEmpty()}
-        val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-scroll")))
-        preview.performScrollTo().assertIsDisplayed().performClick()
+        val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-actions")))
+        preview.assertIsDisplayed().performClick()
         ui.waitUntil(10000){vm.financialLedgerReview.value?.borrowingInput!=null}
         val input=vm.financialLedgerReview.value!!.borrowingInput!!
         assertEquals("2026-10-14",input.date);assertEquals("2026-10-15",input.receivedDate)

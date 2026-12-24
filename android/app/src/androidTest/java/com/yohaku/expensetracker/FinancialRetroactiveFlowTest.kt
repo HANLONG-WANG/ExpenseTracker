@@ -95,27 +95,25 @@ class FinancialRetroactiveFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val originalRow=before.repaymentAllocations.single()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);revealPlanAction(ui,"finance-compare-plan-$old");tapTag("finance-compare-plan-$old");tapTag("arrangement-manual")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);revealPlanAction(ui,"finance-compare-plan-$old");tapTag("finance-compare-plan-$old");tapTag("arrangement-manual-1")
             tapTag("date-field-0");ui.onNodeWithContentDescription("2026-10-15").performScrollTo().performClick()
-            textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("2")
-            val feeLabel=text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY"
+            textField(text("期数","回数")).performScrollTo().performTextReplacement("2")
+            val feeLabel=text("变更费用","変更手数料")
             textField(feeLabel).performScrollTo().performTextReplacement("0")
-            tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"));ui.onNodeWithText(text("平台取消原费用","返済先が元の手数料を取消")).performClick()
-            tapTag("arrangement-generate");tapTag("arrangement-preview")
-            ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value!=null}
-            assertEquals(Calculation.Incomplete(listOf("arrangement.laterClearing")),vm.financialArrangementReview.value!!.calculation)
-            tapTag("finance-flow-back");tapTag("arrangement-clearing-add-${originalRow.id}")
-            tapTag("select-trigger-"+text("清偿归属","返済の充当先"));ui.onNodeWithText(text("新方案第1期","新プラン第1回")).performClick()
+            tapTag("arrangement-fees-cancel")
+            ui.onNodeWithTag("arrangement-preview").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("还款算在哪期","返済をどの回に充てるか"),substring=true)
+            tapTag("select-trigger-"+text("算在哪期","充当先"));ui.onNodeWithText(text("新计划第1期","新プラン第1回")).performClick()
+            if(split)tapTag("arrangement-clearing-add-${originalRow.id}")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("分配本金","充当元金"))
+                tapTag("field-"+if(split)text("费用","手数料")else feeLabel,if(split)"arrangement-clearing-fee-0" else null)
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-retro-ime")
             }
             if(split) {
-                textField(text("分配费用","充当手数料"),"arrangement-clearing-fee-0").performScrollTo().performTextReplacement("0")
-                tapTag("arrangement-clearing-add-${originalRow.id}")
-                tapTag("select-trigger-"+text("清偿归属","返済の充当先"),"arrangement-clearing-destination-1");ui.onNodeWithText(text("保留原账单","元の請求に保持")).performClick()
-                textField(text("分配费用","充当手数料"),"arrangement-clearing-fee-1").performScrollTo().performTextReplacement("50")
+                textField(text("费用","手数料"),"arrangement-clearing-fee-0").performScrollTo().performTextReplacement("0")
+                tapTag("select-trigger-"+text("算在哪期","充当先"),"arrangement-clearing-destination-1");ui.onNodeWithText(text("留在原账单","元の請求のまま")).performClick()
+                textField(text("费用","手数料"),"arrangement-clearing-fee-1").performScrollTo().performTextReplacement("50")
             }
             tapTag("arrangement-preview")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value!=null}
@@ -124,7 +122,7 @@ class FinancialRetroactiveFlowTest {
             tapTag("finance-review-full-details")
             ui.onAllNodes(hasText(if(split)"¥3,050"else"¥3,000") and hasAnyAncestor(hasTestTag("arrangement-row-after-${review.comparison!!.proposed.minOf{it.date}}-0"))).assertCountEquals(if(split)1 else 2)
             ui.onNodeWithTag("arrangement-clearing-review-${originalRow.id}").performScrollTo();shot("$theme-$language-retro-clearing-review")
-            tapTag("arrangement-record-applied");tapTag("arrangement-platform-confirmed");tapTag("arrangement-confirm")
+            tapTag("arrangement-record-applied");tapTag("arrangement-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.any{it.originalPlanId==old}==true}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val f=runBlocking{db.financialDao().graph(book).first()!!}
             val target=f.arrangements.single{it.originalPlanId==old}.targetPlanId

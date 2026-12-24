@@ -19,6 +19,23 @@ UI 审查第 6 块第一批。下文较早章节与本节不一致时以本节�
 
 验证：JVM `:app:testDebugUnitTest` 全量 328 项（1 项既有跳过）、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 通过。首轮三主题仪器测试的失败项已修改，修改后只编译，待重跑；三主题截图待验收。
 
+## 付款安排、计划、规则与未来扣款整改（2026-12-24）
+
+UI 审查第 4 块。下文较早章节与本节不一致时以本节为准。
+
+- **编辑器共用做法**：首次扣款日和期数填好后自动排期，不再有“生成日期”一步。改日期、期数时按期号保留手填金额（`mergeSchedule`），期数减少后多出的期次留在草稿里，加回期数即恢复。主按钮固定在底部；不能点时上方写“还差：…”（`form-gaps`），点一下滚到缺的字段。少见的参数折叠。
+- **更改付款方式、每月还款额、批量转循环**：比较页先给“下次扣款差多少、总费用差多少、预计何时还完”（`ComparisonResult.kt`），再给警告，逐期表和依据折叠。费用保留还是由平台取消、手续费是否已含在账单里仍必须回答。
+- **循环还款计划**：首屏只问循环本金、第一次扣款和付款账户。首期计费早于建账日时可一键改为从建账日算起并重新排期。并入循环计划的合同按计划内的还款推算剩余本金；只有本金变化才会让计划过期。
+- **计算规则**：先问各模式必填的条件，技术参数收进“更多参数”。消费日早于规则生效日时，待办写明日期，可直接把生效日提前（`FinancialRuleStart.kt`），保存后可撤销。
+- **重新核对**：只问有变化的项；上一层计划没核对时，只显示去核对上一层的入口。
+- **未来资金**：分“付款时间线、预计收入、预留与在途”三页；时间线每行只留一个余额。风险卡只写哪天前补多少，点“处理”转入资金或记录收入。待核资料超过显示数量时有“全部 N 项”。
+- **预计收入**：新增和修改直接保存，取消需二次确认；到账仍先预览。
+- **本期扣款信息**（原“整期凭据”）：账本与平台金额置顶，“还要做”只列没完成的事，修改时关闭先确认。
+- **草稿**：只打开编辑器不存草稿；放弃和重新开始在右上角菜单里，放弃需确认。
+- **退款**：退款冲减原消费后，它的扣款预测立即重算。
+
+验证：JVM 覆盖排期合并（`MergeScheduleTest`）、并池合同剩余本金（`PoolContractBalanceTest`）和计划过期判定（`ReconciledScheduleTest`）。仪器测试与三主题截图待运行。
+
 ## 账户、信用卡、额度与还款整改（2026-12-24）
 
 UI 审查第 3 块。下文较早章节与本节不一致时以本节为准。
@@ -526,7 +543,7 @@ Room v52 和完整备份分别记录清偿来源 NONE、DERIVED、PLATFORM，清
 
 云端 `financialBatchRevolving.undo` 从该批次历史归档生成同一只读恢复摘要，放入步骤自己的 `revolvingBatchArchive` 展示事实；不查询当前计划冒充办理前版本，不作为撤销事务输入。一次批量转换记录的撤销与「撤销整份云端方案」分别命名。额度和时间在 `CommandFinanceViews` / `CommandEffectViews` 同步，完整前后值、事实勾选、原子性与冲突检测保留；不新增金融对象跳转。
 
-稳定标签：`finance-batch-history-{group}`、`finance-batch-open-{group}`、`finance-batch-undo-summary`、`batch-revolving-undo-confirm`、`finance-batch-undo-cancel`、`finance-batch-undo-blocked`、`finance-batch-current`、`finance-limit-relationship`、`finance-time-{semanticId}`。测试为 `FinancialBatchRevolvingFlowTest`、`CreditLimitFlowTest`、`FinancialDisplayFactsTest` 和 `CommandFlowTest` 的金融方法；数据事务回归继续使用 `CreditCardOptionsStorageTest` 与 `CommandFinanceExecutionTest`。
+稳定标签：`finance-batch-history-{group}`、`finance-batch-open-{group}`、`finance-batch-undo-summary`、`batch-revolving-undo-confirm`、`finance-batch-undo-blocked`、`finance-batch-current`、`finance-limit-relationship`、`finance-time-{semanticId}`。测试为 `FinancialBatchRevolvingFlowTest`、`CreditLimitFlowTest`、`FinancialDisplayFactsTest` 和 `CommandFlowTest` 的金融方法；数据事务回归继续使用 `CreditCardOptionsStorageTest` 与 `CommandFinanceExecutionTest`。
 
 批次历史项只保留一个入口：未撤销时为“查看并撤销”，已撤销时为“查看”；确认撤销在详情内完成。摘要以办理时间和原消费名称标识批次，不展示内部 ID。原消费按原付款日、名称排序，恢复列表的目标循环计划固定置后。
 
@@ -541,7 +558,7 @@ Room v52 和完整备份分别记录清偿来源 NONE、DERIVED、PLATFORM，清
 
 新建可选择已知账单、规则预测或循环还款，进入统一全屏流程。合同候选按账户、来源、模式、状态和关联/清偿限制筛选；无候选可带合同上下文新建，草稿恢复及保存后返回候选页，再由用户确认关联。取消关联保留已保存计划；循环计划仍对应账户余额池。云端仅同步术语。
 
-稳定标签：`finance-plan-row-*`、`finance-plan-detail-*`、`finance-plan-period-*`、`finance-progress-open-*`、`finance-add-arrangement`、`finance-archived-open`、`statement-bill-*`、`finance-link-contract-*`、`finance-contract-link-empty`、`finance-contract-create-plan`、`finance-contract-candidate-*`。原三种创建标签位于新建引导页，详情业务标签保留；测试通过 `FinancialPlanNavigation.kt` 的真实列表/详情点击进入。
+稳定标签：`finance-plan-row-*`、`finance-plan-detail-*`、`finance-plan-period-*`、`finance-add-arrangement`、`finance-archived-open`、`statement-bill-*`、`finance-link-contract-*`、`finance-contract-link-empty`、`finance-contract-create-plan`、`finance-contract-candidate-*`。原三种创建标签位于新建引导页，详情业务标签保留；测试通过 `FinancialPlanNavigation.kt` 的真实列表/详情点击进入。
 
 相关测试：`FinancialPlanPagesTest`、`FinancialFlowTest`、`FinancialPoolFlowTest`、`FinancialDraftEditorsTest`、`FinancialLedgerTest`、`FinancialDraftTest` 及安排/追溯/重核流程；`FinancialProductionOverviewTest` 验证真实 MainActivity 导航，`CommandFlowTest#financeCombinationPreviewAcrossLooks` 验证云端预览。计划/合同和真实外壳 UI 使用 `looks=all visual=true`。
 
@@ -1059,7 +1076,7 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 
 日常验证用 CommandProtocolTest、CommandConfirmationTest、CommandCapabilitiesTest。设备流程用 DatabaseUpgradeTest#version47PlanKeepsOriginalSelectionAndUndo、BackupRoundTripTest#exportMutateRestorePreservesWholeApplicationData、CommandWorkflowExecutionTest 的流水方法。S24 基准用 looks=all、visual=true 运行 CommandMoneyFactsUiTest#retainedStatementFactsExecuteAndUndoAcrossLooks，截图位于 external-files/command-money-facts/{主题}-{语言}-4c-{batch-switch,retained-impact,undo}.png。参考服务契约为 node docs/mcp-implementation-handoff-package/contract-test.mjs。
 
-### 整期请求凭据（Room 49）
+### 本期扣款信息（Room 49）
 
 账单详情与整期流水头可按债务账户、原账期、币种核对本地组成和平台合计，分别显示「合计相符」「明细已核」。已核实时点、口径和覆盖范围的确定额直接用于覆盖项备款，另计覆盖外义务。还款后剩余只扣尚未反映的有据实付。扣款日和银行修订保留原账期与版本，银行实际分录保留发生日。
 
@@ -1069,7 +1086,7 @@ JVM 验证用 BalanceComparisonTest。默认设备流程用 DatabaseUpgradeTest#
 
 阶段 6 使用 Room v50。还款目标可独立留存已知可抵额、币种与依据。设备回归见 FinancialRepaymentFlowTest.sameBankDebitFromHomeOverduePeriodAndStatementAcrossLooks、CommandFinanceExecutionTest.existingDebitPartialEvidenceThenClearingUsesSamePostingAndUndoRestoresBothStages、DatabaseUpgradeTest.version49UndoRestoresOriginalAllocationAndDetectsNewEvidence 及 BackupRoundTripTest。视觉测试截图写入外部 files/phase-c-repayment/。
 
-账户基础账期按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
+账户的账单日与扣款日按生效日分版。只保存基础设置时使用 financialRule.addVersion 的 billingBaseOnly；启用方式时用 billingBaseId 引用该户基础版本，方式单独填写的账期优先。账户、额度、规则和已知 OPENING 首期可整组试运行与撤销。技术参数记录实际值、来源及默认版本。
 
 ### 网贷借入与共同月还
 

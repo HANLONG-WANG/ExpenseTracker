@@ -55,7 +55,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     val item=group.item
                     val bank=s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定")
                     val cash=outlookAmount(item.currency,group.cashRequiredMinor,group.cashEstimated)
-                    val detail=listOfNotNull(word("仍需备款 $cash","準備が必要な金額 $cash"),
+                    val detail=listOfNotNull(word("还要准备 $cash","準備が必要な金額 $cash"),
                         word("${group.confirmedCount} 笔已确认","確定 ${group.confirmedCount} 件").takeIf{group.confirmedCount>0},
                         word("${group.predictedCount} 笔为预测","予測 ${group.predictedCount} 件").takeIf{group.predictedCount>0}).joinToString(" · ")
                     val name=s.accounts.first{it.id==item.sourceId}.name+
