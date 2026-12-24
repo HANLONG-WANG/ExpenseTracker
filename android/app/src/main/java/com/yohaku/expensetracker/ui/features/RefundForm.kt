@@ -14,7 +14,7 @@ import com.yohaku.expensetracker.ui.haptics.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun RefundForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,
-    busy:Boolean,onCancel:()->Unit,mediaContent:@Composable ()->Unit={},onTrash:()->Unit={}) {
+    busy:Boolean,onCancel:()->Unit,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,onTrash:()->Unit={}) {
     val original=s.visibleEvents.find{it.id==d.originalEventId}
     if(original==null) {
         YText(word("原消费已被删除，请先恢复。","元の支出が削除されています。先に復元してください。"),modifier=Modifier.testTag("refund-original-missing"))
@@ -56,7 +56,7 @@ import com.yohaku.expensetracker.ui.theme.*
             onChange(if(key=="date")d.copy(date=date)else d.copy(settlementDate=date,rateDate=date))
         })
         mediaContent()
-        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))})
+        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},photo=photoOption)
         var issue by remember(d.amount,d.accountAmount,d.baseAmount){mutableStateOf(false)}
         val resultHaptic=LocalResultHaptic.current
         if(issue)YText(word("请补全退款金额","返金額を入力してください"),12,Modifier.testTag("refund-issue"),color=t.danger)
@@ -77,6 +77,17 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
+/** Becoming a transfer is one-way: names what the record loses, and why the trash does not undo it. */
+@Composable private fun ConversionConsequence(review:LedgerChangeReview) {
+    val s=review.snapshot;val loss=s.conversionLoss(setOfNotNull(review.change.before?.id,review.change.replaced?.id));val warm=LocalYohaku.current.warm
+    val facts=listOfNotNull(
+        loss.shares.takeIf{it.isNotEmpty()}?.let{all->word("朋友份额","友達の分") to all.joinToString(" · "){(friend,money)->s.friends.first{it.id==friend}.name+" "+money.display()}},
+        loss.reserves.takeIf{it.isNotEmpty()}?.let{all->word("预留的使用","確保の使用") to all.joinToString(" · "){(reserve,money)->s.reserves.first{it.id==reserve}.name+" "+money.display()}},
+        loss.activities.takeIf{it.isNotEmpty()}?.let{all->word("所属活动","シーン") to all.joinToString(" · "){id->s.activities.first{it.id==id}.name}})
+    if(facts.isNotEmpty())ThemeAuditPanel(word("改为转账后会删去","振替に変えると削除されるもの"),Modifier.testTag("conversion-loss")){RecordFacts(facts,audit=true)}
+    YText(word("保存后不能再改回支出或收入。","保存後は支出・収入に戻せません。")+if(review.change.replaced==null)"" else word("从回收站恢复被合并的那笔不会撤销合并，只会重复入账。","まとめた記録をごみ箱から戻しても元には戻らず、二重の記録になります。"),13,Modifier.testTag("conversion-irreversible"),color=warm)
+}
+
 @Composable internal fun EntryReviewSheet(review:LedgerChangeReview,refreshed:Boolean,busy:Boolean,onConfirm:()->Unit,onBack:()->Unit) {
     val e=review.change.event
     val occurrence=review.snapshot.occurrences.firstOrNull{it.id==review.change.occurrenceId}
@@ -86,6 +97,7 @@ import com.yohaku.expensetracker.ui.theme.*
     YSheet(word("确认变化","変更内容を確認"),{if(!busy)leaving=true}) {
         if(refreshed)YText(word("账务资料已变化。以下是重新计算的影响，请再次确认。","記録が変わりました。再計算した影響をもう一度確認してください。"),12,color=LocalYohaku.current.warm)
         review.change.replaced?.let{other->YText(word("另一端的记录「${other.merchant.ifBlank{review.snapshot.path(other.categoryId)}}」会合并进来，并移入回收站。","もう一方の記録「${other.merchant.ifBlank{review.snapshot.path(other.categoryId)}}」はこの振替にまとめ、ごみ箱に移ります。"),13,Modifier.testTag("entry-review-replaced"),color=LocalYohaku.current.warm)}
+        if(review.change.convertsToTransfer())ConversionConsequence(review)
         review.change.merchantConflict?.let{conflict->
             ThemeAuditPanel(word("请确认商户归属","お店の関連付けを確認"),Modifier.testTag("entry-merchant-conflict")) {
                 YText(if(conflict.legacy)word("这份旧草稿的商户与当前记录不同。请确认是否使用草稿中的商户。","以前保存した下書きのお店は現在の記録と異なります。下書きのお店を使うか確認してください。")

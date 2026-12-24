@@ -111,13 +111,14 @@ adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
 
 - **选分类**：支出 / 收入 / 转账分段、合并去重的常用、分类树、置顶搜索；搜索直接列出命中的一级和二级。
 - **记账**：一屏为金额、账户、商户、日期和一行工具（拍小票、选小票、附件）。外币只留入账金额、是否已确认和一行参考汇率，点开可手填或查看来源。定位并入商户框右侧图标。交易日期早于账户期初日或信用卡规则生效日时，日期下写明具体日期并给出处理入口（`EntryDateNotice`）。确认周期账单先选「新增一笔 / 关联已有」。
-- **转账**：两端各放账户、金额和「已转出 / 已到账」开关，默认已完成；手续费默认收起。同币种、无手续费、两端相等的新转账直接保存，其余先看变化。支出和收入在编辑页可「改为转账」，见[落地规格](../docs/implementation-spec.md#16-记账默认值转账及保存确认2026-10-31)。
-- **离开与草稿**：×、返回和「取消」都先询问是否保留改动；草稿冲突只有一个弹层，主按钮是继续草稿；关闭未确认的预览会提示尚未保存。
-- **流水**：类型用筛选片，搜索与筛选同一行，生效条件列成可删除的筛选片。日历翻到其他月时直接选中最后一个有支出的日子。
+- **转账**：两端各放账户、金额和「已转出 / 已到账」开关，同币种默认已完成，跨币种默认待到账；手续费默认收起。同币种、无手续费、两端相等的新转账直接保存，其余先看变化。支出和收入在编辑页可「改为转账」，见[落地规格](../docs/implementation-spec.md#16-记账默认值转账及保存确认2026-10-31)。
+- **变化预览**：「还能花」与首页同一口径，已扣除已知待付；有金额未定的待付时标「约」并写明笔数。
+- **离开与草稿**：×、返回和「取消」都先询问是否保留改动，放弃按钮上方写明无法恢复；草稿冲突只有一个弹层，主按钮是继续草稿；关闭未确认的预览会提示尚未保存。
+- **流水**：类型用筛选片，搜索与筛选同一行，生效条件列成可删除的筛选片。日历翻到其他月时直接选中最后一个有支出的日子；格子里的金额不小于 11sp，放不下时改用更粗的单位，完整金额由读屏和下方清单给出。
 - **记录详情**：操作停靠底部，空值不出行，换算明细和修改记录收起。回收站确认只列这条记录实际涉及的后果。
 - **小票**：工作台勾选后在底部停靠「交给云端整理」，上传前确认；详情显示真实整理状态。商品默认一行，点开编辑其余字段；有改动时关闭会先询问。
 
-验证：JVM `EntryConversionTest`、`EntryDefaultsTest`、`TransferEstimateTest`；仪器 `TransferFlowTest`、`EntryFlowTest`、`DraftEditingFlowTest`、`CategoryManagementFlowTest`、`ActivityFlowTest`、`LocationEntryFlowTest`、`MediaFlowTest`、`ReceiptWorkbenchFlowTest`、`ScanCameraFlowTest`、`ScanReviewFlowTest`，存储用例 `StatementReviewStorageTest#convertingBothHalvesToOneTransferCarriesTheirStatementReviews`、`LedgerPersistenceTest#movingARecordToAnotherDayDropsThePlaceItWasTakenAt`。视觉用 `looks=all visual=true` 在 S24 Ultra 尺寸查看。
+验证：JVM `EntryConversionTest`、`EntryImpactTest`、`CalendarAmountTest`、`EntryDefaultsTest`、`TransferEstimateTest`；仪器 `TransferFlowTest`、`EntryFlowTest`、`DraftEditingFlowTest`、`CategoryManagementFlowTest`、`ActivityFlowTest`、`LocationEntryFlowTest`、`MediaFlowTest`、`ReceiptWorkbenchFlowTest`、`ScanCameraFlowTest`、`ScanReviewFlowTest`，存储用例 `CardPaymentTest#mergingAReceivedPaymentWithAnInstallmentPurchaseKeepsThePurchaseAndItsPlan`、`StatementReviewStorageTest#convertingBothHalvesToOneTransferCarriesTheirStatementReviews`、`LedgerPersistenceTest#movingARecordToAnotherDayDropsThePlaceItWasTakenAt`。视觉用 `looks=all visual=true` 在 S24 Ultra 尺寸查看。
 
 ## 记账体验（2026-10-31 源码更新）
 
@@ -193,11 +194,11 @@ adb shell am instrument -w -e class com.yohaku.expensetracker.DesktopWidgetVisua
 
 三主题采用用户选定的设计 A：杂志编辑校样框、手账胶带照片与朱红笔迹、小物圆角相机窗口，确认/调整、权限与错误状态均保持本主题设计。定稿后自动拍摄进度线加粗；开关为「自动拍摄」「自动裁剪」，补光是图标开关，没有闪光灯时不显示。接口、缓存与坐标细节见 [扫描模块说明](tools/receipt-scanner/README.md)。
 
-导入时可按全局“照片保存方式”设置优化（默认节省空间），也可在本次表单切换原样保存；在记录详情页为没有小票的记录补加小票时直接使用全局设置。节省空间模式下，所有 MIME 为 `image/*` 的图片都重新编码，不按截图、PNG、GIF 等格式豁免：小票短边 ≤ 2000px、JPEG 质量90；图片附件长边 ≤ 2560px、JPEG 质量85；等比缩小且不放大，EXIF 方向烘焙到像素，输出 sRGB SDR，去掉 gainmap，透明区域合成白底，不保留 EXIF/XMP、GPS、机型或动态视频。优化后 MIME 为 `image/jpeg`、扩展名 `.jpg`；原样保存及非图片保持字节不变。源文件完整读入后若格式不支持或损坏而无法解码，原样保存并提示数量；读取、写入或数据库失败不走回退。
+导入时可按全局“照片保存方式”设置优化（默认节省空间），也可在本次表单切换原样保存（第一张导入前在“备注和其他”里，之后在图片下方）；在记录详情页为没有小票的记录补加小票时直接使用全局设置。节省空间模式下，所有 MIME 为 `image/*` 的图片都重新编码，不按截图、PNG、GIF 等格式豁免：小票短边 ≤ 2000px、JPEG 质量90；图片附件长边 ≤ 2560px、JPEG 质量85；等比缩小且不放大，EXIF 方向烘焙到像素，输出 sRGB SDR，去掉 gainmap，透明区域合成白底，不保留 EXIF/XMP、GPS、机型或动态视频。优化后 MIME 为 `image/jpeg`、扩展名 `.jpg`；原样保存及非图片保持字节不变。源文件完整读入后若格式不支持或损坏而无法解码，原样保存并提示数量；读取、写入或数据库失败不走回退。
 
 上传打包与备份使用已保存的图片字节，打包时不再转码；ZIP 中 `sha256` / `size_bytes` 是实际入包字节的校验值与大小，MIME 也对应保存后的文件。
 
-设置→数据→照片保存方式选择默认值；表单在已选图片下方提供“之后的图片原样保存”，按附件会话保留，对之后的批次生效。记录详情页在没有小票图片时可直接选图或拍照补小票，按全局设置保存，一批生成一版小票、不新增记录修订。偏好全局保存并进入完整备份，旧备份缺字段时默认节省空间。每张独立提交、失败继续，附件区显示进度，结束汇总成功/无法优化/失败及首个失败原因。缩略图长边512px，预览长边4096px，均精确等比缩放。没有历史图片迁移、去重或数据库变更。
+设置→数据→照片保存方式选择默认值；表单在导入第一张前于“备注和其他”提供“图片原样保存”，有图片后在图片下方提供“之后的图片原样保存”，按附件会话保留，对之后的批次生效。记录详情页在没有小票图片时可直接选图或拍照补小票，按全局设置保存，一批生成一版小票、不新增记录修订。偏好全局保存并进入完整备份，旧备份缺字段时默认节省空间。每张独立提交、失败继续，附件区显示进度，结束汇总成功/无法优化/失败及首个失败原因。缩略图长边512px，预览长边4096px，均精确等比缩放。没有历史图片迁移、去重或数据库变更。
 
 验证：`PhotoStorageTest` 覆盖尺寸/文件名/旧备份默认；`MediaStorageTest` 覆盖优化、EXIF/GPS、透明白底、原样字节、解码回退及读取/取消清理；`MediaFlowTest.chooserAlwaysWrapsGetContentAndParsesMultipleOrSingleUris` 检查 Intent，`photoDefaultToggleProgressAndBatchSummaryAcrossThemes` 检查设置默认、开关、进度及部分失败汇总；`BackupRoundTripTest` 增加照片偏好往返。仪器测试仅编译，尚未运行；UI 方法需在设备上用 `looks=all` + `visual=true` 运行并查看 `files/verification/media-import/` 截图。本轮不启动模拟器、不运行 connected 测试。2026-11-05 补充 `MediaFlowTest.recordDetailAddsFirstReceiptsWithGlobalPhotoSetting`（详情页选图/拍照、全局两种保存方式、一版小票、入口消失及重复补加被拒），与 `MediaStorageTest`、`MediaFlowTest` 其余方法一起以 `looks=all visual=true` 在模拟器运行通过，截图 `media-import/*-record-upload.png` 已查看。
 
@@ -410,7 +411,7 @@ Kotlin 每组存为独立字符串常量并懒解析，提供 `categoryIconGroup
 
 - 设置→独立账本管理→归档与整本回收。归档保留未完提醒；回收取消相应通知，30天内恢复原ID/归档状态。没有正常账本时仍能查看保留资料。回收站不是备份，永久删除/清空不可撤销。
 - 账户详情→账户状态与停用。停用保留历史与债务处理；有记录、计划、核对、预留或草稿引用时不能删除。
-- 分类编辑页直接改归属，底部有「归档」和「删除」。归档立即执行并可在提示条撤销；移动会改变预算数字时先看变化；删除有引用的分类须选择移到哪里，确认页写明不可撤销。一级和二级分类都可归档：归档后不出现在记账、预算、常用及 CSV 对应等选择中，记录、预算与周期安排保留；归档一级连同子分类一起收起，子分类各自的归档状态不变。分类管理页每个用途末尾有「已归档」折叠区（杂志索引行/手账信封/小物抽屉），列出归档的一级组和仍在使用的一级下单独归档的二级，可直接「取消归档」或点开管理。数据沿用 `categories.active`（false 即已归档），无迁移。
+- 分类编辑页直接改归属，底部有「归档」和「删除」。归档立即执行并可在提示条撤销；移动会改变预算数字时先看变化；没有可移入的分类时说明原因，并提供新建分类或改为归档；删除有引用的分类须选择移到哪里，确认页写明不可撤销。一级和二级分类都可归档：归档后不出现在记账、预算、常用及 CSV 对应等选择中，记录、预算与周期安排保留；归档一级连同子分类一起收起，子分类各自的归档状态不变。分类管理页每个用途末尾有「已归档」折叠区（杂志索引行/手账信封/小物抽屉），列出归档的一级组和仍在使用的一级下单独归档的二级，可直接「取消归档」或点开管理。数据沿用 `categories.active`（false 即已归档），无迁移。
 - 合并删除需选择同用途目标和预算处理方式，确认页展示历史月份/活动预算影响，金额与原记录ID保持。
 - 活动详情→「⋯」→删除活动。列出跨月回归日常后的预算，保留记录/资金/文件及原互请历史；停止该活动安排并释放未用预留。结束活动保留期间内的周期待办及历史，关联规则只在活动期间生成实例，「⋯」→结束活动的确认页列出释放的预留、停止的规则和撤下的待付，并写明不能重新开启。活动预留可指定启用的资金账户，同币种金额须一致，跨月调整分别显示两个月的预算影响。
 - 原记录→移至回收站。原消费与本次关联退款、转账两端按组处理；以前独立删除的退款不混入。恢复旧人工核对后须重新确认；信用卡消费未确认、未到期且未还款的本地预测随记录停用，恢复时按当前规则重新生成；独立合同、确认账单和实际还款不因清理来源消费而抹去。

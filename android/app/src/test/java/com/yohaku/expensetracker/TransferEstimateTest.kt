@@ -61,4 +61,20 @@ class TransferEstimateTest {
         assertNull(fill(filled.copy(toConfirmed=true),quote.copy(rate="0.06",date="2026-10-15")))
         assertNull(fill(d.copy(manualRate="0.07")))
     }
+    @Test fun editingASavedTransferRecalculatesOnlyTheSideStillOpen() {
+        val quote=ReferenceRateSnapshot(Currency.JPY,Currency.CNY,"0.05","2026-10-14","2026-10-14T00:00:00Z")
+        val saved=EntryDraft(id="t",kind=EntryKind.TRANSFER,amount="1000",toAmount="48",fromConfirmed=true)
+        fun refill(d:EntryDraft,stale:String?)=followReferenceTransfer(d,Currency.JPY,Currency.CNY,quote,stale)
+        // Opened but not edited: the saved estimate stays.
+        assertNull(refill(saved,null))
+        val edited=saved.copy(amount="2000")
+        assertEquals("TO",staleTransferSide(edited,"FROM"));assertEquals("100.00",refill(edited,"TO")!!.toAmount);assertEquals("2000",refill(edited,"TO")!!.amount)
+        // Typing the open side itself leaves the confirmed one alone, and both confirmed leave nothing to refill.
+        assertNull(staleTransferSide(saved.copy(toAmount="50"),"TO"))
+        assertNull(staleTransferSide(edited.copy(toConfirmed=true),"FROM"));assertNull(refill(edited.copy(toConfirmed=true),"TO"))
+        val arrived=EntryDraft(id="t",kind=EntryKind.TRANSFER,amount="1000",toAmount="100",toConfirmed=true)
+        assertEquals("FROM",staleTransferSide(arrived,"TO"));assertEquals("2000",refill(arrived,"FROM")!!.amount)
+        // A rate the user wrote is never exchanged for the reference one.
+        assertNull(refill(edited.copy(manualRate="0.07"),"TO"))
+    }
 }

@@ -265,7 +265,7 @@ class MediaFlowTest {
                 ui.waitUntil(10000){!vm.busy.value&&vm.entry.value?.receiptFileIds?.size==1}
                 val original=runBlocking{repo.dao.file(book,vm.entry.value!!.receiptFileIds.single())!!}
                 assertArrayEquals(png,repo.mediaFile(original).readBytes())
-                toggle.performScrollTo().performClick().assertIsOff()
+                toggle.performScrollTo().clickToggle().assertIsOff()
                 assertTrue(runBlocking{vm.preferences.photoSaveOriginal.first()})
                 val bad=source("broken.png","image/png",byteArrayOf(1,2,3))
                 val missing=source("missing.txt","text/plain",byteArrayOf(0));File(context.filesDir,"attachments/ui-source-missing.txt").delete()

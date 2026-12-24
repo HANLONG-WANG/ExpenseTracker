@@ -17,13 +17,13 @@ import com.yohaku.expensetracker.ui.theme.*
  * Moving or deleting a category. A move that changes no budget figure is applied at once; everything else shows its consequence first.
  * [also] runs in the same transaction, so a rename saved together with a move is never half applied.
  */
-@Composable internal fun CategoryOperationSheet(s:BookSnapshot,c:CategoryEntity,vm:AppViewModel,operation:CategoryOperation,parentId:String?,onBack:()->Unit,onDone:()->Unit,also:(suspend ()->Unit)?=null) {
+@Composable internal fun CategoryOperationSheet(s:BookSnapshot,c:CategoryEntity,vm:AppViewModel,operation:CategoryOperation,parentId:String?,onBack:()->Unit,onDone:()->Unit,onCreate:()->Unit={},also:(suspend ()->Unit)?=null) {
     val t=LocalYohaku.current
     val deleting=operation==CategoryOperation.MERGE_DELETE
     var target by remember(c.id){mutableStateOf<String?>(null)}
     var policy by remember(c.id){mutableStateOf(CategoryBudgetPolicy.KEEP_TARGET)}
     // Null until the first look: an unused category can simply be deleted, a used one needs somewhere to move to.
-    var used by remember(c.id){mutableStateOf<Boolean?>(null)}
+    var used by remember(c.id){mutableStateOf<CategoryOperationReview?>(null)}
     var review by remember(c.id){mutableStateOf<CategoryOperationReview?>(null)}
     var refreshed by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -42,13 +42,21 @@ import com.yohaku.expensetracker.ui.theme.*
         }
     }
     LaunchedEffect(c.id) {
-        if(deleting)vm.execute{val empty=look(CategoryOperation.DELETE_EMPTY);used=empty.deletionBlocked;if(!empty.deletionBlocked)review=empty}
+        if(deleting)vm.execute{val empty=look(CategoryOperation.DELETE_EMPTY);if(empty.deletionBlocked)used=empty else review=empty}
         else vm.execute(onSuccess={review?.takeIf{it.projections.isEmpty()&&it.budgetChanges.let{(a,b)->a.isEmpty()&&b.isEmpty()}}?.let(::commit)}){review=look(operation)}
     }
     val value=review
-    YSheet(if(deleting)word("删除「${c.name}」","「${c.name}」を削除")else word("移动「${c.name}」","「${c.name}」を移動"),{if(!busy){if(deleting&&used==true&&review!=null)review=null else onBack()}},scrollState=scroll,danger=deleting) {
-        if(value==null&&used==true) {
-            val options=s.categories.filter{it.id !in ids&&it.kind==c.kind&&s.categoryEnabled(it.id)}
+    @Composable fun references(r:CategoryOperationReview)=listOf(word("子分类","子カテゴリ") to ids.size-1,word("记录（含回收站）","記録（ごみ箱を含む）") to r.recordCount,word("固定支出","固定費") to r.recurrenceCount,
+        word("固定支出期次","固定費の予定") to r.occurrenceCount,word("记账模板","記録テンプレート") to r.templateCount,word("草稿","下書き") to r.draftCount).filter{it.second>0}.map{(label,n)->label to n.toString()}
+    YSheet(if(deleting)word("删除「${c.name}」","「${c.name}」を削除")else word("移动「${c.name}」","「${c.name}」を移動"),{if(!busy){if(deleting&&used!=null&&review!=null)review=null else onBack()}},scrollState=scroll,danger=deleting) {
+        val options=s.categories.filter{it.id !in ids&&it.kind==c.kind&&s.categoryEnabled(it.id)}
+        val blocked=used
+        if(value==null&&blocked!=null&&options.isEmpty()) {
+            YText(word("「${c.name}」还在使用，要先把资料移到别的分类，但现在没有可以移入的分类。","「${c.name}」は使用中です。先に別のカテゴリへ移す必要がありますが、移せるカテゴリがありません。"),t.type.body,Modifier.testTag("category-operation-blocked"),lineHeightMultiplier=1.6f)
+            references(blocked).takeIf{it.isNotEmpty()}?.let{RecordFacts(it,audit=true)}
+            YButton(word("新建分类","カテゴリを作成"),onCreate,Modifier.testTag("category-operation-create"),primary=true,enabled=!busy)
+            if(c.active)YButton(word("改为归档","代わりにアーカイブ"),{vm.archiveCategory(c,true);onDone()},Modifier.testTag("category-operation-archive"),enabled=!busy)
+        } else if(value==null&&blocked!=null) {
             YSelect(word("记录移到","記録の移動先"),target,listOf(null to word("请选择","選択してください"))+options.map{it.id as String? to s.path(it.id)},{target=it},Modifier.testTag("category-operation-target"))
             if(s.budgets.any{it.categoryId in ids&&it.amountMinor!=null}||s.activityBudgets.any{it.categoryId in ids})
                 YSelect(word("原有预算","元の予算"),policy,listOf(CategoryBudgetPolicy.KEEP_TARGET to word("不保留","残さない"),CategoryBudgetPolicy.COMBINE to word("并入目标预算","移動先に合算")),{policy=it},Modifier.testTag("category-budget-policy"))
@@ -60,9 +68,8 @@ import com.yohaku.expensetracker.ui.theme.*
                 else word("「${c.name}」将被删除，${value.recordCount} 条记录移到「$moved」，不可撤销","「${c.name}」を削除し、記録 ${value.recordCount} 件を「$moved」へ移します。元に戻せません"),
                 t.type.section,Modifier.testTag("category-operation-consequence"),color=t.danger,lineHeightMultiplier=1.5f)
             if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12,color=t.warm)
-            val counts=listOf(word("子分类","子カテゴリ") to ids.size-1,word("记录（含回收站）","記録（ごみ箱を含む）") to value.recordCount,word("固定支出","固定費") to value.recurrenceCount,
-                word("固定支出期次","固定費の予定") to value.occurrenceCount,word("记账模板","記録テンプレート") to value.templateCount,word("草稿","下書き") to value.draftCount).filter{it.second>0}
-            if(value.operation!=CategoryOperation.DELETE_EMPTY&&counts.isNotEmpty())RecordFacts(counts.map{(label,n)->label to n.toString()},audit=true)
+            val counts=references(value)
+            if(value.operation!=CategoryOperation.DELETE_EMPTY&&counts.isNotEmpty())RecordFacts(counts,audit=true)
             value.projections.forEach{p->
                 YText("${p.month} · ${s.path(p.categoryId)}",12)
                 RecordFacts(listOfNotNull(Triple(word("分类消费","カテゴリ支出"),p.before.spentMinor,p.after.spentMinor),Triple(word("预算","予算"),p.before.limitMinor,p.after.limitMinor),Triple(word("待付预留","支払い待ち"),p.before.reserveMinor,p.after.reserveMinor))

@@ -111,6 +111,8 @@ class DraftEditingFlowTest {
             ui.onNodeWithText("×").performClick()
         }
     }
+    /** Operators belong to typing: they show once the amount has focus. */
+    private fun focusAmount()=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("entry-amount"))).performScrollTo().performClick()
     @Test fun foreignAccountReferenceUsesEnteredBaseAmountAndNeverInventsZero(){
         // This case verifies the no-reference state, independently of earlier persisted rates.
         val previous=runBlocking { vm.preferences.referenceRateCache() to vm.preferences.automaticReferenceRatesEnabled() }
@@ -123,6 +125,7 @@ class DraftEditingFlowTest {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==foreign}==true}
         ui.runOnIdle{vm.startEntry(snapshot(a));vm.changeEntry(a,vm.entry.value!!.copy(accountId=foreign,categoryId=category,amount="100"));vm.navigate("entry")}
         ui.onNodeWithTag("entry-base-caption").assertDoesNotExist()
+        focusAmount()
         ui.onNodeWithTag("entry-operators").assertExists()
         ui.onNodeWithTag("field-本位币统计金额 · JPY").performScrollTo().performTextReplacement("2100")
         assertEquals("2100",vm.entry.value!!.baseAmount)
@@ -162,6 +165,7 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("category-kind-INCOME").performScrollTo().performClick()
             ui.runOnIdle{vm.navigate("entry")}
             ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+            focusAmount()
             ui.onNodeWithTag("entry-operators").assertExists()
             ui.runOnIdle{vm.leaveEntry(a,false)}
             ui.waitUntil(10000){vm.entry.value==null}
@@ -438,6 +442,7 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.leaveEntry(a,true,"ledger")}
             ui.waitUntil(10000){vm.route.value=="ledger"}
             ui.onNodeWithTag("nav-add").performClick()
+            ui.onNodeWithTag("draft-discard-consequence").assertIsDisplayed()
             ui.onNodeWithTag("draft-replace").performClick()
             ui.waitUntil(10000){vm.route.value=="category-picker"&&vm.entry.value?.kind==EntryKind.EXPENSE}
             ui.onNodeWithTag("category-kind-INCOME").performScrollTo().performClick()
@@ -488,7 +493,7 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("select-option-分类-2").performScrollTo().performClick()
             ui.revealOnPage("event-"+event).assertIsDisplayed()
             ui.onNodeWithTag("event-"+second).assertDoesNotExist()
-            ui.revealOnPage("ledger-clear-filters").performClick()
+            ui.revealOnPage("ledger-filter-category").performClick()
             ui.revealOnPage("ledger-filters").performClick()
             ui.revealOnPage("event-"+event).performClick()
             ui.waitUntil(10000){ui.onAllNodesWithTag("record-detail-core").fetchSemanticsNodes().isNotEmpty()}
@@ -637,7 +642,7 @@ class DraftEditingFlowTest {
                 tap(if(language=="ja")"ごみ箱に移動" else "移至回收站")
                 if(id==income){
                     ui.onNodeWithTag("impact-income").performScrollTo().onChildren().onLast().assertTextEquals("¥400 → ¥0")
-                    ui.onNodeWithTag("impact-budget").performScrollTo().onChildren().onLast().assertTextEquals("¥9,450 → ¥9,450")
+                    ui.onNodeWithTag("impact-budget").assertDoesNotExist()
                 }else{
                     ui.onNodeWithTag("impact-balance-"+account).assertDoesNotExist()
                     ui.onNodeWithTag("impact-budget").performScrollTo().onChildren().onLast().assertTextEquals("¥9,450 → ¥9,700")
@@ -744,7 +749,7 @@ class DraftEditingFlowTest {
         ui.onNodeWithText("25").performScrollTo().performClick()
         waitFor("结束日期不能早于开始日期")
         ui.onNodeWithTag("event-"+later).assertDoesNotExist()
-        ui.onNodeWithTag("ledger-clear-filters").performScrollTo().performClick()
+        ui.onNodeWithTag("ledger-filter-period").performScrollTo().performClick()
         ui.onNodeWithTag("event-"+event).assertExists()
         ui.onNodeWithTag("event-"+later).assertExists()
         ui.onNodeWithTag("select-trigger-日期范围").performScrollTo().performClick()

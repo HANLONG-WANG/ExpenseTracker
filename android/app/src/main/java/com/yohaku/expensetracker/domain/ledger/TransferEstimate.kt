@@ -54,9 +54,21 @@ fun arrivalFollowsAmount(d:EntryDraft,currency:Currency)=d.toAmount.isBlank()||
 fun followSameCurrencyAmount(before:EntryDraft,next:EntryDraft,currency:Currency):EntryDraft =
     if(arrivalFollowsAmount(before,currency))next.copy(toAmount=sameCurrencyArrival(next,currency).orEmpty())else next
 
+/** The still open side that no longer fits after [changed] was edited: "TO" or "FROM", null when that side is confirmed. */
+fun staleTransferSide(d:EntryDraft,changed:String?=null):String? = when(changed) {
+    "FROM"->"TO".takeIf{!d.toConfirmed}
+    "TO"->"FROM".takeIf{!d.fromConfirmed}
+    else->if(!d.toConfirmed&&(d.fromConfirmed||d.estimateDirection!="FROM"))"TO" else "FROM".takeIf{!d.fromConfirmed}
+}
 /** The reference rate fills the unconfirmed side, and refills it when another day's rate replaces the one used before.
+ * [stale] is a side whose saved amount belongs to what was there before the edit, so it is replaced.
  * Null when both sides are the user's own amounts, or nothing can be converted yet. */
-fun followReferenceTransfer(d:EntryDraft,from:Currency,to:Currency,rate:com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot):EntryDraft? {
+fun followReferenceTransfer(d:EntryDraft,from:Currency,to:Currency,rate:com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot,stale:String?=null):EntryDraft? {
+    if(stale!=null) {
+        val own=d.manualRate.isNotBlank()&&d.referenceRates.none{it.base==from&&it.quote==to}
+        if(own||(if(stale=="TO")d.toConfirmed else d.fromConfirmed))return null
+        return (transferEstimateResult(d,from,to,stale,rate) as? TransferEstimateResult.Ready)?.draft
+    }
     if(d.fromConfirmed&&d.toConfirmed||d.referenceRates.any{it==rate})return null
     val linked=d.referenceRates.any{it.base==from&&it.quote==to}
     if(!linked&&d.manualRate.isNotBlank())return null

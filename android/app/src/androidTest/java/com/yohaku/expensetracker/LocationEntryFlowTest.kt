@@ -220,7 +220,7 @@ class LocationEntryFlowTest {
                 if(visualEnabled()) {
                     androidx.test.espresso.Espresso.closeSoftKeyboard()
                     ui.settleKeyboard()
-                    visible("entry-location")
+                    visible("entry-place-name")
                     shot("$theme-$language-entry-save-place")
                 }
                 ui.entryAction("entry-save-button").performClick()

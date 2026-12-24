@@ -31,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,11 +151,18 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
 }
 
 /** Integer major units; ten thousand and above as 1.2万 so seven columns fit narrow screens. */
-private fun compactAmount(currency:Currency,minor:Long):String {
+/** The day's amount from most to least exact; a cell shows the first one that fits at a readable size. */
+internal fun compactAmounts(currency:Currency,minor:Long,japanese:Boolean):List<String> {
     val major=Money(currency,minor).decimal.abs()
-    val text=if(major>=java.math.BigDecimal(10000))major.divide(java.math.BigDecimal(10000)).setScale(1,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+"万"
-        else java.text.DecimalFormat("#,##0").apply{roundingMode=RoundingMode.HALF_UP}.format(major)
-    return if(minor<0)"−$text" else text
+    val whole=major.setScale(0,RoundingMode.HALF_UP).toBigInteger()
+    fun unit(power:Int,scale:Int)=major.movePointLeft(power).setScale(scale,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+if(power==4)"万" else if(japanese)"億" else "亿"
+    val texts=when {
+        major>=java.math.BigDecimal(99_995_000)->listOf(unit(8,1),unit(8,0))
+        whole>=java.math.BigInteger.valueOf(10_000)->listOf(unit(4,1),unit(4,0))+if(major>=java.math.BigDecimal(9_950_000))listOf(unit(8,1))else emptyList()
+        whole>=java.math.BigInteger.valueOf(1_000)->listOf(java.text.DecimalFormat("#,##0").format(whole),whole.toString(),unit(4,1))
+        else->listOf(whole.toString())
+    }
+    return texts.distinct().map{if(minor<0)"−$it" else it}
 }
 
 @Composable private fun monthName(month:YearMonth)=if(LocalLanguage.current=="ja")"${month.monthValue}月号" else listOf("一","二","三","四","五","六","七","八","九","十","十一","十二")[month.monthValue-1]+"月号"
@@ -208,7 +216,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
         "objects"->Row(Modifier.fillMaxWidth().padding(top=10.dp).height(IntrinsicSize.Min).testTag("calendar-summary"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             @Composable fun chip(weight:Float,label:String,value:String,progress:Float?=null)=Column(Modifier.weight(weight).fillMaxHeight().background(t.line,RoundedCornerShape(16.dp)).padding(bottom=2.dp).background(t.surface,RoundedCornerShape(16.dp)).padding(start=10.dp,end=10.dp,top=10.dp,bottom=11.dp)){
                 YText(label,11,color=t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
-                BasicText(value,Modifier.padding(top=5.dp),style=TextStyle(color=t.ink,fontFamily=t.number,fontWeight=FontWeight.Medium),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=10.sp,maxFontSize=15.sp))
+                BasicText(value,Modifier.padding(top=5.dp),style=TextStyle(color=t.ink,fontFamily=t.number,fontWeight=FontWeight.Medium),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=15.sp))
                 if(progress!=null)Box(Modifier.padding(top=7.dp).fillMaxWidth().height(5.dp).background(t.soft,RoundedCornerShape(3.dp))){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xffd7a46b),RoundedCornerShape(3.dp)))}
             }
             chip(1.25f,word("本月支出","今月の支出"),money(total),if(budget&&remaining!=null)(budgetSpent.toFloat()/(budgetSpent+remaining).coerceAtLeast(1)).coerceIn(0f,1f) else null)
@@ -221,7 +229,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
             listOf(Triple(1.3f,word("本月支出 · ","今月の支出 · ")+currency.name,money(total)),Triple(1f,word("日均","1日平均"),money(average)),Triple(1f,third.first,third.second)).forEachIndexed{i,(weight,label,value)->
                 Column(Modifier.weight(weight).fillMaxHeight().then(if(i>0)Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=10.dp) else Modifier).padding(top=11.dp,bottom=10.dp)){
                     YText(label,11,color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.3f,cssLineBox=true)
-                    BasicText(value,Modifier.padding(top=5.dp,end=4.dp),style=TextStyle(color=t.ink,fontFamily=t.number),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=10.sp,maxFontSize=(if(i==0)18 else 14).sp))
+                    BasicText(value,Modifier.padding(top=5.dp,end=4.dp),style=TextStyle(color=t.ink,fontFamily=t.number),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=(if(i==0)18 else 14).sp))
                 }
             }
         }
@@ -241,10 +249,17 @@ private fun compactAmount(currency:Currency,minor:Long):String {
     }
 }
 
-@Composable private fun CellAmount(text:String,color:Color,max:Int,modifier:Modifier,align:TextAlign,weight:FontWeight=FontWeight.Normal) {
+private const val CELL_MIN=11
+@Composable private fun CellAmount(texts:List<String>,color:Color,max:Int,modifier:Modifier,align:TextAlign,weight:FontWeight=FontWeight.Normal) {
     val t=LocalYohaku.current
-    BasicText(text,modifier,style=TextStyle(color=color,fontFamily=t.number,fontWeight=weight,textAlign=align,letterSpacing=if(t.id=="journal")(-.5).sp else 0.sp),maxLines=1,
-        autoSize=TextAutoSize.StepBased(minFontSize=8.sp,maxFontSize=max.sp))
+    val style=TextStyle(color=color,fontFamily=t.number,fontWeight=weight,textAlign=align,letterSpacing=if(t.id=="journal")(-.5).sp else 0.sp)
+    val measurer=rememberTextMeasurer()
+    // The exact amount is spoken with the day and listed below the grid, so a tight cell rounds instead of shrinking.
+    BoxWithConstraints(modifier) {
+        val text=remember(texts,constraints.maxWidth,style,LocalDensity.current){
+            texts.firstOrNull{measurer.measure(it,style.copy(fontSize=CELL_MIN.sp),maxLines=1,softWrap=false).size.width<=constraints.maxWidth}?:texts.last()}
+        BasicText(text,Modifier.fillMaxWidth(),style=style,maxLines=1,softWrap=false,autoSize=TextAutoSize.StepBased(minFontSize=CELL_MIN.sp,maxFontSize=max.sp))
+    }
 }
 
 /** What the marks of a day say in words. */
@@ -257,7 +272,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
     val description=day?.let{calendarDayDescription(currency,it,future,today)}.orEmpty()
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
-    val amount=day?.takeIf{it.spent!=0L&&!future}?.let{compactAmount(currency,it.spent)}
+    val amount=day?.takeIf{it.spent!=0L&&!future}?.let{compactAmounts(currency,it.spent,LocalLanguage.current=="ja")}
     val dashed=with(LocalDensity.current){PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))}
     val click=if(day==null)Modifier else Modifier.testTag("calendar-day-"+day.date).semantics{contentDescription=description}.selectable(selected=selected,role=Role.Button,onClick={haptics.perform(Haptic.Select);onClick()})
     when(t.id){
@@ -277,7 +292,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 if(day!=null){
                     YText(day.date.dayOfMonth.toString(),11,Modifier.padding(start=4.dp,top=3.dp),color=if(today)t.ink else if(future)Color(0xffc5bda8) else t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
                     if(today)YText("★",11,Modifier.align(Alignment.TopEnd).padding(end=4.dp,top=2.dp),color=t.warm,lineHeightMultiplier=1.3f,cssLineBox=true)
-                    if(amount!=null)CellAmount(amount,if(day.over)t.warm else t.ink,13,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=8.dp),TextAlign.Center)
+                    if(amount!=null)CellAmount(amount,if(day.over)t.warm else t.ink,13,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=2.dp,end=2.dp,bottom=8.dp),TextAlign.Center)
                     if(selected)Box(Modifier.align(Alignment.TopCenter).offset(y=(-6).dp).fillMaxWidth().padding(horizontal=2.dp).height(12.dp).rotate(-3f).background(Color(0x8c96beb4)))
                 }
             }
@@ -295,7 +310,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                 if(today)YText(number,11,Modifier.padding(start=5.dp,top=5.dp).background(t.accent,RoundedCornerShape(8.dp)).padding(horizontal=5.dp),color=Color.White,lineHeightMultiplier=1.4f,cssLineBox=true)
                 else YText(number,11,Modifier.padding(start=6.dp,top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
                 if(!future&&day.level>0)Row(Modifier.align(Alignment.TopEnd).padding(end=5.dp,top=7.dp),horizontalArrangement=Arrangement.spacedBy(1.5.dp)){repeat(day.level){Box(Modifier.size(5.dp).background(Color(0xffc8925a),CircleShape))}}
-                if(amount!=null)CellAmount(amount,if(day.over)t.accent else t.ink,11,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=3.dp,end=3.dp,bottom=6.dp),TextAlign.Center,FontWeight.Medium)
+                if(amount!=null)CellAmount(amount,if(day.over)t.accent else t.ink,12,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=2.dp,end=2.dp,bottom=6.dp),TextAlign.Center,FontWeight.Medium)
             }
         }
         else->{
@@ -309,7 +324,7 @@ private fun compactAmount(currency:Currency,minor:Long):String {
                     YText(number,11,Modifier.padding(start=4.dp,top=6.dp).then(if(today)Modifier.drawBehind{drawLine(if(selected)t.soft else t.accent,Offset(0f,size.height),Offset(size.width,size.height),2.dp.toPx())} else Modifier),number=true,
                         color=if(selected)t.soft else if(today)t.ink else if(future)t.line else t.muted,lineHeightMultiplier=1.2f,cssLineBox=true)
                     if(amount!=null){
-                        CellAmount(amount,if(selected)(if(day.over)Color(0xfff3c4b6) else t.bg) else if(day.over)t.warm else t.ink,12,Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=13.dp),TextAlign.End)
+                        CellAmount(amount,if(selected)(if(day.over)Color(0xfff3c4b6) else t.bg) else if(day.over)t.warm else t.ink,12,Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start=1.dp,end=4.dp,bottom=13.dp),TextAlign.End)
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=6.dp).height(4.dp).background(track).border(.5.dp,trackLine)){
                             Box(Modifier.fillMaxWidth(day.fraction.coerceAtLeast(.04f)).fillMaxHeight().background(bar))
                         }

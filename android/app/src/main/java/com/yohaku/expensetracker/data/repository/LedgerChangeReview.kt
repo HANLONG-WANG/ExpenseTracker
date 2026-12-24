@@ -89,9 +89,10 @@ suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):Ledger
     return review.copy(statementTrial=trial,affectedDeclarations=trial.affectedDeclarations)
 }
 
-private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:EntryDraft):LedgerChangeReview=db.withTransaction {
+private suspend fun LedgerRepository.prepareEntryReview(bookId:String,input:EntryDraft):LedgerChangeReview=db.withTransaction {
     val book=dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
     val snapshot=snapshot(book).first()
+    val draft=snapshot.keepCardPurchase(input)
     val prepared=prepareEntryDraft(snapshot,draft)
     val change=withMedia(prepared,draft)
     val e=change.event;val replaced=change.replaced
@@ -112,8 +113,8 @@ private suspend fun LedgerRepository.prepareEntryReview(bookId:String,draft:Entr
     val balances=snapshot.accounts.mapNotNull{a->val before=snapshot.balance(a);val after=next.balance(a);if(before==after)null else AccountBalanceChange(a,before,after)}
     fun income(s:BookSnapshot,month:String)=s.visibleEvents.filter{it.kind==EntryKind.INCOME.name&&it.date.startsWith(month)}.sumOf{it.baseMinor}
     val impacts=months.mapIndexed{index,month->
-        val before=snapshot.budgetProjection(month);val after=next.budgetProjection(month)
-        EntryImpact(month,Currency.valueOf(book.currency),snapshot.monthExpense(month),next.monthExpense(month),income(snapshot,month),income(next,month),if(index==0)balances else emptyList(),before.spentMinor,after.spentMinor,before.reserveMinor,after.reserveMinor,if(index==0)snapshot.friendChanges(next)else emptyList())
+        val before=snapshot.budgetHeadline(month);val after=next.budgetHeadline(month)
+        EntryImpact(month,Currency.valueOf(book.currency),snapshot.monthExpense(month),next.monthExpense(month),income(snapshot,month),income(next,month),if(index==0)balances else emptyList(),before.spentMinor,after.spentMinor,before.knownReserveMinor,after.knownReserveMinor,if(index==0)snapshot.friendChanges(next)else emptyList(),before.unknownCount,after.unknownCount)
     }
     val purchase=original?:change.before?.takeIf{it.kind==EntryKind.EXPENSE.name}
     val nextPurchase=if(original!=null)original else e.takeIf{it.kind==EntryKind.EXPENSE.name}

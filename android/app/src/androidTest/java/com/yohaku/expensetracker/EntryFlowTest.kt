@@ -267,7 +267,7 @@ class EntryFlowTest {
             ui.onNodeWithTag("refund-source").performScrollTo()
             if(InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.fontScale==1f) {
                 val box=ui.onNodeWithTag("refund-source").getUnclippedBoundsInRoot()
-                val expected=when(theme){"magazine"->122.2f;"journal"->130.2f;else->126.2f}
+                val expected=when(theme){"magazine"->126.2f;"journal"->134.2f;else->130.2f}
                 assertEquals(expected,(box.bottom-box.top).value,1f)
             }
             refundShot("$theme-$language-refund-form")

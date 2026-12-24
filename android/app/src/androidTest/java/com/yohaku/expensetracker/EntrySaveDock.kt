@@ -1,7 +1,9 @@
 package com.yohaku.expensetracker
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -28,3 +30,6 @@ internal fun ComposeTestRule.entryAction(tag:String):SemanticsNodeInteraction {
     if(onAllNodes(hasTestTag(tag) and hasAnyAncestor(hasScrollAction())).fetchSemanticsNodes().isNotEmpty())node.performScrollTo()
     return node
 }
+
+/** Clicks the switch or checkbox at the end of a toggle row; the middle of the row may be the mark that opens its note. */
+internal fun SemanticsNodeInteraction.clickToggle()=performTouchInput{click(Offset(width-14.dp.toPx(),height/2f))}

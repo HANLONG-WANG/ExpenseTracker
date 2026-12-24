@@ -16,7 +16,8 @@ import java.util.UUID
 data class AccountBalanceChange(val account:AccountEntity,val before:Long,val after:Long)
 data class BudgetBalanceChange(val before:Long,val after:Long)
 data class EntryImpact(val month:String,val currency:Currency,val expenseBefore:Long,val expenseAfter:Long,val incomeBefore:Long,val incomeAfter:Long,val balances:List<AccountBalanceChange>,val budgetExpenseBefore:Long=expenseBefore,val budgetExpenseAfter:Long=expenseAfter,
-    val reserveBefore:Long?=0,val reserveAfter:Long?=0,val friendChanges:List<FriendBalanceChange> = emptyList()){
+    /** What is still to pay as far as its amount is known; the unknown counts say how many costs are missing from it. */
+    val reserveBefore:Long=0,val reserveAfter:Long=0,val friendChanges:List<FriendBalanceChange> = emptyList(),val unknownBefore:Int=0,val unknownAfter:Int=0){
     fun remainingBudget(currentMonth:String,budgetMinor:Long?):BudgetBalanceChange? =
         if(month==currentMonth&&budgetMinor!=null)BudgetBalanceChange(Math.subtractExact(budgetMinor,budgetExpenseBefore),Math.subtractExact(budgetMinor,budgetExpenseAfter)) else null
 }
@@ -70,9 +71,9 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
         val balances=accounts.mapNotNull{a->val before=balance(a);val after=next.balance(a);if(before==after)null else AccountBalanceChange(a,before,after)}
         fun income(s:BookSnapshot,month:String)=s.visibleEvents.filter{it.date.startsWith(month)&&it.kind==EntryKind.INCOME.name}.sumOf{it.baseMinor}
         return months.mapIndexed{index,month->
-            val before=budgetProjection(month);val after=next.budgetProjection(month)
+            val before=budgetHeadline(month);val after=next.budgetHeadline(month)
             EntryImpact(month,Currency.valueOf(book.currency),monthExpense(month),next.monthExpense(month),income(this,month),income(next,month),
-                if(index==0)balances else emptyList(),before.spentMinor,after.spentMinor,before.reserveMinor,after.reserveMinor,if(index==0)friendChanges(next)else emptyList())
+                if(index==0)balances else emptyList(),before.spentMinor,after.spentMinor,before.knownReserveMinor,after.knownReserveMinor,if(index==0)friendChanges(next)else emptyList(),before.unknownCount,after.unknownCount)
         }
     }
     fun entryAccounts(kind:EntryKind,preservedId:String?=null)=accounts.filter{(it.active||it.id==preservedId)&&(kind!=EntryKind.INCOME||!AccountType.valueOf(it.type).debt)}

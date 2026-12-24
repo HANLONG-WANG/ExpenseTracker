@@ -56,6 +56,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun BookSnapshot.hasImages(d:EntryDraft)=d.receiptFileIds.isNotEmpty()||files.any{it.id in d.attachmentIds&&it.mime.startsWith("image/")}
+
+internal class EntryPhotoOption(val original:Boolean,val byDefault:Boolean,val onChange:(Boolean)->Unit)
+
+/** Before the first image there is nothing to put the choice under, so the form keeps it with its secondary options. */
+@Composable internal fun firstPhotoOption(s:BookSnapshot,d:EntryDraft,vm:AppViewModel):EntryPhotoOption? {
+    val byDefault=vm.photoSaveOriginal.collectAsStateWithLifecycle().value?:return null
+    val option by vm.mediaImportOption.collectAsStateWithLifecycle()
+    if(s.hasImages(d))return null
+    return EntryPhotoOption(option?.takeIf{it.session==d.mediaSession}?.preserveOriginal?:byDefault,byDefault){vm.setMediaImportOption(d.mediaSession,it)}
+}
+
+@Composable internal fun photoStorageInfo()=word("关闭时会压缩之后导入的图片，节省空间；已导入的图片不变。","オフにすると、これから取り込む画像を圧縮します。取り込み済みの画像は変わりません。")
+
 @Composable internal fun EntryMediaPanel(s:BookSnapshot,d:EntryDraft,vm:AppViewModel) {
     val context=LocalContext.current
     val camera=LocalReceiptCamera.current
@@ -69,7 +83,6 @@ import kotlinx.coroutines.withContext
     val receipts=rememberLauncherForActivityResult(MediaPickerContract("image/*",word("选择小票图片应用","レシート画像を選ぶアプリ"))){uris->vm.importFiles(context,s.book.id,uris,true)}
     var preview by rememberSaveable(d.mediaSession){mutableStateOf<String?>(null)}
     val ready=!busy&&preserveOriginal!=null
-    val images=d.receiptFileIds.isNotEmpty()||s.files.any{it.id in d.attachmentIds&&it.mime.startsWith("image/")}
     Column(Modifier.fillMaxWidth().testTag("entry-media"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Row(Modifier.height(IntrinsicSize.Min).testTag("entry-media-tools"),horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             if(camera!=null)YTool("camera",word("拍小票","レシート撮影"),{camera(s.book.id,ReceiptTarget.Draft(d.mediaSession))},Modifier.weight(1f).fillMaxHeight().testTag("media-take-receipt"),ready)
@@ -89,8 +102,7 @@ import kotlinx.coroutines.withContext
         if(d.attachmentIds.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
             d.attachmentIds.forEach{id->s.files.find{it.id==id}?.let{file->MediaFileRow(vm.repository,file,{preview=id},if(busy)null else ({vm.changeEntry(s.book.id,d.copy(attachmentIds=d.attachmentIds-id))}))}}
         }
-        if(images&&preserveOriginal!=null)YToggle(word("之后的图片原样保存","以後の画像をそのまま保存"),preserveOriginal,{vm.setMediaImportOption(d.mediaSession,it)},Modifier.testTag("media-preserve-original"),enabled=!busy,
-            info=word("关闭时会压缩之后导入的图片，节省空间；已导入的图片不变。","オフにすると、これから取り込む画像を圧縮します。取り込み済みの画像は変わりません。"))
+        if(s.hasImages(d)&&preserveOriginal!=null)YToggle(word("之后的图片原样保存","以後の画像をそのまま保存"),preserveOriginal,{vm.setMediaImportOption(d.mediaSession,it)},Modifier.testTag("media-preserve-original"),enabled=!busy,info=photoStorageInfo())
     }
     d.id?.let { ReceiptProducts(s,it,vm) }
     preview?.let{id->s.files.find{it.id==id}?.let{file->MediaPreview(vm.repository,file,{preview=null},if(id in d.receiptFileIds)d.receiptFileIds.mapNotNull{key->s.files.find{it.id==key}}else d.attachmentIds.mapNotNull{key->s.files.find{it.id==key}})}}

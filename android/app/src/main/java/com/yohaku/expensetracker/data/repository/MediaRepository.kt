@@ -139,9 +139,10 @@ internal suspend fun LedgerRepository.withMedia(change:PreparedLedgerChange,draf
     val bookId=change.event.bookId
     require(draft.attachmentIds.distinct()==draft.attachmentIds&&draft.receiptFileIds.distinct()==draft.receiptFileIds)
     val staged=dao.stagedMedia(bookId,draft.mediaSession).map{it.fileId}.toSet()
-    val existing=dao.attachments(bookId,change.event.id).map{it.fileId}.toSet()
-    val receipt=dao.receipt(bookId,change.event.id)
-    val oldImages=receipt?.let{dao.receiptImages(bookId,it.id,it.revision).map{image->image.fileId}.toSet()}.orEmpty()
+    // A merged half may hand its files over to the record that stays.
+    val owners=listOfNotNull(change.event.id,change.replaced?.id)
+    val existing=owners.flatMap{dao.attachments(bookId,it)}.map{it.fileId}.toSet()
+    val oldImages=owners.mapNotNull{dao.receipt(bookId,it)}.flatMap{dao.receiptImages(bookId,it.id,it.revision)}.map{it.fileId}.toSet()
     draft.attachmentIds.forEach{id->require(id in staged||id in existing);require(dao.file(bookId,id)!=null)}
     draft.receiptFileIds.forEach{id->require(id in staged||id in oldImages);require(dao.file(bookId,id)?.mime?.startsWith("image/")==true)}
     return change.copy(media=PreparedMedia(draft.mediaSession,draft.attachmentIds,draft.receiptFileIds))

@@ -110,6 +110,14 @@ class CategoryManagementFlowTest {
                 shot("$theme-$language-merge");tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.none{it.id==child}==true&&!vm.busy.value}
                 assertEquals(target,current()!!.events.single().categoryId);assertEquals(1000L,current()!!.budgetLimit("2026-10",target));assertNull(vm.error.value)
+                // With nowhere left to move the records, deleting says so and offers a way on.
+                tap("category-manage-parent-$parent");tap("category-delete");ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()};tap("confirm-category-operation")
+                ui.waitUntil(10000){current()?.categories?.none{it.id==parent}==true&&!vm.busy.value}
+                tap("category-manage-parent-$target");tap("category-delete");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-blocked").fetchSemanticsNodes().isNotEmpty()}
+                shot("$theme-$language-delete-blocked");tap("category-operation-create")
+                ui.onNodeWithTag("category-name").performTextInput("外出");tap("category-editor-save")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-preview").fetchSemanticsNodes().isNotEmpty()}
+                tap("sheet-close");tap("sheet-close")
             }
         }finally{vm.viewModelScope.cancel();scope.cancel();db.close();path.delete()}
     }

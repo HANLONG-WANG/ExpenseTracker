@@ -49,9 +49,9 @@ fun BookSnapshot.monthExpense(month:String):Long {
 private fun BookSnapshot.changedImpact(event:EventEntity,next:BookSnapshot):EntryImpact {
     val month=settlements.find{it.eventId==event.id}?.originalEventId?.let{id->events.first{it.id==id}.date.take(7)} ?: event.date.take(7)
     fun income(s:BookSnapshot)=s.visibleEvents.filter{it.kind==EntryKind.INCOME.name&&it.date.startsWith(month)}.sumOf{it.baseMinor}
-    val before=budgetProjection(month);val after=next.budgetProjection(month)
+    val before=budgetHeadline(month);val after=next.budgetHeadline(month)
     return EntryImpact(month,Currency.valueOf(book.currency),monthExpense(month),next.monthExpense(month),income(this),income(next),
-        accounts.mapNotNull{a->val b=balance(a);val n=next.balance(a);if(b==n)null else AccountBalanceChange(a,b,n)},before.spentMinor,after.spentMinor,before.reserveMinor,after.reserveMinor)
+        accounts.mapNotNull{a->val b=balance(a);val n=next.balance(a);if(b==n)null else AccountBalanceChange(a,b,n)},before.spentMinor,after.spentMinor,before.knownReserveMinor,after.knownReserveMinor,unknownBefore=before.unknownCount,unknownAfter=after.unknownCount)
 }
 
 suspend fun LedgerRepository.previewSettlement(bookId:String,input:SettlementConfirmation):SettlementImpact=db.withTransaction {

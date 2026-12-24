@@ -112,7 +112,7 @@ internal fun receiptCurrencyText(value:String,currency:String):String {
     var editor by rememberSaveable(receipt.id){mutableStateOf(false)}
     if(document==null)YLink(word("填写商品明细","商品明細を入力"),{editor=true},Modifier.testTag("receipt-edit-items"))
     else {
-        ThemeSection(word("买过的东西","買ったもの"),word("编辑","編集"),{editor=true})
+        ThemeSection(word("买过的东西","買ったもの"),word("编辑","編集"),{editor=true},linkTag="receipt-edit-items")
         val totals=receiptTotals(record,FileMoney(event.currency,Money(Currency.valueOf(event.currency),event.amountMinor).decimal.toPlainString()))
         ReceiptPaper {
             if(event.revision!=record.record_revision||receipt.revision!=record.receipt_revision)YText(word("记录或图片在整理后有变化，请核对明细","整理後に記録か画像が変わっています。明細を確認してください"),12,color=LocalYohaku.current.warm)

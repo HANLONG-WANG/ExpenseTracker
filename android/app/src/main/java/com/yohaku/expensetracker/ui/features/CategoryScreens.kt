@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
     var name by remember(original?.id){mutableStateOf(original?.name?:initialName)}
     var parent by remember(original?.id,parentId){mutableStateOf(parentId)}
     var saving by remember(original?.id){mutableStateOf(false)}
+    var creating by remember(original?.id){mutableStateOf(false)}
     var icon by remember(original?.id){mutableStateOf(original?.icon)}
     var picked by remember(original?.id){mutableStateOf(original!=null)}
     var picking by remember(original?.id){mutableStateOf(false)}
@@ -48,7 +49,8 @@ import kotlinx.coroutines.flow.first
     val shown=chosen?:parentIcon?:DEFAULT_CATEGORY_ICON
     if(picking){CategoryIconSheet(name.trim(),shown,parentCategory?.name,{icon=it;picked=true;picking=false},{icon=null;picked=true;picking=false},{picking=false});return}
     suspend fun write(underParent:String?)=vm.repository.saveCategory(s.book.id,name,kind,underParent,original?.id,original?.favorite?:false,CategoryIconChoice.Set(chosen))
-    operation?.let{op->if(original!=null){CategoryOperationSheet(s,original,vm,op,parent,onBack={operation=null},onDone=onClose,also=if(op==CategoryOperation.REPARENT)({write(parent)})else null);return}}
+    if(creating){CategoryEditor(s,kind,null,null,vm,{creating=false});return}
+    operation?.let{op->if(original!=null){CategoryOperationSheet(s,original,vm,op,parent,onBack={operation=null},onDone=onClose,onCreate={creating=true},also=if(op==CategoryOperation.REPARENT)({write(parent)})else null);return}}
     val hasChildren=original!=null&&s.categories.any{it.parentId==original.id}
     YSheet(if(original==null)word("新建分类","カテゴリを作成") else word("编辑分类","カテゴリを編集"),onClose) {
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)){

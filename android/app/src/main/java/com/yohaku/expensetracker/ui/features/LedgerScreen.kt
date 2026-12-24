@@ -125,7 +125,8 @@ import java.time.YearMonth
     val entries=remember(matches){matches.keys.toList()}
     val rows=rememberTransactionRows(s,entries,account,byDay=true)
     val productHits=remember(matches){matches.mapNotNull{(e,m)->m.products.takeIf{it.isNotEmpty()}?.let{e.id to it}}.toMap()}
-    fun clearFilters(){account=null;category=null;period="ALL";from=YearMonth.from(today).atDay(1).toString();to=today.toString();dateOwner=null}
+    fun clearPeriod(){period="ALL";from=YearMonth.from(today).atDay(1).toString();to=today.toString();dateOwner=null}
+    fun clearFilters(){account=null;category=null;clearPeriod()}
     LazyPage(head,s.book.id,modifier,top={
         YPageHeader(pageName("ledger"))
         LedgerViewTabs(calendar){calendar=it;dateOwner=null}
@@ -134,7 +135,7 @@ import java.time.YearMonth
         val chips=listOfNotNull(
             account?.let{id->LedgerFilter("account",s.accounts.firstOrNull{it.id==id}?.name.orEmpty()){account=null}},
             category?.let{id->LedgerFilter("category",s.path(id)){category=null}},
-            if(calendar||period=="ALL")null else LedgerFilter("period",if(period=="MONTH")word("本月","今月")else "$from – $to"){period="ALL";dateOwner=null})
+            if(calendar||period=="ALL")null else LedgerFilter("period",if(period=="MONTH")word("本月","今月")else "$from – $to",::clearPeriod))
         val filterButton=@Composable{LedgerFilterButton(chips.size,filtersOpen){filtersOpen=!filtersOpen}}
         if(calendar)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){LedgerFilterChips(chips,null)};filterButton()}
         else {

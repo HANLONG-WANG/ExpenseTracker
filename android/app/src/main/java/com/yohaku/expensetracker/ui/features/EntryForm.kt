@@ -32,7 +32,7 @@ import java.time.temporal.ChronoUnit
 /** What still blocks saving, shown beside the field that needs it. */
 private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
 
-@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},bookName:String?=null) {
+@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},bookName:String?=null) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
     val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
     val price=d.priceCurrency(accountCurrency)
@@ -112,7 +112,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
         if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity)
         mediaContent()
         val noBudget=word("不计入预算","予算に含めない")
-        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},listOfNotNull(noBudget.takeIf{d.budgetExcluded},d.cardBillingMonth?.takeIf{card}?.let{word("归属 $it 期","$it 締め")})) {
+        EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},listOfNotNull(noBudget.takeIf{d.budgetExcluded},d.cardBillingMonth?.takeIf{card}?.let{word("归属 $it 期","$it 締め")}),photoOption) {
             if(d.kind==EntryKind.EXPENSE)BudgetExcludedToggle(d.budgetExcluded,topDivider=false){onChange(d.copy(budgetExcluded=it))}
             if(card)CardBillingMonthField(s,d,onChange)
         }
@@ -150,11 +150,12 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
     val linked=s.occurrences.filter{it.status=="COMPLETED"&&it.id!=d.occurrenceId}.mapNotNull{it.eventId}.toSet()
     val all=remember(s.visibleEvents,linked,day){s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.id !in linked}.sortedBy{kotlin.math.abs(ChronoUnit.DAYS.between(day,LocalDate.parse(it.date)))}}
     val matches=all.filter{e->query.isBlank()||listOf(e.merchant,s.path(e.categoryId),e.date,s.accountMoney(e).display()).any{normalizedSearchText(it).contains(normalizedSearchText(query))}}
+    var shown by rememberSaveable(d.mediaSession,query){mutableIntStateOf(30)}
     if(all.isNotEmpty())YSearch(word("搜索支出","支出を検索"),query,{query=it})
     if(matches.isEmpty())YEmpty(if(all.isEmpty())word("还没有可关联的支出","関連付けられる支出がありません")else word("没有匹配的支出","一致する支出がありません"))
     Column(Modifier.selectableGroup().testTag("occurrence-link-choices")) {
-        // The nearest ones cover ordinary cases; search reaches the rest.
-        matches.take(30).forEach{e->EntryChoiceRow(e.merchant.ifBlank{s.path(e.categoryId)},e.date+" · "+s.accounts.firstOrNull{it.id==e.accountId}?.name.orEmpty(),s.accountMoney(e).display(),e.id==d.occurrenceLinkEventId,{onSelect(e.id)},Modifier.testTag("occurrence-link-${e.id}"))}
+        matches.take(shown).forEach{e->EntryChoiceRow(e.merchant.ifBlank{s.path(e.categoryId)},e.date+" · "+s.accounts.firstOrNull{it.id==e.accountId}?.name.orEmpty(),s.accountMoney(e).display(),e.id==d.occurrenceLinkEventId,{onSelect(e.id)},Modifier.testTag("occurrence-link-${e.id}"))}
+        if(matches.size>shown)YLink(word("继续显示，还有 ${matches.size-shown} 笔","さらに表示（残り ${matches.size-shown} 件）"),{shown+=30},Modifier.testTag("occurrence-link-more"),arrow=false)
     }
 }
 

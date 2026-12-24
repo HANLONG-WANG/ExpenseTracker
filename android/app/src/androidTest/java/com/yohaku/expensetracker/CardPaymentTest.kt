@@ -243,4 +243,26 @@ class CardPaymentTest {
             }finally{db.close()}
         }
     }
+    @Test fun mergingAReceivedPaymentWithAnInstallmentPurchaseKeepsThePurchaseAndItsPlan()=runBlocking {
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try {
+            val v=setup(db);val r=v.repo
+            val split=r.saveEntry(v.book,v.draft("3000",choice="INSTALLMENT",periods="3"))
+            val salary=r.saveCategory(v.book,"収入",EntryKind.INCOME,null)
+            val received=r.saveEntry(v.book,EntryDraft(kind=EntryKind.INCOME,accountId=v.bank,categoryId=salary,amount="3000",date="2026-10-15",merchant="チャージ"))
+            val before=db.financialDao().graph(v.book).first()!!;val s=v.snapshot()
+            val draft=s.convertedTransferDraft(s.events.single{it.id==received}).let{s.withTransferCounterpart(it,s.transferCounterparts(it).single())}
+            val review=r.previewEntry(v.book,draft)
+            assertEquals(received,review.change.replaced!!.id)
+            assertEquals(split,r.commitEntryReview(v.book,review))
+            val after=v.snapshot();val transfer=after.visibleEvents.single()
+            assertEquals(EntryKind.TRANSFER.name,transfer.kind);assertEquals("INSTALLMENT",transfer.cardPaymentMode);assertEquals(3,transfer.cardPaymentPeriods);assertEquals("チャージ",transfer.merchant)
+            assertNotNull(after.events.single{it.id==received}.deletedAt)
+            assertEquals(3000L,after.balance(after.accounts.first{it.id==v.card}));assertEquals(23000L,after.balance(after.accounts.first{it.id==v.bank}))
+            val graph=db.financialDao().graph(v.book).first()!!
+            assertEquals(before.plans.single{it.active}.id,graph.plans.single{it.active}.id)
+            fun bills(f:FinancialGraph)=f.bills.filter{it.active}.sortedBy{it.number}.map{it.date to it.principalMinor}
+            assertEquals(bills(before),bills(graph))
+        }finally{db.close()}
+    }
 }

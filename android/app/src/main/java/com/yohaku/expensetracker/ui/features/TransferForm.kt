@@ -32,11 +32,22 @@ import com.yohaku.expensetracker.ui.haptics.*
     var menu by remember{mutableStateOf<String?>(null)}
     var manualRate by rememberSaveable(d.mediaSession){mutableStateOf(d.manualRate.isNotBlank()&&d.referenceRates.isEmpty())}
     fun change(value:EntryDraft)=vm.changeEntry(s.book.id,value)
+    // Opening a saved transfer keeps its amounts; only an edit makes the still open side need the rate again.
+    var stale by rememberSaveable(d.mediaSession){mutableStateOf<String?>(null)}
+    fun edited(next:EntryDraft,changed:String?=null){stale=if(d.id!=null&&next.manualRate.isBlank())staleTransferSide(next,changed)else null}
+    fun changeSide(next:EntryDraft,side:String) {edited(next,side);vm.changeTransferAmount(s.book.id,next,source,target,if(side=="FROM")"TO" else "FROM")}
+    fun changeAccounts(fromId:String?,toId:String?) {
+        val next=s.withTransferAccounts(d,fromId,toId)
+        stale=if(d.id==null)null else if(next.amount.isBlank())"FROM" else if(next.toAmount.isBlank())"TO" else null
+        change(next)
+    }
+    fun rateDay(next:EntryDraft){if(d.id!=null&&d.referenceRates.isNotEmpty())stale=staleTransferSide(next);change(next)}
     /** Rates, amounts and fees move the side that is still open; one currency needs no rate at all. */
     fun changeAmounts(next:EntryDraft){
         if(!knownPair)change(next)
         else if(!different)change(followSameCurrencyAmount(d,next,source))
         else {
+            edited(next)
             val direction=when{next.fromConfirmed->"TO";next.toConfirmed->"FROM";else->next.estimateDirection}
             change(if(next.manualRate.isNotBlank()||d.manualRate.isNotBlank())refreshTransferEstimate(next,source,target,direction)else next)
         }
@@ -61,30 +72,31 @@ import com.yohaku.expensetracker.ui.haptics.*
         TransferPair({
             YSelectTrigger(fromLabel,menu=="from",{menu=if(menu=="from")null else "from"},word("转出","出金"),if(from?.type==AccountType.CREDIT.name)word("计入该卡账单，不计消费。","カードの請求に計上し、支出には含めません。")else null){YText(from?.name?:word("选择账户","口座を選ぶ"),t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.4f,cssLineBox=true)}
             YField(word("转出金额","出金額")+" · "+(from?.currency?:"—"),d.amount,{value->
-                if(knownPair&&different)vm.changeTransferAmount(s.book.id,d.copy(amount=value),source,target,"TO")else changeAmounts(d.copy(amount=value))
+                if(knownPair&&different)changeSide(d.copy(amount=value),"FROM")else changeAmounts(d.copy(amount=value))
             },Modifier.focusRequester(fromFocus).testTag("transfer-from-amount"),numeric=true,compactNumber=true,displayLabel=from?.currency?:word("金额","金額"))
             missing("from",d.amount)
-            YToggle(word("已转出","出金済み"),d.fromConfirmed,{change(d.copy(fromConfirmed=it))},Modifier.testTag("transfer-from-confirmed"))
+            YToggle(word("已转出","出金済み"),d.fromConfirmed,{stale=null;change(d.copy(fromConfirmed=it))},Modifier.testTag("transfer-from-confirmed"))
         },{
             YSelectTrigger(toLabel,menu=="to",{menu=if(menu=="to")null else "to"},word("转入","入金")){YText(to?.name?:word("选择账户","口座を選ぶ"),t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.4f,cssLineBox=true)}
             if(following&&!separateArrival)TransferArrival(d.toAmount.ifBlank{"0"}.let{runCatching{Money.parse(it,target).display()}.getOrDefault("—")},to?.currency.orEmpty()){separateArrival=true}
             else YField(word("到账金额","入金額")+" · "+(to?.currency?:"—"),d.toAmount,{value->
-                if(knownPair&&different)vm.changeTransferAmount(s.book.id,d.copy(toAmount=value),source,target,"FROM")else change(d.copy(toAmount=value))
+                if(knownPair&&different)changeSide(d.copy(toAmount=value),"TO")else change(d.copy(toAmount=value))
             },Modifier.focusRequester(toFocus).testTag("transfer-to-amount"),numeric=true,compactNumber=true,displayLabel=(to?.currency?:word("金额","金額"))+if(different&&!d.toConfirmed)word(" · 预计"," · 見込み")else "")
             missing("to",d.toAmount)
-            YToggle(word("已到账","入金済み"),d.toConfirmed,{change(d.copy(toConfirmed=it))},Modifier.testTag("transfer-to-confirmed"))
+            YToggle(word("已到账","入金済み"),d.toConfirmed,{stale=null;change(d.copy(toConfirmed=it))},Modifier.testTag("transfer-to-confirmed"))
         },onSwap={
             // A card only pays out, so it can never become the receiving side.
-            change(s.withTransferAccounts(d,d.toAccountId,d.accountId))
+            changeAccounts(d.toAccountId,d.accountId)
         }.takeIf{targets.any{it.id==d.accountId}&&eligible.any{it.id==d.toAccountId}})
         when(menu) {
-            "from"->ThemedSelectMenu(fromLabel,d.accountId,eligible.map{it.id as String? to it.name},{id->menu=null;change(s.withTransferAccounts(d,id,d.toAccountId.takeIf{it!=id}))},columns=2)
-            "to"->ThemedSelectMenu(toLabel,d.toAccountId,targets.filter{it.id!=from?.id}.map{it.id as String? to it.name},{id->menu=null;change(s.withTransferAccounts(d,d.accountId,id))},columns=2)
+            "from"->ThemedSelectMenu(fromLabel,d.accountId,eligible.map{it.id as String? to it.name},{id->menu=null;changeAccounts(id,d.toAccountId.takeIf{it!=id})},columns=2)
+            "to"->ThemedSelectMenu(toLabel,d.toAccountId,targets.filter{it.id!=from?.id}.map{it.id as String? to it.name},{id->menu=null;changeAccounts(d.accountId,id)},columns=2)
         }
         if(eligible.none{sourceAccount->targets.any{it.id!=sourceAccount.id}})YButton(word("添加资金账户","資金口座を追加"),onAccount,primary=true)
         if(knownPair&&different) {
             val reference=rememberReferenceRate(vm.referenceRates,source,target,d.referenceQueryDate?:d.date,listOf(d.amount,d.toAmount,d.fromConfirmed,d.toConfirmed,d.feeAmount,d.feePosition,d.feeCurrency,d.feeAccountAmount)){q->
-                if(d.id==null)followReferenceTransfer(d,source,target,q)?.let(::change)}
+                val next=if(stale!=null||d.id==null||converting)followReferenceTransfer(d,source,target,q,stale)else null
+                if(next!=null){stale=null;change(next)}}
             val ratio=runCatching{exchangeRate(Money.parse(d.amount,source),Money.parse(d.toAmount,target))}.getOrNull()
             CurrencyEntryNote {
                 ReferenceRateRow(reference,source,target,ratio?.takeIf{d.fromConfirmed&&d.toConfirmed||d.referenceRates.isEmpty()}?.let{word("综合","総合")+" 1 ${source.name} = ${it.toPlainString()} ${target.name}"},
@@ -95,18 +107,18 @@ import com.yohaku.expensetracker.ui.haptics.*
                 if(manualRate) {
                     YField(word("手填汇率","手入力レート")+" · 1 ${source.name} = ${target.name}",d.manualRate,{changeAmounts(d.copy(manualRate=it,rateSource="manual",rateDate=d.referenceQueryDate?:d.date,referenceExpectedFromMinor=null,referenceExpectedToMinor=null,referenceRates=emptyList()))},Modifier.testTag("transfer-manual-rate"),numeric=true,
                         info=word("只推算还没确认的一端，已确认的金额不会改变。","未確認の側だけを計算し、確認済みの金額は変わりません。"))
-                    YDateFields(listOf(YDateField("referenceQueryDate",word("汇率日期","レートの日付"),d.referenceQueryDate?:d.date)),owner,{owner=it},{_,value->change(d.copy(referenceQueryDate=value))},group="rate-date")
+                    YDateFields(listOf(YDateField("referenceQueryDate",word("汇率日期","レートの日付"),d.referenceQueryDate?:d.date)),owner,{owner=it},{_,value->rateDay(d.copy(referenceQueryDate=value))},group="rate-date")
                 }
             }
         }
         if(from?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,::change)
         val dates=listOf(YDateField("date",if(d.fromConfirmed)word("转出日","出金日")else word("预计转出日","出金予定日"),d.date,upcoming=!d.fromConfirmed),YDateField("toDate",if(d.toConfirmed)word("到账日","入金日")else word("预计到账日","入金予定日"),d.toDate,upcoming=!d.toConfirmed))
-        YDateFields(dates,owner,{owner=it},{index,value->change(if(index=="date")d.copy(date=value,toDate=if(d.toDate==d.date)value else d.toDate,feeDate=if(d.feeDate==d.date)value else d.feeDate)else d.copy(toDate=value))})
+        YDateFields(dates,owner,{owner=it},{index,value->if(index=="date")rateDay(d.copy(date=value,toDate=if(d.toDate==d.date)value else d.toDate,feeDate=if(d.feeDate==d.date)value else d.feeDate))else change(d.copy(toDate=value))})
         EntryDateNotice(s,d,::change,onRules)
         TransferFeeFields(s,d,from,to,s.accounts.filter{it.active||it.id==original?.takeIf{o->o.feePosition==TransferFeePosition.SEPARATE}?.feeAccountId},owner,{owner=it},::change,::changeAmounts)
         YField(word("名称","名称"),d.merchant,{change(d.copy(merchant=it))})
         EntryMediaPanel(s,d,vm)
-        EntryNotes(d.id,d.note,{change(d.copy(note=it))},listOfNotNull(d.cardBillingMonth?.takeIf{from?.type==AccountType.CREDIT.name}?.let{word("归属 $it 期","$it 締め")})){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,::change)}
+        EntryNotes(d.id,d.note,{change(d.copy(note=it))},listOfNotNull(d.cardBillingMonth?.takeIf{from?.type==AccountType.CREDIT.name}?.let{word("归属 $it 期","$it 締め")}),firstPhotoOption(s,d,vm)){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,::change)}
         val planned=!d.fromConfirmed&&!d.toConfirmed
         val direct=d.id==null&&!different&&d.feeAmount.isBlank()&&following
         EntrySaveArea(d.id!=null,busy,knownPair,::save,onCancel,if(!direct)word("预览并保存","確認して保存")else if(planned)word("保存为计划","予定として保存")else null,
@@ -144,11 +156,14 @@ import com.yohaku.expensetracker.ui.haptics.*
     val candidates=remember(s,d.id){s.transferCounterparts(d)}
     if(candidates.isEmpty())return
     val income=recorded.kind==EntryKind.INCOME.name
+    val near=5
+    var all by rememberSaveable(d.mediaSession){mutableStateOf(candidates.drop(near).any{it.id==d.replacesEventId})}
     Column(Modifier.selectableGroup().testTag("transfer-counterparts")) {
         ThemeSection(if(income)word("转出这一端已经记成支出？","出金側を支出で記録済みですか？")else word("到账这一端已经记成收入？","入金側を収入で記録済みですか？"),
             info=word("选中后两笔合成一笔转账，流水核对的关联一并保留；被合并的那笔移入回收站。","選ぶと二件を一件の振替にまとめ、明細との照合も引き継ぎます。まとめた記録はごみ箱に移ります。"))
         EntryChoiceRow(word("没有，只改这一笔","いいえ、この記録だけ変更"),"",null,d.replacesEventId==null,{onSelect(null)},Modifier.testTag("transfer-counterpart-none"))
-        candidates.take(5).forEach{e->EntryChoiceRow(e.merchant.ifBlank{s.path(e.categoryId)},s.settlementByEvent.getValue(e.id).settlementDate+" · "+s.accounts.first{it.id==e.accountId}.name,s.accountMoney(e).display(),d.replacesEventId==e.id,{onSelect(e)},Modifier.testTag("transfer-counterpart-${e.id}"))}
+        (if(all)candidates else candidates.take(near)).forEach{e->EntryChoiceRow(e.merchant.ifBlank{s.path(e.categoryId)},s.settlementByEvent.getValue(e.id).settlementDate+" · "+s.accounts.first{it.id==e.accountId}.name,s.accountMoney(e).display(),d.replacesEventId==e.id,{onSelect(e)},Modifier.testTag("transfer-counterpart-${e.id}"))}
+        if(!all&&candidates.size>near)YLink(word("显示其余 ${candidates.size-near} 笔","ほかの ${candidates.size-near} 件を表示"),{all=true},Modifier.testTag("transfer-counterpart-more"),arrow=false)
         if(d.replacesEventId!=null)YText(word("保存后，被合并的记录会移入回收站。","保存すると、まとめた記録はごみ箱に移ります。"),12,Modifier.padding(top=8.dp),color=LocalYohaku.current.warm)
     }
 }
