@@ -59,9 +59,11 @@ import java.time.*
     val poolParts=vm.repository.json.decodeFromString<List<PoolTransferDraft>>(poolPartsJson)
     val poolBills=if(old.origin=="POOL")finance.bills.filter{it.active&&it.date>=effective&&(it.planId==old.id||poolInput(old)?.facts?.retained?.any{r->r.bill.id==it.id}==true)}.sortedBy{it.date}else emptyList()
     val overdueBills=if(old.origin=="POOL")finance.bills.filter{it.active&&it.planId==old.id&&it.date<effective&&!s.billOutstanding(it).settled}.sortedBy{it.date}else emptyList()
-    fun changePoolPart(index:Int,value:PoolTransferDraft){poolPartsJson=vm.repository.json.encodeToString(poolParts.mapIndexed{i,row->if(i==index)value else row})}
+    fun editPoolParts(change:(List<PoolTransferDraft>)->List<PoolTransferDraft>){poolPartsJson=vm.repository.json.edited(poolPartsJson,change)}
+    fun changePoolPart(id:String,change:PoolTransferDraft.()->PoolTransferDraft)=editPoolParts{now->now.map{if(it.billId==id)it.change()else it}}
     val laterClearings=arrangementLaterAllocations(s,finance,old,effective).filter{old.origin!="POOL"||it.billId in poolParts.map{p->p.billId}}
-    fun changeMove(index:Int,value:ClearingMoveDraft){movesJson=vm.repository.json.encodeToString(clearingMoves.mapIndexed{i,row->if(i==index)value else row})}
+    fun editMoves(change:(List<ClearingMoveDraft>)->List<ClearingMoveDraft>){movesJson=vm.repository.json.edited(movesJson,change)}
+    fun changeMove(index:Int,change:ClearingMoveDraft.()->ClearingMoveDraft)=editMoves{now->now.mapIndexed{i,row->if(i==index)row.change()else row}}
     val rows=remember(encoded){vm.repository.json.decodeFromString<List<ArrangementDateDraft>>(encoded)}
     val selected=FinanceMode.valueOf(mode)
     val revolving=selected in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)
@@ -229,16 +231,16 @@ import java.time.*
                 poolBills.forEach{bill->
                     val index=poolParts.indexOfFirst{it.billId==bill.id};val due=s.billOutstanding(bill)
                     YToggle(md(bill.date)+" · "+(due.principalMinor?.let{Money(currency,it).display()}?:word("本金未知","元金不明")),index>=0,{on->
-                        poolPartsJson=vm.repository.json.encodeToString(if(on)poolParts+PoolTransferDraft(bill.id,due.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty())else poolParts.filter{it.billId!=bill.id})
+                        editPoolParts{now->now.filter{it.billId!=bill.id}+listOfNotNull(PoolTransferDraft(bill.id,due.principalMinor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()).takeIf{on})}
                     },Modifier.testTag("pool-transfer-select-${bill.id}"))
                     if(index>=0)Column(Modifier.padding(start=16.dp).testTag("pool-transfer-part-${bill.id}"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         val part=poolParts[index]
-                        YField(word("转出本金","移す元金"),part.principal,{changePoolPart(index,part.copy(principal=it))},Modifier.testTag("pool-transfer-principal-$index"),numeric=true)
-                        if(treatment==OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name)FeeField(word("平台取消的费用","返済先が取り消す手数料"),part.cancelFee,{changePoolPart(index,part.copy(cancelFee=it))},Modifier.testTag("pool-transfer-fee-$index"))
+                        YField(word("转出本金","移す元金"),part.principal,{changePoolPart(bill.id){copy(principal=it)}},Modifier.testTag("pool-transfer-principal-$index"),numeric=true)
+                        if(treatment==OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name)FeeField(word("平台取消的费用","返済先が取り消す手数料"),part.cancelFee,{changePoolPart(bill.id){copy(cancelFee=it)}},Modifier.testTag("pool-transfer-fee-$index"))
                     }
                 }
                 poolParts.filter{part->poolBills.none{it.id==part.billId}}.forEach{part->
-                    ReviewWarning(word("选过的一笔账单已不能转出","選択済みの請求が移せなくなりました")){YLink(word("移除","選択から外す"),{poolPartsJson=vm.repository.json.encodeToString(poolParts-part)})}
+                    ReviewWarning(word("选过的一笔账单已不能转出","選択済みの請求が移せなくなりました")){YLink(word("移除","選択から外す"),{editPoolParts{now->now.filter{it.billId!=part.billId}}})}
                 }
                 YField(word("还没排期的本金转出","未予定の元金から移す額"),unbilled,{unbilled=it},Modifier.testTag("pool-transfer-unbilled"),numeric=true,placeholder=word("不转出","移さない"))
                 val moved=poolParts.sumOf{it.principal.minorOrNull(currency)?:0}+(unbilledMinor?:0)
@@ -255,12 +257,12 @@ import java.time.*
             if(byAmounts&&periods.isNotEmpty())Column(targets.at("periods"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 ThemeSection(word("每期金额","各回の金額"),word("重新按月排期","月ごとに並べ直す"),{reschedule{_,_->true}},linkTag="arrangement-generate")
                 periods.forEachIndexed{i,row->key(row.calendarId){
-                    fun changeRow(next:ArrangementDateDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k==i)next else r})}
-                    PeriodAmountRow(i+1,row.date,row.total,{changeRow(row.copy(total=it))},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
+                    fun changeRow(change:ArrangementDateDraft.()->ArrangementDateDraft){encoded=vm.repository.json.edited<List<ArrangementDateDraft>>(encoded){now->now.mapIndexed{k,r->if(k==i)r.change()else r}}}
+                    PeriodAmountRow(i+1,row.date,row.total,{changeRow{copy(total=it)}},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow(row.copy(date=v,typed=row.typed+"date"))},group="period-${row.calendarId}")
-                        YField(word("其中本金","うち元金"),row.principal,{changeRow(row.copy(principal=it))},Modifier.testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=word("未知","不明"))
-                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow(row.copy(fee=it))},Modifier.testTag("arrangement-manual-fee-$i"))
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow{copy(date=v,typed=typed+"date")}},group="period-${row.calendarId}")
+                        YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},Modifier.testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=word("未知","不明"))
+                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},Modifier.testTag("arrangement-manual-fee-$i"))
                     }
                 }}
                 ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")
@@ -269,7 +271,7 @@ import java.time.*
                 periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("arrangement-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
                     YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),owner,{owner=it},{j,v->
-                        encoded=vm.repository.json.encodeToString(rows.mapIndexed{k,r->if(k!=i)r else (if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)).copy(typed=r.typed+j)})},group="period-${row.calendarId}")
+                        encoded=vm.repository.json.edited<List<ArrangementDateDraft>>(encoded){now->now.mapIndexed{k,r->if(k!=i)r else (if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)).copy(typed=r.typed+j)}}},group="period-${row.calendarId}")
                 }}}
             }
             if(!merging&&!manual&&selected!=FinanceMode.SINGLE)FinancialFullDetails("arrangement-more",word("更多条件","その他の条件")) {
@@ -291,23 +293,23 @@ import java.time.*
                     fun text(n:Long)=Money(currency,n).decimal.toPlainString()
                     YText(payment.clearingDate?.let(::md).orEmpty()+word(" 已还 "," 返済 ")+Money(currency,total).display(),t.type.body+1,number=true)
                     val assigned=clearingMoves.withIndex().filter{it.value.allocationId==source.id}
-                    if(assigned.isEmpty())YSelect(word("算在哪期","充当先"),null,listOf(null to word("请选择","選択してください"))+options,{choice->if(choice!=null)movesJson=vm.repository.json.encodeToString(clearingMoves+ClearingMoveDraft(source.id,choice,text(source.principalMinor),text(source.interestMinor),text(source.feeMinor)))},Modifier.testTag("arrangement-clearing-target-${source.id}"))
+                    if(assigned.isEmpty())YSelect(word("算在哪期","充当先"),null,listOf(null to word("请选择","選択してください"))+options,{choice->if(choice!=null)editMoves{it+ClearingMoveDraft(source.id,choice,text(source.principalMinor),text(source.interestMinor),text(source.feeMinor))}},Modifier.testTag("arrangement-clearing-target-${source.id}"))
                     assigned.forEach{(index,move)->
-                        YSelect(word("算在哪期","充当先"),move.destination,listOf(null to word("请选择","選択してください"))+options,{changeMove(index,move.copy(destination=it))},Modifier.testTag("arrangement-clearing-destination-$index"))
+                        YSelect(word("算在哪期","充当先"),move.destination,listOf(null to word("请选择","選択してください"))+options,{changeMove(index){copy(destination=it)}},Modifier.testTag("arrangement-clearing-destination-$index"))
                         if(assigned.size>1) {
-                            YField(word("本金","元金"),move.principal,{changeMove(index,move.copy(principal=it))},Modifier.testTag("arrangement-clearing-principal-$index"),numeric=true)
-                            YField(word("利息","利息"),move.interest,{changeMove(index,move.copy(interest=it))},Modifier.testTag("arrangement-clearing-interest-$index"),numeric=true)
-                            YField(word("费用","手数料"),move.fee,{changeMove(index,move.copy(fee=it))},Modifier.testTag("arrangement-clearing-fee-$index"),numeric=true)
-                            YLink(word("移除这部分","この分を削除"),{movesJson=vm.repository.json.encodeToString(clearingMoves.filterIndexed{i,_->i!=index})})
+                            YField(word("本金","元金"),move.principal,{changeMove(index){copy(principal=it)}},Modifier.testTag("arrangement-clearing-principal-$index"),numeric=true)
+                            YField(word("利息","利息"),move.interest,{changeMove(index){copy(interest=it)}},Modifier.testTag("arrangement-clearing-interest-$index"),numeric=true)
+                            YField(word("费用","手数料"),move.fee,{changeMove(index){copy(fee=it)}},Modifier.testTag("arrangement-clearing-fee-$index"),numeric=true)
+                            YLink(word("移除这部分","この分を削除"),{editMoves{now->now.filterIndexed{i,_->i!=index}}})
                         }
                     }
                     if(assigned.isNotEmpty()) {
                         val left=total-assigned.sumOf{(_,m)->listOf(m.principal,m.interest,m.fee).sumOf{it.minorOrNull(currency)?:0}}
                         if(left!=0L)YText(if(left>0)word("还差 ","残り ")+Money(currency,left).display()+word(" 未分配"," が未充当")else word("多分配了 ","超過 ")+Money(currency,-left).display(),t.type.body,Modifier.testTag("arrangement-clearing-left-${source.id}"),color=t.warm,number=true)
-                        YLink(word("拆到另一期","別の回にも分ける"),{movesJson=vm.repository.json.encodeToString(clearingMoves+ClearingMoveDraft(source.id))},Modifier.testTag("arrangement-clearing-add-${source.id}"))
+                        YLink(word("拆到另一期","別の回にも分ける"),{editMoves{it+ClearingMoveDraft(source.id)}},Modifier.testTag("arrangement-clearing-add-${source.id}"))
                     }
                 }}
-                if(clearingMoves.any{m->laterClearings.none{it.id==m.allocationId}})ReviewWarning(word("还款有变化，之前的选择已失效","返済が変わったため、以前の選択は無効です")){YLink(word("移除旧选择","以前の選択を削除"),{movesJson=vm.repository.json.encodeToString(clearingMoves.filter{m->laterClearings.any{it.id==m.allocationId}})})}
+                if(clearingMoves.any{m->laterClearings.none{it.id==m.allocationId}})ReviewWarning(word("还款有变化，之前的选择已失效","返済が変わったため、以前の選択は無効です")){YLink(word("移除旧选择","以前の選択を削除"),{editMoves{now->now.filter{m->laterClearings.any{it.id==m.allocationId}}}})}
             }
             if(byAmounts)FinancialTimeField(appliedInstant,ZoneId.of(ruleFor(mode,effective)?.zoneId?:vm.repository.clock.zone.id),owner,{owner=it},{appliedInstant=it})
         }else if(!applying) {

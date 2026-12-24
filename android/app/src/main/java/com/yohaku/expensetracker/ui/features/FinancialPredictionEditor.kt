@@ -182,16 +182,16 @@ import java.time.YearMonth
         YSelect(word("付款账户","引落口座"),bank,listOf(null to word("按规则","条件どおり"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
         Column(targets.at("schedule")){ScheduleDisclosure(periods.map{it.date},"prediction-schedule","prediction-generate",{reschedule{_,_->true}}) {
             periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("prediction-period-$i"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                fun change(next:PredictionPeriodDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{n,p->if(n==i)next else p})}
+                fun change(edit:PredictionPeriodDraft.()->PredictionPeriodDraft){encoded=vm.repository.json.edited<List<PredictionPeriodDraft>>(encoded){now->now.mapIndexed{n,p->if(n==i)p.edit()else p}}}
                 YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
                 YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),calendar,{calendar=it},{field,value->
-                    change((if(field=="date")row.copy(date=value)else if(field=="start")row.copy(start=value)else row.copy(end=value)).copy(typed=row.typed+field))
+                    change{(if(field=="date")copy(date=value)else if(field=="start")copy(start=value)else copy(end=value)).copy(typed=typed+field)}
                 },group="period-${row.calendarId}")
                 if(activeMode==FinanceMode.INSTALLMENT) {
-                    YToggle(word("用平台给的金额","返済先の金額を使う"),row.override,{change(row.copy(override=it))})
+                    YToggle(word("用平台给的金额","返済先の金額を使う"),row.override,{change{copy(override=it)}})
                     if(row.override)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        YField(word("本金","元金"),row.principal,{change(row.copy(principal=it))},Modifier.weight(1f),numeric=true)
-                        YField(word("费用","手数料"),row.fee,{change(row.copy(fee=it))},Modifier.weight(1f),numeric=true)
+                        YField(word("本金","元金"),row.principal,{change{copy(principal=it)}},Modifier.weight(1f),numeric=true)
+                        YField(word("费用","手数料"),row.fee,{change{copy(fee=it)}},Modifier.weight(1f),numeric=true)
                     }
                 }
             }}}

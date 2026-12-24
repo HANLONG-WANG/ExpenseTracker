@@ -51,14 +51,14 @@ import androidx.compose.ui.graphics.Color
     }
     val recentIds by remember(s.book.id,d.kind){vm.recentCategories(s.book.id,d.kind)}.collectAsStateWithLifecycle(emptyList())
     val shortcuts=(categories.filter{it.favorite}+recentIds.mapNotNull{id->categories.find{it.id==id}}).distinctBy{it.id}
-    if(shortcuts.isNotEmpty())CategoryShortcuts(word("常用","よく使う"),shortcuts.map{CategoryShortcut(it.id,it.name,s.path(it.id),icon(it.id))},::choose)
+    if(shortcuts.isNotEmpty())CategoryShortcuts(word("常用","よく使う"),shortcuts.map{CategoryShortcut(it.id,it.name,s.path(it.id),icon(it.id))},{choose(it)})
     // Magazine groups are separated by their own hairline; the other themes use card gaps.
     Column(Modifier.fillMaxWidth().padding(top=5.dp,bottom=7.dp),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 12.dp)){
         roots.forEach{c->
             val children=categories.filter{it.parentId==c.id}
             CategoryGroup(c.name,children.map{it.id to it.name},c.id in expanded,
                 {if(children.isEmpty())choose(c.id)else expanded=if(c.id in expanded)expanded-c.id else expanded+c.id},
-                {choose(c.id)},::choose,{onCreate(c.id,"")},id=c.id,icon=icon(c.id),iconOf=::icon)
+                {choose(c.id)},{choose(it)},{onCreate(c.id,"")},id=c.id,icon=icon(c.id),iconOf={icon(it)})
         }
     }
     CategoryNewEntry(word("新建分类","カテゴリを作成")){onCreate(null,"")}
