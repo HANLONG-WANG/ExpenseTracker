@@ -48,7 +48,7 @@ import com.yohaku.expensetracker.ui.theme.*
         Row(Modifier.fillMaxWidth().testTag("category-archive-toggle-${kind.name}").semantics{stateDescription=stateLabel}.clickable(role=Role.Button){open=!open}.padding(vertical=12.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
             YText(word("已归档","アーカイブ")+" "+entries.size,if(journal)18 else 14,Modifier.weight(1f),weight=FontWeight.Medium,lineHeightMultiplier=if(journal)26f/18 else 20f/14,cssLineBox=true)
-            YInfo(word("已归档","アーカイブ"),word("不出现在记账与预算选择中，历史记录照常保留。","記録・予算の選択には出ません。履歴はそのまま残ります。"))
+            YInfo(word("已归档","アーカイブ"),word("不出现在记账与预算选择中，历史记录照常保留。","記録・予算の選択には出ません。履歴はそのまま残ります。"),Modifier.padding(end=4.dp))
             OpenMark(open)
         }
         if(open){

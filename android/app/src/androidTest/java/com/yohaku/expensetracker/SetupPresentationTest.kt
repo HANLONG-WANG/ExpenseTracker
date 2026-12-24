@@ -221,9 +221,9 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l;included.value=false}
             val node=ui.onNodeWithTag("toggle-historical-opening").performScrollTo()
-            node.assertIsOff().clickToggle().assertIsOn()
+            node.assertIsOff().performClick().assertIsOn()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            node.clickToggle().assertIsOff()
+            node.performClick().assertIsOff()
         }
     }
     @Test fun expandedCategoryRowsKeepAllChoicesReachable(){

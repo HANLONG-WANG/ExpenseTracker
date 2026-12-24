@@ -56,12 +56,10 @@ import com.yohaku.expensetracker.ui.theme.*
         Row(Modifier.fillMaxWidth().testTag(toggleTag).semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onToggle).heightIn(min=48.dp).padding(horizontal=if(objects)14.dp else 0.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             if(objects)Box(Modifier.size(9.dp).drawBehind{drawCircle(Color(0x33906344),center=center.copy(y=center.y+1.5.dp.toPx()));drawCircle(Color(0xffb98a60))})
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    YText(title,t.type.body,Modifier.weight(1f,fill=false),color=t.accent,weight=if(objects)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.45f)
-                    info?.let{YInfo(title,it)}
-                }
+                YText(title,t.type.body,color=t.accent,weight=if(objects)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.45f)
                 if(!open&&summary.isNotEmpty())YText(summary,t.type.label,Modifier.testTag("$toggleTag-summary"),color=t.muted,lineHeightMultiplier=1.45f,maxLines=2,overflow=TextOverflow.Ellipsis)
             }
+            info?.let{YInfo(title,it,Modifier.padding(end=2.dp))}
             OpenMark(open)
         }
         if(open)Column(Modifier.fillMaxWidth().padding(start=if(objects)14.dp else 0.dp,end=if(objects)14.dp else 0.dp,top=4.dp,bottom=if(journal)16.dp else 17.dp),verticalArrangement=Arrangement.spacedBy(16.dp),content=content)
