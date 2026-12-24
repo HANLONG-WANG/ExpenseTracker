@@ -276,7 +276,7 @@ class FinancialRepaymentFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("home")}
-            capture("cash-risk-$bank","risk-earliest-and-maximum")
+            capture("cash-risk-open-$bank","home-risk")
             val group="outlook-group-$card:$due:$bank:JPY"
             capture(group,"home-overdue")
             val reminders=runBlocking{repo.reminderItems(vm.preferences)}.filter{it.bookId==book && it.kind=="REPAYMENT"}

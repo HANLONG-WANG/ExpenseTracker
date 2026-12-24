@@ -93,8 +93,9 @@ class FinancialOutlookFlowTest {
             val book=ids[0];val bank=ids[1];val other=ids[2];val bill=ids[4];val income=ids[5]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("home")}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-risk-$bank").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("cash-risk-$bank").performScrollTo();shot("$theme-$language-home-risk")
+            // Home names the account, the first short day and the gap in one line; the full facts are on the forecast page.
+            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-risk-open-$bank").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("cash-risk-open-$bank").performScrollTo().assert(hasText(text("引落銀行 11/5 起差 ¥400","引落銀行 11/5 から ¥400 不足")));shot("$theme-$language-home-risk")
             tapTag("cash-risk-open-$bank");shot("$theme-$language-actions")
             tapTag("risk-transfer-$bank")
             ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.TRANSFER}
@@ -167,11 +168,15 @@ class FinancialOutlookFlowTest {
                 f.bills.single{it.planId==latePlan}.id to f.bills.single{b->f.plans.any{it.id==b.planId&&it.sourceEventId==source}}.id
             }
             ui.runOnIdle{vm.navigate("home")}
+            val gap=hasTestTag("cash-risk-open-$bank") and hasText(text("引落銀行 10/25 起差 ¥120","引落銀行 10/25 から ¥120 不足"))
+            ui.waitUntil(10000){ui.onAllNodes(gap).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNode(gap).performScrollTo();shot("$theme-$language-home-first-gap")
+            ui.runOnIdle{vm.navigate("forecast")}
             ui.waitUntil(10000){ui.onAllNodesWithText(text("2026-11-24 起余额未知","2026-11-24 以降の残高は不明")).fetchSemanticsNodes().isNotEmpty()}
             val riskCard=ui.onNodeWithTag("cash-risk-$bank").performScrollTo()
             riskCard.assert(hasAnyDescendant(hasText(text("2026-10-25 首次不足 ¥120","2026-10-25 初回の不足 ¥120"))))
-            riskCard.assert(hasAnyDescendant(hasText(text("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）")) and
-                hasAnySibling(hasText(text("未知","不明")))))
+            ui.onNode(hasTestTag("record-fact-1") and hasAnyAncestor(hasTestTag("cash-risk-$bank")))
+                .assert(hasAnyDescendant(hasText(text("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）"))) and hasAnyDescendant(hasText(text("未知","不明"))))
             ui.onNodeWithText(text("余额至少不足 ¥120","少なくとも ¥120 不足")).assertDoesNotExist()
             shot("$theme-$language-first-gap-then-unknown")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
