@@ -118,8 +118,9 @@ internal fun snapshotDatabase(source:androidx.sqlite.db.SupportSQLiteDatabase,ta
     }
 }
 
-/** Verify original hashes, then migrate only a staging copy using exactly the production migrations. */
-suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest) = withContext(Dispatchers.IO) {
+/** Verify original hashes, then migrate only a staging copy using exactly the production migrations.
+ * [current] is the preferences file about to be replaced; what belongs to the device is carried over from it. */
+suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest,current:File=RestoreFiles.layout(context).preferences) = withContext(Dispatchers.IO) {
     BackupArchive.verify(stage,manifest,BACKUP_SCHEMA_VERSION)
     val prefs=BackupArchive.json.decodeFromString<BackupPreferences>(File(stage,"preferences.json").readText()).also{it.validate()}
     val ready=File(stage,"ready");ready.deleteRecursively();check(ready.mkdirs())
@@ -135,9 +136,12 @@ suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest) =
         sqlite.query("PRAGMA foreign_key_check").use{require(!it.moveToFirst()){"数据库关联损坏 / データベースの関連が破損しています"}}
         sqlite.query("PRAGMA wal_checkpoint(TRUNCATE)").use{it.moveToFirst();check(it.getInt(0)==0)}
     }finally{db.close()}
+    // Read a copy: the app may still have the original open while the backup is only being inspected.
+    val device=File(ready,"device.preferences_pb");if(current.isFile)current.copyTo(device)
     val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     try {
-        val store=PreferenceDataStoreFactory.create(scope=scope,produceFile={File(ready,"app.preferences_pb")})
-        AppPreferences(context,store).restoreBackup(prefs)
+        fun open(file:File)=AppPreferences(context,PreferenceDataStoreFactory.create(scope=scope,produceFile={file}))
+        open(File(ready,"app.preferences_pb")).restoreBackup(prefs,open(device))
     }finally{scope.coroutineContext[Job]!!.cancelAndJoin()}
+    device.delete()
 }

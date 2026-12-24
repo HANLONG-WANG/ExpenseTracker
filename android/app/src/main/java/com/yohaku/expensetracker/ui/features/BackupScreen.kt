@@ -28,7 +28,7 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-internal data class BackupUiState(val busy:Boolean=false,val result:Pair<String,Long>?=null,val error:String?=null,val review:Pair<File,BackupManifest>?=null)
+internal data class BackupUiState(val busy:Boolean=false,val result:Pair<String,Long>?=null,val error:String?=null,val errorDetail:String?=null,val review:Pair<File,BackupManifest>?=null)
 internal class BackupViewModel(private val app:YohakuApplication):AndroidViewModel(app) {
     val state=MutableStateFlow(BackupUiState())
     private val feedback=Channel<Haptic>(Channel.BUFFERED)
@@ -36,14 +36,24 @@ internal class BackupViewModel(private val app:YohakuApplication):AndroidViewMod
     private val service=BackupService(app,app.repository,app.preferences)
     private fun run(action:suspend ()->Unit) {
         if(state.value.busy)return
-        state.value=state.value.copy(busy=true,error=null,result=null)
+        state.value=state.value.copy(busy=true,error=null,errorDetail=null,result=null)
         viewModelScope.launch {
             try{action()}catch(e:CancellationException){throw e}
-            catch(e:Exception){state.value=state.value.copy(error=e.message?:e.javaClass.simpleName);feedback.trySend(Haptic.Error)}
+            catch(e:Exception){
+                // Only the app's own messages come in both languages; anything else is for the details.
+                val readable=e.message?.takeIf{" / " in it}
+                state.value=state.value.copy(error=readable?:"请重试 / もう一度お試しください",
+                    errorDetail=if(readable==null)e.message?:e.javaClass.simpleName else (e as? BackupFileException)?.detail)
+                feedback.trySend(Haptic.Error)
+            }
             finally{state.value=state.value.copy(busy=false)}
         }
     }
-    fun export(uri:Uri)=run{state.value=state.value.copy(result=service.exportDocument(uri));feedback.trySend(Haptic.Done)}
+    fun export(uri:Uri)=run{
+        val result=service.exportDocument(uri)
+        app.preferences.recordBackupExport(app.repository.clock.instant())
+        state.value=state.value.copy(result=result);feedback.trySend(Haptic.Done)
+    }
     fun inspect(uri:Uri)=run{
         withContext(Dispatchers.IO){state.value.review?.first?.deleteRecursively()}
         state.value=state.value.copy(review=null)
@@ -98,7 +108,16 @@ internal class BackupViewModel(private val app:YohakuApplication):AndroidViewMod
     ThemeAuditPanel(word("恢复","復元")) {
         YButton(word("选择备份文件","バックアップを選ぶ"),onOpen,Modifier.fillMaxWidth().testTag("backup-open"),enabled=!state.busy)
     }
-    state.error?.let{error->Panel(Modifier.testTag("backup-error")){YText(word("没有完成","完了できませんでした"),t.type.section,color=t.warm);YText(if(LocalLanguage.current=="ja")error.substringAfter(" / ",error)else error.substringBefore(" / "),t.type.body)}}
+    val japanese=LocalLanguage.current=="ja"
+    state.error?.let{error->Panel(Modifier.testTag("backup-error")){
+        YText(word("没有完成","完了できませんでした"),t.type.section,color=t.warm)
+        fun shown(text:String)=if(japanese)text.substringAfter(" / ",text)else text.substringBefore(" / ")
+        YText(shown(error),t.type.body)
+        state.errorDetail?.let{detail->
+            var open by remember(detail){mutableStateOf(false)}
+            YDisclosure(word("详情","詳細"),open,{open=!open},toggleTag="backup-error-detail"){YText(shown(detail),t.type.label,color=t.muted)}
+        }
+    }}
     if(state.busy)YSheet(word("正在处理","処理しています"),{},dismissible=false) {
         YProgress()
         YText(word("请保持应用打开","アプリを開いたままにしてください"),t.type.body+1)

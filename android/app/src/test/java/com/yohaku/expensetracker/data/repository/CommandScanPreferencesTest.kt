@@ -54,6 +54,18 @@ class CommandScanPreferencesTest {
         assertTrue(prefs.scanZoom2x.first())
     }
 
+    @Test fun lastExportBelongsToTheDeviceAndIsNeverTakenFromABackup() = runBlocking {
+        val exported = java.time.Instant.parse("2026-12-20T01:02:03Z")
+        val device = AppPreferences(ContextWrapper(null), MemoryStore())
+        val backup = device.backup()
+        val restored = AppPreferences(ContextWrapper(null), MemoryStore())
+        restored.restoreBackup(backup, device)
+        assertNull(restored.lastBackupExport.first())
+        device.recordBackupExport(exported)
+        restored.restoreBackup(backup, device)
+        assertEquals(exported, restored.lastBackupExport.first())
+    }
+
     @Test fun commandsRequireBooleanAndFoldUndoToOriginalValue() {
         val registry = CommandRegistry()
         for (key in listOf("scanAutoCapture", "scanAutoProcess")) {

@@ -109,7 +109,6 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         showStatement(period,batch,source,replace)
     /** Target stays attached to the local picker until submitted or dismissed. */
     val statementCommandSeed=MutableStateFlow<StatementImportSeed?>(null)
-    internal val activeFinancialDraft=MutableStateFlow<FinancialDraftSession?>(null)
     internal val financialDraftSessions=java.util.concurrent.ConcurrentHashMap<String,FinancialDraftSession>()
     val entry=MutableStateFlow<EntryDraft?>(null)
     val occurrenceConfirmation=MutableStateFlow<OccurrenceConfirmation?>(null)

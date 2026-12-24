@@ -43,11 +43,11 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** Closing this sheet goes back to the form. */
-@Composable internal fun LeaveEntrySheet(s:BookSnapshot,d:EntryDraft,switching:Boolean,busy:Boolean,onKeep:()->Unit,onDiscard:()->Unit,onClose:()->Unit) {
+@Composable internal fun LeaveEntrySheet(s:BookSnapshot,d:EntryDraft,busy:Boolean,onKeep:()->Unit,onDiscard:()->Unit,onClose:()->Unit) {
     YSheet(word("这笔还未保存","この記録は未保存です"),onClose) {
         DraftSummary(s,d)
-        YButton(if(switching)word("保留草稿并切换","下書きを残して切替")else word("保留草稿","下書きを残す"),onKeep,Modifier.fillMaxWidth().testTag("entry-leave-keep"),primary=true,enabled=!busy)
+        YButton(word("保留草稿","下書きを残す"),onKeep,Modifier.fillMaxWidth().testTag("entry-leave-keep"),primary=true,enabled=!busy)
         DiscardConsequence(d)
-        YButton(if(switching)word("放弃并切换","破棄して切替")else if(d.id!=null)word("放弃修改","変更を破棄")else word("放弃这笔","この記録を破棄"),onDiscard,Modifier.fillMaxWidth().testTag("entry-leave-discard"),enabled=!busy,danger=true)
+        YButton(if(d.id!=null)word("放弃修改","変更を破棄")else word("放弃这笔","この記録を破棄"),onDiscard,Modifier.fillMaxWidth().testTag("entry-leave-discard"),enabled=!busy,danger=true)
     }
 }

@@ -32,6 +32,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val silentHaptics=remember{Haptics(HapticOutput{_,_,_->},"magazine",false)}
     val photoOriginal by vm.photoSaveOriginal.collectAsStateWithLifecycle()
     val reminders by vm.preferences.reminderSettings.collectAsStateWithLifecycle(initialValue=null)
+    val exported by vm.preferences.lastBackupExport.collectAsStateWithLifecycle(initialValue=null)
     YPageHeader(pageName("settings"))
     SettingsGroup(word("外观","外観")) {
         SettingsRow("palette",pageName("appearance"),{onOpen("appearance")},"settings-appearance",value=themeName(s.book.theme))
@@ -62,7 +63,8 @@ import com.yohaku.expensetracker.ui.theme.*
         SettingsRow("photo",word("照片","写真"),{showPhotoStorage=true},"settings-photo-storage",value=photoOriginal?.let{if(it)word("原样保存","そのまま保存")else word("节省空间","省容量")},last=true)
     }
     SettingsGroup(word("数据","データ")) {
-        SettingsRow("backup",pageName("backup"),{onOpen("backup")},"settings-backup")
+        SettingsRow("backup",pageName("backup"),{onOpen("backup")},"settings-backup",
+            value=exported?.atZone(vm.repository.clock.zone)?.toLocalDate()?.let{word("上次导出 $it","書き出し $it")},valueLines=2)
         SettingsRow("table",pageName("csv-import"),{onOpen("csv-import")},"settings-csv")
         SettingsRow("trash",pageName("trash"),{onOpen("trash")},"settings-trash",last=true)
     }
@@ -107,13 +109,13 @@ import com.yohaku.expensetracker.ui.theme.*
     Box(Modifier.size(30.dp).then(frame),contentAlignment=if(t.id=="magazine")Alignment.CenterStart else Alignment.Center){YIcon(name,Modifier.size(if(t.id=="magazine")20.dp else 18.dp),if(t.id=="journal")t.accent else if(t.id=="objects")Color(0xff9d6c44)else t.ink,stroke=if(t.id=="magazine")1.2f else 1.6f)}
 }
 
-@Composable private fun SettingsRow(icon:String,label:String,onClick:()->Unit,tag:String,last:Boolean=false,value:String?=null) {
+@Composable private fun SettingsRow(icon:String,label:String,onClick:()->Unit,tag:String,last:Boolean=false,value:String?=null,valueLines:Int=1) {
     val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onClick)){
         Row(Modifier.fillMaxWidth().padding(vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
             SettingsIcon(icon)
             YText(label,settingsText(),Modifier.weight(1f),lineHeightMultiplier=1.4f)
-            if(value!=null)YText(value,t.type.label,Modifier.widthIn(max=130.dp),color=t.muted,lineHeightMultiplier=1.4f,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(value!=null)YText(value,t.type.label,Modifier.widthIn(max=130.dp),color=t.muted,lineHeightMultiplier=1.4f,maxLines=valueLines,overflow=TextOverflow.Ellipsis)
             YIcon("arrow",Modifier.size(17.dp),t.muted)
         }
         if(!last)SettingsRule()

@@ -207,7 +207,7 @@ class FinancialDraftFlowTest {
         fun closeFlow() {
             ui.onAllNodes(hasTestTag("header-book") and hasAnyAncestor(hasTestTag("finance-flow"))).assertCountEquals(0)
             tapTag("finance-flow-close")
-            ui.waitUntil(10000){vm.activeFinancialDraft.value==null}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
         }
         fun switchBook(name:String,id:String) {
             ui.runOnIdle{vm.navigate("books")}
@@ -236,7 +236,7 @@ class FinancialDraftFlowTest {
         textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
         shot("journal-ja-draft-resumed-after-book-switch")
         tapTag("financial-draft-discard")
-        ui.waitUntil(10000){!vm.busy.value&&vm.activeFinancialDraft.value==null}
+        ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
         switchBook("切替先",other)
         assertNull(runBlocking{db.financialDao().draft(book,ctx.slot())})
         assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.isEmpty()})
