@@ -113,6 +113,16 @@ internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,ru
     return CardEntrySchedule(FinancialScheduleTerms(event.date,dates,additionalFees=event.cardPaymentFeeMinor?.let{listOf(AdditionalPeriodFee(1,it))}.orEmpty()),payer.id)
 }
 
+internal suspend fun LedgerRepository.refreshCardPredictions(change:PreparedLedgerChange,stateProvider:(suspend ()->FinancialReviewState)? = null) {
+    if(change.before!=null||change.event.cardPaymentChoice!=null)refreshCardEntryPrediction(change.event,change.before,stateProvider)
+    refreshRefundedPurchase(change.event.bookId,change.event.id,stateProvider)
+}
+/** A refund changes what its purchase will be charged, whether it is saved, trashed or restored. */
+internal suspend fun LedgerRepository.refreshRefundedPurchase(bookId:String,refundId:String,stateProvider:(suspend ()->FinancialReviewState)? = null) {
+    val purchase=dao.settlement(bookId,refundId)?.originalEventId?.let{dao.event(bookId,it)}?:return
+    if(purchase.cardPaymentMode!=null&&purchase.deletedAt==null)refreshCardEntryPrediction(purchase,stateProvider=stateProvider)
+}
+
 /** A local obligation only; writing it never creates money, income or a second purchase. [before] tells an
  * explicit statement-month change, already checked by [billingMonthMove], which may re-date an overdue forecast. */
 internal suspend fun LedgerRepository.refreshCardEntryPrediction(event:EventEntity,before:EventEntity?=null,stateProvider:(suspend ()->FinancialReviewState)? = null) {
@@ -151,7 +161,8 @@ internal suspend fun LedgerRepository.refreshCardEntryPrediction(event:EventEnti
 internal fun cardPredictionInput(state:FinancialReviewState,event:EventEntity,account:AccountEntity,schedule:CardEntrySchedule,oldId:String?=null):FinancialPredictionInput? {
     val mode=FinanceMode.valueOf(event.cardPaymentMode!!)
     val terms=schedule.terms?:return null
-    if(state.ledger.financialSourcePrincipal(event.id,account.id)?.minor?.let{it>0}!=true)return null
+    // A full refund clears an existing forecast; without one there is nothing to schedule.
+    if(state.ledger.financialSourcePrincipal(event.id,account.id)?.minor?.let{it>0||it==0L&&oldId!=null}!=true)return null
     return FinancialPredictionInput(account.id,event.merchant.ifBlank{event.note.ifBlank{event.date}},mode,terms,sourceEventId=event.id,planId=oldId,currentArrangementConfirmed=true,additionalFeeUnknown=event.cardPaymentChoice=="DEFERRED"&&event.cardPaymentFeeMinor==null)
 }
 

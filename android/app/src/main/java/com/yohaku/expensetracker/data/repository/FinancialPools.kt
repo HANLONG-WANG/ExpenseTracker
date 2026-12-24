@@ -96,7 +96,7 @@ internal fun currentPoolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPre
         // Keep zero classifications as evidence: changing an earlier payment invalidates a saved forecast.
         val fact=PoolPaymentFact(e.id,e.revision,date,principal,selected.sortedBy{it.id},share,subtractExact(principal,allocated))
         val previous=pool.facts?.payments?.firstOrNull{it.eventId==e.id}
-        if(share!=null&&previous!=null&&(previous.date!=fact.date||previous.principalMinor!=fact.principalMinor||previous.allocations!=fact.allocations||previous.unallocatedMinor!=fact.unallocatedMinor))issues+="pool.repaymentShare"
+        if(share!=null&&previous!=null&&previous.principalBasis().copy(explicitMinor=null)!=fact.principalBasis().copy(explicitMinor=null))issues+="pool.repaymentShare"
         if(selected.isNotEmpty()||principal>allocated||share!=null)payments+=fact
     }
     if(pool.unallocatedShares.keys.any{it !in payments.map{p->p.eventId}})issues+="pool.repaymentShare"
@@ -157,6 +157,14 @@ internal fun currentPoolFacts(s:BookSnapshot,f:FinancialGraph,input:FinancialPre
     val rules=f.rules.filter{it.accountId==a.id&&it.mode==mode&&it.effectiveFrom<=ruleThrough.orEmpty()}.sortedBy{it.id}
     return FinancialPoolFacts(a.openingDate,a.openingMinor,sources.sortedBy{it.id},payments.sortedBy{it.eventId},retained,rules,issues.distinct(),arrangementFees.sortedBy{it.arrangementId},overdueAt)
 }
+/** What a forecast depends on. Splitting the same debit's interest differently, or editing a note, moves no principal. */
+private fun PoolPaymentFact.principalBasis()=copy(revision=0,allocations=allocations.principalBasis())
+internal fun List<FinancialRepaymentAllocationEntity>.principalBasis()=filter{it.principalMinor!=0L}.groupBy{it.billId to it.contractId}
+    .map{(_,rows)->rows.first().copy(id="",interestMinor=null,feeMinor=null,creditedMinor=null,creditedCurrency=null,creditEvidence=null,finalBillFeeMinor=null,
+        principalMinor=rows.map{it.principalMinor}.knownTotal())}.sortedWith(compareBy({it.billId},{it.contractId}))
+private fun FinancialPoolFacts.forecastBasis()=copy(sources=sources.map{it.copy(revision=0)},
+    payments=payments.map{it.principalBasis()}.filterNot{it.allocations.isEmpty()&&it.unallocatedMinor==0L&&(it.explicitMinor?:0L)==0L})
+
 internal fun LedgerRepository.financialPoolStale(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity):Boolean =
     poolPredictionIssue(s,f,plan,true)!=null
 
@@ -165,18 +173,19 @@ internal fun poolPredictionIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialP
     val saved=input.pool?.facts?:return "plan.missingBasis"
     val asOf=saved.asOf?:input.projections.firstNotNullOfOrNull{it.basis.forecastFrom}?:return "plan.missingBasis"
     val observed=currentPoolFacts(s,f,input,asOf){arrangementEvidenceIssue(s,f,it)}
+    // Paying interest on a forecast bill keeps that bill, but its amounts are still the forecast's own.
+    val adjusted=f.billAdjustments.map{it.billId}.toSet()
+    fun forecastOnly(row:PoolBillFact)=row.bill.id !in adjusted&&!row.bill.confirmed&&row.bill.planId==plan.id&&
+        input.projections.any{it.number==row.bill.number&&it.date==row.bill.date&&it.principalMinor==row.bill.principalMinor&&it.feeMinor==row.bill.feeMinor}
     val savedIds=saved.retained.map{it.bill.id}.toSet()
-    val referenced=f.repaymentAllocations.filter{it.eventId in s.visibleById}.mapNotNull{it.billId}.toSet()+f.billAdjustments.map{it.billId}
-    val current=observed.copy(retained=observed.retained.filterNot{row->
-        val bill=row.bill
-        bill.id !in savedIds&&bill.id !in referenced&&bill.planId==plan.id&&!bill.confirmed&&bill.date<asOf&&
-            input.projections.any{it.number==bill.number&&it.date==bill.date&&it.principalMinor==bill.principalMinor&&it.feeMinor==bill.feeMinor}
-    })
+    val observedIds=observed.retained.map{it.bill.id}.toSet()
+    val current=observed.copy(retained=observed.retained.filterNot{it.bill.id !in savedIds&&forecastOnly(it)}).forecastBasis()
+    val basis=saved.copy(asOf=asOf,retained=saved.retained.filterNot{row->row.bill.id !in observedIds&&f.bills.any{it==row.bill}&&forecastOnly(row)}).forecastBasis()
     return when {
         current.issues.isNotEmpty()->current.issues.first()
-        current.sources!=saved.sources->"plan.sourceChanged"
-        current.rules!=saved.rules->"interest.ruleVersion"
-        current!=saved.copy(asOf=asOf)->"plan.factsChanged"
+        current.sources!=basis.sources->"plan.sourceChanged"
+        current.rules!=basis.rules->"interest.ruleVersion"
+        current!=basis->"plan.factsChanged"
         else->input.confirmationIssues.firstOrNull().takeIf{includeConfirmation&&input.confirmationBlockedBills.isNotEmpty()}
     }
 }

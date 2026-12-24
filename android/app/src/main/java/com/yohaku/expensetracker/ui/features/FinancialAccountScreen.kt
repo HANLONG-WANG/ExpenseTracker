@@ -215,7 +215,7 @@ import kotlinx.serialization.encodeToString
         YButton(word("补充期初合同","期首契約を補完"),{movementTarget=null;movement="opening"},Modifier.testTag("finance-add-opening-contract"),enabled=!busy)
         finance.contracts.filter{it.accountId==account.id}.forEach{c->Panel(Modifier.testTag("finance-contract-${c.id}")) {
             YText(c.name,18);YText(financeLabel(c.mode)+" · "+c.date,11)
-            FinancialContractFacts(s,c)
+            FinancialContractFacts(s,finance,c)
             if(savedContract==c.id&&createdPlan!=null&&finance.contractPlans.none{it.planId==createdPlan&&it.contractId==c.id})YText(word("计划已保存，尚未关联","プランは保存済み・未関連です"),12,color=LocalYohaku.current.accent)
             val funding=c.fundingEventId?.let{id->s.events.firstOrNull{it.id==id}}
             if(funding?.deletedAt!=null)YText(word("借入记录已在回收站；独立还款和合同资料仍保留。","借入記録はごみ箱にあります。独立した返済・契約情報は保持しています。"),11,color=LocalYohaku.current.warm)

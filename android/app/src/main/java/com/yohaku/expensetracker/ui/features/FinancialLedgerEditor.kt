@@ -287,7 +287,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 }}
                 a.contractId?.let{id->r.before.finance.contracts.first{it.id==id}.let{c->
                     YText(c.name,12)
-                    RecordFacts(listOf(word("合同剩余本金","契約の残元金") to (value(r.before.ledger.contractRemaining(c))+" → "+value(r.after.contractRemaining(c)))))
+                    RecordFacts(listOf(word("合同剩余本金","契約の残元金") to (value(r.before.ledger.contractRemaining(r.before.finance,c))+" → "+value(r.after.contractRemaining(r.before.finance.copy(contracts=r.after.contracts,repayments=r.after.repayments,repaymentAllocations=r.after.repaymentAllocations),c)))))
                 }}
                 if(a.credited==null && listOf(a.principalMinor,a.interestMinor,a.feeMinor).any{it==null})
                     YText(word("本目标可抵额待核，暂保留备款。","この対象の充当額は要確認です。準備額を維持します。"),12,color=LocalYohaku.current.warm)

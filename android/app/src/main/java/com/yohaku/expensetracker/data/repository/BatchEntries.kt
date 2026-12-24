@@ -41,7 +41,7 @@ internal suspend fun LedgerRepository.writeEntryBatchInTransaction(initial:BookS
     // No graph query of events/revisions/postings per row, including credit-card batches.
     suspend fun financeState()=finalState.copy(finance=requireNotNull(db.financialDao().graph(initial.book.id).first()))
     for(change in changes) {
-        if(change.before!=null||change.event.cardPaymentChoice!=null)refreshCardEntryPrediction(change.event,change.before,::financeState)
+        refreshCardPredictions(change,::financeState)
     }
     // A pool may depend on several changed entries; recompute each on final source facts.
     for(change in changes)refreshFinancialPools(change,::financeState)

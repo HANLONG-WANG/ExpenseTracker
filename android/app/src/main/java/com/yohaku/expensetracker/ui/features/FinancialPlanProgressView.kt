@@ -52,7 +52,7 @@ import com.yohaku.expensetracker.ui.theme.*
     contracts.forEach{c->
         Panel(Modifier.testTag("loan-mode-contract-${c.id}")) {
             YText(c.name+" · "+c.date,15)
-            RecordFacts(listOf(word("合同本金","契約元金") to Money(Currency.valueOf(c.currency),c.principalMinor).display(),word("已记录清偿分配后本金","記録済み返済充当後の元金") to Money(Currency.valueOf(c.currency),s.contractRemaining(c)).display()))
+            RecordFacts(listOf(word("合同本金","契約元金") to Money(Currency.valueOf(c.currency),c.principalMinor).display(),word("已记录清偿分配后本金","記録済み返済充当後の元金") to Money(Currency.valueOf(c.currency),s.contractRemaining(f,c)).display()))
             val links=f.contractPlans.filter{it.contractId==c.id}.map{it.planId}.toSet()
             val plans=f.plans.filter{it.active&&(it.id in links||c.fundingEventId!=null&&it.sourceEventId==c.fundingEventId)}
             val merged=f.arrangements.mapNotNull{change->val target=f.plans.first{it.id==change.targetPlanId};if(target.id !in links&&!(c.fundingEventId!=null&&target.sourceEventId==c.fundingEventId))null else f.reconciliationPool(target)?.name}
@@ -74,10 +74,10 @@ import com.yohaku.expensetracker.ui.theme.*
     YButton(word("查看借还与合同明细","借入返済・契約の明細"),onMovements,Modifier.testTag("loan-mode-movements"))
 }
 
-@Composable internal fun FinancialContractFacts(s:BookSnapshot,c:DebtContractEntity) {
+@Composable internal fun FinancialContractFacts(s:BookSnapshot,f:FinancialGraph,c:DebtContractEntity) {
     val unknown=word("未填写","未入力")
     fun money(currency:String?,minor:Long?)=if(currency==null||minor==null)unknown else Money(Currency.valueOf(currency),minor).display()
-    RecordFacts(listOf(word("合同本金","契約元金") to money(c.currency,c.principalMinor),word("已记录清偿分配后本金","記録済み返済充当後の元金") to money(c.currency,s.contractRemaining(c))))
+    RecordFacts(listOf(word("合同本金","契約元金") to money(c.currency,c.principalMinor),word("已记录清偿分配后本金","記録済み返済充当後の元金") to money(c.currency,s.contractRemaining(f,c))))
     if(c.fundingEventId==null)YText(word("期初已有合同，不重新产生借入、到账或费用。","期首の既存契約です。借入・入金・手数料は再計上しません。"),11)
     else {
         val bank=s.accounts.firstOrNull{it.id==c.fundingAccountId}
