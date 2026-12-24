@@ -23,6 +23,17 @@ class FinancialDisplayFactsTest {
         assertTrue(FinancialDisplayFacts.rule(rate,rate.copy(revolving=rate.revolving!!.copy(interest=InterestRule(annualRate="0.100")))).fields.isEmpty())
     }
 
+    @Test fun everyStoredConditionBelongsToOneReadableLine() {
+        val installment=original.copy(installment=InstallmentRule(listOf(3,6),InstallmentFeeMethod.TOTAL_AMOUNT,30))
+        val first=FinancialDisplayFacts.rule(null,installment)
+        assertEquals(1,first.lines.count{it==FinancialDisplayFacts.RuleLine.PERIODS})
+        assertFalse(FinancialDisplayFacts.RuleLine.ZONE in first.lines)
+        val interest=InterestRule("0.1",ChargeFrequency.DAILY,BalanceBasis.EVENT_BALANCE,true,true,365,ChargeRounding.PERIOD_TOTAL,"DOWN",FirstCharge.NORMAL)
+        val full=FinancialDisplayFacts.rule(null,installment.copy(revolving=original.revolving!!.copy(interest=interest,automatic=true),loanInterest=interest,
+            loanMethod=LoanMethod.ANNUITY,allocation=AllocationOrder.FEES_FIRST,technicalSources=listOf(TechnicalParameter("yearDays",TechnicalSource.USER_EDITED))))
+        assertEquals(setOf("mode"),full.fields.map{it.fieldKey}.filter{key->FinancialDisplayFacts.RuleLine.entries.count{it.covers(key)}!=1}.toSet())
+    }
+
     @Test fun clearingAndRemovingNestedFieldsKeepsBothSidesIncludingCommandSnapshots() {
         val changes=FinancialDisplayFacts.rule(original,original.copy(billing=original.billing!!.copy(paymentAccountId=null),
             revolving=original.revolving!!.copy(tiers=listOf(PaymentTier(10000,1200))),deadlines=emptyList()))

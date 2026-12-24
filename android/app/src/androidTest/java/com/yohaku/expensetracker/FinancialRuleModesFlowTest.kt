@@ -177,7 +177,8 @@ class FinancialRuleModesFlowTest {
                 val label=text("首次付款日","初回支払日")
                 val trigger=ui.onNode(hasTestTag(when(mode){FinanceMode.INSTALLMENT->"date-field-0";FinanceMode.FIXED_LOAN->"date-field-1";else->"date-field-2"}) and hasText(label))
                 trigger.performScrollTo().performClick()
-                ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick()
+                // With a billing day and payday the calendar already opens on the date the rule gives, 2026-11-15.
+                if(mode !in listOf(FinanceMode.INSTALLMENT,FinanceMode.REVOLVING))ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick()
                 ui.onNodeWithContentDescription("2026-11-15").performScrollTo().performClick()
             }
             if(args.getString("realIme")=="true") {
@@ -279,7 +280,7 @@ class FinancialRuleModesFlowTest {
             tapTag("select-trigger-"+text("付款账户","引落口座"))
             tapTag("select-option-"+text("付款账户","引落口座")+"-0")
             tapTag("finance-rule-preview")
-            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText("31 → 30")))
+            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText(text("每月月末结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月末締め・翌月15日引落し → 毎月30日締め・翌月15日引落し"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText("支払口座 → "+text("未填写","未入力"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText(text("付款账户","引落口座"))))
             assertTrue(vm.financialRuleReview.value!!.periods.any{it.planName=="書店"&&it.reason=="CARD_PAYMENT_ACCOUNT_REQUIRED"})
@@ -294,7 +295,7 @@ class FinancialRuleModesFlowTest {
             runBlocking{repo.commitFinancialRule(repo.previewFinancialRule(book,card,first.copy(billing=first.billing!!.copy(closingDay=28))))}
             tapTag("finance-rule-confirm")
             ui.waitUntil(10000){vm.financialReviewRefreshed.value&&!vm.busy.value}
-            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText("28 → 30")))
+            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText(text("每月 28 日结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月28日締め・翌月15日引落し → 毎月30日締め・翌月15日引落し"))))
             assertEquals(2,runBlocking{db.financialDao().rules(book,card).size})
             tapTag("finance-review-full-details")
             ui.onNodeWithTag("finance-rule-confirm").assertIsDisplayed()
