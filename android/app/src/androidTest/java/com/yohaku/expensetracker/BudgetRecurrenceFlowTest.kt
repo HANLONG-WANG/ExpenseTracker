@@ -92,11 +92,11 @@ class BudgetRecurrenceFlowTest {
             // A changed source must refresh the preview before the user can commit it.
             runBlocking{repo.dao.putAccount(repo.dao.account(book,occurrence.accountId)!!.copy(name="銀行 更新"))}
             ui.runOnIdle{haptics.clear()}
-            sheetTarget(ui.onNodeWithTag("occurrence-confirm-save")).performClick()
+            ui.press("occurrence-confirm-save")
             ui.waitUntil(10000){vm.occurrenceConfirmation.value?.let{it.refreshed&&it.review!=null}==true&&!vm.busy.value}
             assertEquals(0,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.size})
             ui.runOnIdle{assertEquals(listOf(Haptic.Warning),haptics.calls.map{it.second});haptics.clear()}
-            sheetTarget(ui.onNodeWithTag("occurrence-confirm-save")).performClick()
+            ui.press("occurrence-confirm-save")
             ui.waitUntil(10000){vm.occurrenceConfirmation.value==null&&!vm.busy.value}
             ui.runOnIdle{assertEquals(listOf(Haptic.Saved),haptics.calls.map{it.second})}
             assertEquals("recurring",vm.route.value)
@@ -140,7 +140,7 @@ class BudgetRecurrenceFlowTest {
             noteField.performScrollTo().performTextReplacement("改訂")
             restoration.emulateSavedInstanceStateRestore()
             noteField.performScrollTo().assertTextEquals("改訂")
-            ui.onNodeWithTag("template-save").performScrollTo().performClick()
+            ui.settleKeyboard();ui.onNodeWithTag("template-save").performScrollTo().performClick()
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.templates?.any{it.id==template&&it.note=="改訂"}==true}
         }
     }
@@ -277,7 +277,7 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("occurrence-settlement-pending-${occurrence.id}").performScrollTo().assertExists()
             shot("$theme-$language-recurring-estimated-recorded",false,false)
             ui.onNodeWithTag("confirm-occurrence-${occurrence.id}").assertDoesNotExist()
-            tap(text("查看已存记录","保存済みの記録を見る"))
+            ui.press("occurrence-record-${occurrence.id}")
             ui.entryAction("record-confirm-button").performClick()
             ui.waitUntil(10000){vm.entry.value?.id==pending.events.single().id}
             sheetTarget(ui.onNodeWithTag("field-"+text("入账金额","計上額")+" · JPY")).performClick().performTextReplacement("2400")
@@ -412,14 +412,17 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("field-"+text("月预算（可选）","月予算（任意）")).performScrollTo().assertTextEquals("120000").performTextReplacement("110000")
             val renamed="改名 $theme $language"
             ui.onNodeWithTag("field-"+text("账本名称","帳簿名")).performScrollTo().performTextReplacement(renamed)
-            tap(text("保存","保存"))
-            tap(text("确认保存账本与预算","帳簿と予算を保存"))
+            ui.settleKeyboard();tap(text("保存","保存"))
+            // As in confirmEntry: the confirmation drops into place while the keyboard leaves.
+            val confirm=text("确认保存账本与预算","帳簿と予算を保存")
+            ui.waitUntil(10000){ui.onAllNodesWithText(confirm).fetchSemanticsNodes().isNotEmpty()}
+            ui.settleKeyboard();tap(confirm)
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.name==renamed&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("budget")}
             ui.press("budget-recurring")
             ui.press("recurrence-add")
             ui.onNodeWithTag("field-"+text("名称","名称")).performScrollTo().performTextReplacement("房租")
-            ui.onNodeWithTag("recurrence-amount").performScrollTo().performTextReplacement("20000")
+            ui.onNodeWithTag("recurrence-amount").performScrollTo().performTextReplacement("20000");ui.settleKeyboard()
             ui.press("recurrence-save")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.recurrences?.size==1&&!vm.busy.value}
             val planned=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}

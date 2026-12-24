@@ -21,9 +21,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val currency=value.months.first().first.currency
     fun money(n:Long)=Money(currency,n).display()
     @Composable fun change(before:Long,after:Long)=if(before==after)money(after) else money(before)+" → "+money(after)
-    // An unpriced payment is named as such, so the amount beside it never reads as the whole.
-    @Composable fun pending(h:BudgetHeadline,p:BudgetProjection)=listOfNotNull(money(h.knownReserveMinor-p.activityReserveMinor).takeIf{h.unknownCount<p.pendingCount||h.unknownCount==0},
-        h.unknownCount.takeIf{it>0}?.let{word("$it 笔未定","$it 件未定")}).joinToString(" + ")
+    @Composable fun pending(h:BudgetHeadline,p:BudgetProjection)=pendingLabel(currency,h.knownReserveMinor-p.activityReserveMinor,h.unknownCount,LocalLanguage.current=="ja")
     @Composable fun left(h:BudgetHeadline)=(if(h.unknownCount>0)word("约 ","約 ")else "")+money(h.leftMinor!!)
     YSheet(word("删除「${a.name}」","「${a.name}」を削除"),{if(!busy)onClose()},danger=true) {
         if(refreshed)ActivityReviewRefreshed()

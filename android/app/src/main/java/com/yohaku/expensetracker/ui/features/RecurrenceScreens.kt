@@ -245,7 +245,7 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
             word("已有支出","既存の支出") to r.event.merchant.ifBlank{s.path(r.event.categoryId)}+" · "+r.event.date,
             word("金额","金額") to s.accountMoney(r.event).display()
         ),audit=true)
-        BudgetChanges(r.before,r.after)
+        BudgetChanges(r.before,r.after,Currency.valueOf(s.book.currency))
         YText(word("不会新增支出，也不会再次扣款。","支出の追加も、二重の引き落としもありません。"),LocalYohaku.current.type.body)
         YButton(word("关联","関連付け"),onConfirm,Modifier.testTag("occurrence-link-confirm"),primary=true,enabled=!busy)
         YLink(if(returnToForm)word("返回付款表单","支払フォームに戻る")else word("返回选择","選択に戻る"),onDismiss)

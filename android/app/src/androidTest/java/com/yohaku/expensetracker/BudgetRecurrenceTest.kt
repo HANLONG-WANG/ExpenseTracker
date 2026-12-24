@@ -87,7 +87,7 @@ class BudgetRecurrenceTest {
         val event=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=parent,amount="20000",date="2026-10-03"))
         val occurrence=snapshot().pendingOccurrences().single()
         val review=repo.previewOccurrenceLink(book,occurrence.id,event)
-        assertEquals(60000L,review.before.availableMinor);assertEquals(80000L,review.after.availableMinor)
+        assertEquals(BudgetHeadline(100000,20000,20000,0),review.before);assertEquals(BudgetHeadline(100000,20000,0,0),review.after)
         assertTrue(repo.commitOccurrenceLink(review))
         assertEquals(1,snapshot().visibleEvents.size);assertEquals(180000L,snapshot().balance(snapshot().accounts.single()))
         try{repo.previewEntry(book,EntryDraft(accountId=account,categoryId=parent,amount="20000",occurrenceId=occurrence.id));fail("Completed occurrence created another expense")}catch(_:IllegalArgumentException){}
@@ -116,6 +116,8 @@ class BudgetRecurrenceTest {
         assertFalse(repo.commitBudget(stale));assertEquals(100000L,snapshot().budgetLimit("2026-10"))
         val balance=snapshot().balance(snapshot().accounts.single())
         val combined=repo.previewBookBudget(repo.dao.book(book)!!.copy(name="月预算资料"),"2026-10",Money(Currency.JPY,120000))
+        // One cost without an amount leaves the rest of the preview readable.
+        assertEquals(BudgetHeadline(100000,1000,0,1),combined.before);assertEquals(BudgetHeadline(120000,1000,0,1),combined.after)
         assertTrue(repo.commitBudget(combined))
         assertEquals("月预算资料",repo.dao.book(book)!!.name);assertEquals(120000L,snapshot().budgetLimit("2026-10"))
         assertEquals(balance,snapshot().balance(snapshot().accounts.single()))

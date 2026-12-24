@@ -303,7 +303,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("analysis-filter").performScrollTo().performClick()
             ui.press("analysis-range-custom")
             ui.onNodeWithTag("date-field-1").performScrollTo().performClick()
-            ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick()
+            ui.calendarButton(text("下一月","次の月")).performScrollTo().performClick()
             ui.onNode(hasText("30") and hasClickAction()).performScrollTo().performClick()
             sheetTap("analysis-filter-apply")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.count{it.scheduledDate.startsWith("2026-11")}==2&&!vm.busy.value}
@@ -409,7 +409,7 @@ class AnalysisFlowTest {
                 sheetTap("analysis-range-custom")
                 for((owner,day) in listOf(0 to "1",1 to "30")) {
                     sheetTap("date-field-$owner")
-                    sheetTapNode(ui.onNodeWithContentDescription(text("上一月","前の月")))
+                    sheetTapNode(ui.calendarButton(text("上一月","前の月")))
                     sheetTapNode(ui.onNode(hasText(day) and hasClickAction()))
                 }
                 val categoryIndex=snapshot.categories.filter{it.kind==EntryKind.EXPENSE.name}.indexOfFirst{it.id==category}+1
