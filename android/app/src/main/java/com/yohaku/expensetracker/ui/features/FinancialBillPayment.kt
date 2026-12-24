@@ -9,7 +9,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement") {
+@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement",docked:Boolean=false) {
     val bill=row.bill
     val allocated=s.repaymentAllocations.filter{it.billId==bill.id}.map{it.eventId}.toSet()
     val payments=s.visibleEvents.filter{it.id in allocated}
@@ -32,7 +32,10 @@ import com.yohaku.expensetracker.ui.theme.*
         YText(word("已付未计入清偿：","支払済み・返済未反映：")+value(row.pendingTotalMinor)+word("；仍需付款：","・今後の支払：")+listOf(row).cashLabel(currency),11)
     }
     payments.forEach{e->YButton(word("查看付款","支払を見る")+" · "+e.date,{onPayment(e)},Modifier.testTag("$prefix-payment-${bill.id}-${e.id}"),inline=true)}
-    if(row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L)YButton(
-        if(pending&&row.cashRequiredMinor==null)word("核对后记录其他还款","確認して別の返済を記録")else word("记录还款","返済を記録"),
-        {onPay(bill.id)},Modifier.testTag(if(prefix=="statement")"statement-repay-${bill.id}"else"finance-pay-bill-${bill.id}"),primary=true)
+    if(row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L) {
+        val record:@Composable ()->Unit={YButton(
+            if(pending&&row.cashRequiredMinor==null)word("核对后记录其他还款","確認して別の返済を記録")else word("记录还款","返済を記録"),
+            {onPay(bill.id)},Modifier.testTag(if(prefix=="statement")"statement-repay-${bill.id}"else"finance-pay-bill-${bill.id}"),primary=true)}
+        if(docked)PageDock("finance-period-dock",record)else record()
+    }
 }

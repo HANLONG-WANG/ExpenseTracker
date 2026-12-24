@@ -1,10 +1,11 @@
 package com.yohaku.expensetracker.ui.features
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
@@ -12,14 +13,36 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
 
-@Composable internal fun AnalysisFutureView(s:BookSnapshot,filter:AnalysisFilter,vm:AppViewModel,onRecurring:()->Unit,onActivity:(String)->Unit,onTransfer:(EventEntity)->Unit,onFinancial:(String)->Unit={},outlook:FinancialOutlookRead?=null,onRisk:((String)->Unit)?=null,onTimelineItem:((CashTimelineItem)->Unit)?=null,onOutlookRetry:(()->Unit)?=null,beforeTimeline:@Composable ()->Unit={}) {
+/** Money ahead: two figures, then one list at a time. The analysis page and the future funds page share it; [range] is that page's own choice of days. */
+@Composable internal fun AnalysisFutureView(s:BookSnapshot,filter:AnalysisFilter,vm:AppViewModel,onRecurring:()->Unit,onActivity:(String)->Unit,onRecord:(EventEntity)->Unit,onRisk:(String)->Unit,onItem:(CashTimelineItem)->Unit,onAttention:(FinancialAttention)->Unit,range:@Composable ()->Unit={}) {
     val currency=Currency.valueOf(s.book.currency)
     var attempt by remember{mutableIntStateOf(0)}
-    val read=outlook?:rememberFinancialOutlook(s,vm,LocalDate.parse(filter.end),attempt).value
-    (read as? FinancialOutlookRead.Ready)?.let{x->FutureConclusion(x,onRisk)}
-    CashTimelineView(s,filter,vm,onRecurring,onActivity,onTransfer,onFinancial,read,onTimelineItem,onOutlookRetry?:{attempt+=1},beforeTimeline)
-    ExpectedIncomeSection(s,vm,onTransfer)
-    YLink(word("管理固定支出","固定費を管理"),onRecurring,Modifier.testTag("future-manage-recurring"),arrow=true)
+    var tab by rememberSaveable(s.book.id){mutableStateOf("timeline")}
+    when(val read=rememberFinancialOutlook(s,vm,LocalDate.parse(filter.end),attempt).value) {
+        FinancialOutlookRead.Loading->{range();YProgress()}
+        is FinancialOutlookRead.Failure->{range();ReadFailure(word("资金资料读取失败","資金情報を読み込めません"),read.message){attempt++}}
+        is FinancialOutlookRead.Ready->{
+            val stacked=outlookNarrow()
+            val budget:@Composable (Modifier)->Unit={BudgetSummaryCard(read.pace,currency,it){vm.navigate("budget")}}
+            if(stacked)Column(verticalArrangement=Arrangement.spacedBy(12.dp)){FundsSummaryCard(read,Modifier.fillMaxWidth(),onRisk);budget(Modifier.fillMaxWidth())}
+            else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="magazine")18.dp else 12.dp)){FundsSummaryCard(read,Modifier.weight(1f).fillMaxHeight(),onRisk);budget(Modifier.weight(1f).fillMaxHeight())}
+            BudgetForecastBasis(read.pace,currency)
+            range()
+            YTabs(listOf("timeline" to word("付款时间线","支払タイムライン"),"income" to word("预计收入","収入予定"),"held" to word("预留与在途","確保分・送金中")),tab,"future-tab"){tab=it}
+            when(tab) {
+                "income"->ExpectedIncomeSection(s,vm,onRecord)
+                "held"->HeldFunds(s,currency,onActivity,onRecord)
+                else->{
+                    CashRiskCards(s,read,onRisk);FinancialAttentionList(s,read,onAttention,3){vm.navigate("reminders")}
+                    CashTimelineView(s,filter,read,onItem)
+                    YLink(word("管理固定支出","固定費を管理"),onRecurring,Modifier.testTag("future-manage-recurring"),arrow=true)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun HeldFunds(s:BookSnapshot,currency:Currency,onActivity:(String)->Unit,onRecord:(EventEntity)->Unit) {
     val reserves=s.reserves.filter{it.active&&s.reserveRemaining(it)>0}
     if(reserves.isNotEmpty()) {
         ThemeSection(word("活动里已留的钱","シーンで確保中のお金"),info=word("留出来准备用的钱，还没有花掉。","使う予定で取り分けたお金で、まだ支出ではありません。"))
@@ -33,23 +56,25 @@ import java.time.LocalDate
         val from=s.accounts.first{it.id==event.accountId};val to=s.accounts.first{it.id==transfer.toAccountId}
         val state=when{transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")}
         val sent=Money(Currency.valueOf(transfer.fromCurrency),event.amountMinor);val received=Money(Currency.valueOf(transfer.toCurrency),transfer.toMinor)
-        FutureFundCard("transfer-${event.id}",from.name+" → "+to.name,sent.display(),state,(if(sent==received)"" else word("到账 ","入金 ")+received.display()+" · ")+shortPeriod(transfer.fromDate,transfer.toDate).replace(" – "," → "),word("查看转账","振替を見る")){onTransfer(event)}
+        FutureFundCard("transfer-${event.id}",from.name+" → "+to.name,sent.display(),state,(if(sent==received)"" else word("到账 ","入金 ")+received.display()+" · ")+shortPeriod(transfer.fromDate,transfer.toDate).replace(" – "," → "),word("查看转账","振替を見る")){onRecord(event)}
     }
+    if(reserves.isEmpty()&&transfers.isEmpty())YEmpty(word("没有预留的钱，也没有在途的转账","確保分も送金中の振替もありません"),inline=true)
 }
 
-/** What the plans add up to, before any list: the nearest shortage, a gap in the facts, or enough money. */
-@Composable private fun FutureConclusion(read:FinancialOutlookRead.Ready,onRisk:((String)->Unit)?) {
+/** The nearest shortage, a gap in the facts, or enough money. */
+@Composable private fun FundsSummaryCard(read:FinancialOutlookRead.Ready,modifier:Modifier,onRisk:(String)->Unit) {
     val risk=read.risks.filter{it.firstRiskDate!=null}.minByOrNull{it.firstRiskDate!!}
     val open=read.timeline.undeterminedItems()
     // Naming the amount as the gap only helps when that is all that is missing.
-    val missing=if(open.all{it.amountMinor==null})word("${open.size} 项金额未知","金額不明が ${open.size} 件")else word("${open.size} 项资料不全","情報不足が ${open.size} 件")
-    val excluding=word("不含预计收入","収入予定は含まない")
+    val missing=if(open.isEmpty())"" else if(open.all{it.amountMinor==null})word("${open.size} 项金额未知","金額不明が ${open.size} 件")else word("${open.size} 项资料不全","情報不足が ${open.size} 件")
     val through=trendLabel(read.timeline.through)
-    if(risk!=null) {
-        val account=risk.opening.account
-        YLead(trendLabel(risk.firstRiskDate!!)+" · "+account.name+word(" 不足"," 不足"),outlookAmount(account.currency,risk.firstGapMinor,risk.firstGapEstimated),
-            Modifier.testTag("future-conclusion").then(if(onRisk!=null)Modifier.clickable(role=Role.Button,onClickLabel=word("处理这个缺口","この不足に対応する")){onRisk(account.id)} else Modifier),status=excluding+if(open.isNotEmpty())word(" · 另有 ","・ほかに")+missing else "")
-    } else if(open.isNotEmpty())
-        YLead(word("到 $through","$through まで"),word("有 ","")+missing+word("，无法判断","あり、判断できません"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
-    else YLead(word("到 $through","$through まで"),word("资金足够","資金は足りています"),Modifier.testTag("future-conclusion"),status=excluding,amountIsText=true)
+    when {
+        risk!=null->{
+            val a=risk.opening.account
+            FutureSummaryCard("future-conclusion",word("资金","資金")+" · "+(if(risk.opening.actualMinor<0)word("现在就差","現在不足")else monthDay(risk.firstRiskDate!!)+word(" 差"," 不足")),outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),
+                listOf(a.name,missing).filter{it.isNotEmpty()}.joinToString(" · "),true,modifier){onRisk(a.id)}
+        }
+        open.isNotEmpty()->FutureSummaryCard("future-conclusion",word("资金 · 到 $through","資金・$through まで"),word("无法判断","判断できません"),missing,true,modifier,isText=true)
+        else->FutureSummaryCard("future-conclusion",word("资金 · 到 $through","資金・$through まで"),word("够用","足りています"),"",false,modifier,isText=true)
+    }
 }

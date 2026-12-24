@@ -43,7 +43,7 @@ internal fun shortPeriod(start:String,end:String):String {
 }
 private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).takeIf{it.atDay(1).toString()==start&&it.atEndOfMonth().toString()==end}
 
-@Composable internal fun AnalysisScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onCategories:()->Unit,onRecurring:(String)->Unit,onFinancial:(String)->Unit={},onRisk:((String)->Unit)?=null,onTimelineItem:((CashTimelineItem)->Unit)?=null) {
+@Composable internal fun AnalysisScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onCategories:()->Unit,onRecurring:(String)->Unit,onRisk:(String)->Unit={},onTimelineItem:(CashTimelineItem)->Unit={},onAttention:(FinancialAttention)->Unit={}) {
     val today by vm.today.collectAsStateWithLifecycle()
     var start by rememberSaveable(s.book.id){mutableStateOf(YearMonth.from(today).atDay(1).toString())}
     var end by rememberSaveable(s.book.id){mutableStateOf(YearMonth.from(today).atEndOfMonth().toString())}
@@ -97,7 +97,7 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
             }
         }
         "budget"->BudgetOverview(s,vm,budgetMonth,{budgetMonth=it},onRecurring,onCategories)
-        "future"->AnalysisFutureView(s,filter,vm,{onRecurring(YearMonth.from(today).toString())},{vm.navigate("life/$it")},onRecord,onFinancial,onRisk=onRisk,onTimelineItem=onTimelineItem)
+        "future"->AnalysisFutureView(s,filter,vm,{onRecurring(YearMonth.from(today).toString())},{vm.navigate("life/$it")},onRecord,onRisk,onTimelineItem,onAttention)
     }
     if(editor)AnalysisPreferenceEditor(s,vm,filter,today,{editor=false})
     if(filtering)AnalysisFilterEditor(s,filter,vm,today,tab=="spend",{filtering=false}){apply(it);filtering=false}

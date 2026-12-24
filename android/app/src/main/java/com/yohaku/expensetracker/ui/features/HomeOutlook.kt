@@ -98,7 +98,7 @@ private class Todo(val mark:String,val icon:String,val text:String,val tag:Strin
     ThemeSection(word("接下来的付款","これからのお支払い"),word("日历","カレンダー"),onCalendar,linkTag="home-calendar")
     when(read) {
         FinancialOutlookRead.Loading->YProgress()
-        is FinancialOutlookRead.Failure->{YText(read.message,LocalYohaku.current.type.body);YButton(word("重新读取","再読込"),onRetry)}
+        is FinancialOutlookRead.Failure->ReadFailure(word("资金资料读取失败","資金情報を読み込めません"),read.message,onRetry)
         is FinancialOutlookRead.Ready->{
             val groups=read.timeline.upcomingPaymentGroups{it.kind in setOf("RECURRENCE","CARD_RECURRENCE")&&it.scheduledDate<=today.toString()}
             if(groups.isEmpty())YEmpty(word("90 天内没有已知付款","90日以内の支払い予定はありません"),inline=true)

@@ -31,7 +31,7 @@ import com.yohaku.expensetracker.ui.theme.*
     YPageHeader(pageName("reminders"),action={YIconButton("bell",word("提醒设置","通知の設定"),{vm.navigate("notification-settings")},Modifier.testTag("important-settings"))})
     when(val value=read) {
         FinancialOutlookRead.Loading->YProgress()
-        is FinancialOutlookRead.Failure->{YText(value.message,12);YButton(word("重新读取","再読込"),{attempt++})}
+        is FinancialOutlookRead.Failure->ReadFailure(word("资金资料读取失败","資金情報を読み込めません"),value.message){attempt++}
         is FinancialOutlookRead.Ready->{
             YText(word("未来 90 天","今後 90 日"),LocalYohaku.current.type.body,color=LocalYohaku.current.muted)
             val payments=value.payments.filter{it.item.needsFunding}.billGroups()

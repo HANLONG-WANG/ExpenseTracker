@@ -18,7 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun YTabs(items:List<Pair<String,String>>,current:String,onSelect:(String)->Unit) {
+@Composable internal fun YTabs(items:List<Pair<String,String>>,current:String,onSelect:(String)->Unit)=YTabs(items,current,"analysis-tab",onSelect)
+@Composable internal fun YTabs(items:List<Pair<String,String>>,current:String,tag:String,onSelect:(String)->Unit) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     val objects=t.id=="objects";val journal=t.id=="journal"
@@ -38,7 +39,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 !objects&&selected->Modifier.drawBehind{drawLine(t.accent,Offset(15.dp.toPx(),size.height),Offset(size.width-15.dp.toPx(),size.height),2.dp.toPx())}
                 else->Modifier
             }
-            Box(Modifier.weight(1f).testTag("analysis-tab-$id").selectable(selected,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id)},role=Role.Tab).then(surface).padding(horizontal=if(journal)7.dp else if(objects)6.dp else 0.dp,vertical=if(journal)10.dp else if(objects)10.dp else 12.dp),contentAlignment=Alignment.Center){YText(label,if(journal)13 else if(objects)12 else 11,color=if(selected)t.accent else t.muted,weight=if(objects&&selected)FontWeight.Medium else FontWeight.Normal)}
+            Box(Modifier.weight(1f).testTag("$tag-$id").selectable(selected,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id)},role=Role.Tab).then(surface).padding(horizontal=if(journal)7.dp else if(objects)6.dp else 0.dp,vertical=if(journal)10.dp else if(objects)10.dp else 12.dp),contentAlignment=Alignment.Center){YText(label,if(journal)13 else if(objects)12 else 11,color=if(selected)t.accent else t.muted,weight=if(objects&&selected)FontWeight.Medium else FontWeight.Normal)}
         }
     }
 }

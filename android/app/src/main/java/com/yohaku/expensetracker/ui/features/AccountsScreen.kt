@@ -31,7 +31,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet()) {
+@Composable internal fun AccountsScreen(s:BookSnapshot,onAdd:()->Unit,onSelect:(AccountEntity)->Unit,referenceService:ReferenceRates?=null,financialContent:@Composable ()->Unit={},today:LocalDate=LocalDate.now(),timeline:CashTimeline?=null,attentionAccounts:Set<String> = emptySet(),onTransfer:()->Unit={}) {
     val t=LocalYohaku.current
     val ordered=remember(s.accounts,timeline,today){
         val overdue=timeline?.steps.orEmpty().map{it.item}.filter{
@@ -49,7 +49,7 @@ import com.yohaku.expensetracker.ui.theme.*
     AccountsOverview(today,totals.map{(currency,value)->Money(Currency.valueOf(currency),value).display()}.ifEmpty{listOf(Money(base,0).display())},
         debtTotals.ifEmpty{listOf(Money(base,0).display())},twoColumns)
     // The account lists come before valuation and planning so the page opens on the accounts themselves.
-    ThemeSection(word("持有的资金","持っている資金"))
+    ThemeSection(word("持有的资金","持っている資金"),if(funds.size>1)word("转账 / 换汇","振替・両替")else "",onTransfer.takeIf{funds.size>1},linkTag="accounts-transfer")
     // Two accounts share a line; narrow screens and enlarged text keep one card per line.
     @Composable fun Accounts(list:List<AccountEntity>,modifier:Modifier,empty:@Composable ()->Unit={}){
         Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(twoColumns&&t.id=="magazine")0.dp else 13.dp)){
@@ -69,7 +69,7 @@ import com.yohaku.expensetracker.ui.theme.*
     Accounts(debts,Modifier.padding(top=8.dp,bottom=if(t.id=="magazine")0.dp else 27.dp).testTag("debt-account-list"))
     YButton(word("＋ 添加账户","＋ 口座を追加"),onAdd,Modifier.testTag("accounts-add"),primary=true)
     if(referenceService!=null)ReferenceAssetValuation(s,referenceService,today)
-    ThemeSection(word("付款与资金安排","支払と資金の予定"))
+    ThemeSection(word("资金提醒","資金のお知らせ"))
     financialContent()
 }
 

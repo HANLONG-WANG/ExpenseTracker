@@ -63,38 +63,37 @@ import com.yohaku.expensetracker.ui.theme.*
     }},Modifier.testTag("prediction-confirm"),primary=true,enabled=!busy&&r.calculation is Calculation.Ready)
 }
 
-@Composable internal fun FinancialPredictionBasis(bill:FinancialBillEntity,finance:FinancialGraph,currency:Currency,vm:AppViewModel,snapshot:BookSnapshot,historical:Boolean=false) {
+@Composable internal fun FinancialPredictionBasis(bill:FinancialBillEntity,finance:FinancialGraph,currency:Currency,vm:AppViewModel,snapshot:BookSnapshot,historical:Boolean=false,extra:@Composable ColumnScope.()->Unit={}) {
     var open by rememberSaveable(bill.id){mutableStateOf(false)}
     val basis=vm.repository.json.decodeFromString<FinancialCalculationBasis>(bill.basisJson!!)
-    YButton((if(bill.confirmed||historical)word("原预测依据","元の予測根拠")else word("计算依据","計算根拠"))+if(open)" −"else " +",{open=!open},Modifier.testTag("prediction-basis-${bill.id}"))
-    if(open) {
-        if(basis.minimumBasisMinor!=null)YText(word("最低月还计算余额","最低月額の基準残高")+" · "+basis.minimumBasisDate+" · "+Money(currency,basis.minimumBasisMinor).display(),12)
-        else YText(word("预测期后本金：","予測の支払後元金：")+Money(currency,basis.remainingPrincipalMinor).display(),12,Modifier.testTag("prediction-basis-detail-${bill.id}"))
-        basis.paymentSetting?.let{setting->FinancialReviewSection(word("本期采用的月付款","当期に採用する月払い"),Modifier.testTag("pool-payment-basis-${bill.id}")) {
-            PoolPaymentSettingFacts(setting,currency)
-            YText(word("以下基础规则仍用于计息和舍入，其默认月付款由这份已办理条件替代。","以下の基本条件は金利・丸めに使い、既定の月支払額はこの手続き済み条件で置き換えます。"),11)
-        }}
-        if(basis.additionalFeeMinor>0)YText(word("本期另列追加费用：","当期の別途追加手数料：")+Money(currency,basis.additionalFeeMinor).display(),12,Modifier.testTag("prediction-additional-fee-${bill.id}"))
-        basis.ruleIds.forEach{id->finance.rules.firstOrNull{it.id==id}?.let{row->
-            YText(word("规则第${row.version}版 · 生效 ","条件第${row.version}版・適用 ")+row.effectiveFrom,11)
-        }}
-        if(basis.forecastFrom!=null)YText(word("计算基准日：","計算基準日：")+basis.forecastFrom,11)
-        basis.principalAdditions.forEach{fact->YText(fact.date+" · "+word("新增本金","追加元金")+" · "+Money(currency,fact.principalMinor).display(),11)}
-        basis.principalFacts.forEach{fact->YText(fact.date+" · "+(if(fact.kind=="REFUND")word("实际退款","実返金")else word("实际清偿本金","実返済元金"))+" · "+Money(currency,fact.principalMinor).display(),11)}
-        if(basis.agreementDate!=null)YText(word("合同 / 利用基准日：","契約・利用基準日：")+basis.agreementDate,11)
-        if(basis.closingDate!=null)YText(word("规则截账日 / 账期：","条件の締日・請求月：")+basis.closingDate+" · "+basis.closingDate.take(7),11)
-        if(basis.start!=null)YText(word("计费区间：","計算期間：")+basis.start+" → "+basis.end,11)
+    val t=LocalYohaku.current
+    val rows=basis.ruleIds.mapNotNull{id->finance.rules.firstOrNull{it.id==id}}
+    fun money(n:Long)=Money(currency,n).display()
+    YDisclosure(if(bill.confirmed||historical)word("原预测的计算依据","元の予測の計算根拠")else word("计算依据","計算根拠"),open,{open=!open},toggleTag="prediction-basis-${bill.id}") {
+        RecordFacts(listOfNotNull(
+            basis.minimumBasisMinor?.let{word("最低月还的计算余额","最低月額の基準残高") to "${basis.minimumBasisDate} · ${money(it)}"},
+            basis.start?.let{word("计费区间","計算期間") to "$it → ${basis.end}"},
+            basis.closingDate?.let{word("账单日","締日") to it},
+            basis.agreementDate?.let{word("合同或消费日","契約・利用日") to it},
+            basis.forecastFrom?.let{word("按哪天的欠款算","残高の基準日") to it},
+            basis.assumedPrincipalMinor?.let{word("本期假设还的本金","この回で返済と仮定する元金") to money(it)},
+            basis.additionalFeeMinor.takeIf{it>0}?.let{word("本期追加费用","この回の追加手数料") to money(it)}))
+        if(basis.minimumBasisMinor==null)Column(Modifier.testTag("prediction-basis-detail-${bill.id}")){RecordFacts(listOf(word("这期付完后的本金","この回の支払後の元金") to money(basis.remainingPrincipalMinor)))}
+        basis.paymentSetting?.let{setting->FinancialReviewSection(word("本期的每月还款额","この回の毎月の返済額"),Modifier.testTag("pool-payment-basis-${bill.id}")){PoolPaymentSettingFacts(setting,currency)}}
         basis.segments.forEach{segment->
-            YText(segment.start+" → "+segment.end,11)
-            RecordFacts(listOf(word("计费余额","計算対象残高") to Money(currency,segment.balanceMinor).display(),word("年率","年利率") to (segment.annualRate.toBigDecimal().movePointRight(2).stripTrailingZeros().toPlainString()+"%"),word("天数 / 年天数","日数・年間日数") to "${segment.days} / ${segment.yearDays}"))
+            YText(segment.start+" → "+segment.end,t.type.label,number=true)
+            RecordFacts(listOf(word("计费余额","計算対象残高") to money(segment.balanceMinor),word("年率","年利率") to (segment.annualRate.toBigDecimal().movePointRight(2).stripTrailingZeros().toPlainString()+"%"),word("天数 / 全年天数","日数・年間日数") to "${segment.days} / ${segment.yearDays}"))
         }
-        val rule=bill.ruleVersionId?.let{id->finance.rules.firstOrNull{it.id==id}}?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}
-        if(rule!=null)FinancialRuleFacts(rule,snapshot,finance.bills)
+        basis.principalAdditions.forEach{fact->YText(fact.date+" · "+word("新增本金","追加元金")+" · "+money(fact.principalMinor),t.type.label,number=true)}
+        basis.principalFacts.forEach{fact->YText(fact.date+" · "+(if(fact.kind=="REFUND")word("退款","返金")else word("已还本金","返済元金"))+" · "+money(fact.principalMinor),t.type.label,number=true)}
+        rows.forEach{row->YText(word("计算规则 ","計算条件 ")+row.effectiveFrom+word(" 起","から"),t.type.label,color=t.muted)}
+        rows.firstOrNull{it.id==bill.ruleVersionId}?.let{FinancialRuleFacts(vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json),snapshot,finance.bills)}
+        extra()
     }
 }
 
+/** What the latest calculation expects for a period whose own amounts are already fixed. */
 @Composable internal fun FinancialProjectionFacts(basis:FinancialCalculationBasis,currency:Currency) {
-    if(basis.forecastFrom!=null && basis.assumedPrincipalMinor!=null) {
-        RecordFacts(listOf(word("本次重算期后本金","今回の再計算後の元金") to Money(currency,basis.remainingPrincipalMinor).display(),word("本期假设未来支付的未付本金","当期に支払うと仮定する未払元金") to Money(currency,basis.assumedPrincipalMinor).display()))
-    }
+    val assumed=basis.assumedPrincipalMinor?.takeIf{basis.forecastFrom!=null}?:return
+    RecordFacts(listOf(word("按最新资料算，付完后的本金","最新情報での支払後の元金") to Money(currency,basis.remainingPrincipalMinor).display(),word("本期假设还的本金","この回で返済と仮定する元金") to Money(currency,assumed).display()))
 }

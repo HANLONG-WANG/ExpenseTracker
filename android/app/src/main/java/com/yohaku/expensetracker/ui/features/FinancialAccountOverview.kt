@@ -146,7 +146,7 @@ import java.time.*
             FinancialCompactRow(attentionLabel(reason),items.size.toString(),wait?.let{word("等出账至 ","明細待ち ～ ")+it.until}?:a.name,"finance-attention-$reason"){onDebtReason(reason)}
         }
     }
-    FinancialLoanModes(s,a,f,onPlan,onMovements)
+    FinancialLoanDirectory(s,a,f,onPlan,onMovements)
 }
 
 @Composable internal fun FinancialStatements(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,month:String,onMonth:(String)->Unit,onPlan:()->Unit,onBatchRevolving:(String)->Unit={},onPeriod:(String)->Unit,onRepayDate:(String)->Unit) {
