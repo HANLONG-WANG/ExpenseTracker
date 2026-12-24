@@ -56,7 +56,7 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
 @Composable internal fun FinancialPlanRow(title:String,source:String?,kind:String,lead:String,progress:Float,facts:String,warnings:List<String>,tag:String,onOpen:()->Unit) {
     val t=LocalYohaku.current
     val surface=when(t.id){
-        "journal"->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx());drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())}.padding(start=22.dp)
+        "journal"->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx());drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())}.padding(start=22.dp,end=14.dp)
         "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(horizontal=12.dp)
         else->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
     }
