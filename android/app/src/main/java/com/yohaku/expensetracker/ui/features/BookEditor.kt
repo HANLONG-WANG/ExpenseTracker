@@ -30,7 +30,7 @@ import java.time.*
         YSheet(word("账本与月预算变化","帳簿と月予算の変化"),{review=null}) {
             if(refreshed)YText(word("资料已变化，请重新确认。","情報が変わりました。再確認してください。"),12)
             RecordFacts(listOf(word("账本名称","帳簿名") to (value.snapshot.book.name+" → "+value.bookUpdate!!.name),word("统计币种","基準通貨") to (value.snapshot.book.currency+" → "+value.bookUpdate!!.currency),word("预算月份","予算の月") to month),audit=true)
-            BudgetChanges(value.before,value.after)
+            BudgetChanges(value.before,value.after,Currency.valueOf(value.snapshot.book.currency),Currency.valueOf(value.bookUpdate!!.currency))
             YActionRow {
                 YButton(word("确认保存账本与预算","帳簿と予算を保存"),{
                     if(saving)return@YButton

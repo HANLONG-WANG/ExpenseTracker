@@ -50,6 +50,9 @@ class BudgetExclusionTest {
         assertEquals(BudgetHeadline(5000,100,800,1),h);assertEquals(4100L,h.leftMinor)
         assertNull(s.budgetProjection("2026-10").availableMinor)
         assertNull(s.budgetHeadline("2026-10","c").leftMinor)
+        // Linking one of them to a recorded expense previews the same figures, still counting the cost without an amount.
+        val linked=prepareOccurrenceLink(s,"rent","regular")
+        assertEquals(h,linked.before);assertEquals(BudgetHeadline(5000,100,0,1),linked.after)
     }
     @Test fun calendarUsesSeparateActualAndBudgetDailyTotalsAndPaceExcludesStandaloneSpending() {
         val s=snapshot()

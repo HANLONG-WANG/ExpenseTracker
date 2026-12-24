@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.EventEntity
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
@@ -34,7 +35,7 @@ import java.time.YearMonth
             if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12)
             val trash=operation==EntryLifecycleOperation.TRASH
             if(operation!=EntryLifecycleOperation.RESTORE)YText(if(trash)word("30 天内可恢复","30日以内なら復元できます")else word("无法恢复","復元できません"),t.type.section,Modifier.testTag("lifecycle-recovery"),color=if(permanent)t.danger else t.ink)
-            value.event?.let{e->YText(e.merchant.ifBlank{s.path(e.categoryId).ifBlank{entryKindName(EntryKind.valueOf(e.kind))}},t.type.body+2)}
+            value.event?.let{e->YText(if(trash)entryTitle(s,e)else trashTitle(s,s.trashGroup(e)),t.type.body+2)}
             val refunds=value.events.count{it.kind==EntryKind.REFUND.name&&it.id!=value.event?.id}
             val cards=value.events.any{e->e.cardPaymentMode in listOf("SINGLE","INSTALLMENT")}
             // Only what really happens to this record, one line each.
@@ -57,15 +58,7 @@ import java.time.YearMonth
             Column(Modifier.testTag("lifecycle-consequences"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 consequences.forEach{line->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){YText(if(t.id=="journal")"–" else "·",t.type.body,Modifier.clearAndSetSemantics{},color=if(operation==EntryLifecycleOperation.RESTORE)t.accent else t.danger);YText(line,t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.5f)}}
             }
-            if(value.events.size>1) {
-                var eventPage by remember(value){mutableIntStateOf(0)}
-                value.events.drop(eventPage*30).take(30).forEach{e->YText(e.date+" · "+entryKindName(EntryKind.valueOf(e.kind))+" · "+Money(Currency.valueOf(e.currency),e.amountMinor).display(),12)}
-                if(value.events.size>30)YActionRow {
-                    YButton(word("上一页","前へ"),{eventPage--},haptic=Haptic.Step,enabled=eventPage>0)
-                    YText("${eventPage+1} / ${(value.events.size+29)/30}",12)
-                    YButton(word("下一页","次へ"),{eventPage++},haptic=Haptic.Step,enabled=(eventPage+1)*30<value.events.size)
-                }
-            }
+            if(value.events.size>1)LifecycleEvents(s,value.events,30)
             if(!permanent)value.event?.let{RefundLifecycleNotice(s,it,restoring=operation==EntryLifecycleOperation.RESTORE)}
             value.impacts.forEach{impact->value.event?.let{EntryImpactPreview(s,it,impact,YearMonth.now(vm.repository.clock).toString(),restoring=operation==EntryLifecycleOperation.RESTORE)}}
             if(value.categoryImpacts.isNotEmpty()) {
@@ -84,6 +77,24 @@ import java.time.YearMonth
                 }
             },Modifier.testTag("confirm-entry-lifecycle"),primary=true,enabled=!busy,danger=operation!=EntryLifecycleOperation.RESTORE)
         }
+    }
+}
+
+/** Every record the operation covers, by name, so none of them seems to be missing. */
+@Composable internal fun LifecycleEvents(s:BookSnapshot,events:List<EventEntity>,pageSize:Int) {
+    var page by remember(events){mutableIntStateOf(0)}
+    Column(Modifier.fillMaxWidth().testTag("lifecycle-events"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        events.drop(page*pageSize).take(pageSize).forEach{e->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                YText(e.date+" · "+entryTitle(s,e)+" · "+entryKindName(EntryKind.valueOf(e.kind)),12,Modifier.weight(1f))
+                YText(Money(Currency.valueOf(e.currency),e.amountMinor).display(),12,number=true)
+            }
+        }
+    }
+    if(events.size>pageSize)YActionRow {
+        YButton(word("上一页","前へ"),{page--},haptic=Haptic.Step,enabled=page>0)
+        YText("${page+1} / ${(events.size+pageSize-1)/pageSize}",12)
+        YButton(word("下一页","次へ"),{page++},haptic=Haptic.Step,enabled=(page+1)*pageSize<events.size)
     }
 }
 

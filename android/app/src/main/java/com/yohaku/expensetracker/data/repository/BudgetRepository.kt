@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.YearMonth
 
-data class BudgetChangeReview(val snapshot:BookSnapshot,val setting:BudgetEntity,val before:BudgetProjection,val after:BudgetProjection,val bookUpdate:BookEntity?=null)
+data class BudgetChangeReview(val snapshot:BookSnapshot,val setting:BudgetEntity,val before:BudgetHeadline,val after:BudgetHeadline,val bookUpdate:BookEntity?=null)
 
 suspend fun LedgerRepository.previewBudget(bookId:String,month:String,categoryId:String?,amount:Money?):BudgetChangeReview=db.withTransaction {
     YearMonth.parse(month)
@@ -17,7 +17,7 @@ suspend fun LedgerRepository.previewBudget(bookId:String,month:String,categoryId
     val setting=BudgetEntity(bookId,month,categoryId.orEmpty(),categoryId,amount?.minor)
     val snapshot=snapshot(book).first()
     val next=snapshot.copy(budgets=snapshot.budgets.filter{it.month!=month||it.scope!=setting.scope}+setting)
-    BudgetChangeReview(snapshot,setting,snapshot.budgetProjection(month,categoryId),next.budgetProjection(month,categoryId))
+    BudgetChangeReview(snapshot,setting,snapshot.budgetHeadline(month,categoryId),next.budgetHeadline(month,categoryId))
 }
 suspend fun LedgerRepository.commitBudget(review:BudgetChangeReview):Boolean=db.withTransaction {
     val book=dao.book(review.setting.bookId)?:error("账本不存在 / 帳簿がありません")
@@ -54,5 +54,5 @@ suspend fun LedgerRepository.previewBookBudget(updated:BookEntity,month:String,a
     val snapshot=snapshot(old).first()
     val setting=BudgetEntity(old.id,month,"",null,amount?.minor)
     val next=snapshot.copy(book=updated,budgets=snapshot.budgets.filter{it.month!=month||it.scope!=""}+setting)
-    BudgetChangeReview(snapshot,setting,snapshot.budgetProjection(month),next.budgetProjection(month),updated)
+    BudgetChangeReview(snapshot,setting,snapshot.budgetHeadline(month),next.budgetHeadline(month),updated)
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.db.*
@@ -107,6 +108,21 @@ class EntryLifecycleFlowTest {
                 ui.runOnIdle{vm.navigate("trash")}
                 tap("trash-$event");tap("purge-$event");shot("$theme-$language-purge");tap("confirm-entry-lifecycle")
                 ui.waitUntil(10000){current()?.events?.size==1&&!vm.busy.value}
+                tap("empty-entry-trash");tap("confirm-entry-lifecycle")
+                ui.waitUntil(10000){current()?.events?.isEmpty()==true&&!vm.busy.value}
+                // Unrelated records undone together, as with an import: the row names them all and says how many.
+                val batch=listOf("Sakura" to "500","Coffee" to "320").map{(name,amount)->repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=c,amount=amount,date="2026-10-15",merchant=name))}
+                db.withTransaction{repo.trashEntrySet(b,batch.map{repo.dao.event(b,it)!!})}
+                ui.waitUntil(10000){current()?.events?.size==2&&ui.onAllNodesWithText("Sakura",substring=true).fetchSemanticsNodes().isNotEmpty()}
+                val lead=current()!!.trashGroups().single().lead.id
+                ui.onNodeWithTag("trash-$lead").assert(hasText("Sakura",substring=true) and hasText("Coffee",substring=true))
+                    .assert(hasText(if(language=="ja")"全 2 件" else "共 2 条",substring=true)).assert(hasText("¥820"))
+                shot("$theme-$language-batch-row");tap("trash-$lead")
+                ui.onNodeWithTag("lifecycle-events").assertExists();shot("$theme-$language-batch-detail")
+                tap("restore-$lead");tap("confirm-entry-lifecycle")
+                ui.waitUntil(10000){current()?.visibleEvents?.map{it.id}?.toSet()==batch.toSet()&&!vm.busy.value}
+                db.withTransaction{repo.trashEntrySet(b,batch.map{repo.dao.event(b,it)!!})}
+                ui.waitUntil(10000){current()?.visibleEvents?.isEmpty()==true}
                 tap("empty-entry-trash");tap("confirm-entry-lifecycle")
                 ui.waitUntil(10000){current()?.events?.isEmpty()==true&&!vm.busy.value}
                 assertEquals(10000L,current()!!.balance(current()!!.accounts.first{it.id==bank}));assertTrue(current()!!.storedPostings.isEmpty());assertNull(vm.error.value)
