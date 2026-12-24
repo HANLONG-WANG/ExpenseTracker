@@ -55,10 +55,16 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
 
 /** Closing and payment days are always written this way, wherever they appear. */
 @Composable internal fun billingSummary(billing:BillingRule?):String? {
-    val closing=billing?.closingDay?:return null
-    val payment=billing.paymentDay?:return null
-    val offset=billing.paymentMonthOffset?:return null
-    return word("每月 ${billingDay(closing)}结账，${billingMonth(offset)} ${billingDay(payment)}扣款","毎月${billingDay(closing)}締め・${billingMonth(offset)}${billingDay(payment)}引落")
+    if(billing?.closingDay==null||billing.paymentDay==null||billing.paymentMonthOffset==null)return null
+    return billingDaysText(billing)
+}
+
+/** The parts filled in so far, each kept on one line: "每月 25 日结账，次月 10 日扣款". */
+@Composable internal fun billingDaysText(billing:BillingRule):String? {
+    @Composable fun day(value:Int,after:String)=if(value==31||after.isEmpty())after+billingDay(value)else after+word(" ","")+billingDay(value)
+    val closing=billing.closingDay?.let{day(it,word("每月","毎月"))+word("结账","締め")}
+    val payment=billing.paymentDay?.let{day(it,billing.paymentMonthOffset?.let{offset->billingMonth(offset)}.orEmpty())+word("扣款","引落")}
+    return listOfNotNull(closing,payment).map(::keepTogether).takeIf{it.isNotEmpty()}?.joinToString(word("，","・"))
 }
 
 /** The sentence itself is the form: tap a blank to choose its day or month. */

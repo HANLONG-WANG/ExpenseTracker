@@ -82,7 +82,8 @@ import kotlinx.serialization.json.*
     return when(line) {
         RuleLine.BILLING_DAYS->billing?.let{billingDaysText(it)}
         RuleLine.PAYMENT_ACCOUNT->billing?.paymentAccountId?.let(referenceName)
-        RuleLine.BONUS->rule.bonusPayments.map{word("${it.startMonth}/${it.startDay}–${it.endMonth}/${it.endDay} 的消费，${it.paymentMonth}/${it.paymentDay} 扣款","${it.startMonth}/${it.startDay}〜${it.endMonth}/${it.endDay} の利用は ${it.paymentMonth}/${it.paymentDay} 引落し")}.takeIf{it.isNotEmpty()}?.joinToString(stop)
+        RuleLine.BONUS->rule.bonusPayments.map{keepTogether(word("${it.startMonth}/${it.startDay}–${it.endMonth}/${it.endDay} 的消费","${it.startMonth}/${it.startDay}〜${it.endMonth}/${it.endDay} の利用"))+word("，","は ")+
+            keepTogether(word("${it.paymentMonth}/${it.paymentDay} 扣款","${it.paymentMonth}/${it.paymentDay} 引落"))}.takeIf{it.isNotEmpty()}?.joinToString(stop)
         RuleLine.PERIODS->installment?.supportedPeriods?.takeIf{it.isNotEmpty()}?.sorted()?.let{word(it.joinToString("、")+" 期",it.joinToString("・")+"回")}
         RuleLine.FEE->when(installment?.feeMethod) {
             InstallmentFeeMethod.TOTAL_AMOUNT->installment.totalFeeMinor?.let(::money)
@@ -131,20 +132,6 @@ import kotlinx.serialization.json.*
         RuleLine.EFFECTIVE->rule.effectiveFrom
         RuleLine.ZONE->zoneLabel(rule.zoneId)
     }
-}
-
-/** "每月 25 日结账，次月 10 日扣款"; only the parts that have been filled in. */
-@Composable private fun billingDaysText(rule:BillingRule):String? {
-    val closing=rule.closingDay?.let{if(it==31)word("每月月末结账","毎月末締め")else word("每月 $it 日结账","毎月${it}日締め")}
-    val month=when(val offset=rule.paymentMonthOffset) {
-        null->""
-        0->word("当月","当月")
-        1->word("次月","翌月")
-        2->word("2 个月后的","翌々月")
-        else->word("$offset 个月后的","${offset}か月後の")
-    }
-    val payment=rule.paymentDay?.let{if(it==31)month+word("月末扣款","末日引落し")else month+word(" $it 日扣款","${it}日引落し").let{text->if(month.isEmpty())text.trimStart()else text}}
-    return listOfNotNull(closing,payment).takeIf{it.isNotEmpty()}?.joinToString(word("，","・"))
 }
 
 @Composable internal fun FinancialDateComparison(value:FinancialArrangementComparison,currency:Currency,s:BookSnapshot,accountName:(String)->String={id->s.accounts.firstOrNull{it.id==id}?.name?:id}) {

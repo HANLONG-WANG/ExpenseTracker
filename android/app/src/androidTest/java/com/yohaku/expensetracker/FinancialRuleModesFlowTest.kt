@@ -280,7 +280,7 @@ class FinancialRuleModesFlowTest {
             tapTag("select-trigger-"+text("付款账户","引落口座"))
             tapTag("select-option-"+text("付款账户","引落口座")+"-0")
             tapTag("finance-rule-preview")
-            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText(text("每月月末结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月末締め・翌月15日引落し → 毎月30日締め・翌月15日引落し"))))
+            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasContentDescription(text("每月月末结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月末締め・翌月15日引落 → 毎月30日締め・翌月15日引落"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText("支払口座 → "+text("未填写","未入力"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText(text("付款账户","引落口座"))))
             assertTrue(vm.financialRuleReview.value!!.periods.any{it.planName=="書店"&&it.reason=="CARD_PAYMENT_ACCOUNT_REQUIRED"})
@@ -295,7 +295,7 @@ class FinancialRuleModesFlowTest {
             runBlocking{repo.commitFinancialRule(repo.previewFinancialRule(book,card,first.copy(billing=first.billing!!.copy(closingDay=28))))}
             tapTag("finance-rule-confirm")
             ui.waitUntil(10000){vm.financialReviewRefreshed.value&&!vm.busy.value}
-            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasText(text("每月 28 日结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月28日締め・翌月15日引落し → 毎月30日締め・翌月15日引落し"))))
+            ui.onNodeWithTag("finance-rule-diff-billing.closingDay").assert(hasAnyDescendant(hasContentDescription(text("每月 28 日结账，次月 15 日扣款 → 每月 30 日结账，次月 15 日扣款","毎月28日締め・翌月15日引落 → 毎月30日締め・翌月15日引落"))))
             assertEquals(2,runBlocking{db.financialDao().rules(book,card).size})
             tapTag("finance-review-full-details")
             ui.onNodeWithTag("finance-rule-confirm").assertIsDisplayed()

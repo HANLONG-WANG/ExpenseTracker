@@ -40,6 +40,18 @@ import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
 import java.time.YearMonth
 
+/**
+ * One phrase that moves to the next line as a whole, like "翌月10日引落". A phrase wider than the line still wraps inside, so nothing is cut.
+ * YText reads it out without the invisible joiners.
+ */
+internal fun keepTogether(phrase:String):String=buildString {
+    phrase.forEachIndexed{i,ch->
+        if(i>0&&(ch.code>127||phrase[i-1].code>127))append(WORD_JOINER)
+        append(if(ch==' ')'\u00a0' else ch)
+    }
+}
+private const val WORD_JOINER='\u2060'
+
 @Composable fun YText(text:String,size:Int=14,modifier:Modifier=Modifier,color:Color=LocalYohaku.current.ink,number:Boolean=false,bold:Boolean=false,letterSpacing:Float=0f,lineHeightMultiplier:Float=1.65f,weight:FontWeight=if(bold)FontWeight.SemiBold else FontWeight.Normal,textAlign:androidx.compose.ui.text.style.TextAlign?=null,onTextLayout:(androidx.compose.ui.text.TextLayoutResult)->Unit={},cssLineBox:Boolean=false,fontStyle:FontStyle=FontStyle.Normal,balanced:Boolean=!number&&size>=20,maxLines:Int=Int.MAX_VALUE,overflow:androidx.compose.ui.text.style.TextOverflow=androidx.compose.ui.text.style.TextOverflow.Clip) {
     val t=LocalYohaku.current
     // CSS includes trailing tracking in an inline box; Android omits it.
@@ -52,7 +64,8 @@ import java.time.YearMonth
     val lineBox=if(lines!=null)Modifier.height(with(LocalDensity.current){(size*lineHeightMultiplier).sp.toDp()*lines.intValue}).wrapContentHeight(Alignment.CenterVertically,unbounded=true) else Modifier
     // Display text uses balanced phrase breaking by default; amounts retain their numeric layout.
     // Use the book language for CJK phrase boundaries, independently of the device language.
-    Text(text,modifier.then(lineBox).then(tracking),maxLines=maxLines,overflow=overflow,style=if(balanced)androidx.compose.material3.LocalTextStyle.current.copy(lineBreak=androidx.compose.ui.text.style.LineBreak.Heading,localeList=androidx.compose.ui.text.intl.LocaleList(LocalLanguage.current))else androidx.compose.material3.LocalTextStyle.current,color=color,fontSize=size.sp,fontFamily=if(number)t.number else t.body,fontWeight=weight,fontStyle=fontStyle,lineHeight=(size*lineHeightMultiplier).sp,letterSpacing=letterSpacing.sp,textAlign=textAlign,onTextLayout={lines?.intValue=it.lineCount;onTextLayout(it)})
+    val spoken=if(WORD_JOINER in text)Modifier.semantics{contentDescription=text.replace(WORD_JOINER.toString(),"").replace('\u00a0',' ')}else Modifier
+    Text(text,modifier.then(spoken).then(lineBox).then(tracking),maxLines=maxLines,overflow=overflow,style=if(balanced)androidx.compose.material3.LocalTextStyle.current.copy(lineBreak=androidx.compose.ui.text.style.LineBreak.Heading,localeList=androidx.compose.ui.text.intl.LocaleList(LocalLanguage.current))else androidx.compose.material3.LocalTextStyle.current,color=color,fontSize=size.sp,fontFamily=if(number)t.number else t.body,fontWeight=weight,fontStyle=fontStyle,lineHeight=(size*lineHeightMultiplier).sp,letterSpacing=letterSpacing.sp,textAlign=textAlign,onTextLayout={lines?.intValue=it.lineCount;onTextLayout(it)})
 }
 @Composable fun Panel(modifier:Modifier=Modifier,contentSpacing:androidx.compose.ui.unit.Dp=10.dp,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
