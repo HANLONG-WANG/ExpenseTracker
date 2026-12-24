@@ -61,22 +61,27 @@ internal fun finishFinancialInputBeforeTap(ui:ComposeContentTestRule,tag:String)
     hideFinancialKeyboard(ui)
 }
 
+/** The keyboard follows a new focus a moment later, and reports hidden while it is still sliding away: either would move the form
+ * under the next tap. So after each newly focused field, wait until no keyboard is shown and the flow has stopped resizing. */
+private var settledField:Int?=null
 internal fun hideFinancialKeyboard(ui:ComposeContentTestRule) {
     val ime=WindowInsetsCompat.Type.ime()
-    val window=ui.runOnIdle {
+    fun hideIfVisible()=ui.runOnIdle {
         WindowInspector.getGlobalWindowViews().firstOrNull {
             it.hasWindowFocus() && ViewCompat.getRootWindowInsets(it)?.isVisible(ime)==true
-        }?.also { ViewCompat.getWindowInsetsController(it)?.hide(ime) }
-    } ?: return
-    ui.waitUntil(10000){ViewCompat.getRootWindowInsets(window)?.isVisible(ime)!=true}
-    // Hidden is reported when the animation starts; the flow keeps growing and scrolling under the next tap until it ends.
-    var height=-1;var since=0L
-    ui.waitUntil(10000){
+        }?.also { ViewCompat.getWindowInsetsController(it)?.hide(ime) }!=null
+    }
+    val field=ui.onAllNodes(isFocused() and hasSetTextAction()).fetchSemanticsNodes().firstOrNull()?.id
+    if(!hideIfVisible()&&field==settledField)return
+    var height:Int?=null;var since=0L
+    ui.waitUntil(10000) {
+        val visible=hideIfVisible()
         val now=android.os.SystemClock.uptimeMillis()
-        val current=ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().firstOrNull()?.size?.height?:return@waitUntil true
-        if(current!=height){height=current;since=now}
+        val current=ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().firstOrNull()?.size?.height
+        if(visible||since==0L||current!=height){height=current;since=now}
         now-since>=200
     }
+    settledField=field
 }
 
 /** Put the reviewed section at the actual flow viewport top instead of merely at its bottom edge. */
