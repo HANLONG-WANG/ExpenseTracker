@@ -33,7 +33,8 @@ class SetupPresentationTest {
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
             val postings=if(populated.value)listOf(PostingEntity("fixture","posting","record","cash",-300,"JPY","2026-10-14")) else emptyList()
-            val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01",budgetMinor=if(populated.value)52500 else null),if(populated.value)listOf(account) else emptyList(),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null)
+            val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01",budgetMinor=if(populated.value)52500 else null),if(populated.value)listOf(account) else emptyList(),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null,
+                recurrences=if(populated.value)listOf(RecurrenceEntity("fixture","rent","房租","cash","food","JPY",30000,30000,false,"MONTHLY","2026-10-05",null,active=false)) else emptyList())
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding())){
                 HomeScreen(snapshot,{},{},{})
             }
@@ -51,6 +52,9 @@ class SetupPresentationTest {
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$budget.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             if(budget)ui.onNodeWithTag("cover-daily").performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("home-cash-note").performScrollTo().assertIsDisplayed()
+            // A paused rule leaves nothing to pay, yet its page stays one tap away.
+            val fixed=if(l=="zh")"固定支出" else "固定費"
+            ui.onNodeWithTag("home-recurring").performScrollTo().assertIsDisplayed().assertTextContains(if(budget)fixed else "＋ $fixed")
         }
     }
     @Test fun booksPageKeepsItsOrderAndActionsReachable(){

@@ -86,8 +86,9 @@ class HomePlanningFlowTest {
             shot("$theme-$language-confirmed")
             runBlocking{repo.saveRecurrence(book,RecurrenceInput("未知安排",account,category,null,null,true,RecurrenceFrequency.MONTHLY,"2026-10-21"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.pendingOccurrences()?.size==2&&!vm.busy.value}
-            // A cost without an amount leaves the figure an upper bound and is listed to be filled in.
+            // A cost without an amount leaves the figure an estimate, marks the known part as a minimum, and is listed to be filled in.
             ui.onNodeWithTag("cover-left").assertTextContains(if(language=="ja")"約"else"约",substring=true).assertTextContains("44,900",substring=true)
+            ui.onNodeWithTag("cover-pending").assertTextContains(if(language=="ja")"30,000〜" else "30,000 起",substring=true)
             ui.onNodeWithTag("home-reserve").assert(hasAnyDescendant(hasText("未知安排",substring=true)))
             shot("$theme-$language-unknown")
             val final=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}

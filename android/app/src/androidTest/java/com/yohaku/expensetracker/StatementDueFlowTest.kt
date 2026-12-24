@@ -494,7 +494,7 @@ class StatementDueFlowTest {
             home(book)
             ui.waitUntil(10000){dueLine().isNotEmpty()}
             ui.onNodeWithTag("home-statement-due").assertTextContains("銀行",substring=true).assertTextContains("カード",substring=true)
-                .assertTextContains(if(ja)"未完了 3 期" else "3 期待核",substring=true)
+                .assertTextContains(if(ja)"未照合 3 期" else "3 期待核",substring=true)
             workspace()
             val accountLabel=if(ja)"照合口座" else "核对账户"
             val periodLabel=if(ja)"照合期間" else "选择账期"

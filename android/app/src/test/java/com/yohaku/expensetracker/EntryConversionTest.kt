@@ -77,7 +77,7 @@ class EntryConversionTest {
         assertNull(s.keepTransferCounterpart(merged.copy(toAccountId="cash")).replacesEventId)
         // Without a purchase to take over it is filled like a new transfer; an unused card starts from its own default.
         val unused=snapshot(income).copy(accounts=listOf(cash,bank,card))
-        assertEquals("SINGLE",unused.withTransferAccounts(unused.convertedTransferDraft(income),"card","bank").cardPaymentChoice)
+        assertEquals("SINGLE",unused.withRememberedCardPayment(unused.withTransferAccounts(unused.convertedTransferDraft(income),"card","bank")).cardPaymentChoice)
         // An ordinary bank expense has no bills to protect; the edited record stays.
         val paid=event("paid","cash","EXPENSE");val plain=snapshot(income,paid)
         val simple=plain.withTransferCounterpart(plain.convertedTransferDraft(income),paid)

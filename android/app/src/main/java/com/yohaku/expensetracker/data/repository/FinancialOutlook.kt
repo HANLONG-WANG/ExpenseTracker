@@ -45,6 +45,15 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})
 }.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate==null},{it.firstRiskDate},{it.incompleteDate},{it.opening.account.name}))
 
+/**
+ * Plans the baseline cannot place: no known effect, or no fund account to take it from. The account risks only see
+ * their own rows, so "enough money" holds only when this is empty. Expected income is never part of the baseline.
+ */
+fun CashTimeline.undeterminedItems():List<CashTimelineItem> {
+    val funds=openings.map{it.account.id}.toSet()
+    return steps.map{it.item}.filter{it.kind!="EXPECTED_INCOME"&&(it.accountDeltaMinor==null||it.accountDeltaMinor!=0L&&it.accountId !in funds)}
+}
+
 data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null)
 fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTimeline,stalePlanIds:Set<String>):List<FinancialAttention> = buildList {
     for(a in accounts.filter{AccountType.valueOf(it.type).debt}) {

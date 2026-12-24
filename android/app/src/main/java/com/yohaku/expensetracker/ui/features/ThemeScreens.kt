@@ -37,7 +37,7 @@ import java.time.YearMonth
     val budget=s.budgetHeadline(month.toString())
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(15.dp)) {
         if(budget.limitMinor==null) {
-            YLead(word("${month.monthValue} 月已花","${month.monthValue}月の支出"),Money(currency,projection.allExpenseMinor).display(),fitAmount=true)
+            YLead(word("${month.monthValue} 月已花","${month.monthValue}月の支出"),Money(currency,budget.spentMinor).display(),fitAmount=true)
             YButton(word("设置月预算","月予算を設定"),{navigate("budget")},Modifier.testTag("home-set-budget"),primary=true)
         }else {
             HomeCover(currency,budget,s.spentOn(today.toString()),today){navigate("budget")}
@@ -45,7 +45,7 @@ import java.time.YearMonth
         s.provisionalExpenseCount(month.toString()).takeIf{it>0}?.let{BudgetEstimateNote(it)}
         val unknown=s.budgetPending(month.toString()).filter{it.baseMinor==null}
         if(budget.knownReserveMinor>0||unknown.isNotEmpty())HomeReserve(currency,budget,projection.activityReserveMinor,unknown,onFill,onRecurring)
-        if(budget.limitMinor!=null&&projection.independentMinor>0)HomeSpendContext(Money(currency,projection.independentMinor).display()){navigate("analysis")}
+        if(projection.independentMinor>0)HomeSpendContext(Money(currency,projection.independentMinor).display()){navigate("analysis")}
         todo()
         HomeDueOccurrences(s.pendingOccurrences().filter{it.status=="PENDING"&&it.scheduledDate<=today.toString()}.sortedBy{it.scheduledDate},onConfirm,onRecurring)
         // Templates come before the records so a habitual expense is near the top of the home page.
@@ -55,9 +55,10 @@ import java.time.YearMonth
         payments()
         ThemeSection(word("账户现金","口座の現金"),info=word("今天为止已确认的余额，不含信用额度和未来记账。","今日までに確定した残高です。利用枠と今後の記録は含みません。"))
         HomeCashNote(Currency.entries.mapNotNull{c->s.accounts.filter{it.currency==c.name&&!AccountType.valueOf(it.type).debt}.takeIf{it.isNotEmpty()}?.let{accounts->Money(c,accounts.sumOf{s.cashBalanceAt(it,today.toString())})}},{navigate("accounts")})
-        if(s.templates.isEmpty()||s.recurrences.isEmpty())FlowRow(Modifier.fillMaxWidth().testTag("home-shortcuts"),horizontalArrangement=Arrangement.spacedBy(22.dp)) {
+        // Fixed costs always keep a way in here: once this month is paid or the rules are paused, nothing above mentions them.
+        FlowRow(Modifier.fillMaxWidth().testTag("home-shortcuts"),horizontalArrangement=Arrangement.spacedBy(22.dp)) {
             if(s.templates.isEmpty())YLink(word("＋ 模板","＋ テンプレート"),{navigate("templates")},Modifier.testTag("home-add-template"))
-            if(s.recurrences.isEmpty())YLink(word("＋ 固定支出","＋ 固定費"),onRecurring,Modifier.testTag("home-add-recurring"))
+            YLink(if(s.recurrences.isEmpty())word("＋ 固定支出","＋ 固定費")else word("固定支出","固定費"),onRecurring,Modifier.testTag("home-recurring"),arrow=s.recurrences.isNotEmpty())
         }
     }
 }

@@ -12,7 +12,7 @@
 
 本次桌面功能唯一视觉依据为 [widgets.html](../design/widgets.html)，不修改 v55 冻结包。`platform/desktop/WidgetRenderer` 与 `res/layout/widget_{magazine,journal,objects}_{wide,small}` 实现三套独立 RemoteViews；`WidgetConfigurationActivity` 沿用 Compose 主题组件。`DesktopArtwork` 通过共享 `ThemeTypefaces` 绘制独立文字字段与快捷方式图标，避免单个 XML 字体缺简体字。余额、模板、失效/删除模板分别进入账本首页、既有预填记账路径和模板管理/编辑；保存与草稿保护继续使用原入口。
 
-纯数据验证为 `WidgetBudgetTest`；视觉为 `DesktopWidgetVisualTest`（`looks=all visual=true`，三主题×中日文×八种状态），2026-11-07 已以 S24 Ultra 尺寸查看截图并在 Pixel 启动器实测添加、点击、刷新与快捷方式；One UI 实机外观待验。细节、刷新来源与边界见 [Android README](../android/README.md#桌面小组件与模板快捷方式2026-11-07)。
+纯数据验证为 `WidgetBudgetTest`；视觉为 `DesktopWidgetVisualTest`（`looks=all visual=true`，三主题×中日文×九种状态），2026-11-07 已以 S24 Ultra 尺寸查看截图并在 Pixel 启动器实测添加、点击、刷新与快捷方式；One UI 实机外观待验。细节、刷新来源与边界见 [Android README](../android/README.md#桌面小组件与模板快捷方式2026-11-07)。
 
 ## 1. 基准与优先级
 
@@ -683,7 +683,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 
 外壳与首页整改（2026-12-23，UI 审查第 1 块第一批，待视觉验收）：上文关于首页区块、首次设置说明页、设置行名、提醒保存按钮、备份说明、回收站封面和 CSV 平铺页的描述以本条为准。
 
-- 首页五块：封面（`HomeCover`，还能花、已花、待付、预算、每天约、今天已花三主题都有）、待付折叠行（`HomeReserve`，列出金额未定的固定支出并跳到补金额）、待办（`HomeTodo`，最多三条）、到期固定支出（`HomeDueOccurrences`，确认后才记账）、模板与最近记录、接下来的付款（`HomePayments`）、账户现金。杂志用刻度尺，手账写成算式，小物用装到水位的钱袋。
+- 首页五块：封面（`HomeCover`，还能花、已花、待付、预算、每天约、今天已花三主题都有）、待付折叠行（`HomeReserve`，列出金额未定的固定支出并跳到补金额）、待办（`HomeTodo`，最多三条）、到期固定支出（`HomeDueOccurrences`，确认后才记账）、模板与最近记录、接下来的付款（`HomePayments`）、账户现金；页尾始终保留“固定支出”入口（`home-recurring`），当月已付清或规则暂停时也能进入管理。杂志用刻度尺，手账写成算式，小物用装到水位的钱袋。
 - 首次设置：欢迎页一屏放名称、主题缩略图、语言和「开始记账」；步骤条为账本、资金、欠款、确认；空账户页是一张可点的大卡片。
 - 提醒设置改动即存，提前天数用筛选片，时间用两个下拉；`domain/reminders/ReminderText` 统一系统通知和页面的措辞，账户或事项名在前。重要事项每行为日期、名称、金额，只有需要处理时才加说明。
 - 备份页两张卡；恢复前可先导出当前数据。恢复成功用提示条，失败弹层写原因。记录回收站改为列表，点行看详情后恢复或永久删除。

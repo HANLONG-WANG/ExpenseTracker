@@ -549,6 +549,8 @@ class MerchantFlowTest {
             waitForSheet(text("确认记账位置","記録した場所を確認"),editorAbsent=true)
             ui.onNodeWithTag("recorded-place-0").performScrollTo();shot("$theme-$language-pending-place-review")
             clearHeader(ui.onNodeWithTag("toggle-"+text("保留这个地点","この場所を保存"))).performClick()
+            // Dropping the place loses it, so the consequence is on screen rather than behind a mark.
+            ui.onNodeWithTag("recorded-place-cleared-0").performScrollTo().assertIsDisplayed()
             clearHeader(ui.onNodeWithTag("merchant-adoption-confirm")).performClick()
             ui.waitUntil(10000){!vm.busy.value&&snapshot().eventPlaces.isEmpty()}
             assertEquals(1,snapshot().merchantLocations.size)

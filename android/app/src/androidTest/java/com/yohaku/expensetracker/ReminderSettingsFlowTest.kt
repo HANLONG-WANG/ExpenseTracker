@@ -27,7 +27,11 @@ class ReminderSettingsFlowTest {
     @get:Rule val ui=createComposeRule()
     private val haptics=RecordingHapticOutput()
     @Test fun sixAppearancesStoreEveryChangeAtOnce()=runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        Assume.assumeFalse("The permission was revoked for another test",args.getString("notificationPermission")=="true"||args.getString("reminderStates")=="denied")
         val app=InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as YohakuApplication
+        // Switching a reminder on asks for the permission; the system dialog has its own test below.
+        if(android.os.Build.VERSION.SDK_INT>=33)InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName,android.Manifest.permission.POST_NOTIFICATIONS)
         val db=Room.inMemoryDatabaseBuilder(app,YohakuDatabase::class.java).build()
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
         val path=File(app.cacheDir,"reminder-ui-${UUID.randomUUID()}.preferences_pb")

@@ -40,7 +40,7 @@ fun previewCsv(s:BookSnapshot,document:CsvDocument,settings:CsvSettings,edits:Ma
         else if(category==null||category.kind!=kind||!s.categoryEnabled(category.id))issues+="请选择有效分类；空分类需要默认分类 / 有効なカテゴリを選択してください。空欄には既定カテゴリが必要です"
         val duplicate=date!=null&&amount!=null&&(CsvParser.duplicateKey(date,kind.orEmpty(),amount,source.note,source.merchant) in existing||
             CsvParser.sourceMatchKey(date,kind.orEmpty(),amount,source.note,source.merchant) in sourceMatchKeys)
-        CsvPreviewRow(source,date,amount,account?.id,category?.id,newName,date!=null&&account!=null&&date<=account.openingDate,duplicate,
+        CsvPreviewRow(source,date,amount,account?.id,category?.id,newName,date!=null&&account!=null&&date<account.openingDate,duplicate,
             kind=="SKIP"||(edits[source.row]?.skip?:duplicate),issues)
     })
 }

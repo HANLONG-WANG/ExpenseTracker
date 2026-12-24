@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
 import com.yohaku.expensetracker.data.repository.BudgetHeadline
+import com.yohaku.expensetracker.data.repository.pendingLabel
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -29,9 +30,9 @@ import java.time.YearMonth
     val over=left<0
     val label=if(over)word("$month 月已超出","${month}月は超過")else word("$month 月还能花","${month}月に使える額")
     val days=YearMonth.from(date).lengthOfMonth()-date.dayOfMonth+1
-    // Costs without an amount are not subtracted yet, so the figure is only an upper bound.
+    // Costs without an amount are not subtracted yet, so the figure is only an estimate.
     val about=if(budget.unknownCount>0)word("约 ","約 ")else ""
-    val facts=CoverFacts(currency,limit,budget.spentMinor,budget.knownReserveMinor,Math.abs(left),over,about,label,
+    val facts=CoverFacts(currency,limit,budget.spentMinor,budget.knownReserveMinor,pendingLabel(currency,budget.knownReserveMinor,budget.unknownCount,LocalLanguage.current=="ja"),Math.abs(left),over,about,label,
         if(over)word("剩 $days 天","残り ${days}日")else word("每天约 ","1日 約")+Money(currency,left/days).display()+word(" · 剩 $days 天"," ・残り${days}日"),
         word("今天已花 ","今日の支出 ")+Money(currency,todaySpent).display())
     Box(Modifier.fillMaxWidth().testTag("home-cover")) {
@@ -43,7 +44,7 @@ import java.time.YearMonth
     }
 }
 
-private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val pending:Long,val left:Long,val over:Boolean,val about:String,val label:String,val daily:String,val today:String) {
+private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val pending:Long,val pendingText:String,val left:Long,val over:Boolean,val about:String,val label:String,val daily:String,val today:String) {
     fun money(value:Long)=Money(currency,value).display()
     /** Share of the limit, capped so an overspent month still fits the drawing. */
     fun share(value:Long)=if(limit<=0)1f else (value.toFloat()/limit).coerceIn(0f,1f)
@@ -92,7 +93,7 @@ private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             CoverFigure(word("已花","支出"),f.money(f.spent),"cover-spent",Modifier.weight(1f),t.ink)
-            CoverFigure(word("待付","支払い待ち"),f.money(f.pending),"cover-pending",Modifier.weight(1f),t.warm)
+            CoverFigure(word("待付","支払い待ち"),f.pendingText,"cover-pending",Modifier.weight(1f),t.warm)
             CoverFigure(word("预算","予算"),f.money(f.limit),"cover-limit",Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth().padding(top=15.dp).drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=11.dp,bottom=13.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -116,7 +117,7 @@ private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val
                 YText("−",19,color=t.warm,lineHeightMultiplier=1.3f)
                 CoverFigure(word("已花","支出"),f.money(f.spent),"cover-spent",Modifier.weight(1f))
                 YText("−",19,color=t.warm,lineHeightMultiplier=1.3f)
-                CoverFigure(word("待付","支払い待ち"),f.money(f.pending),"cover-pending",Modifier.weight(1f))
+                CoverFigure(word("待付","支払い待ち"),f.pendingText,"cover-pending",Modifier.weight(1f))
             }
             Canvas(Modifier.fillMaxWidth().padding(top=9.dp).height(5.dp)) {
                 drawLine(t.accent,Offset(0f,1.dp.toPx()),Offset(size.width,2.dp.toPx()),1.4.dp.toPx());drawLine(t.accent.copy(alpha=.5f),Offset(4.dp.toPx(),size.height),Offset(size.width,size.height-1.dp.toPx()),1.dp.toPx())
@@ -148,8 +149,8 @@ private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val
             YText(f.daily,t.type.body+1,Modifier.padding(top=4.dp).testTag("cover-daily"),color=Color(0xff7d5c36),lineHeightMultiplier=1.5f)
             YText(f.today,t.type.body,Modifier.testTag("cover-today"),color=Color(0xff94703f),lineHeightMultiplier=1.5f)
             Row(Modifier.fillMaxWidth().padding(top=17.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf(Triple(word("已花","支出"),f.spent,"cover-spent"),Triple(word("待付","支払い待ち"),f.pending,"cover-pending"),Triple(word("预算","予算"),f.limit,"cover-limit")).forEach{(label,value,tag)->
-                    CoverFigure(label,f.money(value),tag,Modifier.weight(1f).background(Color(0xfffcf2dc),RoundedCornerShape(10.dp,10.dp,17.dp,12.dp)).padding(horizontal=10.dp,vertical=10.dp),color=Color(0xff9d6c44))
+                listOf(Triple(word("已花","支出"),f.money(f.spent),"cover-spent"),Triple(word("待付","支払い待ち"),f.pendingText,"cover-pending"),Triple(word("预算","予算"),f.money(f.limit),"cover-limit")).forEach{(label,value,tag)->
+                    CoverFigure(label,value,tag,Modifier.weight(1f).background(Color(0xfffcf2dc),RoundedCornerShape(10.dp,10.dp,17.dp,12.dp)).padding(horizontal=10.dp,vertical=10.dp),color=Color(0xff9d6c44))
                 }
             }
         }

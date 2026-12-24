@@ -338,7 +338,7 @@ class ActivityFlowTest {
             }
             val book=ids[0];val account=ids[1];val category=ids[2];val activity=ids[3];val first=ids[4];val second=ids[5]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            fun openPair(){ui.runOnIdle{vm.openActivityFriend.value=activity to second;vm.navigate("life")};ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isNotEmpty()}}
+            fun openPair(){ui.runOnIdle{vm.openActivityFriend.value=activity to second;vm.navigate("life/$activity")};ui.waitUntil(10000){ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isNotEmpty()}}
             openPair();shot("$theme-$language-friend-shortcut-pair",true);tap(text("别人请我","ごちそうになった"))
             ui.onNodeWithTag("treat-payer-$second").assertIsSelected()
             ui.onNodeWithTag("field-"+text("这次是什么","何の支払？")).performScrollTo().performTextReplacement("旅途午餐")

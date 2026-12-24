@@ -25,9 +25,15 @@ fun BookSnapshot.budgetPending(month:String,categoryIds:Set<String>?=null)=pendi
     o.scheduledDate.startsWith(month)&&(categoryIds==null||o.categoryId in categoryIds)&&!activities.any{it.id==o.activityId&&it.deletedAt==null&&it.excludeMonthly}}
 
 /** The one budget figure shown everywhere: limit − spent − what is still to pay. [unknownCount] costs have no amount yet,
- * so [leftMinor] is an upper bound while it is above zero. */
+ * so [leftMinor] is only an estimate: the real figure is lower. */
 data class BudgetHeadline(val limitMinor:Long?,val spentMinor:Long,val knownReserveMinor:Long,val unknownCount:Int) {
     val leftMinor get()=limitMinor?.let{Math.subtractExact(Math.subtractExact(it,spentMinor),knownReserveMinor)}
+}
+/** What is known of the amount still to pay. A missing amount is never shown as zero: "未定" alone, or the known part as a minimum. */
+fun pendingLabel(currency:Currency,knownMinor:Long,unknownCount:Int,japanese:Boolean):String=when {
+    unknownCount==0->Money(currency,knownMinor).display()
+    knownMinor==0L->"未定"
+    else->Money(currency,knownMinor).display()+if(japanese)"〜" else " 起"
 }
 fun BookSnapshot.budgetHeadline(month:String,categoryId:String?=null):BudgetHeadline {
     val projection=budgetProjection(month,categoryId)
@@ -59,5 +65,5 @@ fun BookSnapshot.provisionalExpenseCount(month:String):Int {
     val ids=visibleEvents.filter{it.kind==EntryKind.EXPENSE.name&&it.date.startsWith(month)&&!excludedFromMonthly(it)}.map{it.id}.toSet()
     return settlements.count{it.eventId in ids&&!it.confirmed}
 }
-/** Net expense booked on one day, in the book's currency. */
-fun BookSnapshot.spentOn(date:String)=visibleEvents.filter{it.date==date&&it.kind==EntryKind.EXPENSE.name}.sumOf{netExpense(it)}+visibleComponents().filter{it.date==date}.sumOf{it.baseMinor}
+/** Net expense booked on one day that counts against the budget, so it is part of the month's [BudgetHeadline.spentMinor]. */
+fun BookSnapshot.spentOn(date:String)=dailyExpense(visibleEvents,budgetOnly=true)[date]?:0L

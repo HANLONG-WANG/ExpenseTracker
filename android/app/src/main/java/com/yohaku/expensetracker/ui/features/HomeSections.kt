@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.db.OccurrenceEntity
 import com.yohaku.expensetracker.data.repository.BudgetHeadline
+import com.yohaku.expensetracker.data.repository.pendingLabel
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -42,8 +43,8 @@ import com.yohaku.expensetracker.ui.theme.*
     var open by rememberSaveable(missing){mutableStateOf(missing)}
     fun money(value:Long)=Money(currency,value).display()
     YDisclosure(word("待付","支払い待ち"),open,{open=!open},Modifier.testTag("home-reserve"),
-        summary=money(budget.knownReserveMinor)+if(missing)word(" · ${unknown.size} 笔金额未定","・金額未定 ${unknown.size} 件")else"",toggleTag="home-reserve-toggle") {
-        RecordFacts(listOfNotNull(word("固定支出","固定費") to money(budget.knownReserveMinor-activityMinor),
+        summary=listOfNotNull(money(budget.knownReserveMinor).takeIf{!missing||budget.knownReserveMinor>0},if(missing)word("${unknown.size} 笔金额未定","金額未定 ${unknown.size} 件")else null).joinToString(word(" · ","・")),toggleTag="home-reserve-toggle") {
+        RecordFacts(listOfNotNull(word("固定支出","固定費") to pendingLabel(currency,budget.knownReserveMinor-activityMinor,unknown.size,LocalLanguage.current=="ja"),
             if(activityMinor>0)word("活动预留","シーンの確保分") to money(activityMinor)else null),audit=true)
         unknown.forEach{o->
             Row(Modifier.fillMaxWidth().testTag("home-fill-amount-${o.id}").clickable(role=Role.Button){onFill(o)}.heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {

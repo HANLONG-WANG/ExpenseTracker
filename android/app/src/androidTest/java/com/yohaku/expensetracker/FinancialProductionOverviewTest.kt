@@ -456,7 +456,7 @@ class FinancialProductionOverviewTest {
                 ui.onAllNodesWithTag("important-deadline-$bill-INSTALLMENT").assertCountEquals(1)
                 ui.onNodeWithTag("important-deadline-$bill-INSTALLMENT").assert(hasText("18:00",substring=true))
                 ui.onNodeWithTag("important-payment-bill:$card:2026-10-25:$bank:JPY").assert(hasText("¥1,500"))
-                ui.onNodeWithTag("important-budget").assert(hasText("¥600"))
+                ui.onNodeWithTag("important-budget").assert(hasText("≈ ¥600"))
                 val riskCard=ui.onNodeWithTag("important-risk-$bank")
                 riskCard.assert(hasText(if(language=="ja")"2026-10-18 初回の不足 ¥300"else"2026-10-18 首次不足 ¥300"))
                 riskCard.assert(hasText(if(language=="ja")"期間中の最大不足額（収入見込みなし）"else"期间最大缺口（不含预计收入）") and hasText("¥1,800"))
@@ -477,7 +477,7 @@ class FinancialProductionOverviewTest {
                 ui.waitUntil(10000){runBlocking{repo.dao.occurrence(b,occurrence)?.status=="CANCELLED"}}
                 backToImportant()
                 ui.onAllNodesWithTag("important-payment-occurrence:$occurrence").assertCountEquals(0)
-                ui.onNodeWithTag("important-budget").assert(hasText("¥200"))
+                ui.onNodeWithTag("important-budget").assert(hasText("≈ ¥200"))
                 tap("important-risk-$bank");ui.onNodeWithTag("risk-transfer-$bank").assertExists();tap("sheet-close")
                 tap("important-budget");ui.onNodeWithTag("forecast-budget-amount").assertTextEquals("¥200");backToImportant()
                 ui.onNodeWithTag("nav-accounts").performClick();tap("accounts-important")

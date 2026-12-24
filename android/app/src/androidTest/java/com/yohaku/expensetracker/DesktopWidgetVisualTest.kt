@@ -137,6 +137,9 @@ class DesktopWidgetVisualTest {
                 val unknown=snapshot(repo,f.book)
                 assertNull(unknown.budgetProjection(month).availableMinor)
                 capture(unknown,look,"wide-unknown")
+                val beyond=repo.saveEntry(f.book,EntryDraft(accountId=f.account,categoryId=f.categories.first(),amount="102040",date=today.toString()))
+                capture(snapshot(repo,f.book),look,"small-over-unknown")
+                repo.deleteEntry(f.book,beyond)
                 repo.saveRecurrence(f.book,f.recurrence)
 
                 invalidateFirst(repo,f)
