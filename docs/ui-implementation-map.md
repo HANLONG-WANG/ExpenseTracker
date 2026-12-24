@@ -648,7 +648,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 
 账户易用性阶段 1。总览与期次页的“扣了吗？”并入统一还款编辑器，展示原约定日已过、本期应扣金额及扣款账户。日历与时间线保留原日期、费用待核及金额方向，估值符号置前（如 ≈ −¥1,100）。首页、账户、展望和重要事项的风险卡先列首次不足，再列余额未知的起日；首次不足为估值且有可证下界时补充最低不足额。明细分别给出当前备款缺口、基础及含预计收入情景的期间最大缺口。视觉入口为 `FinancialOutlookFlowTest#riskCalendarAndIncomeActionsUseTheSameAccountsInEveryThemeAndLanguage`，实际账单确认预览的逐期保留与重算见 `FinancialFlowTest#predictionFromPurchaseCreatesBillsAndConfirmsRulesInEveryThemeAndLanguage`。
 
-账户总览的未排期待办从原因进入来源编辑、规则或具体账单。信用卡账户编辑可设置录入默认方式，记账表单的“未确认”列在末项。金融规则保存与云端方案共用逐期影响和历史消费回填预览。每个阻断原因完整列一次，受影响的期次标为待补资料。批量一次付可从预览返回调整所选消费。等出账分组收起后，仍可从账户总览展开并处理。银行入账补借入和账户内借入共用表单，预览按钮随正文滚动，确认保存固定在预览底部。保存后回原批次和流水行，只有流水与分录双向唯一才自动匹配。
+账户总览的未排期待办从原因进入来源编辑、规则或具体账单。信用卡账户编辑可设置录入默认方式，记账表单的“未确认”列在末项。金融规则保存与云端方案共用逐期影响和历史消费回填预览。每个阻断原因完整列一次，受影响的期次标为待补资料。批量一次付可从预览返回调整所选消费。等出账分组收起后，仍可从账户总览展开并处理。银行入账补借入和账户内借入共用表单，预览和确认按钮都固定在底部。保存后回原批次和流水行，只有流水与分录双向唯一才自动匹配。
 
 手机保存的付款规则可在该版本的历史中预览撤销。规则、重算期次、回填预测及修订共用一次本机撤销，后续编辑或新增外部引用有冲突时，保留现状并列出冲突。
 
@@ -713,3 +713,11 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - 账单日 `AccountBillingSetup`：句子里的空格三主题各异（杂志墨线、手账虚线、小物圆角格），日期从 1–31/月末网格选（`billing-closing-day-*`、`billing-payment-day-*`）。
 - 还款 `FinancialRepaymentEditor`（四行折叠）、`RepaymentDebitCheck`（扣了吗）、状态与分配 `FinancialRepaymentState`；额度 `CreditLimitScreen` 与编辑器 `CreditLimitEditors`；期初 `OpeningCorrectionSheet`；余额 `BalanceComparisonViews`。
 - 用词：清偿改为还款或已还本金，占用基准改为已用额度，余额观察改为实际余额，基础账期改为账单日与扣款日，金融草稿改为未完成草稿；字段名的统一文案在 `FinancialLabels`，云端预览共用。
+
+付款安排、计划、规则与未来扣款整改（2026-12-24，UI 审查第 4 块，待视觉验收）：上文关于资金风险卡、付款日历、计划详情、各计划编辑器、规则编辑器、重核、整期凭据和金融草稿入口的描述以本条为准。行为见 [Android README](../android/README.md#付款安排计划规则与未来扣款整改2026-12-24)。
+
+- 共用：`ScheduleFields`（排期合并、缺项提示 `form-gaps`、名称、费用、逐期行）、`ComparisonResult`（比较页结果）、`FinancialFullDetails`（折叠依据）。
+- 未来资金：`AnalysisPlanningViews`（三页，`future-tab-timeline/income/held`）、`CashTimelineView`、`CashRiskViews`（风险卡、待核资料、处理弹层）、`PaymentCalendarScreen`（从本月起，当月待付合计在最上方，逾期单列）、`FinancialBudgetScenario`。
+- 计划：`FinancialPlanList`、`FinancialPlanPages`（过期提示在最上方）、`FinancialPlanProgressView`、`FinancialPlanHistory`、`FinancialBatchHistory`。
+- 编辑器：`FinancialArrangementEditor`、`FinancialPoolEditor`、`FinancialPoolPaymentEditor`、`BatchRevolvingEditor`、`FinancialPredictionEditor`、`ManualFinancialPlanEditor`、`FinancialLedgerEditor`（借入）、`FinancialRuleEditor`、`FinancialReconciliationEditor`、`ExpectedIncomeEditor`。
+- 本期扣款信息：`FinancialRequestSheet`、`RequestVerification`、`RequestAsOfField`；草稿外壳：`FinancialDrafts`、`FinancialReviewLayout`。
