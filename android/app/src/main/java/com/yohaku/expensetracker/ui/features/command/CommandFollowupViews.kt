@@ -44,14 +44,19 @@ import kotlinx.serialization.json.*
 @Composable internal fun CommandFollowups(planId:String,vm:AppViewModel,focusOnAppear:Boolean=false) {
     val commands=vm.cloud?.commands?:return
     val rows by remember(planId){commands.effects(planId)}.collectAsStateWithLifecycle(emptyList())
+    val plan by remember(planId){commands.observePlan(planId)}.collectAsStateWithLifecycle(null)
+    val steps=remember(plan?.confirmationJson){plan?.let{commands.confirmation(it)}?.steps.orEmpty()}
     if(rows.isEmpty())return
     val requester=remember{BringIntoViewRequester()}
     LaunchedEffect(planId,focusOnAppear){if(focusOnAppear){withFrameNanos{};requester.bringIntoView()}}
     CommandSection(word("后续步骤","後続の処理"),"command-followup-status",Modifier.bringIntoViewRequester(requester)) {
-        rows.forEach{row->key(row.id){CommandFollowupRow(row,vm)}}
+        rows.forEach{row->key(row.id){
+            val media=(steps.firstOrNull{it.stepId==row.stepId}?.objects?.firstOrNull{it.type=="entryDraft"}?.after as? JsonObject)?.get("requestedMedia")?.jsonPrimitive?.contentOrNull
+            CommandFollowupRow(row,vm,media)
+        }}
     }
 }
-@Composable private fun CommandFollowupRow(row:CommandEffectEntity,vm:AppViewModel) {
+@Composable private fun CommandFollowupRow(row:CommandEffectEntity,vm:AppViewModel,requestedMedia:String?) {
     val commands=vm.cloud!!.commands
     val payload=remember(row.payloadJson){commands.followups.payload(row)}
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -95,6 +100,7 @@ import kotlinx.serialization.json.*
         if(row.status=="RETRY")row.lastError?.let{YText(localizedCommand(it),12,color=LocalYohaku.current.warm)}
         if(waiting&&payload.kind=="PERMISSION")YText(if(location)word("只在记账时使用前台定位","記録するときだけ前景の位置情報を使います")else word("允许后，提醒才会通知你","許可すると、設定した通知が届きます"),12)
         if(waiting&&payload.kind=="EXPORT")YText(word("已导出的文件不能随整份方案撤销","書き出したファイルは、プランを取り消しても残ります"),12)
+        if(waiting&&requestedMedia=="RECEIPT_CAMERA")YText(word("打开后点「拍照」扫描小票","開いたら「撮影する」でレシートをスキャン"),12,Modifier.testTag("command-followup-camera-guide"))
         val button=Modifier.fillMaxWidth()
         if(row.status=="RETRY")YButton(word("重试","再試行"),{if(payload.kind=="EXPORT")overwrite=true else retry()},button.testTag("command-followup-retry-${row.stepId}"),enabled=!busy)
         if(waiting)when(payload.kind) {

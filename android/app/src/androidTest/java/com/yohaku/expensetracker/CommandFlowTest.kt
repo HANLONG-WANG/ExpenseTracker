@@ -82,7 +82,10 @@ class CommandFlowTest {
         ui.setContent{NativeApp(vm,haptics=haptics)}
     }
     @After fun close(){vm.viewModelScope.cancel();db.close();taskDirectories.forEach{it.deleteRecursively()}}
-    private fun tap(tag:String){ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag(tag).performScrollTo().performClick();ui.waitForIdle()}
+    private fun tap(tag:String){ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()};ui.press(tag)}
+    /** The main action states what is still open instead of going grey. */
+    private fun assertChecksLeft(language:String,count:Int)=ui.onNodeWithTag("command-confirm").assert(hasText(if(language=="ja")"あと $count 件の確認が必要"else"还需确认 $count 项"))
+    private fun openSteps(vararg ids:String)=ids.forEach{ui.press("command-step-$it-toggle")}
     private fun shot(name:String,sheet:Boolean=false) {
         if(!visualEnabled())return
         ui.waitForIdle();InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
@@ -158,9 +161,13 @@ class CommandFlowTest {
             assertTrue(failure is FileValidationException)
             dao.updateTask(task)
         }
-        // Completed tasks are collapsed on the desk.
+        // Completed tasks are collapsed on the desk, and what a card holds shows once it is opened.
+        fun expandTask(tag:String){
+            if(ui.onAllNodesWithTag("cloud-expand-$local").fetchSemanticsNodes().isEmpty())tap("cloud-completed-toggle")
+            if(ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())tap("cloud-expand-$local")
+        }
         fun openArchived(id:String){
-            if(ui.onAllNodesWithTag("cloud-open-batch-$id").fetchSemanticsNodes().isEmpty())tap("cloud-completed-toggle")
+            expandTask("cloud-open-batch-$id")
             tap("cloud-open-batch-$id")
         }
         fun claim(){ui.runOnIdle{vm.navigate("cloud")};tap("cloud-claim-$local");ui.waitUntil(10000){ui.onAllNodesWithTag("statement-preview").fetchSemanticsNodes().isNotEmpty()}}
@@ -169,8 +176,8 @@ class CommandFlowTest {
         ui.onNodeWithTag("statement-guide-toggle").assertIsOff().performScrollTo()
         shot("$theme-$language-claim-guide",sheet=true)
         tap("statement-archive-only")
-        // The archive notice must show without opening the collapsed completed section by hand.
-        ui.onNodeWithTag("cloud-notice").assertExists()
+        // Archiving says so without opening the collapsed completed section by hand.
+        ui.waitUntil(10000){vm.notice.value!=null}
         openArchived(monthly.file_id)
         ui.revealOnPage("statement-row-"+monthly.rows.single().row_id).performScrollTo()
         shot("$theme-$language-stage5-batch-priority")
@@ -182,7 +189,7 @@ class CommandFlowTest {
             val tag="statement-location-${location.file_id}-${location.page}-${location.line}"
             ui.revealOnPage(tag);tap(tag)
             ui.waitUntil(10000){ui.onAllNodesWithTag("statement-original-image").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("statement-source-original").assert(hasAnyDescendant(hasText(name)))
+            ui.onNode(hasText(name) and hasAnyAncestor(hasTestTag("sheet-header"))).assertExists()
             if(name.endsWith(".pdf")){
                 val bitmap=ui.onNodeWithTag("statement-original-image").captureToImage().asAndroidBitmap()
                 assertEquals(android.graphics.Color.YELLOW,bitmap.getPixel(bitmap.width/2,bitmap.height/2))
@@ -205,8 +212,9 @@ class CommandFlowTest {
         val single=publish(2){ids->monthly.copy(file_id=r.id(),statement_info=monthly.statement_info!!.copy(scope="single_installment",
             components=listOf(StatementComponent("installment",FileMoney("JPY","1000"),locations=listOf(StatementLocation(ids.last(),2,4))))))}
         ui.runOnIdle{vm.navigate("cloud")}
+        expandTask("cloud-continue-period-$local")
         ui.onNodeWithTag("cloud-continue-period-$local").performScrollTo()
-        val imported=if(language=="ja")"取込済み原本 v1" else "已导入原件 v1"
+        val imported=(if(language=="ja")"取込済み " else "已导入 ")+"2026-10-01 — 2026-10-31"
         ui.waitUntil(10000){ui.onAllNodesWithText(imported,substring=true).fetchSemanticsNodes().isNotEmpty()}
         shot("$theme-$language-stage5-desk-link")
         tap("cloud-continue-period-$local")
@@ -220,7 +228,7 @@ class CommandFlowTest {
         ui.onNodeWithTag(claimTag).assertIsNotEnabled()
         ui.onNodeWithTag("statement-reconnect").performScrollTo()
         shot("$theme-$language-stage5-reconnect");tap("statement-reconnect")
-        ui.onNodeWithTag("cloud-config-text").assertExists();tap("sheet-close")
+        tap("cloud-config-manual");ui.onNodeWithTag("cloud-config-text").assertExists();tap("sheet-close")
         credentials.connection.value=info
         tap(claimTag);tap("statement-accept-overlap");tap("statement-guide-toggle");tap("statement-confirm-import")
         ui.waitUntil(10000){vm.statementGuide.value!=null && vm.selectedStatementBatch.value==monthly.file_id}
@@ -289,14 +297,15 @@ class CommandFlowTest {
             ui.onNodeWithTag("monthly-plan").performScrollTo();shot("$theme-$language-monthly-plan")
             tap("monthly-plan-save");ui.waitUntil(15000){vm.route.value=="budget"&&!vm.busy.value}
             assertEquals(original,runBlocking{db.monthlyDao().plan(book)!!.text})
-            tap("budget-monthly-history");tap("monthly-history-submit")
+            tap("budget-monthly-history");tap("monthly-ask-2026-10")
             ui.waitUntil(15000){ui.onAllNodes(hasTestTag("monthly-submit-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             // The notification route must select the same book/month and show the same prefilled page.
             val reminder=com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"monthly-review:2026-10","MONTHLY_REVIEW","2026-11-01","JPY",null,"月评 / 振り返り",targetMonth="2026-10")
             ui.runOnIdle{vm.navigate("home");vm.openReminderBook(book,commandJson.encodeToString(reminder))}
             ui.waitUntil(15000){!vm.busy.value&&vm.route.value=="monthly-submit"&&ui.onAllNodes(hasTestTag("monthly-submit-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             assertEquals("2026-10",vm.monthlyReviewMonth.value)
-            ui.onNodeWithText(if(ja)"食事 / 昼食" else "餐饮 / 午餐",substring=true).performScrollTo().assertIsDisplayed()
+            tap("monthly-toggle-categories")
+            ui.onAllNodesWithText(if(ja)"食事 / 昼食" else "餐饮 / 午餐",substring=true).onFirst().performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("monthly-submit").performScrollTo();shot("$theme-$language-monthly-submit")
             tap("monthly-submit-confirm");ui.waitUntil(15000){vm.route.value=="monthly-history"&&!vm.busy.value}
             val row=runBlocking {
@@ -317,7 +326,7 @@ class CommandFlowTest {
                 db.cloudDao().updateTask(task.copy(taskId=claim.taskId,remoteStatus="ready",stage="SUBMITTED",inputRevision=1,remoteJson=cloudJson.encodeToString(remote)))
                 cloud.receiveCommand(claim)
             }
-            tap("monthly-review-open-2026-10")
+            tap("monthly-history-2026-10")
             ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag("monthly-review").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("command-confirm").assertDoesNotExist()
             ui.onNodeWithTag("monthly-review").performScrollTo();shot("$theme-$language-monthly-review")
@@ -328,7 +337,7 @@ class CommandFlowTest {
             ui.waitUntil(15000){!vm.busy.value&&haptics.calls.isNotEmpty()}
             assertEquals(listOf(Haptic.Warning),haptics.calls.map{it.second});assertNull(vm.error.value)
             assertEquals("PENDING",runBlocking{cloud.commands.plan(row.planId).status})
-            haptics.clear();tap("command-repreview")
+            haptics.clear();tap("monthly-preview-suggestions")
             ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag("command-step-budget").fetchSemanticsNodes().isNotEmpty()}
             assertTrue(haptics.calls.isEmpty())
             tap("command-confirm");ui.waitUntil(15000){!vm.busy.value&&runBlocking{cloud.commands.plan(row.planId).status=="EXECUTED"}}
@@ -358,11 +367,9 @@ class CommandFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("command-submit")}
-            ui.waitUntil(15000){ui.onAllNodesWithTag("command-title").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
-            ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("command-title"))).performTextReplacement("信用卡办理")
+            ui.waitUntil(15000){ui.onAllNodesWithTag("command-request").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
             ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("command-request"))).performScrollTo().performTextReplacement("根据截图建信用卡、规则和期初预测")
-            androidx.test.espresso.Espresso.closeSoftKeyboard()
-            ui.waitForIdle()
+            ui.settleKeyboard()
             ui.onNodeWithTag("command-upload-summary").performScrollTo();shot("$theme-$language-submit")
             ui.waitUntil(15000){ui.onAllNodes(hasTestTag("command-submit") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             tap("command-submit")
@@ -385,13 +392,13 @@ class CommandFlowTest {
             }
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag("command-step-forecast").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("command-context").performScrollTo();shot("$theme-$language-preview")
+            ui.onNodeWithTag("command-net").performScrollTo();shot("$theme-$language-preview")
             val model=runBlocking{cloud.commands.confirmation(cloud.commands.plan(row.planId))!!}
             assertTrue(model.requirements.any{it.kind==ConfirmationKind.USER_FACT})
             assertTrue(model.requirements.none{it.kind==ConfirmationKind.RISK})
-            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            assertChecksLeft(language,model.requirements.count{it.kind!=ConfirmationKind.INFORMATION})
             model.requirements.filter{it.kind!=ConfirmationKind.INFORMATION}.indices.forEach{tap("command-check-$it")}
-            ui.onNodeWithTag("command-confirm").performScrollTo();shot("$theme-$language-checks")
+            shot("$theme-$language-checks")
             haptics.clear();tap("command-confirm")
             ui.waitUntil(15000){!vm.busy.value&&haptics.calls.isNotEmpty()}
             assertEquals(listOf(Haptic.Done),haptics.calls.map{it.second})
@@ -410,7 +417,7 @@ class CommandFlowTest {
             ui.runOnIdle{vm.navigate("command-history")}
             ui.waitUntil(10000){ui.onAllNodesWithTag("command-open-${row.planId}").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-history")
-            tap("command-undo-${row.planId}")
+            tap("command-open-${row.planId}");tap("command-undo-${row.planId}")
             ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag("command-undo-removals").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("command-undo-removals").performScrollTo()
             shot("$theme-$language-card-undo-preview")
@@ -419,8 +426,8 @@ class CommandFlowTest {
             assertEquals(listOf(Haptic.Restored),haptics.calls.map{it.second})
             runBlocking<Unit>{assertEquals("UNDONE",cloud.commands.plan(row.planId).status);assertTrue(db.financialDao().graph(book).first()!!.plans.isEmpty())}
             ui.runOnIdle{vm.navigate("command-history")}
-            ui.waitUntil(10000){ui.onAllNodes(hasText(if(language=="ja")"取消済み"else"已撤销") and hasAnyAncestor(hasTestTag("history-${row.planId}"))).fetchSemanticsNodes().size==1}
-            ui.onNodeWithTag("history-${row.planId}").performScrollTo()
+            ui.waitUntil(10000){ui.onAllNodes(hasText(if(language=="ja")"取消済み"else"已撤销",substring=true) and (hasTestTag("command-open-${row.planId}") or hasAnyAncestor(hasTestTag("command-open-${row.planId}")))).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("command-open-${row.planId}").performScrollTo()
             shot("$theme-$language-card-undo-history")
         }
     }
@@ -448,7 +455,8 @@ class CommandFlowTest {
             ui.onNodeWithText(if(language=="ja")"20 件のカテゴリを元に戻します"else"20 笔记录将恢复分类").assertIsDisplayed()
             val inSummary=hasAnyAncestor(hasTestTag("command-category-restoration"))
             ui.onAllNodes(hasText("珈琲店",substring=true) and inSummary).assertCountEquals(3)
-            ui.onAllNodes(hasText("咖啡 / コーヒー → 日常 / 日々") and inSummary).assertCountEquals(3)
+            ui.onAllNodes(hasText("咖啡 / コーヒー") and inSummary).assertCountEquals(3)
+            ui.onAllNodes(hasText("日常 / 日々") and inSummary).assertCountEquals(3)
             shot("$theme-$language-undo-preview")
             tap("command-confirm")
             ui.waitUntil(15000){!vm.busy.value}
@@ -461,9 +469,9 @@ class CommandFlowTest {
                 })
             }
             ui.runOnIdle{vm.navigate("command-history")}
-            ui.waitUntil(10000){ui.onAllNodesWithTag("history-${row.planId}").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("history-${row.planId}").performScrollTo()
-            ui.onNode(hasText(if(language=="ja")"取消済み"else"已撤销") and hasAnyAncestor(hasTestTag("history-${row.planId}"))).assertExists()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("command-open-${row.planId}").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("command-open-${row.planId}").performScrollTo()
+            ui.onAllNodes(hasText(if(language=="ja")"取消済み"else"已撤销",substring=true) and (hasTestTag("command-open-${row.planId}") or hasAnyAncestor(hasTestTag("command-open-${row.planId}")))).onFirst().assertExists()
             ui.onNodeWithText(if(language=="ja")"「コーヒーの記録をまとめて分類」を取り消す"else"撤销「批量调整咖啡记录分类」").assertExists()
             ui.onNodeWithTag("command-undo-${row.planId}").assertDoesNotExist()
             shot("$theme-$language-undo-history")
@@ -488,6 +496,7 @@ class CommandFlowTest {
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-entry").fetchSemanticsNodes().isNotEmpty()}
+            openSteps("merchant","entry")
             alignCommandStep("command-step-merchant")
             ui.onNodeWithText(if(language=="ja")"お店の整理範囲"else"商户整理范围").assertExists()
             shot("$theme-$language-merchant-scope-preview")
@@ -551,13 +560,14 @@ class CommandFlowTest {
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-pool").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            assertChecksLeft(language,3)
             ui.onNodeWithTag("command-check-0").performScrollTo().assertIsDisplayed()
             // Screenshot intentionally includes the concrete account/amount/date declarations.
             shot("$theme-$language-finance-preview")
-            tap("command-check-0");ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
-            tap("command-check-1");ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
-            tap("command-check-2");ui.onNodeWithTag("command-confirm").performScrollTo().assertIsEnabled()
+            tap("command-check-0");assertChecksLeft(language,2)
+            tap("command-check-1");assertChecksLeft(language,1)
+            tap("command-check-2");ui.onAllNodes(hasText(if(language=="ja")"件の確認が必要"else"还需确认",substring=true)).assertCountEquals(0)
+            openSteps("pool","poolRuleV2","payment")
             val firstPeriod=if(language=="ja")"第1回"else"第1期"
             val splitBill="分期卡・分割カード · 两期分期・2回分割 · ${firstPeriod} · 2026-12-10"
             val poolBill="循环卡・リボカード · 共同余额池・共通残高プール · ${firstPeriod} · 2026-12-10"
@@ -600,6 +610,7 @@ class CommandFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
+            openSteps("undoConversion","observe",*CreditLimitSharing.entries.indices.map{"limits$it"}.toTypedArray())
             ui.waitUntil(15000){ui.onAllNodesWithTag("finance-batch-undo-summary").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Grocery · ¥6,800")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Train · ¥9,600")))
@@ -620,7 +631,7 @@ class CommandFlowTest {
             }
             alignCommandSection("command-step-observe");shot("$theme-$language-cloud-limit-observation-preview")
             ui.onNodeWithTag("command-step-observe").assert(hasAnyDescendant(hasText("2026年11月2日 02:30",substring=true)))
-            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            assertChecksLeft(language,runBlocking{commandChecks(cloud.commands.confirmation(cloud.commands.plan(row.planId))!!)}.size)
             // Preview only: archival batch restoration has not changed live arrangements.
             assertEquals(2,runBlocking{db.financialDao().graph(row.bookId).first()!!.arrangements.size})
             ui.runOnIdle{vm.navigate("home")}
@@ -644,17 +655,18 @@ class CommandFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
+            openSteps("pending","cleared")
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-repayment-pending").fetchSemanticsNodes().isNotEmpty()}
             val pending="command-repayment-pending";val cleared="command-repayment-cleared"
             ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実出金から算出し、返済に計上"else"按实扣推导，已入账清偿")))
             ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が返済を確定"else"平台已确认清偿")))
             for(tag in listOf(pending,cleared)) {
-                ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText("银行・銀行")))
+                ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasTestTag("command-repayment-headline") and hasText("银行・銀行",substring=true) and hasText("¥10,000",substring=true)))
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText(if(language=="ja")"元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"else"本金 ¥10,000 · 利息 ¥0 · 费用 ¥0")))
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText("本期・当期",substring=true)))
                 alignCommandSection(tag.replace("command-repayment-","command-step-"));shot("$theme-$language-$tag")
             }
-            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            assertChecksLeft(language,2)
             assertTrue(runBlocking{r.snapshot(r.dao.book(row.bookId)!!).first().events.isEmpty()})
             ui.runOnIdle{vm.navigate("home")}
         }
@@ -685,7 +697,8 @@ class CommandFlowTest {
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-reserve").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("command-step-mode").performScrollTo().assert(hasAnyDescendant(hasText(if(language=="ja")"いいえ → はい"else"否 → 是")))
+            openSteps("mode","reserve")
+            ui.onNodeWithTag("command-step-mode").performScrollTo().assert(hasAnyDescendant(hasText(if(language=="ja")"はい"else"是")))
             shot("$theme-$language-planning-mode-preview")
             ui.onNodeWithTag("command-step-reserve").performScrollTo()
             ui.onAllNodesWithText(if(language=="ja")"シーンの残額"else"活动余量",substring=true).onFirst().assertExists()
@@ -728,7 +741,7 @@ class CommandFlowTest {
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-empty").fetchSemanticsNodes().isNotEmpty()}
             alignCommandSection("command-declaration-summary")
             shot("$theme-$language-no-activity-replace")
-            ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+            assertChecksLeft(language,1)
             tap("command-check-0");shot("$theme-$language-no-activity-check")
             tap("command-confirm");tap("command-undo-"+plan.planId)
             ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag("command-step-restore_objects").fetchSemanticsNodes().isNotEmpty()}
@@ -761,21 +774,22 @@ class CommandFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
-            ui.waitUntil(15000){ui.onAllNodesWithTag("command-mode-draft").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("command-mode-photo").assertTextEquals(if(language=="ja")"保存後に実行"else"提交后执行")
-            ui.onNodeWithTag("command-mode-draft").assertTextEquals(if(language=="ja")"端末での操作が必要"else"需要你在本机操作")
+            ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-draft").fetchSemanticsNodes().isNotEmpty()}
+            openSteps("photo","draft")
+            ui.onNodeWithTag("command-mode-photo").assertTextEquals(if(language=="ja")"実行後に自動で行います"else"执行后自动进行")
+            ui.onNodeWithTag("command-mode-draft").assertTextEquals(if(language=="ja")"実行後に端末で続けます"else"执行后由你在手机上继续")
             alignCommandSection("command-step-photo")
             ui.onNodeWithTag("command-mode-photo").assertIsDisplayed()
             ui.onNodeWithTag("command-mode-draft").assertIsDisplayed()
             shot("$theme-$language-followup-preview")
-            ui.onNodeWithTag("command-step-draft").assert(hasAnyDescendant(hasText(if(language=="ja")"下書きを1件作成し、ご自身で補完して保存"else"将生成 1 份草稿，待你补完后保存")))
+            ui.onNodeWithTag("command-step-draft").assert(hasAnyDescendant(hasText(if(language=="ja")"実行後に下書きを開き、ご自身で保存します"else"执行后打开草稿，由你保存")))
             ui.onNodeWithTag("command-draft-field-amount").assert(hasAnyDescendant(hasText(receiptCurrencyText("1200","JPY"))))
             ui.onNodeWithTag("command-draft-field-account").assert(hasAnyDescendant(hasText("银行・銀行")))
-            ui.onNodeWithTag("command-draft-field-category").assert(hasAnyDescendant(hasText(if(language=="ja")"ご自身で補完"else"待你补完")))
+            ui.onNodeWithTag("command-draft-missing").assertTextEquals(if(language=="ja")"入力が必要：カテゴリ"else"待补：分类")
             ui.onNodeWithTag("command-draft-field-date").assert(hasAnyDescendant(hasText("2026-11-02")))
             ui.onNodeWithTag("command-draft-field-note").assert(hasAnyDescendant(hasText("请补全分类・カテゴリを補完")))
             // The sibling attachment belongs to an existing record, never to this new draft.
-            ui.onNodeWithTag("command-draft-field-files").assert(hasAnyDescendant(hasText(if(language=="ja")"未指定・タスクの元ファイルは自動添付しません"else"未指定；不会自动附上任务源文件")))
+            ui.onNodeWithTag("command-draft-field-files").assertDoesNotExist()
             alignCommandSection("command-draft-preview-draft")
             shot("$theme-$language-followup-draft")
             tap("command-confirm")
@@ -788,7 +802,7 @@ class CommandFlowTest {
             assertFalse(undo.zh.contains("步骤 draft"));assertFalse(undo.ja.contains("ステップ draft"))
             alignCommandSection("command-followup-status")
             val states=listOf("photo-PREFERENCE","draft-DRAFT","attach-ATTACHMENT")
-            val labels=if(language=="ja")listOf("完了","操作をお待ちしています","失敗・再試行可能")else listOf("完成","等待你操作","失败，可重试")
+            val labels=if(language=="ja")listOf("完了","操作待ち","失敗")else listOf("完成","等你操作","失败")
             for((state,label) in states.zip(labels))ui.onNodeWithTag("command-followup-state-$state").assertTextEquals(label).assertIsDisplayed()
             ui.onNodeWithTag("command-followup-retry-attach").assertIsEnabled().assertIsDisplayed()
             // Assert full visibility in one viewport BEFORE capturing; database status alone is insufficient.

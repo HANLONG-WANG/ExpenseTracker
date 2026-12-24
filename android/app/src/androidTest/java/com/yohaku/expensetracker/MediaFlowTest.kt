@@ -453,13 +453,13 @@ class MediaFlowTest {
             commands.receive(commandClaim(plan),"https://example.test",plan.context_digest).also{commands.preview(it.planId)}
         }
         ui.runOnIdle{vm.openCommandPlan(row.planId)}
-        ui.waitUntil(10000){ui.onAllNodesWithTag("command-draft-field-media").fetchSemanticsNodes().isNotEmpty()}
+        ui.waitUntil(10000){ui.onAllNodesWithTag("command-step-draft").fetchSemanticsNodes().isNotEmpty()}
+        for(step in listOf("capture","process","draft"))ui.press("command-step-$step-toggle")
         ui.onNodeWithTag("command-step-capture").assert(hasAnyDescendant(hasText("小票自动拍摄",substring=true)))
         ui.onNodeWithTag("command-step-process").assert(hasAnyDescendant(hasText("小票自动裁剪",substring=true)))
         ui.onNodeWithTag("command-draft-field-media").assert(hasAnyDescendant(hasText("拍照",substring=true)))
         runBlocking{commands.confirm(row.planId,commandChecks(commands.confirmation(commands.plan(row.planId))!!))}
-        ui.waitUntil(10000){ui.onAllNodesWithTag("command-followup-continue-draft-DRAFT").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag("command-followup-continue-draft-DRAFT").performScrollTo().performClick()
+        ui.waitUntil(10000){ui.onAllNodesWithTag("command-followup-open-draft").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("command-followup-camera-guide").assertTextContains("拍照",substring=true)
         ui.onNodeWithTag("command-followup-open-draft").performScrollTo().performClick()
         ui.waitUntil(10000){vm.entry.value!=null&&!vm.busy.value&&vm.route.value=="entry"}

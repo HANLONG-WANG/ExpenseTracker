@@ -128,7 +128,7 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("finance-funding-amount-$other").assertTextEquals("¥3,200")
                 ui.onNodeWithTag("finance-overdue-$late").assert(hasText("¥900") or hasAnyDescendant(hasText("¥900")))
                 tap("account-review")
-                ui.revealOnPage("statement-summary").assert(hasAnyDescendant(hasText("ショッピング専用カード")))
+                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("page-title-heading").assertTextEquals("ショッピング専用カード")
                 tap("nav-accounts");tap("account-$card")
                 val row=ui.onNodeWithTag("finance-overdue-$late")
                 row.performScrollTo();val before=row.getUnclippedBoundsInRoot().top
@@ -152,7 +152,7 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("bank-day-2026-10-26").performScrollTo();shot("$prefix-bank-day")
                 tap("account-evidence");ui.onNodeWithTag("statement-target").assertExists();tap("sheet-close")
                 tap("nav-accounts");tap("account-${ids[5]}");tap("account-review")
-                ui.revealOnPage("statement-summary").assert(hasAnyDescendant(hasText("教育ローン")))
+                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("page-title-heading").assertTextEquals("教育ローン")
             }
         }
     }

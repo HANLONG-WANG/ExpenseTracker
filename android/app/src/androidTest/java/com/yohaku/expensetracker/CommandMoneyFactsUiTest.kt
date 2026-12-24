@@ -44,7 +44,7 @@ class CommandMoneyFactsUiTest {
         val commands=vm.commands
         fun tap(tag:String){
             ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag(tag).performScrollTo().performClick()
+            ui.press(tag)
         }
         fun capture(name:String,tag:String){
             ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
@@ -97,7 +97,7 @@ class CommandMoneyFactsUiTest {
                 tap("command-exclude-"+group.facts.single{it.row==source.rows[1].row_id}.id)
                 ui.waitUntil(20000){!vm.busy.value&&runBlocking{commands.confirmation(commands.plan(plan.planId))?.excludedSteps?.size==2}}
                 ui.onNodeWithTag(toggle).assertIsOff()
-                ui.onNodeWithTag("command-confirm").performScrollTo().assertIsNotEnabled()
+                ui.onNodeWithTag("command-confirm").assert(hasText(if(language=="ja")"あと 1 件の確認が必要"else"还需确认 1 项"))
                 val retained=runBlocking{commands.confirmation(commands.plan(plan.planId))!!}
                 val impact=retained.batches.single().impact
                 assertEquals(listOf("purchase0"),retained.steps.map{it.stepId})
@@ -155,6 +155,8 @@ class CommandMoneyFactsUiTest {
         for((t,l) in testLooks(this))for((index,fixture) in cases.withIndex()) {
             ui.runOnIdle{theme.value=t;language.value=l;case.intValue=index}
             for((field,text) in fixture.third.withIndex()) {
+                // Time zones and versions are kept apart from what the user decides by.
+                if(ui.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty())ui.press("command-facts-technical-${fixture.second.key}")
                 ui.onNodeWithText(text).performScrollTo().assertIsDisplayed()
                 if(visualEnabled()&&(field==0||field==fixture.third.lastIndex)) {
                     ui.waitForIdle()

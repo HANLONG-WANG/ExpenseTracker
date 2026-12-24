@@ -77,7 +77,7 @@ private fun StatementDeclarationEvaluation.mode()=when {
         }
         else->Row(Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}
             .padding(vertical=8.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1.4f)){YText(date,10,color=t.muted);YText(description,14)}
+            Column(Modifier.weight(1.4f)){YText(date,11,color=t.muted);YText(description,14)}
             amount?.let{YText(it,16,Modifier.weight(1f).drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}
                 .padding(start=8.dp),number=true)}
         }

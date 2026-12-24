@@ -452,7 +452,7 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("sheet-header").assertDoesNotExist()
             val status=ui.onNodeWithTag("statement-status-"+row)
             status.assertIsDisplayed()
-            status.assert(hasText(if(language=="ja")"自動照合" else "自动对上") or hasText(if(language=="ja")"関連付け済み" else "已关联",substring=true))
+            status.assert(hasText(if(language=="ja")"照合済み" else "已对上") or hasText(if(language=="ja")"関連付け済み" else "已关联",substring=true))
             shot("$theme-$language-6-return")
             val saved=runBlocking{repo.financialReviewState(book)}
             assertEquals(1,saved.ledger.postings.count{it.accountId==bank&&it.deltaMinor<0})

@@ -128,10 +128,10 @@
 | UI24 | 重要事项、提醒设置 `reminders/notification-settings` | 五类重要事项、提前天数/时间/权限、真实通知设置；点击进入对应账本与事项，金额不隐藏 | `completion.js` | P18基础、P21 |
 | UI25 | 设置、外观、账本 `settings/appearance/books` | 主题/语言、账本创建编辑切换、归档恢复、本位币限制、资料管理（原稿文件格式帮助已随手动文件链路移除） | `views.js`、`experience.js`、`completion.js` | P05,P19,P23 |
 | UI26 | 新增管理状态 | 回收站、影响预览、永久删除、归档/迁移分类、账本归档、修改记录、规则验证结果 | 现有 sheet/panel/menu 主题样式；`lifecycle.html`补充阶段A影响预览；其余新增设计 | P07,P14,P23 |
-| UI28 | 云端分析交接台 `cloud`、小票/流水云端入口 | 连接配置导入确认/测试/解除、任务列表五段进度、待补资料补充、结果领取后进入原有流水/小票预览、通用结果另存；三主题各自的刊头/信封邮戳/行李吊牌与轨道 | 无HTML稿；按`docs/android-cloud-handoff-package/`契约新增原生设计，组件沿用UI21/UI23主题语汇 | 云端交接 |
-| UI29 | 云端办理提交 `command-submit` | 需求、截图/文件、记录范围及将上传的结构/偏好/记录/他人请客/流水小票与CSV关联/文件摘要；复用交接入口与上传队列 | `ui/features/command/CommandScreens.kt`；杂志编号分栏、手账手记纸面、小物收纳头 | 阶段1已验收；阶段2见撤销流程 |
-| UI30 | 云端办理预览 `command-preview`、逐项核对弹层 | 本机回滚试运行、助手说明、逐步中间效果、净影响/口径/未知项、事实与风险勾选、整批确认/拒绝、变化重预览；撤销预览、原方案标题、将移除对象清单、逐步可撤销性及冲突字段/当前值/外部引用对象；细项分页；阶段3新增账本/分类/商户地点/朋友/各类记录/模板的业务名称与字段、撤销移除类型；阶段4预算/活动余量、预留/请客、规则/实例/预计收入；阶段5规则核验、手工计划、余额池/安排/重核、借贷合同/剩余本金/清偿分配、额度组/恢复/观测的名称、字段和金额前后值，具体事实勾选；账期标签显示所属账户和计划以区分同日同期期号 | `CommandScreens.kt`、`CommandEffectViews.kt`、`CommandFinanceViews.kt`；主题卡片与 `YSheet` | 阶段1已验收；阶段2已验收；阶段3已验收；阶段4已验收；阶段6已验收（`CommandFlowTest.followupPreviewAndStatusAcrossLooks`，`*-followup-preview.png`/`*-followup-status.png`/`*-followup-draft.png`）；阶段5已验收（`CommandFlowTest.financeCombinationPreviewAcrossLooks`，`looks=all visual=true`，`*-finance-preview.png`/`*-finance-pool.png`/`*-finance-net.png`） |
-| UI31 | 云端办理历史 `command-history` | 待预览、已执行、已拒绝、失败、已撤销及时间；撤销入口/不可撤销原因；保留原执行与独立撤销记录 | 同上；杂志行号目录、手账条目、小物标签卡 | 阶段1已验收；阶段2见撤销流程 |
+| UI28 | 云端 `cloud`、小票/流水云端入口 | 未连接时连接卡置顶、连接配置导入确认/测试/解除、任务卡（标题、状态和一个主操作，其余展开看）、待补资料补充、结果领取后进入原有流水/小票预览、通用结果全文查看与另存；三主题各自的刊头/信封邮戳/行李吊牌与轨道 | 无HTML稿；按`docs/android-cloud-handoff-package/`契约新增原生设计，组件沿用UI21/UI23主题语汇 | 云端交接 |
+| UI29 | 云端办理提交 `command-submit` | 需求框置顶、截图/文件、附带的明细行、记录范围选项及折叠的「将上传」摘要；复用云端上传队列 | `ui/features/command/CommandSubmitScreen.kt`；杂志编号分栏、手账手记纸面、小物收纳头 | 阶段1已验收；阶段2见撤销流程 |
+| UI30 | 云端办理预览 `command-preview`、逐项核对弹层 | 本机回滚试运行，依次为助手说明、会改变什么、要注意什么（勾选长在对应风险上）、逐条展开的步骤、固定在底部的拒绝/执行；变化重预览；撤销预览、原方案标题、将移除对象清单、逐步可撤销性及冲突字段/当前值/外部引用对象；细项分页；阶段3新增账本/分类/商户地点/朋友/各类记录/模板的业务名称与字段、撤销移除类型；阶段4预算/活动余量、预留/请客、规则/实例/预计收入；阶段5规则核验、手工计划、余额池/安排/重核、借贷合同/剩余本金/清偿分配、额度组/恢复/观测的名称、字段和金额前后值，具体事实勾选；账期标签显示所属账户和计划以区分同日同期期号 | `CommandPreviewScreen.kt`、`CommandCards.kt`、`CommandEffectViews.kt`、`CommandBatchViews.kt`、`CommandFinanceViews.kt`；主题卡片与 `YSheet` | 阶段1已验收；阶段2已验收；阶段3已验收；阶段4已验收；阶段6已验收（`CommandFlowTest.followupPreviewAndStatusAcrossLooks`，`*-followup-preview.png`/`*-followup-status.png`/`*-followup-draft.png`）；阶段5已验收（`CommandFlowTest.financeCombinationPreviewAcrossLooks`，`looks=all visual=true`，`*-finance-preview.png`/`*-finance-pool.png`/`*-finance-net.png`） |
+| UI31 | 云端办理历史 `command-history` | 待预览、已执行、已拒绝、失败、已撤销及时间；整行进入详情，撤销在详情里；保留原执行与独立撤销记录 | `CommandScreens.kt`；杂志行号目录、手账条目、小物标签卡 | 阶段1已验收；阶段2见撤销流程 |
 | UI27 | 通用控件与状态 | 各主题独立下拉/日期时间/按钮/开关/选择框/Toast/确认/加载/空/错误/未授权/未保存；单个全宽日历 | `themes.js`、`theme-system.css`、各补充CSS | P03，各功能任务 |
 
 UI26新增管理概览/库页见`management.html`，正式管理弹层见`management-dialogs.js`，原生命周期影响预览见`lifecycle.html`。补充设计保留三主题并保存同数据基准，不重做已认可页面。新增数据管理入口不加入评审工具或开发专用菜单。
@@ -577,10 +577,10 @@ UI05/UI15–UI19 信用卡功能补充（2026-10-28）：
 
 ### 云端办理阶段7：月计划、月评与问答（已验收）
 
-- 预算页的“月计划与评语”连接 `monthly-plan` 编辑及 `monthly-history`；交接台也能进入历史。历史月份选择到已结束月份，可在提醒关闭时手动发起；`monthly-submit` 由手动入口或提醒预填账本/月，展示收入、净消费、月预算、原计划及上传分类/预算/账户/结构范围，下方逐项查看。
+- 预算页的“月计划与评语”连接 `monthly-plan` 编辑及 `monthly-history`；云端页也能进入历史。历史按月份列成时间线，没有评语的已结束月份可直接请求，不受提醒开关影响；`monthly-submit` 由手动入口或提醒预填账本/月，展示收入、净消费、月预算、原计划，将上传的分类/账户/结构折叠在下方，提交固定在底部。
 - `MonthlyScreens.kt` 为月计划/提交/历史/评语建立各主题独立版式：杂志为粗线栏头、竖向色条与编辑栏；手账为横线纸、斜手写标题与旁注；小物为圆角资料卡与文件图标。主题内字段、按钮、月份选择沿用对应设计，中日文齐全。
 - `NotificationSettingsScreen` 增加默认开启、独立于重要提醒的月评开关，沿用三主题各自的分隔/手写勾/开关形状，并明确说明每月1日提醒上月、手动核对后上传。通知点击由 NativeApp 跳转对应月评提交页；权限说明及实际提醒计划沿用原页。
-- CommandPreviewScreen 月评先显示评语、原计划与建议业务名称；“预览建议步骤”后才展示已有完整方案预览。月评保存不依赖执行，历史显示未执行/执行/拒绝/已撤销。纯文字回答沿用各主题标题和正文版式，直接显示并保存历史，无确认/重试运行按钮。
+- CommandPreviewScreen 月评先显示评语，原计划折叠，建议按业务名称列出；点「看看会改什么」后才展示完整方案预览。月评保存不依赖执行，历史显示未执行/执行/拒绝/已撤销。纯文字回答沿用各主题标题和正文版式，直接显示并保存历史，无确认/重试运行按钮。
 - `CommandFlowTest.monthlyPlanSubmissionReviewHistoryAndAnswerAcrossLooks` 增加五类截图：`cloud-command-stage-1/*-monthly-plan.png`、`*-monthly-submit.png`、`*-monthly-review.png`、`*-monthly-history.png`、`*-answer.png`。需要 `looks=all visual=true` 并查看三主题中日文；本轮按要求未运行Gradle/模拟器，没有新截图或视觉验收结论。
 
 ### 云端办理阶段8：全覆盖审计与独立助手工具（已验收）
@@ -624,7 +624,7 @@ CommandAssistantRoundTripTest使用磁盘测试库、真实任务准备/advance�
 - UI30：云端确认及明细显示来源→目标、操作、非零分类与位置待整理说明，常规双列、窄屏大字单列，完整 effect 字段保留。测试 `CommandFlowTest#merchantOriginalNamePreviewAcrossLooks`、`#ledgerCombinationPreviewAcrossLooks`。
 - 端到端入口 `MerchantFlowTest#merchantUpgradeEndToEndAcrossLooks`；历史／来源链／分页／记录入口由 `#historyPagesProfilesMergeSourcesAndRecordEntrancesAcrossLooks` 覆盖，空状态与重名由 `#emptyMerchantHistoryAcrossLooks`、`#ambiguousOriginalNamesRemainVisibleWithoutInferredOwnership` 覆盖。S24 Ultra 与 320dp/fontScale 1.3 三主题×中日文截图、实际回归结果和行为表覆盖统一见 [Android 商户最终验收](../android/README.md#商户改造最终验收2026-11-10)。
 
-UI01／UI21 账期核对。首页 `HomeStatementDue` 汇总开启提醒的账户，只在有待核期时显示。点击后直达第一个待核账期。全屏 `StatementsScreen` 提供账户、账期、历史和全部原件批次入口。开户当月与贷款账户可从详情直达最近批次；有封账期时优先显示未完成的一期与待核期数。`StatementPeriodWorkspace` 承载 `StatementPeriodCard` 和 `StatementDeclarationConfirmSheet`。单个账期只显示日期，多期才展开选择。主操作优先处理待核项，已有可确认资料时完成本期核对，有账本分录时可对照账户官方明细逐笔核实、就地补记或编辑。上传入口按账户类型显示银行明细、卡账单明细或贷款明细，未选账户时显示「上传官方明细」。局部缺口整行可点，局部明细保留待补说明。账期页提供「只看待核」账户筛选、跳过或恢复本期、核对历史和全部批次。「更多」菜单中可开关此户首页提醒或查看「转账 / 还款的两端」。待办可定位原件行、组成、批次或账目。从账期进入批次，处理完本段原件行后继续本批建账日前的待处理消费，再处理组成、疑点与账本侧冲突。整期和单段均可打开清单。手工清单预勾已与本段原件对上的记录，允许逐笔修改，最后仍需确认清单完整。完成卡分别列出已对上的原件行数、另核账本笔数、余额差和应付。历史列出确认方式，可恢复跳过、重核失效清单，或预览后撤回单份声明。
+UI01／UI21 账期核对。首页 `HomeStatementDue` 汇总开启提醒的账户，只在有待核期时显示。点击后直达第一个待核账期。全屏 `StatementsScreen` 提供账户、账期、历史和全部原件批次入口。开户当月与贷款账户可从详情直达最近批次；有封账期时优先显示未完成的一期与待核期数。`StatementPeriodWorkspace` 承载 `StatementPeriodCard` 和 `StatementDeclarationConfirmSheet`。单个账期只显示日期，多期才展开选择。主操作优先处理待核项，已有可确认资料时完成本期核对，有账本分录时可对照账户官方明细逐笔核实、就地补记或编辑。上传入口按账户类型显示银行明细、卡账单明细或贷款明细，未选账户时显示「上传官方明细」。每段缺口有上传和核实两个按钮，局部明细标「不完整」。账期页提供「只看待核」账户筛选、跳过或恢复本期、核对历史和全部明细。「更多」菜单中可开关此户首页提醒或查看「转账 / 还款的两端」。待办可定位原件行、组成、批次或账目。`StatementBatchScreen` 顶部是 `StatementProgress`，明细信息折叠，下面一次展开一项（`review-current`，可前后跳过），其余按类列成紧凑行；批量确认统一走 `StatementChangeSheet`，可逐条剔除；列表定位按条目键（`LazyOrder`），不依赖位置序号。从账期进入批次，处理完本段原件行后继续本批建账日前的待处理消费，再处理组成、疑点与账本侧冲突。整期和单段均可打开清单。手工清单预勾已与本段原件对上的记录，允许逐笔修改，最后仍需确认清单完整。完成卡分别列出已对上的原件行数、另核账本笔数、余额差和应付，来源收在「核对依据」里。历史逐条展开查看确认方式，可恢复跳过、重核失效清单或撤回单份确认。
 
 手账采用日期栏、逐笔横线与完成章，小物采用分层资料托盘、圆角操作块与归档卡，杂志采用期号标题、分栏金额与实色主按钮。入口、弹层、选择菜单和空态沿用各主题组件。设备用例 `StatementDueFlowTest#offlineManualPeriodAcrossLooks` 验证离线核对、编辑与补记返回、声明等级、撤回预览和失效提示。`StatementDueFlowTest#mufgSingleRowConfirmCompleteAndRevokeAcrossLooks` 截取首页、账期、确认、完成与历史，`#confirmAndRevokeMissingDayAcrossLooks` 检查单段余额佐证和阻碍，`#closedUncoveredPeriodsShowOnHomeUntilImportedOrSkipped` 检查无批次选期、疑点、关闭提醒及跳过恢复。采用 `looks=all` 与 `visual=true`，截图在应用内部 `files/verification/statement-due/`。
 

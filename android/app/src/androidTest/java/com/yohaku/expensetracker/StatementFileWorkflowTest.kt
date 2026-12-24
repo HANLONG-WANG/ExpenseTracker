@@ -150,7 +150,7 @@ class StatementFileWorkflowTest {
                 shot("$theme-$language-stage5-submitted")
                 click("statement-view-$local")
                 assertEquals("cloud",vm.route.value)
-                click("statement-cloud-start");click("select-trigger-"+if(language=="ja")"対象口座" else "目标账户")
+                click("statement-cloud-start");click("select-trigger-"+if(language=="ja")"口座" else "账户")
                 val option=ui.onNode(hasText("教育ローン · JPY") and isSelectable())
                 option.performScrollTo()
                 shot("$theme-$language-stage5-loan-picker")
@@ -303,7 +303,7 @@ class StatementFileWorkflowTest {
             assertEquals(plan.error, "PENDING", plan.status)
             ui.runOnIdle{vm.openCommandPlan(plan.planId)}
             ui.waitUntil(15000) {
-                ui.onAllNodes(hasTestTag("command-context") or hasTestTag("command-preview-error")).fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodes(hasTestTag("command-steps") or hasTestTag("command-preview-error")).fetchSemanticsNodes().isNotEmpty()
             }
             val trial=runBlocking { vm.commands.plan(plan.planId) }
             assertEquals(trial.error, "PENDING", trial.status)
@@ -349,9 +349,9 @@ class StatementFileWorkflowTest {
             shot("$prefix-done");click("sheet-close")
             pageClick(tag);ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             shot("$prefix-mark");click("review-confirm")
-            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-next").fetchSemanticsNodes().isNotEmpty()}
-            ui.revealOnPage("review-next").assertTextContains(source.rows.last().summary,substring=true)
-            shot("$prefix-next");pageClick("review-next")
+            // Marking the row moves the page on to the next one by itself.
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("statement-row-"+source.rows.last().row_id).fetchSemanticsNodes().isNotEmpty()}
+            shot("$prefix-next")
             ui.revealOnPage("review-opening-"+source.rows.last().row_id).assertIsEnabled()
             pageClick("statement-open-request");click("request-repay");click("debit-correct")
             for(key in listOf("total","principal"))ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-actual-$key"))).performScrollTo().performTextReplacement("4000")
@@ -408,10 +408,8 @@ class StatementFileWorkflowTest {
             ui.runOnIdle{vm.selectedStatementBatch.value=source.file_id;vm.navigate("statements")}
             ui.revealOnPage("statement-batch");shot("$theme-$language-batch-picker")
             ui.revealOnPage("statement-summary");shot("$theme-$language-4a-batch")
-            fun breakdown()=ui.revealOnPage("review-count-parts").fetchSemanticsNode().let{node->
-                (node.children.ifEmpty{listOf(node)}).flatMap{it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text){emptyList()}}.map{it.text}
-            }
-            val before=breakdown()
+            fun progress()=ui.revealOnPage("statement-progress").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].single()
+            val before=progress()
             pageClick("review-compact-${twins[0].row_id}")
             ui.revealOnPage("statement-row-${twins[0].row_id}").assertExists()
             shot("$theme-$language-current")
@@ -419,7 +417,7 @@ class StatementFileWorkflowTest {
             ui.revealOnPage("review-compact-${twins[1].row_id}").assertTextContains(if(language=="ja")"7 行目" else "第 7 行",substring=true)
             shot("$theme-$language-compact")
             pageClick("statement-matched-toggle")
-            assertTrue(before.isNotEmpty());assertEquals(before,breakdown())
+            assertTrue(before.contains("${rows.size}"));assertEquals(before,progress())
             for(index in 1..5){
                 val group=ui.revealOnPage("review-group-$index")
                 val page=ui.onNodeWithTag("page-scroll")
@@ -440,14 +438,14 @@ class StatementFileWorkflowTest {
             ui.revealOnPage("statement-supplement-${ambiguous.row_id}").assertIsEnabled()
             shot("$theme-$language-candidate-add")
             pageClick("statement-supplement-${ambiguous.row_id}")
-            val methodLabel=if(language=="ja")"今回の支払方法" else "本次付款方式"
+            val methodLabel=if(language=="ja")"支払方法" else "付款方式"
             click("select-trigger-$methodLabel");click("select-option-$methodLabel-1")
-            ui.onNodeWithText(if(language=="ja")"ご確認ください。今回は見込み" else "请核实。暂按预测",substring=true).performScrollTo()
+            ui.onNodeWithTag("statement-supplement-estimated").performScrollTo()
             shot("$theme-$language-method-missing");click("sheet-close")
             ui.revealOnPage("review-reference-${ambiguous.row_id}-${held.row_id}")
             shot("$theme-$language-occupied")
             pageClick("review-reference-${ambiguous.row_id}-${held.row_id}")
-            ui.revealOnPage("statement-status-${held.row_id}").assertTextContains("書店",substring=true)
+            ui.revealOnPage("statement-open-record-${held.row_id}").assertTextContains("書店",substring=true)
             shot("$theme-$language-associated")
             pageClick("statement-decision-${held.row_id}")
             ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo()
@@ -471,20 +469,18 @@ class StatementFileWorkflowTest {
             ui.onNode(hasTestTag("review-comparison") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo().assert(hasAnyDescendant(hasText("書店 B",substring=true)))
             shot("$theme-$language-associate-preview")
             ui.onNodeWithTag("review-confirm").performScrollTo()
-            val pendingLabel=if(language=="ja")"内訳・請求回を要確認"else "组成或期次待核"
-            ui.onAllNodesWithText(pendingLabel,substring=true).assertCountEquals(1)
-            val unchanged=if(language=="ja")"変更なし"else "不变"
-            ui.onAllNodesWithText(unchanged,substring=true).assertCountEquals(3)
+            ui.onNodeWithTag("review-impact-issues").assertTextContains(if(language=="ja")"請求内訳を要確認"else "金额构成待核",substring=true)
+            ui.onNodeWithTag("statement-impact").assert(hasAnyDescendant(hasText(if(language=="ja")"請求と残高は変わりません"else "账单和余额不变")))
             shot("$theme-$language-4a-impact");click("sheet-close")
             ui.revealOnPage("review-move-$only:settlement");shot("$theme-$language-4a-ledger-only")
             pageClick("review-move-$only:settlement")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("review-confirm").performScrollTo()
             shot("$theme-$language-4a-next-period");click("sheet-close")
-            ui.revealOnPage("statement-sides");shot("$theme-$language-batch-actions")
+            pageClick("statement-more");shot("$theme-$language-batch-actions");click("statement-sides");click("sheet-close")
             runBlocking{repo.saveEntry(b,EntryDraft(id=occupied,accountId=card,categoryId=cat,date="2026-10-12",amount="1050",merchant="書店",cardPaymentChoice="SINGLE"))}
             pageClick("review-compact-${held.row_id}")
-            pageClick("statement-decision-${held.row_id}")
+            pageClick("review-menu-${held.row_id}");click("statement-decision-${held.row_id}")
             shot("$theme-$language-invalidated")
             click("statement-unlink");click("review-confirm")
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isEmpty()}
@@ -494,7 +490,7 @@ class StatementFileWorkflowTest {
             val market=rows.single{it.summary=="スーパー"}
             val elsewhere=runBlocking{repo.saveEntry(b,EntryDraft(accountId=card,categoryId=cat,date=market.date,amount="620",merchant="スーパー",cardPaymentChoice="SINGLE",cardBillingMonth="2026-12"))}
             pageClick("review-compact-${market.row_id}")
-            ui.revealOnPage("statement-period-conflict-${market.row_id}").assertTextContains("2026-12",substring=true)
+            ui.revealOnPage("statement-period-conflict-${market.row_id}").assertTextContains(if(language=="ja")"12月期"else "12 月期",substring=true)
             shot("$theme-$language-4a-period-conflict")
             pageClick("review-align-${market.row_id}")
             ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()};click("review-confirm")
@@ -530,9 +526,12 @@ class StatementFileWorkflowTest {
             val diff=source.rows[2]
             pageClick("statement-details-${diff.row_id}")
             click("statement-evidence-${diff.row_id}")
-            ui.onNodeWithTag("statement-target").assert(hasAnyDescendant(hasText("2026-10-01 — 2026-10-31")))
-            ui.onNodeWithTag("statement-image-hint").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("statement-target").assert(hasAnyDescendant(hasText("10月1日 — 31日",substring=true)))
+            ui.onNodeWithTag("info-"+text("上传银行明细","銀行明細をアップロード")).performClick()
+            ui.onNodeWithTag("info-note").assertIsDisplayed()
             shot("$theme-$language-statement-image-hint")
+            androidx.test.espresso.Espresso.pressBack()
+            ui.waitUntil(5000){ui.onAllNodesWithTag("info-note").fetchSemanticsNodes().isEmpty()}
             val screenshot=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
             val resolver=instrumentation.targetContext.contentResolver
             val name="page-$theme-$language.png"
@@ -556,21 +555,21 @@ class StatementFileWorkflowTest {
             click("sheet-close")
             assertEquals(batch,vm.selectedStatementBatch.value)
             shot("$theme-$language-original-period")
-            pageClick("statement-details-${diff.row_id}");click("statement-posting-candidate")
-            click("select-option-"+text("账本里的候选记录","帳簿の候補記録")+"-1")
+            pageClick("statement-details-${diff.row_id}")
             click("statement-preview-difference")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             assertTrue(runBlocking{db.fileWorkflowDao().decisions(book).first().isEmpty()})
             shot("$theme-$language-difference")
-            recorder.clear();click("statement-confirm-difference")
+            recorder.clear();click("review-confirm")
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().decisions(book).first().size==1}}
             ui.waitUntil(10000){recorder.calls.isNotEmpty()}
             assertEquals(listOf(Triple(theme,Haptic.Done,1f)),recorder.calls.toList())
+            pageClick("statement-matched-toggle")
             ui.revealOnPage("statement-status-${diff.row_id}").assertTextContains(text("已关联","関連付け済み"),substring=true)
-            ui.revealOnPage("review-next");shot("$theme-$language-next")
-            pageClick("review-next")
+            pageClick("statement-matched-toggle");shot("$theme-$language-next")
             val missing=source.rows[3]
-            pageClick("statement-supplement-${missing.row_id}");click("statement-supplement-kind")
-            click("select-option-"+text("补记类型","記録の種類")+"-1");click("select-trigger-"+text("记账分类","記録のカテゴリ"))
+            pageClick("statement-supplement-${missing.row_id}");click("statement-supplement-kind-0")
+            click("select-trigger-"+text("分类","カテゴリ"))
             shot("$theme-$language-supplement-category")
             val child=state().categories.single{it.name=="日用品"&&it.parentId!=null}
             click("category-select-option-${child.id}")
@@ -587,19 +586,19 @@ class StatementFileWorkflowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("statement-summary").fetchSemanticsNodes().isEmpty()}
             ui.runOnIdle{vm.openStatementBatch(batch)}
             ui.revealOnPage("statement-batch-complete").performScrollTo().assertTextEquals(
-                text("本批所列项目已全部对上","この資料の記載項目はすべて照合済み"))
+                text("本批已全部对上","この明細はすべて照合済み"))
             shot("$theme-$language-reopened-complete")
             assertEquals(batch,runBlocking{repo.previewStatement(book,raw)}.duplicateBatchId)
             assertEquals(1,runBlocking{db.fileWorkflowDao().statements(book).first().size})
             if(theme=="objects"&&language=="ja") {
-                pageClick("statement-export-original");openFolder(folder);systemClick("Use this folder");systemClick("Allow")
+                pageClick("statement-more");click("statement-export-original");openFolder(folder);systemClick("Use this folder");systemClick("Allow")
                 val exported="/sdcard/Download/$folder/yohaku-statement-${source.file_id}.json"
                 ui.waitUntil(15000){!vm.busy.value&&shell("cat $exported").toString(Charsets.UTF_8)==FileProtocols.json.encodeToString(source)}
                 val decision=runBlocking{db.fileWorkflowDao().decisions(book).first().single{it.rowId==diff.row_id}}
                 val original=after.events.first{e->after.storedPostings.any{it.id==decision.postingId&&it.eventId==e.id}}
                 runBlocking{repo.saveEntry(book,EntryDraft(id=original.id,accountId=account.account_id,categoryId=original.categoryId,amount="1300",date=original.date,merchant=original.merchant))}
                 ui.revealOnPage("statement-status-${diff.row_id}").assertTextEquals("記録が変わったため再照合")
-                pageClick("statement-decision-${diff.row_id}");shot("objects-ja-changed-decision")
+                pageClick("review-menu-${diff.row_id}");click("statement-decision-${diff.row_id}");shot("objects-ja-changed-decision")
                 click("statement-unlink");click("review-confirm")
                 runBlocking{repo.saveEntry(book,EntryDraft(id=original.id,accountId=account.account_id,categoryId=original.categoryId,amount="1200",date=original.date,merchant=original.merchant))}
                 val partial=source.copy(file_id=repo.id(),complete=false,issues=listOf("转换缺行・要確認"),rows=listOf(source.rows.last().copy(row_id=repo.id(),settlement=FileMoney("JPY","999"))))
@@ -609,11 +608,11 @@ class StatementFileWorkflowTest {
                 ui.runOnIdle{vm.selectedStatementBatch.value=partialBatch}
                 val partialReview=state().reviewStatements(runBlocking{db.fileWorkflowDao().statements(book).first()},runBlocking{db.fileWorkflowDao().decisions(book).first()}).first{it.file.file_id==partial.file_id}
                 assertTrue(partialReview.result.ledgerOnly.isEmpty());assertTrue(partialReview.result.uncovered.isNotEmpty())
-                pageClick("statement-delete");click("statement-delete-confirm")
+                pageClick("statement-more");click("statement-delete");click("statement-delete-confirm")
                 ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().statements(book).first().size==1}}
                 ui.runOnIdle{vm.selectedStatementBatch.value=source.file_id}
             }
-            pageClick("statement-delete");recorder.clear();click("statement-delete-confirm")
+            pageClick("statement-more");click("statement-delete");recorder.clear();click("statement-delete-confirm")
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.fileWorkflowDao().statements(book).first().isEmpty()}}
             ui.waitUntil(10000){recorder.calls.isNotEmpty()}
             assertEquals(listOf(Triple(theme,Haptic.Removed,1f)),recorder.calls.toList())
@@ -648,9 +647,11 @@ class StatementFileWorkflowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.selectedStatementBatch.value=file.file_id;vm.navigate("statements")}
             pageClick("statement-actual-${row.row_id}")
-            ui.onNodeWithTag("statement-confirm-actual-$event").assertExists()
+            // The transfer and its fee both wait to be booked, so neither is chosen for the user.
+            ui.onAllNodesWithTag("statement-confirm-actual-$event").assertCountEquals(0)
+            ui.onAllNodesWithTag("statement-confirm-actual-$event-fee").assertCountEquals(0)
             shot("$theme-$language-separate-fee-candidates")
-            click("statement-confirm-actual-$event-fee")
+            click("statement-pending-$event:fee");click("statement-confirm-actual-$event-fee")
             ui.waitUntil(10000){vm.entry.value?.id==event}
             assertEquals("1000",vm.entry.value!!.amount);assertEquals("15",vm.entry.value!!.feeAmount)
             assertFalse(vm.entry.value!!.fromConfirmed);assertTrue(vm.entry.value!!.feeConfirmed)
@@ -755,8 +756,8 @@ class StatementFileWorkflowTest {
         runBlocking{repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(file)));repo.saveDraft(book,EntryDraft(amount="77",merchant="残した下書き"))}
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.draft!=null}
         ui.runOnIdle{vm.selectedStatementBatch.value=file.file_id;vm.navigate("statements")}
-        fun choose(row:StatementRow,index:Int) {pageClick("statement-supplement-${row.row_id}");click("statement-supplement-kind");click("select-option-"+text("补记类型","記録の種類")+"-$index")}
-        choose(outgoing,2);click("statement-start-supplement")
+        fun choose(row:StatementRow,index:Int) {pageClick("statement-supplement-${row.row_id}");click("statement-supplement-kind-$index")}
+        choose(outgoing,1);click("statement-start-supplement")
         ui.onNodeWithTag("draft-resume").assertExists()
         assertEquals("77",state().draft!!.amount);assertEquals(1,state().events.size)
         shot("$theme-$language-existing-draft")
@@ -766,16 +767,16 @@ class StatementFileWorkflowTest {
         ui.runOnIdle{vm.leaveEntry(book,false,"statements")}
         ui.waitUntil(10000){vm.entry.value==null}
         click("sheet-close")
-        pageClick("review-compact-${refund.row_id}");choose(refund,4)
-        click("select-trigger-"+text("关联原消费","元の支出と関連付け"))
-        click("select-option-"+text("关联原消费","元の支出と関連付け")+"-1");click("statement-start-supplement")
+        pageClick("review-compact-${refund.row_id}");choose(refund,3)
+        click("select-trigger-"+text("原消费","元の支出"))
+        click("select-option-"+text("原消费","元の支出")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.REFUND}
         assertEquals(ids[4],vm.entry.value!!.originalEventId);assertEquals("200",vm.entry.value!!.amount)
         ui.runOnIdle{vm.leaveEntry(book,false,"statements")}
         ui.waitUntil(10000){vm.entry.value==null}
         click("sheet-close")
-        pageClick("review-compact-${outgoing.row_id}");choose(outgoing,3)
-        click("select-trigger-"+text("债务账户","債務口座"));click("select-option-"+text("债务账户","債務口座")+"-1")
+        pageClick("review-compact-${outgoing.row_id}");choose(outgoing,2)
+        click("select-trigger-"+text("还给","返済先"));click("select-option-"+text("还给","返済先")+"-1")
         click("statement-start-supplement")
         ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("finance-flow").assertIsDisplayed()
@@ -783,14 +784,14 @@ class StatementFileWorkflowTest {
         assertEquals(1,state().events.size);assertEquals(9500L,state().balance(state().accounts.first{it.id==ids[1]}))
         ui.onNodeWithTag("finance-flow-close").performClick()
         ui.onNodeWithTag("sheet-header").assertDoesNotExist()
-        pageClick("review-compact-${borrowing.row_id}");choose(borrowing,1)
-        ui.onNodeWithTag("select-trigger-"+text("补记类型","記録の種類")).assert(hasText(text("借入到账","借入金の入金")))
+        pageClick("review-compact-${borrowing.row_id}");choose(borrowing,2)
+        ui.onNodeWithTag("statement-supplement-kind-2").assertIsSelected().assertTextContains(text("借入","借入"))
         ui.onNodeWithTag("date-field-0").assert(hasText("2026-10-14"))
         ui.onNodeWithTag("date-field-1").assert(hasText("2026-10-15"))
         ui.onNodeWithTag("sheet-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-10000f)}
         ui.onNode(hasText("¥3,800",substring=true) and hasAnyAncestor(hasTestTag("sheet-body-content"))).assertIsDisplayed()
         shot("$theme-$language-statement-borrowing-option")
-        click("select-trigger-"+text("债务账户","債務口座"));click("select-option-"+text("债务账户","債務口座")+"-1");click("statement-start-supplement")
+        click("select-trigger-"+text("借款账户","借入口座"));click("select-option-"+text("借款账户","借入口座")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){ui.onAllNodesWithTag("finance-borrow-preview").fetchSemanticsNodes().isNotEmpty()}
         val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-scroll")))
         preview.performScrollTo().assertIsDisplayed().performClick()
