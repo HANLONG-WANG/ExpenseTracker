@@ -107,6 +107,7 @@ import java.time.*
     val remainders=summary.currentRemainders(f)
     val legacy=s.repayments.count{it.debtAccountId==a.id&&it.legacyPending&&it.eventId in s.visibleById}
     if(a.type=="CREDIT")UndoLocalReview(vm,s.book.id,"single:${a.id}")
+    UndoRuleStart(vm,s.book.id,a.id)
     if(groups.isEmpty()&&remainders.isEmpty()&&legacy==0)return
     val deferred=groups.keys.filter{code->waits.any{it.hides(s.book.id,a.id,code,today)}}.toSet()
     ThemeSection(word("待处理","要対応"))

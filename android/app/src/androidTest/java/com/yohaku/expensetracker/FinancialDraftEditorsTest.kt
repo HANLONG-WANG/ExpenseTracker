@@ -97,7 +97,7 @@ class FinancialDraftEditorsTest {
                 val base=RepaymentDraft(source=bill.paymentAccountId,paid="9000",date=bill.date,clearingDate=bill.date,principal="9000",interest="0",fee="0",
                     rows=listOf(AllocationDraft(billId=bill.id,principal="9000",interest="0",fee="0")),debitObserved=true)
                 val withSnapshot=base.copy(suggestion=base.snapshot("previous"))
-                for((index,draft) in listOf(base,withSnapshot.copy(paid="4000",principal="4000",rows=listOf(base.rows.single().copy(principal="4000"))),withSnapshot).withIndex()){
+                for((index,draft) in listOf(base,withSnapshot.copy(paid="4000",principal="4000",rows=listOf(base.rows.single().copy(principal="4000"))),withSnapshot.copy(debitObserved=false)).withIndex()){
                     runBlocking{repo.storeFinancialDraft(resume,s.book.id,repo.json.encodeToString(mapOf("encoded" to repo.json.encodeToString(draft))),"old")}
                     ui.runOnIdle{screen="RESTORE"}
                     val tag=if(index==2)"debit-updated" else "debit-stale"

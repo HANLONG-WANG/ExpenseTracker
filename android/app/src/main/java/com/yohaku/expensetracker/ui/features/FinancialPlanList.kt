@@ -25,6 +25,9 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
+/** Single purchases live with their statements; an opening debt has no purchase to be found from. */
+internal val FinancialPlanEntity.listedAsPlan get()=mode!="SINGLE"||origin=="OPENING"
+
 /** "1/27 扣 ¥12,300", or that nothing is left to pay. */
 @Composable internal fun FinancialPlanProgress.nextLabel(currency:Currency)=nextPayment.firstOrNull()?.let{first->
     val amount=nextPayment.cashLabel(currency)

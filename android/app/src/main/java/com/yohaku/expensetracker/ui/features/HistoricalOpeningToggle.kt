@@ -42,10 +42,8 @@ import com.yohaku.expensetracker.ui.theme.*
         if(topDivider&&!objects)drawLine(color,Offset(0f,.5.dp.toPx()),Offset(size.width,.5.dp.toPx()),1.dp.toPx(),pathEffect=effect)
         drawLine(color,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx(),pathEffect=effect)
     }.padding(top=if(objects)13.dp else 14.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-        Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-            YText(label,if(paper)16 else 13,Modifier.weight(1f,fill=false),weight=if(paper)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=if(paper)24f/16 else 19f/13,cssLineBox=true)
-            YInfo(label,info)
-        }
+        YText(label,if(paper)16 else 13,Modifier.weight(1f),weight=if(paper)FontWeight.Normal else FontWeight.Medium,lineHeightMultiplier=if(paper)24f/16 else 19f/13,cssLineBox=true)
+        YInfo(label,info)
         when(t.id){
             "journal"->Box(Modifier.size(25.dp).rotate(-3f).background(Color(0xfffff7e2),RoundedCornerShape(1.dp)).border(1.dp,t.accent,RoundedCornerShape(1.dp))){
                 if(value)androidx.compose.material3.Text("✓",Modifier.offset(x=3.dp,y=(-3).dp).rotate(-9f).wrapContentHeight(Alignment.Top,unbounded=true),color=t.warm,fontFamily=t.body,fontSize=with(LocalDensity.current){30.dp.toSp()},fontStyle=FontStyle.Italic,lineHeight=with(LocalDensity.current){43.dp.toSp()})

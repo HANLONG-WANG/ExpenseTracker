@@ -3,10 +3,12 @@ package com.yohaku.expensetracker.ui.features
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
@@ -295,6 +297,10 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             if(a.billId==null&&a.contractId==null || d.confirmed&&true in missing(a))put("row-$i",word("待补：","未入力：")+missingText(i))
         }
     }
+    val singleRow=d.rows.singleOrNull()?.let{a->proposalRows.find{it.bill.id==a.billId}}
+    val overages=if(d.cashOnly||d.periodOnly)emptyList()else d.rows.filterNot{it.settleBill}.mapNotNull{a->
+        proposalRows.find{it.bill.id==a.billId}?.let{row->billOverage(row,a,currency)?.let{row to it}}
+    }
     var checked by remember{mutableStateOf(false)}
     val anchors=remember{mutableMapOf<String,androidx.compose.foundation.relocation.BringIntoViewRequester>()}
     fun Modifier.anchor(key:String)=bringIntoViewRequester(anchors.getOrPut(key){androidx.compose.foundation.relocation.BringIntoViewRequester()})
@@ -310,6 +316,8 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         focus.clearFocus();keyboard?.hide()
         checked=true
         issues.keys.firstOrNull()?.let{reveal(it);return}
+        // Attested amounts are saved as they are, so a bill that is too small has to be raised first.
+        if(d.confirmed&&overages.isNotEmpty()){reveal("over");return}
         vm.execute {
             val suggested=d.rows.any(::suggestedRow)
             fun allocationInput(a:AllocationDraft):RepaymentAllocationInput {
@@ -515,6 +523,20 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         YLink(word("按组成更新实扣","内訳から実出金額を更新"),{update(d.copy(paidManual=false),follow=true)},Modifier.testTag("repay-follow-parts"))
                 }
             }
+            if(!d.cashOnly&&!d.periodOnly){
+                if(d.singleTarget==true)singleRow?.let{BillRefundHint(s,it,currency){value->update(d.copy(principal=amount(account.currency,value),enteredComponents=d.enteredComponents+"principal"),follow=true)}}
+                // Raising the bill is part of the same correction, so it stays in sight while the bill rows are folded.
+                Column(Modifier.anchor("over"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    overages.forEach{(row,over)->BillOverageNotice(row,over,currency,rowName(AllocationDraft(row.bill.id)).takeIf{d.rows.size>1}){
+                        keepDraft=true;correctedBill=over.raised;correcting=row.bill.id
+                    }}
+                    if(!d.settlePool)d.rows.mapNotNull{a->proposalRows.find{it.bill.id==a.billId}}.filter{row->!row.bill.confirmed&&(row.outstanding.feeUnknown||suggestion(row.bill.id)?.principal==null)&&overages.none{it.first===row}}.forEach{row->
+                        val gap=if(row.outstanding.feeUnknown)word("账单的息费未知","請求の利息・手数料が不明")else word("账单金额未知","請求額が不明")
+                        YText(if(d.rows.size>1)rowName(AllocationDraft(row.bill.id))+" · "+gap else gap,13,Modifier.testTag("repay-bill-unknown-${row.bill.id}"),color=LocalYohaku.current.warm)
+                        YButton(word("按原件确认这期","原本どおりに確定"),{correct(row.bill.id)},Modifier.testTag("repay-bill-confirm-${row.bill.id}"))
+                    }
+                }
+            }
             if(needsConfirmation)YText(word("扣款信息已变更，请重新确认平台明细。","引落情報が変わりました。返済先の明細を再確認してください。"),12,color=LocalYohaku.current.warm)
         }
         val basisMode=if(d.cashOnly)2 else if(d.confirmed)1 else 0
@@ -584,9 +606,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val open=openRow==i||d.singleTarget==true
                 @Composable fun body(){
                     Issue("row-$i")
-                    target?.let{row->BillAllocationHints(s,row,a,currency,!a.settleBill,{value->row(i,a.copy(principal=amount(account.currency,value)))}){next->
-                        keepDraft=true;correctedBill=next;correcting=row.bill.id
-                    }}
+                    if(d.singleTarget!=true)target?.let{BillRefundHint(s,it,currency){value->row(i,a.copy(principal=amount(account.currency,value)))}}
                     if(a.billId in settlementRows)SettlementToggle(a){if(d.singleTarget==true)update(d.copy(rows=listOf(it))) else row(i,it)}
                     if(d.singleTarget!=true){
                         YField(word("分配本金","充当元金"),a.principal,{row(i,a.copy(principal=it))},numeric=true)
@@ -611,7 +631,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                     if(!d.settlePool)YLink(word("移除","外す"),{openRow=null;allocate(d.rows.filterIndexed{n,_->n!=i})},Modifier.testTag("repay-row-remove-$i"),danger=true)
                 }
                 Column(Modifier.fillMaxWidth().anchor("row-$i").testTag("finance-repay-allocation-$i")){
-                    if(d.singleTarget==true)Column(verticalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(androidx.compose.ui.unit.Dp(14f))){body()}
+                    if(d.singleTarget==true)Column(verticalArrangement=Arrangement.spacedBy(14.dp)){body()}
                     else YDisclosure(rowName(a),open,{openRow=if(open)null else i},toggleTag="finance-repay-row-$i",
                         summary=if(true in missing(a))word("待补：","未入力：")+missingText(i) else (if(a.settleBill)word("结清 ","完済 ") else word("分配 ","充当 "))+(total?.let{Money(currency,it).display()}?:"—")){body()}
                 }
@@ -661,36 +681,24 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 }
 
 /** What stops this share from fitting the bill: a refund not yet in it, or an amount above what it still asks for. */
-@Composable private fun BillAllocationHints(s:BookSnapshot,row:FinancialStatementRow,a:AllocationDraft,currency:Currency,limited:Boolean,onPrincipal:(Long)->Unit,onRaise:(KnownBillDraft)->Unit) {
-    fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
+/** A confirmed bill keeps the full purchase, so a later refund has to be taken off by hand. */
+@Composable private fun BillRefundHint(s:BookSnapshot,row:FinancialStatementRow,currency:Currency,onPrincipal:(Long)->Unit) {
     val refunded=row.plan.sourceEventId?.let{s.confirmedRefunds[it]}.orEmpty().filter{it.id in s.visibleById}.sumOf{refund->
         s.storedPostingsByEvent[refund.id].orEmpty().filter{it.confirmed&&it.accountId==row.plan.accountId}.sumOf{-it.deltaMinor}}
     val gross=row.plan.sourceEventId?.let{s.visibleById[it]}?.let{s.accountMoney(it).minor}
     val owed=row.outstanding.principalMinor
-    // A recalculated bill already leaves the refund out; one that was confirmed or paid keeps the full purchase.
-    if(refunded>0&&owed!=null&&row.plan.mode=="SINGLE"&&row.bill.principalMinor==gross) {
-        val left=(owed-refunded).coerceAtLeast(0)
-        YLink(word("含退款 −${Money(currency,refunded).display()}，可抵 ${Money(currency,left).display()}","返金 −${Money(currency,refunded).display()} を含む・充当可能 ${Money(currency,left).display()}"),
-            {onPrincipal(left)},Modifier.testTag("repay-refund-${row.bill.id}"))
-    }
-    if(!limited||row.outstanding.feeUnknown)return
-    val principal=minor(a.principal)?:return
-    val interest=minor(a.interest)?:return
-    val fee=minor(a.fee)?:return
-    val due=row.outstanding.totalMinor
-    val overPrincipal=owed?.let{(principal-it).coerceAtLeast(0)}?:0
-    val overFee=row.outstanding.feeMinor?.let{(interest+fee-it).coerceAtLeast(0)}?:0
-    val over=principal+interest+fee-due
-    if(over<=0&&overPrincipal==0L&&overFee==0L)return
-    val nextPrincipal=row.bill.principalMinor?.plus(overPrincipal)
-    val nextFee=row.bill.feeMinor?.plus(overFee)
-    val next=if(nextPrincipal!=null&&nextFee!=null)nextPrincipal+nextFee else row.bill.totalMinor+over.coerceAtLeast(0)
-    fun plain(value:Long)=Money(currency,value).decimal.toPlainString()
-    YText(if(over>0)word("比账单待付多 ${Money(currency,over).display()}","請求の未払額より ${Money(currency,over).display()} 多い")
+    if(refunded<=0||owed==null||row.plan.mode!="SINGLE"||row.bill.principalMinor!=gross)return
+    val left=(owed-refunded).coerceAtLeast(0)
+    YLink(word("含退款 −${Money(currency,refunded).display()}，可抵 ${Money(currency,left).display()}","返金 −${Money(currency,refunded).display()} を含む・充当可能 ${Money(currency,left).display()}"),
+        {onPrincipal(left)},Modifier.testTag("repay-refund-${row.bill.id}"))
+}
+
+/** How far a bill has to be raised before the typed amounts fit it. */
+@Composable private fun BillOverageNotice(row:FinancialStatementRow,over:BillOverage,currency:Currency,name:String?,onRaise:()->Unit) {
+    val prefix=name?.let{word("$it：","$it：")}.orEmpty()
+    YText(prefix+if(over.excessMinor>0)word("比账单待付多 ${Money(currency,over.excessMinor).display()}","請求の未払額より ${Money(currency,over.excessMinor).display()} 多い")
         else word("本金或息费超过账单","元金または利息・手数料が請求を超えています"),13,Modifier.testTag("repay-over-${row.bill.id}"),color=LocalYohaku.current.warm)
-    YButton(word("把账单改为 ${Money(currency,next).display()}","請求を ${Money(currency,next).display()} に修正"),{
-        onRaise(KnownBillDraft(row.bill.date,plain(next),nextPrincipal?.let(::plain).orEmpty(),nextFee?.let(::plain).orEmpty(),row.bill.paymentAccountId))
-    },Modifier.testTag("repay-raise-${row.bill.id}"))
+    YButton(word("把账单改为 ${Money(currency,over.totalMinor).display()}","請求を ${Money(currency,over.totalMinor).display()} に修正"),onRaise,Modifier.testTag("repay-raise-${row.bill.id}"))
 }
 
 @Composable private fun CreditEvidenceFields(a:AllocationDraft,currency:String,order:AllocationOrder?,suggestion:RepaymentSuggestion?,onChange:(AllocationDraft)->Unit){

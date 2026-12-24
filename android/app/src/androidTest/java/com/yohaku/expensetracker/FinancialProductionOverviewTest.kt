@@ -218,7 +218,7 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("finance-statement-amount").assertTextEquals("—")
                 tap("finance-statement-previous");ui.onNodeWithTag("finance-statement-amount").assertTextEquals("¥32,000")
                 tap("finance-tab-plans");ui.onNodeWithTag("lead-title").assertDoesNotExist()
-                ui.onNodeWithTag("finance-plan-row-${ids[6]}").assertDoesNotExist()
+                ui.onNodeWithTag("finance-plan-row-${ids[6]}").assertExists()
                 ui.onNodeWithTag("finance-task-title").assertDoesNotExist();shot("$theme-$language-credit-plans")
                 tap("finance-tab-statement")
                 val cardBill=runBlocking{repo.db.financialDao().bills(b,ids[6]).single()}
@@ -245,7 +245,7 @@ class FinancialProductionOverviewTest {
                 tap("finance-back")
                 ui.onNodeWithTag("finance-manage-rules").assertExists()
                 tap("finance-manage-history")
-                ui.onNodeWithTag("finance-plan-history-${ids[6]}").assertDoesNotExist()
+                ui.onNodeWithTag("finance-plan-history-${ids[6]}").assertExists()
                 tap("finance-back")
                 ui.onNodeWithTag("finance-manage-drafts").assertDoesNotExist()
                 tap("finance-tab-manage");tap("finance-manage-limits")

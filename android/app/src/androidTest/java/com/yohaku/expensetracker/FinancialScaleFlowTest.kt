@@ -88,7 +88,7 @@ class FinancialScaleFlowTest {
                 repeat(40){i->repo.saveEntry(b,EntryDraft(accountId=card,categoryId=category,amount="1000",date="2026-10-10",merchant="Shop %02d".format(i+1),cardPaymentChoice="SINGLE"))}
                 val six=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"6期の分割",FinanceMode.INSTALLMENT,(0..5).map{KnownBillInput(LocalDate.of(2026,11,5).plusMonths(it.toLong()).toString(),10000,10000,0,bank)},60000,complete=true,opening=true)))!!
                 repo.commitFinancialRule(repo.previewFinancialRule(b,card,FinancialRuleVersion("",b,card,FinanceMode.REVOLVING,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank),revolving=RevolvingRule(InterestRule("0.18",ChargeFrequency.DAILY,BalanceBasis.EVENT_BALANCE,true,true,365,ChargeRounding.PERIOD_TOTAL,"HALF_UP",FirstCharge.NORMAL),PaymentMethod.FIXED_PRINCIPAL,10000,allocation=AllocationOrder.FEES_FIRST,automatic=true))))
-                // OPENING singles follow the same display rule as card-entry singles.
+                // An opening single has no purchase behind it, so the plan page lists it as well.
                 val opening=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"期初一次付",FinanceMode.SINGLE,listOf(KnownBillInput("2026-12-05",1000,1000,0,bank)),1000,opening=true)))!!
                 val pool=repo.commitFinancialPrediction(repo.previewFinancialPrediction(b,FinancialPredictionInput(card,"共同リボ",FinanceMode.REVOLVING,FinancialScheduleTerms("2026-10-01",listOf("2026-11-05","2026-12-05"),listOf(AccrualWindow("2026-10-01","2026-10-31"),AccrualWindow("2026-11-01","2026-11-30"))),paymentAccountId=bank,currentArrangementConfirmed=true,pool=FinancialPoolInput(20000,PoolSourceDate.TRANSACTION))))!!
                 vm.preferences.select(b);listOf(b,card,six,pool,opening)
@@ -109,9 +109,9 @@ class FinancialScaleFlowTest {
             shot("$theme-$language-compare-picker")
             tapTag("finance-compare-candidate-${plan.id}");ui.onNodeWithTag("finance-flow").assertExists();tapTag("finance-flow-close")
             tapTag("finance-tab-plans");ui.onNodeWithTag("finance-task-title").assertDoesNotExist()
-            ui.onAllNodes(SemanticsMatcher("plan row"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("finance-plan-row-")}).assertCountEquals(2)
-            ui.onNodeWithTag("finance-plan-row-$six").assertExists();ui.onNodeWithTag("finance-plan-row-$pool").assertExists()
-            singles.forEach{ui.onNodeWithTag("finance-plan-row-${it.id}").assertDoesNotExist()}
+            ui.onAllNodes(SemanticsMatcher("plan row"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("finance-plan-row-")}).assertCountEquals(3)
+            ui.onNodeWithTag("finance-plan-row-$six").assertExists();ui.onNodeWithTag("finance-plan-row-$pool").assertExists();ui.onNodeWithTag("finance-plan-row-$opening").assertExists()
+            singles.filter{it.id!=opening}.forEach{ui.onNodeWithTag("finance-plan-row-${it.id}").assertDoesNotExist()}
             shot("$theme-$language-plans")
             tapTag("finance-tab-overview");tapTag("finance-tab-statement")
             ui.onNodeWithTag("finance-task-title").assertDoesNotExist()
@@ -152,7 +152,7 @@ class FinancialScaleFlowTest {
             tapTag("finance-tab-manage");ui.onNodeWithTag("finance-task-title").assertDoesNotExist();shot("$theme-$language-manage")
             tapTag("finance-manage-history");ui.onNodeWithTag("finance-task-title").assertTextEquals(text("办理与版本历史","手続き・バージョン履歴"))
             ui.onNodeWithTag("finance-plan-history-$six").assertExists();ui.onNodeWithTag("finance-plan-history-$pool").assertExists()
-            singles.forEach{ui.onNodeWithTag("finance-plan-history-${it.id}").assertDoesNotExist()}
+            ui.onNodeWithTag("finance-plan-history-$opening").assertExists();singles.filter{it.id!=opening}.forEach{ui.onNodeWithTag("finance-plan-history-${it.id}").assertDoesNotExist()}
             shot("$theme-$language-history")
             assertNull(vm.error.value)
         }

@@ -36,12 +36,10 @@ import com.yohaku.expensetracker.ui.theme.*
     Row(modifier.fillMaxWidth().alpha(if(enabled)1f else .5f).selectable(selected,enabled=enabled,role=Role.RadioButton,onClick={if(!selected)haptics.perform(Haptic.Select);onSelect()}).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)) {
         RadioMark(selected)
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                YText(label,t.type.body+1,Modifier.weight(1f,fill=false),color=if(selected)t.accent else t.ink,lineHeightMultiplier=1.45f)
-                info?.let{YInfo(label,it,Modifier.padding(start=2.dp))}
-            }
+            YText(label,t.type.body+1,color=if(selected)t.accent else t.ink,lineHeightMultiplier=1.45f)
             if(note.isNotEmpty())YText(note,t.type.label,Modifier.padding(top=3.dp),color=t.muted,lineHeightMultiplier=1.5f)
         }
+        info?.let{YInfo(label,it)}
     }
 }
 
