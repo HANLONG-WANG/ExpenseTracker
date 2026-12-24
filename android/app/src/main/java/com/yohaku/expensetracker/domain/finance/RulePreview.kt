@@ -14,7 +14,7 @@ fun calculateRulePreview(rule:FinancialRuleVersion,input:RulePreviewInput):Calcu
     return when(rule.mode) {
         FinanceMode.SINGLE->{val date=billingDates(input.start,rule.billing!!).paymentDate
             Calculation.Ready(listOf(PaymentPeriod(1,date,input.principalMinor,0,0,listOf("billing.single"))))}
-        FinanceMode.INSTALLMENT->installmentPlan(input.principalMinor,input.periods,List(input.periods){monthlyDate(input.paymentDate,it.toLong(),rule.billing?.paymentDay)},rule.installment!!)
+        FinanceMode.INSTALLMENT->installmentPlan(input.principalMinor,input.periods,List(input.periods){rule.billing!!.monthlyPayment(input.paymentDate,it.toLong())},rule.installment!!)
         FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE->when(val period=revolvingPeriod(1,input.principalMinor,input.start,input.end,input.paymentDate,rule.revolving!!)) {
             is Calculation.Ready->Calculation.Ready(listOf(period.value))
             is Calculation.Incomplete->period
@@ -24,4 +24,12 @@ fun calculateRulePreview(rule:FinancialRuleVersion,input:RulePreviewInput):Calcu
         FinanceMode.FIXED_LOAN->if(rule.loanMethod==LoanMethod.MANUAL)Calculation.Unsupported("loan.manual")else
             fixedLoanPlan(input.principalMinor,input.start,List(input.periods){monthlyDate(input.paymentDate,it.toLong(),input.start.dayOfMonth)},rule.loanMethod!!,rule.loanInterest,rule.loanPrincipalRemainder)
     }
+}
+
+/** Dates a trial starts from until the user picks one: the bill this rule puts the purchase on, or today without a complete rule. */
+data class TrialDates(val start:LocalDate,val end:LocalDate,val payment:LocalDate)
+fun trialDates(start:LocalDate,billing:BillingRule?,today:LocalDate):TrialDates {
+    if(billing==null||billing.issues().isNotEmpty())return TrialDates(start,today,today)
+    val bill=billingDates(start,billing)
+    return TrialDates(start,bill.closingDate,bill.paymentDate)
 }

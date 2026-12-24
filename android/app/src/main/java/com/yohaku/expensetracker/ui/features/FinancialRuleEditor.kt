@@ -38,7 +38,7 @@ import java.time.LocalDate
 
 @Composable private fun FinancialRuleEditorContent(s:BookSnapshot,account:AccountEntity,mode:FinanceMode,original:FinancialRuleVersion?,vm:AppViewModel,onClose:()->Unit,onLimits:(()->Unit)?=null) {
     val currency=Currency.valueOf(account.currency)
-    var encoded by financialField("encoded"){vm.repository.json.encodeToString(original?.takeIf{it.id.isNotBlank()}?.toForm(currency)?:newRuleDraft(mode,original?.effectiveFrom?:LocalDate.now(vm.repository.clock).toString(),original?.zoneId?:if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"))}
+    var encoded by financialField("encoded"){vm.repository.json.encodeToString(original?.takeIf{it.id.isNotBlank()}?.toForm(currency)?:newRuleDraft(mode,original?.effectiveFrom?:LocalDate.now(vm.repository.clock).toString(),original?.zoneId?:defaultRuleZone(currency)))}
     val draft=vm.repository.json.decodeFromString<FinancialRuleDraft>(encoded)
     var trial by remember{mutableStateOf<Calculation<List<PaymentPeriod>>?>(null)}
     // A field that merely loses focus reports its text once more; that is no change and must not close the trial it just started.
@@ -59,6 +59,8 @@ import java.time.LocalDate
         val built=draft.build(s.book.id,account.id,currency)
         return if(mode!=FinanceMode.FIXED_LOAN && inherit && base!=null)built.copy(billing=null,billingBaseId=base.id) else if(linked && mode!=FinanceMode.FIXED_LOAN && base!=null)built.copy(billingBaseId=base.id,billing=built.billing?.exceptionsFrom(requireNotNull(base.definition().billing))) else built
     }
+    /** The dates this form currently means, whichever place they are filled in. */
+    val billing=if(mode==FinanceMode.FIXED_LOAN)null else if(base!=null&&inherit)base.definition().billing else runCatching{draft.build(s.book.id,account.id,currency).billing}.getOrNull()
     val accountPlans=financialGraph?.takeIf{it.book.id==s.book.id}?.plans?.filter{it.accountId==account.id}.orEmpty()
     val accountBills=financialGraph?.bills?.filter{bill->bill.active&&accountPlans.any{it.id==bill.planId}}.orEmpty()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -90,7 +92,7 @@ import java.time.LocalDate
                 }
                 linked=true;inherit=enabled;trial=null
             })
-            if(base!=null && inherit)BillingExample(base.definition().billing,draft["effective"])
+            if(base!=null && inherit)BillingExample(billing,draft["effective"])
             else {
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     RuleText(draft,"closing",word("账单日","締日"),::change,Modifier.weight(1f),true)
@@ -100,13 +102,13 @@ import java.time.LocalDate
                 RuleSegments(draft,"closingIncluded",word("账单日当天的消费","締日当日の利用"),listOf("true" to word("算本期","当期"),"false" to word("算下期","翌期")),::change)
                 RestDayChoice(draft,::edit)
                 YSelect(word("付款账户","引落口座"),draft["bank"],listOf("" to word("未填写","未入力"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id to (it.name+" · "+it.currency)},{change("bank",it)},columns=2)
-                BillingExample(runCatching{draft.build(s.book.id,account.id,currency).billing}.getOrNull(),draft["effective"])
+                BillingExample(billing,draft["effective"])
             }
         }
         ModeBusinessFields(mode,draft,currency,::change)
         if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",::edit){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),::change)}
         YDateFields(listOf(YDateField("effective",word("从哪天起适用","適用開始日"),draft["effective"])),calendar,{calendar=it;trialCalendar=null;deadlineCalendar=null},{_,v->change("effective",v)})
-        val defaultZone=if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"
+        val defaultZone=defaultRuleZone(currency)
         YDisclosure(word("更多参数","その他の設定"),advanced,{advanced=!advanced},summary=listOfNotNull(
             zoneLabel(draft["zone"]).takeIf{draft["zone"]!=defaultZone},
             word("${draft.sources.count{it.value!=TechnicalSource.SYSTEM_DEFAULT}} 项已改","${draft.sources.count{it.value!=TechnicalSource.SYSTEM_DEFAULT}} 件変更済み").takeIf{draft.sources.any{it.value!=TechnicalSource.SYSTEM_DEFAULT}},
@@ -154,16 +156,16 @@ import java.time.LocalDate
         YDisclosure(word("试算一笔","試しに計算"),trying,{trying=!trying},toggleTag="finance-trial") {
             RuleText(draft,"trialAmount",word("本金","元金")+" · "+currency.name,::change,numeric=true)
             if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))RuleText(draft,"trialCount",word("期数","回数"),::change,numeric=true)
-            val today=LocalDate.now(vm.repository.clock).toString()
+            val today=LocalDate.now(vm.repository.clock)
+            val defaults=trialDates(draft["trialStart"].ifBlank{null}?.let(LocalDate::parse)?:today,billing,today)
+            val dates=mapOf("trialStart" to defaults.start,"trialEnd" to defaults.end,"trialPayment" to defaults.payment)
+                .mapValues{(key,date)->draft[key].ifBlank{null}?.let(LocalDate::parse)?:date}
             val dateKeys=when(mode){FinanceMode.SINGLE->listOf("trialStart");FinanceMode.INSTALLMENT->listOf("trialPayment");FinanceMode.FIXED_LOAN->listOf("trialStart","trialPayment");else->listOf("trialStart","trialEnd","trialPayment")}
-            YDateFields(dateKeys.map{key->YDateField(key,if(key=="trialStart")word("消费或借入日","利用日・借入日")else if(key=="trialEnd")word("计息到哪天","計算終了日")else word("首次付款日","初回支払日"),draft[key].ifBlank{today})},trialCalendar,{trialCalendar=it;calendar=null;deadlineCalendar=null},{i,v->change(i,v)},group="trial")
+            YDateFields(dateKeys.map{key->YDateField(key,if(key=="trialStart")word("消费或借入日","利用日・借入日")else if(key=="trialEnd")word("计息到哪天","計算終了日")else word("首次付款日","初回支払日"),dates.getValue(key).toString())},trialCalendar,{trialCalendar=it;calendar=null;deadlineCalendar=null},{i,v->change(i,v)},group="trial")
             YButton(word("算一下","計算する"),{val captured=draft;val capturedEncoded=encoded;var computed:Calculation<List<PaymentPeriod>>?=null;vm.execute(onSuccess={if(encoded==capturedEncoded)trial=computed}) {
                 val r=input().let{if(it.billingBaseId!=null)it.copy(billing=base?.definition()?.billing?.withExceptions(it.billing))else it}
-                val start=LocalDate.parse(captured["trialStart"].ifBlank{today})
-                val end=LocalDate.parse(captured["trialEnd"].ifBlank{today})
-                val pay=LocalDate.parse(captured["trialPayment"].ifBlank{today})
                 val count=if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))captured["trialCount"].toIntOrNull()?:error("请输入有效期数 / 有効な回数を入力してください")else 1
-                computed=calculateRulePreview(r,RulePreviewInput(Money.parse(captured["trialAmount"],currency).minor,count,start,end,pay))
+                computed=calculateRulePreview(r,RulePreviewInput(Money.parse(captured["trialAmount"],currency).minor,count,dates.getValue("trialStart"),dates.getValue("trialEnd"),dates.getValue("trialPayment")))
             }},Modifier.testTag("finance-calculate"),enabled=!busy&&(draft["trialAmount"].minorOrNull(currency)?:0)>0)
         }
     }
