@@ -22,6 +22,8 @@ internal fun Density.paperDash()=PathEffect.dashPathEffect(floatArrayOf(3.dp.toP
 /**
  * Optional explanation behind a tap: two sentences at most.
  * Never put a dangerous consequence, an error, an amount's status or a required input here; those stay on the page.
+ * The pointer target reaches 13dp past the mark on every side. In a row that is tappable as a whole, put it at the end,
+ * at least 14dp from the arrow or switch: right after the label it can land mid-row and swallow the row's own tap.
  */
 @Composable fun YInfo(topic:String,text:String,modifier:Modifier=Modifier) {
     var open by remember{mutableStateOf(false)}

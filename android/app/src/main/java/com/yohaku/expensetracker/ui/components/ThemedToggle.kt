@@ -26,10 +26,8 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     Row(modifier.fillMaxWidth().alpha(if(enabled)1f else .45f).testTag("toggle-$label").toggleable(value,enabled=enabled,role=if(journal)Role.Checkbox else Role.Switch,onValueChange={haptics.perform(if(it)Haptic.ToggleOn else Haptic.ToggleOff);onChange(it)}).padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-        Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
-            YText(label,labelSize?:t.type.body,Modifier.weight(1f,fill=false),lineHeightMultiplier=1.45f)
-            info?.let{YInfo(label,it,Modifier.padding(start=2.dp))}
-        }
+        YText(label,labelSize?:t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.45f)
+        info?.let{YInfo(label,it,Modifier.padding(end=2.dp))}
         when(t.id){
             "journal"->Box(Modifier.size(22.dp).rotate(-4f).background(if(value)Color(0xffdae1d3) else Color.Transparent,RoundedCornerShape(2.dp)).border(1.dp,t.accent,RoundedCornerShape(2.dp)),contentAlignment=Alignment.Center){
                 // The check is a fixed-size icon; the label still follows fontScale.
