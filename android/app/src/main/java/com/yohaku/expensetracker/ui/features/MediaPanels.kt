@@ -281,8 +281,9 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
     val image=file.mime.startsWith("image/");val audio=file.mime.startsWith("audio/")
     val openLabel=word("用其他应用打开","他のアプリで開く")
     val zoomed=scale!=1f||x!=0f||y!=0f
-    // Reads the state itself: the double-tap detector keeps the function it started with.
+    // The double-tap gesture outlives a recomposition, so both read the state itself.
     fun toggleZoom(){if(scale!=1f||x!=0f||y!=0f){scale=1f;x=0f;y=0f}else scale=2.5f}
+    val turnPage by rememberUpdatedState<(Int)->Unit>{step->if(step<0&&index>0)onPrevious()else if(step>0&&index<count-1)onNext()}
     YSheet(if(audio)word("音频","音声")else if(image)word("图片","画像")else word("附件","添付ファイル"),onDismiss) {
         if(image||audio)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
@@ -310,7 +311,7 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
                                 moved+=event.calculatePan().x
                                 if(event.changes.none{c->c.pressed})break
                             }
-                            if(moved>limit&&index>0)onPrevious()else if(moved< -limit&&index<count-1)onNext()
+                            if(moved>limit)turnPage(-1)else if(moved< -limit)turnPage(1)
                         }}
                     Image(it.asImageBitmap(),file.originalName,Modifier.width(width).height(width/ratio).then(paper).testTag("media-image").semantics{stateDescription="${(scale*100).toInt()}%"}.pointerInput(file.id,"tap"){detectTapGestures(onDoubleTap={toggleZoom()})}.then(swipe).graphicsLayer(scaleX=scale,scaleY=scale,translationX=x,translationY=y),contentScale=ContentScale.Fit)
                 }}?:if(failure==null)YText(word("正在读取图片…","画像を読み込み中…"),12)else Unit

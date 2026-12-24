@@ -601,7 +601,12 @@ class MediaFlowTest {
             ui.onNodeWithTag("media-image").performTouchInput{pinch(center,center+androidx.compose.ui.geometry.Offset(5f,5f),center-androidx.compose.ui.geometry.Offset(70f,70f),center+androidx.compose.ui.geometry.Offset(70f,70f))}
             ui.waitUntil(10000){ui.onNodeWithTag("media-image").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]!="100%"}
             ui.onNodeWithTag("media-image-zoom").assert(hasContentDescription(text("还原","元のサイズ"))).performClick()
-            ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"100%"));shot("$theme-$language-image");closePreview()
+            ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"100%"))
+            for(size in listOf("250%","100%")) {
+                ui.onNodeWithTag("media-image").performTouchInput{doubleClick()}
+                ui.onNodeWithTag("media-image").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,size))
+            }
+            shot("$theme-$language-image");closePreview()
             val audio=saved.files.first{it.id in d.attachmentIds&&it.mime=="audio/wav"}
             openFile(audio.id)
             ui.waitUntil(10000){ui.onAllNodesWithTag("media-audio-play").fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Disabled)==null&&ui.onAllNodesWithTag("media-audio-play").fetchSemanticsNodes().isNotEmpty()}
