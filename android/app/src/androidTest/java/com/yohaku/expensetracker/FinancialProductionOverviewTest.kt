@@ -302,7 +302,7 @@ class FinancialProductionOverviewTest {
                 paid.performScrollTo().performTextReplacement("100")
                 androidx.test.espresso.Espresso.closeSoftKeyboard()
                 tap("finance-repay-preview")
-                ui.onNodeWithTag("finance-repay-review-summary").assertExists()
+                ui.onNodeWithTag("finance-repay-review-targets").assert(hasAnyDescendant(hasText(if(language=="ja")"個別の請求・契約には充当していません" else "没有算到具体账单或合同")))
                 ui.onNodeWithTag("finance-ledger-confirm").assertIsDisplayed().assertIsEnabled()
                 shot("$theme-$language-repayment-fullscreen-preview")
                 tap("finance-flow-back");paid.assertTextEquals("100")
