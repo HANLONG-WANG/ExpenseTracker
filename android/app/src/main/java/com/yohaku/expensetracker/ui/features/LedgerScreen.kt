@@ -135,13 +135,13 @@ import java.time.YearMonth
         val chips=listOfNotNull(
             account?.let{id->LedgerFilter("account",s.accounts.firstOrNull{it.id==id}?.name.orEmpty()){account=null}},
             category?.let{id->LedgerFilter("category",s.path(id)){category=null}},
-            if(calendar||period=="ALL")null else LedgerFilter("period",if(period=="MONTH")word("本月","今月")else "$from – $to",::clearPeriod))
+            if(calendar||period=="ALL")null else LedgerFilter("period",if(period=="MONTH")word("本月","今月")else "$from – $to",{clearPeriod()}))
         val filterButton=@Composable{LedgerFilterButton(chips.size,filtersOpen){filtersOpen=!filtersOpen}}
         if(calendar)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){LedgerFilterChips(chips,null)};filterButton()}
         else {
             LedgerTypeChips(type){type=it}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Box(Modifier.weight(1f)){YSearch(word("搜索商户、备注、金额或商品","お店・メモ・金額・商品で検索"),query,{query=it})};filterButton()}
-            if(chips.isNotEmpty())LedgerFilterChips(chips,::clearFilters)
+            if(chips.isNotEmpty())LedgerFilterChips(chips,{clearFilters()})
         }
         if(filtersOpen)Column(Modifier.fillMaxWidth().testTag("ledger-filter-panel"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             YSelect(word("账户","口座"),account,accounts,{account=it},columns=2)

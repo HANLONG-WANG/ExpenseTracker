@@ -111,17 +111,17 @@ import com.yohaku.expensetracker.ui.haptics.*
                 }
             }
         }
-        if(from?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,::change)
+        if(from?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,{change(it)})
         val dates=listOf(YDateField("date",if(d.fromConfirmed)word("转出日","出金日")else word("预计转出日","出金予定日"),d.date,upcoming=!d.fromConfirmed),YDateField("toDate",if(d.toConfirmed)word("到账日","入金日")else word("预计到账日","入金予定日"),d.toDate,upcoming=!d.toConfirmed))
         YDateFields(dates,owner,{owner=it},{index,value->if(index=="date")rateDay(d.copy(date=value,toDate=if(d.toDate==d.date)value else d.toDate,feeDate=if(d.feeDate==d.date)value else d.feeDate))else change(d.copy(toDate=value))})
-        EntryDateNotice(s,d,::change,onRules)
-        TransferFeeFields(s,d,from,to,s.accounts.filter{it.active||it.id==original?.takeIf{o->o.feePosition==TransferFeePosition.SEPARATE}?.feeAccountId},owner,{owner=it},::change,::changeAmounts)
+        EntryDateNotice(s,d,{change(it)},onRules)
+        TransferFeeFields(s,d,from,to,s.accounts.filter{it.active||it.id==original?.takeIf{o->o.feePosition==TransferFeePosition.SEPARATE}?.feeAccountId},owner,{owner=it},{change(it)},{changeAmounts(it)})
         YField(word("名称","名称"),d.merchant,{change(d.copy(merchant=it))})
         EntryMediaPanel(s,d,vm)
-        EntryNotes(d.id,d.note,{change(d.copy(note=it))},listOfNotNull(d.cardBillingMonth?.takeIf{from?.type==AccountType.CREDIT.name}?.let{word("归属 $it 期","$it 締め")}),firstPhotoOption(s,d,vm)){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,::change)}
+        EntryNotes(d.id,d.note,{change(d.copy(note=it))},listOfNotNull(d.cardBillingMonth?.takeIf{from?.type==AccountType.CREDIT.name}?.let{word("归属 $it 期","$it 締め")}),firstPhotoOption(s,d,vm)){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,{change(it)})}
         val planned=!d.fromConfirmed&&!d.toConfirmed
         val direct=d.id==null&&!different&&d.feeAmount.isBlank()&&following
-        EntrySaveArea(d.id!=null,busy,knownPair,::save,onCancel,if(!direct)word("预览并保存","確認して保存")else if(planned)word("保存为计划","予定として保存")else null,
+        EntrySaveArea(d.id!=null,busy,knownPair,{save()},onCancel,if(!direct)word("预览并保存","確認して保存")else if(planned)word("保存为计划","予定として保存")else null,
             runCatching{Money.parse(d.amount,source)}.getOrNull()?.takeIf{it.minor>0}?.display(),d.date)
     }}
 }
