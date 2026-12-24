@@ -69,6 +69,14 @@ internal fun hideFinancialKeyboard(ui:ComposeContentTestRule) {
         }?.also { ViewCompat.getWindowInsetsController(it)?.hide(ime) }
     } ?: return
     ui.waitUntil(10000){ViewCompat.getRootWindowInsets(window)?.isVisible(ime)!=true}
+    // Hidden is reported when the animation starts; the flow keeps growing and scrolling under the next tap until it ends.
+    var height=-1;var since=0L
+    ui.waitUntil(10000){
+        val now=android.os.SystemClock.uptimeMillis()
+        val current=ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().firstOrNull()?.size?.height?:return@waitUntil true
+        if(current!=height){height=current;since=now}
+        now-since>=200
+    }
 }
 
 /** Put the reviewed section at the actual flow viewport top instead of merely at its bottom edge. */

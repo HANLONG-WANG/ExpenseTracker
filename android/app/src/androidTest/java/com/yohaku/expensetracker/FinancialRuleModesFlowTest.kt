@@ -128,7 +128,7 @@ class FinancialRuleModesFlowTest {
                 tapTag(tag)
                 tapTag("select-option-${tag.removePrefix("select-trigger-")}-$index")
             }
-            fun segment(key:String,index:Int)=tapTag("finance-choice-$key-$index")
+            fun segment(key:String,index:Int){tapTag("finance-choice-$key-$index");ui.onNodeWithTag("finance-choice-$key-$index").assertIsSelected()}
             if(mode in listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)) {
                 fill("closing","31");fill("payday","15");segment("closingIncluded",0);fill("monthOffset","1")
                 tapTag("select-trigger-"+text("付款账户","引落口座"));ui.onNodeWithText("支払口座 · JPY").performScrollTo().performClick()
