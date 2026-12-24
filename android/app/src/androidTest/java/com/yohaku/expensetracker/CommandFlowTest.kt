@@ -17,7 +17,8 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -71,6 +72,7 @@ class CommandFlowTest {
             }
         }
     }
+    private val mounted=androidx.compose.runtime.mutableStateOf(true)
     @Before fun open() {
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         r=LedgerRepository(db,Clock.fixed(Instant.parse("2026-11-02T03:00:00Z"),ZoneId.of("Asia/Tokyo")))
@@ -79,9 +81,14 @@ class CommandFlowTest {
         assertSame(vm.preferences,cloud.commands.preferences)
         assertSame(vm.preferences,vm.referenceRates.store)
         runBlocking{vm.preferences.setHapticsEnabled(true)}
-        ui.setContent{NativeApp(vm,haptics=haptics)}
+        ui.setContent{if(mounted.value)NativeApp(vm,haptics=haptics)}
     }
-    @After fun close(){vm.viewModelScope.cancel();db.close();taskDirectories.forEach{it.deleteRecursively()}}
+    /** The page observes the database until it leaves the screen, so it goes first. */
+    @After fun close(){
+        ui.runOnIdle{mounted.value=false};ui.waitForIdle()
+        runBlocking{vm.viewModelScope.coroutineContext[Job]!!.cancelAndJoin()}
+        db.close();taskDirectories.forEach{it.deleteRecursively()}
+    }
     private fun tap(tag:String){ui.waitUntil(15000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()};ui.press(tag)}
     /** The main action states what is still open instead of going grey. */
     private fun assertChecksLeft(language:String,count:Int)=ui.onNodeWithTag("command-confirm").assert(hasText(if(language=="ja")"あと $count 件の確認が必要"else"还需确认 $count 项"))
@@ -266,8 +273,6 @@ class CommandFlowTest {
             val parent=dao.task(followup)!!.statementTarget()!!.previousResult
             assertEquals(StatementResultRef(taskId,versions.last().receipt.resultId,3),parent)
         }
-        // The statement page still observes the database that the teardown closes.
-        ui.runOnIdle{vm.navigate("home")};ui.waitForIdle()
     }
 
     @Test fun monthlyPlanSubmissionReviewHistoryAndAnswerAcrossLooks() {

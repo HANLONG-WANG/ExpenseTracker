@@ -22,7 +22,8 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.ui.features.*
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -45,6 +46,7 @@ class StatementFileWorkflowTest {
     @get:Rule val testName=org.junit.rules.TestName()
     private var cloud:CloudRepository?=null
     private val uploaded=mutableListOf<File>()
+    private val mounted=androidx.compose.runtime.mutableStateOf(true)
     @Before fun open() {
         val service=instrumentation.uiAutomation.serviceInfo;service.flags=service.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;instrumentation.uiAutomation.serviceInfo=service
         val context=instrumentation.targetContext
@@ -52,9 +54,14 @@ class StatementFileWorkflowTest {
         repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-10-16T00:00:00Z"),ZoneOffset.UTC))
         if(testName.methodName=="statementUploadsStayAtSourceAndIncludeLoans")
             cloud=CloudRepository(context,repo,CommandFlowTest.Credentials(),scheduleTransfer={},scheduleAcknowledgements={})
-        vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock),cloud=cloud);runBlocking{vm.preferences.setHapticsEnabled(true)};ui.setContent{NativeApp(vm,haptics=recorder)}
+        vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock),cloud=cloud);runBlocking{vm.preferences.setHapticsEnabled(true)};ui.setContent{if(mounted.value)NativeApp(vm,haptics=recorder)}
     }
-    @After fun close(){vm.viewModelScope.cancel();db.close();uploaded.forEach{it.deleteRecursively()};folders.forEach{shell("rm -r /sdcard/Download/$it")}}
+    /** The page observes the database until it leaves the screen, so it goes first. */
+    @After fun close(){
+        ui.runOnIdle{mounted.value=false};ui.waitForIdle()
+        runBlocking{vm.viewModelScope.coroutineContext[Job]!!.cancelAndJoin()}
+        db.close();uploaded.forEach{it.deleteRecursively()};folders.forEach{shell("rm -r /sdcard/Download/$it")}
+    }
     private fun shell(command:String):ByteArray=ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use{it.readBytes()}
     private fun nodes(node:AccessibilityNodeInfo?):List<AccessibilityNodeInfo> = if(node==null)emptyList()else listOf(node)+(0 until node.childCount).flatMap{nodes(node.getChild(it))}
     private fun systemNodes()=nodes(instrumentation.uiAutomation.rootInActiveWindow)
