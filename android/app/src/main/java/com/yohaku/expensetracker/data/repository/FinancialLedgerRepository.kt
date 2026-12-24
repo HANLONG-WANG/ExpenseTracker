@@ -167,7 +167,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     require(input.expectedEventRevision==null || old?.revision==input.expectedEventRevision){"付款版本已变化，请重新核对 / 支払記録が改訂されました。再確認してください"}
     require((input.requestId==null)==(input.requestVersion==null))
     if(input.requestId!=null)require(state.finance.currentRequests().any{it.requestId==input.requestId&&it.version==input.requestVersion&&it.accountId==debt.id}){
-        "整期凭据已变化，请返回核对 / 期間の証憑が改訂されました。再確認してください"
+        "本期扣款信息有更新，请返回核对 / 引落情報が更新されました。戻って確認してください"
     }
     if(old==null) {
         val candidates=s.repaymentDebitCandidates(source.id,input.date,input.paid)

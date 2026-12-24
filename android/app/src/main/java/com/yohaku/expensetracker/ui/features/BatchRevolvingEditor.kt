@@ -1,10 +1,12 @@
 package com.yohaku.expensetracker.ui.features
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -12,7 +14,9 @@ import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
-import java.time.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Composable internal fun BatchRevolvingEditor(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,date:String,vm:AppViewModel,onClose:()->Unit,onPool:((String?)->Unit)?=null) {
     var editingPool by remember{mutableStateOf(false)}
@@ -36,72 +40,87 @@ import java.time.*
     var fee by financialField("fee"){""};var feeDate by financialField<String?>("feeDate"){null}
     var included by financialField("included"){false}
     var owner by remember{mutableStateOf<YDateSelection?>(null)};var review by remember{mutableStateOf<BatchRevolvingReview?>(null)}
-    var applying by remember{mutableStateOf(false)};var platform by remember{mutableStateOf(false)};var exception by remember{mutableStateOf(false)}
+    var applying by remember{mutableStateOf(false)};var exception by remember{mutableStateOf(false)}
     var appliedAt by financialField("appliedAt"){vm.repository.clock.instant().toString()}
     var stale by remember{mutableStateOf(false)}
     val value=review
+    val t=LocalYohaku.current
+    val targets=remember{FormTargets()}
+    val feeMinor=fee.minorOrNull(c)
+    val amountMinor=amount.minorOrNull(c)
+    val gaps=buildList {
+        if(eligible.isEmpty())add(FormGap("amount",word("要转的消费","変更する利用")))
+        else if(amountMinor==null||amountMinor !in 1..total)add(FormGap("amount",word("不超过 ${Money(c,total).display()} 的转换金额","${Money(c,total).display()} 以内の変更額")))
+        if((feeMinor?:0)>0&&feeDate==null)add(FormGap("fee",word("手续费付款日","手数料の支払日")))
+    }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState();val applyScroll=rememberScrollState()
     LaunchedEffect(value,applying){if(applying)applyScroll.scrollTo(0)else if(value!=null)reviewScroll.scrollTo(0)}
     FinancialFlow(word("批量转为循环还款","まとめてリボ"),step=if(applying)2 else if(value!=null)1 else 0,processing=true,
-        onClose={review=null;platform=false;exception=false;onClose()},
-        onBack={if(applying){applying=false;platform=false;exception=false}else review=null},
+        onClose={review=null;exception=false;onClose()},
+        onBack={if(applying){applying=false;exception=false}else review=null},
         scrollState=if(applying)applyScroll else if(value!=null)reviewScroll else formScroll,actions={
-            if(value==null){if(pool!=null){YButton(word("比较当前与新方案","現在と新プランを比較"),{vm.execute{
-                review=vm.repository.previewBatchRevolving(s.book.id,BatchRevolvingInput(a.id,date,eligible,Money.parse(amount,c).minor,pool.id,effective,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,c).minor},feeDate,included));stale=false
-            }},Modifier.testTag("batch-revolving-preview"),primary=true,enabled=!busy&&eligible.isNotEmpty())}}else if(!applying){YButton(word("记录已办理","手続き済みを記録"),{applying=true;platform=false;exception=false},Modifier.testTag("batch-revolving-record"),primary=true,enabled=!busy&&value.calculation is Calculation.Ready)}else {YButton(word("确认记录已办理","手続き済みとして確定"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()else{review=null;applying=false;stale=true}}){saved=commitFinancialDraft(session){vm.repository.commitBatchRevolving(value,appliedAt,platform,exception)}!=null}},Modifier.testTag("batch-revolving-confirm"),primary=true,enabled=!busy&&platform)}
+            when {
+                value==null&&pool==null->YButton(word("先建立循环还款计划","先に循環返済プランを作成"),{onPool(null)},Modifier.testTag("batch-revolving-pool"),primary=true)
+                value==null->{
+                    FormGapHint(gaps,targets)
+                    YButton(word("比较现在和改后","現在と変更後を比較"),{vm.execute{
+                        review=vm.repository.previewBatchRevolving(s.book.id,BatchRevolvingInput(a.id,date,eligible,Money.parse(amount,c).minor,requireNotNull(pool).id,effective,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,c).minor},feeDate,included));stale=false
+                    }},Modifier.testTag("batch-revolving-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
+                }
+                !applying->YButton(word("已在平台办理，记录结果","返済先で手続き済み・結果を記録"),{applying=true;exception=false},Modifier.testTag("batch-revolving-record"),primary=true,enabled=!busy&&value.calculation is Calculation.Ready)
+                else->{
+                    val late=value.reviews.any{r->r.deadlines.any{Instant.parse(appliedAt)>it.instant()}}
+                    if(late)YToggle(word("平台已接受期限外变更","返済先が期限後の変更を受理した"),exception,{exception=it},Modifier.testTag("batch-revolving-exception"))
+                    YButton(word("平台已办理，保存","返済先で手続き済み・保存"),{var saved=false;vm.execute(onSuccess={if(saved)onClose()else{review=null;applying=false;stale=true}}){saved=commitFinancialDraft(session){vm.repository.commitBatchRevolving(value,appliedAt,true,exception)}!=null}},Modifier.testTag("batch-revolving-confirm"),primary=true,enabled=!busy&&(!late||exception))
+                }
+            }
         }) {
-        YText(word("循环还款（リボ）","リボ・循環返済"),12,color=LocalYohaku.current.muted)
-        YText(a.name+" · "+date,18)
+        YText(word("${a.name} · ${md(date)} 扣款","${a.name} · ${md(date)} 引落"),t.type.section,number=true)
         if(value==null)FinancialDraftNotice()
         if(stale)FinanceRefreshed()
         if(pool==null) {
-            YText(word("请先建立本账户的循环还款计划，再选择本期转换金额。","先にこの口座のリボ・循環返済プランを作成してから、当期の変更額を選択してください。"),12)
-            YButton(word("建立循环还款计划","リボ・循環返済プランを作成"),{onPool(null)},primary=true)
+            YText(word("这个账户还没有循环还款计划","この口座にはまだ循環返済プランがありません"),t.type.body)
         }else if(value==null) {
-            FinancialReviewSection(word("本期可转的一次付本金","当期の変更可能な一括元金")) {
-                YText(word("含已确认未付款账单；按消费日、创建顺序分配，最后一笔可只转一部分。原费用与剩余本金保留原付款日。","確定済み・未払いの請求も対象です。利用日・作成順に配分し、最後の1件は一部変更できます。元の手数料・残元金は元の支払日に残ります。"),12)
+            Column(targets.at("amount"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 candidates.forEach{part->val p=f.plans.first{it.id==part.planId}
-                    YToggle(part.date+" · "+p.name+" · "+Money(c,part.principalMinor).display(),part.planId in eligible,{checked->
+                    YToggle(md(part.date)+" · "+p.name+" · "+Money(c,part.principalMinor).display(),part.planId in eligible,{checked->
                         selected=if(checked)(eligible+part.planId).distinct()else eligible-part.planId
                         amount=Money(c,candidates.filter{it.planId in selected}.sumOf{it.principalMinor}).decimal.toPlainString()
                     },Modifier.testTag("batch-revolving-select-${part.planId}"))
                 }
-                if(candidates.isEmpty())YText(word("该期已无可转换账单。","この回に変更可能な請求はありません。"),12)
-                RecordFacts(listOf(word("所选本金合计","選択元金の合計") to Money(c,total).display()))
+                if(candidates.isEmpty())YEmpty(word("这一期没有可以转的消费","この回に変更できる利用はありません"),inline=true)
+                YField(word("一共转多少","変更する合計額"),amount,{amount=it},Modifier.testTag("batch-revolving-amount"),numeric=true,
+                    info=word("按消费日先后转，最后一笔可以只转一部分。没转的本金和原来的费用仍在原付款日扣。","利用日の古い順に変更し、最後の1件は一部だけ変更できます。残りの元金と元の手数料は元の支払日に引き落とします。"))
             }
-            YField(word("转换金额","変更額"),amount,{amount=it},Modifier.testTag("batch-revolving-amount"),numeric=true)
-            YSelect(word("目标循环还款计划","変更先のリボ・循環返済プラン"),pool.id,listOf(pool.id to pool.name),{})
-            YDateFields(listOf(YDateField("effective",word("变更生效日","変更適用日"),effective)),owner,{owner=it},{_,v->effective=v})
-            YField(word("办理费 / 未知留空，无费用填 0","変更手数料・不明は空欄、無料は0"),fee,{fee=it},Modifier.testTag("batch-revolving-fee"),numeric=true)
-            val dates=vm.repository.json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!).terms.paymentDates.filter{it>=effective}
-            YSelect(word("办理费计入的付款日 / 费用0时可不选","変更手数料を含む支払日・無料は未選択可"),feeDate,listOf(null to word("请选择","選択してください"))+dates.map{it as String? to it},{feeDate=it;included=false})
-            YToggle(word("该期已确认费用包含本次办理费","当期の確定費用に今回の変更手数料を含む"),included,{included=it})
-            YButton(word("查看 / 重算循环还款计划","リボ・循環返済プランを確認・再計算"),{onPool(pool.id)})
-
+            YDateFields(listOf(YDateField("effective",word("从哪天起","変更適用日"),effective)),owner,{owner=it},{_,v->effective=v})
+            Column(targets.at("fee"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                FeeField(word("办理手续费","変更手数料"),fee,{fee=it;if((it.minorOrNull(c)?:0)==0L){feeDate=null;included=false}},Modifier.testTag("batch-revolving-fee"))
+                if((feeMinor?:0)>0) {
+                    val dates=vm.repository.json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!).terms.paymentDates.filter{it>=effective}
+                    YSelect(word("手续费付款日","手数料の支払日"),feeDate,listOf(null to word("请选择","選択してください"))+dates.map{it as String? to it},{feeDate=it;included=false},Modifier.testTag("batch-revolving-fee-date"))
+                    if(feeDate!=null&&f.bills.any{it.planId==pool.id&&it.active&&it.confirmed&&it.date==feeDate})
+                        YSegments(listOf(false to word("还没包含","まだ含まない"),true to word("已包含手续费","手数料を含む")),included,{included=it},Modifier.testTag("batch-revolving-fee-included"),"batch-revolving-fee-included")
+                }
+            }
+            FinancialDirectoryRow("pool",word("转入「${pool.name}」","「${pool.name}」へ変更"),"batch-revolving-pool"){onPool(pool.id)}
         }else if(!applying) {
-            FinancialChangeSummary {
-            value.transfers.forEach{part->
-                YText(f.plans.first{it.id==part.planId}.name,14)
-                RecordFacts(listOf(word("转入循环还款","リボへ変更") to Money(c,part.principalMinor).display(),word("原一次付保留本金","元の一括に残る元金") to Money(c,part.retainedPrincipalMinor).display()))
-            }}
             when(val result=value.calculation) {
                 is Calculation.Ready->PoolPaymentComparisonFacts(value.comparison!!,c,s)
                 is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields))
                 is Calculation.Unsupported->FinancialCalculationResult(result,c,compact=true)
                 is Calculation.CannotSettle->FinancialCalculationResult(result,c,compact=true)
             }
+            FinancialFullDetails("batch-revolving-transfers",word("转了哪些消费","変更する利用"),word("${value.transfers.size} 笔","${value.transfers.size} 件")) {
+                RecordFacts(value.transfers.map{part->f.plans.first{it.id==part.planId}.name to Money(c,part.principalMinor).display()+if(part.retainedPrincipalMinor>0)word("（留 ${Money(c,part.retainedPrincipalMinor).display()}）","（残り ${Money(c,part.retainedPrincipalMinor).display()}）")else ""})
+            }
             val deadlines=value.reviews.flatMap{it.deadlines}.distinct()
-            if(deadlines.isEmpty())YText(word("变更截止时间未配置，请以平台确认为准。","変更締切は未設定です。返済先で確認してください。"),12)
-            deadlines.forEach{YText(FinancialDisplayFacts.time(it.instant(),ZoneId.of(it.zoneId),LocalLanguage.current),12)}
+            if(deadlines.isEmpty())YText(word("没填变更截止时间，请向平台确认","変更締切は未入力です。返済先で確認してください"),t.type.body,color=t.warm)
+            deadlines.forEach{YText(word("变更截止 ","変更締切 ")+FinancialDisplayFacts.time(it.instant(),ZoneId.of(it.zoneId),LocalLanguage.current),t.type.body)}
 
         }else {
-            RecordFacts(listOf(word("本批次转入本金","今回の移行元金") to Money(c,value.input.principalMinor).display(),word("办理费","変更手数料") to Money(c,value.input.feeMinor!!).display()))
-            YText(word("只记录平台已办理的结果；本批次同时保存，可从办理历史撤销这次转换记录。实际资金和消费金额不变。","返済先で手続き済みの結果をまとめて保存します。履歴から今回の変更記録を取り消せます。実資金・支出額は変わりません。"),12)
+            RecordFacts(listOf(word("转入循环还款","リボへ変更") to Money(c,value.input.principalMinor).display(),word("办理手续费","変更手数料") to Money(c,value.input.feeMinor!!).display(),word("账户余额","口座残高") to word("不变","変化なし")))
             val zone=ZoneId.of(value.reviews.first().zoneId)
             FinancialTimeField(appliedAt,zone,owner,{owner=it},{appliedAt=it})
-            YToggle(word("已在平台实际办理并确认以上条件","返済先で手続き済みで上記の条件を確認した"),platform,{platform=it},Modifier.testTag("batch-revolving-platform"))
-            if(value.reviews.any{r->r.deadlines.any{Instant.parse(appliedAt)>it.instant()}})YToggle(word("平台已明确接受此次期限外变更","返済先が期限後の変更を明示的に受理した"),exception,{exception=it})
-
         }
     }
 }

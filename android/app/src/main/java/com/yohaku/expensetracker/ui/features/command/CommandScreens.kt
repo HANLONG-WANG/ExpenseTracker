@@ -355,7 +355,7 @@ import java.time.format.DateTimeFormatter
     return word("撤销「${title}」","「${title}」を取り消す")
 }
 @Composable private fun undoObjectType(table:String)=when(table) {
-    "financial_requests"->word("整期凭据修订","請求期間の証憑改訂")
+    "financial_requests"->word("本期扣款信息的修改","引落情報の変更")
     "statement_no_activity"->word("流水区间声明","明細の期間確認")
     "statement_batches"->word("流水批次与组成关联","明細バッチと内訳の関連")
     "balance_observations"->word("账户余额观察","口座残高の観察記録")

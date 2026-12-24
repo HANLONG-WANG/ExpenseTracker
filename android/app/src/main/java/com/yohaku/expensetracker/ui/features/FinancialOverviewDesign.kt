@@ -42,7 +42,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val unknown=word("未知","不明")
-    ThemeSection(word("近期还款安排","直近の返済予定"))
+    ThemeSection(word("近期还款安排","直近の返済予定"),info=word("期后本金按这份计划的待付推算，不是账户实际余额。计划没列完整、本金未知或待重算时不推算。","支払後元金はこのプランの未払いから計算した値で、実際の残高ではありません。予定が不完全・元金が不明・再計算待ちの場合は計算しません。"))
     val groups=summary.rows.filter{it.outstanding.totalMinor!=0L}.groupBy{it.plan.id}
     if(groups.isEmpty())YEmpty(word("尚无已保存的逐期付款安排。","保存済みの各回の支払予定はありません。"))
     groups.forEach{(planId,allRows)->
@@ -86,7 +86,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         for(value in values.getValue(row.bill.id))YText(amount(value),size,Modifier.weight(1f),number=value!=null,textAlign=TextAlign.End)
                     }
                     YText(row.bill.date+" · "+word("待付合计 ","未払合計 ")+financialAmount(currency,row.outstanding.knownTotalMinor)+" · "+
-                        when{!row.bill.confirmed&&planId in stale->word("原预测待核对","元予測・要確認");row.bill.confirmed->word("平台已确认","返済先確定");else->word("本地预测","ローカル予測")},if(journal)11 else 9,color=t.muted)
+                        when{!row.bill.confirmed&&planId in stale->word("待重算","再計算待ち");row.bill.confirmed->word("平台已确认","返済先が確定");else->word("预测","予測")},t.type.label,color=t.muted)
                 }
             }
         }
@@ -94,8 +94,7 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         }
     }
-    FinancialExplanation(word("期后本金怎么算","支払後元金の計算"),word("期后本金仅按这份完整计划的待付义务推算，不是账户实际余额。部分计划、本金未知或待重核时不推算。","支払後元金は各完全プランの未払予定から推計し、実残高とは異なります。一部予定・元金不明・要再確認では推計しません。"))
-    YButton(word("核对逐期计划","各回の予定を確認"),onPlans,Modifier.testTag("loan-schedule-open"))
+    YLink(word("逐期计划","各回の予定"),onPlans,Modifier.testTag("loan-schedule-open"),arrow=true)
 }
 
 @Composable internal fun FinancialExplanation(title:String,description:String) {

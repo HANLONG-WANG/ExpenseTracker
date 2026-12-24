@@ -36,11 +36,11 @@ import com.yohaku.expensetracker.ui.theme.*
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
     val values=ordered.mapIndexed{i,row->listOf(row.principalMinor,row.feeMinor,row.totalMinor,
         if(remainingByRow!=null)remainingByRow[i]else if(canProject)ordered.drop(i+1).fold(remainingAfterRange!!){sum,next->Math.addExact(sum,next.principalMinor!!)}else null)}
-    ThemeSection(title)
-    if(ordered.isEmpty()) {YEmpty(word("此方案没有已列付款。","このプランに支払予定はありません。"));return}
+    ThemeSection(title,info=if(remainingByRow!=null||canProject)word("期后本金是推算值，不是账户实际余额。","支払後元金は計算値で、口座の実際の残高ではありません。")else word("计划没列完整或本金未知，期后本金算不出来，不代表已还清。","予定が不完全か元金が不明のため支払後元金は計算できません。完済を意味しません。"))
+    if(ordered.isEmpty()) {YEmpty(word("没有列出的付款","支払予定はありません"),inline=true);return}
     val headers=listOf(word("本金","元金"),word("费用","費用"),word("合计","合計"),word("期后本金","支払後元金"))
-    val size=if(journal)11 else 10
-    val headerSize=if(journal)10 else 9
+    val size=t.type.label
+    val headerSize=t.type.label
     val measure=rememberTextMeasurer();val density=LocalDensity.current
     fun width(text:String,number:Boolean,fontSize:Int)=with(density){measure.measure(text,TextStyle(fontFamily=if(number)t.number else t.body,fontSize=fontSize.sp)).size.width.toDp()+2.dp}
     val dateWidth=maxOf(66.dp,ordered.maxOf{width(it.date,true,size)})
@@ -52,7 +52,6 @@ import com.yohaku.expensetracker.ui.theme.*
         val tableWidth=maxOf(maxWidth,dateWidth+moneyWidth*4+8.dp*4+inset*2)
         val scrolls=tableWidth>maxWidth
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            if(scrolls)YText(word("左右滑动核对完整金额。","左右にスクロールして金額を確認。"),10,color=t.muted)
             Column(Modifier.horizontalScroll(rememberScrollState()).testTag("arrangement-table-scroll-$basisId")) {
                 Column(Modifier.width(tableWidth).testTag("arrangement-table-$basisId").then(frame)) {
                     fun Modifier.rule(header:Boolean=false)=drawBehind {
@@ -65,7 +64,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         headers.forEach{YText(it,headerSize,Modifier.weight(1f),color=t.muted,textAlign=TextAlign.End)}
                     }
                     ordered.forEachIndexed{i,row->
-                        if(accountName!=null)YText(word("付款账户：","引落口座：")+accountName(row.paymentAccountId),10,Modifier.padding(horizontal=inset,vertical=4.dp),color=t.muted)
+                        if(accountName!=null)YText(word("付款账户：","引落口座：")+accountName(row.paymentAccountId),t.type.label,Modifier.padding(horizontal=inset,vertical=4.dp),color=t.muted)
                         Row(Modifier.fillMaxWidth().testTag(rowTag?.invoke(i)?:"arrangement-row-$basisId-${row.date}-${ordered.take(i).count{it.date==row.date}}").rule().padding(horizontal=inset,vertical=11.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Column(Modifier.width(dateWidth)) {
                                 periodNumbers?.get(i)?.let{YText(word("第${it}期","第${it}回"),headerSize,color=t.muted)}
@@ -76,8 +75,6 @@ import com.yohaku.expensetracker.ui.theme.*
                     }
                 }
             }
-            YText(if(remainingByRow!=null)word("期后本金来自本次试算，不代表实际债务余额。","支払後元金は今回の試算値であり、実際の債務残高とは異なります。")else if(canProject)word("期后本金按这份方案的待付义务推算，包含已知范围后本金；不是实际余额。","支払後元金はこのプランの未払予定と範囲後元金から推計し、実残高とは異なります。")
-                else word("部分安排、本金未知或缺少完整依据时，期后本金保持未知；不代表已结清。","一部予定・元金不明・完全な根拠なしでは支払後元金は不明です。完済とは判定しません。"),10,color=t.muted)
         }
     }
 }
