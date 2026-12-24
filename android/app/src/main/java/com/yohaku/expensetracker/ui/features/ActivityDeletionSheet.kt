@@ -26,8 +26,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     YSheet(word("删除「${a.name}」","「${a.name}」を削除"),{if(!busy)onClose()},danger=true) {
         if(refreshed)ActivityReviewRefreshed()
         val rules=value.before.recurrences.count{it.activityId==a.id&&it.active}
+        // A trip already inside the monthly budget moves to everyday spending without changing any month.
+        val recounted=value.months.any{(before,after)->before.spentMinor!=after.spentMinor}
         ConsequenceList(listOfNotNull(
-            value.recordCount.takeIf{it>0}?.let{word("$it 笔消费归入日常，并重新计入各月预算","支出 $it 件を日常に移し、各月の予算に数え直します")},
+            value.recordCount.takeIf{it>0}?.let{if(recounted)word("$it 笔消费归入日常，并计入各月预算","支出 $it 件を日常に移し、各月の予算に含めます")else word("$it 笔消费归入日常","支出 $it 件を日常に移します")},
             value.releasedMinor.takeIf{it>0}?.let{word("释放预留 ","確保を解放 ")+money(it)},
             listOfNotNull(rules.takeIf{it>0}?.let{word("停止 $it 条固定支出","固定費 $it 件を停止")},value.cancelledCount.takeIf{it>0}?.let{word("取消 $it 笔待付","支払予定 $it 件を取消")}).takeIf{it.isNotEmpty()}?.joinToString(word("，","、")),
             word("可以恢复活动；预留和固定支出不会一起恢复","シーンは復元できますが、確保と固定費は一緒に戻りません")
@@ -35,7 +37,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         if(value.draftConverted)YText(word("没保存的那笔记录会改为日常，并清除活动、预留、固定支出和互请选择","未保存の記録は日常に変わり、シーン・確保・固定費・ごちそうの選択が消えます"),LocalYohaku.current.type.body,Modifier.testTag("activity-deletion-draft"),color=LocalYohaku.current.warm)
         val months=value.budgetMonths
         val kept=listOfNotNull(value.templateCount.takeIf{it>0}?.let{word("改为日常的模板","日常に変わるテンプレート") to it.toString()},value.treatCount.takeIf{it>0}?.let{word("保留的互请","残るごちそう") to it.toString()})
-        if(months.isNotEmpty()||kept.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=if(months.isEmpty())"" else word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
+        if(kept.isNotEmpty())RecordFacts(kept,audit=true)
+        if(months.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
             months.forEach{(before,after)->
                 YText(trendLabel(before.month),LocalYohaku.current.type.body)
                 val planned=word("待付","支払予定")
@@ -54,7 +57,6 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                             ?.let{it to pending(value.before.budgetHeadline(c.month,c.categoryId),c.before)+" → "+pending(value.after.budgetHeadline(c.month,c.categoryId),c.after)})
                 },audit=true)
             }
-            if(kept.isNotEmpty())RecordFacts(kept,audit=true)
         }
         YButton(word("删除活动","シーンを削除"),{
             var saved=false
