@@ -1,5 +1,8 @@
 package com.yohaku.expensetracker
 
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentSender
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +12,7 @@ import android.appwidget.AppWidgetManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +23,7 @@ import com.yohaku.expensetracker.domain.category.CategoryIconChoice
 import com.yohaku.expensetracker.domain.category.resolveCategoryIcon
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.platform.desktop.DesktopArtwork
+import com.yohaku.expensetracker.platform.desktop.WidgetConfigurationActivity
 import com.yohaku.expensetracker.platform.desktop.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -69,22 +74,24 @@ class DesktopWidgetVisualTest {
     }
 
     /** 在主线程展开生产布局；Android 12+ 直接选单尺寸，避免 apply 默认选错映射分支。 */
-    private fun expanded(s:BookSnapshot?,look:Pair<String,String>,wide:Boolean):View {
-        val widthDp=if(wide)356 else 172
+    private fun expanded(s:BookSnapshot?,look:Pair<String,String>,wide:Boolean):View=views(s,look,wide).apply(context,FrameLayout(context)).also{measure(it,wide)}
+    private fun widthDp(wide:Boolean)=if(wide)356 else 172
+    private fun views(s:BookSnapshot?,look:Pair<String,String>,wide:Boolean):RemoteViews {
+        val widthDp=widthDp(wide)
         val renderer=WidgetRenderer(context)
-        val views=if(Build.VERSION.SDK_INT>=31)renderer.layout(7001,s,today,look,wide,widthDp.toFloat())
+        return if(Build.VERSION.SDK_INT>=31)renderer.layout(7001,s,today,look,wide,widthDp.toFloat())
         else renderer.render(7001,s,today,look,Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,widthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,widthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,180)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,180)
         })
-        val view=views.apply(context,FrameLayout(context))
+    }
+    private fun measure(view:View,wide:Boolean) {
         val density=context.resources.displayMetrics.density
-        val width=(widthDp*density).roundToInt();val height=(180*density).roundToInt()
+        val width=(widthDp(wide)*density).roundToInt();val height=(180*density).roundToInt()
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
         view.layout(0,0,width,height)
-        return view
     }
     private fun save(bitmap:Bitmap,name:String) {
         try {File(directory,name).outputStream().use{assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}}
@@ -169,6 +176,43 @@ class DesktopWidgetVisualTest {
                 assertTrue(coffee.contains("咖啡"));assertTrue(coffee.contains("¥480"))
                 assertTrue(view.findViewById<View>(R.id.widget_balance).hasOnClickListeners())
                 for(index in 0 until slots.childCount)assertTrue(slots.getChildAt(index).hasOnClickListeners())
+            }
+        }
+    }
+
+    /** 桌面在旧视图上重放新状态：画面须与全新展开一致，点击须换成新状态的去处。 */
+    @Test fun unavailableBookAndRebindingReplaceEverythingTheOldStateLeft()=runBlocking {
+        isolated {repo->
+            for(theme in listOf("magazine","journal","objects")) {
+                val look=theme to "zh"
+                val normal=snapshot(repo,fixture(repo,theme,"zh").book)
+                val over=snapshot(repo,fixture(repo,theme,"zh",budget=1000).book)
+                withContext(Dispatchers.Main) {
+                    for(wide in listOf(false,true)) {
+                        var opened:IntentSender?=null
+                        val launcher=object:ContextWrapper(context) {
+                            override fun startIntentSender(intent:IntentSender,fillInIntent:Intent?,flagsMask:Int,flagsValues:Int,extraFlags:Int,options:Bundle?) {opened=intent}
+                        }
+                        val view=views(over,look,wide).apply(launcher,FrameLayout(launcher))
+                        /** 与真实触摸一样，由文字向上找到第一个可点的视图。 */
+                        fun tap(id:Int):IntentSender {
+                            opened=null
+                            generateSequence(view.findViewById<View>(id)){it.parent as? View}.first{it.hasOnClickListeners()}.performClick()
+                            return requireNotNull(opened)
+                        }
+                        fun drawn(v:View)=Bitmap.createBitmap(v.width,v.height,Bitmap.Config.ARGB_8888).also{v.draw(Canvas(it))}
+                        fun replay(s:BookSnapshot?) {
+                            views(s,look,wide).reapply(launcher,view);measure(view,wide)
+                            assertTrue("$theme wide=$wide available=${s!=null}",drawn(view).sameAs(drawn(expanded(s,look,wide))))
+                        }
+                        val choose=WidgetConfigurationActivity.pendingIntent(context,7001).intentSender
+                        val home=tap(R.id.widget_amount);assertNotEquals(choose,home)
+                        replay(null)
+                        for(id in listOf(R.id.widget_amount,R.id.widget_root))assertEquals(choose,tap(id))
+                        replay(normal)
+                        for(id in listOf(R.id.widget_amount,R.id.widget_root))assertNotEquals(choose,tap(id))
+                    }
+                }
             }
         }
     }

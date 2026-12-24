@@ -47,20 +47,32 @@ internal class WidgetRenderer(private val context:Context) {
         fun text(view:Int,value:String,w:Float=inner,size:Float=11f,tint:Int=ink,number:Boolean=false) {
             rv.setImageViewBitmap(view,art.text(value,w,size,tint,number,smallSymbol=view==R.id.widget_amount&&number));rv.setContentDescription(view,value)
         }
-        if(s==null) {
+        val m=s?.let{widgetBudget(it,today)}
+        val normal=m?.state==WidgetBudgetState.NORMAL
+        val over=m?.state==WidgetBudgetState.OVER_BUDGET
+        // 桌面会在旧视图上重放：显隐、底图和点击每次都要完整设置，不能留着上一状态的。
+        fun show(view:Int,visible:Boolean)=rv.setViewVisibility(view,if(visible)View.VISIBLE else View.GONE)
+        show(R.id.widget_stats,m!=null)
+        if(theme=="journal")show(R.id.widget_wave,normal)
+        if(theme=="magazine"){show(R.id.widget_progress,m?.limitMinor!=null&&!over);show(R.id.widget_over_progress,over)}
+        if(wide) {
+            show(R.id.widget_templates,m!=null);rv.removeAllViews(R.id.widget_templates)
+            if(theme=="journal")show(R.id.widget_list_heading,m!=null)
+            if(theme=="magazine")show(R.id.widget_header_end,m!=null)
+        }
+        if(theme=="objects") {
+            rv.setInt(R.id.widget_root,"setBackgroundResource",when(m?.state){WidgetBudgetState.OVER_BUDGET->R.drawable.widget_pocket_over;WidgetBudgetState.NO_BUDGET->R.drawable.widget_pocket_none;else->R.drawable.widget_pocket_normal})
+            rv.setInt(R.id.widget_strap,"setBackgroundResource",when(m?.state){WidgetBudgetState.OVER_BUDGET->R.drawable.widget_strap_over;WidgetBudgetState.NO_BUDGET->R.drawable.widget_strap_none;else->R.drawable.widget_strap_normal})
+        }
+        // 空白处与金额区总是同一个去处：可用时打开首页，不可用时重新选择账本。
+        fun open(target:PendingIntent){for(view in listOf(R.id.widget_root,R.id.widget_balance))rv.setOnClickPendingIntent(view,target)}
+        if(s==null||m==null) {
             text(R.id.widget_header,context.getString(R.string.app_name),size=13f,tint=warm)
             text(R.id.widget_caption,word("账本不可用","帳簿が利用できません"),mainWidth,12f)
             text(R.id.widget_amount,word("重新选择账本","帳簿を選び直す"),mainWidth,18f)
-            rv.setViewVisibility(R.id.widget_stats,View.GONE)
-            if(theme=="journal")rv.setViewVisibility(R.id.widget_wave,View.GONE)
-            if(theme=="magazine"){rv.setViewVisibility(R.id.widget_progress,View.GONE);rv.setViewVisibility(R.id.widget_over_progress,View.GONE)}
-            if(wide){rv.setViewVisibility(R.id.widget_templates,View.GONE);if(theme=="journal")rv.setViewVisibility(R.id.widget_list_heading,View.GONE)}
-            rv.setOnClickPendingIntent(R.id.widget_root,WidgetConfigurationActivity.pendingIntent(context,id))
+            open(WidgetConfigurationActivity.pendingIntent(context,id))
             return rv
         }
-        val m=widgetBudget(s,today)
-        val normal=m.state==WidgetBudgetState.NORMAL
-        val over=m.state==WidgetBudgetState.OVER_BUDGET
         fun money(value:Long?)=value?.let{Money(m.currency,it).display()}?:"—"
         val days=word("剩 ${m.daysLeft} 天","残り${m.daysLeft}日")
         val caption=when(m.state) {
@@ -100,25 +112,17 @@ internal class WidgetRenderer(private val context:Context) {
             text(R.id.widget_daily_label,secondLabel,cellWidth,11f,labelInk)
             text(R.id.widget_daily_value,secondValue,cellWidth,13f,ink,true)
         }
-        if(theme=="journal")rv.setViewVisibility(R.id.widget_wave,if(normal)View.VISIBLE else View.GONE)
         if(theme=="magazine") {
-            rv.setViewVisibility(R.id.widget_progress,if(m.limitMinor==null||over)View.GONE else View.VISIBLE)
-            rv.setViewVisibility(R.id.widget_over_progress,if(over)View.VISIBLE else View.GONE)
             val progress=if(over)100 else if(m.limitMinor==null||m.limitMinor==0L)0 else (m.spentMinor.toDouble()/m.limitMinor*100).toInt().coerceIn(0,100)
             rv.setProgressBar(R.id.widget_progress,100,progress,false)
             rv.setProgressBar(R.id.widget_over_progress,100,100,false)
         }
-        if(theme=="objects") {
-            rv.setInt(R.id.widget_root,"setBackgroundResource",when(m.state){WidgetBudgetState.NORMAL->R.drawable.widget_pocket_normal;WidgetBudgetState.OVER_BUDGET->R.drawable.widget_pocket_over;WidgetBudgetState.NO_BUDGET->R.drawable.widget_pocket_none})
-            rv.setInt(R.id.widget_strap,"setBackgroundResource",when(m.state){WidgetBudgetState.NORMAL->R.drawable.widget_strap_normal;WidgetBudgetState.OVER_BUDGET->R.drawable.widget_strap_over;WidgetBudgetState.NO_BUDGET->R.drawable.widget_strap_none})
-        }
         fun action(template:String?,slot:Int):PendingIntent=PendingIntent.getActivity(context,id*8+slot,
             DesktopIntent.open(context,s.book.id,template).apply{data=data!!.buildUpon().appendQueryParameter("widget",id.toString()).appendQueryParameter("slot",slot.toString()).build()},PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        rv.setOnClickPendingIntent(R.id.widget_balance,action(null,0))
+        open(action(null,0))
         if(wide) {
             if(theme=="journal")text(R.id.widget_list_heading,word("记一笔","記録する"),inner-mainWidth-12,12f,warm)
             val templates=s.templates.sortedBy{it.sortOrder}.take(4)
-            rv.removeAllViews(R.id.widget_templates)
             // 模板格始终按四格定位：不足四个时不拉伸已有格，紧随其后放一个“＋ 模板”入口，其余格留白占位。
             val slots=if(templates.isEmpty())1 else 4
             val slotWidth=if(theme=="journal")inner-mainWidth-12 else inner/slots

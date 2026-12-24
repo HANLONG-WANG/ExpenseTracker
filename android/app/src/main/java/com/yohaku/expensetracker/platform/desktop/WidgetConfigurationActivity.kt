@@ -60,7 +60,7 @@ class WidgetConfigurationActivity:ComponentActivity() {
                             }
                         }
                     }
-                    if(books?.isEmpty()==true)YEmpty(word("还没有账本","帳簿がありません"),{startActivity(Intent(this@WidgetConfigurationActivity,MainActivity::class.java));finish()},word("打开余量","ヨハクを開く"))
+                    if(books?.isEmpty()==true)YEmpty(word("没有可选的账本","選べる帳簿がありません"),{startActivity(Intent(this@WidgetConfigurationActivity,MainActivity::class.java));finish()},word("打开余量","ヨハクを開く"))
                     error?.let{YText(if(LocalLanguage.current=="ja")it.substringAfter(" / ")else it.substringBefore(" / "),LocalYohaku.current.type.body+1,color=LocalYohaku.current.warm)}
                 }
             }
