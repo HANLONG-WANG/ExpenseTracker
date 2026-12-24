@@ -30,6 +30,20 @@ import kotlinx.serialization.Serializable
         // A fully cleared amount has an explicit actual split; the original bill's nulls stay null.
         if(fullyKnown)bill.copy(principalMinor=principal,feeMinor=fee).period()else bill.period()
     }
+    /** Only what moves the principal timeline, plus fees that reveal the split of a bill saved without one. */
+    internal fun forecastBasis():FinancialPredictionFacts {
+        val unsplit=retainedBills.filter{it.principalMinor==null||it.feeMinor==null}.map{it.id}.toSet()
+        fun FinancialRepaymentAllocationEntity.chargeMatters()=billId in unsplit||finalBillFeeMinor!=null
+        return copy(contract=contract?.copy(name="",revision=0),refunds=refunds.map{it.copy(revision=0)},
+            repayments=repayments.filter{it.repayment.clearingApplied}.mapNotNull{p->
+                val rows=p.allocations.filter{it.principalMinor!=0L||it.chargeMatters()}.map{row->
+                    if(row.chargeMatters())row.copy(id="",creditedMinor=null,creditedCurrency=null,creditEvidence=null)
+                    else listOf(row).principalBasis().single()
+                }.sortedWith(compareBy({it.billId},{it.contractId}))
+                if(rows.isEmpty())null else p.copy(revision=0,date="",allocations=rows,
+                    repayment=FinancialRepaymentEntity(p.repayment.bookId,p.eventId,p.repayment.debtAccountId,null,null,null,null,null,p.repayment.clearingDate,false,"",null,"",null,null))
+            })
+    }
     fun principalFacts():List<SchedulePrincipalFact> = repayments.filter{it.repayment.clearingApplied}.flatMap{payment->
         payment.allocations.map{a->SchedulePrincipalFact(payment.eventId,payment.repayment.clearingDate!!,a.principalMinor!!,
             a.billId?.let{id->retainedBills.first{it.id==id}.number})}

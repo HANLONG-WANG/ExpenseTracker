@@ -379,7 +379,7 @@ class CommandFinanceExecutionTest {
             step("pending","financialRepayment.save","""{"sourceAccountId":"$bank","debtAccountId":"$loan","paid":{"currency":"JPY","minor":10000},"date":"2026-11-02"}"""),
             step("paid","financialRepayment.confirm","""{"eventId":${ref("pending","entry")},"sourceAccountId":"$bank","debtAccountId":"$loan","paid":{"currency":"JPY","minor":10000},"date":"2026-11-02","received":{"currency":"JPY","minor":10000},"principal":{"currency":"JPY","minor":10000},"interest":{"currency":"JPY","minor":0},"fee":{"currency":"JPY","minor":0},"clearingDate":"2026-11-02","type":"PARTIAL","allocations":[{"billId":${ref("bill","bill")},"contractId":${ref("borrow","contract")},"principalMinor":10000,"interestMinor":0,"feeMinor":0}]}"""),
             step("allocation","financialRepaymentAllocation.resolve","""{"eventId":${ref("paid","entry")},"billId":${ref("bill","bill")}}"""))) {model,state->
-            assertEquals(20000L,state.ledger.contractRemaining(state.finance.contracts.single()));assertEquals(320000L,state.ledger.balance(state.ledger.accounts.single{it.id==bank}))
+            assertEquals(20000L,state.ledger.contractRemaining(state.finance,state.finance.contracts.single()));assertEquals(320000L,state.ledger.balance(state.ledger.accounts.single{it.id==bank}))
             val pendingDebt=model.steps.single{it.stepId=="pending"}.objects.single{it.type=="balance"&&it.key==loan}
             assertEquals(pendingDebt.before,pendingDebt.after)
             assertEquals(1,state.finance.contractPlans.size);assertEquals(1,state.finance.repaymentAllocations.size)

@@ -118,7 +118,9 @@ internal fun BookSnapshot.repaymentTimelineItems(billRows:List<FinancialStatemen
     }
     for(row in billRows) {
         if(row.bill.id in coveredBills)continue
-        if(!row.outstanding.hasUnpaidObligation)continue
+        // A fully refunded purchase is still charged first when its refund posts to a later statement.
+        val chargedBeforeRefund=row.bill.totalMinor==0L&&row.bill.date>=today&&(row.rollingMinor?:0L)>0L
+        if(!row.outstanding.hasUnpaidObligation&&!chargedBeforeRefund)continue
         val b=row.bill;val plan=row.plan
         val account=funds.firstOrNull{it.id==row.cashAccountId}
         val remaining=row.rollingMinor

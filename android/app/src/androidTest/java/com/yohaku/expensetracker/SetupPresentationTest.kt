@@ -112,14 +112,14 @@ class SetupPresentationTest {
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
             val postings=if(populated.value)listOf(PostingEntity("fixture","posting","record","cash",-300,"JPY","2026-10-14")) else emptyList()
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),listOf(account),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null)
-            Box(Modifier.fillMaxSize().safeDrawingPadding()){AccountDetail(snapshot,account,{selected="edit"},{selected=it.id})}
+            Box(Modifier.fillMaxSize().safeDrawingPadding()){AccountDetail(snapshot,account,{selected=it.id},menu={AccountMenu(account,null,{selected="edit"},{selected="manage"})})}
         }}
         for((t,l) in testLooks(this@SetupPresentationTest))for(hasRecords in listOf(false,true)){
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=hasRecords}
             ui.onNodeWithTag("lead-cover").performScrollTo()
-            ui.assertStacked("$t/$l/$hasRecords",listOf("lead-cover","account-detail-transfer","account-detail-edit","section-heading"))
+            ui.assertStacked("$t/$l/$hasRecords",listOf("lead-cover","account-detail-transfer","section-heading"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$hasRecords.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("account-detail-edit").performScrollTo().performClick();ui.runOnIdle{assertEquals("edit",selected)}
+            ui.openAccountMenu("account-detail-edit");ui.runOnIdle{assertEquals("edit",selected)}
             if(hasRecords){ui.onNodeWithText("喫茶と余白").performScrollTo().performClick();ui.runOnIdle{assertEquals("record",selected)}}
         }
     }
@@ -139,8 +139,8 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest))for(m in listOf("funds","debt","empty")){
             ui.runOnIdle{theme.value=t;language.value=l;mode.value=m}
             ui.onNodeWithTag("accounts-overview").performScrollTo()
-            ui.assertStacked("$t/$l/$m",// The debt list draws nothing until there is a debt.
-                listOfNotNull("accounts-overview","funds-account-list",if(m=="debt")"debt-account-list" else null,"accounts-add"))
+            ui.assertStacked("$t/$l/$m",// Adding sits beside the title; an empty page offers it as its one button.
+                if(m=="empty")listOf("accounts-overview","accounts-add")else listOfNotNull("accounts-overview","accounts-add","funds-account-list",if(m=="debt")"debt-account-list" else null))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$m.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("accounts-add").performScrollTo().assertIsDisplayed()
         }

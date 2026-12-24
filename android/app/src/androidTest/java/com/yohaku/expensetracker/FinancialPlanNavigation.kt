@@ -84,8 +84,30 @@ internal fun alignFinancialFlowSection(ui:ComposeContentTestRule,tag:String) {
 
 internal fun openStatementPeriod(ui:ComposeContentTestRule,id:String,month:String) {
     ui.onNodeWithTag("finance-tab-statement").scrollIfScrollable().performClick()
-    ui.onNode(hasTestTag("select-trigger-还款月份") or hasTestTag("select-trigger-支払月")).performScrollTo().performClick()
-    ui.onNode(hasText(month) and isSelectable()).performScrollTo().performClick()
+    ui.onNodeWithTag("finance-statement-month").performScrollTo().performClick()
+    ui.onNodeWithTag("statement-month-$month").performScrollTo().performClick()
     ui.onNodeWithTag("statement-bill-$id").performScrollTo().performClick()
     ui.onNodeWithTag("finance-bill-$id").assertExists()
+}
+
+/** Settings of an account sit behind the ⋯ of its page. */
+internal fun ComposeContentTestRule.openAccountMenu(item:String) {
+    val button=(hasContentDescription("账户设置") or hasContentDescription("口座の設定")) and hasClickAction()
+    waitUntil(10000){onAllNodes(button).fetchSemanticsNodes().isNotEmpty()}
+    onNode(button).scrollIfScrollable().performClick()
+    waitUntil(10000){onAllNodesWithTag(item).fetchSemanticsNodes().isNotEmpty()}
+    onNodeWithTag(item).performClick();waitForIdle()
+}
+
+/** Leaves an editor without keeping its draft; before the first input there is only the close button. */
+internal fun discardFinancialDraft(ui:ComposeContentTestRule) {
+    hideFinancialKeyboard(ui);ui.waitForIdle()
+    if(ui.onAllNodesWithTag("financial-draft-menu").fetchSemanticsNodes().isEmpty()) {
+        ui.onNode(hasTestTag("finance-flow-close") or hasTestTag("sheet-close")).performClick();ui.waitForIdle();return
+    }
+    ui.onNodeWithTag("financial-draft-menu").performClick()
+    ui.onNodeWithTag("financial-draft-discard").performClick()
+    ui.waitUntil(10000){ui.onAllNodesWithTag("financial-draft-discard-confirm").fetchSemanticsNodes().isNotEmpty()}
+    ui.onNodeWithTag("financial-draft-discard-confirm").performClick()
+    ui.waitUntil(10000){ui.onAllNodesWithTag("financial-draft-discard-confirm").fetchSemanticsNodes().isEmpty()}
 }

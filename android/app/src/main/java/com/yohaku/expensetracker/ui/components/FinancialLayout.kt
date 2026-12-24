@@ -32,11 +32,11 @@ import com.yohaku.expensetracker.ui.theme.*
     "manage/contracts" -> word("借入与合同", "借入・契約")
     "manage/limits" -> word("额度与恢复", "利用枠と回復")
     "manage/history" -> word("办理与版本历史", "手続き・バージョン履歴")
-    "manage/drafts" -> word("未完成金融草稿", "未完了の金融下書き")
+    "manage/drafts" -> word("未完成草稿", "未完了の下書き")
     else -> error("Unknown financial task: $path")
 }
 
-@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit, info: String? = null) {
+@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit, info: String? = null, action: (@Composable () -> Unit)? = null) {
     val t = LocalYohaku.current
     Row(Modifier.fillMaxWidth().testTag("finance-account-bar").padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -68,6 +68,7 @@ import com.yohaku.expensetracker.ui.theme.*
             }
         }
         if (info != null) YInfo(task ?: account, info)
+        action?.invoke()
     }
 }
 
@@ -79,7 +80,7 @@ import com.yohaku.expensetracker.ui.theme.*
     Row(Modifier.fillMaxWidth().testTag("finance-navigation").selectableGroup()
         .then(if (objects) Modifier.background(t.soft, RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 4.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(if (journal) 5.dp else if (objects) 4.dp else 12.dp), verticalAlignment = Alignment.Bottom) {
-        listOf("overview", "statement", "plans", "manage").forEachIndexed { index, id ->
+        listOf("overview", "statement", "plans", "manage").forEach { id ->
             val selected = current == id
             val surface = when {
                 journal -> Modifier.background(if (selected) t.surface else t.soft, RoundedCornerShape(5.dp, 5.dp, 0.dp, 0.dp)).drawBehind {
@@ -93,14 +94,13 @@ import com.yohaku.expensetracker.ui.theme.*
             }
             Column(Modifier.weight(1f).testTag("finance-tab-$id").selectable(selected, role = Role.Tab, onClick = { if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id) })
                 .then(surface).padding(horizontal = 3.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!journal && !objects) YText("0${index + 1}", 9, color = t.muted, number = true)
                 YText(financialTaskLabel(id), 12, color = if (selected) t.ink else t.muted, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
 }
 
-@Composable internal fun FinancialDirectoryRow(id: String, title: String, onOpen: () -> Unit) {
+@Composable internal fun FinancialDirectoryRow(id: String, title: String, tag: String = "finance-manage-$id", onOpen: () -> Unit) {
     val t = LocalYohaku.current
     val surface = when (t.id) {
         "journal" -> Modifier.background(t.surface).drawBehind {
@@ -110,7 +110,7 @@ import com.yohaku.expensetracker.ui.theme.*
         "objects" -> Modifier.background(t.surface, RoundedCornerShape(12.dp))
         else -> Modifier
     }
-    Row(Modifier.fillMaxWidth().testTag("finance-manage-$id").clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (t.id == "journal") YText("·", 14, Modifier.width(22.dp), color = t.accent)
         YText(title, 15, Modifier.weight(1f))
         YText(if (t.id == "objects") "▸" else "→", 16, color = t.accent)
@@ -133,7 +133,7 @@ import com.yohaku.expensetracker.ui.theme.*
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             YText(name,13)
-            YText(detail,10,color=t.muted)
+            if(detail.isNotEmpty())YText(detail,t.type.label,color=t.muted)
         }
         YText(amount,14,number=true)
         YText(if(t.id=="objects")"▸"else"→",12,color=t.accent)

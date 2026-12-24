@@ -16,27 +16,27 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.*
 
-@Composable internal fun AccountDetail(s:BookSnapshot,a:AccountEntity,onEdit:()->Unit,onEvent:(EventEntity)->Unit,onTransfer:()->Unit={},today:LocalDate=LocalDate.now(),onRisk:(()->Unit)?=null,onManage:(()->Unit)?=null,modifier:Modifier=Modifier,head:@Composable ()->Unit={},onEvidence:((StatementImportSeed)->Unit)?=null,balanceContent:@Composable (@Composable ()->Unit)->Unit={actions->actions()}) {
+/** Cash and IC accounts, and the full record list of every other account. */
+@Composable internal fun AccountDetail(s:BookSnapshot,a:AccountEntity,onEvent:(EventEntity)->Unit,onTransfer:()->Unit={},today:LocalDate=LocalDate.now(),onRisk:(()->Unit)?=null,modifier:Modifier=Modifier,head:@Composable ()->Unit={},onEvidence:((StatementImportSeed)->Unit)?=null,menu:(@Composable ()->Unit)?=null) {
     val entries=remember(s,a.id){s.visibleEvents.filter{e->e.accountId==a.id||s.storedPostingsByEvent[e.id].orEmpty().any{it.accountId==a.id}}}
     val rows=rememberTransactionRows(s,entries,a.id,byDay=false)
     LazyPage(head,s.book.id to a.id,modifier,top={
         val debt=AccountType.valueOf(a.type).debt
         val amount=Money(Currency.valueOf(a.currency),s.cashBalanceAt(a,today.toString())).display()
-        YPageHeader(a.name)
-        YLead(if(debt)word("当前欠款","現在の残債") else word("当前余额","現在の残高"),amount,status=if(debt)pendingRepaymentLabel(s,a.id,today.toString()).orEmpty()else "",fitAmount=true)
-        balanceContent {
-            if(onEvidence!=null && a.id !in balanceGapAccounts() && a.type in listOf("BANK","CREDIT","LOAN")) {
-                YLink(statementUploadLabel(a.type),{onEvidence(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.testTag("account-evidence"))
-            }
+        YPageHeader(a.name,action=menu)
+        YLead(if(debt)word("当前欠款","現在の残債") else word("当前余额","現在の残高"),amount,status=if(debt)pendingRepaymentLabel(s,a.id,today.toString()).orEmpty()else "",fitAmount=true,
+            info=if(debt)null else word("只算到今天为止的记录。日期在今天之后的记录，到那天才计入。","今日までの記録だけで計算します。今日より後の日付の記録は、その日に反映されます。"))
+        BalanceGapActions(a)
+        val transfer=a.type!=AccountType.LOAN.name&&a.active
+        val evidence=onEvidence?.takeIf{a.id !in balanceGapAccounts()&&a.type in listOf("BANK","CREDIT","LOAN")}
+        if(transfer||!debt&&onRisk!=null||evidence!=null)Row(Modifier.fillMaxWidth().padding(vertical=4.dp).height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(transfer)YTool("transfer",word("转账","振替"),onTransfer,Modifier.weight(1f).fillMaxHeight().testTag("account-detail-transfer"))
+            if(!debt&&onRisk!=null)YTool("calendar",word("未来资金","今後の資金"),onRisk,Modifier.weight(1f).fillMaxHeight().testTag("account-cash-risk"))
+            evidence?.let{open->YTool("file",statementUploadLabel(a.type),{open(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.weight(1f).fillMaxHeight().testTag("account-evidence"))}
         }
-        if(a.type!=AccountType.LOAN.name&&a.active)AccountTransferShortcut(onTransfer)
-        if(!debt&&onRisk!=null)YButton(word("核对未来资金安排","将来の資金予定を確認"),onRisk,Modifier.testTag("account-cash-risk"))
-        if(!debt)YText(today.toString()+" · "+word("仅含截至今日已确认流水。未来已记流水在时间线中另列。","本日までの確定記録のみ。将来日付の記録は予定に別掲。"),11)
-        Box(Modifier.padding(top=12.dp)){YButton(word("编辑账户","口座を編集"),onEdit,Modifier.fillMaxWidth().testTag("account-detail-edit"))}
         AccountTransitPanel(s,a)
         ThemeSection(word("账户流水","口座の記録"))
     }){
-        transactionItems(s,rows,onEvent,{YEmpty(word("还没有流水，余额来自期初状态。","記録はまだありません。残高は期首情報から。"))},accountId=a.id,startGap=15.dp)
-        onManage?.let{manage->item("account-manage"){Box(Modifier.padding(pageContentPadding()).padding(top=15.dp)){YButton(word("账户状态与停用","口座の状態・停止"),manage,Modifier.testTag("account-manage"))}}}
+        transactionItems(s,rows,onEvent,{YEmpty(word("还没有流水","記録はまだありません"))},accountId=a.id,startGap=15.dp)
     }
 }

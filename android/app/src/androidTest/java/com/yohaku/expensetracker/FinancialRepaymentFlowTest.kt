@@ -98,11 +98,11 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-bill-$first")
             ui.onNodeWithTag("period-amount-status-$first").assertTextEquals(text("金额已确认","金額確定"))
-            ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付款","未払い"))
+            ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付","未払い"))
             ui.onNodeWithTag("finance-pay-bill-$first").performScrollTo();shot("$theme-$language-statement-repayment-actions")
             tapTag("finance-pay-bill-$first");shot("$theme-$language-overdue-first-step");tapTag("finance-debit-as-shown")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
-            paid.assertTextEquals("10000");ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
+            paid.assertTextEquals("10000");ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
             textField(text("平台实际收到","返済先の実受取額")+" · JPY").assertDoesNotExist()
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()
             paid.performTextReplacement("10000.0")
@@ -140,12 +140,13 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("已结清","精算済み"))
             ui.onNodeWithTag("finance-pay-bill-$first").assertDoesNotExist()
             ui.onNodeWithTag("period-payment-$first-$payment").performScrollTo();shot("$theme-$language-statement-pending-payment")
-            tapTag("period-payment-$first-$payment");tapTag("finance-repay-details")
+            tapTag("period-payment-$first-$payment");tapTag("finance-repay-details");tapTag("repay-edit-parts")
             textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("10000")
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()
             ui.onNodeWithTag("finance-repay-allocation-summary").assert(hasAnyDescendant(hasText(text("本金 ¥10,000 · 利息 ¥0 · 费用 ¥0","元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"))))
-            tapTag("finance-repay-cleared")
+            tapTag("repay-basis-1")
             textField(text("平台实际收到","返済先の実受取額")+" · JPY").performScrollTo().performTextReplacement("10000")
+            tapTag("repay-more-parts")
             textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").performScrollTo().performTextReplacement("0")
             if(visualEnabled())showSection("finance-repay-details");shot("$theme-$language-repayment-details")
             tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
@@ -162,18 +163,19 @@ class FinancialRepaymentFlowTest {
             textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("2000")
             textField(text("实付利息","実支払利息")+" · JPY").assertTextEquals("100")
             textField(text("清偿本金","返済元金")+" · JPY").performScrollTo().performTextReplacement("1000")
+            tapTag("repay-more-parts")
             textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").performScrollTo().performTextReplacement("0")
             tapTag("finance-repay-preview");tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.size==2}
             tapTag("finance-pay-bill-$second");paid.assertTextEquals("1000")
-            ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
-            tapTag("financial-draft-discard")
+            ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
+            discardFinancialDraft(ui)
             ui.onNodeWithTag("finance-tab-statement").assertIsSelected();assertNull(vm.error.value)
             tapTag("finance-tab-overview");tapTag("finance-overview-repay")
             paid.assertTextEquals("1000")
-            ui.onNodeWithTag("finance-repay-cleared").assertDoesNotExist()
+            ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
             if(visualEnabled())showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-single-remaining")
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
         }
     }
 
@@ -195,15 +197,15 @@ class FinancialRepaymentFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card")
             tapTag("finance-overview-repay")
-            tapTag("repay-early")
+            tapTag("repay-type-2")
             tapTag("repay-pick-bills")
-            tapTag("repay-picker-by-plan")
+            tapTag("repay-picker-by-1")
             tapTag("repay-picker-all-$plan")
             shot("$theme-$language-early-picker")
             tapTag("repay-picker-apply")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
             paid.assertTextEquals("30800")
-            tapTag("finance-repay-details")
+            tapTag("finance-repay-details");tapTag("repay-edit-parts")
             val received=textField(text("平台实际收到","返済先の実受取額")+" · JPY")
             received.assertTextEquals("30800")
             textField(text("清偿本金","返済元金")+" · JPY").assertTextEquals("30000")
@@ -212,12 +214,13 @@ class FinancialRepaymentFlowTest {
                 showSection("field-group-"+text("平台实际收到","返済先の実受取額")+" · JPY")
                 shot("$theme-$language-early-amounts")
             }
+            tapTag("finance-repay-row-1")
             textField(text("分配利息","充当利息"),"finance-repay-allocation-1").performScrollTo().performTextReplacement("250")
             received.assertTextEquals("30650");paid.assertTextEquals("30650")
-            tapTag("repay-waive");tapTag("repay-picker-by-plan");tapTag("repay-picker-all-$plan")
+            tapTag("repay-waive");tapTag("repay-picker-by-1");tapTag("repay-picker-all-$plan")
             tapTag("repay-picker-apply")
             received.assertTextEquals("30000");paid.assertTextEquals("30000")
-            tapTag("finance-repay-cleared")
+            tapTag("repay-basis-1")
             if(visualEnabled())showSection("finance-repay-allocation-summary")
             shot("$theme-$language-early-summary")
             tapTag("finance-repay-preview")
@@ -290,7 +293,7 @@ class FinancialRepaymentFlowTest {
 
             capture("important-payment-bill:$card:$due:$bank:JPY","important")
             ui.runOnIdle{vm.navigate("accounts")};capture("account-$card","accounts-overdue");tapTag("account-$card")
-            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("2026-10-27 · MUFG")))
+            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("10/27 · MUFG")))
             ui.onNodeWithTag("finance-overview-next").assert(!hasAnyDescendant(hasText(due,substring=true)))
             capture("finance-overdue","overview-group")
             capture("event-$expense","credit-expense")
@@ -309,7 +312,7 @@ class FinancialRepaymentFlowTest {
             capture(repay,"calendar-overdue")
             tapTag(repay)
             capture("finance-debit-check","debit-check")
-            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText(if(language=="ja")"請求 2 件分" else "含 2 项账单")))
+            ui.onNodeWithTag("finance-debit-check").assert(hasAnyDescendant(hasText(if(language=="ja")"請求 2 件" else "2 项账单",substring=true)))
             tapTag("finance-debit-parts");capture("finance-debit-parts","debit-parts")
             tapTag("finance-debit-unpaid")
             tapTag(group);tapTag("outlook-item-bill:$bill")
@@ -349,7 +352,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
             tapTag(paid);field.assertTextEquals("2999")
             showSection("financial-draft-status");shot("$prefix-edit-resumed")
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
             ui.runOnIdle{vm.navigate("reminders")}
             ui.onNodeWithTag("important-payment-bill:$card:$due:$bank:JPY").assertDoesNotExist()
             assertNull(vm.error.value)
@@ -390,7 +393,7 @@ class FinancialRepaymentFlowTest {
                 assertEquals(event,input.eventId);assertEquals(bank,input.sourceAccountId)
                 assertEquals(bill,input.allocations.single().billId);assertEquals(3000L,input.paid.minor)
                 top();shot("$theme-$language-6-$entry")
-                if(!fromBank){tapTag("finance-flow-back");tapTag("financial-draft-discard")}
+                if(!fromBank){tapTag("finance-flow-back");discardFinancialDraft(ui)}
             }
             ui.runOnIdle{vm.navigate("home")}
             tapTag("outlook-group-$card:2026-10-14:$bank:JPY")
@@ -416,7 +419,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){vm.financialLedgerReview.value!=null}
             assertEquals(120L,vm.financialLedgerReview.value!!.change!!.repayment!!.unexplainedMinor)
             top();shot("$theme-$language-6-difference")
-            tapTag("finance-flow-back");tapTag("financial-draft-discard")
+            tapTag("finance-flow-back");discardFinancialDraft(ui)
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-"+card)
             ui.onNodeWithTag("finance-overview-next").assertDoesNotExist()
             ui.onNodeWithTag("finance-overdue-"+bill).scrollIfScrollable()
@@ -437,7 +440,7 @@ class FinancialRepaymentFlowTest {
             val target=if(language=="ja")"返済の対象" else "还款目标"
             tapTag("select-trigger-"+target)
             shot("$theme-$language-6-select")
-            tapTag("select-option-"+target+"-1")
+            tapTag("repay-picker-$bill");tapTag("repay-picker-apply")
             tapTag("finance-flow-close")
             ui.onNodeWithTag("sheet-header").assertDoesNotExist()
             ui.onNodeWithTag("statement-status-"+row).assertIsDisplayed()
@@ -603,19 +606,18 @@ class FinancialRepaymentFlowTest {
             tapTag("finance-repay-link-existing");tapTag("select-trigger-"+text("付款来源","支払の記録"))
             ui.onNode(hasText("既存返済",substring=true) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("20100")
-            tapTag("select-trigger-"+text("关联先前换汇 / 转账","先行する両替・振替に関連付け"))
-            ui.onNode(hasText("2026-10-10 · "+transfer.take(8)) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
-            tapTag("finance-repay-cleared")
+            tapTag("select-trigger-"+text("先前的换汇或转账","先行する両替・振替"))
+            ui.onNode(hasText("10/10 · 予備資金 → 支払銀行 · ¥30,000") and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
+            tapTag("repay-basis-1")
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "1010.00",text("清偿本金","返済元金") to "1000.00",text("实付利息","実支払利息") to "6.00",text("平台费用","返済先手数料") to "4.00"))textField(label+" · CNY").performScrollTo().performTextReplacement(value)
             textField(text("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · JPY").performScrollTo().performTextReplacement("200")
             textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").performScrollTo().performTextReplacement("100")
             tapTag("finance-repay-multiple-targets")
             val bills=vm.financialState.value!!.bills.filter{it.planId==plan}.sortedBy{it.number}
+            tapTag("repay-pick-bills");for(bill in bills)tapTag("repay-picker-${bill.id}");tapTag("repay-picker-apply")
             for(i in 0..1) {
-                tapTag("finance-repay-add-allocation")
                 val ancestor="finance-repay-allocation-$i"
-                tapTag("select-trigger-"+text("目标账单","対象の請求"),ancestor)
-                ui.onNode(hasText("二期契約 · ${i+1} · ${bills[i].date}",substring=true) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performScrollTo().performClick()
+                tapTag("finance-repay-row-$i")
                 for((label,value) in listOf(text("分配本金","充当元金") to "500.00",text("分配利息","充当利息") to "3.00",text("分配费用","充当手数料") to "2.00"))textField(label,ancestor).performScrollTo().performTextReplacement(value)
             }
             tapTag("finance-repay-preview");ui.waitUntil(10000){vm.financialLedgerReview.value!=null&&!vm.busy.value}
@@ -624,13 +626,14 @@ class FinancialRepaymentFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.isNotEmpty()}
             assertEquals(9900L,snapshot().balance(snapshot().accounts.first{it.id==bank}));assertEquals(0L,snapshot().balance(snapshot().accounts.first{it.id==loan}));assertEquals(2,snapshot().events.size)
-            tapTag("finance-edit-repayment-$existing");tapTag("finance-repay-details")
+            tapTag("finance-repayment-$existing");tapTag("finance-edit-repayment-$existing");tapTag("finance-repay-details")
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("20100")
             textField(text("平台实际收到","返済先の実受取額")+" · CNY").assertTextEquals("1010.00")
             textField(text("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · JPY").assertTextEquals("200")
             textField(text("总扣款内含付款端费用","実出金総額に含む出金側手数料")+" · JPY").assertTextEquals("100")
+            tapTag("finance-repay-row-1")
             textField(text("分配本金","充当元金"),"finance-repay-allocation-1").assertTextEquals("500.00")
-            ui.onNodeWithTag("select-trigger-"+text("关联先前换汇 / 转账","先行する両替・振替に関連付け")).assert(hasText("2026-10-10 · "+transfer.take(8)))
+            ui.onNodeWithTag("select-trigger-"+text("先前的换汇或转账","先行する両替・振替")).assert(hasText("10/10 · 予備資金 → 支払銀行 · ¥30,000"))
             ui.onNodeWithTag("finance-repay-allocation-summary").assert(hasAnyDescendant(hasText(text("本金 CN¥1,000.00 · 利息 CN¥6.00 · 费用 CN¥4.00","元金 CN¥1,000.00 · 利息 CN¥6.00 · 手数料 CN¥4.00"))))
             if(visualEnabled()) {
                 showSection("finance-repay-allocation-summary");shot("$theme-$language-repayment-existing-summary")

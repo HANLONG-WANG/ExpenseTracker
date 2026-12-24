@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -56,7 +57,7 @@ private val LocalOpenEvidence=compositionLocalOf<(StatementImportSeed)->Unit> { 
 @Composable internal fun statementEvidence()=LocalEvidence.current.statements
 @Composable internal fun balanceReviewProjections()=LocalEvidence.current.reviews
 @Composable internal fun balanceGapLabel(a:AccountEntity)=LocalEvidence.current.accounts[a.id]?.gap?.let{
-    it.reading.basis.label()+" · "+comparisonDirection(requireNotNull(it.reading.difference),a)
+    comparisonDirection(requireNotNull(it.reading.difference),a)
 }
 @Composable internal fun balanceGapAccounts()=LocalEvidence.current.accounts.filterValues{it.gap!=null}.keys
 
@@ -65,8 +66,8 @@ private fun BigInteger.amount(a:AccountEntity):String {
     return (if(signum()<0)"−"else "")+c.symbol+DecimalFormat(if(c.scale==0)"#,##0" else "#,##0.00",DecimalFormatSymbols(Locale.JAPAN)).format(abs().toBigDecimal(c.scale))
 }
 @Composable private fun comparisonDirection(delta:BigInteger, account:AccountEntity):String = when(delta.signum()) {
-    -1 -> word("观察值低于账面","観察値が帳簿より少ない")+" "+delta.amount(account)
-    1 -> word("观察值高于账面","観察値が帳簿より多い")+" +"+delta.amount(account)
+    -1 -> word("实际比账面少 ","実際は帳簿より少ない ")+delta.abs().amount(account)
+    1 -> word("实际比账面多 ","実際は帳簿より多い ")+delta.amount(account)
     else -> word("与账面相符","帳簿と一致")
 }
 @Composable private fun BalanceBasis.label()=when(this){
@@ -77,13 +78,13 @@ private fun BigInteger.amount(a:AccountEntity):String {
 @Composable private fun ReadingPoint.label()=when(this){
     ReadingPoint.OPEN->word("日初","日初")
     ReadingPoint.CLOSE->word("日终","日末")
-    ReadingPoint.TIME->word("日内时刻","日中の時刻")
+    ReadingPoint.TIME->word("具体时间","時刻を指定")
     ReadingPoint.AFTER->word("行后","取引後")
 }
 
 @Composable internal fun BalanceRow(a:AccountEntity,r:BalanceReading,highlight:Boolean=false,manual:Boolean=false,showTitle:Boolean=true) {
     val t=LocalYohaku.current
-    val title=if(highlight)word("首个可证不一致行","最初に差を確認できる明細") else r.basis.label()
+    val title=if(highlight)word("从这笔开始对不上","ここから一致しません") else r.basis.label()
     val frame=when(t.id){
         "objects"->Modifier.background(if(highlight)Color(0xffffe0ba)else t.surface,RoundedCornerShape(12.dp))
             .border(1.dp,if(highlight)t.warm else t.line,RoundedCornerShape(12.dp)).padding(12.dp)
@@ -92,17 +93,17 @@ private fun BigInteger.amount(a:AccountEntity):String {
         else->Modifier.drawBehind{drawLine(if(highlight)t.ink else t.line,Offset.Zero,Offset(0f,size.height),
             (if(highlight)5 else 1).dp.toPx())}.padding(start=10.dp,top=5.dp,bottom=5.dp)
     }
-    val source=if(manual)word("手输观察","手入力") else if(r.derived)word("按原件推算","原本から計算") else word("原件","原本")
+    val source=if(manual)word("实际","実際") else if(r.derived)word("按原件推算","原本から計算") else word("原件","原本")
     Column(Modifier.fillMaxWidth().then(if(highlight)Modifier.testTag("balance-first-row")else Modifier).then(frame),
         verticalArrangement=Arrangement.spacedBy(3.dp)){
         if(showTitle)YText(title,15,bold=highlight,color=if(highlight)t.warm else t.ink)
-        val point=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{" · "+word("扣款","引落")+" "+it}.orEmpty() else " · "+r.point.label()+r.time?.let{" "+it}.orEmpty()
-        YText(r.date+point+if(r.label.isBlank())"" else " · "+r.label,12)
+        val point=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{" · "+word("扣款","引落")+" "+md(it)}.orEmpty() else " · "+r.point.label()+r.time?.let{" "+it}.orEmpty()
+        YText(md(r.date)+point+if(r.label.isBlank())"" else " · "+r.label,12)
         val book=word("账面","帳簿")
-        val unknown=word("待核","要確認")
+        val unknown=word("无法比较","比較できません")
         if(t.id=="magazine")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Column(Modifier.weight(1f)){YText(source,11);YText(r.source.amount(a),17,number=true)}
-            Column(Modifier.weight(1f)){YText(book,11);YText(r.ledger?.amount(a)?:unknown,17,number=r.ledger!=null)}
+            Column(Modifier.weight(1f)){YText(source,t.type.label,color=t.muted);YText(r.source.amount(a),17,number=true)}
+            Column(Modifier.weight(1f)){YText(book,t.type.label,color=t.muted);YText(r.ledger?.amount(a)?:unknown,17,number=r.ledger!=null)}
         }else{
             YText("$source  "+r.source.amount(a),16)
             YText("$book  "+(r.ledger?.amount(a)?:unknown),14)
@@ -116,7 +117,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     val gap=evidence.accounts[a.id]?.gap?:return
     val r=gap.reading
     val delta=requireNotNull(r.difference)
-    val question=r.basis.label()+" · "+comparisonDirection(delta,a)
+    val question=comparisonDirection(delta,a)
     val p=evidence.reviews.find{it.batch.id==gap.batchId}
     val note="$question · ${r.date}"
     val target=p?.evidenceTarget(note,r.rowId)?:StatementImportSeed(a.bookId,a.id,note,from=r.date,to=r.date)
@@ -124,17 +125,21 @@ private fun BigInteger.amount(a:AccountEntity):String {
     val review=LocalReview.current
     val add=LocalAddRecord.current
     var choose by rememberSaveable(a.id){mutableStateOf(false)}
+    val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag("balance-gap-"+a.id),verticalArrangement=Arrangement.spacedBy(5.dp)){
-        YText(question,16,bold=true,color=LocalYohaku.current.warm)
-        val moment=if(r.basis==BalanceBasis.DUE)r.paymentDate?.let{word("扣款日 ","引落日 ")+it}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
-        YText(r.date+" "+moment+" · "+gap.sourceName+" · "+word("预测从账面起算","予測は帳簿残高から計算"),12)
+        Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
+            YText(question+" · "+md(r.date),16,Modifier.weight(1f,false),bold=true,color=t.warm)
+            YInfo(word("余额差异","残高の差"),word("资金预测仍按账面余额计算，补齐记录后会一起更新。","資金予測は帳簿残高から計算します。記録を補うと一緒に更新されます。"))
+        }
+        val moment=if(r.basis==BalanceBasis.DUE)r.basis.label()+r.paymentDate?.let{" · "+word("扣款日 ","引落日 ")+md(it)}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
+        YText(gap.sourceName+" · "+moment,t.type.label,color=t.muted)
         YActionRow {
-            YLink(statementUploadLabel(a.type),{open(target)},Modifier.testTag("balance-gap-image"))
-            if(p!=null)YLink(word("查看原流水并补记","元明細を見て追加記録"),{review(p.batch.id)})
-            if(a.active)YLink(word("补记真实交易","実際の取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
+            if(p!=null)YButton(word("查看原流水","元明細を見る"),{review(p.batch.id)},Modifier.testTag("balance-gap-review"),primary=true)
+            YButton(statementUploadLabel(a.type),{open(target)},Modifier.testTag("balance-gap-image"),primary=p==null)
+            if(a.active)YLink(word("补记交易","取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
         }
     }
-    if(choose)YSheet(word("补记真实交易","実際の取引を追加"),{choose=false}){
+    if(choose)YSheet(word("补记交易","取引を追加"),{choose=false}){
         val kinds=when(a.type){
             "LOAN"->listOf(EntryKind.BORROWING,EntryKind.REPAYMENT)
             "CREDIT"->listOf(EntryKind.EXPENSE,EntryKind.REPAYMENT)
@@ -146,61 +151,63 @@ private fun BigInteger.amount(a:AccountEntity):String {
     }
 }
 
-@Composable internal fun AccountBalanceEvidence(a:AccountEntity,vm:AppViewModel,otherActions:@Composable ()->Unit={}) {
-    val account=LocalEvidence.current.accounts[a.id]
-    BalanceGapActions(a)
-    var history by rememberSaveable(a.id){mutableStateOf(false)}
+/** Balances the user has read off a bank app or passbook, newest first. */
+@Composable internal fun AccountBalanceHistory(a:AccountEntity,vm:AppViewModel,onClose:()->Unit) {
+    val notes=LocalEvidence.current.accounts[a.id]?.observations.orEmpty().asReversed()
     var edit by rememberSaveable(a.id){mutableStateOf(false)}
-    var removeId by rememberSaveable(a.id){mutableStateOf<String?>(null)}
-    YActionRow {
-        YLink(word("手输余额与观察记录","残高の手入力・観察記録"),{history=true},Modifier.testTag("balance-observations"))
-        otherActions()
-    }
-    if(history&&!edit)YSheet(word("余额观察","残高の観察記録"),{history=false}){
-        account?.observations.orEmpty().asReversed().forEach{(note,r)->
-            BalanceRow(a,r,manual=true)
-            if(r.ledger==null)YText(word("此时点或请款口径尚无可比账面数。","この時点・請求範囲と比較できる帳簿額は未確定です。"),12)
-            if(removeId==note.id){
+    var removing by rememberSaveable(a.id){mutableStateOf<String?>(null)}
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    if(edit){ActualBalanceEditor(a,vm){edit=false};return}
+    YSheet(word("实际余额记录","実際の残高の記録"),onClose){
+        if(notes.isEmpty())YEmpty(word("还没有记录","記録はまだありません"),inline=true)
+        notes.forEach{(note,r)->
+            Row(Modifier.fillMaxWidth().testTag("balance-observation-${note.id}"),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Box(Modifier.weight(1f)){BalanceRow(a,r,manual=true)}
+                YMenuButton(word("${md(r.date)} 的记录","${md(r.date)} の記録"),listOf(YMenuItem(word("删除","削除"),"balance-observation-remove",danger=true){removing=note.id}))
+            }
+            if(removing==note.id){
+                YText(word("删除这条余额记录？账面不会改变。","この残高の記録を削除しますか？帳簿は変わりません。"),LocalYohaku.current.type.body)
                 YActionRow {
-                    YButton(word("确认移除此观察","この観察記録を削除する"),{vm.execute(onSuccess={removeId=null}){vm.repository.db.fileWorkflowDao().deleteObservation(a.bookId,note.id)}})
-                    YButton(word("保留","残す"),{removeId=null})
+                    YButton(word("保留","残す"),{removing=null})
+                    YButton(word("删除","削除"),{vm.execute(onSuccess={removing=null}){vm.repository.db.fileWorkflowDao().deleteObservation(a.bookId,note.id)}},Modifier.testTag("balance-observation-remove-confirm"),danger=true,enabled=!busy)
                 }
-            }else YLink(word("移除此观察","この観察記録を削除"),{removeId=note.id})
+            }
         }
-        YButton(word("记录一次观察","観察値を記録"),{edit=true},Modifier.fillMaxWidth().testTag("balance-observation-new"),primary=true)
+        YButton(word("记录实际余额","実際の残高を記録"),{edit=true},Modifier.fillMaxWidth().testTag("balance-observation-new"),primary=true)
     }
-    if(edit)ObservationEditor(a,vm){edit=false}
 }
 
-@Composable private fun ObservationEditor(a:AccountEntity,vm:AppViewModel,onClose:()->Unit) {
+@Composable private fun ActualBalanceEditor(a:AccountEntity,vm:AppViewModel,onClose:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
+    val bankApp=word("银行 App","銀行アプリ");val passbook=word("存折","通帳")
     var date by rememberSaveable{mutableStateOf(today.toString())}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     var paymentDate by rememberSaveable{mutableStateOf(today.toString())}
-    var source by rememberSaveable{mutableStateOf("")}
+    var source by rememberSaveable{mutableStateOf(bankApp)}
+    var other by rememberSaveable{mutableStateOf("")}
     var amount by rememberSaveable{mutableStateOf("")}
     var basis by rememberSaveable{mutableStateOf(a.balanceBasis())}
     var point by rememberSaveable{mutableStateOf(ReadingPoint.CLOSE)}
-    var time by rememberSaveable{mutableStateOf("")}
+    // The date field turns into date and time once a clock time is what the balance refers to.
+    var time by rememberSaveable{mutableStateOf(java.time.LocalTime.now(vm.repository.clock).toString().take(5))}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YSheet(word("记录余额观察","残高の観察値を記録"),onClose){
-        YText(a.name+" · "+a.currency,15)
-        if(a.type=="CREDIT")YSelect(word("观察口径","観察する金額"),basis,listOf(BalanceBasis.PRINCIPAL,BalanceBasis.DUE).map{it to it.label()},
-            {basis=it;if(it==BalanceBasis.DUE)point=ReadingPoint.CLOSE})
-        else YText(basis.label(),14)
-        if(basis==BalanceBasis.DUE)YText(word("填指定扣款日的请款合计，含息费、未扣除付款。","指定引落日の利息・手数料込み、支払充当前の請求合計を記入。"),12)
-        YDateFields(listOfNotNull(YDateField("date",word("观察日","観察日"),date),
-            if(basis==BalanceBasis.DUE)YDateField("payment",word("扣款日","引落日"),paymentDate)else null),owner,{owner=it},
-            {field,v->if(field=="date")date=v else paymentDate=v})
-        if(basis!=BalanceBasis.DUE)YSelect(word("余额时点","残高の時点"),point,listOf(ReadingPoint.OPEN,ReadingPoint.CLOSE,ReadingPoint.TIME).map{it to it.label()},{point=it})
-        if(point==ReadingPoint.TIME)YField(word("原件当地时间 HH:mm","原本の現地時刻 HH:mm"),time,{time=it})
-        YField(word("来源（如银行 App）","出典（銀行アプリなど）"),source,{source=it},inputTag="balance-observation-source")
-        YField(basis.label()+" · "+a.currency,amount,{amount=it},inputTag="balance-observation-amount")
-        YButton(word("保存观察","観察値を保存"),{vm.execute(onSuccess=onClose){
+    YSheet(word("记录实际余额","実際の残高を記録"),onClose){
+        YText(a.name,15)
+        if(a.type=="CREDIT")YSelect(word("金额类型","金額の種類"),basis,listOf(BalanceBasis.PRINCIPAL,BalanceBasis.DUE).map{it to it.label()},
+            {basis=it;if(it==BalanceBasis.DUE)point=ReadingPoint.CLOSE},info=word("“本期应还总额”填这个扣款日的账单总额，含息费，不减去已付金额。","「当期請求総額」には、この引落日の請求合計を入力します。利息・手数料を含み、支払済みの金額は引きません。"))
+        YField(basis.label()+" · "+a.currency,amount,{amount=it},numeric=true,inputTag="balance-observation-amount")
+        YDateFields(listOfNotNull(if(point==ReadingPoint.TIME)YDateField("date",word("日期与时间","日付と時刻"),date+"T"+time)else YDateField("date",word("日期","日付"),date),
+            if(basis==BalanceBasis.DUE)YDateField("payment",word("扣款日","引落日"),paymentDate,upcoming=true)else null),owner,{owner=it},
+            {field,v->if(field=="payment")paymentDate=v else{date=v.substringBefore("T");if("T" in v)time=v.substringAfter("T").take(5)}})
+        if(basis!=BalanceBasis.DUE)YSelect(word("余额时点","残高の時点"),point,listOf(ReadingPoint.CLOSE,ReadingPoint.OPEN,ReadingPoint.TIME).map{it to it.label()},{point=it})
+        YSelect(word("来源","出典"),source,listOf(bankApp,passbook,"").map{it to it.ifEmpty{word("其他","その他")}},{source=it},Modifier.testTag("balance-observation-source"))
+        if(source.isEmpty())YField(word("来源名称","出典名"),other,{other=it},inputTag="balance-observation-source-other")
+        val origin=source.ifEmpty{other}
+        YButton(word("保存","保存"),{vm.execute(onSuccess=onClose){
             val currency=Currency.valueOf(a.currency)
             val value=if(basis==BalanceBasis.DUE)Money.parse(amount,currency)else Money.parseSigned(amount,currency)
-            vm.repository.saveBalanceObservation(a,date,point,time,basis,value,source,paymentDate)
-        }},Modifier.fillMaxWidth().testTag("balance-observation-save"),primary=true,enabled=!busy&&source.isNotBlank()&&amount.isNotBlank())
+            vm.repository.saveBalanceObservation(a,date,point,time,basis,value,origin,paymentDate)
+        }},Modifier.fillMaxWidth().testTag("balance-observation-save"),primary=true,enabled=!busy&&origin.isNotBlank()&&amount.isNotBlank())
     }
 }
 
@@ -211,13 +218,12 @@ private fun BigInteger.amount(a:AccountEntity):String {
     var expanded by rememberSaveable(p.batch.id){mutableStateOf(false)}
     var exhausted by remember(batch,evidence.suggestedOpening){mutableStateOf(false)}
     var preview by rememberSaveable(p.batch.id){mutableStateOf(false)}
-    var editor by rememberSaveable(p.batch.id){mutableStateOf(false)}
     val proposal=evidence.suggestedOpening.takeIf{evidence.openingBatch==p.batch.id}
     ThemeAuditPanel(if(batch.readings.all{it.basis==BalanceBasis.DUE})word("本期应还总额","今回の請求総額")else word("余额对照","残高の照合"),Modifier.testTag("balance-comparison")){
         YText(a.name+" · "+a.currency,12)
         batch.firstRow?.let{row->
             BalanceRow(a,row,true)
-            row.rowId?.let{id->YLink(word("核对此行与账本分录","この明細と帳簿記録を照合"),{onRow(id)})}
+            row.rowId?.let{id->YLink(word("核对这笔","この明細を照合"),{onRow(id)})}
         }
         batch.interval?.let{(from,to)->
             YText(word("待核区间","要確認の期間")+"  "+from+" — "+to,15,Modifier.testTag("balance-interval"),color=LocalYohaku.current.warm)
@@ -227,40 +233,43 @@ private fun BigInteger.amount(a:AccountEntity):String {
         brief?.takeUnless{it==batch.firstRow}?.let{BalanceRow(a,it)}
         batch.readings.filter{it.basis==BalanceBasis.DUE}.forEach{BalanceRow(a,it,showTitle=principal.isNotEmpty())}
         val rest=principal.filter{it!=brief && it!=batch.firstRow}
-        if(rest.isNotEmpty())YLink(if(expanded)word("收起余额明细","残高明細を閉じる")else word("逐行查看余额","取引ごとの残高を見る"),{expanded=!expanded})
+        if(rest.isNotEmpty())YLink(if(expanded)word("收起余额明细","残高明細を閉じる")else word("逐笔余额","取引ごとの残高"),{expanded=!expanded})
         if(expanded)rest.forEach{BalanceRow(a,it)}
         if(proposal!=null){
-            YText(word("最早流水前已存在同额差异。请先查找可补记或更正的凭据。","最古の明細より前から同額の差があります。追加・訂正できる証憑を先に確認してください。"),13)
-            YToggle(word("已查找，没有其他凭据可补记或更正","確認済み。追加・訂正できるほかの証憑はない"),exhausted,{exhausted=it},Modifier.testTag("balance-evidence-exhausted"))
-            if(exhausted)YButton(word("预览建议期初","期首残高の提案を確認"),{preview=true},Modifier.fillMaxWidth().testTag("balance-opening-preview"),primary=true)
+            YText(word("差额早于最早流水：可能是期初有误，也可能缺少更早的记录。","差は最古の明細より前にあります。期首残高の誤りか、それ以前の記録漏れの可能性があります。"),13)
+            YToggle(word("已查过，没有更早的记录可补","確認済み。補える以前の記録はない"),exhausted,{exhausted=it},Modifier.testTag("balance-evidence-exhausted"))
+            if(exhausted)YButton(word("修正期初余额","期首残高を修正"),{preview=true},Modifier.fillMaxWidth().testTag("balance-opening-preview"),primary=true)
         }
     }
-    if(preview && exhausted && proposal!=null && !editor)YSheet(word("建议期初预览","期首残高の変更プレビュー"),{preview=false}){
-        val shift=requireNotNull(batch.openingShift)
+    if(preview && exhausted && proposal!=null)YSheet(word("修正期初余额","期首残高を修正"),{preview=false}){
+        val currency=Currency.valueOf(a.currency)
         val anchor=batch.readings.first{!it.derived && it.basis!=BalanceBasis.DUE}
-        YText(a.name+" · "+p.file.source,16)
-        YText(anchor.date+" · "+anchor.point.label()+" "+anchor.source.amount(a)+" · "+
-            word("自 ${evidence.earliestCoveredDate} 起已核对 ${evidence.openingRows} 行","${evidence.earliestCoveredDate} から連続 ${evidence.openingRows} 件を照合済み"),13)
-        YText(word("只能定位差额早于最早流水，仍无法断定期初填错。","差が最古の明細より前にあることまで分かります。期首残高が誤りかは特定できません。"),12)
-        if(s.book.startDate!=a.openingDate)YText(word("建账日","帳簿の開始日")+" "+s.book.startDate,12)
-        val before=Money(Currency.valueOf(a.currency),a.openingMinor).display()
-        val after=Money(Currency.valueOf(a.currency),proposal).display()
-        RecordFacts(listOf(word("原期初 → 建议期初","元の期首残高 → 提案額") to "$before → $after",
-            word("历史余额平移","過去の残高の移動額") to (a.openingDate+" ～  "+shift.amount(a))))
         val observed=requireNotNull(anchor.ledger)
-        YText(anchor.date+" · "+word("账面余额","帳簿残高")+"  "+observed.amount(a)+" → "+(observed+shift).amount(a),13)
-        OpeningFundingPreview(s,a,proposal,vm){
-            YButton(word("去账户编辑","口座編集へ"),{editor=true},Modifier.fillMaxWidth().testTag("balance-edit-opening"),primary=true)
+        var opening by rememberSaveable(proposal){mutableStateOf(Money(currency,proposal).decimal.toPlainString())}
+        val busy by vm.busy.collectAsStateWithLifecycle()
+        val value=runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()
+        val shift=value?.let{BigInteger.valueOf(it)-BigInteger.valueOf(a.openingMinor)}
+        RecordFacts(listOf(word("原件","原本") to p.file.source,
+            word("依据","根拠") to md(anchor.date)+" · "+anchor.point.label()+" "+anchor.source.amount(a),
+            word("已核对","照合済み") to word("${evidence.earliestCoveredDate} 起 ${evidence.openingRows} 笔","${evidence.earliestCoveredDate} から ${evidence.openingRows} 件")))
+        YField(word("期初余额","期首残高")+" · "+a.currency,opening,{opening=it},numeric=true,inputTag="balance-opening-amount",
+            info=word("${a.openingDate} 开始前的余额。","${a.openingDate} の開始前の残高。"))
+        if(shift!=null)RecordFacts(listOf(word("期初余额","期首残高") to Money(currency,a.openingMinor).display()+" → "+Money(currency,value).display(),
+            word("之后每天的余额","以降の毎日の残高") to (if(shift.signum()>0)"+"else "")+shift.amount(a),
+            word("${md(anchor.date)} 账面余额","${md(anchor.date)} の帳簿残高") to observed.amount(a)+" → "+(observed+shift).amount(a)))
+        if(value!=null)OpeningFundingPreview(s,a,value,vm){
+            YButton(word("保存期初余额","期首残高を保存"),{vm.execute(onSuccess={preview=false}){
+                vm.repository.withOpeningProof(OpeningProof(a,p.batch.id,batch,proposal)){vm.repository.saveAccount(s.book.id,a.name,AccountType.valueOf(a.type),currency,Money(currency,value),a.openingDate,a.id)}
+            }},Modifier.fillMaxWidth().testTag("balance-edit-opening"),primary=true,enabled=!busy&&value!=a.openingMinor)
         }
     }
-    if(editor && exhausted && proposal!=null)AccountEditor(s,vm,{editor=false;preview=false},a.id,openingProof=OpeningProof(a,p.batch.id,batch,proposal))
 }
 
 @Composable private fun OpeningFundingPreview(s:BookSnapshot,a:AccountEntity,proposed:Long,vm:AppViewModel,edit:@Composable ()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
     val graph by vm.financialState.collectAsStateWithLifecycle()
     val finance=graph?.takeIf{it.book.id==s.book.id}
-    if(finance==null){YText(word("正在读取备款安排…","資金準備の予定を読込中…"),12);return}
+    if(finance==null){YProgress();return}
     val revision by vm.referenceRates.cacheRevision.collectAsStateWithLifecycle()
     val risks by produceState<List<Pair<CashAccountRisk,CashAccountRisk>>?>(null,s,finance,proposed,today,revision){
         val rates=vm.referenceRates.store.referenceRateCache().rates
@@ -275,7 +284,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     }
     YText(word("未来 90 天备款","今後90日間の資金準備"),15,bold=true)
     val changes=risks
-    if(changes==null)YText(word("正在计算…","計算中…"),12)
+    if(changes==null)YProgress()
     else if(changes.isEmpty())YText(word("现有扣款安排下，付款账户的预计缺口不变。","現在の引落予定では、引落口座の予測不足額は変わりません。"),12)
     else changes.forEach{(old,new)->
         val bank=old.opening.account

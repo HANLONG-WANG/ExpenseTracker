@@ -28,6 +28,16 @@ class FinancialOutlookTest {
         assertNull(total(source("801","confirmed")))
     }
 
+    @Test fun aStalePlanIsOneTaskThatNamesThePlanHoweverManyPeriodsItHas() {
+        val x=CashProjectionFixture()
+        val f=x.graph.copy(bills=listOf(x.bill,x.bill.copy(id="next",number=2,confirmedDate="2026-11-20")))
+        val current=x.snapshot().cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-12-31"))
+        val timeline=current.copy(steps=current.steps.map{it.copy(item=it.item.copy(issue="STALE_PLAN",accountDeltaMinor=null))})
+        assertEquals(2,timeline.steps.size)
+        val attention=x.snapshot().financialAttention(f,"2026-10-15",timeline,setOf(x.plan.id)).single{it.reason=="STALE_PLAN"}
+        assertEquals("STALE_PLAN",attention.kind);assertEquals(x.plan.id,attention.sourceId);assertEquals(x.card.id,attention.accountId)
+    }
+
     private val bank=AccountEntity("b","bank","引落","BANK","JPY",100,"2026-10-01")
     private fun item(id:String,date:String,delta:Long?,incoming:Boolean=false)=CashTimelineItem(id,"BILL",id,date,id,bank.id,"JPY",delta?.let{kotlin.math.abs(it)},incoming,delta)
     @Test fun preparationGapAndFutureMaximumAreSeparateAndIncomeDoesNotMaskBaseline() {
@@ -84,15 +94,13 @@ class FinancialOutlookTest {
     @Test fun onlyCurrentActivePoolSharesResolveUnallocatedPrincipal() {
         val x=CashProjectionFixture()
         val s=x.pending(x.snapshot(),1540).let{it.copy(repayments=it.repayments.map{p->p.copy(platformConfirmed=true,clearingSource=com.yohaku.expensetracker.domain.finance.ClearingSource.PLATFORM,clearingDate="2026-11-02")},repaymentAllocations=emptyList())}
-        val facts=FinancialPoolFacts("2026-10-01",800,emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
+        val facts=FinancialPoolFacts("2026-10-01",800,emptyList(),listOf(PoolPaymentFact("payment",1,"2026-11-02",1540,emptyList(),1540,1540)),emptyList(),emptyList(),emptyList())
         fun graph(share:Long,active:Boolean=true)=x.graph.copy(plans=listOf(x.plan.copy(origin="POOL",active=active,termsJson=Json.encodeToString(FinancialPredictionInput(x.card.id,"pool",FinanceMode.REVOLVING,FinancialScheduleTerms("2026-10-01",emptyList()),pool=FinancialPoolInput(800,PoolSourceDate.TRANSACTION,mapOf("payment" to share),facts=facts))))))
-        assertEquals(1540L,s.unallocatedRepaymentPrincipal(x.card.id))
-        assertEquals(0L,s.repaymentPrincipalNeedingAllocation(graph(1540),x.card.id,emptySet()))
-        assertEquals(540L,s.repaymentPrincipalNeedingAllocation(graph(1000),x.card.id,emptySet()))
-        assertEquals(1540L,s.repaymentPrincipalNeedingAllocation(graph(1540,false),x.card.id,emptySet()))
-        assertEquals(1540L,s.repaymentPrincipalNeedingAllocation(graph(1540),x.card.id,setOf(x.plan.id)))
+        assertEquals(0L,s.repaymentPrincipalNeedingAllocation(graph(1540),x.card.id))
+        assertEquals(540L,s.repaymentPrincipalNeedingAllocation(graph(1000),x.card.id))
+        assertEquals(1540L,s.repaymentPrincipalNeedingAllocation(graph(1540,false),x.card.id))
         val timeline=CashTimeline("2026-11-04","2027-01-31",emptyList(),emptyList())
         assertFalse(s.financialAttention(graph(1540),timeline.asOf,timeline,emptySet()).any{it.reason=="UNALLOCATED_CLEARING"})
-        assertTrue(s.financialAttention(graph(1540),timeline.asOf,timeline,setOf(x.plan.id)).any{it.reason=="UNALLOCATED_CLEARING"})
+        assertTrue(s.financialAttention(graph(1000),timeline.asOf,timeline,emptySet()).any{it.reason=="UNALLOCATED_CLEARING"})
     }
 }

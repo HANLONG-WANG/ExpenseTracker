@@ -61,14 +61,16 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         debtAttentionItems(a,f,summary,asOf).groupBy{it.reason}.forEach{(reason,rows)->
             add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,name=rows.size.toString()))
         }
-        if(repaymentPrincipalNeedingAllocation(f,a.id,stalePlanIds)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
+        if(repaymentPrincipalNeedingAllocation(f,a.id)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
     }
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}
     timeline.steps.map{it.item}.filter{item->
         (item.accountId==null||item.accountDeltaMinor==null)&&
             !(item.kind=="BILL"&&(item.paidTowardEstimateMinor!=null||item.issue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")))
     }.forEach{item->
-        add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
+        val stale=if(item.issue=="STALE_PLAN")f.bills.firstOrNull{"bill:${it.id}"==item.id}?.planId else null
+        if(stale!=null)add(FinancialAttention("stale:$stale","STALE_PLAN",item.sourceId,stale,"STALE_PLAN",item.scheduledDate,item.name))
+        else add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {
         val bill=f.bills.firstOrNull{it.id==row.billId}?:continue

@@ -120,5 +120,13 @@ class ReconciledScheduleTest {
         assertEquals(8000L,result.value.single().basis.assumedPrincipalMinor)
         assertEquals(0L,result.value.single().basis.remainingPrincipalMinor)
     }
-
+    @Test fun refundReducesASinglePaymentAndAFullRefundKeepsItsZeroPeriod() {
+        val rule=revolving.copy(mode=FinanceMode.SINGLE)
+        val t=FinancialScheduleTerms("2026-04-01",listOf("2026-05-27"))
+        fun after(refund:Long)=(reconciledSchedule(757,FinanceMode.SINGLE,t,listOf(EffectiveFinancialRule(1,rule)),emptyList(),
+            listOf(SchedulePrincipalFact("refund","2026-04-10",refund,kind="REFUND")),LocalDate.parse("2026-04-15")) as Calculation.Ready).value.single()
+        assertEquals(557L,after(200).period.totalMinor)
+        assertEquals(0L,after(757).period.totalMinor)
+        assertEquals("refund",after(757).basis.principalFacts.single().eventId)
+    }
 }

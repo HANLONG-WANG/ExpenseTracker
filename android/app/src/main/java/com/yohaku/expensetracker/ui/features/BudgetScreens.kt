@@ -23,7 +23,7 @@ import java.time.YearMonth
 @Composable internal fun RowScope.MonthSteps(month:String,onMonth:(String)->Unit,previousTag:String,nextTag:String,monthTag:String,previousEnabled:Boolean=true,onPick:(()->Unit)?=null) {
     val haptics=LocalHaptics.current
     fun shift(by:Long){haptics.perform(Haptic.Step);onMonth(YearMonth.parse(month).plusMonths(by).toString())}
-    YIconButton("previous",word("上个月","前の月"),{shift(-1)},Modifier.testTag(previousTag),enabled=previousEnabled)
+    if(previousEnabled)YIconButton("previous",word("上个月","前の月"),{shift(-1)},Modifier.testTag(previousTag))else Spacer(Modifier.width(40.dp))
     val pick=onPick?.let{Modifier.clickable(role=Role.Button,onClickLabel=word("选择日期范围","期間を選ぶ"),onClick=it)}?:Modifier
     Box(Modifier.weight(1f).heightIn(min=44.dp).testTag(monthTag).then(pick).semantics(mergeDescendants=true){},contentAlignment=androidx.compose.ui.Alignment.Center) {MonthTitle(trendLabel(month))}
     YIconButton("next",word("下个月","次の月"),{shift(1)},Modifier.testTag(nextTag))

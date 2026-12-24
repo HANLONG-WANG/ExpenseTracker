@@ -135,7 +135,7 @@ class EntryFlowTest {
         tap("添加第一个账户")
         ui.onNodeWithTag("field-账户名称").performTextInput("随身现金")
         ui.onNodeWithTag("field-期初余额").performTextReplacement("10000")
-        tap("保存账户信息")
+        tap("保存账户")
         ui.entryAction("entry-save-button")
         ui.waitUntil(10000){!vm.busy.value && vm.entry.value?.accountId!=null}
         ui.entryAction("entry-save-button").performClick()

@@ -189,7 +189,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 vm.financialRuleReview.value=null;vm.financialPredictionReview.value=null;vm.manualFinancialPlanReview.value=null
                 vm.financialArrangementReview.value=null;vm.financialLedgerReview.value=null;vm.financialBillReview.value=null
                 sheet=null
-                vm.openAccountPage(id,"rules",if(target.startsWith("attention/"))target else FinancialDestination.from(target).path,month)
+                vm.openAccountPage(id,"rules",if(target.startsWith("attention/")||target.startsWith("recalculate/"))target else FinancialDestination.from(target).path,month)
             }
             fun openRepayment(account:String,target:RepaymentAnchor){
                 repaymentReturn=sheet.takeIf{it=="cash-risk"||it=="notification-items"}
@@ -204,6 +204,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 else {mixedItems=vm.repository.json.encodeToString(members);sheet="payment-members"}
             }
             fun openTimelineItem(item:CashTimelineItem) {
+                // A forecast whose evidence changed needs recalculating; recording a payment here would invent one.
+                if(item.issue=="STALE_PLAN"&&item.scheduledDate>=today.toString()) {
+                    val billId=item.periodBillIds.firstOrNull()?:item.id.removePrefix("bill:")
+                    vm.financialState.value?.bills?.firstOrNull{it.id==billId}?.let{openFinancial(item.sourceId,target="recalculate/"+it.planId);return}
+                }
                 when(item.kind) {
                     "PAID"->{openRepayment(item.sourceId,item.repaymentAnchor());return}
                     "BILL","REQUEST","BILL_GROUP"->{
@@ -219,7 +224,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 when(item.kind) {
                     "CARD_RECURRENCE"->when(item.issue) {
                         "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
-                        "CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
+                        "CARD_RULE_STARTS_LATER","CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
                         else->openFinancial(item.sourceId)
                     }
                     "RECURRENCE"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
@@ -231,6 +236,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             fun openAttention(item:com.yohaku.expensetracker.data.repository.FinancialAttention) {
                 if(item.kind=="DEBT_ATTENTION")openFinancial(item.sourceId,target="attention/"+item.reason)
+                else if(item.kind=="STALE_PLAN")openFinancial(requireNotNull(item.accountId),target="recalculate/"+item.sourceId)
                 else if(item.kind=="ACCOUNT")openFinancial(item.sourceId)
                 else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason))
             }
@@ -344,10 +350,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         {kind,id,date->requestEntry(kind,id,date=date)},Modifier.weight(1f),head)}}
 
                 else if(baseRoute=="account-detail"&&detailAccount?.type=="BANK") financialPages.SaveableStateProvider("bank/"+detailAccount.id){BankAccountHome(snapshot,detailAccount,vm,today,{openRecord(it)},{vm.navigate("account-records")},{requestEntry(accountId=detailAccount.id)},{openRisk(detailAccount.id)},{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id},{requestEntry(EntryKind.TRANSFER,detailAccount.id)},::openGroup,Modifier.weight(1f),head)}
-                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{editAccountId=a.id;sheet="account"},{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},{managedAccountId=a.id},Modifier.weight(1f),head,onEvidence={seed->vm.openStatementConversion(seed)},balanceContent={actions->AccountBalanceEvidence(a,vm,actions)})}
+                else if(baseRoute in setOf("account-detail","account-records")&&detailAccount!=null)detailAccount.let{a->AccountDetail(snapshot,a,{openRecord(it)},{requestEntry(EntryKind.TRANSFER,a.id)},today,{openRisk(a.id)},Modifier.weight(1f),head,onEvidence={seed->vm.openStatementConversion(seed)},menu={AccountMenu(a,vm,{editAccountId=a.id;sheet="account"},{managedAccountId=a.id})})}
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
-                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)})
+                        requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)},
+                        menu={AccountMenu(detailAccount,vm,{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id})})
                 }
                 else if(baseRoute=="csv-import")CsvImportScreen(snapshot,vm,Modifier.weight(1f)){csvWizard=it}
                 else Column(Modifier.weight(1f).verticalScroll(contentScroll).testTag("page-scroll")) {
@@ -368,12 +375,12 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "accounts"->{
                             var attempt by remember{mutableIntStateOf(0)}
                             val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt,includeSavedDates=true)
-                            AccountsScreen(snapshot,{editAccountId=null;sheet="account"},{if(AccountType.valueOf(it.type).debt)openFinancial(it.id)else{vm.openAccountPage(it.id,"account-detail")}},vm.referenceRates,financialContent={AccountsFinancialOutlook(snapshot,vm,{requestEntry(EntryKind.TRANSFER)},{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{openAttention(it)},{vm.navigate("reminders")},outlook,{attempt++})},today=today,timeline=(outlook as? FinancialOutlookRead.Ready)?.accountTimeline,attentionAccounts=(outlook as? FinancialOutlookRead.Ready)?.attention.orEmpty().mapNotNull{it.accountId}.toSet())
+                            AccountsScreen(snapshot,{editAccountId=null;sheet="account"},{if(AccountType.valueOf(it.type).debt)openFinancial(it.id)else{vm.openAccountPage(it.id,"account-detail")}},vm.referenceRates,financialContent={AccountsFinancialOutlook(snapshot,{openCalendar()},{vm.navigate("forecast")},{openRisk(it)},{openAttention(it)},{vm.navigate("reminders")},outlook,{attempt++})},today=today,timeline=(outlook as? FinancialOutlookRead.Ready)?.accountTimeline,attentionAccounts=(outlook as? FinancialOutlookRead.Ready)?.attention.orEmpty().mapNotNull{it.accountId}.toSet(),onTransfer={requestEntry(EntryKind.TRANSFER)})
                         }
                         "calendar"->financialPages.SaveableStateProvider("calendar/"+book.id){PaymentCalendarScreen(snapshot,vm,{openTimelineItem(it)},::openGroup,{vm.navigate("forecast")})}
                         "notification-settings"->NotificationSettingsScreen(snapshot,vm)
                         "reminders"->ImportantItemsScreen(snapshot,vm,::openTimelineItem,{members->openRepayment(members.first().sourceId,members.debitAnchor())},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")})
-                        "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openFinancial(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
+                        "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
                         "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;categoryName="";editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
                             {vm.archiveCategory(it,false)})
                         "backup"->BackupScreen()
@@ -390,9 +397,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "trash"->TrashScreen(snapshot,vm)
                         "budget"->BudgetScreen(snapshot,vm,{recurringInitialMonth=it;vm.navigate("recurring")},{vm.navigate("categories")})
                         "recurring"->RecurringScreen(snapshot,vm,{vm.previewOccurrence(snapshot,it)},{openRecord(it)},{vm.navigate("accounts")},{vm.navigate("categories")},recurringInitialMonth)
-                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{recurringInitialMonth=it;vm.navigate("recurring")},{id->openFinancial(id,target="plans")},{openRisk(it)},onTimelineItem={item->
+                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{recurringInitialMonth=it;vm.navigate("recurring")},{openRisk(it)},onAttention={openAttention(it)},onTimelineItem={item->
                             val bill=vm.financialState.value?.bills?.firstOrNull{item.id=="bill:${it.id}"}
-                            if(bill!=null)openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")else openTimelineItem(item)
+                            if(bill!=null&&item.issue!="STALE_PLAN")openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")else openTimelineItem(item)
                         })
                         "receipts"->ReceiptsScreen(snapshot,vm,{openRecord(it)},{requestEntry()})
                         "templates"->TemplatesScreen(snapshot,vm)
@@ -460,17 +467,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     val old=snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}
                     if(incomeTarget==null||old!=null)ExpectedIncomeEditor(snapshot,old,incomeArriving,vm,{sheet=null},incomeAccount)
                 }
-                "income-actions"->snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}?.let{income->YSheet(word("核对预计收入","収入予定を確認"),{sheet=null}) {
-                    YText(income.name,18)
-                    RecordFacts(listOf(word("预计金额 / 日期","予定額・日付") to (Money(Currency.valueOf(income.currency),income.amountMinor).display()+" · "+income.date)))
-                    if(income.status!="CANCELLED"&&snapshot.expectedIncomeArrival(income)==null) {
-                        YActionRow {
-                            YButton(word("确认实际到账","入金の確認"),{incomeArriving=true;sheet="outlook-income"},Modifier.testTag("outlook-income-arrive"),primary=true)
-                            YButton(word("修改预计安排","収入予定を修正"),{incomeArriving=false;sheet="outlook-income"},Modifier.testTag("outlook-income-edit"))
-                            YButton(word("取消预计收入","収入予定を取消"),{vm.execute(onSuccess={sheet=null}){vm.repository.cancelExpectedIncome(book.id,income.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("outlook-income-cancel"))
-                        }
-                    }else snapshot.expectedIncomeArrival(income)?.let{event->YButton(word("查看实际收入","実収入を見る"),{sheet=null;openRecord(event)})}?:YText(word("此预计收入已取消。","この収入予定は取消済みです。"))
-                }}
+                "income-actions"->snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}?.let{income->
+                    ExpectedIncomeActions(snapshot,vm,income,{sheet=null},{incomeArriving=true;sheet="outlook-income"},{incomeArriving=false;sheet="outlook-income"}){sheet=null;openRecord(it)}
+                }
 
                 "balance-borrow"->snapshot.accounts.find{it.id==balanceAccountId}?.let{FinancialBorrowingEditor(snapshot,it,vm,{sheet=null})}
                 "balance-repay"->snapshot.accounts.find{it.id==balanceAccountId}?.let{a->

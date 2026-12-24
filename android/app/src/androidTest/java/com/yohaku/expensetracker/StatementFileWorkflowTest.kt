@@ -231,7 +231,7 @@ class StatementFileWorkflowTest {
             ui.onNodeWithText("¥200 → ¥250").performScrollTo()
             shot("$theme-$language-4b-opening-preview")
             assertEquals(1000L,runBlocking{repo.dao.account(book,bank)!!.openingMinor})
-            click("balance-edit-opening");click("account-save-button")
+            click("balance-edit-opening")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==bank}?.openingMinor==950L}
             ui.revealOnPage("balance-comparison")
             ui.onNodeWithTag("balance-opening-preview").assertDoesNotExist()
@@ -266,17 +266,16 @@ class StatementFileWorkflowTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed();shot("$theme-$language-5-$name")
             }
-            val shortfall = if(language=="ja") "返済先の方が少ない" else "平台低于本地"
-            val unfinished = if(language=="ja") "明細の照合：未完了" else "明细已核：未完成"
+            val shortfall = if(language=="ja") "返済先が少ない ¥2,000" else "平台少 ¥2,000"
             fun checkStatus(tag:String) {
                 val panel=ui.onNodeWithTag(tag)
-                panel.assert(hasAnyDescendant(hasText("$shortfall  −¥2,000")))
-                panel.assert(hasAnyDescendant(hasText(unfinished)))
+                panel.assert(hasAnyDescendant(hasText(shortfall)))
+                panel.assert(hasAnyDescendant(hasText(if(language=="ja")"未照合" else "没核",substring=true) or hasText(if(language=="ja")"明細は照合中" else "明细未核完")))
             }
             capture("request-status","status")
             checkStatus("request-status")
             ui.onNodeWithTag("request-supplement").assertExists()
-            click("request-bill-"+bill)
+            click("request-composition");click("request-bill-"+bill)
             capture("request-bill-details","composition")
             click("request-bill-"+bill)
             capture("request-bank","bank")
@@ -288,10 +287,10 @@ class StatementFileWorkflowTest {
             ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("request-as-of"))).performScrollTo().performClick()
             ui.onNodeWithContentDescription("2026-10-14").performScrollTo().performClick()
             ui.onNodeWithTag("request-preview").assertIsNotEnabled()
-            ui.onNodeWithText(if(language=="ja") "原本の基準日時に戻す" else "恢复原件时点").performScrollTo().performClick()
+            click("request-time-restore")
             ui.onNodeWithTag("request-preview").assertIsEnabled()
-            click("sheet-close")
-            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("2026-11-05", substring=true)))
+            click("sheet-close");click("request-abandon")
+            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("11/05", substring=true)))
             click("sheet-close")
             val plan=runBlocking{
                 val revise=v.copy(expectedVersion=1,dateSource="manual",paymentDate="2026-11-06")
@@ -331,22 +330,17 @@ class StatementFileWorkflowTest {
                 pageClick("statement-open-request")
                 ui.onNodeWithTag("request-explain").performScrollTo()
                 shot("$prefix-unknown")
-                click("request-explain");ui.onNodeWithTag("request-basis").assertIsDisplayed()
-                shot("$prefix-basis");click("sheet-close");click("sheet-close")
+                click("request-basis-remaining");ui.waitUntil(10000){ui.onAllNodesWithTag("request-basis").fetchSemanticsNodes().isNotEmpty()}
+                shot("$prefix-basis");click("sheet-close");click("request-abandon");click("sheet-close")
                 continue
             }
             pageClick("opening-correct");shot("$prefix-start")
-            click("opening-step-1");click("account-save-button")
+            ui.onNodeWithTag("opening-save").assertIsEnabled()
+            click("opening-save")
+            ui.waitUntil(10000){vm.financialState.value?.let{f->f.plans.find{it.id==input.planId}?.principalMinor==3500L&&f.bills.find{it.planId==input.planId}?.principalMinor==3500L}==true}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==source.account_id}?.openingMinor==5500L}
-            shot("$prefix-mid")
-            click("sheet-close");pageClick("opening-correct")
-            ui.onNodeWithTag("opening-step-2").assertIsEnabled()
-            click("opening-step-2");click("prediction-preview");click("prediction-confirm")
-            ui.waitUntil(10000){vm.financialState.value?.plans?.find{it.id==input.planId}?.principalMinor==3500L}
-            click("opening-step-3");click("finance-bill-preview");click("finance-bill-confirm")
-            ui.waitUntil(10000){ui.onAllNodesWithTag("opening-done").fetchSemanticsNodes().isNotEmpty()}
-            ui.onNodeWithTag("opening-done").assertTextContains(if(language=="ja")"目標額" else "达到目标",substring=true)
-            shot("$prefix-done");click("sheet-close")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("opening-save").fetchSemanticsNodes().isEmpty()}
+            ui.revealOnPage("opening-complete").assertTextContains("一致",substring=true);shot("$prefix-done")
             pageClick(tag);ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
             shot("$prefix-mark");click("review-confirm")
             // Marking the row moves the page on to the next one by itself.

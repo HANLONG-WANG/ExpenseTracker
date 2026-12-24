@@ -648,7 +648,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 
 账户易用性阶段 1。总览与期次页的“扣了吗？”并入统一还款编辑器，展示原约定日已过、本期应扣金额及扣款账户。日历与时间线保留原日期、费用待核及金额方向，估值符号置前（如 ≈ −¥1,100）。首页、账户、展望和重要事项的风险卡先列首次不足，再列余额未知的起日；首次不足为估值且有可证下界时补充最低不足额。明细分别给出当前备款缺口、基础及含预计收入情景的期间最大缺口。视觉入口为 `FinancialOutlookFlowTest#riskCalendarAndIncomeActionsUseTheSameAccountsInEveryThemeAndLanguage`，实际账单确认预览的逐期保留与重算见 `FinancialFlowTest#predictionFromPurchaseCreatesBillsAndConfirmsRulesInEveryThemeAndLanguage`。
 
-账户总览的未排期待办从原因进入来源编辑、规则或具体账单。信用卡账户编辑可设置录入默认方式，记账表单的“尚未确认”列在末项。金融规则保存与云端方案共用逐期影响和历史消费回填预览。每个阻断原因完整列一次，受影响的期次标为待补资料。批量一次付可从预览返回调整所选消费。等出账分组收起后，仍可从账户总览展开并处理。银行入账补借入和账户内借入共用表单，预览按钮随正文滚动，确认保存固定在预览底部。保存后回原批次和流水行，只有流水与分录双向唯一才自动匹配。
+账户总览的未排期待办从原因进入来源编辑、规则或具体账单。信用卡账户编辑可设置录入默认方式，记账表单的“未确认”列在末项。金融规则保存与云端方案共用逐期影响和历史消费回填预览。每个阻断原因完整列一次，受影响的期次标为待补资料。批量一次付可从预览返回调整所选消费。等出账分组收起后，仍可从账户总览展开并处理。银行入账补借入和账户内借入共用表单，预览按钮随正文滚动，确认保存固定在预览底部。保存后回原批次和流水行，只有流水与分录双向唯一才自动匹配。
 
 手机保存的付款规则可在该版本的历史中预览撤销。规则、重算期次、回填预测及修订共用一次本机撤销，后续编辑或新增外部引用有冲突时，保留现状并列出冲突。
 
@@ -705,3 +705,11 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - 活动列表只有当前活动用大卡，其余为紧凑行；杂志目录行、手账票根、小物行李牌。朋友卡以差额为主数字，三主题都有两边对比图形。
 - 固定支出 `RecurringLayout`、模板 `PresetLayout` 去掉英文和装饰眉题，保留三主题外形；汇率 `RateBoard` 三主题各一套版式。
 - `BasicAnalysis.kt` 等旧版死代码、`MerchantLocationNotice`、`AnalysisOrderSummary`、完整版 `ReferenceRatePanel` 已删除。
+
+账户、信用卡、额度与还款整改（2026-12-24，UI 审查第 3 块，待视觉验收）：上文关于账户详情按钮位置、总览不显示页签、账期开关、还款编辑折叠按钮、期初三步校正和余额观察的描述以本条为准。行为见 [Android README](../android/README.md#账户信用卡额度与还款整改2026-12-24)。
+
+- 账户页 `AccountsScreen`：资金与欠款并列为大字，类型用图标，余额对不上和已付未减各占一行警示色；「＋ 添加」在标题右侧，没有欠款账户时不显示欠款区。
+- 详情 `FinancialAccountScreen` / `FinancialAccountOverview`、`AccountDetail`、`AccountPaymentHome`；「⋯」为 `AccountMenu`；借款逐期还款为行卡（`loan-schedule`），不再横向滚动。
+- 账单日 `AccountBillingSetup`：句子里的空格三主题各异（杂志墨线、手账虚线、小物圆角格），日期从 1–31/月末网格选（`billing-closing-day-*`、`billing-payment-day-*`）。
+- 还款 `FinancialRepaymentEditor`（四行折叠）、`RepaymentDebitCheck`（扣了吗）、状态与分配 `FinancialRepaymentState`；额度 `CreditLimitScreen` 与编辑器 `CreditLimitEditors`；期初 `OpeningCorrectionSheet`；余额 `BalanceComparisonViews`。
+- 用词：清偿改为还款或已还本金，占用基准改为已用额度，余额观察改为实际余额，基础账期改为账单日与扣款日，金融草稿改为未完成草稿；字段名的统一文案在 `FinancialLabels`，云端预览共用。

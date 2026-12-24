@@ -323,9 +323,8 @@ internal suspend fun LedgerRepository.saveBalanceObservation(a:AccountEntity,dat
 
 internal data class OpeningProof(val account:AccountEntity,val batchId:String,val trace:BatchBalances,val suggested:Long)
 
-/** Recheck the evidence in the same transaction as the ordinary account edit. */
-internal suspend fun LedgerRepository.withOpeningProof(proof:OpeningProof?,save:suspend ()->String):String {
-    if(proof==null)return save()
+/** Recheck the evidence in the same transaction as the opening balance it justifies. */
+internal suspend fun LedgerRepository.withOpeningProof(proof:OpeningProof,save:suspend ()->String):String {
     return db.withTransaction {
         val a=proof.account
         val book=requireNotNull(dao.book(a.bookId))

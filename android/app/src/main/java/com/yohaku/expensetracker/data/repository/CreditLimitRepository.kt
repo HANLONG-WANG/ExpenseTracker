@@ -85,10 +85,10 @@ suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitI
     val state=financialReviewState(bookId);val a=state.account(input.accountId)
     checkAmounts(input.totalMinor,input.installmentMinor,input.revolvingMinor,input.combinedMinor,input.usedTotalMinor,input.usedInstallmentMinor,input.usedRevolvingMinor)
     require(input.recoveryDelayDays>=0){"恢复天数必须大于等于0 / 回復日数は0以上にしてください"}
-    val now=today(input.zoneId);require(LocalDate.parse(input.basisDate)<=LocalDate.parse(now)&&LocalDate.parse(input.effectiveFrom)<=LocalDate.parse(now))
-    require(input.basisDate<=input.effectiveFrom){"占用基准不能晚于配置生效日 / 使用額基準日は条件適用日以前にしてください"}
-    input.usedTotalMinor?.let{total->require(listOfNotNull(input.usedInstallmentMinor,input.usedRevolvingMinor).all{it<=total})}
-    if(input.usedTotalMinor!=null&&input.usedInstallmentMinor!=null&&input.usedRevolvingMinor!=null)require(Math.addExact(input.usedInstallmentMinor,input.usedRevolvingMinor)<=input.usedTotalMinor){"分期与リボ占用合计不能超过总占用 / 分割・リボ使用額の合計は総使用額以内にしてください"}
+    val now=today(input.zoneId);require(LocalDate.parse(input.basisDate)<=LocalDate.parse(now)&&LocalDate.parse(input.effectiveFrom)<=LocalDate.parse(now)){"日期不能晚于今天 / 日付は今日以前にしてください"}
+    require(input.basisDate<=input.effectiveFrom){"已用额度的日期不能晚于生效日 / 利用中の額の日付は適用日以前にしてください"}
+    input.usedTotalMinor?.let{total->require(listOfNotNull(input.usedInstallmentMinor,input.usedRevolvingMinor).all{it<=total}){"分期或循环还款的已用额度不能超过总已用额度 / 分割・リボの利用中の額は合計以内にしてください"}}
+    if(input.usedTotalMinor!=null&&input.usedInstallmentMinor!=null&&input.usedRevolvingMinor!=null)require(Math.addExact(input.usedInstallmentMinor,input.usedRevolvingMinor)<=input.usedTotalMinor){"分期与循环还款的已用额度合计不能超过总已用额度 / 分割・リボの利用中の額の合計は総額以内にしてください"}
     require(a.type==AccountType.CREDIT.name||input.installmentMinor==null&&input.revolvingMinor==null&&input.combinedMinor==null&&input.usedInstallmentMinor==null&&input.usedRevolvingMinor==null)
     val version=(state.limits.configs.filter{it.accountId==a.id}.maxOfOrNull{it.version}?:0)+1
     val basis=creditLimitMovements(state.ledger,state.finance,state.limits,a.id,input.basisDate,input.recovery?.name,input.usageStart?.name,input.recoveryDelayDays)
@@ -99,8 +99,10 @@ suspend fun LedgerRepository.previewCreditLimit(bookId:String,input:CreditLimitI
 }
 suspend fun LedgerRepository.previewCreditLimitGroup(bookId:String,input:CreditLimitGroupInput):CreditLimitReview=db.withTransaction {
     val state=financialReviewState(bookId);checkAmounts(input.totalMinor,input.usedMinor)
-    require(input.name.isNotBlank()&&input.accountIds.distinct().size==input.accountIds.size&&input.accountIds.size>=2)
-    require(LocalDate.parse(input.basisDate)<=LocalDate.now(clock))
+    require(input.name.isNotBlank()){"请填写共享额度组的名称 / 共通枠の名前を入力してください"}
+    require(input.accountIds.distinct().size==input.accountIds.size){"同一账户不能重复加入 / 同じ口座を重複して追加できません"}
+    require(input.accountIds.size>=2){"共享额度至少要有 2 个账户 / 共通枠には口座が 2 件以上必要です"}
+    require(LocalDate.parse(input.basisDate)<=LocalDate.now(clock)){"日期不能晚于今天 / 日付は今日以前にしてください"}
     val old=input.id?.let{id->requireNotNull(state.limits.groups.firstOrNull{it.id==id})}
     require(old==null||old.currency==input.currency.name){"共享池币种不可直接改写 / 共通枠の通貨は直接変更できません"}
     val selected=input.accountIds.map{state.account(it)}
@@ -126,10 +128,10 @@ suspend fun LedgerRepository.previewCreditLimitRecovery(bookId:String,input:Cred
     val state=financialReviewState(bookId);val a=state.account(input.accountId)
     val payment=requireNotNull(limitPayments(state.ledger,state.finance,a.id).firstOrNull{it.eventId==input.eventId})
     val principal=requireNotNull(payment.principalMinor){"请先核对实际归还本金，不能按实付总额恢复额度 / 実返済元金を先に確認してください。出金総額で枠を回復しません"}
-    checkAmounts(input.installmentMinor,input.revolvingMinor);require(input.principalMinor>0)
-    require(listOfNotNull(input.installmentMinor,input.revolvingMinor).all{it<=input.principalMinor})
+    checkAmounts(input.installmentMinor,input.revolvingMinor);require(input.principalMinor>0){"请填写恢复的本金 / 回復する元金を入力してください"}
+    require(listOfNotNull(input.installmentMinor,input.revolvingMinor).all{it<=input.principalMinor}){"分期或循环还款的恢复额不能超过恢复的本金 / 分割・リボの回復額は回復する元金以内にしてください"}
     val config=state.limits.currentConfig(a.id,LocalDate.now(clock).toString())
-    require(input.date>=payment.date&&LocalDate.parse(input.date)<=LocalDate.parse(today(config?.zoneId?:clock.zone.id)))
+    require(input.date>=payment.date&&LocalDate.parse(input.date)<=LocalDate.parse(today(config?.zoneId?:clock.zone.id))){"恢复日要在付款日到今天之间 / 回復日は支払日から今日までにしてください"}
     val prior=state.limits.recoveries.filter{it.accountId==a.id&&it.eventId==payment.eventId&&it.voidedAt==null}
     require(prior.all{it.sourceProof==payment.proof}){"已有恢复确认的付款资料已变，请先核查并作废旧确认 / 既存の枠回復確認の支払根拠が変わっています。確認して旧確認を無効にしてください"}
     require(Math.addExact(prior.fold(0L){sum,r->Math.addExact(sum,r.principalMinor)},input.principalMinor)<=principal){"额度恢复不能超过此付款尚未确认恢复的本金 / この支払の未回復確認元金を超える枠回復はできません"}

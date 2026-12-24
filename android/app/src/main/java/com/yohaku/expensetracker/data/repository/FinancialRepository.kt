@@ -79,7 +79,7 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val base = input.billingBaseId?.let { id ->
         require(input.mode != FinanceMode.FIXED_LOAN)
         requireNotNull(state.finance.storedRules.billingBase(accountId,input.effectiveFrom)?.takeIf{it.id==id}){
-            "基础账期版本已变化，请按生效日重新选择 / 共通条件の版が変わりました。適用日を確認してください"
+            "账户的账单日设置已变化，请重新选择 / 口座の締日設定が変わりました。選び直してください"
         }
     }
     val stored = input.copy(id=id())
@@ -93,7 +93,7 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val until=old.filter{it.effectiveFrom>rule.effectiveFrom}.minOfOrNull{it.effectiveFrom}
     val row=FinancialRuleEntity(bookId,rule.id,accountId,scope,version,rule.effectiveFrom,json.encodeToString(stored),clock.millis())
     val asOf=LocalDate.now(clock).toString()
-    FinancialRuleReview(state,rule,version,row,until,asOf,if(input.billingBaseOnly)emptyList() else rulePlanImpacts(state,rule,row,until,asOf))
+    FinancialRuleReview(state,rule,version,row,until,asOf,if(input.billingBaseOnly)emptyList() else rulePlanImpacts(state,rule,listOf(row),until,asOf))
 }
 
 /** Incomplete rules may be stored. Their readiness remains explicit, never "validated". */
@@ -101,10 +101,14 @@ suspend fun LedgerRepository.commitFinancialRule(review:FinancialRuleReview):Str
     val r=review.rule
     if(LocalDate.now(clock).toString()!=review.asOf||financialReviewState(r.bookId)!=review.before)return@withTransaction null
     db.financialDao().insertRule(review.row)
+    writeRuleImpacts(review)
+    r.id
+}
+
+internal suspend fun LedgerRepository.writeRuleImpacts(review:FinancialRuleReview) {
     for(impact in review.impacts)impact.forecast?.let{forecast->
         writeFinancialPrediction(forecast,"RULE_UPDATED",origin="CARD_ENTRY".takeIf{impact.backfill},adoptMembers=false)
     }
-    r.id
 }
 
 suspend fun LedgerRepository.effectiveFinancialRule(bookId:String,accountId:String,mode:FinanceMode,date:LocalDate):FinancialRuleVersion? {

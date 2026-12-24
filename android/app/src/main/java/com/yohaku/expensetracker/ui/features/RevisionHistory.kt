@@ -143,20 +143,20 @@ private sealed interface HistoryRead{
                     val currency=s.accounts.first{it.id==dr.debtAccountId}.currency
                     fun repaid(value:Long?)=value?.let{Money(Currency.valueOf(currency),it).display()}?:unknown
                     if(br?.debtAccountId!=dr.debtAccountId)field(word("还款目标","返済先"),s.accounts.firstOrNull{it.id==br?.debtAccountId}?.name.orEmpty(),s.accounts.first{it.id==dr.debtAccountId}.name)
-                    if(br?.clearingSource!=dr.clearingSource)field(word("清偿来源","返済の根拠"),br?.let{clearingLabel(it.clearingSource)}.orEmpty(),clearingLabel(dr.clearingSource))
-                    if(br?.hasPlatformEvidence!=dr.hasPlatformEvidence)field(word("平台清偿确认","返済先の返済確定"),if(br?.hasPlatformEvidence==true)word("已确认","確定済み")else word("未确认","未確定"),if(dr.hasPlatformEvidence)word("已确认","確定済み")else word("未确认","未確定"))
+                    if(br?.clearingSource!=dr.clearingSource)field(word("还款依据","返済の根拠"),br?.let{clearingLabel(it.clearingSource)}.orEmpty(),clearingLabel(dr.clearingSource))
+                    if(br?.hasPlatformEvidence!=dr.hasPlatformEvidence)field(word("平台确认","返済先の確認"),if(br?.hasPlatformEvidence==true)word("已确认","確定済み")else word("未确认","未確定"),if(dr.hasPlatformEvidence)word("已确认","確定済み")else word("未确认","未確定"))
                     if(br?.receivedMinor!=dr.receivedMinor)field(word("平台实收","返済先受取額"),repaid(br?.receivedMinor),repaid(dr.receivedMinor))
-                    if(br?.principalMinor!=dr.principalMinor)field(word("清偿本金","返済元金"),repaid(br?.principalMinor),repaid(dr.principalMinor))
+                    if(br?.principalMinor!=dr.principalMinor)field(word("已还本金","返済元金"),repaid(br?.principalMinor),repaid(dr.principalMinor))
                     if(br?.interestMinor!=dr.interestMinor)field(word("实付利息","実支払利息"),repaid(br?.interestMinor),repaid(dr.interestMinor))
                     if(br?.feeMinor!=dr.feeMinor)field(word("平台费用","返済先手数料"),repaid(br?.feeMinor),repaid(dr.feeMinor))
-                    if(br?.clearingDate!=dr.clearingDate)field(word("清偿日期","返済確定日"),br?.clearingDate?:unknown,dr.clearingDate?:unknown)
+                    if(br?.clearingDate!=dr.clearingDate)field(word("还款确认日","返済確定日"),br?.clearingDate?:unknown,dr.clearingDate?:unknown)
                     if(br?.paymentType!=dr.paymentType)field(word("还款类型","返済種別"),br?.let{repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(it.paymentType))}.orEmpty(),repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(dr.paymentType)))
                     @Composable fun allocationSummary(rows:List<FinancialRepaymentAllocationEntity>)=rows.map{row->
                         val target=listOfNotNull(row.billId,row.contractId).joinToString(" · "){id->s.contracts.firstOrNull{it.id==id}?.name?:id.take(8)}
                         target+" · "+repaymentComposition(repaid(row.principalMinor),repaid(row.interestMinor),repaid(row.feeMinor))+
                             row.finalBillFeeMinor?.let{word(" · 结清累计息费 ","・完済時の利息・手数料累計 ")+repaid(it)}.orEmpty()
                     }.joinToString("\n")
-                    if(change.beforeDetails?.repaymentAllocations!=change.afterDetails?.repaymentAllocations)field(word("清偿分配","返済の充当"),allocationSummary(change.beforeDetails?.repaymentAllocations.orEmpty()),allocationSummary(change.afterDetails?.repaymentAllocations.orEmpty()))
+                    if(change.beforeDetails?.repaymentAllocations!=change.afterDetails?.repaymentAllocations)field(word("还款分配","返済の充当"),allocationSummary(change.beforeDetails?.repaymentAllocations.orEmpty()),allocationSummary(change.afterDetails?.repaymentAllocations.orEmpty()))
                 }
                 val bc=change.beforeDetails?.contract;val dc=change.afterDetails?.contract
                 if(bc!=null&&dc!=null) {

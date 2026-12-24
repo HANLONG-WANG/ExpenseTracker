@@ -46,30 +46,29 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
                         YText(value,13,Modifier.weight(1f).testTag("finance-comparison-$key-${row.date}"),color=if(key=="delta"&&row.changed)t.accent else t.ink,number=true,textAlign=TextAlign.End)
                     }
                 }
-                if(row.note.isNotEmpty())YText(row.note,10,color=t.muted)
+                if(row.note.isNotEmpty())YText(row.note,t.type.label,color=t.muted)
             }
         }
     }
 }
 
 /** One surface per list; the journal uses ledger rules, objects use date tabs. */
-@Composable internal fun FinancialPlanRow(title:String,kind:String,amount:String,date:String,facts:String,status:String,tag:String,onOpen:(()->Unit)?=null) {
+@Composable internal fun FinancialPlanRow(title:String,kind:String,lead:String,progress:Float,facts:String,warnings:List<String>,tag:String,onOpen:()->Unit) {
     val t=LocalYohaku.current
     val surface=when(t.id){
-        "journal"->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx());drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())}.padding(start=24.dp,end=10.dp)
-        "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(12.dp)
-        else->Modifier.padding(vertical=4.dp)
+        "journal"->Modifier.background(t.surface).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx());drawLine(t.line,Offset(12.dp.toPx(),0f),Offset(12.dp.toPx(),size.height),1.dp.toPx())}.padding(start=22.dp)
+        "objects"->Modifier.background(t.surface,RoundedCornerShape(12.dp)).padding(horizontal=12.dp)
+        else->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
     }
-    Column(Modifier.fillMaxWidth().testTag(tag).then(if(onOpen!=null)Modifier.clickable(role=Role.Button,onClick=onOpen)else Modifier).then(surface).padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        if(t.id=="objects") {
-            Row(verticalAlignment=Alignment.CenterVertically){YText(title,16,Modifier.weight(1f));YText(kind,10,Modifier.background(t.soft,RoundedCornerShape(4.dp)).padding(5.dp),color=t.accent)}
-            Row{YText(date,12,Modifier.weight(1f),number=true);YText(amount,18,number=true)}
-        }else {
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Column(Modifier.weight(1f)){YText(title,16);YText(kind,11,color=t.muted)};YText(amount,18,number=true)}
-            YText(date,12,number=true)
+    Column(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onOpen).then(surface).padding(vertical=14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YText(title,t.type.body+1,Modifier.weight(1f))
+            YText(kind,t.type.label,if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(4.dp)).padding(horizontal=7.dp,vertical=3.dp)else Modifier,color=if(t.id=="objects")t.accent else t.muted)
         }
-        YText(facts,11,color=t.muted)
-        YText((if(t.id=="journal")"· "else "")+status+if(onOpen!=null)"  →"else "",11,color=t.accent)
+        YText(lead,t.type.section,number=true)
+        YProgress(fraction=progress)
+        YText(facts,t.type.label,color=t.muted,number=true)
+        if(warnings.isNotEmpty())YActionRow{warnings.forEach{YStatusTag(it,warning=true)}}
     }
 }
 
@@ -79,12 +78,12 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
         if(t.id!="objects")drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())
     }.padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(t.id=="journal")YText(number.toString(),12,Modifier.width(22.dp),color=t.accent,number=true)
-            YText(date,12,Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(5.dp)).padding(6.dp)else Modifier),number=true)
+            if(t.id=="journal")YText(number.toString(),t.type.label,Modifier.width(22.dp),color=t.accent,number=true)
+            YText(date,t.type.body,Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(5.dp)).padding(6.dp)else Modifier),number=true)
             YText(amount,16,number=true)
             YText("›",16,color=t.accent)
         }
-        YText((if(t.id!="journal")word("第${number}期","第${number}回")+" · "else "")+status,11,color=t.muted)
+        YText((if(t.id!="journal")word("第${number}期","第${number}回")+" · "else "")+status,t.type.label,color=t.muted)
     }
 }
 

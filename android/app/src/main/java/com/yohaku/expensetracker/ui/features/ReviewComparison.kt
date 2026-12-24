@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -16,17 +19,24 @@ import java.time.LocalDate
 
 internal fun md(value:String)=LocalDate.parse(value).let{"${it.monthValue}/${it.dayOfMonth}"}
 
-@Composable internal fun ReviewWarning(text:String,modifier:Modifier=Modifier) {
+/** Something to settle before relying on what follows: a red margin rule, a red-pencil exclamation, an orange sign plate. */
+@Composable internal fun ReviewWarning(text:String,modifier:Modifier=Modifier,action:(@Composable ()->Unit)?=null) {
     val t=LocalYohaku.current
-    when(t.id) {
-        "objects"->Row(modifier.fillMaxWidth().background(Color(0xffffe4c6),RoundedCornerShape(12.dp)).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YText("ⓘ",15,color=t.warm);YText(text,13)
+    val attention=word("注意","注意")
+    val frame=when(t.id) {
+        "objects"->Modifier.background(Color(0xffffe4c6),RoundedCornerShape(12.dp)).padding(12.dp)
+        "journal"->Modifier.padding(vertical=6.dp)
+        else->Modifier.drawBehind{drawRect(t.warm,size=androidx.compose.ui.geometry.Size(3.dp.toPx(),size.height))}.padding(start=14.dp,top=4.dp,bottom=4.dp)
+    }
+    Column(modifier.fillMaxWidth().then(frame).semantics{contentDescription=attention},verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            when(t.id) {
+                "objects"->Box(Modifier.size(20.dp).background(t.warm,RoundedCornerShape(6.dp)),contentAlignment=Alignment.Center){YText("!",t.type.label,color=Color.White,bold=true,lineHeightMultiplier=1f)}
+                "journal"->YText("!",t.type.section,Modifier.rotate(9f),color=t.danger,bold=true,lineHeightMultiplier=1.1f)
+            }
+            YText(text,t.type.body,Modifier.weight(1f))
         }
-        "journal"->Column(modifier.padding(vertical=6.dp)){
-            YText(word("注意","注意"),13,Modifier.rotate(-3f).background(Color(0xfff7df8b)).padding(horizontal=12.dp),bold=true)
-            YText(text,14)
-        }
-        else->Column(modifier.padding(vertical=6.dp)){YText(word("注意","注意"),15,bold=true);YText(text,13)}
+        action?.invoke()
     }
 }
 

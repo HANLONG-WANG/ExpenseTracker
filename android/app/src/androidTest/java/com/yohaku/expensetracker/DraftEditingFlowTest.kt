@@ -406,7 +406,7 @@ class DraftEditingFlowTest {
         for((theme,language) in testLooks(this@DraftEditingFlowTest)) {
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.navigate("accounts")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
-            waitFor(if(language=="zh")"信用额度不计入资金 · 截至今日已确认流水" else "利用枠は資金外・本日までの確定記録")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("accounts-reference-note").fetchSemanticsNodes().isNotEmpty()}
             ui.onAllNodesWithText("CN¥100.00").onFirst().assertExists()
             captureScreen("accounts","$theme-$language-top")
             ui.onNodeWithTag("account-"+credit).performScrollTo().assertIsDisplayed()
@@ -742,7 +742,7 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme);vm.navigate("accounts")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme==theme}
             ui.onNodeWithTag("account-"+account).performScrollTo().performClick()
-            tap("编辑账户")
+            ui.openAccountMenu("account-detail-edit")
             ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
             ui.onNodeWithTag("account-currency-fixed").assertExists()
             ui.onNodeWithTag("select-trigger-账户币种").assertDoesNotExist()
@@ -751,7 +751,7 @@ class DraftEditingFlowTest {
             ui.onNodeWithText("×").performClick()
             assertEquals(10000L,snapshot(a).accounts.single().openingMinor)
             assertEquals(9700L,snapshot(a).balance(snapshot(a).accounts.single()))
-            tap("编辑账户")
+            ui.openAccountMenu("account-detail-edit")
             ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
             ui.onNodeWithTag("account-currency-fixed").assertExists()
             ui.onNodeWithTag("select-trigger-账户币种").assertDoesNotExist()
@@ -760,7 +760,7 @@ class DraftEditingFlowTest {
             ui.onNodeWithTag("field-期初余额").performScrollTo().performTextReplacement("12000")
             ui.onNodeWithText("保存后账户余额：¥11,700").performScrollTo().assertIsDisplayed()
             captureScreen("account-edit",theme)
-            tap("保存账户信息")
+            tap("保存账户")
             ui.waitUntil(10000){snapshot(a).accounts.single().openingMinor==12000L}
             val saved=snapshot(a)
             assertEquals(account,saved.accounts.single().id)
@@ -1170,7 +1170,7 @@ class DraftEditingFlowTest {
         ui.runOnIdle{vm.navigate("accounts")}
         tap("＋ 添加账户")
         ui.onNodeWithTag("field-账户名称").performTextReplacement("一次账户")
-        submitTwiceBehindPendingWrite("保存账户信息"){ui.onNodeWithTag("field-账户名称").performTextReplacement("提交后的新名字")}
+        submitTwiceBehindPendingWrite("保存账户"){ui.onNodeWithTag("field-账户名称").performTextReplacement("提交后的新名字")}
         assertEquals(1,snapshot(a).accounts.count{it.name=="一次账户"})
         ui.runOnIdle{vm.navigate("categories")}
         ui.onNodeWithTag("category-kind-add-EXPENSE").performScrollTo().performClick()
@@ -1203,13 +1203,13 @@ class DraftEditingFlowTest {
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
         ui.runOnIdle{vm.navigate("accounts")}
         tap("＋ 添加账户")
-        tap("保存账户信息")
+        tap("保存账户")
         ui.waitUntil(10000){vm.error.value!=null&&!vm.busy.value}
         assertEquals(1,snapshot(a).accounts.size)
         tap("知道了")
         ui.onNodeWithTag("field-账户名称").performTextReplacement("补正账户")
         ui.onNodeWithTag("field-期初余额").performTextReplacement("500")
-        tap("保存账户信息")
+        tap("保存账户")
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.name=="补正账户"}==true&&!vm.busy.value}
         val saved=snapshot(a)
         assertEquals(2,saved.accounts.size)

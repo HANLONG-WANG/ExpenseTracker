@@ -28,7 +28,7 @@ class LeadCoverTest {
                 when(kind.value){
                     "page"->YPageHeader(word("未来资金与预算风险","今後の資金と予算リスク"),onBack={})
                     "text"->YLead(word("本月剩余","今月の残り"),word("未设置 / 待补齐","未設定・未補足"),amountIsText=true)
-                    else->YLead(word("账户余额","口座残高"),"¥10,000",status=if(kind.value=="status")word("已付未计入清偿：¥300","支払済み・返済未反映：¥300")else "",info=word("只含截至今日已确认的流水。","本日までの確定記録のみ。"))
+                    else->YLead(word("账户余额","口座残高"),"¥10,000",status=if(kind.value=="status")word("已付，欠款未减：¥300","支払済み・残債未反映：¥300")else "",info=word("只含截至今日已确认的流水。","本日までの確定記録のみ。"))
                 }
             }
         }}

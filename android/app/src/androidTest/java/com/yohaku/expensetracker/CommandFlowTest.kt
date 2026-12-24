@@ -622,7 +622,7 @@ class CommandFlowTest {
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {
                 val section="command-step-limits$index"
                 ui.onNode(hasTestTag("finance-limit-relationship") and hasAnyAncestor(hasTestTag(section))).assertExists()
-                if(sharing==CreditLimitSharing.TOTAL_ONLY)for(label in listOf(if(language=="ja")"分割個別枠上限"else"分期子额度上限",if(language=="ja")"リボ個別枠上限"else"循环还款子额度上限"))
+                if(sharing==CreditLimitSharing.TOTAL_ONLY)for(label in listOf(if(language=="ja")"└ 分割の上限"else"└ 分期上限",if(language=="ja")"└ リボの上限"else"└ 循环还款上限"))
                     ui.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(section))).assertCountEquals(0)
                 ui.onAllNodes(hasText("¥100,000",substring=true) and hasAnyAncestor(hasTestTag(section))).assertCountEquals(1)
                 if(sharing==CreditLimitSharing.SHARED_SUBPOOL)for(amount in listOf("¥80,000","¥60,000"))
@@ -658,8 +658,8 @@ class CommandFlowTest {
             openSteps("pending","cleared")
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-repayment-pending").fetchSemanticsNodes().isNotEmpty()}
             val pending="command-repayment-pending";val cleared="command-repayment-cleared"
-            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実出金から算出し、返済に計上"else"按实扣推导，已入账清偿")))
-            ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が返済を確定"else"平台已确认清偿")))
+            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実際の引落から計算"else"按实际扣款推算")))
+            ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が確定"else"平台已确认")))
             for(tag in listOf(pending,cleared)) {
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasTestTag("command-repayment-headline") and hasText("银行・銀行",substring=true) and hasText("¥10,000",substring=true)))
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText(if(language=="ja")"元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"else"本金 ¥10,000 · 利息 ¥0 · 费用 ¥0")))

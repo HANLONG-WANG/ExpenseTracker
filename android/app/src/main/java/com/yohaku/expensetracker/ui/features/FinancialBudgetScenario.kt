@@ -1,63 +1,42 @@
 package com.yohaku.expensetracker.ui.features
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.repository.BudgetPace
-import com.yohaku.expensetracker.domain.model.Currency
-import com.yohaku.expensetracker.domain.model.Money
+import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialBudgetScenario(pace:BudgetPace,currency:Currency) {
-    val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
-    val shape=RoundedCornerShape(topStart=20.dp,topEnd=20.dp,bottomEnd=27.dp,bottomStart=20.dp)
-    val frame=when(t.id) {
-        // Sits right under the lead's closing rule; magazine needs no lines of its own.
-        "magazine"->Modifier.padding(bottom=16.dp)
-        "journal"->Modifier.rotate(-.3f).background(Color(0xfffff5dc)).drawBehind {
-            drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))
-        }.padding(22.dp)
-        else->Modifier.shadow(2.dp,shape).background(Color(0xfff1ddbc),shape).padding(22.dp)
+/** Where this month's budget is heading, as one figure. A missing budget or a missing amount is a gap to fill, not a warning. */
+@Composable internal fun BudgetSummaryCard(pace:BudgetPace,currency:Currency,modifier:Modifier=Modifier,onClick:()->Unit) {
+    fun money(n:Long)=Money(currency,n).display()
+    val over=pace.actualOverMinor?.takeIf{it>0}
+    val projected=pace.projectedMinor;val limit=pace.limitMinor
+    val rough=if(pace.lowConfidence)word("估算较粗","大まかな見込み")else ""
+    @Composable fun card(label:String,amount:String,note:String,warning:Boolean,isText:Boolean=false)=FutureSummaryCard("forecast-budget",label,amount,note,warning,modifier,isText=isText,onClick=onClick)
+    when {
+        limit==null->card(word("预算","予算"),word("还没设月预算","月予算が未設定"),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),false,true)
+        over!=null->card(word("预算 · 已超","予算・超過"),money(over),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),true)
+        projected==null->card(word("预算","予算"),word("无法判断","判定できません"),word("有金额待补","未入力の金額があります"),true,true)
+        projected>limit->card(word("预算 · 月底可能超","予算・月末に超過見込み"),"≈ "+money(projected-limit),rough,true)
+        else->card(word("预算 · 月底还剩","予算・月末の残り見込み"),"≈ "+money(limit-projected),rough,false)
     }
-    val density=LocalDensity.current
-    val compact=with(density){LocalWindowInfo.current.containerSize.width.toDp()<=360.dp}||density.fontScale>1.1f
-    val unknown=if(compact)word("未知","不明")else word("未知 / 资料待补齐","不明・情報未補足")
+}
+
+/** How the figure above was reached. */
+@Composable internal fun BudgetForecastBasis(pace:BudgetPace,currency:Currency) {
+    var open by rememberSaveable(pace.sampleStart){mutableStateOf(false)}
+    val unknown=word("未知","不明")
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
-    val actualOver=pace.actualOverMinor?.let{it>0}==true
-    // Within budget the headline is the projected month-end headroom, not a zero overrun painted as a warning.
-    val within=!actualOver&&pace.projectedOverMinor==0L&&pace.limitMinor!=null&&pace.projectedMinor!=null
-    val primaryAmount=if(actualOver)pace.actualOverMinor else if(within)pace.limitMinor!!-pace.projectedMinor!! else pace.projectedOverMinor
-    var details by rememberSaveable(pace.sampleStart){mutableStateOf(false)}
-    Column(Modifier.fillMaxWidth().testTag("forecast-budget").then(frame),verticalArrangement=Arrangement.spacedBy(13.dp)) {
-        YText(word("消费趋势 · 当月推算","支出推移・今月の推計"),10,color=t.muted)
-        YText(when {
-            actualOver->word("已经超预算","予算超過が発生")
-            pace.limitMinor==null->word("尚未设置预算","予算未設定")
-            pace.projectedMinor==null->if(compact)word("资料待补齐","情報不足・要確認")else word("资料不足，风险未确定","情報不足でリスク未確定")
-            pace.projectedOverMinor!!>0->word("月底可能超预算","月末に予算超過の見込み")
-            else->word("按目前节奏仍有余量","現在のペースでは予算内")
-        },if(journal)23 else 20,Modifier.testTag("forecast-budget-status"))
-        YText(if(actualOver)word("已发生超出","実支出の超過")else if(within)word("预计月底还剩","月末の残り見込み")else word("预计超出","超過の見込み"),10,color=t.muted)
-        YText(amount(primaryAmount),31,Modifier.testTag("forecast-budget-amount"),number=primaryAmount!=null,color=if(within)t.accent else if(objects)Color(0xffae7951)else t.warm)
-        if(actualOver)RecordFacts(listOf(word("预计月末消费","月末支出の予測") to amount(pace.projectedMinor),word("预计超出","超過の見込み") to amount(pace.projectedOverMinor)))
-        YText(pace.sampleStart+" — "+pace.asOf+" · "+word("样本${pace.sampleDays}个自然日，剩余${pace.remainingDays}日；只外推日常净消费，活动、固定账单与费用不重复外推。","${pace.sampleDays}暦日の標本、残り${pace.remainingDays}日。日常純支出のみ外挿し、シーン・固定費・手数料は重ねて推計しません。"),if(journal)12 else 10,color=t.muted,lineHeightMultiplier=2f)
-        if(pace.lowConfidence)YText(word("月初或资料较少：低置信估计。","月初・標本が少ないため信頼度の低い推計です。"),11,Modifier.testTag("forecast-budget-low-confidence"),color=t.warm)
-        YButton(word("查看测算依据","推計の根拠を見る")+if(details)" −"else" +",{details=!details},Modifier.testTag("forecast-budget-details"),inline=true)
-        if(details)RecordFacts(listOf(word("月预算","月予算") to amount(pace.limitMinor),word("已发生预算内消费","予算内の実支出") to amount(pace.actualSpentMinor),word("未来日常推算","今後の日常支出推計") to amount(pace.futureDailyMinor),word("已知固定 / 费用 / 预留","既知の固定費・手数料・確保") to amount(pace.knownFutureMinor),word("预计月末消费","月末支出の予測") to amount(pace.projectedMinor),word("实际 / 预计超出","実際・見込みの超過") to (amount(pace.actualOverMinor)+" / "+amount(pace.projectedOverMinor))))
+    YDisclosure(word("预算怎么算的","予算の見込みの計算"),open,{open=!open},toggleTag="forecast-budget-details",
+        info=word("只按本月到今天的日常消费推算；活动、固定支出和费用按已知安排计入，不重复推算。","今月これまでの日常支出だけで推計します。シーン・固定費・手数料は既知の予定として加え、重ねて推計しません。")) {
+        RecordFacts(listOfNotNull(pace.limitMinor?.let{word("月预算","月予算") to amount(it)},word("已花","支出") to amount(pace.actualSpentMinor),
+            word("剩余 ${pace.remainingDays} 天日常","残り ${pace.remainingDays} 日の日常支出") to "≈ "+amount(pace.futureDailyMinor),
+            word("已知固定支出、费用与预留","既知の固定費・手数料・確保") to amount(pace.knownFutureMinor),
+            word("预计月底共花","月末の支出見込み") to amount(pace.projectedMinor),
+            word("推算依据","推計の期間") to shortPeriod(pace.sampleStart,pace.asOf)+word(" · ${pace.sampleDays} 天","・${pace.sampleDays} 日")))
+        if(pace.lowConfidence)YText(word("天数太少，估算较粗。","日数が少ないため大まかな見込みです。"),LocalYohaku.current.type.label,Modifier.testTag("forecast-budget-low-confidence"),color=LocalYohaku.current.warm)
     }
 }

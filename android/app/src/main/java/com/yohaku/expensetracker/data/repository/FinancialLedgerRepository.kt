@@ -47,11 +47,9 @@ private suspend fun LedgerRepository.financialReview(state:FinancialReviewState,
         if(old==updated)null else FinancialCreditLimitChange(a,old,updated)
     }
     val impacts=financialPlanImpacts(state,next,change,contract,changedIds)
-    val updated=impacts.filter{it.updatesPrediction}.map{it.original.id}.toSet()
-    val unallocated=repay?.let{input->
-        val stale=nextFinance.plans.filter{it.id !in updated&&financialPredictionStale(next,nextFinance,it)}.map{it.id}.toSet()
-        next.repaymentPrincipalNeedingAllocation(nextFinance,input.debtAccountId,stale)
-    }?:0
+    // Other payments keep their own state; the preview only answers for the one being recorded.
+    val forecast=nextFinance.copy(plans=nextFinance.plans.map{p->impacts.firstOrNull{it.original.id==p.id&&it.updatesPrediction}?.forecast?.plan?:p})
+    val unallocated=change?.repayment?.let{next.unallocatedPrincipalByPayment(forecast,it.debtAccountId)[it.eventId]}?:0
     val firstPool=poolRequest?.let {
         require(borrow?.mode==FinanceMode.CREDIT_LINE && !borrow.opening && borrow.accountId==it.accountId && it.mode==borrow.mode && it.planId==null)
         prepareFinancialPool(state.copy(ledger=next,finance=nextFinance),it)
@@ -89,7 +87,7 @@ suspend fun LedgerRepository.previewBorrowing(bookId:String,input:FinancialBorro
         val linked=state.finance.contractPlans.filter{it.contractId==old.id}.map{it.planId}.toSet()
         require(state.finance.plans.filter{it.active&&state.finance.arrangements.none{a->a.originalPlanId==it.id||a.targetPlanId==it.id}&&(it.id in linked||old.fundingEventId!=null&&it.sourceEventId==old.fundingEventId)}.all{it.mode==input.mode.name}){"已有计划的借款方式不能直接改换，请记录已办理变更 / 既存プランの借入方式は直接変更できません。手続き済みの変更を記録してください"}
         val cleared=s.appliedRepaymentAllocations().filter{it.contractId==old.id}.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}
-        require(input.principal.minor>=cleared){"合同本金小于已分配清偿本金，请先核对还款记录 / 契約元金が充当済み返済元金を下回っています。返済記録を先に確認してください"}
+        require(input.principal.minor>=cleared){"合同本金小于已还本金，请先核对还款记录 / 契約元金が充当済み返済元金を下回っています。返済記録を先に確認してください"}
     }
     if(input.opening) {
         require(input.date<=debt.openingDate){"期初合同日期不能晚于账户期初 / 期首契約日は口座の期首日以前にしてください"}
@@ -139,7 +137,7 @@ internal suspend fun LedgerRepository.prepareRepayment(state:FinancialReviewStat
         "提前结清需确认平台明细 / 繰上完済には返済先の明細の確認が必要です"
     }
     if(requested.platformConfirmed)require(!requested.cashOnly && listOf(requested.received,requested.principal,requested.interest,requested.fee,requested.clearingDate).all{it!=null} && requested.allocations.all{it.principalMinor!=null&&it.interestMinor!=null&&it.feeMinor!=null}){
-        "请填写平台实收、本金、利息、费用和清偿日 / 受取額・元金・利息・手数料・返済日を入力してください"
+        "请填写平台实收、本金、利息、费用和还款确认日 / 受取額・元金・利息・手数料・返済日を入力してください"
     }
     val today=LocalDate.now(clock)
     val period=state.periodClearingPlan(requested,unit,today)
@@ -169,7 +167,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     require(input.expectedEventRevision==null || old?.revision==input.expectedEventRevision){"付款版本已变化，请重新核对 / 支払記録が改訂されました。再確認してください"}
     require((input.requestId==null)==(input.requestVersion==null))
     if(input.requestId!=null)require(state.finance.currentRequests().any{it.requestId==input.requestId&&it.version==input.requestVersion&&it.accountId==debt.id}){
-        "整期凭据已变化，请返回核对 / 期間の証憑が改訂されました。再確認してください"
+        "本期扣款信息已变化，请返回核对 / 今回の引落情報が変わりました。再確認してください"
     }
     if(old==null) {
         val candidates=s.repaymentDebitCandidates(source.id,input.date,input.paid)
@@ -181,7 +179,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     if(old?.kind==EntryKind.REPAYMENT.name && originalPayment==null){
         val priorClearing=s.postings.filter{it.eventId==old.id && it.accountId!=source.id && it.deltaMinor<0}
         require(priorClearing.isEmpty() || applied && priorClearing.all{it.accountId==debt.id}){
-            "原付款已有本金分录，请保留债务账户并核对清偿组成 / 元の支払には元金の仕訳があります。債務口座と返済内訳を確認してください"
+            "原付款已有本金分录，请保留债务账户并核对付款组成 / 元の支払には元金の仕訳があります。債務口座と返済内訳を確認してください"
         }
     }
     require(originalPayment==null||originalPayment.debtAccountId==debt.id){"请在原债务账户补证 / 元の債務口座で根拠を追記してください"}
@@ -195,8 +193,8 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     }
     input.linkedTransferEventId?.let{id->require(s.transfers.any{it.eventId==id&&it.toAccountId==source.id&&s.visibleEvents.any{e->e.id==id}}){"请选择转入付款账户的本账本换汇记录 / 支払口座への振替・両替記録を選択してください"}}
     if(applied) {
-        require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认清偿需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
-        require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"清偿组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
+        require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认还款需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
+        require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"付款组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
     }
     input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)}
     val periodCredit=state.periodCredit(input,LocalDate.now(clock))
@@ -238,7 +236,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
     val revision=(s.visibleById[eventId]?.revision?:0)+1
     val allocations=input.allocations.mapIndexed{index,a->
         require((a.billId!=null||a.contractId!=null)&&listOfNotNull(a.principalMinor,a.interestMinor,a.feeMinor).all{it>=0})
-        if(applied)require(a.principalMinor!=null&&a.interestMinor!=null&&a.feeMinor!=null&&addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!))>0){"请填写完整且大于0的清偿分配 / 内訳をすべて入力し、0より大きい額を充当してください"}
+        if(applied)require(a.principalMinor!=null&&a.interestMinor!=null&&a.feeMinor!=null&&addExact(a.principalMinor!!,addExact(a.interestMinor!!,a.feeMinor!!))>0){"请填写完整且大于 0 的还款分配 / 内訳をすべて入力し、0より大きい額を充当してください"}
         val bill=a.billId?.let{id->requireNotNull(f.bills.firstOrNull{it.id==id&&it.active&&f.plans.any{p->p.id==it.planId&&p.accountId==debt.id}}){"账单不属于本债务账户 / 請求はこの債務口座のものではありません"}}
         val billContract=bill?.let{f.contractForBill(it)}
         require(a.contractId==null||billContract==null||a.contractId==billContract){"账单与所选合同不一致 / 請求と選択した契約が一致しません"}
@@ -246,8 +244,10 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
         val billPlan=bill?.let{b->f.plans.first{it.id==b.planId}}
         if(billPlan?.origin=="POOL"&&contractId!=null)require(f.contracts.firstOrNull{it.id==contractId}?.mode==billPlan.mode||f.poolArrangements(billPlan.id).any{change->json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson).contractId==contractId}){"此合同尚未并入该循环池，请先核对归属 / この契約はこの循環プールに未統合です。帰属を先に確認してください"}
         contractId?.let{id->require(f.contracts.any{it.id==id&&it.accountId==debt.id}){"合同不属于本债务账户 / 契約はこの債務口座のものではありません"}}
-        if(a.finalBillFeeMinor!=null)require(input.platformConfirmed && debt.type=="CREDIT" &&
-            input.type in setOf(RepaymentType.EARLY,RepaymentType.SETTLEMENT) && billPlan?.mode in setOf("SINGLE","INSTALLMENT")){
+        // Paying a pool off replaces the interest predicted for the period in progress, on cards and loans alike.
+        val poolSettled=input.type==RepaymentType.SETTLEMENT && billPlan?.origin in setOf("POOL","POOL_RETAINED")
+        if(a.finalBillFeeMinor!=null)require(input.platformConfirmed && (poolSettled || debt.type=="CREDIT" &&
+            input.type in setOf(RepaymentType.EARLY,RepaymentType.SETTLEMENT) && billPlan?.mode in setOf("SINGLE","INSTALLMENT"))){
             "请在提前还款或结清时确认该期平台明细 / 繰上返済・完済時に返済先の明細を確認してください"
         }
         val credit=a.credited
@@ -266,7 +266,7 @@ private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewSt
     require(allocations.map{it.billId to it.contractId}.distinct().size==allocations.size){"同一义务被重复分配 / 同じ債務に重複充当されています"}
     require(repaymentAllocationsWithinAmounts(allocations,input.principal?.minor,input.interest?.minor,input.fee?.minor,input.received?.minor,
         input.paid.minor.takeIf{input.paid.currency.name==debt.currency}?.let{subtractExact(it,input.sourceFee?.minor?:0)})) {
-        "清偿分配超过已知付款或清偿金额，请先核对分配 / 充当額が既知の支払・返済額を超えています。充当を確認してください"
+        "分配超过已知付款或还款金额，请先核对分配 / 充当額が既知の支払・返済額を超えています。充当を確認してください"
     }
     val credits=s.pendingCredits()
     for((billId,rows) in allocations.filter{it.billId!=null}.groupBy{requireNotNull(it.billId)}){
@@ -322,7 +322,7 @@ suspend fun LedgerRepository.linkFinancialContractPlan(bookId:String,contractId:
     require(plan.sourceEventId==contract.fundingEventId&&plan.mode==contract.mode){"计划来源与合同不一致 / プランの対象と契約が一致しません"}
     require(state.finance.contractPlans.none{link->link.contractId==contract.id&&link.planId!=plan.id&&state.finance.plans.any{it.id==link.planId&&it.active&&state.finance.arrangements.none{a->a.originalPlanId==it.id}}}){"此合同已有当前计划，请在原计划中重算或记录已办理变更 / この契約には適用中のプランがあります。元のプランを再計算するか手続き済み変更を記録してください"}
     val previous=state.finance.contractPlans.firstOrNull{it.planId==plan.id}
-    require(previous==null||previous.contractId==contract.id||state.ledger.appliedRepaymentAllocations().none{a->state.finance.bills.any{it.planId==plan.id&&it.id==a.billId}}){"此计划已有清偿事实，不能改换合同 / このプランには返済記録があり、契約を変更できません"}
+    require(previous==null||previous.contractId==contract.id||state.ledger.appliedRepaymentAllocations().none{a->state.finance.bills.any{it.planId==plan.id&&it.id==a.billId}}){"此计划已有还款，不能改换合同 / このプランには返済記録があり、契約を変更できません"}
     if(previous?.contractId==contract.id)return@withTransaction
     archiveExistingPlan(plan,state.finance.bills.filter{it.planId==plan.id},predictionFacts(state.ledger,state.finance,plan.id,plan.sourceEventId,LocalDate.now(clock).toString()))
     db.financialDao().putContractPlan(FinancialContractPlanEntity(bookId,plan.id,contract.id))

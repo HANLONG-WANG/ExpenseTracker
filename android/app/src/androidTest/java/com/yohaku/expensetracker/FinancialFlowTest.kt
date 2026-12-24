@@ -119,7 +119,7 @@ class FinancialFlowTest {
             alignFinancialFlowSection(ui,"finance-comparison-changes-only")
             ui.onNodeWithTag("finance-comparison-delta-2026-11-27").assertTextEquals("−¥6,600")
             ui.onNodeWithTag("finance-comparison-delta-2026-12-27").assertTextEquals("+¥3,400")
-            ui.onNodeWithTag("finance-comparison-before-2026-12-27").assertTextEquals("—")
+            ui.onNodeWithTag("finance-comparison-before-2026-12-27").assertTextEquals(text("无","なし"))
             shot("$theme-$language-comparison-changed-dates")
             tapTag("finance-comparison-changes-only")
             shot("$theme-$language-comparison-all-dates")
@@ -216,7 +216,7 @@ class FinancialFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-linked-plan-ime")
             }
-            tapTag("finance-repay-cleared");ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
+            tapTag("repay-basis-1");ui.onNodeWithTag("repay-basis-1").assertIsSelected()
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "5100",text("清偿本金","返済元金") to "5000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist() // Single target uses the composition once.
             tapTag("finance-repay-preview")
@@ -239,11 +239,11 @@ class FinancialFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialReviewRefreshed.value&&!vm.busy.value}
             assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.isEmpty()});assertEquals(versions,runBlocking{db.financialDao().planRevisions(book,plan).first()})
-            ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+            ui.onNodeWithTag("repay-basis-1").assertIsNotSelected()
             ui.onNodeWithTag("finance-ledger-confirm").assertDoesNotExist()
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("5100")
             shot("$theme-$language-review-refreshed")
-            tapTag("finance-repay-cleared");tapTag("finance-repay-preview")
+            tapTag("repay-basis-1");tapTag("finance-repay-preview")
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialLedgerReview.value==null&&!vm.busy.value&&vm.financialState.value?.plans?.firstOrNull{it.id==plan}?.revision==3}
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -353,9 +353,9 @@ class FinancialFlowTest {
             val payment=vm.financialState.value!!.repayments.first{it.debtAccountId==loan}
             var snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(10000L,snapshot.balance(snapshot.accounts.first{it.id==loan}))
-            assertEquals(10000L,snapshot.contractRemaining(contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
+            assertEquals(10000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
             tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-edit-repayment-${payment.eventId}");tapTag("finance-repay-details")
-            tapTag("finance-repay-cleared")
+            tapTag("repay-basis-1")
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "2100",text("清偿本金","返済元金") to "2000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()
             tapTag("finance-repay-preview")
@@ -364,7 +364,7 @@ class FinancialFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialState.value?.repayments?.firstOrNull{it.eventId==payment.eventId}?.platformConfirmed==true&&!vm.busy.value}
             snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
-            assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(8000L,snapshot.balance(snapshot.accounts.first{it.id==loan}));assertEquals(8000L,snapshot.contractRemaining(contract));assertEquals(400L,snapshot.monthExpense("2026-10"));assertEquals(2,snapshot.events.size)
+            assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(8000L,snapshot.balance(snapshot.accounts.first{it.id==loan}));assertEquals(8000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertEquals(400L,snapshot.monthExpense("2026-10"));assertEquals(2,snapshot.events.size)
             assertNull(vm.error.value)
             ui.runOnIdle{vm.navigate("ledger")}
             ui.revealOnPage("event-${payment.eventId}");tapTag("event-${payment.eventId}")
@@ -393,7 +393,7 @@ class FinancialFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules")
             tapTag("finance-edit-SINGLE")
-            val closing=text("结账日（1—31）","締日（1〜31）")
+            val closing=text("结账日","締日")
             textField(closing).performScrollTo().performTextReplacement("30")
             // Finish input before scrolling away: the IME's focus scroll otherwise races performScrollTo.
             androidx.test.espresso.Espresso.closeSoftKeyboard()
@@ -408,7 +408,7 @@ class FinancialFlowTest {
             val otherLanguage=if(language=="zh")"ja"else "zh"
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==otherLanguage&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
-            textField(if(language=="zh")"締日（1〜31）"else "结账日（1—31）").assertTextEquals("30")
+            textField(if(language=="zh")"締日"else "结账日").assertTextEquals("30")
             tapTag("finance-flow-close");ui.runOnIdle{vm.navigate("settings")};tapTag(if(language=="ja")"language-1" else "language-0");tapTag("page-back")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.language==language&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
@@ -605,7 +605,7 @@ class FinancialFlowTest {
             openFinancialPeriod(ui,vm,first.id);tapTag("finance-validate-bill-${first.id}")
             ui.waitUntil(10000){vm.financialState.value?.ruleValidationStatus(ruleId)=="DIFFERENT"&&!vm.busy.value}
             tapTag("finance-tab-manage");tapTag("finance-manage-rules")
-            ui.onNodeWithTag("finance-validation-$ruleId").assertTextEquals(text("与实际账单存在差异","実際の請求と差異あり"))
+            ui.onNodeWithTag("finance-validation-$ruleId").assertTextEquals(text("与账单有差异","請求と差異あり"))
             runBlocking {
                 val snapshot=repo.snapshot(repo.dao.book(book)!!).first()
                 assertEquals(1,snapshot.events.size)

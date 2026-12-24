@@ -19,110 +19,113 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun FinancialPlanDetail(s:BookSnapshot, finance:FinancialGraph, plan:FinancialPlanEntity, vm:AppViewModel,
     onPeriod:(String)->Unit,onHistory:(String)->Unit,onPoolPayment:(String)->Unit,onCompare:(String)->Unit,onCalculate:(String)->Unit,onReconcile:(String)->Unit) {
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val t=LocalYohaku.current
     val stale=vm.repository.financialPredictionStale(s,finance,plan)
-    var progress by rememberSaveable(plan.id){mutableStateOf(false)}
-    Column(Modifier.testTag("finance-plan-detail-${plan.id}"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(plan.active)FinancialPlanSummary(s,finance,plan,vm)else {
-            YText(plan.name,18)
-            YText(word("已替换计划；当时的期次与金额请查看版本历史。","置換済みの予定です。当時の各回・金額はバージョン履歴で確認できます。"),12,color=LocalYohaku.current.muted)
+    val changes=finance.arrangements.filter{a->a.targetPlanId==plan.id||a.originalPlanId==plan.id||finance.reconciliationPool(finance.plans.first{it.id==a.targetPlanId})?.id==plan.id}
+    val outdated=changes.map{a->finance.plans.first{it.id==a.targetPlanId}}.distinctBy{it.id}.filter{vm.repository.arrangementBaselineIssue(s,finance,it)!=null}
+    val canChangePlan=plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})
+    val issue=vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}
+    @Composable fun reconcile(target:FinancialPlanEntity)=YButton(word("重新核对","再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),primary=true,enabled=!busy)
+    Column(Modifier.testTag("finance-plan-detail-${plan.id}"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YText(plan.name,t.type.section,Modifier.weight(1f))
+            YText(financeLabel(plan.mode),t.type.label,color=t.muted)
         }
+        if(!plan.active)YText(word("已被新计划替换，当时的金额在历史版本里。","新しいプランに置き換え済みです。当時の金額は履歴で確認できます。"),t.type.body,color=t.muted)
+        outdated.forEach{target->ReviewWarning(word("原消费、退款或还款有变化，请重新核对","元の利用・返金・返済が変わりました。再確認してください")){reconcile(target)}}
+        if(issue!=null&&outdated.none{it.id==plan.id})ReviewWarning((if(stale)word("资料已变，预测要重算","情報が変わったため、再計算が必要です")+"\n"else "")+confirmationReason(issue),Modifier.testTag("prediction-stale-${plan.id}"),
+            action=if(!canChangePlan)null else {{YButton(word("重新计算","再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),primary=true,enabled=!busy)}})
         if(plan.active) {
-        YButton(word("完整进度与待付组成","進捗・未払内訳")+if(progress)" −"else" +",{progress=!progress},Modifier.testTag("finance-progress-open-${plan.id}"))
-        if(progress)FinancialPlanProgressView(s,finance,plan,java.time.LocalDate.now(vm.repository.clock).toString(),stale)
-        ThemeSection(word("全部期次","全回の予定"))
-        finance.bills.filter{it.planId==plan.id&&it.active}.sortedBy{it.number}.forEach{bill->
-            val outstanding=s.billOutstanding(bill)
-            FinancialPeriodRow(bill.number,bill.date,if(bill.hasUnknownPredictedFee())word("合计未知","合計不明")else Money(Currency.valueOf(plan.currency),outstanding.totalMinor).display(),
-                (if(bill.confirmed)word("平台已确认","返済先確定")else if(stale)word("原预测待重算","元予測・要再計算")else word("预测","予測"))+" · "+(if(outstanding.settled)word("已结清","精算済み")else word("待付","未払い")),
-                "finance-plan-period-${bill.id}",{onPeriod(bill.id)})
-        }
-        }
-        val canChangePlan=plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})
-        val issue=vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}
-        val recalculate:@Composable ()->Unit={
-            YButton(if(plan.termsJson==null)word("用规则核对这份计划","条件でこのプランを検算")else word("重算未确认预测","未確定の予測を再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),enabled=!busy)
-        }
-        var more by rememberSaveable(plan.id){mutableStateOf(false)}
-        YActionRow {
-            if(plan.active&&plan.origin=="POOL")YButton(word("调整共同月付款","共通月払いを変更"),{onPoolPayment(plan.id)},Modifier.testTag("finance-pool-payment-${plan.id}"),enabled=!busy)
-            YButton(word("更多","その他"),{more=!more},Modifier.testTag("plan-more"))
-            if(canChangePlan&&issue==null)recalculate()
-        }
-        if(more){
-            YActionRow {
-                YButton(word("计划版本与变化","予定の履歴と変化"),{onHistory(plan.id)},Modifier.testTag("finance-plan-history-${plan.id}"),enabled=!busy)
-                if(canChangePlan)YButton(word("更改付款方式","支払方法を変更"),{onCompare(plan.id)},Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
+            FinancialPlanProgressView(s.financialPlanProgress(finance,plan,java.time.LocalDate.now(vm.repository.clock).toString(),stale),plan)
+            ThemeSection(word("全部期次","全回の予定"))
+            finance.bills.filter{it.planId==plan.id&&it.active}.sortedBy{it.number}.forEach{bill->
+                val outstanding=s.billOutstanding(bill)
+                FinancialPeriodRow(bill.number,bill.date,if(bill.hasUnknownPredictedFee())word("合计未知","合計不明")else Money(Currency.valueOf(plan.currency),if(outstanding.settled)bill.totalMinor else outstanding.totalMinor).display(),
+                    if(outstanding.settled)word("已付清","支払済み")else if(bill.confirmed)word("平台已确认","返済先が確定")else if(stale)word("待重算","再計算待ち")else word("预测","予測"),
+                    "finance-plan-period-${bill.id}",{onPeriod(bill.id)})
             }
-        finance.arrangements.filter{a->(a.targetPlanId==plan.id||a.originalPlanId==plan.id||finance.reconciliationPool(finance.plans.first{it.id==a.targetPlanId})?.id==plan.id)}.forEach{a->Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            val original=finance.plans.first{it.id==a.originalPlanId};val target=finance.plans.first{it.id==a.targetPlanId}
-            YText(word("已办理变更","手続き済み変更")+" · "+a.effectiveDate,16)
-            YText(financeLabel(original.mode)+" → "+financeLabel(target.mode),12)
-            if(vm.repository.arrangementBaselineIssue(s,finance,target)!=null)YText(word("来源、退款或清偿已变化，请重核当前安排。","元データ・返金・返済に変更があります。現在の予定を再確認してください。"),12,color=LocalYohaku.current.warm)
-            YActionRow {
-                YButton(word("查看原安排版本","元の予定の履歴を見る"),{onHistory(original.id)},enabled=!busy)
-                YButton(if(target.origin=="POOL_MEMBER")word("查看并入记录","統合の記録を見る")else word("查看新安排版本","新しい予定の履歴を見る"),{onHistory(target.id)},Modifier.testTag("finance-arrangement-history-${a.id}"),enabled=!busy)
-                if(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null)YButton(word("重核来源 / 退款 / 清偿","元データ・返金・返済を再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),enabled=!busy)
-            }
-        }}
         }
-        if(issue!=null){
-            YText(confirmationReason(issue),12,Modifier.testTag("prediction-stale-${plan.id}"),color=LocalYohaku.current.warm)
-            if(canChangePlan)recalculate()
+        ThemeSection(word("计划操作","プランの操作"))
+        if(canChangePlan)FinancialDirectoryRow("compare",word("更改付款方式","支払方法を変更"),"finance-compare-plan-${plan.id}"){onCompare(plan.id)}
+        if(plan.active&&plan.origin=="POOL")FinancialDirectoryRow("payment",word("调整每月还款额","毎月の返済額を変更"),"finance-pool-payment-${plan.id}"){onPoolPayment(plan.id)}
+        if(canChangePlan&&issue==null)FinancialDirectoryRow("recalculate",if(plan.termsJson==null)word("用计算规则核对","計算条件で検算")else word("重新计算","再計算"),"finance-recalculate-${plan.id}"){onCalculate(plan.id)}
+        FinancialDirectoryRow("history",word("历史版本","過去の版"),"finance-plan-history-${plan.id}"){onHistory(plan.id)}
+        if(changes.isNotEmpty())FinancialFullDetails("plan-changes",word("变更记录","変更の記録"),word("${changes.size} 次","${changes.size} 件")) {
+            changes.forEach{a->
+                val original=finance.plans.first{it.id==a.originalPlanId};val target=finance.plans.first{it.id==a.targetPlanId}
+                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    YText(a.effectiveDate+" · "+financeLabel(original.mode)+" → "+financeLabel(target.mode),t.type.body,number=true)
+                    YActionRow {
+                        YLink(word("原计划","元のプラン"),{onHistory(original.id)},arrow=true)
+                        YLink(if(target.origin=="POOL_MEMBER")word("并入记录","統合の記録")else word("新计划","新しいプラン"),{onHistory(target.id)},Modifier.testTag("finance-arrangement-history-${a.id}"),arrow=true)
+                        if(target !in outdated&&(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null))YLink(word("重新核对","再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),arrow=true)
+                    }
+                }
+            }
         }
     }
 }
 
-@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit) {
+@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit,onRecalculate:()->Unit) {
     val currency=Currency.valueOf(plan.currency)
+    val t=LocalYohaku.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     val stale=vm.repository.financialPredictionStale(s,finance,plan)
     val current=plan.termsJson?.let{vm.repository.json.decodeFromString<FinancialPredictionInput>(it)}
-    Column(Modifier.testTag("finance-bill-${bill.id}"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                YText(plan.name,18)
-                FinancialBillFacts(bill,currency,showAmountStatus=false)
-                if(bill.confirmed&&bill.principalMinor==null)YText(financialIssueName("plan.confirmedPrincipal"),13)
-                vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}?.let{YText(confirmationReason(it),12,Modifier.testTag("period-stale-${bill.id}"),color=LocalYohaku.current.warm)}
-                val manualReview=plan.reconciliation()?.input?.principalMinor==0L
-                FinancialRemainingAfterBill(bill,currency,stale||manualReview)
-                val outstanding=s.billOutstanding(bill)
-                RecordFacts(listOf(word("已实际清偿本金 / 费用","実返済済みの元金・費用") to (Money(currency,outstanding.paidPrincipalMinor).display()+" / "+Money(currency,outstanding.paidFeeMinor).display())))
-                RecordFacts(listOf(word("实际清偿后待付","実返済後の請求残額") to financialAmount(currency,outstanding.knownTotalMinor)))
-                if(plan.reconciliation()?.input?.bills?.any{it.billId==bill.id}==true)RecordFacts(listOf(word("重核后待付本金 / 费用","再確認後の未払元金・手数料") to ((outstanding.principalMinor?.let{Money(currency,it).display()}?:word("未知","不明"))+" / "+(outstanding.feeMinor?.let{Money(currency,it).display()}?:word("未知","不明")))))
-                val today by vm.today.collectAsStateWithLifecycle()
-                val summary=remember(s,finance,today){val staleIds=finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet()
-                    s.financialAccountSummary(finance,plan.accountId,today.toString(),staleIds)}
-                summary.currentRemainders(finance,bill.id).forEach{r->
-                    YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)})
-                }
-                summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->
-                    FinancialBillPayment(s,row,onPay,onPayment,"period")
-                }
-                current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}
-                if(plan.termsJson!=null&&bill.basisJson!=null)FinancialPredictionBasis(bill,finance,currency,vm,s,historical=manualReview||current?.facts?.retainedBills?.any{it.id==bill.id}==true)
-                val poolSources=if(plan.origin=="POOL")poolInput(plan)?.facts?.sources.orEmpty().filter{it.principalMinor>0&&it.date<=bill.date}.mapNotNull{it.eventId}else emptyList()
-                if(poolSources.isNotEmpty())FinancialExplanation(word("来源与分配","対象記録と充当"),word("循环还款计划来源仅表示关联；原金额不代表本期逐笔分配。","循環返済プランの対象記録は関連のみを示し、元の金額を当期の個別充当額とはみなしません。"))
-                (listOfNotNull(plan.sourceEventId)+poolSources).distinct().forEach{id->s.events.firstOrNull{it.id==id}?.let{event->
-                    // 来源与“查看原记录”同一行：链接贴在来源文字右侧，不再单独占一整行按钮。
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
-                        YText(word("来源：","対象：")+event.date+" · "+event.merchant.ifBlank{event.note},12,Modifier.weight(1f))
-                        if(event.deletedAt==null)YLink(word("查看原记录","元の記録を見る"),{onRecord(event)},Modifier.testTag("finance-period-source-${event.id}"),arrow=true)
-                    }
-                    if(event.deletedAt!=null)YText(word("原消费已在回收站，独立账单仍保留。","元の利用はごみ箱にあります。独立した請求は保持しています。"),11)
-                }}
-                YText(word("付款账户：","引落口座：")+(s.accounts.firstOrNull{it.id==bill.paymentAccountId}?.name?:word("未确定","未定")),11)
-                // 本期操作在前、计划层面的操作在后，同一行按自然宽度排列，放不下时整项换行。
-                YActionRow {
-                    YButton(if(bill.confirmed)word("明确调整这期账单","この回の請求を明示的に修正")else word("确认平台账单","返済先の請求を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
-                    if(bill.confirmed&&bill.ruleVersionId!=null&&bill.predictedTotalMinor!=null)YButton(word("与原预测核对规则","元の予測で条件を検証"),{vm.execute{val result=vm.repository.validateFinancialRule(s.book.id,bill.id);vm.haptic(if(result.dateChanged||result.totalDifferenceMinor!=0L||result.principalDifferenceMinor!=0L||result.feeDifferenceMinor!=0L)Haptic.Warning else Haptic.Done)}},Modifier.testTag("finance-validate-bill-${bill.id}"),enabled=!busy)
-                    YButton(word("查看计划与全部期次","プラン・全回の予定を見る"),onPlan,Modifier.testTag("finance-period-plan-${plan.id}"))
-                }
-                var more by rememberSaveable(bill.id){mutableStateOf(false)}
-                YButton(word("更多","その他"),{more=!more},Modifier.testTag("plan-more"))
-                if(more){
-                    YActionRow {
-                        if(plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id}))YButton(word("更改付款方式","支払方法を変更"),onCompare,Modifier.testTag("finance-compare-plan-${plan.id}"),enabled=!busy)
-                        YButton(word("计划版本与变化","予定の履歴と変化"),onHistory,Modifier.testTag("finance-plan-history-${plan.id}"),enabled=!busy)
-                    }
-                }
+    val outstanding=s.billOutstanding(bill)
+    val today by vm.today.collectAsStateWithLifecycle()
+    val summary=remember(s,finance,today){val staleIds=finance.plans.filter{vm.repository.financialPredictionStale(s,finance,it)}.map{it.id}.toSet()
+        s.financialAccountSummary(finance,plan.accountId,today.toString(),staleIds)}
+    val manualReview=plan.reconciliation()?.input?.principalMinor==0L
+    val historical=manualReview||current?.facts?.retainedBills?.any{it.id==bill.id}==true
+    val basis=bill.basisJson?.let{vm.repository.json.decodeFromString<FinancialCalculationBasis>(it)}
+    val unknown=word("未知","不明")
+    fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
+    Column(Modifier.testTag("finance-bill-${bill.id}"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            YText(plan.name+" · "+word("第${bill.number}期","第${bill.number}回"),t.type.body,color=t.muted)
+            YText(if(outstanding.settled)word("${md(bill.date)} · 已付","${md(bill.date)}・支払済み")else word("${md(bill.date)} · 待付","${md(bill.date)}・未払い"),t.type.section,number=true)
+            YText(if(bill.hasUnknownPredictedFee())word("手续费待补，合计未知","手数料未入力・合計不明")else amount(if(outstanding.settled)bill.totalMinor else outstanding.knownTotalMinor),t.type.number,number=true)
+            YText(s.accounts.firstOrNull{it.id==bill.paymentAccountId}?.name?:word("付款账户未确定","引落口座未定"),t.type.body,color=if(bill.paymentAccountId==null)t.warm else t.ink)
+        }
+        vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}?.let{ReviewWarning(confirmationReason(it),Modifier.testTag("period-stale-${bill.id}"))}
+        if(bill.confirmed&&bill.principalMinor==null)ReviewWarning(financialIssueName("plan.confirmedPrincipal"))
+        summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->FinancialBillPayment(s,row,onPay,onPayment,"period",docked=true,onRecalculate=onRecalculate.takeIf{stale&&plan.active&&plan.termsJson!=null})}
+        summary.currentRemainders(finance,bill.id).forEach{r->
+            YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)},arrow=true)
+        }
+        YActionRow {
+            YButton(if(bill.confirmed)word("修改金额","金額を修正")else word("确认平台金额","返済先の金額を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
+            YLink(word("整个计划","プラン全体"),onPlan,Modifier.testTag("finance-period-plan-${plan.id}"),arrow=true)
+            YMenuButton(word("更多","その他"),listOfNotNull(
+                YMenuItem(word("更改付款方式","支払方法を変更"),"finance-compare-plan-${plan.id}",enabled=!busy,onClick=onCompare)
+                    .takeIf{plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})},
+                YMenuItem(word("历史版本","過去の版"),"finance-plan-history-${plan.id}",enabled=!busy,onClick=onHistory)),Modifier.testTag("plan-more"))
+        }
+        FinancialFullDetails("period-amounts-${bill.id}",word("金额组成","金額の内訳"),word("本金 ","元金 ")+amount(bill.principalMinor)+" · "+word("利息费用 ","利息・手数料 ")+amount(bill.feeMinor)) {
+            val paidOff=word("付完后的本金","支払後の元金")
+            RecordFacts(listOfNotNull(word("本金","元金") to amount(bill.principalMinor),word("利息费用","利息・手数料") to amount(bill.feeMinor),
+                word("合计","合計") to (if(bill.hasUnknownPredictedFee())unknown else amount(bill.totalMinor)),
+                bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来预测","元の予測") to amount(it)+(bill.predictedDate?.takeIf{it!=bill.date}?.let{" · $it"}?:"")},
+                (word("已还本金","返済元金") to amount(outstanding.paidPrincipalMinor)).takeIf{outstanding.paidPrincipalMinor!=0L},
+                (word("已付息费","支払済みの利息・手数料") to amount(outstanding.paidFeeMinor)).takeIf{outstanding.paidFeeMinor!=0L},
+                paidOff to (basis?.let{(if(stale||manualReview)word("原预测 ","元の予測 ")else "≈ ")+amount(it.remainingPrincipalMinor)}?:word("未推算","未計算"))),
+                info=mapOf(paidOff to word("假设之前每期都按时付款得出，不是账户现在的欠款。","それまでの各回を期日どおりに支払った場合の金額で、現在の残債ではありません。")))
+            if(plan.reconciliation()?.input?.bills?.any{it.billId==bill.id}==true)RecordFacts(listOf(word("核对后待付本金","再確認後の未払元金") to amount(outstanding.principalMinor),word("核对后待付息费","再確認後の未払利息・手数料") to amount(outstanding.feeMinor)))
+            if(bill.confirmed||historical)current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}
+        }
+        val validate:@Composable ()->Unit={
+            if(bill.confirmed&&bill.ruleVersionId!=null&&bill.predictedTotalMinor!=null)YButton(word("检查规则是否算对","計算条件が合っているか確認"),{vm.execute{val result=vm.repository.validateFinancialRule(s.book.id,bill.id);vm.haptic(if(result.dateChanged||result.totalDifferenceMinor!=0L||result.principalDifferenceMinor!=0L||result.feeDifferenceMinor!=0L)Haptic.Warning else Haptic.Done)}},Modifier.testTag("finance-validate-bill-${bill.id}"),enabled=!busy)
+        }
+        if(plan.termsJson!=null&&basis!=null)FinancialPredictionBasis(bill,finance,currency,vm,s,historical=historical){validate()}else validate()
+        val poolSources=if(plan.origin=="POOL")poolInput(plan)?.facts?.sources.orEmpty().filter{it.principalMinor>0&&it.date<=bill.date}.mapNotNull{it.eventId}else emptyList()
+        val sources=(listOfNotNull(plan.sourceEventId)+poolSources).distinct().mapNotNull{id->s.events.firstOrNull{it.id==id}}
+        if(sources.isNotEmpty()) {
+            ThemeSection(word("来源","対象の記録"),info=if(poolSources.isEmpty())null else word("循环还款计划合并计算全部借入，这里只列出有关的记录，金额不是本期逐笔的分配。","リボ・循環返済プランは借入をまとめて計算します。ここは関連する記録の一覧で、この回の個別の充当額ではありません。"))
+            sources.forEach{event->
+                if(event.deletedAt==null)FinancialCompactRow(event.merchant.ifBlank{event.note.ifBlank{word("原记录","元の記録")}},s.accountMoney(event).display(),event.date,"finance-period-source-${event.id}"){onRecord(event)}
+                else YText(event.date+" · "+event.merchant.ifBlank{event.note}+word("（已在回收站，这笔账单仍保留）","（ごみ箱にあります。この請求は残っています）"),t.type.body,color=t.muted)
+            }
+        }
     }
 }
