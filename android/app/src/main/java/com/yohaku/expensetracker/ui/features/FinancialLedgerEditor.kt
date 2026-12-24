@@ -98,7 +98,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val seed=requireNotNull(candidate)
                 val rule=requireNotNull(seed.rule)
                 val start=LocalDate.parse(maxOf(account.openingDate,rule.effectiveFrom))
-                val payment=LocalDate.parse(requireNotNull(firstPayment))
+                val payment=LocalDate.parse(requireNotNull(firstPayment),upcoming=true)
                 require(payment>=LocalDate.parse(d.date)){"首期付款日早于借入日 / 初回返済日が借入日より前です"}
                 val rows=monthlyCandidates(12,start,payment,seed.end?.coerceIn(start,payment)?:payment,rule,FinanceMode.CREDIT_LINE)
                 FinancialPredictionInput(account.id,account.name,FinanceMode.CREDIT_LINE,FinancialScheduleTerms(account.openingDate,rows.map{it.first},rows.map{it.second},firstPeriodNumber=seed.number),
@@ -146,7 +146,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 YToggle(word("同时建立每月还款计划","毎月の返済プランも作る"),createPool,{createPool=it},Modifier.testTag("borrow-create-pool"))
                 if(createPool){
                     YField(word("期初循环欠款（本金）","期首の循環残高（元金）"),poolOpening,{poolOpening=it},Modifier.testTag("borrow-pool-opening"),numeric=true,labelAccessory={YLink(word("没有","なし"),{poolOpening="0"})})
-                    YDateFields(listOf(YDateField("first",word("第一次扣款（以平台为准）","初回の引落（返済先を優先）"),requireNotNull(firstPayment))),dateOwner,{dateOwner=it},{_,v->firstDate=v},group="borrow-pool-date")
+                    YDateFields(listOf(YDateField("first",word("第一次扣款（以平台为准）","初回の引落（返済先を優先）"),requireNotNull(firstPayment),upcoming=true)),dateOwner,{dateOwner=it},{_,v->firstDate=v},group="borrow-pool-date")
                     if(members.isNotEmpty())YToggle(word("合并已有的 ${members.size} 个循环计划","既存の循環プラン ${members.size} 件を統合"),adopt,{adopt=it},Modifier.testTag("borrow-pool-adopt"))
                 }
             }else {

@@ -166,13 +166,13 @@ import java.time.YearMonth
             YField(word("分几期","回数"),count,{count=it;reschedule(redate=false)},Modifier.weight(1f).testTag("prediction-count"),numeric=true)
             if(source=="OPENING")YField(word("从原合同第几期起","元の契約の何回目からか"),firstPeriod,{firstPeriod=it},Modifier.weight(1f).testTag("prediction-first-period"),numeric=true)
         }
-        YDateFields(listOf(YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate)),calendar,{calendar=it},{_,v->firstDate=v;reschedule()},group="first-date")
+        YDateFields(listOf(YDateField("firstDate",word("第一次付款日","初回支払日"),firstDate,upcoming=true)),calendar,{calendar=it},{_,v->firstDate=v;reschedule()},group="first-date")
         YSelect(word("付款账户","引落口座"),bank,listOf(null to word("按规则","条件どおり"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
         Column(targets.at("schedule")){ScheduleDisclosure(periods.map{it.date},"prediction-schedule","prediction-generate",{reschedule()}) {
             periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("prediction-period-$i"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 fun change(next:PredictionPeriodDraft){encoded=vm.repository.json.encodeToString(rows.mapIndexed{n,p->if(n==i)next else p})}
                 YText(word("第${i+1}期","第${i+1}回"),t.type.label,color=t.muted)
-                YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),calendar,{calendar=it},{field,value->
+                YDateFields(listOfNotNull(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start).takeIf{revolving},YDateField("end",word("计费截止","計算終了"),row.end).takeIf{revolving}),calendar,{calendar=it},{field,value->
                     change(if(field=="date")row.copy(date=value)else if(field=="start")row.copy(start=value)else row.copy(end=value))
                 },group="period-${row.calendarId}")
                 if(activeMode==FinanceMode.INSTALLMENT) {

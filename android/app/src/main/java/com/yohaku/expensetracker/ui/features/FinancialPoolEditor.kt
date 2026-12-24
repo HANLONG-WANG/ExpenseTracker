@@ -137,7 +137,7 @@ import java.time.LocalDate
                     labelAccessory={YLink(word("没有","なし"),{opening="0"},Modifier.testTag("pool-opening-none"))})
             }
             Column(targets.at("first")) {
-                YDateFields(listOf(YDateField("firstPay",word("第一次扣款","初回の引落"),firstPay)),calendar,{calendar=it},{_,v->firstPay=v;reschedule()},group="first-pay")
+                YDateFields(listOf(YDateField("firstPay",word("第一次扣款","初回の引落"),firstPay,upcoming=true)),calendar,{calendar=it},{_,v->firstPay=v;reschedule()},group="first-pay")
             }
             YSelect(word("从哪个账户扣","引落口座"),bank,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{bank=it},columns=2)
             val sourceChoice:@Composable ()->Unit={Column(targets.at("source"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -171,7 +171,7 @@ import java.time.LocalDate
                     periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("pool-draft-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         val number=(firstNumber.toIntOrNull()?:1)+i
                         YText(word("第${number}期","第${number}回"),t.type.label,color=t.muted)
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.encodeToString(rows.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}})},group="period-${row.calendarId}")
+                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true),YDateField("start",word("计费开始","計算開始"),row.start),YDateField("end",word("计费结束","計算終了"),row.end)),calendar,{calendar=it},{field,v->encoded=vm.repository.json.encodeToString(rows.mapIndexed{index,p->if(index!=i)p else when(field){"date"->p.copy(date=v);"start"->p.copy(start=v);else->p.copy(end=v)}})},group="period-${row.calendarId}")
                     }}}
                 }
             }

@@ -134,7 +134,7 @@ import java.time.LocalDate
 }
 
 @Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String) {
-    YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date)),activeDate,onDateOwner,{_,v->onChange(p.copy(date=v))},group="bill-${p.calendarId}")
+    YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date,upcoming=true)),activeDate,onDateOwner,{_,v->onChange(p.copy(date=v))},group="bill-${p.calendarId}")
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
         YField(word("其中本金","うち元金"),p.principal,{onChange(p.copy(principal=it))},Modifier.weight(1f).testTag("$tag-principal"),numeric=true,placeholder=word("未知","不明"))
         YField(word("其中息费","うち利息・手数料"),p.fee,{onChange(p.copy(fee=it))},Modifier.weight(1f).testTag("$tag-fee"),numeric=true,placeholder=word("未知","不明"))
