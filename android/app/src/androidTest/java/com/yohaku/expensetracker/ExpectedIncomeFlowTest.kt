@@ -93,9 +93,9 @@ class ExpectedIncomeFlowTest {
             }
             val (book,bank,bill,category)=ids
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("analysis")};tapTag("analysis-tab-future");tapTag("expected-add")
-            textField(text("预计收入名称","収入予定名")).performScrollTo().performTextReplacement("給与見込み")
-            val label=text("预计金额","予定金額")+" · JPY"
+            ui.runOnIdle{vm.navigate("analysis")};tapTag("analysis-tab-future");tapTag("future-tab-income");tapTag("expected-add")
+            textField(text("名称","名前")).performScrollTo().performTextReplacement("給与見込み")
+            val label=text("金额","金額")
             val field=textField(label);field.performScrollTo()
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")tapTag("field-$label")
             field.performTextReplacement("500")
@@ -103,17 +103,21 @@ class ExpectedIncomeFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-income-ime")
             }
-            tapTag("expected-preview");tapTag("expected-back")
-            field.assertTextEquals("500")
             assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().expectedIncomes.isEmpty()})
-            tapTag("expected-preview");tapTag("expected-confirm")
+            tapTag("expected-save")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.expectedIncomes?.size==1&&!vm.busy.value}
             var snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val id=snapshot.expectedIncomes.single().id
             assertEquals(1000L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertTrue(snapshot.events.isEmpty());assertEquals(10000L,snapshot.budgetLimit("2026-10"))
-            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-gap-bill:$bill").fetchSemanticsNodes().isNotEmpty()}
+            tapTag("future-tab-timeline")
+            fun gap()=ui.onAllNodesWithTag("cash-gap-bill:$bill",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()
+            ui.waitUntil(10000){gap()}
             val row=ui.onNodeWithTag("cash-bill:$bill");row.performScrollTo();ui.waitForIdle()
-            ui.onNode(hasText(text("含预计收入情景：","収入見込みあり：")+"≈ ¥300") and hasAnyAncestor(hasTestTag("cash-bill:$bill"))).assertExists()
-            shot("$theme-$language-income-scenarios")
+            // One balance per row; the switch decides whether planned income counts.
+            tapTag("cash-include-income")
+            ui.waitUntil(10000){!gap()}
+            ui.onNode(hasText(text("余 ","残 ")+"≈ ¥300") and hasAnyAncestor(hasTestTag("cash-bill:$bill")),useUnmergedTree=true).assertExists()
+            row.performScrollTo();shot("$theme-$language-income-scenarios")
+            tapTag("future-tab-income")
             tapTag("expected-arrive-$id")
             textField(text("实际到账金额","実入金額")+" · JPY").performScrollTo().performTextReplacement("450")
             tapTag("select-trigger-"+text("收入分类","収入カテゴリ"));ui.onNodeWithText("給与").performClick()
@@ -128,16 +132,17 @@ class ExpectedIncomeFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.expectedIncomes?.singleOrNull()?.status=="ARRIVED"&&!vm.busy.value}
             snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(1450L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(1,snapshot.events.size);assertEquals(450L,snapshot.events.single().baseMinor);assertEquals(0L,snapshot.monthExpense("2026-10"));assertEquals(10000L,snapshot.budgetLimit("2026-10"))
-            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-bill:$bill").fetchSemanticsNodes().isNotEmpty()&&ui.onAllNodesWithTag("cash-gap-bill:$bill").fetchSemanticsNodes().isEmpty()}
+            tapTag("future-tab-timeline")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("cash-bill:$bill").fetchSemanticsNodes().isNotEmpty()&&!gap()}
             ui.onNodeWithTag("cash-bill:$bill").performScrollTo();shot("$theme-$language-income-arrived")
             runBlocking{repo.deleteEntry(book,snapshot.events.single().id)}
-            tapTag("expected-arrive-$id")
+            tapTag("future-tab-income");tapTag("expected-arrive-$id")
             val actualField=textField(text("实际到账金额","実入金額")+" · JPY")
             actualField.performScrollTo().performTextReplacement("420")
             tapTag("sheet-close");tapTag("financial-drafts-open");tapTag("financial-draft-resume-EXPECTED")
             actualField.assertTextEquals("420")
-            tapTag("financial-draft-discard")
-            tapTag("cash-open-bill:$bill")
+            discardFinancialDraft(ui)
+            tapTag("future-tab-timeline");tapTag("future-occurrence-bill:$bill")
             ui.onNodeWithTag("finance-bill-$bill").assertExists()
             ui.onNodeWithTag("finance-tab-plans").assertIsSelected()
             assertNull(vm.error.value)

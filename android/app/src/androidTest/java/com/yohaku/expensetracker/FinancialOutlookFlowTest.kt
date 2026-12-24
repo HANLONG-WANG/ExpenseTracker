@@ -119,7 +119,7 @@ class FinancialOutlookFlowTest {
             tapTag("cash-risk-open-$bank");tapTag("risk-expected-income-$bank")
             ui.onNodeWithTag("select-trigger-"+text("到账账户","入金口座")).assert(hasText("引落銀行 · JPY"))
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("预计收入名称","収入予定名"))
+                tapTag("field-"+text("名称","名前"))
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-expected-ime")
                 InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -132,7 +132,7 @@ class FinancialOutlookFlowTest {
             tapTag("outlook-item-bill:$bill")
             tapTag("finance-flow-close");tapTag("payment-calendar-prev")
             tapTag("outlook-item-income:$income");tapTag("outlook-income-edit")
-            textField(text("预计收入名称","収入予定名")).assertTextEquals("給与見込み")
+            textField(text("名称","名前")).assertTextEquals("給与見込み")
             tapTag("sheet-close")
             tapTag("calendar-open-forecast")
             ui.waitUntil(10000){vm.route.value=="forecast"&&ui.onAllNodesWithTag("cash-risk-$bank").fetchSemanticsNodes().isNotEmpty()}
@@ -178,12 +178,11 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){ui.onAllNodes(gap).fetchSemanticsNodes().isNotEmpty()}
             ui.onNode(gap).performScrollTo();shot("$theme-$language-home-first-gap")
             ui.runOnIdle{vm.navigate("forecast")}
-            ui.waitUntil(10000){ui.onAllNodesWithText(text("2026-11-24 起余额未知","2026-11-24 以降の残高は不明")).fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){ui.onAllNodesWithText(text("11/24 起余额未知","11/24 以降の残高は不明")).fetchSemanticsNodes().isNotEmpty()}
             val riskCard=ui.onNodeWithTag("cash-risk-$bank").performScrollTo()
-            riskCard.assert(hasAnyDescendant(hasText(text("2026-10-25 首次不足 ¥120","2026-10-25 初回の不足 ¥120"))))
-            ui.onNode(hasTestTag("record-fact-1") and hasAnyAncestor(hasTestTag("cash-risk-$bank")))
-                .assert(hasAnyDescendant(hasText(text("期间最大缺口（不含预计收入）","期間中の最大不足額（収入見込みなし）"))) and hasAnyDescendant(hasText(text("未知","不明"))))
-            ui.onNodeWithText(text("余额至少不足 ¥120","少なくとも ¥120 不足")).assertDoesNotExist()
+            riskCard.assert(hasAnyDescendant(hasText(text("10/25 前补 ¥120","10/25 までに ¥120"))))
+            // Nothing past the unknown date is presented as the largest gap.
+            ui.onNode(hasTestTag("risk-maximum") and hasAnyAncestor(hasTestTag("cash-risk-$bank"))).assertDoesNotExist()
             shot("$theme-$language-first-gap-then-unknown")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
             tapTag("outlook-item-bill:$overdue")
@@ -193,9 +192,9 @@ class FinancialOutlookFlowTest {
             tapTag("finance-debit-unpaid")
             tapTag("outlook-item-bill:$overdue")
             tapTag("debit-correct")
-            textField(text("已知合计","既知の合計")).performScrollTo().performTextReplacement("630")
-            textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("")
-            textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("")
+            textField(text("本期金额","今回の金額")).performScrollTo().performTextReplacement("630")
+            textField(text("其中本金","うち元金")).performScrollTo().performTextReplacement("")
+            textField(text("其中息费","うち利息・手数料")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
             ui.onNodeWithText(text("本期本金未知","今回の元金が不明")).performScrollTo()
             shot("$theme-$language-confirm-total-only")
@@ -204,7 +203,7 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-bill:$deferred").fetchSemanticsNodes().isNotEmpty()}
             val feeRow=ui.onNodeWithTag("outlook-item-bill:$deferred").performScrollTo()
             feeRow.assert(hasText("≈ −¥1,100") or hasAnyDescendant(hasText("≈ −¥1,100")))
-            feeRow.assert(hasText(text("费用未确认，备款为估值","手数料が未確定のため必要額は見込み"),substring=true) or hasAnyDescendant(hasText(text("费用未确认，备款为估值","手数料が未確定のため必要額は見込み"),substring=true)))
+            feeRow.assert(hasText(text("费用未确认，金额是估算","手数料が未確定・金額は見込み"),substring=true) or hasAnyDescendant(hasText(text("费用未确认，金额是估算","手数料が未確定・金額は見込み"),substring=true)))
             shot("$theme-$language-future-fee-estimate")
             assertNull(vm.error.value)
         }
@@ -276,7 +275,7 @@ class FinancialOutlookFlowTest {
             tapTag(groupTag,"sheet-body-content")
             ui.onNodeWithTag("outlook-item-${debit.members.last().id}").performScrollTo()
             shot("$theme-$language-risk-group-expanded")
-            ui.onNode(hasText(text("查看完整资金时间线","資金予定の全体を見る")) and hasClickAction()).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithTag("risk-timeline").performScrollTo().assertIsDisplayed()
             tapTag("sheet-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$bank")
             val bankGroup="bank-group-2026-10-29-${mixed.key.stableKey}"
@@ -317,7 +316,7 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("important-payment-${debits.first().id}").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("important-payment-${debits.first().id}").performScrollTo();shot("$theme-$language-card-recurring-forecast")
             ui.onNodeWithTag("important-payment-${missing.first().id}").performScrollTo()
-            ui.onAllNodesWithText(text("一次付尚无已确定账单，请核对原件或消费日适用的规则。","一括払いの請求が未確定です。原本または利用日時点の条件をご確認ください。")).onFirst().assertExists()
+            ui.onAllNodesWithText(text("一次付规则没填完，扣款日未知","一括払いの条件が途中・引落日不明"),substring=true).onFirst().assertExists()
             shot("$theme-$language-card-recurring-missing-rule")
             ui.runOnIdle{vm.navigate("home")}
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-attention-${missing.first().id}").fetchSemanticsNodes().isNotEmpty()}
@@ -361,28 +360,26 @@ class FinancialOutlookFlowTest {
             val (b,bank,card,category)=ids
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("forecast")}
-            fun check(state:String,amount:String) {
-                ui.waitUntil(10000){ui.onAllNodes(hasTestTag("forecast-budget-amount") and hasText(amount)).fetchSemanticsNodes().isNotEmpty()&&ui.onAllNodes(hasTestTag("forecast-budget-status") and hasText(state)).fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithTag("forecast-budget-status").assertTextEquals(state)
+            tapTag("forecast-budget-details")
+            fun check(state:String,amount:String,name:String) {
+                val card=hasTestTag("forecast-budget") and hasText(state) and hasText(amount)
+                ui.waitUntil(10000){ui.onAllNodes(card).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag("forecast-budget-low-confidence").assertExists()
-                ui.onNodeWithTag("forecast-budget-amount").performScrollTo()
-                shot("$theme-$language-budget-"+when{state.contains("余量")||state.contains("予算内")->"normal";state.contains("已经")||state.contains("発生")->"actual";amount=="¥100"->"projected";else->"unknown"})
+                ui.onNode(card).performScrollTo()
+                shot("$theme-$language-budget-$name")
             }
-            check(if(language=="ja")"現在のペースでは予算内"else"按目前节奏仍有余量","¥100")
+            check(if(language=="ja")"予算・月末の残り見込み"else"预算 · 月底还剩","≈ ¥100","normal")
             runBlocking{repo.updateBook(repo.dao.book(b)!!.copy(budgetMinor=300))}
-            check(if(language=="ja")"月末に予算超過の見込み"else"月底可能超预算","¥100")
+            check(if(language=="ja")"予算・月末に超過見込み"else"预算 · 月底可能超","≈ ¥100","projected")
             runBlocking{repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="300",date="2026-10-25"))}
-            check(if(language=="ja")"予算超過が発生"else"已经超预算","¥100")
-            ui.onNodeWithTag("forecast-budget").assert(hasAnyDescendant(hasText("¥1,300")))
+            check(if(language=="ja")"予算・超過"else"预算 · 已超","¥100","actual")
+            ui.onNodeWithTag("forecast-budget").assert(hasText("¥1,300",substring=true))
             runBlocking {
                 repo.updateBook(repo.dao.book(b)!!.copy(budgetMinor=500))
                 repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"未拆分费用",FinanceMode.SINGLE,
                     listOf(KnownBillInput("2026-10-28",500,null,null,bank)),500,opening=true)))
             }
-            val configuration=InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
-            val compact=configuration.screenWidthDp<=360||configuration.fontScale>1.1f
-            check(if(compact)if(language=="ja")"情報不足・要確認"else"资料待补齐"else if(language=="ja")"情報不足でリスク未確定"else"资料不足，风险未确定",
-                if(compact)if(language=="ja")"不明"else"未知"else if(language=="ja")"不明・情報未補足"else"未知 / 资料待补齐")
+            check(if(language=="ja")"予算"else"预算",if(language=="ja")"判定できません"else"无法判断","unknown")
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(b)!!).first()}
             assertEquals(2,snapshot.events.size);assertEquals(400L,snapshot.monthExpense("2026-10"))
             assertEquals(9600L,snapshot.balance(snapshot.accounts.first{it.id==bank}))

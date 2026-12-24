@@ -91,7 +91,7 @@ class FinancialPoolArrangementFlowTest {
                 val input=FinancialPredictionInput(card,"账户池",if(loan)FinanceMode.CREDIT_LINE else FinanceMode.REVOLVING,FinancialScheduleTerms("2026-10-01",listOf("2026-11-05","2026-12-05","2027-01-05"),listOf(AccrualWindow("2026-10-01","2026-10-31"),AccrualWindow("2026-11-01","2026-11-30"),AccrualWindow("2026-12-01","2026-12-31"))),paymentAccountId=bank,currentArrangementConfirmed=true,pool=FinancialPoolInput(3000,PoolSourceDate.TRANSACTION))
                 val pool=repo.commitFinancialPrediction(repo.previewFinancialPool(b,input))!!
                 val bill=db.financialDao().bills(b,pool).first()
-                repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput(bill.date,1000,1000,0,bank)))
+                repo.commitFinancialBillConfirmation(repo.previewFinancialBillConfirmation(b,bill.id,KnownBillInput(bill.date,1050,1000,50,bank)))
                 repo.commitFinancialPrediction(repo.previewFinancialPool(b,repo.json.decodeFromString<FinancialPredictionInput>(db.financialDao().plans(b,card).single().termsJson!!).copy(planId=pool)))
                 vm.preferences.select(b);listOf(b,bank,card,pool,bill.id)
             }
@@ -99,28 +99,26 @@ class FinancialPoolArrangementFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val original=runBlocking{db.financialDao().bill(book,billId)!!}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-compare-plan-$pool");tapTag("finance-compare-plan-$pool");tapTag("arrangement-manual")
-            textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("2")
-            tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"));ui.onNodeWithText(text("平台取消原费用","返済先が元の手数料を取消")).performClick()
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,pool);revealPlanAction(ui,"finance-compare-plan-$pool");tapTag("finance-compare-plan-$pool");tapTag("arrangement-manual-1")
+            textField(text("期数","回数")).performScrollTo().performTextReplacement("2")
+            tapTag("arrangement-fees-cancel")
             tapTag("pool-transfer-select-$billId")
-            textField(text("转出本金","移す元金")+" · JPY").performScrollTo().performTextReplacement("500")
+            textField(text("转出本金","移す元金")).performScrollTo().performTextReplacement("500")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("转出本金","移す元金")+" · JPY")
+                tapTag("field-"+text("转出本金","移す元金"))
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-pool-ime")
             }
-            textField(text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY").performScrollTo().performTextReplacement("0")
-            tapTag("arrangement-generate");tapTag("arrangement-preview")
-            ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value!=null}
-            assertEquals(Calculation.Incomplete(listOf("arrangement.poolFees")),vm.financialArrangementReview.value!!.calculation)
-            tapTag("finance-flow-back")
-            textField(text("平台取消的本期费用 / 已知无费用填0","返済先が取り消す当期手数料・無料は0")+" · JPY").performScrollTo().performTextReplacement("0")
+            textField(text("变更费用","変更手数料")).performScrollTo().performTextReplacement("0")
+            ui.onNodeWithTag("arrangement-preview").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("取消的费用","取り消す手数料"),substring=true)
+            textField(text("平台取消的费用","返済先が取り消す手数料")).performScrollTo().performTextReplacement("0")
             tapTag("arrangement-preview")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value?.calculation is Calculation.Ready}
             val review=vm.financialArrangementReview.value!!
             assertEquals(500L,review.target!!.principalMinor);assertEquals(if(loan)250L else 200L,review.comparison!!.currentReductionMinor)
             ui.onNodeWithTag("pool-transfer-review").performScrollTo();shot("$theme-$language-pool-review")
-            tapTag("arrangement-record-applied");tapTag("arrangement-platform-confirmed");tapTag("arrangement-confirm")
+            tapTag("arrangement-record-applied");tapTag("arrangement-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.any{it.originalPlanId==pool}==true}
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val f=runBlocking{db.financialDao().graph(book).first()!!}
             assertEquals(before.storedPostings,snapshot.storedPostings);assertEquals(before.expenseComponents,snapshot.expenseComponents);assertTrue(snapshot.events.isEmpty())

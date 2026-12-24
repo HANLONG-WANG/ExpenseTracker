@@ -604,8 +604,8 @@ class CommandFlowTest {
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Grocery · ¥6,800")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("Train · ¥9,600")))
             ui.onNodeWithTag("finance-batch-undo-summary").assert(hasAnyDescendant(hasText("¥16,400")))
-            val complete=if(language=="ja")"全期間の予定"else"完整安排"
-            val restoredTops=listOf("Grocery","Train","Monthly").map{name->ui.onNodeWithText("$name · $complete").getUnclippedBoundsInRoot().top.value}
+            ui.onNode(SemanticsMatcher("restored payments"){it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.TestTag){""}.startsWith("finance-batch-restore-")}).performScrollTo().performClick();ui.waitForIdle()
+            val restoredTops=listOf("Grocery","Train","Monthly").map{name->ui.onNode(hasText(name) and hasAnyAncestor(hasTestTag("finance-batch-undo-summary"))).getUnclippedBoundsInRoot().top.value}
             assertTrue(restoredTops.zipWithNext().all{(before,after)->before<after})
             alignCommandSection("finance-batch-undo-summary");shot("$theme-$language-cloud-batch-undo-summary")
             for((index,sharing) in CreditLimitSharing.entries.withIndex()) {
@@ -646,8 +646,8 @@ class CommandFlowTest {
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-repayment-pending").fetchSemanticsNodes().isNotEmpty()}
             val pending="command-repayment-pending";val cleared="command-repayment-cleared"
-            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実出金から算出し、返済に計上"else"按实扣推导，已入账清偿")))
-            ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が返済を確定"else"平台已确认清偿")))
+            ui.onNodeWithTag(pending).assert(hasAnyDescendant(hasText(if(language=="ja")"実際の引落から計算"else"按实际扣款推算")))
+            ui.onNodeWithTag(cleared).assert(hasAnyDescendant(hasText(if(language=="ja")"返済先が確定"else"平台已确认")))
             for(tag in listOf(pending,cleared)) {
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText("银行・銀行")))
                 ui.onNodeWithTag(tag).assert(hasAnyDescendant(hasText(if(language=="ja")"元金 ¥10,000 · 利息 ¥0 · 手数料 ¥0"else"本金 ¥10,000 · 利息 ¥0 · 费用 ¥0")))

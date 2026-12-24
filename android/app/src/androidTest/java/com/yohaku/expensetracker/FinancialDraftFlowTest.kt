@@ -112,7 +112,8 @@ class FinancialDraftFlowTest {
                 tapTag("financial-draft-resume-$kind")
             }
             enterAccount();tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-add-borrowing")
-            val name=text("合同名称","契約名");val principal=text("合同本金","契約元金")+" · JPY"
+            val name=text("合同名称","契約名");val principal=text("借了多少","借入額")
+            tapTag("finance-borrow-name-edit")
             textField(name).performScrollTo().performTextReplacement("循環の下書き")
             textField(principal).performScrollTo().performTextReplacement("3000")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
@@ -120,15 +121,17 @@ class FinancialDraftFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-draft-ime")
             }
-            tapTag("select-trigger-"+text("实际到账账户","実際の入金先口座"));ui.onNodeWithText("実資金 · JPY").performClick()
-            for((label,value) in listOf(text("实际到账","実入金額") to "2900",text("预扣费用 / 不明留空","天引手数料・不明なら空欄") to "100",text("另付费用 / 未知留空","別払い手数料・不明なら空欄") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
+            tapTag("select-trigger-"+text("到账账户","入金口座"));ui.onNodeWithText("実資金 · JPY").performClick()
+            textField(text("到账多少","入金額")).performScrollTo().performTextReplacement("2900")
+            tapTag("finance-borrow-more")
+            for((label,value) in listOf(text("到账前扣掉的费用","天引きの手数料") to "100",text("另外付的费用","別に払った手数料") to "0"))textField(label).performScrollTo().performTextReplacement(value)
             val ctx=FinancialDraftContext("BORROW",loan)
-            ui.waitUntil(10000){runBlocking{db.financialDao().draft(book,ctx.slot())?.valuesJson?.contains("2900")==true}&&ui.onAllNodesWithText(text("正在保存草稿…","下書きを保存中…")).fetchSemanticsNodes().isEmpty()}
+            ui.waitUntil(10000){runBlocking{db.financialDao().draft(book,ctx.slot())?.valuesJson?.contains("2900")==true}}
             tapTag("finance-flow-close");tapTag("finance-tab-overview");resume("BORROW")
-            textField(principal).assertTextEquals("3000");textField(name).assertTextEquals("循環の下書き")
+            textField(principal).assertTextEquals("3000");ui.onNodeWithText("循環の下書き").assertExists()
             restart();enterAccount();resume("BORROW")
-            textField(principal).assertTextEquals("3000");textField(name).assertTextEquals("循環の下書き")
-            textField(text("实际到账","実入金額")+" · JPY").assertTextEquals("2900")
+            textField(principal).assertTextEquals("3000");ui.onNodeWithText("循環の下書き").assertExists()
+            textField(text("到账多少","入金額")).assertTextEquals("2900")
             shot("$theme-$language-draft-resumed")
             tapTag("finance-borrow-preview")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value!=null}
@@ -146,7 +149,7 @@ class FinancialDraftFlowTest {
             val repay=FinancialDraftContext("REPAY",loan,repaymentAnchor=RepaymentAnchor.Unassigned)
             ui.waitUntil(10000){runBlocking{db.financialDao().draft(book,repay.slot())?.valuesJson?.contains("12.")==true}}
             tapTag("finance-flow-close");tapTag("finance-tab-overview");resume("REPAY")
-            textField(paid).assertTextEquals("12.");haptics.clear();tapTag("financial-draft-discard")
+            textField(paid).assertTextEquals("12.");haptics.clear();discardFinancialDraft(ui)
             ui.waitUntil(10000){haptics.calls.isNotEmpty()};assertEquals(listOf(Haptic.Removed),haptics.calls.map{it.second})
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.financialDao().drafts(book,loan).first().isEmpty()}}
             val s=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -176,15 +179,15 @@ class FinancialDraftFlowTest {
         ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$loan")
         if(phase=="write") {
             tapTag("finance-tab-manage");tapTag("finance-manage-contracts");tapTag("finance-add-borrowing")
-            textField("合同名称").performScrollTo().performTextReplacement("进程恢复的未完成借款")
-            textField("合同本金 · JPY").performScrollTo().performTextReplacement("4321")
+            tapTag("finance-borrow-name-edit");textField("合同名称").performScrollTo().performTextReplacement("进程恢复的未完成借款")
+            textField("借了多少").performScrollTo().performTextReplacement("4321")
             ui.waitUntil(10000){runBlocking{db.financialDao().draft(book,FinancialDraftContext("BORROW",loan).slot())?.valuesJson?.contains("4321")==true}}
         }else {
             tapTag("financial-drafts-open");tapTag("financial-draft-resume-BORROW")
-            textField("合同名称").assertTextEquals("进程恢复的未完成借款")
-            textField("合同本金 · JPY").assertTextEquals("4321")
+            ui.onNodeWithText("进程恢复的未完成借款").assertExists()
+            textField("借了多少").assertTextEquals("4321")
             shot("process-restart-draft-restored")
-            tapTag("financial-draft-discard")
+            discardFinancialDraft(ui)
             ui.waitUntil(10000){!vm.busy.value&&runBlocking{db.financialDao().drafts(book,loan).first().isEmpty()}}
             pid.delete()
         }
@@ -215,27 +218,27 @@ class FinancialDraftFlowTest {
             waitBook(id)
         }
         openRuleDraft();tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-SINGLE")
-        textField("金融取引のタイムゾーン").performScrollTo().performTextReplacement("Asia/Shanghai")
+        textField("締日").performScrollTo().performTextReplacement("27")
         ui.runOnIdle{vm.appearance(book,theme="objects")}
         ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme=="objects"}
-        textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
+        textField("締日").assertTextEquals("27")
         ui.runOnIdle{vm.appearance(book,theme="journal")};ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.book?.theme=="journal"}
         // Leaving the flow saves the draft. Cancelling book selection lets the user resume it.
         closeFlow();ui.runOnIdle{vm.navigate("books")};tapTag("page-back");waitBook(book)
         tapTag("finance-edit-SINGLE")
-        textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
+        textField("締日").assertTextEquals("27")
         closeFlow();switchBook("切替先",other)
         val ctx=FinancialDraftContext("RULE",card,mode="SINGLE")
         assertNotNull(runBlocking{db.financialDao().draft(book,ctx.slot())})
         assertNull(runBlocking{db.financialDao().draft(other,ctx.slot())})
         switchBook("元の帳簿",book);openRuleDraft();tapTag("financial-drafts-open");tapTag("financial-draft-resume-RULE")
-        textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
+        textField("締日").assertTextEquals("27")
         ui.onNodeWithTag("finance-tab-manage").assertIsSelected()
         // A resumed rule returns to the same draft list, including a detour through limits.
         tapTag("finance-advanced");tapTag("finance-rule-open-limits");tapTag("finance-back")
-        textField("金融取引のタイムゾーン").assertTextEquals("Asia/Shanghai")
+        textField("締日").assertTextEquals("27")
         shot("journal-ja-draft-resumed-after-book-switch")
-        tapTag("financial-draft-discard")
+        discardFinancialDraft(ui)
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty()}
         switchBook("切替先",other)
         assertNull(runBlocking{db.financialDao().draft(book,ctx.slot())})

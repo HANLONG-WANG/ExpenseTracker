@@ -1168,7 +1168,7 @@ class DraftEditingFlowTest {
     @Test fun repeatedFormSaveCreatesOneAccountCategoryAndBook(){
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
         ui.runOnIdle{vm.navigate("accounts")}
-        tap("＋ 添加账户")
+        waitFor("＋ 添加");ui.onNodeWithTag("accounts-add").performScrollTo().performClick()
         ui.onNodeWithTag("field-账户名称").performTextReplacement("一次账户")
         submitTwiceBehindPendingWrite("保存账户"){ui.onNodeWithTag("field-账户名称").performTextReplacement("提交后的新名字")}
         assertEquals(1,snapshot(a).accounts.count{it.name=="一次账户"})
@@ -1202,7 +1202,7 @@ class DraftEditingFlowTest {
     @Test fun accountSaveFailureCanBeCorrectedWithoutClosingForm(){
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==a}
         ui.runOnIdle{vm.navigate("accounts")}
-        tap("＋ 添加账户")
+        waitFor("＋ 添加");ui.onNodeWithTag("accounts-add").performScrollTo().performClick()
         tap("保存账户")
         ui.waitUntil(10000){vm.error.value!=null&&!vm.busy.value}
         assertEquals(1,snapshot(a).accounts.size)

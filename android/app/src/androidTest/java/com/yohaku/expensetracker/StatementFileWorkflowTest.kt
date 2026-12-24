@@ -266,17 +266,17 @@ class StatementFileWorkflowTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed();shot("$theme-$language-5-$name")
             }
-            val shortfall = if(language=="ja") "返済先の方が少ない" else "平台低于本地"
+            val shortfall = if(language=="ja") "返済先が少ない" else "平台少"
             val unfinished = if(language=="ja") "明細の照合：未完了" else "明细已核：未完成"
             fun checkStatus(tag:String) {
                 val panel=ui.onNodeWithTag(tag)
-                panel.assert(hasAnyDescendant(hasText("$shortfall  −¥2,000")))
+                panel.assert(hasAnyDescendant(hasText("$shortfall ¥2,000")))
                 panel.assert(hasAnyDescendant(hasText(unfinished)))
             }
             capture("request-status","status")
             checkStatus("request-status")
             ui.onNodeWithTag("request-supplement").assertExists()
-            click("request-bill-"+bill)
+            click("request-composition");click("request-bill-"+bill)
             capture("request-bill-details","composition")
             click("request-bill-"+bill)
             capture("request-bank","bank")
@@ -288,10 +288,10 @@ class StatementFileWorkflowTest {
             ui.onNode(hasTestTag("date-field-0") and hasAnyAncestor(hasTestTag("request-as-of"))).performScrollTo().performClick()
             ui.onNodeWithContentDescription("2026-10-14").performScrollTo().performClick()
             ui.onNodeWithTag("request-preview").assertIsNotEnabled()
-            ui.onNodeWithText(if(language=="ja") "原本の基準日時に戻す" else "恢复原件时点").performScrollTo().performClick()
+            click("request-time-restore")
             ui.onNodeWithTag("request-preview").assertIsEnabled()
-            click("sheet-close")
-            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("2026-11-05", substring=true)))
+            click("sheet-close");click("request-abandon")
+            ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("11/5", substring=true)))
             click("sheet-close")
             val plan=runBlocking{
                 val revise=v.copy(expectedVersion=1,dateSource="manual",paymentDate="2026-11-06")
@@ -787,8 +787,8 @@ class StatementFileWorkflowTest {
         shot("$theme-$language-statement-borrowing-option")
         click("select-trigger-"+text("债务账户","債務口座"));click("select-option-"+text("债务账户","債務口座")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){ui.onAllNodesWithTag("finance-borrow-preview").fetchSemanticsNodes().isNotEmpty()}
-        val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-scroll")))
-        preview.performScrollTo().assertIsDisplayed().performClick()
+        val preview=ui.onNode(hasTestTag("finance-borrow-preview") and hasAnyAncestor(hasTestTag("finance-flow-actions")))
+        preview.assertIsDisplayed().performClick()
         ui.waitUntil(10000){vm.financialLedgerReview.value?.borrowingInput!=null}
         val input=vm.financialLedgerReview.value!!.borrowingInput!!
         assertEquals("2026-10-14",input.date);assertEquals("2026-10-15",input.receivedDate)

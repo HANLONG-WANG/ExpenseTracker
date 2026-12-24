@@ -128,19 +128,18 @@ class FinancialReconciliationFlowTest {
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans")
             if(retained) {
                 tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-pool-open")
-                textField(text("期初属于循环的本金 / 没有请填0","循環分の期首元金・なければ0")).performScrollTo().performTextReplacement("0")
-                tapTag("select-trigger-"+text("新增本金起算日期","追加元金の開始日"));ui.onNodeWithText(text("交易 / 借入发生日","取引・借入日")).performClick()
-                textField(text("预测期数","予測回数")).performScrollTo().performTextReplacement("3")
-                tapTag("date-field-1");ui.onNodeWithContentDescription("2026-10-31").performScrollTo().performClick()
-                tapTag("date-field-2");ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick();ui.onNodeWithContentDescription("2026-11-05").performScrollTo().performClick()
+                tapTag("pool-opening-none");tapTag("pool-source-transaction");tapTag("pool-schedule")
+                textField(text("算多少期","計算する回数")).performScrollTo().performTextReplacement("3")
+                tapTag("date-field-1","pool-first-window");ui.onNodeWithContentDescription("2026-10-31").performScrollTo().performClick()
+                tapTag("date-field-0","pool-first-pay");ui.onNodeWithContentDescription(text("下一月","次の月")).performScrollTo().performClick();ui.onNodeWithContentDescription("2026-11-05").performScrollTo().performClick()
                 tapTag("pool-generate");tapTag("pool-adopt")
                 if(futureFee) {
-                    val label=text("办理费共同付款日","手数料の共同支払日")
+                    val label=text("¥100 手续费算进","¥100 の手数料を加える支払日")
                     tapTag("select-trigger-$label","pool-adopted-fee-${applied.id}");tapTag("select-option-$label-2")
                 }else {
-                    tapTag("pool-preview")
-                    ui.onNodeWithTag("pool-confirm").assertIsNotEnabled();shot("$theme-$language-reconciliation-adoption-needs-inclusion")
-                    tapTag("finance-flow-back")
+                    ui.onNodeWithTag("pool-preview").assertIsNotEnabled()
+                    ui.onNodeWithTag("form-gaps").assertTextContains(text("账单是否包含手续费","請求に手数料を含むか"),substring=true)
+                    ui.onNodeWithTag("pool-adopted-fee-${applied.id}").performScrollTo();shot("$theme-$language-reconciliation-adoption-needs-inclusion")
                     val first=runBlocking{db.financialDao().bills(book,target).first{it.number==1}}
                     tapTag("pool-adopted-fee-bill-${first.id}")
                     if(waive) {
@@ -148,9 +147,11 @@ class FinancialReconciliationFlowTest {
                         ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-actual-total"))).performScrollTo().performTextReplacement("500")
                         tapTag("finance-bill-preview");tapTag("finance-bill-confirm")
                     }else tapTag("sheet-close")
-                    textField(text("预测期数","予測回数")).assertTextContains("3")
-                    if(waive)ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("pool-adopted-fee-waived-${applied.id}"))).performScrollTo().performTextReplacement("100")
-                    else tapTag("pool-adopted-fee-included-${applied.id}")
+                    textField(text("算多少期","計算する回数")).assertTextContains("3")
+                    if(waive){
+                        tapTag("pool-adopted-fee-waiver-${applied.id}")
+                        ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("pool-adopted-fee-waived-${applied.id}"))).performScrollTo().performTextReplacement("100")
+                    }else tapTag("pool-adopted-fee-included-${applied.id}-1")
                 }
                 ui.onNodeWithTag("pool-adopted-fee-${applied.id}").performScrollTo();shot("$theme-$language-reconciliation-adoption-form")
                 tapTag("pool-preview");shot("$theme-$language-reconciliation-adoption")
@@ -165,40 +166,42 @@ class FinancialReconciliationFlowTest {
             }
             openFinancialPlan(ui,vm,target);revealPlanAction(ui,"finance-reconcile-$target");tapTag("finance-reconcile-$target")
             fun replace(tag:String,value:String){ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)}
+            fun principalField()=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reconciliation-principal")))
             val transferred=if(poolSource)if(unallocated)"600"else if(refundCase)"500"else"700" else if(refundCase)"800"else"1200"
             replace("reconciliation-principal",transferred)
             if(unallocated)replace("reconciliation-pool-share-${ids[6]}","100")
             if(refundCase) {
                 val past=if(poolSource)original.first{it.confirmed}else original.first{it.date=="2026-10-10"}
-                replace("reconciliation-bill-principal-${past.id}",if(poolSource)"450"else"150")
+                tapTag("select-trigger-"+text("从哪里减","減らす先"),"reconciliation-refund-choice-$refund")
+                ui.onNode(hasText(text("分开填","分けて入力")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
                 replace("reconciliation-refund-target-$refund","50")
                 replace("reconciliation-refund-bill-$refund-${past.id}","50")
+                // What is still owed on that bill follows the refund without being typed again.
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reconciliation-bill-principal-${past.id}"))).assertTextContains(if(poolSource)"450"else"150")
                 tapTag("reconciliation-open-bill-${past.id}");tapTag("sheet-close")
-                textField(text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal").assertTextContains(transferred)
+                principalField().assertTextContains(transferred)
             }
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal")
+                principalField().performScrollTo().performClick()
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-reconciliation-ime")
             }
             tapTag("reconciliation-preview")
-            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-confirmed").fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-save").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("reconciliation-review").performScrollTo();shot("$theme-$language-reconciliation-review")
             if(merged||poolSource||retained) {
-                ui.onNodeWithText(text("原循环还款计划全部共同付款","循環返済プラン全体の支払"),substring=true).performScrollTo()
+                ui.onNodeWithText(text("整个循环计划的付款","循環プラン全体の支払"),substring=true).performScrollTo()
                 shot("$theme-$language-reconciliation-shared")
             }
-            tapTag("reconciliation-confirmed")
             runBlocking{repo.saveAccount(book,"核对更新",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,before.accounts.first{it.id==card}.openingMinor),before.accounts.first{it.id==card}.openingDate,card)}
             tapTag("reconciliation-save")
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-review-refreshed").fetchSemanticsNodes().isNotEmpty()}
-            textField(text("生效日转入的本金 / 非今日剩余","適用日に移す元金・今日の残額ではありません")+" · JPY","reconciliation-principal").assertTextContains(transferred)
+            principalField().assertTextContains(transferred)
             assertNull(runBlocking{db.financialDao().plan(book,target)!!.reconciliationJson})
             tapTag("reconciliation-preview")
-            ui.onNodeWithTag("reconciliation-confirmed").assertIsOff()
-            ui.onNodeWithTag("reconciliation-save").assertIsNotEnabled()
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("reconciliation-save").fetchSemanticsNodes().isNotEmpty()}
             shot("$theme-$language-reconciliation-review-refreshed")
-            tapTag("reconciliation-confirmed");tapTag("reconciliation-save")
+            tapTag("reconciliation-save")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.plans?.firstOrNull{it.id==target}?.reconciliationJson!=null}
             val after=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()};val f=runBlocking{db.financialDao().graph(book).first()!!}
             val plan=f.plans.first{it.id==target}
@@ -224,6 +227,7 @@ class FinancialReconciliationFlowTest {
             assertEquals((if(refundCase)900L else 1200L)-(if(unallocated)100L else 0L),after.balance(after.accounts.first{it.id==card}));assertEquals(if(unallocated)9900L else 10000L,after.balance(after.accounts.first{it.id==bank}))
             assertEquals((if(refundCase)2 else 1)+(if(unallocated)1 else 0),after.visibleEvents.size)
             assertNull(runBlocking{db.financialDao().draft(book,FinancialDraftContext("ARRANGEMENT_REVIEW",card,targetId=target).slot())})
+            if(merged||futureFee)tapTag("plan-changes")
             tapTag(if(merged||futureFee)"finance-arrangement-history-${applied.id}"else"finance-plan-history-$target");tapTag("finance-plan-version-open-${plan.revision}")
             ui.onNodeWithTag("reconciliation-history").performScrollTo();shot("$theme-$language-reconciliation-history");tapTag("sheet-close")
             assertNull(vm.error.value)

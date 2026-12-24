@@ -136,7 +136,7 @@ import java.time.LocalDate
                     info=word("建账那天（${a.openingDate}）已经在按循环还款的本金，不含分期、固定贷款和一次付。","記帳開始日（${a.openingDate}）時点でリボ・循環返済中の元金です。分割・固定ローン・一括払いは含めません。"),
                     labelAccessory={YLink(word("没有","なし"),{opening="0"},Modifier.testTag("pool-opening-none"))})
             }
-            Column(targets.at("first")) {
+            Column(targets.at("first").testTag("pool-first-pay")) {
                 YDateFields(listOf(YDateField("firstPay",word("第一次扣款","初回の引落"),firstPay,upcoming=true)),calendar,{calendar=it},{_,v->firstPay=v;reschedule()},group="first-pay")
             }
             YSelect(word("从哪个账户扣","引落口座"),bank,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{bank=it},columns=2)
@@ -166,7 +166,7 @@ import java.time.LocalDate
                     YField(word("算多少期","計算する回数"),count,{count=it;reschedule(redate=false)},Modifier.testTag("pool-count"),numeric=true)
                     YField(word("第一次是第几期","初回は何回目か"),firstNumber,{firstNumber=it},numeric=true)
                     if(saved!=null)sourceChoice()
-                    YDateFields(listOf(YDateField("firstStart",word("首期计费开始","初回計算開始"),firstStart),YDateField("firstEnd",word("首期计费结束","初回計算終了"),firstEnd)),calendar,{calendar=it},{i,v->if(i=="firstStart")firstStart=v else firstEnd=v;reschedule()})
+                    Box(Modifier.testTag("pool-first-window")){YDateFields(listOf(YDateField("firstStart",word("首期计费开始","初回計算開始"),firstStart),YDateField("firstEnd",word("首期计费结束","初回計算終了"),firstEnd)),calendar,{calendar=it},{i,v->if(i=="firstStart")firstStart=v else firstEnd=v;reschedule()})}
                     YLink(word("重新按月排期","月ごとに並べ直す"),{reschedule()},Modifier.testTag("pool-generate"))
                     periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("pool-draft-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         val number=(firstNumber.toIntOrNull()?:1)+i

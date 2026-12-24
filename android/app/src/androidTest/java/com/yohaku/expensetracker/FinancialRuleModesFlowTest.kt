@@ -128,22 +128,22 @@ class FinancialRuleModesFlowTest {
                 tapTag(tag)
                 tapTag("select-option-${tag.removePrefix("select-trigger-")}-$index")
             }
+            fun segment(key:String,index:Int)=tapTag("finance-choice-$key-$index")
             if(mode in listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)) {
-                fill("closing","31");fill("payday","15");choice("closingIncluded",1);fill("monthOffset","1")
+                fill("closing","31");fill("payday","15");segment("closingIncluded",0);fill("monthOffset","1")
                 tapTag("select-trigger-"+text("付款账户","引落口座"));ui.onNodeWithText("支払口座 · JPY").performScrollTo().performClick()
             }
             if(mode==FinanceMode.INSTALLMENT) {
-                fill("periods","3");choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
+                tapTag("finance-periods-3");choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
             }
             if(mode==FinanceMode.FIXED_LOAN)choice("loanMethod",LoanMethod.valueOf(case).ordinal+1)
-            if(mode==FinanceMode.FIXED_LOAN)ui.onNodeWithText(text("计息截止日","計算終了日")).assertDoesNotExist()
             val interest=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||mode==FinanceMode.FIXED_LOAN&&case!="MANUAL"
             if(interest) {
                 fill("apr","12");choice("frequency",ChargeFrequency.MONTHLY.ordinal+1)
                 if(mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)) {
                     choice("paymentMethod",(if(mode==FinanceMode.REVOLVING)PaymentMethod.FIXED_PRINCIPAL else PaymentMethod.TOTAL_PAYMENT).ordinal+1)
                     fill("payment","200")
-                    if(mode==FinanceMode.REVOLVING)choice("automatic",2)else ui.onAllNodesWithTag("finance-choice-automatic").assertCountEquals(0)
+                    if(mode==FinanceMode.REVOLVING)segment("automatic",1)else ui.onAllNodesWithTag("finance-choice-automatic").assertCountEquals(0)
                 }
             }
             if(case=="SINGLE") {
@@ -152,13 +152,16 @@ class FinancialRuleModesFlowTest {
             }
             tapTag("finance-advanced")
             if(case=="REVOLVING"){
+                // Untouched defaults carry no source; a changed one says who set it.
+                ui.onAllNodesWithTag("finance-source-balance").assertCountEquals(0)
+                ui.onNodeWithTag("finance-source-confirm").assertExists()
                 ui.onNodeWithTag("finance-technical-sources").performScrollTo()
-                    .assert(hasAnyDescendant(hasText(text("日息按 365 天折算 · 系统默认","日利は年365日換算 · システム既定"))))
                 shot("$theme-$language-technical-sources","finance-flow")
             }
             if(interest) {
                 choice("balance",BalanceBasis.OPENING_BALANCE.ordinal+1);choice("first",FirstCharge.NORMAL.ordinal+1);choice("roundAt",ChargeRounding.PERIOD_TOTAL.ordinal+1)
             }
+            if(case=="REVOLVING")ui.onNodeWithTag("finance-source-balance").assert(hasText(text("用户修改","手入力"),substring=true) or hasAnyDescendant(hasText(text("用户修改","手入力"),substring=true)))
             if(mode!=FinanceMode.SINGLE)choice("rounding",1)
             if(mode==FinanceMode.INSTALLMENT||case=="EQUAL_PRINCIPAL")choice("principalRemainder",RemainderPlacement.LAST.ordinal+1)
             if(mode==FinanceMode.INSTALLMENT)choice("feeRemainder",RemainderPlacement.FIRST.ordinal+1)
@@ -166,6 +169,8 @@ class FinancialRuleModesFlowTest {
             ui.onAllNodesWithTag("finance-choice-recovery").assertCountEquals(0)
             if(case=="CREDIT_LINE")ui.onNodeWithTag("finance-rule-recovery-unset").assertExists()
             if(case=="SPECIAL")fill("unsupported",text("平台特殊算法，使用已知计划","返済先独自の計算・既知プランを使用"))
+            tapTag("finance-trial")
+            if(mode==FinanceMode.FIXED_LOAN)ui.onNodeWithText(text("计息到哪天","計算終了日")).assertDoesNotExist()
             fill("trialAmount","1000")
             if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))fill("trialCount","3")
             if(mode!=FinanceMode.SINGLE) {
@@ -276,7 +281,7 @@ class FinancialRuleModesFlowTest {
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText("支払口座 → "+text("未填写","未入力"))))
             ui.onNodeWithTag("finance-rule-diff-billing.paymentAccountId").assert(hasAnyDescendant(hasText(text("付款账户","引落口座"))))
             assertTrue(vm.financialRuleReview.value!!.periods.any{it.planName=="書店"&&it.reason=="CARD_PAYMENT_ACCOUNT_REQUIRED"})
-            ui.onAllNodesWithText(text("卡规则未指定有效资金付款账户，请补齐付款账户。","カード条件に有効な資金引落口座がありません。引落口座を設定してください。")).assertCountEquals(1)
+            ui.onAllNodesWithText(text("卡规则缺付款账户，扣款后余额未知","カード条件に引落口座がない・残高不明")).assertCountEquals(1)
             alignFinancialFlowSection(ui,"finance-rule-diff-billing.closingDay")
             shot("$theme-$language-rule-new-version-diff","finance-flow")
             alignFinancialFlowSection(ui,"rule-impact-periods")
@@ -330,7 +335,7 @@ class FinancialRuleModesFlowTest {
             ui.runOnIdle{vm.navigate("accounts")}
             tapTag("account-$card");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-INSTALLMENT")
             fun fill(key:String,value:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("finance-field-$key"))).performScrollTo().performTextReplacement(value)
-            fill("periods","2,3");fill("totalFee","100")
+            tapTag("finance-periods-3");fill("totalFee","100")
             tapTag("finance-rule-preview")
             ui.waitUntil(10000){vm.financialRuleReview.value!=null&&!vm.busy.value}
             val review=vm.financialRuleReview.value!!
@@ -341,7 +346,7 @@ class FinancialRuleModesFlowTest {
             val source=ui.onNodeWithTag("rule-impact-source-$history")
             alignFinancialFlowSection(ui,"rule-impact-periods")
             rebuilt.assertIsDisplayed().assert(hasAnyDescendant(hasText("¥530 → ¥550")))
-            kept.assertIsDisplayed().assert(hasAnyDescendant(hasText(if(language=="ja")"確定額を保持" else "保留已确认金额")))
+            kept.assertIsDisplayed().assert(hasAnyDescendant(hasText(if(language=="ja")"確定済み・変更なし" else "已确认，不变")))
             source.assertIsDisplayed().assert(hasText("文具店 · 2026-10-12 · ¥900",substring=true))
             shot("$theme-$language-rule-backfill-impact","finance-flow")
             tapTag("finance-rule-confirm")

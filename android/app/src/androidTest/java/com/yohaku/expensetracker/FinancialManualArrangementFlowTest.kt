@@ -91,15 +91,16 @@ class FinancialManualArrangementFlowTest {
             val original=runBlocking{db.financialDao().bills(book,old).single()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-plans");openFinancialPlan(ui,vm,old);revealPlanAction(ui,"finance-compare-plan-$old");tapTag("finance-compare-plan-$old")
-            ui.onNodeWithTag("arrangement-manual").assertIsOff()
-            val count=text("预测期数","予測回数")
+            ui.onNodeWithTag("arrangement-manual-0").assertIsSelected()
+            ui.onNodeWithTag("arrangement-preview").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("期数","回数"),substring=true)
+            val count=text("期数","回数")
             textField(count).performScrollTo().performTextReplacement("2")
-            tapTag("select-trigger-"+text("原方案剩余费用如何处理","元の予定の残手数料の扱い"))
-            ui.onNode(hasText(text("平台取消原费用","返済先が元の手数料を取消")) and hasAnyAncestor(hasTestTag("select-menu-frame"))).performClick()
-            val fee=text("另列变更费用 / 未知留空，已知无费用填0","別途変更手数料・不明は空欄、無料は0")+" · JPY"
+            val fee=text("变更费用","変更手数料")
             textField(fee).performScrollTo().performTextReplacement("100")
-            tapTag("arrangement-generate")
             for(i in 0..1)ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-total-$i"))).performScrollTo().performTextReplacement("520")
+            tapTag("arrangement-manual-complete-1")
+            tapTag("arrangement-period-0-toggle")
             tapTag("date-field-0","arrangement-period-0")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             tapTag("arrangement-preview")
@@ -119,30 +120,33 @@ class FinancialManualArrangementFlowTest {
             ui.onNodeWithTag("arrangement-table-scroll-after").performTouchInput{swipeLeft()};ui.waitForIdle()
             ui.onNodeWithTag("arrangement-cell-after-$firstDate-0-remaining").assertIsDisplayed()
             shot("$theme-$language-manual-partial-table-end")
-            tapTag("finance-flow-back");tapTag("arrangement-manual-complete")
+            tapTag("finance-flow-back");tapTag("arrangement-manual-complete-0")
             for(i in 0..1) {
+                tapTag("arrangement-period-$i-toggle")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-principal-$i"))).performScrollTo().performTextReplacement("500")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-fee-$i"))).performScrollTo().performTextReplacement("20")
             }
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
-                tapTag("field-"+text("本期费用 / 未知留空","当期手数料・不明は空欄")+" · JPY","arrangement-manual-fee-1")
+                tapTag("field-"+text("其中利息费用","うち利息・手数料"),"arrangement-manual-fee-1")
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-manual-ime")
             }
-            tapTag("date-field-0","arrangement-period-0")
+            tapTag("arrangement-period-0-toggle");tapTag("date-field-0","arrangement-period-0")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             tapTag("arrangement-preview")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value?.calculation is Calculation.Ready}
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
             val review=vm.financialArrangementReview.value!!
             assertEquals(listOf(620L,520L),review.bills.map{it.totalMinor});assertEquals(140L,review.comparison!!.totalExtraFeeMinor)
-            ui.onNodeWithTag("arrangement-manual-review").performScrollTo();shot("$theme-$language-manual-review")
-            tapTag("arrangement-record-applied")
-            ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
+            ui.onNodeWithTag("comparison-figures").performScrollTo();shot("$theme-$language-manual-review")
+            // A plan already settled with the platform is saved from the same page; its time is on the form.
+            tapTag("finance-flow-back")
             tapTag("date-field-0","finance-time-applied")
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(1)
             shot("$theme-$language-application-calendar")
-            tapTag("calendar-done");tapTag("arrangement-platform-confirmed");tapTag("arrangement-confirm")
+            tapTag("calendar-done");tapTag("arrangement-preview")
+            ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value?.calculation is Calculation.Ready}
+            tapTag("arrangement-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialState.value?.arrangements?.any{it.originalPlanId==old}==true}
             val f=runBlocking{db.financialDao().graph(book).first()!!};val s=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val change=f.arrangements.single();val target=f.plans.first{it.id==change.targetPlanId}

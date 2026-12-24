@@ -135,7 +135,7 @@ class UiShellFlowTest {
             tapTag("account-${if(fromFinance)card else bankB}")
             if(fromFinance) {
                 tapTag("finance-bank-risk-$bankB")
-                tap(if(language=="ja")"実入金の記録を補完" else "补记已实际到账收入")
+                tapTag("risk-actual-income-$bankB")
             } else {
                 tapTag("account-cash-risk")
                 waitTag("risk-actual-income-$bankB")
