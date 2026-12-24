@@ -2,7 +2,6 @@ package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -12,35 +11,40 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement",docked:Boolean=false) {
+/** One bill's payment state: two labels, what is paid and still due, the payments themselves. A stale plan is recalculated before anything new is recorded against it. */
+@Composable internal fun FinancialBillPayment(s:BookSnapshot,row:FinancialStatementRow,onPay:(String)->Unit,onPayment:(EventEntity)->Unit,prefix:String="statement",docked:Boolean=false,onRecalculate:(()->Unit)?=null) {
     val bill=row.bill
+    val currency=Currency.valueOf(row.plan.currency)
     val allocated=s.repaymentAllocations.filter{it.billId==bill.id}.map{it.eventId}.toSet()
     val payments=s.visibleEvents.filter{it.id in allocated}
     val pending=s.repayments.any{it.eventId in allocated&&!it.clearingApplied&&payments.any{e->e.id==it.eventId}}
     val cleared=row.outstanding.paidPrincipalMinor+row.outstanding.paidFeeMinor
-    val t=LocalYohaku.current
-    val currency=Currency.valueOf(row.plan.currency)
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        YText(when {
-            row.paidTowardEstimateMinor!=null->listOf(row).cashLabel(currency)
-            row.outstanding.knownTotalMinor?.let{it<0}==true->word("付多了，请核对","請求額を超える支払・要確認")
-            row.outstanding.settled->word("已还清","完済")
+    val overpaid=row.outstanding.knownTotalMinor?.let{it<0}==true
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        YStatusTag(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测金额","予測額"),Modifier.testTag("$prefix-amount-status-${bill.id}"))
+        YStatusTag(when {
+            row.paidTowardEstimateMinor!=null->word("已付，等平台确认金额","支払済み・返済先の金額確定待ち")
+            overpaid->word("多付，请核对","過払い・要確認")
+            row.outstanding.settled->word("已结清","精算済み")
             pending->word("已付，欠款未减","支払済み・残債未反映")
-            cleared>0->word("还了一部分","一部返済済み")
+            cleared>0->word("部分已付","一部支払済み")
             else->word("未付","未払い")
-        },t.type.body+1,Modifier.weight(1f,fill=false).testTag("$prefix-payment-status-${bill.id}"),color=t.accent)
-        YText(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测金额","予測額"),t.type.label,Modifier.testTag("$prefix-amount-status-${bill.id}"),color=t.muted)
+        },Modifier.testTag("$prefix-payment-status-${bill.id}"),warning=pending||overpaid||row.paidTowardEstimateMinor!=null)
     }
-    if(row.outstanding.feeUnknown)YText(cashIssue("FEE_PENDING"),t.type.body,color=t.warm)
-    if(pending&&row.paidTowardEstimateMinor==null) {
-        val unknown=word("未知，请先核对已有付款","不明・先に既存支払を確認")
-        RecordFacts(listOf(word("已付，欠款未减","支払済み・残債未反映") to (row.pendingTotalMinor?.let{Money(currency,it).display()}?:unknown),word("还要付","これからの支払") to listOf(row).cashLabel(currency)))
+    if(row.outstanding.feeUnknown)YText(cashIssue("FEE_PENDING"),12,color=LocalYohaku.current.warm)
+    val paid=cleared+(row.pendingTotalMinor?:0)
+    if(payments.isNotEmpty()&&!row.outstanding.settled)RecordFacts(listOfNotNull(
+        (word("已付","支払済み") to Money(currency,paid).display()).takeIf{paid!=0L&&row.paidTowardEstimateMinor==null&&row.pendingTotalMinor!=null},
+        (word("仍需付","今後の支払") to listOf(row).cashLabel(currency)).takeIf{row.cashRequiredMinor!=0L}))
+    payments.forEach{e->FinancialCompactRow(md(e.date),s.accountMoney(e).display(),"","$prefix-payment-${bill.id}-${e.id}"){onPayment(e)}}
+    val payTag=if(prefix=="statement")"statement-repay-${bill.id}"else "finance-pay-bill-${bill.id}"
+    val due=row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L
+    @Composable fun record() {
+        if(due)YButton(if(pending&&row.cashRequiredMinor==null)word("记录另一笔还款","別の返済を記録")else word("记录还款","返済を記録"),{onPay(bill.id)},Modifier.testTag(payTag),primary=true)
     }
-    payments.forEach{e->YLink(word("${md(e.date)} 的付款","${md(e.date)} の支払"),{onPayment(e)},Modifier.testTag("$prefix-payment-${bill.id}-${e.id}"),arrow=true)}
-    if(row.outstanding.totalMinor>0&&row.cashRequiredMinor!=0L) {
-        val record:@Composable ()->Unit={YButton(
-            if(pending&&row.cashRequiredMinor==null)word("核对后记录其他还款","確認して別の返済を記録")else word("记录还款","返済を記録"),
-            {onPay(bill.id)},Modifier.testTag(if(prefix=="statement")"statement-repay-${bill.id}"else"finance-pay-bill-${bill.id}"),primary=true)}
-        if(docked)PageDock("finance-period-dock",record)else record()
-    }
+    @Composable fun actions(content:@Composable ()->Unit)=if(docked)PageDock("finance-period-dock",content)else content()
+    if(onRecalculate!=null) {
+        actions{YButton(word("重新计算","再計算"),onRecalculate,Modifier.testTag("$prefix-recalculate-${bill.id}"),primary=true)}
+        if(due)YLink(word("记录还款","返済を記録"),{onPay(bill.id)},Modifier.testTag(payTag))
+    }else if(due)actions{record()}
 }

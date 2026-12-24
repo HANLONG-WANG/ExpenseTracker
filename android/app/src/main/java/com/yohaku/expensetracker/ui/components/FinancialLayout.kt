@@ -36,7 +36,7 @@ import com.yohaku.expensetracker.ui.theme.*
     else -> error("Unknown financial task: $path")
 }
 
-@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit, info: String? = null) {
+@Composable internal fun FinancialAccountBar(account: String, task: String?, onBack: () -> Unit, info: String? = null, action: (@Composable () -> Unit)? = null) {
     val t = LocalYohaku.current
     Row(Modifier.fillMaxWidth().testTag("finance-account-bar").padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -68,6 +68,7 @@ import com.yohaku.expensetracker.ui.theme.*
             }
         }
         if (info != null) YInfo(task ?: account, info)
+        action?.invoke()
     }
 }
 
@@ -79,7 +80,7 @@ import com.yohaku.expensetracker.ui.theme.*
     Row(Modifier.fillMaxWidth().testTag("finance-navigation").selectableGroup()
         .then(if (objects) Modifier.background(t.soft, RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 4.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(if (journal) 5.dp else if (objects) 4.dp else 12.dp), verticalAlignment = Alignment.Bottom) {
-        listOf("overview", "statement", "plans", "manage").forEachIndexed { index, id ->
+        listOf("overview", "statement", "plans", "manage").forEach { id ->
             val selected = current == id
             val surface = when {
                 journal -> Modifier.background(if (selected) t.surface else t.soft, RoundedCornerShape(5.dp, 5.dp, 0.dp, 0.dp)).drawBehind {
@@ -93,7 +94,6 @@ import com.yohaku.expensetracker.ui.theme.*
             }
             Column(Modifier.weight(1f).testTag("finance-tab-$id").selectable(selected, role = Role.Tab, onClick = { if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id) })
                 .then(surface).padding(horizontal = 3.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!journal && !objects) YText("0${index + 1}", 9, color = t.muted, number = true)
                 YText(financialTaskLabel(id), 12, color = if (selected) t.ink else t.muted, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }

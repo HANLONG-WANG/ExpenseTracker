@@ -200,11 +200,11 @@ class FinancialPoolPaymentFlowTest {
             val (book,card,pool)=ids
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-more");tapTag("statement-batch-revolving-2026-11-10")
+            ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-batch-revolving-2026-11-10")
             fun field(tag:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))
             field("batch-revolving-amount").performScrollTo().performTextReplacement("16400")
             field("batch-revolving-fee").performScrollTo().performTextReplacement("0")
-            tapTag("finance-flow-close");tapTag("statement-more");tapTag("statement-batch-revolving-2026-11-10")
+            tapTag("finance-flow-close");tapTag("statement-batch-revolving-2026-11-10")
             field("batch-revolving-amount").assertTextEquals("16400");field("batch-revolving-fee").assertTextEquals("0")
             tapTag("batch-revolving-preview")
             ui.onNodeWithTag("finance-change-summary").performScrollTo();shot("$theme-$language-batch-comparison")

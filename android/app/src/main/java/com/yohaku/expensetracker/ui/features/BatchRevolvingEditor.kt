@@ -55,12 +55,12 @@ import java.time.ZoneId
     }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState();val applyScroll=rememberScrollState()
     LaunchedEffect(value,applying){if(applying)applyScroll.scrollTo(0)else if(value!=null)reviewScroll.scrollTo(0)}
-    FinancialFlow(word("批量转为循环还款","まとめてリボ"),step=if(applying)2 else if(value!=null)1 else 0,processing=true,
+    FinancialFlow(word("转为循环还款","リボに変更"),step=if(applying)2 else if(value!=null)1 else 0,processing=true,
         onClose={review=null;exception=false;onClose()},
         onBack={if(applying){applying=false;exception=false}else review=null},
         scrollState=if(applying)applyScroll else if(value!=null)reviewScroll else formScroll,actions={
             when {
-                value==null&&pool==null->YButton(word("先建立循环还款计划","先に循環返済プランを作成"),{onPool(null)},Modifier.testTag("batch-revolving-pool"),primary=true)
+                value==null&&pool==null->YButton(word("先建立循环还款计划","先に循環返済プランを作成"),{onPool(null)},Modifier.testTag("batch-revolving-create-pool"),primary=true)
                 value==null->{
                     FormGapHint(gaps,targets)
                     YButton(word("比较现在和改后","現在と変更後を比較"),{vm.execute{
@@ -82,11 +82,17 @@ import java.time.ZoneId
             YText(word("这个账户还没有循环还款计划","この口座にはまだ循環返済プランがありません"),t.type.body)
         }else if(value==null) {
             Column(targets.at("amount"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                // The amount is spread by purchase date, so only the last chosen purchase can be split.
+                var left=amountMinor
                 candidates.forEach{part->val p=f.plans.first{it.id==part.planId}
-                    YToggle(md(part.date)+" · "+p.name+" · "+Money(c,part.principalMinor).display(),part.planId in eligible,{checked->
-                        selected=if(checked)(eligible+part.planId).distinct()else eligible-part.planId
+                    val chosen=part.planId in eligible
+                    val moved=left?.takeIf{chosen}?.let{minOf(maxOf(it,0),part.principalMinor)}
+                    if(chosen)left=left?.minus(moved?:0)
+                    val split=if(moved!=null&&moved<part.principalMinor)word("转 ${Money(c,moved).display()} / 留 ${Money(c,part.principalMinor-moved).display()}","変更 ${Money(c,moved).display()} / 残り ${Money(c,part.principalMinor-moved).display()}")else null
+                    EntryChoiceRow(p.name,listOfNotNull(md(part.date),split).joinToString(" · "),Money(c,part.principalMinor).display(),chosen,{
+                        selected=if(!chosen)(eligible+part.planId).distinct()else eligible-part.planId
                         amount=Money(c,candidates.filter{it.planId in selected}.sumOf{it.principalMinor}).decimal.toPlainString()
-                    },Modifier.testTag("batch-revolving-select-${part.planId}"))
+                    },Modifier.testTag("batch-revolving-select-${part.planId}"),multiple=true)
                 }
                 if(candidates.isEmpty())YEmpty(word("这一期没有可以转的消费","この回に変更できる利用はありません"),inline=true)
                 YField(word("一共转多少","変更する合計額"),amount,{amount=it},Modifier.testTag("batch-revolving-amount"),numeric=true,

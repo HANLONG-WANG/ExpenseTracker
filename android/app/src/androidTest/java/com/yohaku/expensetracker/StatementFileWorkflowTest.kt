@@ -231,7 +231,7 @@ class StatementFileWorkflowTest {
             ui.onNodeWithText("¥200 → ¥250").performScrollTo()
             shot("$theme-$language-4b-opening-preview")
             assertEquals(1000L,runBlocking{repo.dao.account(book,bank)!!.openingMinor})
-            click("balance-edit-opening");click("account-save-button")
+            click("balance-edit-opening")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.find{it.id==bank}?.openingMinor==950L}
             ui.revealOnPage("balance-comparison")
             ui.onNodeWithTag("balance-opening-preview").assertDoesNotExist()

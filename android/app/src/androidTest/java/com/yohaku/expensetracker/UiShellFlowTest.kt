@@ -76,7 +76,7 @@ class UiShellFlowTest {
             fun openEditor() {
                 if(setup)tapTag("setup-account-$account") else {
                     ui.runOnIdle{vm.navigate("accounts")}
-                    tapTag("account-$account");tapTag("account-detail-edit")
+                    tapTag("account-$account");ui.openAccountMenu("account-detail-edit")
                 }
                 waitTag("account-form")
             }

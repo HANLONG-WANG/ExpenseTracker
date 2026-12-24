@@ -72,18 +72,3 @@ import com.yohaku.expensetracker.ui.theme.*
         YText(amount,if(t.id=="journal")26 else 21,Modifier.padding(vertical=10.dp),number=true,color=t.muted,lineHeightMultiplier=1.4f,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
-
-@Composable internal fun AccountTransferShortcut(onClick:()->Unit) {
-    val haptics=LocalHaptics.current
-    val t=LocalYohaku.current
-    val shape=RoundedCornerShape(if(t.id=="objects")12.dp else 0.dp)
-    val frame=when(t.id){
-        "magazine"->Modifier.border(1.dp,t.ink)
-        "journal"->Modifier.background(Color(0xfffaf2da)).drawBehind{drawRect(t.warm,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx()))))}
-        else->Modifier.background(Color(0xfff0e2ca),shape).border(1.dp,Color(0xffdcc5a3),shape)
-    }
-    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().then(frame).then(Modifier.clickable(onClick={haptics.perform(Haptic.Compose);onClick()})).testTag("account-detail-transfer").padding(15.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
-        YIcon("transfer",Modifier.size(19.dp),t.accent)
-        YText(word("从这个账户转账 / 换汇","この口座から振替・両替"),if(t.id=="journal")14 else 12,color=t.accent)
-    }
-}

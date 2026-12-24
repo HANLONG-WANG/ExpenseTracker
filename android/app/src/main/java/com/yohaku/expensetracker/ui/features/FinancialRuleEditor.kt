@@ -80,8 +80,8 @@ import java.time.LocalDate
         if(trial!=null){FinancialCalculationResult(trial!!,currency,compact=true);return@FinancialFlow}
         YText(account.name+" · "+financeLabel(mode.name),LocalYohaku.current.type.section)
         FinancialDraftNotice()
-        if(mode!=FinanceMode.FIXED_LOAN)FinanceFormSection(word("账期与扣款","締日と引落し")) {
-            if(base!=null)YToggle(word("沿用账户的账期","口座共通の締日・引落日を使用"),inherit,{enabled->
+        if(mode!=FinanceMode.FIXED_LOAN)FinanceFormSection(word("账单日与扣款日","締日と引落日")) {
+            if(base!=null)YToggle(word("沿用账户的设置","口座の設定を使用"),inherit,{enabled->
                 if(!enabled && inherit) {
                     val seeded=base.definition().toForm(currency)
                     val keys=setOf("closing","closingIncluded","monthOffset","payday","bank","shiftWeekend","shiftHolidays")

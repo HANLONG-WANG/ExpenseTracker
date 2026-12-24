@@ -1,7 +1,12 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.currency.*
@@ -18,17 +23,24 @@ import java.time.LocalDate
     val automatic by service.automatic.collectAsStateWithLifecycle(true)
     var results by remember(s.book.id,base,currencies){mutableStateOf<Map<Currency,ReferenceRateResult>>(emptyMap())}
     var loading by remember{mutableStateOf(false)}
-    var error by remember{mutableStateOf<String?>(null)}
+    var failed by remember{mutableStateOf(false)}
     val resultHaptic=LocalResultHaptic.current
     val scope=rememberCoroutineScope();val today=LocalDate.now(service.clock)
     suspend fun load(force:Boolean) {
-        loading=true;error=null
+        loading=true;failed=false
         try{for(c in currencies)results=results+(c to service.lookup(c,base,today,force));if(force&&results.values.any{it.failure!=null&&it.failure!="AUTO_DISABLED"})resultHaptic(Haptic.Error)}
-        catch(e:java.io.IOException){error=e.message;if(force)resultHaptic(Haptic.Error)}
+        catch(_:java.io.IOException){failed=true;if(force)resultHaptic(Haptic.Error)}
         finally{loading=false}
     }
     LaunchedEffect(s.book.id,base,currencies,today,automatic){load(false)}
-    ThemeAuditPanel(word("本位币参考估值","基準通貨での参考評価")) {
+    val t=LocalYohaku.current
+    ThemeAuditPanel(null,Modifier.testTag("accounts-valuation")) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            YText(word("折合 ${currencyName(base.name)}","${currencyName(base.name)}換算"),t.type.section,Modifier.weight(1f,false))
+            YInfo(word("估值范围","換算の範囲"),word("按参考汇率折算，信用额度不算资金。欠款只算本金。","参考レートで換算します。利用枠は資金に含みません。借入は元金だけを計算します。"))
+            Spacer(Modifier.weight(1f))
+            YIconAction("refresh",word("刷新汇率","レートを更新"),{scope.launch{load(true)}},Modifier.testTag("accounts-rate-refresh"),enabled=!loading)
+        }
         fun total(debt:Boolean):Long? {
             var sum=0L
             for(a in s.accounts.filter{AccountType.valueOf(it.type).debt==debt}) {
@@ -40,10 +52,23 @@ import java.time.LocalDate
         }
         val unknown=word("汇率资料不足","レート情報不足")
         fun display(n:Long?)=n?.let{"≈ "+Money(base,it).display()}?:unknown
-        RecordFacts(listOf(word("资金估值 · 不含额度","資金評価・枠除外") to display(total(false)),word("欠款本金估值","借入元金評価") to display(total(true))))
-        results.values.mapNotNull{it.rate}.forEach{ReferenceRateFacts(it)}
-        if(results.values.any{it.failure!=null&&it.failure!="AUTO_DISABLED"})YText(word("更新失败，以上使用最后可用缓存，请核对日期。","更新できないため直近のキャッシュを使用。日付を確認してください。"),11,color=LocalYohaku.current.warm)
-        error?.let{YText(it,11,color=LocalYohaku.current.warm)}
-        YButton(word("刷新估值汇率","評価用レートを更新"),{scope.launch{load(true)}},enabled=!loading)
+        val hasDebt=s.accounts.any{AccountType.valueOf(it.type).debt}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            for((label,amount) in listOfNotNull(word("资金","資金") to total(false),(word("欠款","借入残高") to total(true)).takeIf{hasDebt}))Column(Modifier.weight(1f)) {
+                YText(label,t.type.label,color=t.muted)
+                YText(display(amount),18,number=amount!=null)
+            }
+        }
+        results.values.mapNotNull{it.rate}.forEach{rate->
+            val fetched=java.time.Instant.parse(rate.fetchedAt).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                YText("1 ${rate.base.name} = ${rate.rate} ${rate.quote.name} · ${md(rate.date)}",12,color=t.muted,number=true)
+                YInfo(word("${rate.base.name} 汇率来源","${rate.base.name}のレートの出典"),word("Frankfurter / ${rate.provider}，$fetched 获取。","Frankfurter / ${rate.provider}、$fetched 取得。"))
+            }
+        }
+        val stale=results.values.filter{it.failure!=null&&it.failure!="AUTO_DISABLED"}
+        val kept=stale.mapNotNull{it.rate?.date}.minOrNull()
+        if(kept!=null)YText(word("更新失败，使用 ${md(kept)} 的汇率","更新できないため ${md(kept)} のレートを使用"),t.type.label,color=t.warm)
+        else if(failed||stale.isNotEmpty())YText(word("汇率更新失败","レートを更新できません"),t.type.label,color=t.warm)
     }
 }

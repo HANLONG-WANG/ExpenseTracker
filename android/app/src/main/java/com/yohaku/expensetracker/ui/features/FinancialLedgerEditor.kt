@@ -98,7 +98,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val seed=requireNotNull(candidate)
                 val rule=requireNotNull(seed.rule)
                 val start=LocalDate.parse(maxOf(account.openingDate,rule.effectiveFrom))
-                val payment=LocalDate.parse(requireNotNull(firstPayment),upcoming=true)
+                val payment=LocalDate.parse(requireNotNull(firstPayment))
                 require(payment>=LocalDate.parse(d.date)){"首期付款日早于借入日 / 初回返済日が借入日より前です"}
                 val rows=monthlyCandidates(12,start,payment,seed.end?.coerceIn(start,payment)?:payment,rule,FinanceMode.CREDIT_LINE)
                 FinancialPredictionInput(account.id,account.name,FinanceMode.CREDIT_LINE,FinancialScheduleTerms(account.openingDate,rows.map{it.first},rows.map{it.second},firstPeriodNumber=seed.number),

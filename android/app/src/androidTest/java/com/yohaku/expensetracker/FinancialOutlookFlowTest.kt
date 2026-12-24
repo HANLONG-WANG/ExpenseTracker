@@ -197,7 +197,7 @@ class FinancialOutlookFlowTest {
             textField(text("其中本金 / 不明留空","うち元金・不明なら空欄")).performScrollTo().performTextReplacement("")
             textField(text("其中利息与费用 / 不明留空","うち利息・手数料・不明なら空欄")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
-            ui.onNodeWithText(text("本金拆分未确认，后续本金余额待核，请补本期本金。","元金内訳が未確定で返済後元金は要確認です。当期の元金を入力してください。")).performScrollTo()
+            ui.onNodeWithText(text("本期本金未知","今回の元金が不明")).performScrollTo()
             shot("$theme-$language-confirm-total-only")
             tapTag("finance-bill-confirm");tapTag("finance-debit-unpaid")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
@@ -255,7 +255,7 @@ class FinancialOutlookFlowTest {
             tapTag("outlook-item-${mixed.funding.single().id}")
             ui.onNodeWithTag("finance-repay-preview").assertExists();tapTag("finance-flow-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
-            ui.onNodeWithTag(mixedTag).assert(hasText(text("另有 1 笔已付款，尚未计入清偿","ほか 1 件は支払済み・返済未反映")))
+            ui.onNodeWithTag(mixedTag).assert(hasText(text("另有 1 笔已付，欠款未减","ほか 1 件は支払済み・残債未反映")))
             tapTag(mixedTag)
             ui.onNodeWithTag("outlook-item-${mixed.funding.single().id}").assertExists()
             ui.onNodeWithTag("outlook-item-${mixed.paid.single().id}").performScrollTo()
@@ -282,7 +282,7 @@ class FinancialOutlookFlowTest {
             val bankGroup="bank-group-2026-10-29-${mixed.key.stableKey}"
             tapTag(bankGroup)
             val paidMember=ui.onNodeWithTag("bank-member-${mixed.paid.single().id}")
-            paidMember.performScrollTo().assertTextContains(text("已付款，尚未计入清偿","支払済み・返済未反映"),substring=true)
+            paidMember.performScrollTo().assertTextContains(text("已付，欠款未减","支払済み・残債未反映"),substring=true)
             ui.onNodeWithTag("bank-day-2026-10-30").assertDoesNotExist()
             shot("$theme-$language-bank-mixed-clearing")
             assertNull(vm.error.value)
@@ -335,13 +335,13 @@ class FinancialOutlookFlowTest {
                     vm.reminderItems.value=listOf(com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"navigation-$month","DEADLINE","$month-10","JPY",null,"navigation",targetAccountId=accountId,targetMonth=month))
                     vm.reminderBook.value=book
                 }
-                ui.waitUntil(10000){vm.reminderBook.value==null && ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText(month))).fetchSemanticsNodes().isNotEmpty()}
+                ui.waitUntil(10000){vm.reminderBook.value==null && ui.onAllNodes(hasTestTag("finance-statement-month") and hasAnyDescendant(hasText("${month.take(4)}年${month.takeLast(2).toInt()}月"))).fetchSemanticsNodes().isNotEmpty()}
                 ui.onNodeWithTag("finance-tab-statement").assertIsSelected()
             }
             tapTag("finance-statement-previous")
             runBlocking{repo.saveAccount(book,"ゆうちょ 更新",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",bank)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==bank&&it.name=="ゆうちょ 更新"}==true}
-            ui.onNodeWithTag("finance-statement-month").assert(hasAnyDescendant(hasText("2026-11")))
+            ui.onNodeWithTag("finance-statement-month").assert(hasAnyDescendant(hasText("2026年11月")))
             assertNull(vm.error.value)
             ui.runOnIdle{vm.navigate("home")}
         }

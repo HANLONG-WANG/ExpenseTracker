@@ -116,10 +116,8 @@ class FinancialProgressFlowTest {
                 ui.runOnIdle{vm.leaveEntry(book,false,"rules")}
                 ui.waitUntil(10000){vm.route.value=="rules"&&!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
             }
-            ui.onNodeWithTag("loan-mode-contract-$fixed").performScrollTo();shot("$theme-$language-fixed")
-            tapTag("analysis-tab-CREDIT_LINE")
-            ui.onNodeWithTag("loan-mode-contract-$line").performScrollTo();shot("$theme-$language-revolving")
-            tapTag("loan-mode-plans")
+            ui.onNodeWithTag("loan-contracts").performScrollTo();shot("$theme-$language-loan-directory")
+            tapTag("loan-plans")
             openFinancialPlan(ui,vm,plan);tapTag("finance-progress-open-$plan")
             ui.onNodeWithTag("finance-progress-$plan").performScrollTo()
             for(amount in listOf("¥800","¥30","¥830","¥50","¥780"))ui.onNode(hasText(amount) and hasAnyAncestor(hasTestTag("finance-progress-$plan"))).assertExists()
@@ -130,6 +128,7 @@ class FinancialProgressFlowTest {
             tapTag("finance-tab-manage");tapTag("finance-manage-contracts")
             ui.onNodeWithTag("finance-contract-$line").performScrollTo()
             for(amount in listOf("¥290","¥10","¥0"))ui.onNode(hasText(amount,substring=true) and hasAnyAncestor(hasTestTag("finance-contract-$line"))).assertExists()
+            ui.onNodeWithTag("finance-contract-$fixed").assertExists()
             shot("$theme-$language-contract")
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(3,snapshot.events.size);assertEquals(1100L,snapshot.balance(snapshot.accounts.first{it.id==loan}));assertEquals(10030L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(20L,snapshot.monthExpense("2026-10"))

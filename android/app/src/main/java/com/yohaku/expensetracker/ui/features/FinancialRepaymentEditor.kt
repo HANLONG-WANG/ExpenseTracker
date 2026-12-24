@@ -543,7 +543,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         Issue("received")
                     }
                     Column(Modifier.anchor("principal")){
-                        YField(word("清偿本金","返済元金")+" · "+account.currency,d.principal,{if(!d.settlePool)update(d.copy(principal=it,enteredComponents=d.enteredComponents+"principal"),follow=follow)},numeric=true,readOnly=d.settlePool)
+                        YField(word("已还本金","返済元金")+" · "+account.currency,d.principal,{if(!d.settlePool)update(d.copy(principal=it,enteredComponents=d.enteredComponents+"principal"),follow=follow)},numeric=true,readOnly=d.settlePool)
                         Issue("principal")
                     }
                     Column(Modifier.anchor("interest")){
@@ -565,7 +565,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 if(sourceCurrency!=s.book.currency)YField(word("付款端费用统计金额","出金側手数料の集計額")+" · "+s.book.currency,d.sourceFeeBase,{update(d.copy(sourceFeeBase=it))},numeric=true)
                 if(!sameCurrency)YField(word("实收或已知组成折合付款币种","受取額・既知内訳の支払通貨換算額")+" · "+sourceCurrency,d.explainedInSource,{update(d.copy(explainedInSource=it))},numeric=true)
                 YField(word("付款核对凭据","支払照合の根拠"),d.paymentEvidence,{update(d.copy(paymentEvidence=it))})
-                Column(Modifier.testTag("finance-repay-clearing-date")) { YDateFields(listOf(YDateField("clearingDate",word("清偿生效日","返済の適用日"),d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(clearingDate=v))},group="clearing") }
+                Column(Modifier.testTag("finance-repay-clearing-date")) { YDateFields(listOf(YDateField("clearingDate",word("还款生效日","返済の適用日"),d.clearingDate)),dateOwner,{dateOwner=it},{_,v->update(d.copy(clearingDate=v))},group="clearing") }
             }
         }
         val assignedTotal=sumAmounts(currency,d.rows.flatMap{listOf(it.principal,it.interest,it.fee)})
@@ -602,7 +602,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         val confirmed=suggestion(a.billId).takeIf{bills.find{b->b.id==a.billId}?.confirmed==true}
                         CreditEvidenceFields(a,account.currency,contractOrder(a.billId),confirmed){v->
                             if(d.singleTarget==true)update(d.copy(rows=listOf(v),principal=v.principal,interest=v.interest,fee=v.fee)) else row(i,v)}
-                        if(d.singleTarget==true && a.credited.isNotBlank())YButton(word("只确认归属，清偿组成待补","帰属のみ確認・返済内訳は保留"),{
+                        if(d.singleTarget==true && a.credited.isNotBlank())YButton(word("只确认还的是这张账单，组成以后补","充当先だけ確認し、内訳は後で補う"),{
                             update(d.copy(rows=listOf(a.copy(principal="",interest="",fee="")),principal="",interest="",fee="",
                                 received="",suggestedReceipt=false,receiptEntered=false,interestDerived=false,confirmationChoice=false,enteredComponents=emptySet()))
                         },Modifier.fillMaxWidth())

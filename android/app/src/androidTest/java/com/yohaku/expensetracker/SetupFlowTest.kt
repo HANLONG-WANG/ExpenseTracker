@@ -201,7 +201,7 @@ class SetupFlowTest {
             assertEquals("JPY",snapshot(id).accounts.single().currency)
             assertEquals(10000L,snapshot(id).accounts.single().openingMinor)
             changeCurrency();capture("currency-$theme-$language")
-            tap(if(language=="zh")"保存账户信息" else "口座情報を保存")
+            tap(if(language=="zh")"保存账户" else "口座を保存")
             ui.waitUntil(10000){snapshot(id).accounts.single().currency=="CNY"}
             val saved=snapshot(id);assertEquals(account,saved.accounts.single().id);assertEquals(1234L,saved.balance(saved.accounts.single()))
             assertTrue(saved.events.isEmpty());assertTrue(saved.postings.isEmpty())
@@ -217,7 +217,7 @@ class SetupFlowTest {
             ui.onNodeWithTag("select-option-種類-$index").performScrollTo().performClick()
             ui.onNodeWithTag("field-口座名").performTextReplacement(type.name)
             ui.onNodeWithTag("field-期首残高").performScrollTo().performTextReplacement("1000")
-            tap("口座情報を保存")
+            tap("口座を保存")
             ui.waitUntil(10000){snapshot(id).accounts.size==index+1}
         }
         ui.onNodeWithTag("setup-next-button").performScrollTo().performClick();waitStep(id,3)
@@ -227,14 +227,14 @@ class SetupFlowTest {
             ui.onNodeWithTag("select-option-種類-$index").performScrollTo().performClick()
             ui.onNodeWithTag("field-口座名").performTextReplacement(type.name)
             ui.onNodeWithTag("field-期首借入残高").performScrollTo().performTextReplacement("2000")
-            tap("口座情報を保存")
+            tap("口座を保存")
             ui.waitUntil(10000){snapshot(id).accounts.size==index+4}
         }
         ui.onNodeWithTag("setup-next-button").performScrollTo().performClick();waitStep(id,4)
         val cash=snapshot(id).accounts.first{it.type==AccountType.CASH.name}
         ui.onNodeWithTag("setup-account-${cash.id}").performScrollTo().performClick()
         ui.onNodeWithTag("field-期首残高").performScrollTo().performTextReplacement("1500")
-        tap("口座情報を保存")
+        tap("口座を保存")
         ui.waitUntil(10000){snapshot(id).accounts.first{it.id==cash.id}.openingMinor==1500L}
         ui.onNodeWithTag("setup-finish-button").performScrollTo().performClick()
         ui.waitUntil(10000){snapshot(id).book.initialized}

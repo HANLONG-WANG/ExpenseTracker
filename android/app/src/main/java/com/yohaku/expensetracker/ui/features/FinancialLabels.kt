@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import com.yohaku.expensetracker.ui.theme.word
 
 @Composable internal fun financeLabel(name:String):String=when(name) {
-    "BILLING_BASE"->word("账户基础账期","口座共通の締日・引落条件")
+    "BILLING_BASE"->word("账单日与扣款日","締日と引落日")
     "SINGLE"->word("一次付","一括払い")
     "INSTALLMENT"->word("分期","分割払い")
     "REVOLVING"->word("循环还款","リボ")
@@ -41,10 +41,10 @@ import com.yohaku.expensetracker.ui.theme.word
     "TOTAL_AMOUNT"->word("直接填总手续费","総手数料を入力")
     "TOTAL_RATE"->word("本金 × 总费率","元金×総料率")
     "PER_HUNDRED_TABLE"->word("按期数查表","回数別の手数料表")
-    "VERIFIED"->word("和实际账单一致","実際の請求と一致")
-    "DIFFERENT"->word("和实际账单不一致","実際の請求と不一致")
+    "VERIFIED"->word("已与账单核对一致","請求と一致")
+    "DIFFERENT"->word("与账单有差异","請求と差異あり")
     "INCOMPLETE"->word("账单拆分没填全，还不能验证","請求の内訳が不完全なため未検証")
-    "UNVERIFIED"->word("还没用实际账单验证","実際の請求では未検証")
+    "UNVERIFIED"->word("未核对账单","請求と未照合")
     else->word("未填写","未入力")
 }
 

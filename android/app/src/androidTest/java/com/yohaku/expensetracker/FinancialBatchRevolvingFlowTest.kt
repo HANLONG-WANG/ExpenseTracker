@@ -92,8 +92,7 @@ class FinancialBatchRevolvingFlowTest {
     }
     private fun convert(x:BatchHistoryFixture,prefix:String):String {
         tap("finance-tab-statement")
-        tap("statement-more")
-        shot("$prefix-stage8-bill-more")
+        shot("$prefix-stage8-bill")
         tap("statement-batch-revolving-2026-12-10")
         ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("batch-revolving-fee"))).performScrollTo().performTextReplacement("0")
         tap("batch-revolving-preview");tap("batch-revolving-record")

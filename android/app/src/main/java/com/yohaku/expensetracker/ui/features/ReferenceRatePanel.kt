@@ -137,4 +137,4 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
     YToggle(word("自动获取参考汇率","参考レートを自動取得"),automatic,{v->scope.launch{service.store.setAutomaticReferenceRates(v)}},Modifier.testTag("rates-automatic"),
         info=word("只发送币种和日期，不发送个人账目。关闭后仍可手动刷新。","送信するのは通貨と日付だけで、家計の内容は送りません。オフでも手動で更新できます。"))
 }
-@Composable private fun currencyName(code:String)=when(code){"JPY"->word("日元","日本円");"CNY"->word("人民币","人民元");else->word("美元","米ドル")}
+@Composable internal fun currencyName(code:String)=when(code){"JPY"->word("日元","日本円");"CNY"->word("人民币","人民元");else->word("美元","米ドル")}

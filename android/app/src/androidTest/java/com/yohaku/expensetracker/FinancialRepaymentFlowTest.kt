@@ -98,7 +98,7 @@ class FinancialRepaymentFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("accounts")};tapTag("account-$card");tapTag("finance-tab-statement");tapTag("statement-bill-$first")
             ui.onNodeWithTag("period-amount-status-$first").assertTextEquals(text("金额已确认","金額確定"))
-            ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付款","未払い"))
+            ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付","未払い"))
             ui.onNodeWithTag("finance-pay-bill-$first").performScrollTo();shot("$theme-$language-statement-repayment-actions")
             tapTag("finance-pay-bill-$first");shot("$theme-$language-overdue-first-step");tapTag("finance-debit-as-shown")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
@@ -293,7 +293,7 @@ class FinancialRepaymentFlowTest {
 
             capture("important-payment-bill:$card:$due:$bank:JPY","important")
             ui.runOnIdle{vm.navigate("accounts")};capture("account-$card","accounts-overdue");tapTag("account-$card")
-            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("2026-10-27 · MUFG")))
+            ui.onNodeWithTag("finance-overview-next").assert(hasAnyDescendant(hasText("10/27 · MUFG")))
             ui.onNodeWithTag("finance-overview-next").assert(!hasAnyDescendant(hasText(due,substring=true)))
             capture("finance-overdue","overview-group")
             capture("event-$expense","credit-expense")
@@ -626,7 +626,7 @@ class FinancialRepaymentFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.financialLedgerReview.value==null&&snapshot().repayments.isNotEmpty()}
             assertEquals(9900L,snapshot().balance(snapshot().accounts.first{it.id==bank}));assertEquals(0L,snapshot().balance(snapshot().accounts.first{it.id==loan}));assertEquals(2,snapshot().events.size)
-            tapTag("finance-edit-repayment-$existing");tapTag("finance-repay-details")
+            tapTag("finance-repayment-$existing");tapTag("finance-edit-repayment-$existing");tapTag("finance-repay-details")
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("20100")
             textField(text("平台实际收到","返済先の実受取額")+" · CNY").assertTextEquals("1010.00")
             textField(text("利息及平台费用统计合计","利息・返済先手数料の集計合計")+" · JPY").assertTextEquals("200")

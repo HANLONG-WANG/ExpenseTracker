@@ -79,7 +79,7 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val base = input.billingBaseId?.let { id ->
         require(input.mode != FinanceMode.FIXED_LOAN)
         requireNotNull(state.finance.storedRules.billingBase(accountId,input.effectiveFrom)?.takeIf{it.id==id}){
-            "基础账期版本已变化，请按生效日重新选择 / 共通条件の版が変わりました。適用日を確認してください"
+            "账户的账单日设置已变化，请重新选择 / 口座の締日設定が変わりました。選び直してください"
         }
     }
     val stored = input.copy(id=id())

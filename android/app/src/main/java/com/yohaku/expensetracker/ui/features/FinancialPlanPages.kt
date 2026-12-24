@@ -66,7 +66,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit) {
+@Composable internal fun FinancialPlanPeriod(s:BookSnapshot,finance:FinancialGraph,plan:FinancialPlanEntity,bill:FinancialBillEntity,vm:AppViewModel,onPay:(String)->Unit,onConfirm:(String)->Unit,onRecord:(EventEntity)->Unit,onPayment:(EventEntity)->Unit,onPlan:()->Unit,onCompare:()->Unit,onHistory:()->Unit,onReconcile:(String)->Unit,onRecalculate:()->Unit) {
     val currency=Currency.valueOf(plan.currency)
     val t=LocalYohaku.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -90,7 +90,7 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}?.let{ReviewWarning(confirmationReason(it),Modifier.testTag("period-stale-${bill.id}"))}
         if(bill.confirmed&&bill.principalMinor==null)ReviewWarning(financialIssueName("plan.confirmedPrincipal"))
-        summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->FinancialBillPayment(s,row,onPay,onPayment,"period",docked=true)}
+        summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->FinancialBillPayment(s,row,onPay,onPayment,"period",docked=true,onRecalculate=onRecalculate.takeIf{stale&&plan.active&&plan.termsJson!=null})}
         summary.currentRemainders(finance,bill.id).forEach{r->
             YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)},arrow=true)
         }

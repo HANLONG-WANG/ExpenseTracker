@@ -21,13 +21,14 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.encodeToString
 
-@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={},onAll:()->Unit={},onRisk:(String)->Unit={}) {
+@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={},onAll:()->Unit={},onRisk:(String)->Unit={},menu:(@Composable ()->Unit)?=null) {
     val graph by vm.financialState.collectAsStateWithLifecycle()
     val readFailure by vm.financialReadFailure.collectAsStateWithLifecycle()
     val finance=graph?.takeIf{it.book.id==s.book.id}
     var path by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).copy(planId=null,periodId=null).path)}
     val destination=FinancialDestination.from(path)
     val tab=destination.path
+    // Reached from the overview, so Back returns there instead of leaving the account.
     var fromOverview by rememberSaveable(account.id){mutableStateOf(false)}
     var pageReturn by rememberSaveable(s.book.id,account.id){mutableStateOf("manage")}
     var selectedPlan by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).planId)}
@@ -128,15 +129,22 @@ import kotlinx.serialization.encodeToString
         head()
         Column(Modifier.padding(pageContentPadding())) {
             FinancialAccountBar(account.name,(if(selectedPeriod!=null)word("期次明细","各回の明細")else if(selectedPlan!=null)word("计划详情","プラン詳細")else if(editMode!=null || resume?.kind=="RULE")financialTaskLabel("manage/rules")else if(destination.page!=null)financialTaskLabel(tab)else null),::back,
-                info=if(tab=="manage/rules")word("≈ 表示预计，实际扣款以平台账单为准。没有规则时只展示已知安排。","≈ は予測で、実際の引落しは明細で確定します。条件がない場合は既知の予定だけを表示します。")else null)
-            if(tab!="overview")FinancialTaskTabs(if(periodReturn=="statement"||planReturn=="statement")"statement"else destination.tab){navigate(it);editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null;vm.financialRuleReview.value=null}
+                info=if(tab=="manage/rules")word("≈ 表示预计，实际扣款以平台账单为准。","≈ は予測で、実際の引落しは明細で確定します。")else null,
+                action=menu.takeIf{destination.page==null&&selectedPlan==null&&editMode==null&&resume?.kind!="RULE"})
+            FinancialTaskTabs(if(periodReturn=="statement"||planReturn=="statement")"statement"else destination.tab){
+                // The bills tab opens on the month that is actually due next.
+                if(tab=="overview"){fromOverview=true;if(it=="statement")finance?.let{f->
+                    s.financialAccountSummary(f,account.id,vm.today.value.toString(),f.plans.filter{p->vm.repository.financialPredictionStale(s,f,p)}.map{p->p.id}.toSet()).nextDate?.let{d->statementMonth=d.take(7)}
+                }}
+                navigate(it);editMode=null;resumedDraft=null;limitRuleReturn=null;limitDraftReturn=null;vm.financialRuleReview.value=null}
         }
         Spacer(Modifier.height(when(LocalYohaku.current.id){"journal"->14.dp;"objects"->16.dp;else->12.dp}))
         // Do not measure a restored scroll position against the temporary loading placeholder.
         if(finance==null) {
             Column(Modifier.padding(pageContentPadding())) {
-                YText(readFailure?:word("正在读取金融资料…","金融情報を読込中…"),12,Modifier.testTag(if(readFailure==null)"finance-loading"else "finance-load-failure"))
-                YButton(word("重新读取","再読込"),vm::retryRead)
+                val failure=readFailure
+                if(failure==null)YProgress(Modifier.testTag("finance-loading"))
+                else ReadFailure(word("财务资料读取失败","お金の情報を読み込めません"),failure,vm::retryRead)
             }
             return@screen
         }
@@ -168,13 +176,13 @@ import kotlinx.serialization.encodeToString
     if(tab=="overview") {
         fun openTask(target:String){fromOverview=true;navigate(target)}
         FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{movementTarget=vm.repository.json.encodeToString<RepaymentAnchor>(it);movement="repay-anchor"},
-            {openTask("plans")},onRecord,{navigate("manage/contracts")},onAll,onRisk,{openTask("manage")},
+            {openTask("plans")},onRecord,{navigate("manage/contracts",returnTo="overview")},onAll,onRisk,
             {debtReason=it},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")})
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
     }else if(tab=="statement") {
-        FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"})
+        FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"},onToDo={navigate("overview")})
     }else if(tab=="manage/limits") {
-        if(limitRuleReturn!=null)YButton(word("返回规则草稿","条件の下書きへ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
+        if(limitRuleReturn!=null)YButton(word("返回计算规则","計算条件へ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm,onRecord)
     }else if(tab=="manage/rules") {
         AccountBaseVersions(s,account,finance,vm)
@@ -187,13 +195,16 @@ import kotlinx.serialization.encodeToString
                     YText(financeLabel(mode.name),t.type.section,Modifier.weight(1f))
                     YLink(if(rule==null)word("填写","設定")else word("修改","変更"),{ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-edit-${mode.name}"),arrow=true)
                 }
-                if(rule==null)YText(word("还没填写","未設定"),t.type.body,color=t.muted)
+                if(rule==null)YText(word("未设置","未設定"),t.type.body,color=t.muted)
                 else {
-                    YText(word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),t.type.body,number=true)
+                    billingSummary(rule.billing)?.let{YText(it,t.type.body)}
+                    YText(word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),t.type.label,color=t.muted,number=true)
                     FinancialReadiness(rule.readiness())
                     finance.repeatedRuleDeviation(rule.id)?.let{deviation->
                         val label=when(deviation.amount){ComparedAmount.FEE->word("费用","手数料");ComparedAmount.PRINCIPAL->word("本金","元金");ComparedAmount.TOTAL->word("合计","合計")}
-                        ReviewWarning(word("连续两期实际账单和预计不同，本期${label}差 ${Money(Currency.valueOf(account.currency),deviation.minor).display()}。检查取整和计息设置。","2回続けて実際の請求と予測が違います。今回の${label}の差は ${Money(Currency.valueOf(account.currency),deviation.minor).display()} です。端数処理と計息の設定を確認してください。"))
+                        val amount=(if(deviation.minor>0)"+"else "")+Money(currency,deviation.minor).display()
+                        YLink(if(deviation.minor>0)word("${label}连续两期比预计多，本期 $amount","${label}が2回続けて予測より多い・今回 $amount")else word("${label}连续两期比预计少，本期 $amount","${label}が2回続けて予測より少ない・今回 $amount"),
+                            {ruleSourceDate=null;editMode=mode.name},Modifier.testTag("finance-deviation-${mode.name}"),arrow=true)
                     }
                     YText(financeLabel(finance.ruleValidationStatus(rule.id)),t.type.label,Modifier.testTag("finance-validation-${rule.id}"),color=t.muted)
                 }
@@ -214,7 +225,7 @@ import kotlinx.serialization.encodeToString
                 YLink(if(historyVersion==version.id)word("收起","閉じる")else word("查看条件","条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id},Modifier.testTag("finance-rule-version-${version.id}"))
                 if(historyVersion==version.id) {
                     val definition=version.definition()
-                    definition.billingBaseId?.let{id->YText(word("沿用账户账期","口座共通の条件を使用")+" · "+word("第${finance.storedRules.single{it.id==id}.version}版","第${finance.storedRules.single{it.id==id}.version}版"),LocalYohaku.current.type.label)}
+                    definition.billingBaseId?.let{id->YText(word("沿用账户的账单日设置","口座の締日設定を使用")+" · "+word("第${finance.storedRules.single{it.id==id}.version}版","第${finance.storedRules.single{it.id==id}.version}版"),LocalYohaku.current.type.label)}
                     FinancialRuleFacts(definition,s,finance.bills)
                     BillingExample(definition.billing,definition.effectiveFrom)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
@@ -225,28 +236,40 @@ import kotlinx.serialization.encodeToString
             }}}
         }
     }else if(tab=="manage/contracts") {
-        YButton(word("＋ 记录实际借入","＋ 実際の借入を記録"),{movementTarget=null;movement="borrow"},Modifier.testTag("finance-add-borrowing"),primary=true,enabled=!busy)
-        YButton(word("补充期初合同","期首契約を補完"),{movementTarget=null;movement="opening"},Modifier.testTag("finance-add-opening-contract"),enabled=!busy)
+        YButton(word("记录借入","借入を記録"),{movementTarget=null;movement="borrow"},Modifier.testTag("finance-add-borrowing"),primary=true,enabled=!busy)
+        YButton(word("补充记账前的借款","記録開始前の借入を追加"),{movementTarget=null;movement="opening"},Modifier.testTag("finance-add-opening-contract"),enabled=!busy)
         finance.contracts.filter{it.accountId==account.id}.forEach{c->Panel(Modifier.testTag("finance-contract-${c.id}")) {
-            YText(c.name,18);YText(financeLabel(c.mode)+" · "+c.date,11)
+            val linked=finance.contractPlans.any{it.contractId==c.id}
+            val editable=c.fundingEventId==null||s.events.firstOrNull{it.id==c.fundingEventId}?.deletedAt==null
+            fun link(){if(savedContract!=c.id)createdPlan=null;contractLink=c.id}
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){YText(c.name,18);YText(financeLabel(c.mode)+" · "+md(c.date),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)}
+                YMenuButton(word("${c.name} 的更多操作","${c.name} のその他の操作"),listOfNotNull(
+                    YMenuItem(word("编辑","編集"),"finance-edit-contract-${c.id}",enabled=!busy){movementTarget=c.id;movement=if(c.fundingEventId==null)"opening"else "borrow"}.takeIf{editable},
+                    YMenuItem(word("关联计划","プランを関連付け"),"finance-relink-contract-${c.id}",enabled=!busy){link()}.takeIf{linked}).ifEmpty{return@Row},Modifier.testTag("finance-contract-menu-${c.id}"))
+            }
             FinancialContractFacts(s,finance,c)
-            if(savedContract==c.id&&createdPlan!=null&&finance.contractPlans.none{it.planId==createdPlan&&it.contractId==c.id})YText(word("计划已保存，尚未关联","プランは保存済み・未関連です"),12,color=LocalYohaku.current.accent)
+            if(savedContract==c.id&&createdPlan!=null&&finance.contractPlans.none{it.planId==createdPlan&&it.contractId==c.id})YText(word("计划已保存，还没关联到这份合同","プランは保存済みですが、この契約に未関連です"),12,color=LocalYohaku.current.accent)
             val funding=c.fundingEventId?.let{id->s.events.firstOrNull{it.id==id}}
-            if(funding?.deletedAt!=null)YText(word("借入记录已在回收站；独立还款和合同资料仍保留。","借入記録はごみ箱にあります。独立した返済・契約情報は保持しています。"),11,color=LocalYohaku.current.warm)
+            if(funding?.deletedAt!=null)YText(word("借入记录在回收站，合同和还款仍保留。","借入記録はごみ箱にあります。契約と返済は残っています。"),12,color=LocalYohaku.current.warm)
             YActionRow {
-                if(c.fundingEventId==null||funding?.deletedAt==null)YButton(word("编辑合同 / 借入","契約・借入を編集"),{movementTarget=c.id;movement=if(c.fundingEventId==null)"opening"else "borrow"},enabled=!busy)
-                YButton(word("关联已有计划","既存プランを関連付け"),{if(savedContract!=c.id)createdPlan=null;contractLink=c.id},Modifier.testTag("finance-link-contract-${c.id}"),enabled=!busy)
-                YButton(word("对这份合同还款","この契約へ返済"),{movementTarget=c.id;movement="repay-contract"},Modifier.testTag("finance-repay-contract-${c.id}"),enabled=!busy)
+                YButton(word("还款","返済する"),{movementTarget=c.id;movement="repay-contract"},Modifier.testTag("finance-repay-contract-${c.id}"),enabled=!busy)
+                if(!linked)YButton(word("关联计划","プランを関連付け"),{link()},Modifier.testTag("finance-link-contract-${c.id}"),enabled=!busy)
             }
         }}
     }else if(tab=="manage/records") {
-        YButton(word("＋ 记录实际还款","＋ 実際の返済を記録"),{movementTarget=null;movement="repay-unassigned"},Modifier.testTag("finance-add-repayment"),primary=true,enabled=!busy)
-        s.repayments.filter{it.debtAccountId==account.id}.mapNotNull{p->s.visibleEvents.firstOrNull{it.id==p.eventId}?.let{it to p}}.sortedByDescending{it.first.date}.forEach{(e,p)->Panel {
-            YText(e.date,14);FinancialRepaymentFacts(s,e,p,vm)
-            YButton(word("核对 / 编辑还款","返済を確認・編集"),{movementTarget=e.id;movement="repay-edit"},Modifier.testTag("finance-edit-repayment-${e.id}"),enabled=!busy)
-        }}
+        YButton(word("记录还款","返済を記録"),{movementTarget=null;movement="repay-unassigned"},Modifier.fillMaxWidth().testTag("finance-add-repayment"),primary=true,enabled=!busy)
         val unallocated=s.repaymentPrincipalNeedingAllocation(finance,account.id)
-        if(unallocated!=0L)YText(word("还没算到具体期次的已还本金：","充当先が未定の返済元金：")+Money(currency,unallocated).display(),12,color=LocalYohaku.current.warm)
+        if(unallocated!=0L)YText(word("已还本金中未分配：","返済元金の未割当て：")+Money(currency,unallocated).display(),12,color=LocalYohaku.current.warm)
+        if(s.repayments.none{it.debtAccountId==account.id&&it.eventId in s.visibleById})YEmpty(word("还没有还款记录","返済の記録はまだありません"),inline=true)
+        s.repayments.filter{it.debtAccountId==account.id}.mapNotNull{p->s.visibleEvents.firstOrNull{it.id==p.eventId}?.let{it to p}}.sortedByDescending{it.first.date}.forEach{(e,p)->
+            var open by rememberSaveable(e.id){mutableStateOf(false)}
+            val state=if(p.legacyPending||p.principalMinor==null)word("欠款未减","残債未反映")else word("已减欠款","残債に反映済み")
+            YDisclosure(e.date+" · "+s.accountMoney(e).display(),open,{open=!open},toggleTag="finance-repayment-${e.id}",summary=state){
+                FinancialRepaymentFacts(s,e,p,vm)
+                YButton(word("编辑","編集"),{movementTarget=e.id;movement="repay-edit"},Modifier.testTag("finance-edit-repayment-${e.id}"),enabled=!busy)
+            }
+        }
     }else if(tab=="manage") {
         val today by vm.today.collectAsStateWithLifecycle()
         val candidates=remember(s,finance,today,account.id){
@@ -259,15 +282,16 @@ import kotlinx.serialization.encodeToString
         }
         var choosing by rememberSaveable{mutableStateOf(false)}
         if(candidates.isNotEmpty())YButton(word("更改付款方式","支払方法を変更"),{choosing=true},Modifier.testTag("finance-overview-compare"))
-        if(choosing)YSheet(word("选择付款安排","支払予定を選択"),{choosing=false}){
+        if(choosing)YSheet(word("更改哪一笔？","どの支払を変更しますか？"),{choosing=false}){
             candidates.forEach{row->
-                FinancialCompactRow(row.plan.name,listOf(row).cashLabel(currency),row.bill.date,"finance-compare-candidate-${row.plan.id}"){
+                FinancialCompactRow(row.plan.name,listOf(row).cashLabel(currency),md(row.bill.date),"finance-compare-candidate-${row.plan.id}"){
                     choosing=false;arrangementPlan=row.plan.id
                 }
             }
         }
-        val pages=if(account.type==AccountType.LOAN.name)listOf("contracts","records","rules","limits","history","drafts") else listOf("records","rules","limits","history","drafts")
-        pages.forEach{id->FinancialDirectoryRow(id,financialTaskLabel("manage/$id")){navigate("manage/$id")}}
+        val drafts by remember(s.book.id,account.id){vm.repository.db.financialDao().drafts(s.book.id,account.id)}.collectAsStateWithLifecycle(emptyList())
+        val pages=listOfNotNull("contracts".takeIf{account.type==AccountType.LOAN.name},"records","rules","limits","history","drafts".takeIf{drafts.isNotEmpty()})
+        pages.forEach{id->FinancialDirectoryRow(id,financialTaskLabel("manage/$id")+if(id=="drafts")" · ${drafts.size}"else ""){navigate("manage/$id")}}
     }else if(tab=="manage/drafts") {
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},alwaysExpanded=true)
     }else if(tab=="manage/history") {
@@ -286,28 +310,26 @@ import kotlinx.serialization.encodeToString
             }
         }
         FinancialBatchHistoryList(s.book.id,account.id,vm,{id->navigate("plans");selectedPlan=id;planReturn="manage/history"})
-        FinancialDirectoryRow("history-rules",word("计算规则的版本","計算条件の履歴")){history=true;navigate("rules",returnTo="manage/history")}
-        FinancialDirectoryRow("history-limits",word("额度设置的版本","利用枠設定の履歴")){navigate("limits",returnTo="manage/history")}
+        FinancialDirectoryRow("history-rules",word("计算规则的修改","計算条件の変更")){history=true;navigate("rules",returnTo="manage/history")}
+        FinancialDirectoryRow("history-limits",word("额度设置的修改","利用枠設定の変更")){navigate("limits",returnTo="manage/history")}
         finance.plans.filter{it.accountId==account.id&&it.mode!="SINGLE"}.forEach{plan->
-            FinancialDirectoryRow(plan.id,word("${plan.name} 的版本","${plan.name} の履歴"),"finance-plan-history-${plan.id}"){planHistory=plan.id}
+            FinancialDirectoryRow("history-plan",plan.name,"finance-plan-history-${plan.id}"){planHistory=plan.id}
         }
     }else if(tab=="plans") {
-        val plans=finance.plans.filter{it.accountId==account.id&&it.active&&it.mode!="SINGLE"}
+        val plans=finance.plans.filter{it.accountId==account.id&&it.active&&(it.mode!="SINGLE"||it.origin=="OPENING")}
         if(selectedPlan==null) {
             YButton(word("添加还款安排","返済予定を追加"),{addArrangement=true},Modifier.testTag("finance-add-arrangement"),primary=true,enabled=!busy)
-            if(plans.isEmpty())YEmpty(word("暂无多期计划；一次付消费请在账单页查看。","複数回の予定はありません。一括払いの利用は請求ページで確認できます。"))
+            if(plans.isEmpty())YEmpty(word("暂无分期或循环计划","分割・リボの予定はありません"))
             plans.forEach{plan->FinancialPlanSummary(s,finance,plan,vm,{selectedPlan=plan.id})}
-        val archived=finance.plans.filter{it.accountId==account.id&&!it.active&&it.origin!="POOL_MEMBER"&&it.mode!="SINGLE"}
-        if(archived.isNotEmpty()) {
-            YDisclosure(word("已停用的计划","終了したプラン"),archivedPlans,{archivedPlans=!archivedPlans},summary=word("${archived.size} 个","${archived.size} 件"),toggleTag="finance-archived-open") {
-                archived.forEach{p->FinancialDirectoryRow(p.id,p.name+" · "+financeLabel(p.mode),"finance-archived-${p.id}"){selectedPlan=p.id}}
+            val archived=finance.plans.filter{it.accountId==account.id&&!it.active&&it.origin!="POOL_MEMBER"&&it.mode!="SINGLE"}
+            if(archived.isNotEmpty())YDisclosure(word("已替换的计划","置き換え済みの予定"),archivedPlans,{archivedPlans=!archivedPlans},toggleTag="finance-archived-open",summary=archived.size.toString()){
+                archived.forEach{p->FinancialCompactRow(p.name,"",financeLabel(p.mode),"finance-archived-${p.id}"){selectedPlan=p.id}}
             }
-        }
         } else finance.plans.firstOrNull{it.id==selectedPlan}?.let{plan->
             val bill=finance.bills.firstOrNull{it.id==selectedPeriod&&it.planId==plan.id}
             if(bill!=null)StatementEvidenceLink(vm,StatementImportSeed(s.book.id,account.id,
                 "",month=bill.date.take(7),paymentDate=bill.date,billId=bill.id))
-            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it})
+            if(bill!=null)FinancialPlanPeriod(s,finance,plan,bill,vm,{movementTarget=it;movement="repay-bill"},{confirming=it},onRecord,onPayment={movementTarget=it.id;movement="repay-edit"},onPlan={planReturn=periodReturn?:planReturn;periodReturn=null;selectedPeriod=null},onCompare={arrangementPlan=plan.id},onHistory={planHistory=plan.id},onReconcile={reconciliationPlan=it},onRecalculate={recalculate(plan)})
             else FinancialPlanDetail(s,finance,plan,vm,{selectedPeriod=it},{planHistory=it},{poolPaymentPlan=it},{arrangementPlan=it},
                 {recalculate(plan)},{reconciliationParents=emptyList();reconciliationPlan=it})
         }
@@ -363,7 +385,7 @@ import kotlinx.serialization.encodeToString
     if(showAmountStatus)YText(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测","予測"),t.type.label,color=t.accent)
     RecordFacts(listOfNotNull(word("合计","合計") to (if(bill.hasUnknownPredictedFee())word("未知（手续费没填）","不明（手数料未入力）")else Money(currency,bill.totalMinor).display()),
         word("本金","元金") to (money(bill.principalMinor)?:unknown),word("息费","利息・手数料") to (money(bill.feeMinor)?:unknown),
-        bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来的预测","元の予測") to money(it)+" · "+bill.predictedDate}))
+        bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来的预测","元の予測") to money(it)+bill.predictedDate?.let{d->" · "+d}.orEmpty()}))
 }
 
 @Composable internal fun FinancialBillConfirmationEditor(s:BookSnapshot,accountId:String,bill:FinancialBillEntity,currency:Currency,vm:AppViewModel,onClose:()->Unit,initial:KnownBillDraft?=null) {
@@ -402,7 +424,7 @@ import kotlinx.serialization.encodeToString
             val paid=beforeOutstanding.paidPrincipalMinor!=0L||beforeOutstanding.paidFeeMinor!=0L
             fun change(before:Long,after:Long)=if(before==after)Money(currency,after).display()else Money(currency,before).display()+" → "+Money(currency,after).display()
             YText(word("第${r.bill.number}期","第${r.bill.number}回")+" · "+if(r.original.date==r.bill.date)r.bill.date else r.original.date+" → "+r.bill.date,t.type.body,number=true)
-            YText(change(r.original.totalMinor,r.bill.totalMinor),t.type.section+4,Modifier.testTag("finance-bill-result"),number=true)
+            YText(change(r.original.totalMinor,r.bill.totalMinor),t.type.section+4,Modifier.testTag("finance-bill-total"),number=true)
             val unset=word("未定","未定")
             fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
             RecordFacts(listOfNotNull((word("扣掉已还后的待付","返済済みを引いた未払額") to change(beforeOutstanding.totalMinor,afterOutstanding.totalMinor)).takeIf{paid},
