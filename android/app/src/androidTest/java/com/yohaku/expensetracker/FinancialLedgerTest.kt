@@ -97,7 +97,7 @@ class FinancialLedgerTest {
             assertEquals(349L,s.monthExpense("2026-10"));assertEquals(1,s.events.size)
             assertEquals(1,s.accounts.count{it.currency=="CNY"});assertTrue(s.accounts.filter{it.currency=="CNY"}.all{it.type==AccountType.LOAN.name})
             val saved=s.repayments.single();assertEquals(pending,repo.json.decodeFromString<FinancialRepaymentInput>(saved.originalInputJson))
-            assertEquals(0L,s.unallocatedRepaymentPrincipal(loan))
+            assertEquals(0L,s.repaymentPrincipalNeedingAllocation(repo.financialReviewState(book).finance,loan))
             val other=repo.createBook("別",Currency.JPY)
             assertThrows(IllegalArgumentException::class.java){runBlocking{repo.previewRepayment(other,pending)}}
             Unit

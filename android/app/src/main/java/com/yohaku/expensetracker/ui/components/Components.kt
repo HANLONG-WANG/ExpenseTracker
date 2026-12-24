@@ -82,7 +82,7 @@ import java.time.YearMonth
 /** Provided by forms whose inline calendar shares space with other editors. */
 internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
 
-@Composable fun YField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,numeric:Boolean=false,multiline:Boolean=false,emphasizeAmount:Boolean=false,amountSymbol:String="¥",displayLabel:String=label,compactNumber:Boolean=false,readOnly:Boolean=false,expressionCurrency:com.yohaku.expensetracker.domain.model.Currency?=null,inputTag:String="field-"+label,placeholder:String?=null,info:String?=null,labelAccessory:(@Composable ()->Unit)?=null) {
+@Composable fun YField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,numeric:Boolean=false,multiline:Boolean=false,emphasizeAmount:Boolean=false,amountSymbol:String="¥",displayLabel:String=label,compactNumber:Boolean=false,readOnly:Boolean=false,expressionCurrency:com.yohaku.expensetracker.domain.model.Currency?=null,inputTag:String="field-"+label,placeholder:String?=null,info:String?=null,labelAccessory:(@Composable ()->Unit)?=null,labelHidden:Boolean=false) {
     val dismissCalendar=LocalDismissFieldCalendar.current
     var focused by remember{mutableStateOf(false)}
     var editing by androidx.compose.runtime.saveable.rememberSaveable(stateSaver=androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value)) }
@@ -106,7 +106,8 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
     }
     val inset=if(emphasizeAmount)Modifier.padding(start=if(objects)14.dp else 13.dp,end=if(objects||expression)56.dp else 13.dp,top=if(objects)14.dp else 13.dp,bottom=if(journal)15.dp else 14.dp) else if(objects)Modifier.padding(start=12.dp,end=if(multiline)12.dp else 31.dp,top=14.dp,bottom=14.dp) else if(journal)Modifier.padding(start=2.dp,end=2.dp,top=12.dp,bottom=9.dp) else Modifier.padding(top=13.dp,bottom=14.dp)
     Column(modifier.fillMaxWidth().testTag("field-group-"+label),verticalArrangement=Arrangement.spacedBy(if(journal)6.dp else if(objects)9.dp else 10.dp)) {
-        if(labelAccessory==null)FieldLabel(displayLabel,inkMark=true,info=info)
+        if(labelHidden)Unit
+        else if(labelAccessory==null)FieldLabel(displayLabel,inkMark=true,info=info)
         else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             FieldLabel(displayLabel,Modifier.weight(1f),inkMark=true,info=info)
             labelAccessory()

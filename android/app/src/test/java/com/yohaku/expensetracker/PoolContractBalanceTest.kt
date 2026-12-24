@@ -77,4 +77,34 @@ class PoolContractBalanceTest {
         assertNotNull(issue(paid.repay("payoff","2026-12-18",186000,1607,revision=2)))
         assertNotNull(issue(paid.repay("payoff","2026-12-17",186062,1545,revision=2)))
     }
+
+    @Test fun settlingThePoolReplacesTheInterestPredictedForThePeriodInProgress() {
+        val before=ledger(first)
+        val f=saved(before,emptyMap())
+        val settlement=before.poolSettlement(f,loan.id,before.statementRows(f,f.plans,emptySet(),"2026-12-18"),"2026-12-18")!!
+        assertEquals(186062L,settlement.principalMinor)
+        val part=settlement.split(1545,0).single()
+        assertEquals(PoolSettlementBill(bill.id,0,1545,0,1533),part);assertTrue(part.replacesCharge)
+        fun paid(principal:Long)=before.repay("payoff","2026-12-18",principal,1545,listOf(share("payoff",bill.id,null,0,1545).copy(finalBillFeeMinor=1545))).let{s->
+            s.copy(repayments=s.repayments.map{it.copy(paymentType=RepaymentType.SETTLEMENT.name)})}
+        assertTrue(paid(186062).billOutstanding(bill).settled)
+        val input=Json.decodeFromString<FinancialPredictionInput>(f.plans.single().termsJson!!)
+        fun shares(s:BookSnapshot)=input.withSettlementShare(s,f.copy(repayments=s.repayments,repaymentAllocations=s.repaymentAllocations),"payoff","2026-12-20").pool!!.unallocatedShares
+        assertEquals(mapOf("payoff" to 186062L),shares(paid(186062)))
+        // Only the exact rest of the pool is assigned without asking.
+        assertTrue(shares(paid(180000)).isEmpty())
+    }
+
+    @Test fun declaredPoolPrincipalStaysDeclaredWhileThatPaymentIsUnchanged() {
+        val s=ledger(first).repay("early","2026-12-05",1540,0)
+        val f=saved(s,mapOf("early" to 1540L))
+        fun graph(s:BookSnapshot)=f.copy(contracts=s.contracts,repayments=s.repayments,repaymentAllocations=s.repaymentAllocations)
+        assertEquals(0L,s.repaymentPrincipalNeedingAllocation(f,loan.id))
+        // A later payment makes the forecast stale but leaves the earlier share as declared.
+        val next=s.repay("late","2026-12-18",182891,0)
+        assertNotNull(predictionEvidenceIssue(next,graph(next),f.plans.single(),true))
+        assertEquals(mapOf("late" to 182891L),next.unallocatedPrincipalByPayment(graph(next),loan.id))
+        val edited=s.repay("early","2026-12-05",2000,0,revision=2)
+        assertEquals(mapOf("early" to 2000L),edited.unallocatedPrincipalByPayment(graph(edited),loan.id))
+    }
 }

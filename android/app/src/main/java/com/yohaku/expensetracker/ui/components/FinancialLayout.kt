@@ -133,7 +133,7 @@ import com.yohaku.expensetracker.ui.theme.*
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             YText(name,13)
-            YText(detail,t.type.label,color=t.muted)
+            if(detail.isNotEmpty())YText(detail,t.type.label,color=t.muted)
         }
         YText(amount,14,number=true)
         YText(if(t.id=="objects")"▸"else"→",12,color=t.accent)

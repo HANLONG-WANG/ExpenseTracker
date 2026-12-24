@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.data.repository.repaymentSuggestion
 import com.yohaku.expensetracker.data.repository.FinancialStatementRow
+import com.yohaku.expensetracker.data.repository.PoolSettlement
 import com.yohaku.expensetracker.data.repository.RepaymentScope
 import com.yohaku.expensetracker.data.db.EventEntity
 import kotlinx.serialization.Serializable
@@ -30,7 +31,9 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
     val explainedInSource:String="",val paymentEvidence:String="",val receiptEntered:Boolean=false,
     val platformDate:String?=null,val cashOnly:Boolean=false,val periodOnly:Boolean=false,val enteredComponents:Set<String> = emptySet(),val eventRevision:Int?=null,val requestVersion:Int?=null,
     val suggestion:RepaymentSuggestionSnapshot?=null,
-    val allocationsEdited:Boolean=false,val paidManual:Boolean?=null,val dateManual:Boolean=false
+    val allocationsEdited:Boolean=false,val paidManual:Boolean?=null,val dateManual:Boolean=false,
+    // Paying a whole pool off: bills follow the pool's remaining debt and the charge actually collected.
+    val settlePool:Boolean=false
 ) {
     fun snapshot(basis:String)=RepaymentSuggestionSnapshot(basis,paid,principal,interest,fee,rows)
     val paidEdited get()=paidManual?:(suggestion?.paid!=paid)
@@ -38,20 +41,20 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
     fun reallocated(fresh:RepaymentDraft)=copy(paid=if(paidEdited || debitObserved || existing!=null)paid else fresh.paid,
         principal=fresh.principal,interest=fresh.interest,fee=fresh.fee,rows=fresh.rows,singleTarget=fresh.singleTarget,
         interestManual=fresh.interestManual,interestDerived=fresh.interestDerived,enteredComponents=emptySet(),
-        requestVersion=fresh.requestVersion,suggestion=fresh.suggestion,allocationsEdited=false)
+        requestVersion=fresh.requestVersion,suggestion=fresh.suggestion,allocationsEdited=false,settlePool=false)
     // Automatic receipt is display-only until the user attests the split. Keeping it out of
     // received preserves the partial-payment and joint-period inference paths.
     val manualReceipt get()=receiptEntered || received.isNotBlank()
     fun receipt(currency:Currency):String = when {
         manualReceipt->received
-        periodOnly || rows.isEmpty()->""
+        periodOnly || rows.isEmpty()&&!settlePool->""
         else->sumAmounts(currency,listOf(principal,interest,fee))
     }
     fun allocate(selected:List<AllocationDraft>,currency:Currency,reset:Boolean=false):RepaymentDraft {
         val locked=if(reset)emptySet() else enteredComponents
         fun column(name:String,old:String,part:(AllocationDraft)->String)=
             if(name in locked)old else sumAmounts(currency,selected.map(part))
-        return copy(rows=selected,singleTarget=false,periodOnly=false,allocationsEdited=true,
+        return copy(rows=selected,singleTarget=false,periodOnly=false,allocationsEdited=true,settlePool=false,
             principal=column("principal",principal){it.principal},interest=column("interest",interest){it.interest},
             fee=column("fee",fee){it.fee},enteredComponents=locked,interestDerived=false,interestManual="interest" in locked,
             received=if(reset)"" else received,receiptEntered=!reset&&receiptEntered)
@@ -73,6 +76,15 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
         val remainder=if(receivedMinor!=null && principalMinor!=null && feeMinor!=null)
             (receivedMinor-principalMinor-feeMinor).takeIf{it>=0} else null
         return copy(interest=remainder?.plain(currency).orEmpty(),interestDerived=remainder!=null)
+    }
+    /** Interest stays blank until the platform's figure is typed; the pool's own forecast is no evidence of it. */
+    fun settled(pool:PoolSettlement,currency:Currency):RepaymentDraft {
+        fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
+        val i=minor(interest);val f=minor(fee)
+        return copy(singleTarget=false,periodOnly=false,allocationsEdited=true,settlePool=true,interestDerived=false,interestManual=true,
+            principal=pool.principalMinor.plain(currency),rows=if(i==null||f==null)emptyList() else pool.split(i,f).map{
+                AllocationDraft(billId=it.billId,principal=it.principalMinor.plain(currency),interest=it.interestMinor.plain(currency),fee=it.feeMinor.plain(currency),settleBill=it.replacesCharge)
+            })
     }
     fun canShareComposition():Boolean=rows.isEmpty()||rows.singleOrNull()?.let{it.principal==principal&&it.interest==interest&&it.fee==fee}==true
     fun withSingleAllocation():RepaymentDraft=if(singleTarget==true)copy(rows=rows.map{it.copy(principal=principal,interest=interest,fee=fee)})else this

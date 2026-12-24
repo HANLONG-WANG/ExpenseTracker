@@ -30,6 +30,7 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
     processing:Boolean=false, trial:Boolean=false,
     scrollState:ScrollState=rememberScrollState(),
     showActions:Boolean=true,
+    showSteps:Boolean=true,
     actions:@Composable ColumnScope.()->Unit,
     content:@Composable ColumnScope.()->Unit
 ) {
@@ -55,7 +56,7 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
                     YIconButton("close",if(LocalFlowMenu.current==null)word("关闭","閉じる")else word("关闭，草稿保留","閉じる・下書きは残ります"),onClose,Modifier.testTag("finance-flow-close"),tint=t.ink)
                 }
                 val labels=listOf(word("填写","入力"),if(trial)word("试算","試算")else if(processing)word("比较","比較")else word("预览","確認"))+if(processing)listOf(word("记录结果","結果を記録"))else emptyList()
-                when {
+                if(showSteps)when {
                     journal->Row(Modifier.fillMaxWidth().drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(bottom=8.dp),horizontalArrangement=Arrangement.SpaceBetween) {
                         YText(labels[step],14,color=t.accent)
                         YText("${step+1} / ${labels.size}",14,number=true)
@@ -94,9 +95,9 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
     }
 }
 
-@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),summary:String="",content:@Composable ColumnScope.()->Unit) {
+@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),summary:String="",info:String?=null,content:@Composable ColumnScope.()->Unit) {
     var expanded by rememberSaveable(tag){mutableStateOf(false)}
-    YDisclosure(title,expanded,{expanded=!expanded},summary=summary,toggleTag=tag,content=content)
+    YDisclosure(title,expanded,{expanded=!expanded},summary=summary,info=info,toggleTag=tag,content=content)
 }
 
 /** Notes share the flow paper; only an objects heading gets a small divider tab. */

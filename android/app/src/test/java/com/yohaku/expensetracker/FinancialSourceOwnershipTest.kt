@@ -31,6 +31,21 @@ class FinancialSourceOwnershipTest {
         assertThrows(IllegalArgumentException::class.java){unknown.requireOpeningPrincipal(account,1)}
     }
 
+    @Test fun openingCorrectionKeepsOtherPlansAndRecognizesAnAccountCorrectedFirst() {
+        fun bill(minor:Long)=FinancialBillEntity("b","bill","card-plan",1,null,null,"2026-10-10",minor,0,minor,null,null,null,null,null,null)
+        val plan=plan("card-plan",3000)
+        val f=graph(listOf(plan,pool(5000))).copy(bills=listOf(bill(3000)))
+        fun account(opening:Long)=account.copy(openingMinor=opening)
+        fun goal(opening:Long,target:Long)=f.openingTargets(account(opening),plan,bill(3000),target)
+        assertEquals(OpeningTargets(7700,2700,2700),goal(8000,2700))
+        assertEquals(OpeningTargets(8500,3500,3500),goal(8000,3500))
+        // The account was edited before opening this page.
+        assertEquals(OpeningTargets(7700,2700,2700),goal(7700,2700))
+        assertEquals(OpeningTargets(8500,3500,3500),goal(8500,3500))
+        // Opening debt outside every plan remains in the account.
+        assertEquals(OpeningTargets(9700,2700,2700),goal(10000,2700))
+    }
+
     @Test fun nextCloseUsesTheVersionInEffectOnThatClosingDay() {
         fun row(version:Int,start:String,day:Int):FinancialRuleEntity {
             val id=version.toString()

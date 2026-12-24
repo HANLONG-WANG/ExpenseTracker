@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,48 +17,53 @@ import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun FinancialPredictionReviewContent(r:FinancialPredictionReview,vm:AppViewModel,onOpening:(String)->Unit) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
-    val currency=Currency.valueOf(r.plan.currency)
+    val currency=Currency.valueOf(r.plan.currency);val t=LocalYohaku.current
+    val previous=r.before.finance.plans.firstOrNull{it.id==r.plan.id}
+    val actualRemaining=Math.subtractExact(r.originalPrincipalMinor,r.facts.principalFacts().filter{it.date<=r.facts.asOf}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)})
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(15.dp)) {
         if(refreshed)FinanceRefreshed()
-        val previous=r.before.finance.plans.firstOrNull{it.id==r.plan.id}
-        FinancialPlanChangeSummary(r.plan.name,FinancialDisplayFacts.plan(previous,r.plan,r.before.finance.bills.filter{it.planId==r.plan.id},r.bills),currency)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            YText(r.plan.name,t.type.section,Modifier.weight(1f))
+            if(r.sourceEstimated)YStatusTag(word("估算","概算"))
+        }
         when(val calculation=r.calculation) {
             is Calculation.Incomplete->if("plan.retainedBillExceedsPrincipal" in calculation.fields&&previous!=null)
                 RetainedIssue(r.before.ledger,r.before.finance,previous,calculation.amounts,vm,r.facts.retainedBills.singleOrNull()?.date,onOpening)
-            else FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("预测需要补充或核对","予測に必要な情報・確認"))
+            else FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("还不能保存","まだ保存できません"))
             is Calculation.Unsupported->FinancialCalculationResult(calculation,currency,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(calculation,currency,compact=true)
-            is Calculation.Ready->Unit
-        }
-        val actualRemaining=Math.subtractExact(r.originalPrincipalMinor,r.facts.principalFacts().filter{it.date<=r.facts.asOf}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)})
-        RecordFacts(listOf(word("计算基准日","計算基準日") to r.facts.asOf,word("实际清偿 / 退款后的来源本金","実返済・返金後の対象元金") to Money(currency,actualRemaining).display()))
-        YText(word("已确认、有付款关联和已过期的原账单保留。只假设未来未付本金在对应付款日支付；逾期未付部分不当作已偿还。","確定・支払関連・期日経過の元請求は保持します。将来の未払元金のみ支払日に支払うと仮定し、延滞の未払分を返済済みにはしません。"),11,color=LocalYohaku.current.muted)
-        YText(word("未确认本期费用先按付款前余额计算，假设付款影响后续计费；实际清偿按确认日期进入计费余额。","未確定の当期費用は支払前残高から計算し、仮定する支払は後続の計算に反映します。実返済は確定日から計算残高に反映します。"),11,color=LocalYohaku.current.muted)
-        if(r.sourceEstimated)YText(word("原消费账户入账尚为预计；此计划也保留预计性质。","元の利用額の口座計上は見込みです。このプランも見込みとして扱います。"),11,color=LocalYohaku.current.warm)
-        YText(word("保存只更新预测；已确认金额、原消费、实际资金与欠款余额不变。","保存で更新するのは予測です。確定金額・元の支出・実資金・借入残高は変わりません。"),11,color=LocalYohaku.current.muted)
-        when(val calculation=r.calculation) {
             is Calculation.Ready->{
+                val open=calculation.value.filter{it.period.totalMinor>0}
                 val remaining=calculation.value.lastOrNull()?.basis?.remainingPrincipalMinor?:actualRemaining
-                YText(word("预测范围后的剩余本金：","予測範囲後の残元金：")+Money(currency,remaining).display(),14,Modifier.testTag("prediction-remaining"))
-                FinancialFullDetails {
+                val typical=open.groupingBy{it.period.totalMinor}.eachCount().maxByOrNull{it.value}?.key
+                ResultFigures(listOfNotNull(typical?.let{ResultFigure(if(open.size==1)word("要付","支払額")else word("每期约","各回およそ"),Money(currency,it).display()+if(open.size>1)" × ${open.size}" else "")},
+                    ResultFigure(word("总费用","手数料の合計"),if(r.bills.any{it.hasUnknownPredictedFee()})word("未知","不明")else Money(currency,open.sumOf{it.period.feeMinor}).display()),
+                    ResultFigure(word("还完后剩","完了後の残り"),Money(currency,remaining).display(),warning=remaining!=0L,tag="prediction-remaining")),"prediction-result")
+            }
+        }
+        RecordFacts(listOf(word("账户余额","口座残高") to word("不变","変化なし")))
+        if(r.calculation is Calculation.Ready) {
+            FinancialFullDetails(title=word("逐期金额","各回の金額"),summary=scheduleLabel(r.bills.map{it.date}),
+                info=word("假设还没付的各期都在付款日付清；逾期没付的不会当作已付。还没确认的费用按付款前的余额计算。","未払いの各回を支払日に支払う前提です。延滞分は支払済みとみなしません。未確定の手数料は支払前の残高で計算します。")) {
                 r.bills.forEach{bill->Column(Modifier.testTag("prediction-review-period-${bill.number}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     FinancialBillFacts(bill,currency)
-                    RecordFacts(listOf(word("实际清偿后本期待付","実返済後の当期残額") to financialAmount(currency,r.before.ledger.billOutstanding(bill).knownTotalMinor)))
-                    calculation.value.firstOrNull{it.period.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}
+                    val left=r.before.ledger.billOutstanding(bill).knownTotalMinor
+                    if(left!=bill.totalMinor)RecordFacts(listOf(word("扣掉已还后的剩余","返済分を引いた残り") to financialAmount(currency,left)))
                     if(bill.basisJson!=null)FinancialPredictionBasis(bill,r.before.finance,currency,vm,r.before.ledger,historical=bill.id in r.retainedOther.map{it.id})
                 }}
-                }
             }
-            else->Unit
         }
-
+        FinancialFullDetails("prediction-review-basis",word("依据","根拠")) {
+            FinancialPlanChangeSummary("",FinancialDisplayFacts.plan(previous,r.plan,r.before.finance.bills.filter{it.planId==r.plan.id},r.bills),currency,summary=false)
+            RecordFacts(listOf(word("按哪天的欠款算","残高の基準日") to r.facts.asOf,word("扣掉已还和退款后的本金","返済・返金後の元金") to Money(currency,actualRemaining).display()))
+        }
     }
 }
 
 @Composable internal fun FinancialPredictionReviewActions(r:FinancialPredictionReview,vm:AppViewModel,onSaved:()->Unit,onStale:()->Unit) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val busy by vm.busy.collectAsStateWithLifecycle()
-    YButton(word("确认保存预测计划","予測プランを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()else onStale()}) {
+    YButton(word("保存还款计划","返済プランを保存"),{var saved=false;vm.execute(onSuccess={if(saved)onSaved()else onStale()}) {
         saved=commitFinancialDraft(draftSession){vm.repository.commitFinancialPrediction(r)}!=null
         if(saved)vm.financialPredictionReview.value=null
     }},Modifier.testTag("prediction-confirm"),primary=true,enabled=!busy&&r.calculation is Calculation.Ready)

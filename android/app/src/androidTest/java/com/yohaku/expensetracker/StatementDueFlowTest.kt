@@ -87,7 +87,7 @@ class StatementDueFlowTest {
                 val book=(vm.state.collectAsStateWithLifecycle().value as? AppState.Ready)?.snapshot?.book
                 if(book!=null)YohakuTheme(book.theme,book.language){
                     YSheet(if(book.language=="ja")"返済の確認" else "还款预览",{repayment.value=null}){
-                        FinancialLedgerReviewContent(review,vm){repayment.value=null}
+                        FinancialLedgerReviewContent(review,vm,{repayment.value=null})
                     }
                 }
             }

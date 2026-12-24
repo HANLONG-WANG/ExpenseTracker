@@ -97,6 +97,21 @@ class StatementDueTest {
         assertNull(check(source,graph.copy(bills=listOf(bill,bill.copy(id=id())))).bill)
     }
 
+    @Test fun periodDifferenceNamesWhatEachSideLacks() {
+        val purchases=listOf(Triple("駅前書店","2026-10-02",300L),Triple("文具","2026-10-05",400L),Triple("喫茶","2026-10-08",500L)).map{(name,day,minor)->
+            EventEntity(book.id,id(),"EXPENSE",card.id,null,minor,"JPY",minor,day,name,"")}
+        val s=snapshot().let{it.copy(events=purchases,postings=purchases.map{e->PostingEntity(book.id,id(),e.id,card.id,e.amountMinor,"JPY",e.date)})}
+        fun row(name:String,day:String,minor:Int)=StatementRow(id(),day,"out",FileMoney("JPY","$minor"),name)
+        val source=file(card,"2026-10-01","2026-10-15").copy(rows=listOf(row("駅前書店","2026-10-02",300),row("喫茶","2026-10-08",520),row("薬局","2026-10-09",650)))
+        val f=FinancialGraph(book,emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
+        val result=s.periodDifference(f,evidence(s,listOf(source)).reviews.single(),"2026-11-27",1470,1200)
+        assertEquals(listOf("薬局" to 650L),result.originalOnly.map{it.name to it.minor})
+        assertEquals(listOf("文具" to -400L),result.ledgerOnly.map{it.name to it.minor})
+        assertEquals(listOf("喫茶" to 20L),result.changed.map{it.name to it.minor})
+        assertEquals(0L,result.unexplainedMinor)
+        assertEquals(30L,s.periodDifference(f,evidence(s,listOf(source)).reviews.single(),"2026-11-27",1500,1200).unexplainedMinor)
+    }
+
     @Test fun paymentMonthAndPeriodTotalCannotConfirmAnIndividualPurchase() {
         val amount=FileMoney("JPY","5330")
         val row=StatementRow(id(),"2026-10-17","out",amount,"ロピア",payment=StatementPayment("single"))

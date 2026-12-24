@@ -203,10 +203,11 @@ class FinancialRuleModesFlowTest {
                 tapTag("finance-rule-open-limits");tapTag("limit-configure")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("limit-total"))).performScrollTo().performTextReplacement("10000")
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("limit-used"))).performScrollTo().performTextReplacement("1000")
+                tapTag("limit-method")
                 for((label,option) in listOf(
-                    text("占用计算依据","使用額の計算根拠") to text("只按本金预计占用","元金のみで使用額を予測"),
-                    text("开始占用的时间","使用開始日") to text("从交易日占用","取引日から使用"),
-                    text("本金归还后的额度恢复","元金返済後の枠回復") to text("逐笔确认额度恢复","枠回復を個別に確認"))) {
+                    text("计入已用的金额","利用に数える額") to text("只算本金","元金のみ"),
+                    text("从哪天起占用","使用開始の時点") to text("交易当天","取引日"),
+                    text("还款后何时恢复","返済後の回復") to text("逐笔确认恢复","回復を個別に確認"))) {
                     tapTag("select-trigger-$label");ui.onNodeWithText(option).performScrollTo().performClick()
                 }
                 tapTag("limit-preview");tapTag("limit-confirm")
@@ -215,7 +216,7 @@ class FinancialRuleModesFlowTest {
                 field("apr").assertTextEquals("12");field("trialAmount").assertTextEquals("1000")
                 assertNull(vm.financialRuleReview.value)
                 if(ui.onAllNodesWithTag("finance-rule-recovery-current").fetchSemanticsNodes().isEmpty())tapTag("finance-advanced")
-                ui.onNodeWithTag("finance-rule-recovery-current").assertTextEquals(text("逐笔确认额度恢复","枠回復を個別に確認"))
+                ui.onNodeWithTag("finance-rule-recovery-current").assertTextEquals(text("逐笔确认恢复","回復を個別に確認"))
                 ui.onNodeWithTag("finance-rule-recovery-current").performScrollTo();shot("$theme-$language-$case-shared-recovery")
             }
             tapTag("finance-rule-preview")

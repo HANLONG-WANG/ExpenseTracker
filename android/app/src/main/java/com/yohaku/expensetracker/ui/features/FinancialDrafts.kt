@@ -213,7 +213,7 @@ private sealed interface DraftRowsRead {
     "REPAY"->word("还款","返済")
     "EXPECTED"->word("预计收入","収入予定")
     "BILL"->word("本期平台账单","当期の返済先請求")
-    "LIMIT_CONFIG"->word("额度与占用基准","利用枠の設定")
+    "LIMIT_CONFIG"->word("额度","利用枠")
     "LIMIT_GROUP"->word("跨账户共享额度","口座間の共通枠")
     "LIMIT_FACT"->word("平台额度与恢复","返済先の枠・回復")
     else->kind

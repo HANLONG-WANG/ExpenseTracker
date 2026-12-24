@@ -89,3 +89,16 @@ internal fun openStatementPeriod(ui:ComposeContentTestRule,id:String,month:Strin
     ui.onNodeWithTag("statement-bill-$id").performScrollTo().performClick()
     ui.onNodeWithTag("finance-bill-$id").assertExists()
 }
+
+/** Leaves an editor without keeping its draft; before the first input there is only the close button. */
+internal fun discardFinancialDraft(ui:ComposeContentTestRule) {
+    hideFinancialKeyboard(ui);ui.waitForIdle()
+    if(ui.onAllNodesWithTag("financial-draft-menu").fetchSemanticsNodes().isEmpty()) {
+        ui.onNode(hasTestTag("finance-flow-close") or hasTestTag("sheet-close")).performClick();ui.waitForIdle();return
+    }
+    ui.onNodeWithTag("financial-draft-menu").performClick()
+    ui.onNodeWithTag("financial-draft-discard").performClick()
+    ui.waitUntil(10000){ui.onAllNodesWithTag("financial-draft-discard-confirm").fetchSemanticsNodes().isNotEmpty()}
+    ui.onNodeWithTag("financial-draft-discard-confirm").performClick()
+    ui.waitUntil(10000){ui.onAllNodesWithTag("financial-draft-discard-confirm").fetchSemanticsNodes().isEmpty()}
+}

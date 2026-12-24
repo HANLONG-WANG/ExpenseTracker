@@ -216,7 +216,7 @@ class FinancialFlowTest {
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
                 shot("$theme-$language-linked-plan-ime")
             }
-            tapTag("finance-repay-cleared");ui.onNodeWithTag("finance-repay-cleared").assertIsOn()
+            tapTag("repay-basis-1");ui.onNodeWithTag("repay-basis-1").assertIsSelected()
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "5100",text("清偿本金","返済元金") to "5000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist() // Single target uses the composition once.
             tapTag("finance-repay-preview")
@@ -239,11 +239,11 @@ class FinancialFlowTest {
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialReviewRefreshed.value&&!vm.busy.value}
             assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.isEmpty()});assertEquals(versions,runBlocking{db.financialDao().planRevisions(book,plan).first()})
-            ui.onNodeWithTag("finance-repay-cleared").assertIsOff()
+            ui.onNodeWithTag("repay-basis-1").assertIsNotSelected()
             ui.onNodeWithTag("finance-ledger-confirm").assertDoesNotExist()
             textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("5100")
             shot("$theme-$language-review-refreshed")
-            tapTag("finance-repay-cleared");tapTag("finance-repay-preview")
+            tapTag("repay-basis-1");tapTag("finance-repay-preview")
             tapTag("finance-ledger-confirm")
             ui.waitUntil(10000){vm.financialLedgerReview.value==null&&!vm.busy.value&&vm.financialState.value?.plans?.firstOrNull{it.id==plan}?.revision==3}
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -355,7 +355,7 @@ class FinancialFlowTest {
             assertEquals(7600L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(10000L,snapshot.balance(snapshot.accounts.first{it.id==loan}))
             assertEquals(10000L,snapshot.contractRemaining(runBlocking{db.financialDao().graph(book).first()!!},contract));assertNull(snapshot.repaymentAllocations.single().principalMinor)
             tapTag("finance-tab-manage");tapTag("finance-manage-records");tapTag("finance-edit-repayment-${payment.eventId}");tapTag("finance-repay-details")
-            tapTag("finance-repay-cleared")
+            tapTag("repay-basis-1")
             for((label,value) in listOf(text("平台实际收到","返済先の実受取額") to "2100",text("清偿本金","返済元金") to "2000",text("实付利息","実支払利息") to "100",text("平台费用","返済先手数料") to "0"))textField(label+" · JPY").performScrollTo().performTextReplacement(value)
             ui.onNodeWithTag("finance-repay-allocation-0").assertDoesNotExist()
             tapTag("finance-repay-preview")

@@ -69,6 +69,29 @@ class FinancialPredictionTest {
         }finally{db.close()}
     }
 
+    @Test fun openingCorrectionSavesAllThreeAmountsInEitherDirection()=runBlocking{
+        val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        try{
+            val repo=LedgerRepository(db,clock)
+            val (source,input)=repo.openingSample("journal","ja",true)
+            val book=source.book_id
+            suspend fun amounts():List<Long?>{
+                val state=repo.financialReviewState(book)
+                return listOf(state.ledger.accounts.single{it.id==source.account_id}.openingMinor,
+                    state.finance.plans.single{it.id==input.planId}.principalMinor,state.finance.bills.single{it.planId==input.planId}.principalMinor)
+            }
+            suspend fun correct(target:Long){
+                val state=repo.financialReviewState(book)
+                repo.commitOpeningCorrection(state.ledger.accounts.single{it.id==source.account_id},state.finance.plans.single{it.id==input.planId},
+                    state.finance.bills.single{it.planId==input.planId},target)
+            }
+            // The bill is already overdue, so its unpaid principal is retained while the plan is recalculated.
+            correct(2500);assertEquals(listOf<Long?>(4500,2500,2500),amounts())
+            correct(3500);assertEquals(listOf<Long?>(5500,3500,3500),amounts())
+            assertFalse(repo.financialReviewState(book).let{state->repo.financialPredictionStale(state.ledger,state.finance,state.finance.plans.single{it.id==input.planId})})
+        }finally{db.close()}
+    }
+
     @Test fun purchasePredictionReopensAndRecalculatesWithoutChangingConfirmedFactsOrBalances()=runBlocking {
         val name="prediction-verification.db";context.deleteDatabase(name)
         var db=Room.databaseBuilder(context,YohakuDatabase::class.java,name).build()
