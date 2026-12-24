@@ -40,6 +40,16 @@ class BackupRoundTripTest {
         prefs.setForegroundLocation(book,true)
         prefs.saveReminderSettings(book,ReminderPreferences(enabled=true,time="10:15"))
     }
+    private val exportedAt=java.time.Instant.parse("2026-12-20T01:02:03Z")
+    private suspend fun prepareOnUsedDevice(context:android.content.Context,stage:File,manifest:BackupManifest,prefs:AppPreferences,current:File) {
+        prefs.recordBackupExport(exportedAt);prefs.setScanZoom2x(true)
+        prepareRestore(context,stage,manifest,current)
+    }
+    /** The backup knows neither the export time nor the zoom; both belong to this device and outlive the replacement. */
+    private suspend fun assertRestoredPreferences(expected:BackupPreferences,prefs:AppPreferences) {
+        assertEquals(expected,prefs.backup())
+        assertEquals(exportedAt,prefs.lastBackupExport.first());assertTrue(prefs.scanZoom2x.first())
+    }
     private suspend fun saveLimitEvidence(repo:LedgerRepository,book:String,card:String,date:String):Pair<CreditLimitObservationEntity,CreditLimitConfigEntity> {
         val observedAt=repo.clock.instant().atZone(repo.clock.zone).toOffsetDateTime().toString()
         val observed=repo.previewCreditLimitObservation(book,card,null,"TOTAL",50000,observedAt)
@@ -203,7 +213,7 @@ class BackupRoundTripTest {
             val stage=File(root,"import")
             val manifest=archive.inputStream().use{BackupArchive.extract(it,stage,BACKUP_SCHEMA_VERSION)}
             assertEquals(setOf(book,other),manifest.books.map{it.id}.toSet())
-            prepareRestore(context,stage,manifest)
+            prepareOnUsedDevice(context,stage,manifest,prefs,layout.preferences)
             db.close();scope.coroutineContext[Job]!!.cancelAndJoin()
             RestoreFiles.replace(layout,stage)
             db=openYohakuDatabase(context,layout.database.path)
@@ -212,7 +222,7 @@ class BackupRoundTripTest {
             repo=LedgerRepository(db,mediaRoot=layout.attachments)
             assertEquals(expectedBooks,repo.books.first())
             assertEquals(expected,repo.snapshot(repo.dao.book(book)!!).first())
-            assertEquals(expectedPrefs,prefs.backup())
+            assertRestoredPreferences(expectedPrefs,prefs)
             assertRestoredLimitEvidence(db,book,limitEvidence)
             suspend fun assertRestoredFinance(){
                 val recovered=db.financialDao().graph(book).first()!!

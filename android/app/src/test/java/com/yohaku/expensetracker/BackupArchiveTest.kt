@@ -30,6 +30,23 @@ class BackupArchiveTest {
             assertFalse(File(root,"extracted").exists())
         }finally{root.deleteRecursively()}
     }
+    @Test fun wrongOrBrokenFilesAreNamedInPlainWordsWithTheReasonInDetails() {
+        val root=Files.createTempDirectory("backup-wrong").toFile()
+        fun zip(vararg entries:Pair<String,String>)=ByteArrayOutputStream().also{out->ZipOutputStream(out).use{for((name,text) in entries){it.putNextEntry(ZipEntry(name));it.write(text.toByteArray());it.closeEntry()}}}.toByteArray()
+        fun failure(bytes:ByteArray)=runCatching{BackupArchive.extract(ByteArrayInputStream(bytes),File(root,"extracted"),29)}.exceptionOrNull() as BackupFileException
+        try {
+            // A photo, an office document, a folder archive, and another archive of this app that also has a manifest.
+            for(bytes in listOf("not a zip".toByteArray(),zip("word/document.xml" to "<w/>"),zip("folder/" to ""),zip("manifest.json" to "{\"type\":\"yohaku.receipt-bundle\"}"))) {
+                val e=failure(bytes)
+                assertTrue(e.message!!.startsWith("这不是余量的备份文件"));assertFalse(e.detail.isNullOrBlank())
+            }
+            val entries=listOf(BackupEntry("database/yohaku.db",1,"a".repeat(64)),BackupEntry("preferences.json",2,"b".repeat(64)))
+            fun ours(schema:Int)=zip("manifest.json" to BackupArchive.json.encodeToString(BackupManifest.serializer(),manifest(entries).copy(schemaVersion=schema)))
+            val broken=failure(ours(29))
+            assertTrue(broken.message!!.startsWith("备份文件不完整或已损坏"));assertTrue(broken.detail!!.startsWith("备份清单与文件不一致"))
+            assertTrue(failure(ours(30)).message!!.startsWith("备份需要更新版本"))
+        }finally{root.deleteRecursively()}
+    }
     @Test fun rejectsZipSlipBeforeWritingOutsideStaging() {
         val root=Files.createTempDirectory("backup-path").toFile()
         try {

@@ -133,7 +133,6 @@ private sealed interface DraftRowsRead {
                     ?:FinancialDraftSession(vm,s.book.id,context,basis,result.draft,onClose).also{vm.financialDraftSessions[key]=it}
             }
             SideEffect{session.updateBasis(basis);session.close=onClose}
-            DisposableEffect(session){vm.activeFinancialDraft.value=session;onDispose{if(vm.activeFinancialDraft.value===session)vm.activeFinancialDraft.value=null}}
             CompositionLocalProvider(LocalFinancialDraft provides session){content()}
         }
     }
