@@ -61,9 +61,11 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
 
 /** The parts filled in so far, each kept on one line: "每月 25 日结账，次月 10 日扣款". */
 @Composable internal fun billingDaysText(billing:BillingRule):String? {
-    @Composable fun day(value:Int,after:String)=if(value==31||after.isEmpty())after+billingDay(value)else after+word(" ","")+billingDay(value)
-    val closing=billing.closingDay?.let{day(it,word("每月","毎月"))+word("结账","締め")}
-    val payment=billing.paymentDay?.let{day(it,billing.paymentMonthOffset?.let{offset->billingMonth(offset)}.orEmpty())+word("扣款","引落")}
+    // "毎月末", "翌月末": the month before it already says 月. The Chinese date takes a space only before a figure.
+    @Composable fun day(month:String,value:Int)=if(value!=31)month+(if(month.isEmpty())"" else word(" ",""))+billingDay(value)
+        else month+if(month.endsWith("月"))word("月末","末")else billingDay(value)
+    val closing=billing.closingDay?.let{day(word("每月","毎月"),it)+word("结账","締め")}
+    val payment=billing.paymentDay?.let{day(billing.paymentMonthOffset?.let{offset->billingMonth(offset)}.orEmpty(),it)+word("扣款","引落")}
     return listOfNotNull(closing,payment).map(::keepTogether).takeIf{it.isNotEmpty()}?.joinToString(word("，","・"))
 }
 
