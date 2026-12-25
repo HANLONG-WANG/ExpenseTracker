@@ -52,6 +52,8 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     Row(modifier.alpha(if(enabled)1f else .4f).then(frame).combinedClickable(enabled=enabled,role=Role.Button,onClick=onClick).heightIn(min=48.dp).padding(horizontal=6.dp,vertical=9.dp),horizontalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically) {
         YIcon(icon,Modifier.size(18.dp),if(t.id=="objects")Color(0xffae815a)else t.accent)
-        YText(label,t.type.label+1,Modifier.weight(1f,false),color=if(t.id=="objects")Color(0xff8f683f)else t.ink,textAlign=TextAlign.Center,lineHeightMultiplier=1.35f)
+        WholeWords(label,Modifier.weight(1f,false)){shown,quiet,onLayout->
+            YText(shown,t.type.label+1,quiet,color=if(t.id=="objects")Color(0xff8f683f)else t.ink,textAlign=TextAlign.Center,lineHeightMultiplier=1.35f,onTextLayout=onLayout)
+        }
     }
 }

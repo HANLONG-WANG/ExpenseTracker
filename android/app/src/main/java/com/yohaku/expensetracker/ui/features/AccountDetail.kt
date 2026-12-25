@@ -32,7 +32,8 @@ import java.time.*
         if(transfer||!debt&&onRisk!=null||evidence!=null)Row(Modifier.fillMaxWidth().padding(vertical=4.dp).height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(transfer)YTool("transfer",word("转账","振替"),onTransfer,Modifier.weight(1f).fillMaxHeight().testTag("account-detail-transfer"))
             if(!debt&&onRisk!=null)YTool("calendar",word("未来资金","今後の資金"),onRisk,Modifier.weight(1f).fillMaxHeight().testTag("account-cash-risk"))
-            evidence?.let{open->YTool("file",statementUploadLabel(a.type),{open(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.weight(1f).fillMaxHeight().testTag("account-evidence"))}
+            // Three tools share the line and the page already names the account, so the label leaves out whose statement it is.
+            evidence?.let{open->YTool("file",word("上传明细","明細を送る"),{open(StatementImportSeed(s.book.id,a.id,"",month=today.toString().take(7)))},Modifier.weight(1f).fillMaxHeight().testTag("account-evidence"))}
         }
         AccountTransitPanel(s,a)
         ThemeSection(word("账户流水","口座の記録"))
