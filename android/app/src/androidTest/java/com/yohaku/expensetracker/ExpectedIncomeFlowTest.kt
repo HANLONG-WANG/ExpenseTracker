@@ -39,8 +39,7 @@ class ExpectedIncomeFlowTest {
     }
     @After fun close(){vm.viewModelScope.cancel();db.close()}
     private fun tapTag(tag:String,ancestor:String?=null) {
-        // Sheet actions move from the end of the form back to the dock while the keyboard leaves.
-        if(!tag.startsWith("field-")){hideFinancialKeyboard(ui);ui.waitForIdle()}
+        finishFinancialInputBeforeTap(ui,tag)
         val matcher=if(ancestor==null)hasTestTag(tag)else hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestor))
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNode(matcher)

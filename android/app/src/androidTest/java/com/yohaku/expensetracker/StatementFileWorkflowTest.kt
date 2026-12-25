@@ -94,6 +94,7 @@ class StatementFileWorkflowTest {
         click(tag)
     }
     private fun click(tag:String) {
+        finishFinancialInputBeforeTap(ui,tag)
         ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
         val node=ui.onNodeWithTag(tag);node.scrollIfScrollable();ui.waitForIdle()
         val scrolls=ui.onAllNodes(hasTestTag("sheet-scroll") and hasAnyDescendant(hasTestTag(tag)))

@@ -53,17 +53,18 @@ internal fun SemanticsNodeInteraction.scrollIfScrollable():SemanticsNodeInteract
     return this
 }
 
-/** IME animation is outside Compose's idling clock. Finish text entry before non-keyboard taps.
- * Fixed action taps intentionally keep the IME open to exercise the real keyboard-safe action area. */
+/** IME animation is outside Compose's idling clock. Finish text entry in a flow or a sheet before non-keyboard taps.
+ * A flow's fixed action taps intentionally keep the IME open to exercise the real keyboard-safe action area. */
 internal fun finishFinancialInputBeforeTap(ui:ComposeContentTestRule,tag:String) {
-    if(tag.startsWith("field-")||ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().isEmpty())return
+    if(tag.startsWith("field-")||ui.onAllNodes(hasTestTag("finance-flow") or hasTestTag("sheet-viewport")).fetchSemanticsNodes().isEmpty())return
     if(ui.onAllNodes(hasTestTag(tag) and hasAnyAncestor(hasTestTag("finance-flow-actions"))).fetchSemanticsNodes().isNotEmpty())return
     hideFinancialKeyboard(ui)
 }
 
 /** The keyboard follows a new focus a moment later, and reports hidden while it is still sliding away: either would move the form
- * under the next tap. So after each newly focused field, wait until no keyboard is shown and the flow has stopped resizing. */
-private var settledField:Int?=null
+ * under the next tap, and a sheet's main action between the end of its form and its dock. So after each newly focused field, wait
+ * until no keyboard is shown and the flow or sheet has kept its size, and its dock, for as long as [settleKeyboard] asks. */
+private var settledFields=emptyList<Int>()
 internal fun hideFinancialKeyboard(ui:ComposeContentTestRule) {
     val ime=WindowInsetsCompat.Type.ime()
     fun hideIfVisible()=ui.runOnIdle {
@@ -71,17 +72,19 @@ internal fun hideFinancialKeyboard(ui:ComposeContentTestRule) {
             it.hasWindowFocus() && ViewCompat.getRootWindowInsets(it)?.isVisible(ime)==true
         }?.also { ViewCompat.getWindowInsetsController(it)?.hide(ime) }!=null
     }
-    val field=ui.onAllNodes(isFocused() and hasSetTextAction()).fetchSemanticsNodes().firstOrNull()?.id
-    if(!hideIfVisible()&&field==settledField)return
-    var height:Int?=null;var since=0L
+    // The page behind a sheet keeps its own focused field, so one field alone would not tell a new focus in the sheet.
+    val fields=ui.onAllNodes(isFocused() and hasSetTextAction()).fetchSemanticsNodes().map{it.id}
+    if(!hideIfVisible()&&fields==settledFields)return
+    val resizing=hasTestTag("finance-flow") or hasTestTag("sheet-viewport") or hasTestTag("entry-save-dock")
+    var layout=emptyList<Any>();var since=0L
     ui.waitUntil(10000) {
         val visible=hideIfVisible()
         val now=android.os.SystemClock.uptimeMillis()
-        val current=ui.onAllNodesWithTag("finance-flow").fetchSemanticsNodes().firstOrNull()?.size?.height
-        if(visible||since==0L||current!=height){height=current;since=now}
-        now-since>=200
+        val current=ui.onAllNodes(resizing).fetchSemanticsNodes().map{it.id to it.size}
+        if(visible||since==0L||current!=layout){layout=current;since=now}
+        now-since>=500
     }
-    settledField=field
+    settledFields=fields
 }
 
 /** Put the reviewed section at the actual flow viewport top instead of merely at its bottom edge. */
