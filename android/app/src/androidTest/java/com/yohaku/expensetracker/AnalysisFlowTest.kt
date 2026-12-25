@@ -293,6 +293,7 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("cash-occurrence:${occurrence.id}").assertExists()
             ui.onNodeWithTag("cash-occurrence:${occurrence.id}").performScrollTo()
             shot("$theme-$language-future-timeline",false,false)
+            ui.press("future-tab-held")
             ui.onNodeWithTag("future-fund-reserve-$reserve").performScrollTo()
             shot("$theme-$language-future-funds",false,false)
             ui.onNodeWithTag("future-fund-transfer-$transfer").performScrollTo()
@@ -309,6 +310,7 @@ class AnalysisFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.count{it.scheduledDate.startsWith("2026-11")}==2&&!vm.busy.value}
             val next=(vm.state.value as AppState.Ready).snapshot!!
             val unknown=next.pendingOccurrences().single{it.name=="未知安排"}
+            ui.press("future-tab-timeline")
             ui.onNodeWithTag("cash-occurrence:${unknown.id}").performScrollTo()
             shot("$theme-$language-future-new-month",false,false)
             ui.onNodeWithTag("analysis-tab-budget").performScrollTo().performClick()

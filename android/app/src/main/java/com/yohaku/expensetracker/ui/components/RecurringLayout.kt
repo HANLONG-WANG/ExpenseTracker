@@ -24,7 +24,7 @@ import java.time.LocalDate
     val t=LocalYohaku.current
     val frame=when(t.id){"magazine"->Modifier.background(t.ink).padding(8.dp);"journal"->Modifier.rotate(-2f).border(1.5.dp,t.warm,RoundedCornerShape(50)).padding(8.dp);else->Modifier.background(t.accent,RoundedCornerShape(16.dp)).padding(8.dp)}
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.width(62.dp).then(frame),horizontalAlignment=Alignment.CenterHorizontally) {
+        Column(Modifier.width(dateColumnWidth(62.dp,ColumnText(weekdayTexts(),11),ColumnText(dayTexts,26,number=true),padding=16.dp)).then(frame),horizontalAlignment=Alignment.CenterHorizontally) {
             val color=if(t.id=="journal")t.ink else t.surface
             YText(word("今天","今日"),11,color=color)
             YText(today.dayOfMonth.toString(),26,number=true,color=color,lineHeightMultiplier=1.1f)
@@ -39,6 +39,7 @@ import java.time.LocalDate
     val t=LocalYohaku.current
     val more=word("${name}的更多操作","${name}のその他の操作")
     val narrow=LocalConfiguration.current.screenWidthDp<=360||LocalDensity.current.fontScale>1.2f
+    val dateWidth=dateColumnWidth(46.dp,ColumnText(weekdayTexts(),11),ColumnText(dayTexts,22,number=true))
     val shape=RoundedCornerShape(if(t.id=="objects")20.dp else 0.dp)
     val frame=when(t.id) {
         "objects"->Modifier.shadow(2.dp,shape).background(t.surface,shape).padding(12.dp)
@@ -54,7 +55,7 @@ import java.time.LocalDate
                     "journal"->if(days==0)Modifier.rotate(-5f).border(1.5.dp,t.warm,RoundedCornerShape(50))else Modifier
                     else->Modifier.background(if(days==0)Color(0xfff2d49b)else if(days!=null&&days<0)t.warm.copy(alpha=.15f)else t.soft,RoundedCornerShape(13.dp))
                 }
-                Column(Modifier.width(46.dp).then(dateFrame).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.width(dateWidth).then(dateFrame).padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                     val color=if(t.id=="magazine"&&days==0)t.surface else t.ink
                     YText(date.dayOfMonth.toString(),22,number=true,color=color)
                     YText(if(date==today)word("今天","今日")else weekday(date),11,color=color)
@@ -84,7 +85,7 @@ import java.time.LocalDate
             if(onConfirm==null)YMenuButton(more,menu,Modifier.testTag("occurrence-more-$id"))
         }
         // Objects keeps its wide pill; the paper themes use a compact button so a row stays one glance tall.
-        if(onConfirm!=null)Row(Modifier.fillMaxWidth().padding(start=if(t.id=="objects"||narrow)0.dp else 56.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+        if(onConfirm!=null)Row(Modifier.fillMaxWidth().padding(start=if(t.id=="objects"||narrow)0.dp else dateWidth+10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
             CompositionLocalProvider(LocalActionRow provides if(t.id=="objects")Modifier.weight(1f)else Modifier) {
                 YButton(word("确认付款","支払を確認"),onConfirm,Modifier.heightIn(min=36.dp).testTag("confirm-occurrence-$id"),enabled=!busy,primary=primary,inline=true,compact=true)
             }

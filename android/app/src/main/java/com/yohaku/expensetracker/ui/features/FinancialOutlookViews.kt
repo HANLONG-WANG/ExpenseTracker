@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
@@ -50,6 +51,12 @@ import java.time.*
         .padding(vertical=if(t.id=="objects")9.dp else 11.dp)
 }
 
+private fun outlookDateSize(t:ThemeStyle)=if(t.id=="objects")12 else 16
+@Composable private fun outlookDateWidth(narrow:Boolean):Dp {
+    val t=LocalYohaku.current
+    return dateColumnWidth(if(t.id=="objects")50.dp else if(narrow)42.dp else 48.dp,ColumnText(monthDayTexts,outlookDateSize(t),number=true))
+}
+
 @Composable private fun OutlookDate(date:String,narrow:Boolean,overdue:Boolean=false) {
     val t=LocalYohaku.current
     val marker=when {
@@ -58,8 +65,8 @@ import java.time.*
         overdue->Modifier.drawBehind{drawLine(t.warm,Offset(0f,size.height),Offset(size.width,size.height),2.dp.toPx())}.padding(bottom=3.dp)
         else->Modifier
     }
-    YText(date.takeLast(5).replace('-','/'),if(t.id=="objects")12 else 16,
-        marker.width(if(t.id=="objects")50.dp else if(narrow)42.dp else 48.dp),number=true,color=if(overdue)t.warm else t.muted)
+    YText(date.takeLast(5).replace('-','/'),outlookDateSize(t),
+        marker.width(outlookDateWidth(narrow)),number=true,color=if(overdue)t.warm else t.muted)
 }
 
 @Composable private fun OutlookAmount(amount:String,known:Boolean,narrow:Boolean,member:Boolean=false) {
@@ -146,7 +153,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
         if(it.status=="provisional")word("（暂定）","（暫定）")else ""}
     val amount=if(count==0)outlookAmount(group.key.currency,paid) else group.cashRequiredMinor?.let{outlookAmount(group.key.currency,it,group.cashEstimated && !sourced,if(it==0L)""else "−")}?:word("金额未知","金額不明")
     val folded=if(expanded==true)word("已展开","展開中")else word("已收起","折りたたみ中")
-    val indent=(if(objects)50.dp else if(narrow)42.dp else 48.dp)+(if(narrow)8.dp else 11.dp)
+    val indent=outlookDateWidth(narrow)+(if(narrow)8.dp else 11.dp)
     Column(Modifier.fillMaxWidth().then(outlookRowFrame(last))) {
         Row(Modifier.fillMaxWidth().testTag("outlook-group-${group.key.stableKey}")
             .then(if(expanded==null)Modifier else Modifier.semantics{stateDescription=folded})
