@@ -61,7 +61,7 @@ class FinancialDraftEditorsTest {
                     "BORROW"->FinancialBorrowingEditor(s,loan,vm,close)
                     "RESTORE"->FinancialRepaymentEditor(s,a,f,vm,close,resume=resume)
                     "REPAY"->FinancialRepaymentEditor(s,a,f,vm,close)
-                    "BILL"->FinancialBillConfirmationEditor(s,a.id,bill,Currency.JPY,vm,close)
+                    "BILL"->FinancialBillConfirmationEditor(s,a.id,bill,Currency.JPY,vm,close,KnownBillDraft(bill.date,"1300"))
                     "LIMIT_CONFIG"->CreditLimitConfigEditor(s,a,null,vm,close)
                     "LIMIT_GROUP"->CreditLimitGroupEditor(s,a,null,l,vm,close)
                     "LIMIT_FACT"->CreditLimitFactEditor(s,a,l,"observation",null,vm,close)
@@ -75,6 +75,8 @@ class FinancialDraftEditorsTest {
                 ui.runOnIdle{screen=kind}
                 val field=ui.onNodeWithTag("field-$label")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("field-$label").fetchSemanticsNodes().isNotEmpty()}
+                val initial=field.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+                if(kind=="BILL")assertEquals("1300",initial)
                 field.performScrollTo().performTextReplacement("1234.")
                 if(kind=="REPAY") {
                     ui.onNodeWithTag("repay-basis-1").performScrollTo().performClick()
@@ -88,6 +90,18 @@ class FinancialDraftEditorsTest {
                 if(kind=="REPAY") {
                     ui.onNodeWithTag("repay-basis-1").assertIsSelected()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")
+                }
+                // Starting over drops the draft: the form shows what it was first opened with, now and on the next visit.
+                if(kind in setOf("BORROW","BILL")) {
+                    fun assertFresh() {
+                        ui.waitUntil(10000){ui.onAllNodes(hasTestTag("field-$label") and hasText(initial)).fetchSemanticsNodes().isNotEmpty()}
+                        ui.onNodeWithTag("financial-draft-status").assertDoesNotExist()
+                    }
+                    ui.onNodeWithTag("financial-draft-restart").performScrollTo().performClick()
+                    ui.onNodeWithTag("financial-draft-discard-confirm").performClick()
+                    assertFresh()
+                    ui.runOnIdle{screen=null};ui.waitForIdle();ui.runOnIdle{screen=kind}
+                    assertFresh()
                 }
                 discardFinancialDraft(ui)
                 ui.waitUntil(10000){screen==null&&!vm.busy.value}
