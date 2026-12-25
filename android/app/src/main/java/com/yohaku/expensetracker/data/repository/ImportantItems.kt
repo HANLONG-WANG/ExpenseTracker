@@ -71,7 +71,7 @@ fun CashTimeline.upcomingPaymentGroups(listedElsewhere:(CashTimelineItem)->Boole
     .take(3)
 
 internal fun BookSnapshot.pendingPostingKind(item:CashTimelineItem,asOf:String)=
-    if(item.kind=="ACTUAL"&&item.issue=="PENDING_POSTING"&&item.scheduledDate<=asOf)visibleById[item.sourceId]?.kind else null
+    if(item.kind in listOf("ACTUAL","TRANSFER")&&item.issue=="PENDING_POSTING"&&item.scheduledDate<=asOf)visibleById[item.sourceId]?.kind else null
 
 internal fun BookSnapshot.paymentsFor(item:CashTimelineItem):List<EventEntity> {
     val bills=if(item.kind=="BILL")listOf(item.id.removePrefix("bill:")) else item.periodBillIds
@@ -109,7 +109,7 @@ internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String):List<
     return (calendar+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
 }
 
-/** Still to be paid or received after its day; a recorded movement waiting to post, like a refund on its way, is not late. */
+/** Still to be paid or received after its day; a recorded movement waiting to post, like a refund or a transfer on its way, is not late. */
 internal fun BookSnapshot.isOverdue(row:OutlookRow,asOf:String)=when(row) {
     is OutlookRow.Single->row.item.needsFunding&&row.item.scheduledDate<asOf&&pendingPostingKind(row.item,asOf)==null
     is OutlookRow.Group->row.funding.isNotEmpty()&&row.key.scheduledDate<asOf

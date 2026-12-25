@@ -80,7 +80,7 @@ class ImportantItemsTest {
         val rows=s.calendarRows(timeline.copy(steps=steps+timeline.steps),"2026-10")
         assertEquals(listOf("e2","e3","e4"),rows.filterIsInstance<OutlookRow.Single>().map{it.item.id})
         assertEquals("2026-09-28",rows.filterIsInstance<OutlookRow.Group>().single().key.scheduledDate)
-        assertEquals(listOf("EXPENSE","INCOME","REFUND",null,null),steps.map{s.pendingPostingKind(it.item,timeline.asOf)})
+        assertEquals(listOf("EXPENSE","INCOME","REFUND","TRANSFER",null),steps.map{s.pendingPostingKind(it.item,timeline.asOf)})
         val request=timeline.steps.single().item.copy(kind="REQUEST",amountMinor=0,accountDeltaMinor=0,pendingRequestDetails=true)
         assertEquals(OutlookRow.Single(request),listOf(request).outlookRows().single())
     }
@@ -94,11 +94,20 @@ class ImportantItemsTest {
         val paid=rows.filterIsInstance<OutlookRow.Single>().single()
         assertEquals("payment:payment",paid.item.id);assertEquals(300L,paid.item.amountMinor)
         assertTrue(rows.none{s.isOverdue(it,"2026-10-15")});assertTrue(s.isOverdue(rows.single{it is OutlookRow.Group},"2026-10-27"))
-        val total=rows.payableTotal()
+        val total=s.payableTotal(rows)
         assertEquals(1,total.count);assertEquals(mapOf("JPY" to 1000L),total.amounts)
-        assertEquals(0,listOf(paid).payableTotal().count)
+        assertEquals(0,s.payableTotal(listOf(paid)).count)
         // Dated ahead, the same repayment is one coming debit rather than a paid one next to it.
         assertEquals(listOf("posting:debit"),rows(base.on("2026-10-20")).filterIsInstance<OutlookRow.Single>().map{it.item.id})
+        // A coming transfer between own accounts stays listed; only its fee is to be paid.
+        val moved=s.copy(events=s.events+EventEntity("b","move","TRANSFER","bank",null,500,"JPY",0,"2026-10-28","",""),
+            transfers=listOf(TransferEntity("b","move","payer",500,"JPY","JPY","2026-10-28","2026-10-28",true,true,500,"JPY","","2026-10-28")),
+            storedPostings=s.storedPostings+PostingEntity("b","move:from","move","bank",-500,"JPY","2026-10-28")+PostingEntity("b","move:fee","move","bank",-20,"JPY","2026-10-28"),
+            expenseComponents=listOf(ExpenseComponentEntity("b","move:fee","move","bank",20,"JPY",20,"2026-10-28",true,"SEPARATE",20,"JPY")))
+        val withTransfer=rows(moved)
+        assertTrue(withTransfer.any{it is OutlookRow.Single&&it.item.id=="posting:move:from"})
+        val movedTotal=moved.payableTotal(withTransfer)
+        assertEquals(2,movedTotal.count);assertEquals(mapOf("JPY" to 1020L),movedTotal.amounts)
     }
 
     @Test fun effectiveDeadlinesAndPendingClearingDisappearOnlyWhenTheirObligationsAreResolved() {
