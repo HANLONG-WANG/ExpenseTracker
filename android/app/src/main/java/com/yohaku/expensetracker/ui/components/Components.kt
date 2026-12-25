@@ -50,7 +50,7 @@ internal fun keepTogether(phrase:String):String=buildString {
         append(if(ch==' ')'\u00a0' else ch)
     }
 }
-private const val WORD_JOINER='\u2060'
+internal const val WORD_JOINER='\u2060'
 
 @Composable fun YText(text:String,size:Int=14,modifier:Modifier=Modifier,color:Color=LocalYohaku.current.ink,number:Boolean=false,bold:Boolean=false,letterSpacing:Float=0f,lineHeightMultiplier:Float=1.65f,weight:FontWeight=if(bold)FontWeight.SemiBold else FontWeight.Normal,textAlign:androidx.compose.ui.text.style.TextAlign?=null,onTextLayout:(androidx.compose.ui.text.TextLayoutResult)->Unit={},cssLineBox:Boolean=false,fontStyle:FontStyle=FontStyle.Normal,balanced:Boolean=!number&&size>=20,maxLines:Int=Int.MAX_VALUE,overflow:androidx.compose.ui.text.style.TextOverflow=androidx.compose.ui.text.style.TextOverflow.Clip) {
     val t=LocalYohaku.current

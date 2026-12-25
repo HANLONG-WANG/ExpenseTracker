@@ -5,21 +5,58 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.pageContentPadding
 import com.yohaku.expensetracker.ui.theme.*
 import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Locale
 
 /** Covers with a number and the page header without one; fixtures never write a ledger. */
 @RunWith(AndroidJUnit4::class)
 class LeadCoverTest {
     @get:Rule val ui=createComposeRule()
+    /** 280dp is about the journal's content width on a 320dp screen, the narrowest supported. */
+    @Test fun aLinkMovesBelowATitleItWouldSqueeze(){
+        val theme=mutableStateOf("magazine");val title=mutableStateOf("")
+        ui.setContent{
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,1f)){YohakuTheme(theme.value,"ja"){
+                Column(Modifier.width(280.dp)){YPageHeader(title.value,onBack={},info="説明",action={YLink("資金は足りる？",{},Modifier.testTag("header-link"),arrow=true)})}
+            }}
+        }
+        for(t in listOf("magazine","journal","objects"))for((name,below) in listOf("今日" to false,"支払カレンダー" to true)) {
+            ui.runOnIdle{theme.value=t;title.value=name}
+            val heading=ui.onNodeWithTag("page-title-heading").getUnclippedBoundsInRoot()
+            val link=ui.onNodeWithTag("header-link").assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$t/$name stays on one line",heading.bottom-heading.top<50.dp)
+            assertEquals("$t/$name",below,link.top>=heading.bottom)
+            assertEquals("$t/$name link ends at the right edge",280f,link.right.value,1f)
+        }
+    }
+    @Test fun aTitleTooLongForOneLineBreaksBetweenWords(){
+        fun parts(text:String,locale:Locale)=breakBetweenWords(text,locale).split('\u200b').map{part->part.filter{it!='\u2060'}}
+        assertEquals(listOf("支払","カレンダー"),parts("支払カレンダー",Locale.JAPANESE))
+        assertEquals("月の",parts("月の振り返り履歴",Locale.JAPANESE).first())
+        assertTrue(parts("未来资金与预算风险",Locale.CHINESE).containsAll(listOf("资金","预算","风险")))
+        ui.setContent{YohakuTheme("journal","ja"){Column(Modifier.width(210.dp)){YPageHeader("支払カレンダー",onBack={},info="説明")}}}
+        ui.onNodeWithTag("page-title-heading").assertTextEquals("支払カレンダー").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
+            val layout=mutableListOf<TextLayoutResult>().also{assertTrue(action(it))}.single()
+            assertEquals(2,layout.lineCount)
+            assertEquals("支払",layout.layoutInput.text.text.substring(0,layout.getLineEnd(0)).filter{it.isLetterOrDigit()})
+        }
+    }
     @Test fun leadStatesUseThemeFontsAndMeasuredLineBoxes(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");val kind=mutableStateOf("setup")
