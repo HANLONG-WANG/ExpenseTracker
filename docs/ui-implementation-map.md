@@ -674,7 +674,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 
 共用组件整改（2026-12-23，UI 审查第三节准备阶段，待视觉验收）：页眉、封面、弹层、小节、面板和空状态不再承载口号、英文眉题、页脚句子和常驻说明，上文各条中关于版记、页脚、眉题、`YTitle`/`YBackBar`/`YBackLink`/`SheetStillLife` 的描述以本条为准。
 
-- `YPageHeader`（`PageHeader.kt`）合并页标题与返回栏，每页自己调用一次；返回动作取自 `LocalPageBack`，四个主页签为空；右侧的文字链接会把标题挤出一行时，链接移到标题下一行靠右，图标按钮不移；标题自己超过一行时按词折行，读屏和测试读到的仍是原文。页眉与 `ThemeSection` 共用 `TitleWithAction` 和 `HeadingText`（`TitleLine.kt`）。`YLead` 只用于有主数字的页面。`YInfo` 用点按展开的小注代替常驻说明，整行可点的行里排在行尾箭头或开关旁，不紧跟标题；`YDisclosure` 收起时保留摘要。后果、错误、金额状态和必填要求仍在正文。
+- `YPageHeader`（`PageHeader.kt`）合并页标题与返回栏，每页自己调用一次；返回动作取自 `LocalPageBack`，四个主页签为空；右侧的文字链接会把标题挤出一行时，链接移到标题下一行靠右，图标按钮不移；标题自己超过一行时按词折行。`YButton` 与标题共用这条折行规则（`WholeWords.kt`）：放得下一行时原样显示；放不下先在标点后断，再不够才在词间断，句末标点和闭括号不出现在行首；读屏和测试读到的仍是原文。页眉与 `ThemeSection` 共用 `TitleWithAction` 和 `HeadingText`（`TitleLine.kt`）。`YLead` 只用于有主数字的页面。`YInfo` 用点按展开的小注代替常驻说明，整行可点的行里排在行尾箭头或开关旁，不紧跟标题；`YDisclosure` 收起时保留摘要。后果、错误、金额状态和必填要求仍在正文。
 - 捕获了状态的局部函数不要以 `::函数名` 传给可组合函数，用 `{f(it)}`：函数引用的 equals 不比较捕获的变量，拿回调做 `remember`、`pointerInput` 或副作用的键、交给 `rememberUpdatedState`，或在子组件的内容 lambda 里再包一层时，都会留住第一次的回调。共用组件里跨越重组使用的回调用 `rememberLatest`（`Latest.kt`，按实例比较），手势不拿回调做键；`YSheet` 的 ×、系统返回和遮罩由此走同一个最新回调。整份草稿的写入以最新保存的内容为基础，只改自己那一项。
 - `YSheet` 去掉说明和页脚句，增加 `danger`（危险操作的边线与标题色）、`dismissible`（处理中不可关闭）；`YButton`/`YLink` 增加 `danger`。
 - 字号集中在 `ThemeStyle.type`（title/section/body/label/number），共用组件最小 11sp（`MIN_TEXT_SP`）。

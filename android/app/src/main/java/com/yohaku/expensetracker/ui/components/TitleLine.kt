@@ -1,20 +1,14 @@
 package com.yohaku.expensetracker.ui.components
 
-import android.icu.text.BreakIterator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.yohaku.expensetracker.ui.theme.LocalLanguage
-import java.util.Locale
 
 /**
  * A title with one [action] at its right. An action that would push the title out of its single line goes below it, still at the right;
@@ -44,27 +38,7 @@ import java.util.Locale
 
 /** A heading that breaks between words when it needs a second line. Its semantics keep the plain [title]. */
 @Composable internal fun HeadingText(title:String,size:Int,modifier:Modifier=Modifier,weight:FontWeight,lineHeightMultiplier:Float,letterSpacing:Float=0f,cssLineBox:Boolean=false,maxLines:Int=Int.MAX_VALUE) {
-    val locale=if(LocalLanguage.current=="ja")Locale.JAPANESE else Locale.CHINESE
-    var layout by remember{mutableStateOf<TextLayoutResult?>(null)}
-    val shown=remember(title,locale){breakBetweenWords(title,locale)}
-    YText(shown,size,modifier.clearAndSetSemantics{heading();text=AnnotatedString(title);getTextLayoutResult{results->layout?.let{results.add(it)}==true}},
-        letterSpacing=letterSpacing,weight=weight,lineHeightMultiplier=lineHeightMultiplier,cssLineBox=cssLineBox,maxLines=maxLines,overflow=TextOverflow.Ellipsis,
-        onTextLayout={layout=it})
-}
-
-/**
- * Holds each word together, with the particle after it, and leaves the break to the gap before the next one:
- * "支払カレンダー" may become 支払 / カレンダー, never 支払カ / レンダー. A word wider than the line still wraps inside.
- */
-internal fun breakBetweenWords(text:String,locale:Locale):String=buildString {
-    val words=BreakIterator.getWordInstance(locale).apply{setText(text)}
-    var start=words.first();var end=words.next()
-    while(end!=BreakIterator.DONE) {
-        val word=text.substring(start,end)
-        // A short all-hiragana word is a particle or an ending; CJK text would otherwise break before it too.
-        if(start>0&&text[start-1].isLetterOrDigit()&&word.first().isLetterOrDigit())append(if(word.length<=2&&word.all{it in 'ぁ'..'ん'})WORD_JOINER else BREAK_HERE)
-        append(if(word.isBlank())word else keepTogether(word))
-        start=end;end=words.next()
+    WholeWords(title,modifier,heading=true) {shown,onLayout->
+        YText(shown,size,letterSpacing=letterSpacing,weight=weight,lineHeightMultiplier=lineHeightMultiplier,cssLineBox=cssLineBox,maxLines=maxLines,overflow=TextOverflow.Ellipsis,onTextLayout=onLayout)
     }
 }
-private const val BREAK_HERE='\u200b'

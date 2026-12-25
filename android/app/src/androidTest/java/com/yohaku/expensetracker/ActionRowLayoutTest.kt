@@ -6,8 +6,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yohaku.expensetracker.ui.components.*
@@ -16,6 +19,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 /** Review actions at the widths left inside the journal page: 283dp on a 390dp screen, 213dp on a 320dp one. */
 @RunWith(AndroidJUnit4::class)
@@ -59,6 +63,33 @@ class ActionRowLayoutTest {
                 assertEquals("$at menu on the primary's line",top+size.height/2f,menuTop+menu.height/2f,2f)
                 if(name=="differs")assertEquals("$at amount height",single,bounds("amount-$width-$name").second.height)
             }
+        }
+    }
+
+    /** Closing marks never open a line, and the break prefers the end of a clause. */
+    @Test fun aWrappedLabelBreaksAfterPunctuation() {
+        val label="引き落とされましたか？確認する"
+        val joined=breakBetweenWords("「支払」、確認（済）？",Locale.JAPANESE)
+        for(mark in "」、）？")assertEquals("$mark in $joined",'\u2060',joined[joined.indexOf(mark)-1])
+        assertNull(breakAfterClauses("核对这次扣款"))
+        var theme by mutableStateOf("magazine");var width by mutableStateOf(Dp.Unspecified)
+        ui.setContent{YohakuTheme(theme,"ja"){Box(Modifier.width(width)){YButton(label,{},Modifier.testTag("button"),inline=true)}}}
+        for(next in listOf("magazine","journal","objects")) {
+            ui.runOnIdle{theme=next;width=Dp.Unspecified}
+            fun lines():List<String> {
+                val layouts=mutableListOf<TextLayoutResult>()
+                ui.onNode(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layouts)}
+                val shown=layouts.single()
+                return (0 until shown.lineCount).map{shown.layoutInput.text.text.substring(shown.getLineStart(it),shown.getLineEnd(it)).filter{ch->ch!='\u200b'&&ch!='\u2060'}}
+            }
+            assertEquals(next,listOf(label),lines())
+            val natural=ui.onNodeWithTag("button").assertTextEquals(label).getUnclippedBoundsInRoot().run{right-left}
+            ui.runOnIdle{width=natural-4.dp}
+            assertEquals("$next a little narrower than $natural",listOf("引き落とされましたか？","確認する"),lines())
+            ui.runOnIdle{width=natural*.6f}
+            val narrow=lines()
+            assertEquals("$next $narrow",label,narrow.joinToString(""))
+            assertTrue("$next $narrow",narrow.size>2&&narrow.none{it.first()=='？'}&&narrow.any{it.endsWith("？")})
         }
     }
 }
