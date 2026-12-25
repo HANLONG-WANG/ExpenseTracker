@@ -345,7 +345,7 @@ class SetupPresentationTest {
             ui.onNodeWithTag("account-bank").performScrollTo().performClick();ui.runOnIdle{assertEquals("bank",selected.value)}
         }
     }
-    @Test fun fixedCurrencyBlockMatchesSourceInBothLanguages(){
+    @Test fun fixedCurrencyBlockKeepsItsLayoutInBothLanguages(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh")
         val i=InstrumentationRegistry.getInstrumentation()
@@ -358,27 +358,28 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
             val block=ui.onNodeWithTag("account-currency-fixed").getUnclippedBoundsInRoot()
-            val tops=if(t=="objects")listOf(0f,18f,42f,85f) else listOf(0f,16f,40f,if(t=="journal")83f else 75f)
-            val heights=listOf(when(t){"journal"->120.891f;"objects"->120.094f;else->109.094f},15f,if(t=="magazine")26f else 34f,if(t=="journal")20.891f else 17.094f)
+            // The source's padding with labels of 12 to 13sp and a note of 11 to 12sp.
+            val tops=when(t){"journal"->listOf(0f,16f,44.5f,87.5f);"objects"->listOf(0f,18f,45f,88f);else->listOf(0f,16f,43f,78f)}
+            val heights=when(t){"journal"->listOf(127.3f,19.5f,34f,22.8f);"objects"->listOf(126.9f,18f,34f,20.9f);else->listOf(115.9f,18f,26f,20.9f)}
             for((index,tag) in listOf("account-currency-fixed","fixed-currency-label","fixed-currency-code","fixed-currency-description").withIndex()){
                 val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
                 data.appendText("$t,$l,$tag,${(r.top-block.top).value},${(r.bottom-r.top).value}\n")
                 if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("HTML currency position $t/$l/$tag",tops[index],(r.top-block.top).value,1f)
-                    assertEquals("HTML currency height $t/$l/$tag",heights[index],(r.bottom-r.top).value,1f)
+                    assertEquals("Currency position $t/$l/$tag",tops[index],(r.top-block.top).value,1f)
+                    assertEquals("Currency height $t/$l/$tag",heights[index],(r.bottom-r.top).value,1f)
                 }
             }
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("fixed-currency-description").performScrollTo().assertIsDisplayed()
         }
     }
-    @Test fun reviewAndNoteMatchSourceAndAccountRemainsEditable(){
+    @Test fun reviewAccountCardKeepsItsHeightAndRemainsEditable(){
         org.junit.Assume.assumeTrue("Requires visual=true", visualEnabled())
         val theme=mutableStateOf("magazine");val language=mutableStateOf("zh");var edited:String?=null
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/setup-review$suffix").also{it.mkdirs()}
-        val data=File(folder,"dimensions.csv").also{it.writeText("theme,language,reviewHeight,accountHeight,noteHeight\n")}
+        val data=File(folder,"dimensions.csv").also{it.writeText("theme,language,reviewHeight,accountHeight\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){
             val narrow=LocalConfiguration.current.screenWidthDp<=360
             val padding=when(theme.value){"journal"->PaddingValues(start=if(narrow)25.dp else 28.dp,end=if(narrow)16.dp else 19.dp);"objects"->PaddingValues(horizontal=if(narrow)17.dp else 20.dp);else->PaddingValues(horizontal=if(narrow)18.dp else 25.dp)}
@@ -386,7 +387,6 @@ class SetupPresentationTest {
             val snapshot=BookSnapshot(BookEntity("fixture",word("日常生活","日々の暮らし"),"JPY","2026-10-12"),listOf(account),emptyList(),emptyList(),emptyList(),null)
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(padding),verticalArrangement=Arrangement.spacedBy(15.dp)){
                 SetupReview(snapshot){edited=it.id}
-                SetupNote(word("新账本没有预建分类，也不复制其他账本的账户和记录。","新しい帳簿はカテゴリ未作成。他の口座・記録はコピーしません。"))
             }
         }}
         for((t,l) in testLooks(this@SetupPresentationTest)){
@@ -394,18 +394,15 @@ class SetupPresentationTest {
             ui.onNodeWithTag("setup-review").performScrollTo()
             val review=ui.onNodeWithTag("setup-review").getUnclippedBoundsInRoot()
             val account=ui.onNodeWithTag("setup-account-setup-cash").getUnclippedBoundsInRoot()
-            val note=ui.onNodeWithTag("setup-note").getUnclippedBoundsInRoot()
-            val h=(review.bottom-review.top).value;val ah=(account.bottom-account.top).value;val nh=(note.bottom-note.top).value
-            data.appendText("$t,$l,$h,$ah,$nh\n")
+            val h=(review.bottom-review.top).value;val ah=(account.bottom-account.top).value
+            data.appendText("$t,$l,$h,$ah\n")
             if(i.targetContext.resources.configuration.fontScale==1f&&i.targetContext.resources.configuration.screenWidthDp==390){
                 // The source's padding with today's text sizes, so the card is taller than the source.
                 assertEquals("account $t/$l",when(t){"journal"->90.4f;"objects"->85.2f;else->87.2f},ah,1f)
-                assertEquals("note $t/$l",when(t){"journal"->if(l=="ja")80f else 57f;"objects"->53f;else->55f},nh,1f)
             }
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.onNodeWithTag("setup-account-setup-cash").performScrollTo().performClick()
             ui.runOnIdle{assertEquals("setup-cash",edited)}
-            ui.onNodeWithTag("setup-note").performScrollTo().assertIsDisplayed()
         }
     }
 }

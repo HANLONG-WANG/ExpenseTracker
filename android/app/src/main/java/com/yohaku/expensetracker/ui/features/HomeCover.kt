@@ -165,13 +165,13 @@ private class CoverFacts(val currency:Currency,val limit:Long,val spent:Long,val
     val ink=if(f.over)t.warm else if(t.id=="journal")t.accent else if(t.id=="objects")Color(0xffa86643) else t.ink
     val prefix=f.about+if(f.currency==Currency.JPY)money.displayPrefix else f.currency.name+" "
     val digits=if(f.currency==Currency.JPY)money.magnitudeDigits()else money.digits()
-    // One line at any length: the figure shrinks instead of breaking between digits.
+    // One line at any length: the figure shrinks instead of breaking between digits, until its smaller prefix reaches the minimum text size.
     val shown=androidx.compose.ui.text.buildAnnotatedString {
         pushStyle(androidx.compose.ui.text.SpanStyle(fontSize=.44f.em,letterSpacing=0.sp));append(prefix);pop();append(digits)
     }
     androidx.compose.foundation.text.BasicText(shown,Modifier.fillMaxWidth().height(with(LocalDensity.current){(size*1.35f).sp.toDp()}).wrapContentHeight(Alignment.CenterVertically).testTag("cover-main-money"),
         style=androidx.compose.ui.text.TextStyle(color=ink,fontFamily=t.number,letterSpacing=(-1.5f).sp),maxLines=1,
-        autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=20.sp,maxFontSize=size.sp))
+        autoSize=androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize=(MIN_TEXT_SP/.44f).sp,maxFontSize=size.sp))
 }
 @Composable private fun CoverRule(color:Color,width:Int=1,dashed:Boolean=false) {
     Canvas(Modifier.fillMaxWidth().height(width.dp)){drawLine(color,Offset.Zero,Offset(size.width,0f),width.dp.toPx(),pathEffect=if(dashed)paperDash()else null)}
