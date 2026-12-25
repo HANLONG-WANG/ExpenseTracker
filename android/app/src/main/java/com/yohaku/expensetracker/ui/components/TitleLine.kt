@@ -42,15 +42,14 @@ import java.util.Locale
     }
 }
 
-/** A heading that, once it needs a second line, breaks between words. Its semantics keep the plain [title]. */
+/** A heading that breaks between words when it needs a second line. Its semantics keep the plain [title]. */
 @Composable internal fun HeadingText(title:String,size:Int,modifier:Modifier=Modifier,weight:FontWeight,lineHeightMultiplier:Float,letterSpacing:Float=0f,cssLineBox:Boolean=false,maxLines:Int=Int.MAX_VALUE) {
     val locale=if(LocalLanguage.current=="ja")Locale.JAPANESE else Locale.CHINESE
-    var wraps by remember(title){mutableStateOf(false)}
     var layout by remember{mutableStateOf<TextLayoutResult?>(null)}
-    val shown=remember(title,locale,wraps){if(wraps)breakBetweenWords(title,locale)else title}
+    val shown=remember(title,locale){breakBetweenWords(title,locale)}
     YText(shown,size,modifier.clearAndSetSemantics{heading();text=AnnotatedString(title);getTextLayoutResult{results->layout?.let{results.add(it)}==true}},
         letterSpacing=letterSpacing,weight=weight,lineHeightMultiplier=lineHeightMultiplier,cssLineBox=cssLineBox,maxLines=maxLines,overflow=TextOverflow.Ellipsis,
-        onTextLayout={layout=it;if(it.lineCount>1)wraps=true})
+        onTextLayout={layout=it})
 }
 
 /**

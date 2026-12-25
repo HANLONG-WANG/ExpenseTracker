@@ -11,7 +11,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,11 +52,21 @@ class LeadCoverTest {
         assertEquals(listOf("支払","カレンダー"),parts("支払カレンダー",Locale.JAPANESE))
         assertEquals("月の",parts("月の振り返り履歴",Locale.JAPANESE).first())
         assertTrue(parts("未来资金与预算风险",Locale.CHINESE).containsAll(listOf("资金","预算","风险")))
-        ui.setContent{YohakuTheme("journal","ja"){Column(Modifier.width(210.dp)){YPageHeader("支払カレンダー",onBack={},info="説明")}}}
-        ui.onNodeWithTag("page-title-heading").assertTextEquals("支払カレンダー").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
-            val layout=mutableListOf<TextLayoutResult>().also{assertTrue(action(it))}.single()
-            assertEquals(2,layout.lineCount)
-            assertEquals("支払",layout.layoutInput.text.text.substring(0,layout.getLineEnd(0)).filter{it.isLetterOrDigit()})
+        // Slightly narrower than the title's single line, so only the first word has to leave カレンダー's line.
+        val theme=mutableStateOf("magazine");val width=mutableStateOf(Dp.Unspecified)
+        ui.setContent{YohakuTheme(theme.value,"ja"){
+            Box(Modifier.width(width.value)){HeadingText("支払カレンダー",LocalYohaku.current.type.title,Modifier.testTag("heading"),FontWeight.Normal,1.4f,maxLines=2)}
+        }}
+        for(t in listOf("magazine","journal","objects")) {
+            ui.runOnIdle{theme.value=t;width.value=Dp.Unspecified}
+            val heading=ui.onNodeWithTag("heading").assertTextEquals("支払カレンダー")
+            val oneLine=heading.getUnclippedBoundsInRoot().run{right-left}
+            ui.runOnIdle{width.value=oneLine-4.dp}
+            val layouts=mutableListOf<TextLayoutResult>()
+            heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layouts)}
+            val layout=layouts.single()
+            val lines=(0 until layout.lineCount).map{i->layout.layoutInput.text.text.substring(layout.getLineStart(i),layout.getLineEnd(i)).filter{it.isLetterOrDigit()}}
+            assertEquals("$t: $oneLine in one line, then ${layout.lineCount} lines",listOf("支払","カレンダー"),lines)
         }
     }
     @Test fun leadStatesUseThemeFontsAndMeasuredLineBoxes(){
