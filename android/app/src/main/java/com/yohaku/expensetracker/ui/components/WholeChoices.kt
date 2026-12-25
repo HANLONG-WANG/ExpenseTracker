@@ -1,9 +1,12 @@
 package com.yohaku.expensetracker.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.*
+import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /** Which items share a line when each keeps its whole width; [first] is the first line's room when something else sits on it. */
 internal fun wholeLines(widths:List<Int>,gap:Int,room:Int,first:Int=room):List<List<Int>> {
@@ -32,8 +35,11 @@ internal fun wholeLines(widths:List<Int>,gap:Int,room:Int,first:Int=room):List<L
             val room=full-space*(line.size-1)
             val equal=line.all{natural[it]<=room/line.size}
             val spare=(if(equal)room else room-line.sumOf{natural[it]}).coerceAtLeast(0)
-            line.mapIndexed{i,item->
-                val width=if(!fill)natural[item] else (if(equal)0 else natural[item])+spare/line.size+(if(i<spare%line.size)1 else 0)
+            // Rounded like weighted children of a Row, so equal tabs keep their exact edges.
+            val part=(spare/line.size.toFloat()).roundToInt();var rest=spare-part*line.size
+            line.map{item->
+                val width=if(!fill)natural[item] else (if(equal)0 else natural[item])+part+rest.sign
+                rest-=rest.sign
                 val limit=width.coerceAtMost(full)
                 items[item].measure(Constraints(minWidth=if(fill)limit else 0,maxWidth=limit,minHeight=if(lines.size>1)48.dp.roundToPx()else 0))
             }
@@ -41,13 +47,14 @@ internal fun wholeLines(widths:List<Int>,gap:Int,room:Int,first:Int=room):List<L
         val heights=rows.map{row->row.maxOfOrNull{it.height}?:0}
         val width=if(fill)full else rows.maxOf{row->row.sumOf{it.width}+space*(row.size-1)}.coerceAtLeast(constraints.minWidth)
         layout(width,heights.sum()+lineGap.roundToPx()*(rows.size-1)) {
+            fun middle(height:Int,line:Int)=Alignment.CenterVertically.align(height,line)
             var y=0
             rows.forEachIndexed{r,row->
                 var x=0
                 row.forEachIndexed{i,item->
-                    item.placeRelative(x,y+if(fill)heights[r]-item.height else (heights[r]-item.height)/2)
+                    item.placeRelative(x,y+if(fill)heights[r]-item.height else middle(item.height,heights[r]))
                     x+=item.width
-                    if(i<row.lastIndex){dividers.getOrNull(lines[r][i])?.let{it.placeRelative(x+(space-it.width)/2,y+(heights[r]-it.height)/2)};x+=space}
+                    if(i<row.lastIndex){dividers.getOrNull(lines[r][i])?.let{it.placeRelative(x+(space-it.width)/2,y+middle(it.height,heights[r]))};x+=space}
                 }
                 y+=heights[r]+lineGap.roundToPx()
             }

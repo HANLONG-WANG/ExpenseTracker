@@ -13,14 +13,14 @@ import java.util.Locale
 
 /**
  * Draws [text] as it is while it fits one line. Otherwise it breaks after punctuation, and between words where a clause is still too wide.
- * The choice is made while measuring, so no wrong break is ever shown. Semantics keep the plain [text].
+ * The choice is made while measuring, so no wrong break is ever shown. Semantics keep the plain [text] once: [draw] puts the quiet modifier on its Text.
  */
-@Composable internal fun WholeWords(text:String,modifier:Modifier=Modifier,heading:Boolean=false,draw:@Composable (shown:String,onLayout:(TextLayoutResult)->Unit)->Unit) {
+@Composable internal fun WholeWords(text:String,modifier:Modifier=Modifier,heading:Boolean=false,draw:@Composable (shown:String,quiet:Modifier,onLayout:(TextLayoutResult)->Unit)->Unit) {
     val locale=if(LocalLanguage.current=="ja")Locale.JAPANESE else Locale.CHINESE
     val forms=remember(text,locale){listOfNotNull(text,breakAfterClauses(text),breakBetweenWords(text,locale))}
     val layouts=remember(forms){arrayOfNulls<TextLayoutResult>(forms.size)}
     val used=remember(forms){intArrayOf(0)}
-    Layout({forms.forEachIndexed{i,form->key(i){draw(form){layouts[i]=it}}}},modifier.clearAndSetSemantics {
+    Layout({forms.forEachIndexed{i,form->key(i){draw(form,Modifier.clearAndSetSemantics{}){layouts[i]=it}}}},modifier.clearAndSetSemantics {
         if(heading)heading()
         this.text=AnnotatedString(text)
         getTextLayoutResult{results->layouts[used[0]]?.let{results.add(it)}==true}

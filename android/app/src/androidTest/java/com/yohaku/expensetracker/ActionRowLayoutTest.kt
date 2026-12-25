@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.YohakuTheme
 import org.junit.Assert.*
@@ -68,7 +70,7 @@ class ActionRowLayoutTest {
 
     /** Closing marks never open a line, and the break prefers the end of a clause. */
     @Test fun aWrappedLabelBreaksAfterPunctuation() {
-        val label="引き落とされましたか？確認する"
+        val label="→ 引き落とされましたか？確認する"
         val joined=breakBetweenWords("「支払」、確認（済）？",Locale.JAPANESE)
         for(mark in "」、）？")assertEquals("$mark in $joined",'\u2060',joined[joined.indexOf(mark)-1])
         assertNull(breakAfterClauses("核对这次扣款"))
@@ -80,16 +82,23 @@ class ActionRowLayoutTest {
                 val layouts=mutableListOf<TextLayoutResult>()
                 ui.onNode(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layouts)}
                 val shown=layouts.single()
-                return (0 until shown.lineCount).map{shown.layoutInput.text.text.substring(shown.getLineStart(it),shown.getLineEnd(it)).filter{ch->ch!='\u200b'&&ch!='\u2060'}}
+                return (0 until shown.lineCount).map{shown.layoutInput.text.text.substring(shown.getLineStart(it),shown.getLineEnd(it)).filter{ch->ch!='\u200b'&&ch!='\u2060'}.replace('\u00a0',' ')}
             }
             assertEquals(next,listOf(label),lines())
             val natural=ui.onNodeWithTag("button").assertTextEquals(label).getUnclippedBoundsInRoot().run{right-left}
             ui.runOnIdle{width=natural-4.dp}
-            assertEquals("$next a little narrower than $natural",listOf("引き落とされましたか？","確認する"),lines())
-            ui.runOnIdle{width=natural*.6f}
-            val narrow=lines()
-            assertEquals("$next $narrow",label,narrow.joinToString(""))
-            assertTrue("$next $narrow",narrow.size>2&&narrow.none{it.first()=='？'}&&narrow.any{it.endsWith("？")})
+            assertEquals("$next a little narrower than $natural",listOf("→ 引き落とされましたか？","確認する"),lines())
+            if(visualEnabled()) {
+                val file=java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir,"verification/button-break/$next.png").apply{parentFile!!.mkdirs()}
+                file.outputStream().use{ui.onNodeWithTag("button").captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+            }
+            // Too narrow for the first clause: breaks inside it, and ？ still never opens a line.
+            for(share in listOf(.75f,.6f,.45f)) {
+                ui.runOnIdle{width=natural*share}
+                val narrow=lines()
+                assertEquals("$next $share $narrow",label,narrow.joinToString(""))
+                assertTrue("$next $share $narrow",narrow.size>1&&narrow.none{it.first()=='？'})
+            }
         }
     }
 }

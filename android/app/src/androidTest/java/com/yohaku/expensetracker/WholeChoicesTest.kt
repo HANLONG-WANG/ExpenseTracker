@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -34,7 +35,7 @@ class WholeChoicesTest {
         ui.setContent {
             val (theme,language)=look
             YohakuTheme(theme,language) {CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,scale)) {
-                Column(Modifier.background(LocalYohaku.current.bg).width(width.dp).testTag("choices"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.wrapContentHeight(Alignment.Top,unbounded=true).background(LocalYohaku.current.bg).width(width.dp).testTag("choices"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                     YSegments(listOf(30 to word("30 天","30 日"),60 to word("60 天","60 日"),90 to word("90 天","90 日"),0 to word("自选","指定")),0,{},tag="range")
                     YSegments(listOf(false to word("还没包含","まだ含まない"),true to word("已包含变更费","変更手数料を含む")),true,{},tag="fee")
                     YSegments(listOf(word("按账单推算","請求から計算"),word("按平台明细","返済先の明細"),word("只记扣款","引落のみ")).withIndex().map{it.index to it.value},0,{},tag="basis")
@@ -49,7 +50,7 @@ class WholeChoicesTest {
             ui.runOnIdle{look=next;width=w;scale=s}
             val at="$next ${w}dp ×$s"
             val texts=ui.onAllNodes(hasAnyAncestor(option) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),useUnmergedTree=true)
-            assertEquals(at,17,texts.fetchSemanticsNodes().size)
+            assertEquals(at,19,texts.fetchSemanticsNodes().size)
             texts.fetchSemanticsNodes().forEach{node->
                 val layouts=mutableListOf<TextLayoutResult>();ui.runOnUiThread{node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)}
                 assertEquals("$at ${layouts.single().layoutInput.text}",1,layouts.single().lineCount)

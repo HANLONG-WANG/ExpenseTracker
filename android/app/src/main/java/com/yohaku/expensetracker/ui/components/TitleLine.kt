@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 
 /** A heading that breaks between words when it needs a second line. Its semantics keep the plain [title]. */
 @Composable internal fun HeadingText(title:String,size:Int,modifier:Modifier=Modifier,weight:FontWeight,lineHeightMultiplier:Float,letterSpacing:Float=0f,cssLineBox:Boolean=false,maxLines:Int=Int.MAX_VALUE) {
-    WholeWords(title,modifier,heading=true) {shown,onLayout->
-        YText(shown,size,letterSpacing=letterSpacing,weight=weight,lineHeightMultiplier=lineHeightMultiplier,cssLineBox=cssLineBox,maxLines=maxLines,overflow=TextOverflow.Ellipsis,onTextLayout=onLayout)
+    WholeWords(title,modifier,heading=true) {shown,quiet,onLayout->
+        YText(shown,size,quiet,letterSpacing=letterSpacing,weight=weight,lineHeightMultiplier=lineHeightMultiplier,cssLineBox=cssLineBox,maxLines=maxLines,overflow=TextOverflow.Ellipsis,onTextLayout=onLayout)
     }
 }
