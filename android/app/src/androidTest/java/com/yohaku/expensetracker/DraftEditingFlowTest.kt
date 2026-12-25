@@ -407,13 +407,20 @@ class DraftEditingFlowTest {
             ui.runOnIdle{vm.appearance(a,theme=theme,language=language);vm.navigate("accounts")}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.theme==theme&&it.language==language}==true}
             ui.waitUntil(10000){ui.onAllNodesWithTag("accounts-reference-note").fetchSemanticsNodes().isNotEmpty()}
-            ui.onAllNodesWithText("CN¥100.00").onFirst().assertExists()
+            // Each currency keeps its own total, and what is owed stands apart from the money at hand.
+            val totals=if(language=="zh")listOf("资金","¥9,700","CN¥100.00","欠款","¥3,000")else listOf("資金","¥9,700","CN¥100.00","借入残高","¥3,000")
+            for(text in totals)ui.onNode(hasText(text) and hasAnyAncestor(hasTestTag("accounts-overview")),useUnmergedTree=true).assertExists()
             captureScreen("accounts","$theme-$language-top")
             ui.onNodeWithTag("account-"+credit).performScrollTo().assertIsDisplayed()
             captureScreen("accounts","$theme-$language-cards")
             ui.onNodeWithTag("account-"+account).performScrollTo().performClick()
-            waitFor(if(language=="zh")"编辑账户" else "口座を編集")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("lead-amount").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("lead-amount").assertTextEquals("¥9,700")
+            ui.openAccountMenu("account-detail-edit")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithText(if(language=="zh")"编辑账户" else "口座を編集").assertIsDisplayed()
+            ui.onNodeWithTag("sheet-close").performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isEmpty()}
             ui.runOnIdle{vm.back()}
             ui.waitUntil(10000){vm.route.value=="accounts"}
         }
