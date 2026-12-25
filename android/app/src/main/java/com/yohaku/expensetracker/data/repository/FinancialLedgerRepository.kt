@@ -196,7 +196,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
         require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认还款需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
         require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"付款组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
     }
-    input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor)}
+    input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor){"付款端费用不能超过实付金额 / 出金側の手数料は実際の支払額以内にしてください"}}
     val periodCredit=state.periodCredit(input,LocalDate.now(clock))
     val difference=input.unexplainedPayment(debt.currency)
     val unexplained=if(periodCredit!=null){

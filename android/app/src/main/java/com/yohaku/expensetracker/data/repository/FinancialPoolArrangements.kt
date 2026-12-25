@@ -31,7 +31,7 @@ internal fun LedgerRepository.preparePoolArrangement(state:FinancialReviewState,
     val s=state.ledger;val f=state.finance;val effective=input.terms.agreementDate
     val account=s.accounts.first{it.id==old.accountId};requireMode(account,input.mode)
     require(input.name.isNotBlank());LocalDate.parse(effective)
-    require(input.terms.paymentDates.isNotEmpty()&&input.terms.paymentDates.all{it>=effective})
+    require(input.terms.paymentDates.isNotEmpty()&&input.terms.paymentDates.all{it>=effective}){"新付款日不能早于变更生效日 / 新しい支払日は変更適用日以降にしてください"}
     input.paymentAccountId?.let{id->require(s.accounts.any{it.id==id&&it.active&&!com.yohaku.expensetracker.domain.model.AccountType.valueOf(it.type).debt})}
     val id=id();val definition=json.decodeFromString<FinancialPredictionInput>(old.termsJson!!).copy(planId=old.id)
     val pool=definition.pool!!;val facts=poolFacts(s,f,definition)

@@ -67,14 +67,15 @@ import java.time.LocalDate
     val principals=periods.map{it.principal.minorOrNull(currency)}
     val planned=principal.minorOrNull(currency)
     val ordered=periods.zipWithNext().all{(a,b)->a.date<b.date}
-    val mismatch=if(complete==true&&planned!=null&&principals.all{it!=null})principals.sumOf{it!!}-planned else 0L
+    val split=principals.sumOf{it?:0}
     val gaps=buildList {
         if(origin=="EVENT"&&event==null)add(FormGap("source",word("为哪笔钱做计划","どの金額のプランか")))
         filled.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期金额","第${it+1}回の金額")))}
         if(!ordered)add(FormGap("periods",word("按先后排列的付款日","日付順の支払日")))
-        if(complete==true&&planned==null)add(FormGap("principal",word("总本金","元金の合計")))
+        if((planned?:0)<=0&&(complete==true||principal.isNotBlank()))add(FormGap("principal",word("总本金","元金の合計")))
         if(complete==true)principals.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期本金","第${it+1}回の元金")))}
-        if(mismatch!=0L)add(FormGap("periods",word("与总本金一致的各期本金","合計と一致する各回の元金")))
+        if(complete==true&&planned!=null&&principals.all{it!=null}&&split!=planned)add(FormGap("periods",word("与总本金一致的各期本金","合計と一致する各回の元金")))
+        if(complete!=true&&planned!=null&&planned>0&&split>planned)add(FormGap("periods",word("不超过总本金的各期本金","元金の合計以内の各回の元金")))
     }
     FinancialFlow(word("录入已知的还款计划","決まっている返済予定を入力"),step=if(r!=null)1 else 0,
         onClose={vm.manualFinancialPlanReview.value=null;onClose()},onBack={vm.manualFinancialPlanReview.value=null},

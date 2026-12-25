@@ -132,7 +132,8 @@ fun revolvingPeriod(
     number: Int, openingPrincipalMinor: Long, start: LocalDate, end: LocalDate, paymentDate: LocalDate,
     rule: RevolvingRule, changes: List<PrincipalChange> = emptyList()
 ): Calculation<PaymentPeriod> {
-    require(number > 0 && openingPrincipalMinor > 0 && paymentDate >= end)
+    require(number > 0 && openingPrincipalMinor > 0)
+    require(paymentDate >= end) { "付款日不能早于计息结束日 / 支払日は計算終了日以降にしてください" }
     val issues = rule.issues()
     if (issues.isNotEmpty()) return Calculation.Incomplete(issues)
     val charge = when (val result = interestCharge(openingPrincipalMinor,start,end,rule.interest,changes,number == 1)) {

@@ -72,7 +72,9 @@ suspend fun LedgerRepository.previewFinancialRule(bookId:String,accountId:String
     val scope = if (input.billingBaseOnly) BILLING_BASE else input.mode.name
     if (input.billingBaseOnly) {
         require(input.mode in setOf(FinanceMode.SINGLE,FinanceMode.CREDIT_LINE) && input.billingBaseId == null)
-        require(input.billing != null && input.billing.issues().isEmpty())
+        require(input.billing != null && input.billing.issues().isEmpty()){
+            "请填完结账日、扣款日和付款账户；当月扣款时，扣款日不能早于结账日 / 締日・引落日・引落口座をすべて入力してください。当月引落の場合、引落日は締日以降にしてください"
+        }
         require(input.copy(id="", billing=null, billingBaseOnly=false) ==
             FinancialRuleVersion("",bookId,accountId,input.mode,input.effectiveFrom,input.zoneId))
     }
@@ -144,12 +146,12 @@ suspend fun LedgerRepository.previewManualFinancialPlan(bookId:String,input:Manu
     require(input.name.isNotBlank()&&input.periods.isNotEmpty()){ "请输入计划名称和至少一期金额 / プラン名と1回以上の支払額を入力してください" }
     input.periods.forEach { validateKnownBill(it);requirePaymentAccount(bookId,it.paymentAccountId) }
     require(input.periods.zipWithNext().all{(a,b)->a.date<b.date}){"请按还款日期顺序填写 / 支払日順に入力してください"}
-    require(input.principalMinor?.let{it>0}!=false)
+    require(input.principalMinor?.let{it>0}!=false){"总本金应大于零，不清楚就留空 / 元金の合計は0より大きくしてください。不明なら空欄にしてください"}
     if(input.complete) {
         require(input.principalMinor!=null&&input.periods.all{it.principalMinor!=null}){"完整计划需要本金资料 / 全期間のプランには元金の情報が必要です"}
         require(input.periods.fold(0L){sum,p->Math.addExact(sum,p.principalMinor!!)}==input.principalMinor){"逐期本金与计划本金不符 / 各回の元金合計がプラン元金と一致しません"}
     }else if(input.principalMinor!=null) {
-        require(input.periods.fold(0L){sum,p->Math.addExact(sum,p.principalMinor?:0)}<=input.principalMinor)
+        require(input.periods.fold(0L){sum,p->Math.addExact(sum,p.principalMinor?:0)}<=input.principalMinor){"各期本金加起来超过了总本金 / 各回の元金の合計が元金の合計を超えています"}
     }
     require(!input.opening||input.sourceEventId==null)
     if(input.opening)state.finance.requireOpeningPrincipal(account,input.principalMinor,input.periods.fold(0L){sum,p->Math.addExact(sum,p.principalMinor?:0)})

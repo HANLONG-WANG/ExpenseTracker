@@ -16,7 +16,8 @@ fun fixedLoanPlan(
     manualPeriods: List<PeriodOverride> = emptyList()
 ): Calculation<List<PaymentPeriod>> {
     require(principalMinor > 0 && paymentDates.isNotEmpty())
-    require(paymentDates.first() > start && paymentDates.zipWithNext().all { (a,b) -> a < b })
+    require(paymentDates.first() > start) { "首次付款日要晚于借入日 / 初回支払日は借入日より後にしてください" }
+    require(paymentDates.zipWithNext().all { (a,b) -> a < b })
     if (method == LoanMethod.MANUAL) return manualPlan(principalMinor,paymentDates,manualPeriods)
     if (interest == null) return Calculation.Incomplete(listOf("loan.interest"))
     val issues = interest.issues()

@@ -58,11 +58,13 @@ suspend fun LedgerRepository.previewReserve(bookId:String,input:ReserveInput):Re
 internal fun BookSnapshot.prepareReserve(input:ReserveInput,resolvedId:String):ReserveReview {
     val activity=activities.find{it.id==input.activityId}?:error("活动不存在 / シーンがありません")
     require(features?.activityMode==true&&!activity.ended&&activity.deletedAt==null)
-    require(input.name.isNotBlank());LocalDate.parse(input.date)
-    require(input.amount.currency.name==book.currency&&input.amount.minor>0)
+    require(input.name.isNotBlank()){"请输入用途 / 用途を入力してください"};LocalDate.parse(input.date)
+    require(input.amount.currency.name==book.currency)
+    require(input.amount.minor>0){"金额应大于零 / 金額は0より大きくしてください"}
     val account=input.accountId?.let{accounts.find{a->a.id==it}?:error("账户不属于本账本 / 別の帳簿の口座です")}
     require((account==null)==(input.accountAmount==null))
-    require(account==null||account.active&&input.accountAmount!!.currency.name==account.currency&&input.accountAmount.minor>0)
+    require(account==null||account.active&&input.accountAmount!!.currency.name==account.currency)
+    require(input.accountAmount==null||input.accountAmount.minor>0){"从账户留出的金额应大于零 / 口座から確保する額は0より大きくしてください"}
     require(account==null||!AccountType.valueOf(account.type).debt){"预留请选择资金账户 / 確保には資金口座を選んでください"}
     require(account?.currency!=book.currency||input.accountAmount==input.amount){"同币种的预留金额必须一致 / 同じ通貨の確保額は一致させてください"}
     val old=input.id?.let{reserves.find{r->r.id==it}?:error("预留不存在 / 確保がありません")}
@@ -78,7 +80,8 @@ internal fun BookSnapshot.prepareReserve(input:ReserveInput,resolvedId:String):R
 }
 suspend fun LedgerRepository.previewRelease(bookId:String,reserveId:String,amount:Money):ReserveReview=db.withTransaction {
     val book=dao.book(bookId)!!;val snapshot=snapshot(book).first();val old=dao.reserve(bookId,reserveId)!!
-    require(amount.currency.name==book.currency&&amount.minor>0&&amount.minor<=snapshot.reserveRemaining(old))
+    require(amount.currency.name==book.currency)
+    require(amount.minor in 1..snapshot.reserveRemaining(old)){"释放的金额应大于零，且不超过还留着的金额 / 解放する額は0より大きく、残りの確保額以内にしてください"}
     val reserve=old.copy(releasedMinor=Math.addExact(old.releasedMinor,amount.minor))
     val next=snapshot.copy(reserves=snapshot.reserves.filter{it.id!=reserve.id}+reserve)
     val month=reserve.date.take(7)

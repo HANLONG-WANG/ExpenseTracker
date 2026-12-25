@@ -70,11 +70,11 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
 }
 
 /** The sentence itself is the form: tap a blank to choose its day or month. */
-@Composable private fun BillingSentence(billing:BillingRule,onChange:((BillingRule)->BillingRule)->Unit) {
+@Composable private fun BillingSentence(billing:BillingRule,targets:FormTargets,onChange:((BillingRule)->BillingRule)->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     var open by rememberSaveable{mutableStateOf<String?>(null)}
-    @Composable fun blank(id:String,value:String?,name:String) {
+    @Composable fun blank(id:String,value:String?,name:String,target:String) {
         val shape=RoundedCornerShape(if(objects)10.dp else 0.dp)
         val active=open==id
         val frame=if(objects)Modifier.background(Color(0xfff4ead8),shape).border(if(active)2.dp else 1.dp,if(active)Color(0xffb97550)else Color(0xffe5d0b0),shape)
@@ -82,14 +82,14 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
                 if(active)drawRect(if(journal)Color(0x55dce2d2)else t.soft)
                 drawLine(if(active)t.warm else t.ink,Offset(0f,size.height),Offset(size.width,size.height),(if(active)2 else 1).dp.toPx(),pathEffect=if(journal)PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))else null)
             }
-        Box(Modifier.testTag("billing-$id").semantics{contentDescription=name+" "+value.orEmpty()}.clickable(role=Role.Button){open=if(active)null else id}.defaultMinSize(minWidth=52.dp,minHeight=44.dp).then(frame).padding(horizontal=10.dp),contentAlignment=Alignment.Center) {
+        Box(targets.at(target).testTag("billing-$id").semantics{contentDescription=name+" "+value.orEmpty()}.clickable(role=Role.Button){open=if(active)null else id}.defaultMinSize(minWidth=52.dp,minHeight=44.dp).then(frame).padding(horizontal=10.dp),contentAlignment=Alignment.Center) {
             YText(value?:word("选择","選択"),17,color=if(value==null)t.accent else t.ink,number=value!=null)
         }
     }
     @Composable fun words(text:String)=Box(Modifier.heightIn(min=44.dp),contentAlignment=Alignment.Center){YText(text,16)}
     FlowRow(Modifier.fillMaxWidth().testTag("billing-sentence"),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        words(word("每月","毎月"));blank("closing",billing.closingDay?.let{billingDay(it)},word("结账日","締日"));words(word("结账，","締め・"))
-        blank("month",billing.paymentMonthOffset?.let{billingMonth(it)},word("扣款月","引落月"));blank("payment",billing.paymentDay?.let{billingDay(it)},word("扣款日","引落日"));words(word("扣款","引落"))
+        words(word("每月","毎月"));blank("closing",billing.closingDay?.let{billingDay(it)},word("结账日","締日"),"billing.closingDay");words(word("结账，","締め・"))
+        blank("month",billing.paymentMonthOffset?.let{billingMonth(it)},word("扣款月","引落月"),"billing.paymentMonthOffset");blank("payment",billing.paymentDay?.let{billingDay(it)},word("扣款日","引落日"),"billing.paymentDay");words(word("扣款","引落"))
     }
     when(open) {
         "month"->YSegments((0..2).map{it to billingMonth(it)}+listOfNotNull(billing.paymentMonthOffset?.takeIf{it>2}?.let{it to billingMonth(it)}),billing.paymentMonthOffset?:-1,{onChange{rule->rule.copy(paymentMonthOffset=it)};open=null},tag="billing-month")
@@ -131,14 +131,24 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
     }
 }
 
-@Composable internal fun BaseBillingFields(s:BookSnapshot,date:String,billing:BillingRule,onChange:((BillingRule)->BillingRule)->Unit) {
-    BillingSentence(billing,onChange)
-    YToggle(word("结账日当天的消费算本期","締日当日の利用を今回に含める"),billing.closingDayInCurrentBill==true,{onChange{rule->rule.copy(closingDayInCurrentBill=it)}})
+/** An account's own billing days are saved only once they are complete; each gap points at its field in [BaseBillingFields]. */
+@Composable private fun billingGaps(billing:BillingRule)=billing.issues().map{issue->when(issue) {
+    "billing.closingDay"->FormGap(issue,word("结账日","締日"))
+    "billing.closingBoundary"->FormGap(issue,word("结账日当天的消费","締日当日の利用"))
+    "billing.paymentMonthOffset"->FormGap(issue,word("扣款月","引落月"))
+    "billing.paymentDay"->FormGap(issue,word("扣款日","引落日"))
+    "billing.paymentAccount"->FormGap(issue,word("付款账户","引落口座"))
+    else->FormGap("billing.paymentDay",word("不早于结账日的扣款日","締日以降の引落日"))
+}}
+
+@Composable private fun BaseBillingFields(s:BookSnapshot,date:String,billing:BillingRule,targets:FormTargets,onChange:((BillingRule)->BillingRule)->Unit) {
+    BillingSentence(billing,targets,onChange)
+    YToggle(word("结账日当天的消费算本期","締日当日の利用を今回に含める"),billing.closingDayInCurrentBill==true,{onChange{rule->rule.copy(closingDayInCurrentBill=it)}},targets.at("billing.closingBoundary"))
     val rest=billing.restDay()
     YSelect(word("扣款日遇休息日","引落日が休業日のとき"),rest,listOfNotNull(if(rest==null)null to word("选择","選択")else null)+RestDay.entries.map{it as RestDay? to it.label()},
         {it?.let{r->onChange{rule->rule.with(r)}}},Modifier.testTag("billing-rest-day"),info=word("银行营业日按日本的周末和节假日计算。","銀行営業日は日本の土日・祝日で計算します。"))
     YSelect(word("付款账户","引落口座"),billing.paymentAccountId,listOf(null to word("选择账户","口座を選択"))+
-        s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange{rule->rule.copy(paymentAccountId=it)}})
+        s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange{rule->rule.copy(paymentAccountId=it)}},targets.at("billing.paymentAccount"))
     BillingExample(billing,date)
 }
 
@@ -179,7 +189,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     val combined=guidePool&&hasOpening || shared || cards&&limit.isNotBlank() || first&&hasOpening
     var review by remember(name,type,currency,opening,date,cardDefault,reminder,shared,raw,limit,amount,pay,first,modes,definitions,openingMode,guidePool){mutableStateOf<AccountInitializationReview?>(null)}
     var checks by remember(review){mutableStateOf(emptySet<String>())}
-    val gaps=accountGaps+buildList {
+    val gaps=accountGaps+(if(shared)billingGaps(base)else emptyList())+buildList {
         for(mode in selected){
             val label=financeLabel(mode.name)
             modeDraft(mode).missingPaymentTiers(currency).forEach{add(FormGap("mode-${mode.name}",label+" · "+paymentTierGap(it)))}
@@ -238,7 +248,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
         if(cards)YField(word("总额度（选填）","総利用枠（任意）")+" · "+currency.name,limit,{limit=it},numeric=true)
         YToggle(word("设置账单日与扣款日","締日と引落日を設定"),shared,{shared=it},Modifier.testTag("account-base-toggle"))
         if(shared) {
-            BaseBillingFields(s,date,base){raw=json.edited(raw,it)}
+            BaseBillingFields(s,date,base,targets){raw=json.edited(raw,it)}
             YText(word("也用于","適用する支払方式"),14)
             val available=if(cards)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -300,6 +310,8 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     var review by remember(raw,date,selected){mutableStateOf<LocalFinanceReview<FinancialRuleVersion>?>(null)}
     var checks by remember(review){mutableStateOf(emptySet<String>())}
     var busy by remember{mutableStateOf(false)}
+    val targets=remember{FormTargets()}
+    val gaps=billingGaps(billing)
     val r=review
     fun submit() {
         busy=true
@@ -320,8 +332,9 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
         }
     }
     FinancialFlow(title,if(r==null)0 else 1,{editing=false},{review=null},actions={
+        if(r==null)FormGapHint(gaps,targets)
         YButton(if(r==null)word("预览","確認へ進む")else word("保存","保存"),{submit()},Modifier.fillMaxWidth().testTag("billing-base-save"),primary=true,
-            enabled=!busy&&r?.model?.requirements.orEmpty().all{it.kind==ConfirmationKind.INFORMATION||it.key in checks})
+            enabled=!busy&&(r!=null||gaps.isEmpty())&&r?.model?.requirements.orEmpty().all{it.kind==ConfirmationKind.INFORMATION||it.key in checks})
     }) {
         if(r!=null) {
             for(step in r.model.steps)com.yohaku.expensetracker.ui.features.command.StepSummary(step,s,r.model)
@@ -329,7 +342,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
                 YToggle(word(item.zh,item.ja),item.key in checks,{yes->checks=if(yes)checks+item.key else checks-item.key})
             return@FinancialFlow
         }
-        BaseBillingFields(s,date,billing){raw=vm.repository.json.edited(raw,it)}
+        BaseBillingFields(s,date,billing,targets){raw=vm.repository.json.edited(raw,it)}
         YDateFields(listOf(YDateField("baseDate",word("从哪天开始生效","適用を始める日"),date)),calendar,{calendar=it},{_,v->date=v})
         YText(word("应用到","適用先"),14)
         val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE)

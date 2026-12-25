@@ -10,7 +10,7 @@ fun calculateRulePreview(rule:FinancialRuleVersion,input:RulePreviewInput):Calcu
         is RuleReadiness.Unsupported->return Calculation.Unsupported(readiness.reason)
         RuleReadiness.Complete->Unit
     }
-    require(input.principalMinor>0&&input.periods>0)
+    require(input.principalMinor>0&&input.periods>0){"金额和期数应大于零 / 金額と回数は0より大きくしてください"}
     return when(rule.mode) {
         FinanceMode.SINGLE->{val date=billingDates(input.start,rule.billing!!).paymentDate
             Calculation.Ready(listOf(PaymentPeriod(1,date,input.principalMinor,0,0,listOf("billing.single"))))}

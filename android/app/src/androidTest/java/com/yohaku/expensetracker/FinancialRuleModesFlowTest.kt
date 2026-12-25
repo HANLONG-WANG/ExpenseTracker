@@ -3,6 +3,7 @@ package com.yohaku.expensetracker
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -95,6 +96,58 @@ class FinancialRuleModesFlowTest {
             tapTag("account-save-button")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.name=="生活カード"}==true}
             assertTrue(runBlocking{db.financialDao().graph(book).first()!!.storedRules.isEmpty()})
+        }
+    }
+
+    /** An untouched tier table may stay unfinished, as in the rule editor; the account's own billing days may not. */
+    @Test fun cardSetupListsMissingBillingBeforePreview() {
+        for((theme,language) in testLooks(this@FinancialRuleModesFlowTest)) {
+            fun word(zh:String,ja:String)=if(language=="ja")ja else zh
+            lateinit var existing:String
+            val book=runBlocking{
+                val b=repo.createBook("口座",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.saveAccount(b,"支払口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-10-01")
+                existing=repo.saveAccount(b,"既存カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b);b
+            }
+            fun blocked(save:String,vararg missing:String) {
+                missing.forEach{ui.onNode(hasText(it,substring=true) and hasAnyAncestor(hasTestTag("form-gaps")),useUnmergedTree=true).assertExists()}
+                ui.onNodeWithTag(save).assertIsNotEnabled()
+            }
+            val closing=word("结账日","締日");val payment=word("扣款日","引落日");val payer=word("付款账户","引落口座")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("accounts-add")
+            val kind=word("账户类型","種類")
+            tapTag("select-trigger-$kind");tapTag("select-option-$kind-"+AccountType.CREDIT.ordinal)
+            textField(word("账户名称","口座名")).performTextReplacement("生活カード")
+            tapTag("account-base-toggle");tapTag("billing-mode-REVOLVING")
+            val method=ui.onNode(hasClickAction() and hasAnyAncestor(hasTestTag("finance-choice-paymentMethod")))
+                .performScrollTo().fetchSemanticsNode().config[SemanticsProperties.TestTag]
+            tapTag(method);tapTag("select-option-${method.removePrefix("select-trigger-")}-"+(PaymentMethod.BALANCE_TIERS.ordinal+1))
+            blocked("account-save-button",closing,payment,payer)
+            ui.onNodeWithTag("account-save-button").performScrollTo()
+            shot("$theme-$language-card-gaps","sheet-scroll")
+            tapTag("form-gaps");ui.onNodeWithTag("billing-closing").assertIsDisplayed()
+            tapTag("billing-closing");tapTag("billing-closing-day-15");tapTag("billing-payment");tapTag("billing-payment-day-10")
+            blocked("account-save-button",payer)
+            tapTag("form-gaps");ui.onNodeWithTag("select-trigger-$payer").assertIsDisplayed()
+            shot("$theme-$language-card-gap-payer","sheet-scroll")
+            tapTag("select-trigger-$payer");tapTag("select-option-$payer-1")
+            ui.onNodeWithTag("form-gaps").assertDoesNotExist()
+            tapTag("account-save-button")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow-close").fetchSemanticsNodes().isNotEmpty()}
+            shot("$theme-$language-card-preview")
+            val unchecked=isToggleable() and isOff() and hasAnyAncestor(hasTestTag("finance-flow-scroll"))
+            while(ui.onAllNodes(unchecked).fetchSemanticsNodes().isNotEmpty()){ui.onAllNodes(unchecked)[0].performScrollTo().performClick();ui.waitForIdle()}
+            tapTag("account-save-button")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.name=="生活カード"}==true}
+            assertEquals(2,runBlocking{db.financialDao().graph(book).first()!!.storedRules.size})
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-flow-close").fetchSemanticsNodes().isEmpty()}
+            ui.runOnIdle{vm.openAccountPage(existing,"rules","rules")}
+            tapTag("billing-base-edit")
+            blocked("billing-base-save",closing,payment,payer)
+            shot("$theme-$language-base-gaps")
         }
     }
 

@@ -108,7 +108,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         require(name.isNotBlank()){ "请输入名称 / 名前を入力してください" }; LocalDate.parse(startDate);require(budgetMinor==null||budgetMinor>=0);require(theme in listOf("magazine","journal","objects")&&language in listOf("zh","ja")); val id=id()
         dao.putBook(BookEntity(id,name.trim(),currency.name,startDate,theme,language,budgetMinor=budgetMinor));if(budgetMinor!=null)dao.putBudget(BudgetEntity(id,startDate.take(7),"",null,budgetMinor));id
     }
-    suspend fun updateBook(book:BookEntity) { require(book.name.isNotBlank());LocalDate.parse(book.startDate);require(book.budgetMinor==null||book.budgetMinor>=0); db.withTransaction {
+    suspend fun updateBook(book:BookEntity) { require(book.name.isNotBlank()){ "请输入名称 / 名前を入力してください" };LocalDate.parse(book.startDate);require(book.budgetMinor==null||book.budgetMinor>=0); db.withTransaction {
         val old=dao.book(book.id) ?: error("账本不存在 / 帳簿がありません")
         require(old.currency==book.currency || dao.eventCount(book.id)==0){"已有记录，本位币不可更改 / 記録済みの基準通貨は変更できません"}
         if(old.currency!=book.currency)require(dao.recurrences(book.id).isEmpty()&&dao.activityCount(book.id)==0&&!db.financialDao().hasBookData(book.id)&&snapshot(old).first().expectedIncomes.isEmpty()){"已有固定支出、活动或金融资料，本位币不可直接改写 / 固定費・シーン・金融情報の基準通貨は直接変更できません"}
@@ -185,9 +185,9 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         validateEntryCategory(draft.kind.name,c,categoryEnabled(bookId,c.id),old?.categoryId)
         val amount=AmountExpression.money(draft.amount,draft.originalCurrency ?: Currency.valueOf(a.currency)); require(amount.minor>0){"金额应大于零 / 金額は0より大きくしてください"}
         val accountAmount=if(amount.currency.name==a.currency)amount else AmountExpression.money(draft.accountAmount,Currency.valueOf(a.currency))
-        require(accountAmount.minor>0)
+        require(accountAmount.minor>0){"入账金额应大于零 / 計上額は0より大きくしてください"}
         val base=exactBaseAmount(Currency.valueOf(b.currency),accountAmount.currency,accountAmount,amount.currency,amount)?:Money.parse(draft.baseAmount,Currency.valueOf(b.currency))
-        require(base.minor>0)
+        require(base.minor>0){"折合本位币的金额应大于零 / 基準通貨の換算額は0より大きくしてください"}
         LocalDate.parse(draft.settlementDate);LocalDate.parse(draft.rateDate)
         val date=LocalDate.parse(draft.date)
         require(!draft.historicalIncluded || date<=LocalDate.parse(a.openingDate)){"只有期初已包含的历史记录可使用此选项 / 期首以前の記録のみ指定できます"}

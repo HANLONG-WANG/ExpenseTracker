@@ -113,7 +113,9 @@ suspend fun LedgerRepository.previewCreditLimitGroup(bookId:String,input:CreditL
     input.adoption?.let{check->
         val obs=state.limits.observations.single{it.id==check.observationId && it.groupId==requireNotNull(old).id}
         require(old?.revision==check.previousRevision && check.evidence.isNotBlank() && input.basisDate==OffsetDateTime.parse(obs.observedAt).toLocalDate().toString())
-        require(input.usedMinor!=null && input.totalMinor!=null && (input.totalMinor-input.usedMinor).coerceAtLeast(0)==obs.availableMinor)
+        require(input.usedMinor!=null && input.totalMinor!=null && (input.totalMinor-input.usedMinor).coerceAtLeast(0)==obs.availableMinor){
+            "总额度减去已用，要等于平台显示的可用额 / 総枠から利用中の額を引いた額を、返済先の利用可能額と一致させてください"
+        }
         require(state.limits.members.filter{it.groupId==old.id}.map{it.accountId}.toSet()==input.accountIds.toSet() &&
             creditLimitObservationBasis(state,null,old.id,input.basisDate)==obs.basisJson &&
             configs.values.all{id->state.limits.configs.any{it.id==id && it.recovery!=null && it.usageStart!=null && it.usageBasis=="PRINCIPAL_ONLY"}}){
@@ -135,9 +137,9 @@ suspend fun LedgerRepository.previewCreditLimitRecovery(bookId:String,input:Cred
     val prior=state.limits.recoveries.filter{it.accountId==a.id&&it.eventId==payment.eventId&&it.voidedAt==null}
     require(prior.all{it.sourceProof==payment.proof}){"已有恢复确认的付款资料已变，请先核查并作废旧确认 / 既存の枠回復確認の支払根拠が変わっています。確認して旧確認を無効にしてください"}
     require(Math.addExact(prior.fold(0L){sum,r->Math.addExact(sum,r.principalMinor)},input.principalMinor)<=principal){"额度恢复不能超过此付款尚未确认恢复的本金 / この支払の未回復確認元金を超える枠回復はできません"}
-    payment.installmentMinor?.let{known->input.installmentMinor?.let{n->require(Math.addExact(prior.sumOf{it.installmentMinor?:0},n)<=known)}}
-    payment.revolvingMinor?.let{known->input.revolvingMinor?.let{n->require(Math.addExact(prior.sumOf{it.revolvingMinor?:0},n)<=known)}}
-    if(input.installmentMinor!=null&&input.revolvingMinor!=null)require(Math.addExact(input.installmentMinor,input.revolvingMinor)<=input.principalMinor)
+    payment.installmentMinor?.let{known->input.installmentMinor?.let{n->require(Math.addExact(prior.sumOf{it.installmentMinor?:0},n)<=known){"分期部分的恢复额超过了这笔还款里的分期本金 / 分割分の回復額が、この返済の分割元金を超えています"}}}
+    payment.revolvingMinor?.let{known->input.revolvingMinor?.let{n->require(Math.addExact(prior.sumOf{it.revolvingMinor?:0},n)<=known){"循环部分的恢复额超过了这笔还款里的循环本金 / リボ分の回復額が、この返済のリボ元金を超えています"}}}
+    if(input.installmentMinor!=null&&input.revolvingMinor!=null)require(Math.addExact(input.installmentMinor,input.revolvingMinor)<=input.principalMinor){"分期和循环部分加起来超过了恢复的本金 / 分割分とリボ分の合計が回復する元金を超えています"}
     require(a.type==AccountType.CREDIT.name||input.installmentMinor==null&&input.revolvingMinor==null)
     val r=CreditLimitRecoveryEntity(bookId,id(),a.id,payment.eventId,input.date,input.principalMinor,input.installmentMinor,input.revolvingMinor,payment.proof,clock.millis())
     val next=state.limits.copy(recoveries=state.limits.recoveries+r)

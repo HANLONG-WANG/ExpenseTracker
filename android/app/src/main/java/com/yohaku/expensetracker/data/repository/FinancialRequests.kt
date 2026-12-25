@@ -296,7 +296,7 @@ internal suspend fun LedgerRepository.previewRequest(bookId:String,input:Financi
     }
     val bills=detail.composition.bills.map{it.bill.id}.toSet()
     require(input.billIds.distinct().size==input.billIds.size&&(input.coverage!="selected"||bills.containsAll(input.billIds)))
-    require(input.coverage!="selected"||input.billIds.isNotEmpty())
+    require(input.coverage!="selected"||input.billIds.isNotEmpty()){"请选择这个金额包含哪些账单 / この金額に含まれる請求を選択してください"}
     val covered=if(input.coverage=="period")bills else input.billIds.toSet()
     val elsewhere=f.currentRequests().filter{it.accountId==input.accountId&&it.requestId!=input.requestId}
     val currentRows=s.statementRows(f,f.plans.filter{it.accountId==a.id&&it.active},emptySet(),basis.today.toString())
@@ -304,12 +304,15 @@ internal suspend fun LedgerRepository.previewRequest(bookId:String,input:Financi
         "同一账单已算在其他期的扣款信息里，请核对包含的账单 / 同じ請求が他の回の引落情報に含まれています。含まれる請求を確認してください"
     }
     if(input.reflected.isNotEmpty()){
-        require(input.basis=="remaining"&&input.reflectedKnown&&at!=null&&input.coverage!="unknown")
+        require(at!=null){"请填写这个金额是什么时候的 / この金額の時点を入力してください"}
+        require(input.basis=="remaining"&&input.reflectedKnown&&input.coverage!="unknown")
         val paid=s.allocatedPayments(covered)
-        require(input.reflected.distinct()==input.reflected&&paid?.containsAll(input.reflected)==true&&
-            input.reflected.all{s.visibleById.getValue(it.eventId).date<=at.toLocalDate().toString()})
+        require(input.reflected.distinct()==input.reflected&&paid?.containsAll(input.reflected)==true)
+        require(input.reflected.all{s.visibleById.getValue(it.eventId).date<=at.toLocalDate().toString()}){
+            "选中的还款晚于这个金额的时间，不可能已经扣掉 / 選んだ返済はこの金額の時点より後のため、差し引き済みにはできません"
+        }
     }
-    require(input.confirmBillIds.isEmpty()||input.status!="provisional")
+    require(input.confirmBillIds.isEmpty()||input.status!="provisional"){"暂定金额不能同时确认账单 / 暫定額では請求を同時に確定できません"}
     require(input.confirmBillIds.distinct()==input.confirmBillIds && input.confirmBillIds.all{id->
         id in covered&&id in detail.verifiedBills&&detail.composition.bills.any{it.bill.id==id&&!it.bill.confirmed}
     }){"只能确认逐行核实的账单 / 行ごとに照合した請求のみ確定できます"}

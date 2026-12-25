@@ -23,6 +23,8 @@ data class Money(val currency: Currency, val minor: Long) {
         }
         fun parseSigned(text: String, currency: Currency): Money {
             val decimal = text.trim().toBigDecimalOrNull() ?: error("请输入有效金额 / 有効な金額を入力してください")
+            if(decimal.stripTrailingZeros().scale()>currency.scale)throw ArithmeticException(
+                if(currency.scale==0)"这个币种的金额不能有小数 / この通貨の金額に小数は使えません" else "金额最多 ${currency.scale} 位小数 / 金額の小数は${currency.scale}桁までです")
             return Money(currency, decimal.setScale(currency.scale, RoundingMode.UNNECESSARY).movePointRight(currency.scale).longValueExact())
         }
     }

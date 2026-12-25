@@ -62,7 +62,7 @@ suspend fun LedgerRepository.previewSettlement(bookId:String,input:SettlementCon
     require(event.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name,EntryKind.REFUND.name))
     val account=snapshot.accounts.first{it.id==event.accountId}
     require(input.accountAmount.currency.name==account.currency && input.baseAmount.currency.name==book.currency)
-    require(input.accountAmount.minor>0 && input.baseAmount.minor>0)
+    require(input.accountAmount.minor>0 && input.baseAmount.minor>0){"金额应大于零 / 金額は0より大きくしてください"}
     require(account.currency!=book.currency||input.accountAmount.minor==input.baseAmount.minor)
     LocalDate.parse(input.date);LocalDate.parse(input.rateDate)
     val sign=if((event.kind==EntryKind.EXPENSE.name) xor AccountType.valueOf(account.type).debt)-1L else 1L
@@ -104,7 +104,7 @@ internal suspend fun LedgerRepository.prepareRefund(bookId:String,input:RefundIn
     require(original.kind==EntryKind.EXPENSE.name&&original.deletedAt==null)
     val account=dao.account(bookId,input.accountId) ?: error("账户不属于本账本 / 別の帳簿の口座です")
     require(input.originalAmount.currency.name==original.currency && input.accountAmount.currency.name==account.currency && input.baseAmount.currency.name==book.currency)
-    require(input.originalAmount.minor>0&&input.accountAmount.minor>0&&input.baseAmount.minor>0)
+    require(input.originalAmount.minor>0&&input.accountAmount.minor>0&&input.baseAmount.minor>0){"退款金额应大于零 / 返金額は0より大きくしてください"}
     require(account.currency!=book.currency||input.accountAmount.minor==input.baseAmount.minor)
     LocalDate.parse(input.date);LocalDate.parse(input.rateDate)
     val old=input.id?.let{dao.event(bookId,it) ?: error("退款不存在 / 返金がありません")}
