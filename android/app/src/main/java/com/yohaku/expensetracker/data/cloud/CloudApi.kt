@@ -11,7 +11,28 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 
-class CloudHttpException(val status:Int, message:String):IOException(message)
+/** [taskMissing] is the site itself saying it has no such task; a gateway's own 404 does not count. */
+class CloudHttpException(val status:Int, message:String, val taskMissing:Boolean=false):IOException(message)
+internal const val HTTP_DETAIL = "HTTP "
+/**
+ * What the user reads about a refused request, with the HTTP status and the server's own words on a second line for "详情".
+ * The server answers for programs ("not found"), so its text is only shown as the reason when it comes in both languages.
+ */
+internal fun cloudHttpMessage(status:Int, path:String, serverError:String?):String {
+    if(serverError!=null && " / " in serverError && serverError.any { it.code>0x2e80 })return serverError+"\n$HTTP_DETAIL$status"
+    val reason=when {
+        status==404 && serverError!=null && cloudTaskPath.matches(path) -> "网站上找不到这个任务。可以刷新再看一次，仍没有就重新办理 / サイトにこのタスクが見つかりません。更新しても見つからなければ、もう一度依頼してください"
+        status==404 && serverError!=null -> "网站上找不到需要的内容，请刷新状态后再试 / サイトに必要な内容が見つかりません。状態を更新してからもう一度お試しください"
+        status==409 -> "网站上的任务已经变化，请刷新状态后再试 / サイトのタスクが変わりました。状態を更新してからもう一度お試しください"
+        status==413 -> "内容超过网站的大小限制，请减少后再试 / サイトの容量制限を超えています。減らしてからもう一度お試しください"
+        status==429 -> "请求太频繁，请稍后再试 / リクエストが多すぎます。しばらくしてからお試しください"
+        status>=500 -> "网站暂时出错，请稍后再试 / サイトで一時的なエラーが発生しました。しばらくしてからお試しください"
+        status==400 && serverError!=null -> "网站没有接受这次请求，请检查内容后再试 / サイトがリクエストを受け付けませんでした。内容を確認してもう一度お試しください"
+        else -> "网关或认证失败，请检查连接 / ゲートウェイまたは認証に失敗しました。接続を確認してください"
+    }
+    return reason+"\n$HTTP_DETAIL$status"+serverError?.let { ": "+it.replace(Regex("\\s+")," ") }.orEmpty()
+}
+private val cloudTaskPath=Regex("/api/v1/tasks/[^/]+")
 class CloudIntegrityException:IllegalStateException("结果大小或SHA-256不一致，请刷新任务 / サイズまたはSHA-256が一致しません。タスクを更新してください")
 internal const val CLOUD_FILE_LIMIT = 100_000_000L
 internal fun sha256(file:File):String = file.inputStream().use { input ->
@@ -41,14 +62,15 @@ class CloudApi(private val baseUrl:String, private val config:CloudConnectionCon
     private fun checkStatus(connection:HttpURLConnection) {
         val status=connection.responseCode
         if (status in 200..299) return
-        var message = "网关或认证失败，请检查连接 / ゲートウェイまたは認証に失敗しました。接続を確認してください"
+        var serverError:String?=null
         if (status !in 300..399 && connection.contentType?.substringBefore(';')?.trim() == "application/json") {
             val body=connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             if (body != null) try {
-                (cloudJson.parseToJsonElement(body) as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull?.let { message=safe(it) }
+                (cloudJson.parseToJsonElement(body) as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull?.let { serverError=safe(it) }
             } catch (_:IllegalArgumentException) { /* Gateway errors need not follow the API schema. */ }
         }
-        throw CloudHttpException(status,message)
+        val path=connection.url.path
+        throw CloudHttpException(status,cloudHttpMessage(status,path,serverError),status==404 && serverError!=null && cloudTaskPath.matches(path))
     }
     private fun response(connection:HttpURLConnection):JsonObject {
         checkStatus(connection)

@@ -689,7 +689,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - 提醒设置改动即存，提前天数用筛选片，时间用两个下拉；`domain/reminders/ReminderText` 统一系统通知和页面的措辞，账户或事项名在前。重要事项每行为日期、名称、金额，只有需要处理时才加说明。
 - 设置的备份行显示上次成功导出的日期，没有导出过就不显示。备份页两张卡；选错文件时用一句话说明，技术原因在“详情”；恢复前可先导出当前数据。恢复成功用提示条，失败弹层写原因。记录回收站改为列表，点行看详情后恢复或永久删除；一起删除的无关记录（撤销 CSV 批次等）合为一行，写出其中的名称、条数、日期范围和同类合计，详情逐条列出（`TrashGroup`）。
 - CSV 导入为四步向导（`YSteps`），步骤按钮固定在底部并隐藏底部导航；第一步是真实列的表格预览，最后一步用筛选片查看问题、重复和全部，未处理完时按钮跳到第一条问题行。
-- `ErrorSheet`：写给用户的双语信息直接显示，技术异常标题为「没有保存成功」，原文在「详情」里。
+- `ErrorSheet`：标题统一为「没有完成」，对保存、领取、刷新等操作都成立。按行区分：写给用户的双语信息直接显示，技术原文（不含中日文，或以 `HTTP ` 开头的服务端原文）收在「详情」里（`errorReason`、`errorDetails`，云端任务卡共用）。
 - 新共用组件在 `ui/components/Choices.kt`：`YIconButton`、`YRadioRow`、`YSegments`、`YChip`、`YStatusTag`、`YMenuButton`、`YProgress`；`YSelect` 增加 `unavailable`（置灰并写原因）。`YSegments`、`YTabs`、小票收件箱页签和账户任务页签用 `WholeChoices`（`WholeChoices.kt`）排布：文字不逐字折行，一行放不下时整项换到下一行，换行后每行高 48dp；页签平时等分，等分会折断文字时按文字宽度分配。分行算法 `wholeLines` 与 `YActionRow` 共用。`SetupIntro`、`HomeFinancialOutlook` 和日均面板已删除。
 
 记账、分类、流水与小票整改（2026-12-23，UI 审查第 2 块第一批，待视觉验收）：上文关于分类封面、步骤页脚、常用分类面板、币种封面、附件与定位面板、小票三步条、详情中段按钮的描述以本条为准。行为说明见 [Android README](../android/README.md#记账分类流水与小票整改2026-12-23)。
@@ -724,3 +724,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 - 本期扣款信息：`FinancialRequestSheet`、`RequestVerification`、`RequestAsOfField`；草稿外壳：`FinancialDrafts`、`FinancialReviewLayout`。
 
 云端页的三个新建入口、任务卡和核对页里的云端任务按上述规则折行：任务标题（`CloudTaskTitle`）与状态放不下一行时，状态移到标题下一行靠右；收起的长标题在尾部省略，展开后显示全名。
+
+网站上已找不到的云端任务显示为「已暂停」并写明原因，主操作是「刷新状态」，旁边是「重新办理」；展开后可删除任务，并能看到 HTTP 状态和服务端原文。
+
+「核对变更」里关联或解除金额构成时，列出对应账单（与选择框同一写法，`componentBill`）和手填金额，改动前后不同时写成「旧 → 新」；标题仍按原件写「金额未知」。其他位置显示手填金额时标「（手填）」（`componentAmount`）。

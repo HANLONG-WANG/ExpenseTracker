@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.cloud.HTTP_DETAIL
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.category.*
@@ -531,18 +532,22 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     }
 }
 
+/** The lines of an error written for the user. An HTTP status with the server's own words is not one, whatever its language. */
+private fun toldLine(line:String)=!line.startsWith(HTTP_DETAIL)&&line.any{it.code>0x2e80}
+/** What an error says to the user in [language], one line per reason; null when it holds only technical text. */
+internal fun errorReason(message:String,language:String)=message.lines().filter(::toldLine).ifEmpty{null}
+    ?.joinToString("\n"){if(language=="ja")it.substringAfter(" / ",it)else it.substringBefore(" / ")}
+internal fun errorDetails(message:String)=message.lines().filterNot(::toldLine).joinToString("\n").trim().ifEmpty{null}
+
 /**
- * Something the app refused or could not do. Messages written for the user come in both languages and are shown as they are;
- * anything else is a technical text, so it goes behind "详情".
+ * Something the app refused or could not do, saving or not. What was written for the user is shown in the user's language;
+ * technical lines go behind "详情".
  */
 @Composable internal fun ErrorSheet(message:String,onClose:()->Unit) {
-    val language=LocalLanguage.current
-    val lines=message.lines()
-    val written=lines.any{" / " in it}||message.any{it.code>0x2e80}
     var details by remember(message){mutableStateOf(false)}
-    YSheet(if(written)word("还不能完成","まだ完了できません")else word("没有保存成功","保存できませんでした"),onClose) {
-        if(written)YText(lines.joinToString("\n"){if(language=="ja")it.substringAfter(" / ",it)else it.substringBefore(" / ")},LocalYohaku.current.type.body+1,Modifier.testTag("error-message"))
-        else YDisclosure(word("详情","詳細"),details,{details=!details},toggleTag="error-details"){YText(message,LocalYohaku.current.type.body,Modifier.testTag("error-message"))}
+    YSheet(word("没有完成","完了できませんでした"),onClose) {
+        errorReason(message,LocalLanguage.current)?.let{YText(it,LocalYohaku.current.type.body+1,Modifier.testTag("error-message"))}
+        errorDetails(message)?.let{YDisclosure(word("详情","詳細"),details,{details=!details},toggleTag="error-details"){YText(it,LocalYohaku.current.type.body,Modifier.testTag("error-details-text"))}}
         YButton(word("知道了","確認"),onClose,Modifier.testTag("error-close"),primary=true)
     }
 }

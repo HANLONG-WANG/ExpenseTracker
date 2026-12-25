@@ -375,9 +375,8 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
         if(date!=item.source.date || post.amount.toBigDecimal().compareTo(item.source.settlement.amount.toBigDecimal())!=0)word("账本 ","帳簿 ")+md(date)+" "+receiptCurrencyText(post.amount,post.currency)else null
     }).joinToString(" · ")
     @Composable fun partRow(part:DeclarationComponent,onOpen:(()->Unit)?) {
-        val amount=part.source.amount ?: part.link?.suppliedAmount
         val parent=facts.rows.find{it.key.batchId==part.batchId && it.key.rowId==part.source.row_id}
-        YListRow(componentLabel(part.source.kind),value=amount?.let{receiptCurrencyText(it.amount,it.currency)}.orEmpty(),onClick=onOpen,
+        YListRow(componentLabel(part.source.kind),value=if(part.source.amount==null&&part.link?.suppliedAmount==null)"" else componentAmount(part.source,part.link),onClick=onOpen,
             note=listOfNotNull(rangeText(part.dates.start,part.dates.endInclusive),part.source.source_ref,files[part.batchId]?.takeIf{sources.size>1},parent?.source?.summary).joinToString(" · "))
     }
     @Composable fun postingRow(post:DeclarationPosting,modifier:Modifier=Modifier) {

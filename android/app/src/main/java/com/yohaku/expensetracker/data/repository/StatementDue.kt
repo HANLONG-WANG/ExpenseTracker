@@ -120,6 +120,8 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
         .groupBy({it.second.account},{it.first}).mapValues{(_,tasks)->
             tasks.minWith(compareBy<CloudTaskView>{when {
                 it.phase==CloudPhase.NEEDS_INFO->0
+                // One the site no longer has must not hide the one sent in its place.
+                it.task.missing->4
                 it.claimable!=null->1
                 it.phase in setOf(CloudPhase.BLOCKED,CloudPhase.PREPARING,CloudPhase.UPLOADING)->2
                 else->3

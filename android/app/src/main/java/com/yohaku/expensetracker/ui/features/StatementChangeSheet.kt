@@ -60,8 +60,8 @@ import com.yohaku.expensetracker.ui.theme.*
             if(row!=null&&linked!=null){
                 ReviewComparison(rowFacts(file,row,separator="\n"),linked)
                 if(a is StatementAction.Unlink)YText(word("明细和账本记录都保留","明細と帳簿の記録は残ります"),13)
-            }else ChangeRow(a,file,postings,book,account,null)
-        }else YList{review.actions.forEach{a->ChangeRow(a,file,postings,book,account){onExclude(a)}}}
+            }else ChangeRow(a,review,file,postings,account,null)
+        }else YList{review.actions.forEach{a->ChangeRow(a,review,file,postings,account){onExclude(a)}}}
         OpeningTotal(review.actions,file,account,opening)
         BillChanges(review,currency)
         DeclarationImpact(review.affectedDeclarations,book)
@@ -79,8 +79,9 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** One change as a line; [onExclude] leaves it out of a longer list. */
-@Composable private fun ChangeRow(a:StatementAction,file:StatementFile,postings:Map<String,ReconcilePosting>,book:BookSnapshot,account:AccountEntity,onExclude:(()->Unit)?) {
+@Composable private fun ChangeRow(a:StatementAction,review:StatementActionReview,file:StatementFile,postings:Map<String,ReconcilePosting>,account:AccountEntity,onExclude:(()->Unit)?) {
     val t=LocalYohaku.current
+    val book=review.basis.state.ledger
     val row=file.rows.find{it.row_id==a.rowId}
     val post=when(a){is StatementAction.Associate->a.posting;is StatementAction.Move->a.posting;is StatementAction.Amount->a.posting;is StatementAction.Method->a.posting;is StatementAction.Bill->a.posting;else->null}?.let(postings::get)
     val title=row?.summary?:post?.displayMerchant(book)?:(a as? StatementAction.Component)?.let{componentFacts(file,it.index)}?:account.name
@@ -101,7 +102,22 @@ import com.yohaku.expensetracker.ui.theme.*
             onExclude?.let{YIconButton("close",word("剔除 $title","$title を除外"),it,Modifier.testTag("review-exclude-${a.rowId}"),tint=t.muted)}
         }
         YText(detail,12,color=t.muted)
+        if(a is StatementAction.Component)ComponentChange(a,review,file,Currency.valueOf(account.currency))
     }
+}
+
+/** The bill a component is tied to or released from, and the amount filled in where the original gives none. */
+@Composable private fun ComponentChange(a:StatementAction.Component,review:StatementActionReview,file:StatementFile,currency:Currency) {
+    val before=review.basis.batches.single{it.id==review.batchId}.componentLinks()[a.index.toString()]
+    val bills=review.basis.state.finance.bills.associateBy{it.id}
+    val none=word("无","なし")
+    @Composable fun bill(id:String?)=id?.let{bills[it]?.let{b->componentBill(b,currency)}?:word("账单已删除","削除済みの請求")}?:none
+    val old=before?.suppliedAmount?.let{receiptCurrencyText(it.amount,it.currency)}
+    val new=a.suppliedAmount?.takeIf{it.isNotBlank()}?.let{receiptCurrencyText(it,currency.name)}
+    @Composable fun change(was:String?,now:String?)=if(was==null||was==now)now?:none else was+" → "+(now?:none)
+    RecordFacts(listOfNotNull(
+        word("对应账单","対応する請求") to change(before?.let{bill(it.billId)},a.billId?.let{bill(it)}),
+        if(file.componentEvidence()[a.index].amount==null&&(old!=null||new!=null))word("手填金额","手入力の金額") to change(old,new)else null),audit=true)
 }
 
 @Composable private fun OpeningTotal(actions:List<StatementAction>,file:StatementFile,account:AccountEntity,opening:OpeningCheck?) {

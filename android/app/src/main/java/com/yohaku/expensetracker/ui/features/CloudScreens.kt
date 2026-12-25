@@ -77,6 +77,14 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
                     }},
                 onSupplement={supplementFor=view.task.localId;supplement.launch(arrayOf("*/*"))},
                 onDiscard={discarding=view.task.localId},
+                onRedo={when {
+                    view.task.type=="statement"->vm.openStatementConversion(view.task.statementTarget()?:StatementImportSeed(s.book.id,requireNotNull(view.task.accountId),""))
+                    view.task.type=="receipt"->vm.navigate("receipts")
+                    view.task.purpose=="command"->vm.navigate("command-submit")
+                    // A month holds one review, so the lost one goes first.
+                    view.task.purpose=="monthly-review"->discarding=view.task.localId
+                    else->general=true
+                }},
                 onOpenBatch={batchId->
                     vm.execute(onSuccess={vm.openStatementBatch(batchId,location?.account)}){
                         checkNotNull(vm.repository.db.fileWorkflowDao().statement(s.book.id,batchId)){"这份明细已删除 / この明細は削除済みです"}
@@ -123,10 +131,19 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
     }
     tasks.find{it.task.localId==discarding}?.let{view->
         val files=view.sources.size
-        YSheet(word("删除这个未上传的任务？","この未送信のタスクを削除しますか？"),{if(!busy)discarding=null},danger=true) {
+        val monthly=view.task.missing&&view.task.purpose=="monthly-review"
+        YSheet(if(monthly)word("删除旧任务，重新提交评语？","古いタスクを削除して、もう一度依頼しますか？")
+            else if(view.task.missing)word("删除这个找不到的任务？","見つからないこのタスクを削除しますか？")
+            else word("删除这个未上传的任务？","この未送信のタスクを削除しますか？"),{if(!busy)discarding=null},danger=true) {
             YText(view.task.title,15,bold=true)
-            YText(word("已选的 $files 份文件会从任务中删除，以后要重新选择。","選択した $files 件のファイルもタスクから削除されます。使うときは選び直してください。"),13,Modifier.testTag("cloud-discard-consequence"))
-            YButton(word("删除任务","タスクを削除"),{vm.execute(onSuccess={discarding=null}){cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)}},
+            YText(word("已选的 $files 份文件会从任务中删除，以后要重新选择。","選択した $files 件のファイルもタスクから削除されます。使うときは選び直してください。")+
+                (if(view.task.missing)word("即使网站上又有了这个任务，这台手机也不能再领取它的结果。","サイトでタスクが見つかるようになっても、この端末では結果を受け取れません。")else ""),13,Modifier.testTag("cloud-discard-consequence"))
+            YButton(if(monthly)word("删除并重新提交","削除してもう一度依頼")else word("删除任务","タスクを削除"),{
+                var month:String?=null
+                vm.execute(onSuccess={discarding=null;month?.let(vm::openMonthlyReview)}){
+                    if(monthly)month=vm.repository.db.monthlyDao().submission(view.task.localId)?.month
+                    cloud.discard(view.task.localId);vm.haptic(Haptic.Removed)
+                }},
                 Modifier.fillMaxWidth().testTag("cloud-discard-confirm"),primary=true,danger=true,enabled=!busy)
         }
     }
@@ -134,8 +151,8 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
     claim?.let{c->CloudClaimReview(s,vm,cloud,c,{claim=null},{message->claim=null;report(message)})}
 }
 
-/** Stored task errors keep both languages and are split on display. */
-@Composable private fun localized(text:String)=if(LocalLanguage.current=="ja")text.substringAfter(" / ",text)else text.substringBefore(" / ")
+/** Stored task errors keep both languages and the server's own words; only the reason is shown, the rest is in the opened card. */
+@Composable private fun localized(text:String)=errorReason(text,LocalLanguage.current)
 
 @Composable private fun CloudSection(title:String,count:Int) {
     val t=LocalYohaku.current
@@ -274,7 +291,7 @@ private fun CloudPhase.step()=when(this) {
     }
 }
 
-@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,otherSite:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,focused:Boolean,onFocused:()->Unit,onConnect:()->Unit,location:StatementTaskLocation?,imported:Pair<Int,StatementFile>?,onOpenPeriod:(StatementPeriodTarget)->Unit,onOpenBatch:(String)->Unit) {
+@Composable private fun CloudTaskCard(view:CloudTaskView,index:Int,busy:Boolean,connected:Boolean,compact:Boolean,otherSite:String?,onRetry:()->Unit,onRefresh:()->Unit,onClaim:()->Unit,onSupplement:()->Unit,onDiscard:()->Unit,onRedo:()->Unit,focused:Boolean,onFocused:()->Unit,onConnect:()->Unit,location:StatementTaskLocation?,imported:Pair<Int,StatementFile>?,onOpenPeriod:(StatementPeriodTarget)->Unit,onOpenBatch:(String)->Unit) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val task=view.task;val phase=view.phase
     val warn=phase in listOf(CloudPhase.BLOCKED,CloudPhase.NEEDS_INFO)
@@ -310,16 +327,24 @@ private fun CloudPhase.step()=when(this) {
             // The one line that says why it stopped.
             val stopped=when {
                 otherSite!=null&&phase !in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)->word("这个任务在另一个网站：","このタスクは別のサイトにあります：")+otherSite.substringAfter("://")
+                // What it brought is already here, so its absence on the site asks for nothing.
+                task.missing&&phase!=CloudPhase.BLOCKED->null
                 phase==CloudPhase.NEEDS_INFO->view.latestEventMessages.firstOrNull()?:task.lastError?.let{localized(it)}
                 else->task.lastError?.let{localized(it)}
             }
             stopped?.let{YText(it,12,Modifier.testTag("cloud-stopped-${task.localId}"),color=t.warm)}
-            view.ackWarnings.forEach{YText(localized(it),12,color=t.warm)}
+            view.ackWarnings.forEach{warning->localized(warning)?.let{YText(it,12,color=t.warm)}}
             if(view.claimable!=null && phase!=CloudPhase.IMPORTED){
                 YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("cloud-claim-${task.localId}"),primary=true,enabled=!busy&&connected)
                 if(!connected)ReconnectCloudLink(onConnect)
             }else when(phase) {
-                CloudPhase.BLOCKED->if(connected&&!task.connectionBlocked)YButton(word("继续上传","アップロードを再開"),onRetry,Modifier.fillMaxWidth().testTag("cloud-retry-${task.localId}"),primary=true,enabled=!busy)
+                CloudPhase.BLOCKED->if(task.missing) {
+                    if(!connected)ReconnectCloudLink(onConnect)
+                    YActionRow {
+                        YButton(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"),primary=true,enabled=!busy&&connected)
+                        YButton(word("重新办理","もう一度依頼"),onRedo,Modifier.testTag("cloud-redo-${task.localId}"),enabled=!busy)
+                    }
+                }else if(connected&&!task.connectionBlocked)YButton(word("继续上传","アップロードを再開"),onRetry,Modifier.fillMaxWidth().testTag("cloud-retry-${task.localId}"),primary=true,enabled=!busy)
                     else if(!connected)ReconnectCloudLink(onConnect)
                     else YButton(word("继续","続ける"),onRetry,Modifier.fillMaxWidth().testTag("cloud-retry-${task.localId}"),primary=true,enabled=!busy)
                 CloudPhase.NEEDS_INFO->YButton(word("补充资料","資料を追加"),onSupplement,Modifier.fillMaxWidth().testTag("cloud-supplement-${task.localId}"),primary=true,enabled=!busy)
@@ -338,9 +363,11 @@ private fun CloudPhase.step()=when(this) {
                 }
                 saved.forEachIndexed{i,item->YLink(if(saved.size==1)word("查看明细","明細を見る")else resultLabel(saved.size-i,item.importedAt),{onOpenBatch(item.localRef)},Modifier.testTag("cloud-open-batch-${item.localRef}"))}
                 if(!busy && phase in setOf(CloudPhase.UPLOADING,CloudPhase.PREPARING))YLink(word("重新上传","再アップロード"),onRetry,Modifier.testTag("cloud-retry-${task.localId}"))
-                if(!busy && connected && task.taskId!=null && phase!=CloudPhase.IMPORTED)YLink(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"))
+                if(!busy && connected && task.taskId!=null && phase!=CloudPhase.IMPORTED && !(task.missing&&phase==CloudPhase.BLOCKED))YLink(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"))
                 if(!busy && task.taskId==null)YLink(word("放弃","破棄"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"),danger=true)
+                else if(!busy && task.missing && view.imports.isEmpty())YLink(word("删除任务","タスクを削除"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"),danger=true)
             }
+            task.lastError?.let(::errorDetails)?.let{YText(it,11,Modifier.testTag("cloud-error-details-${task.localId}"),color=t.muted)}
         }
     }
 }
@@ -477,7 +504,11 @@ internal suspend fun CloudRepository.prepareReview(vm:AppViewModel,bookId:String
     YSheet(if(review.statement!=null)word("导入明细","明細を取り込む")else word("云端结果","クラウドの結果"),{if(!busy)onClose()}) {
         claim.summary?.takeIf{it.isNotBlank()}?.let{YText(it,12)}
         review.error?.let {
-            YText(localized(it),14,color=LocalYohaku.current.warm)
+            YText(localized(it)?:word("无法读取这份结果","この結果を読み取れません"),14,color=LocalYohaku.current.warm)
+            errorDetails(it)?.let{text->
+                var details by remember(text){mutableStateOf(false)}
+                YDisclosure(word("详情","詳細"),details,{details=!details},toggleTag="cloud-claim-error-details"){YText(text,12)}
+            }
             YText(word("结果仍在云端，可稍后重试","結果はクラウドに残っています。後でもう一度試せます"),13,color=LocalYohaku.current.muted)
             YButton(word("报告无法导入","取込不可を報告"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onDone("已报告导入失败 / 取込失敗を報告しました")}){cloud.reportFailed(claim)}},Modifier.testTag("cloud-report-failed"),enabled=!busy)
         }
@@ -566,7 +597,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
             seed.billId!=null && seed.billId==request.billId || seed.paymentDate!=null && seed.paymentDate==request.paymentDate ||
             seed.month!=null && seed.month==request.month
         if(!matches)return@mapNotNull null
-        cloudTaskView(relation.task,relation.transfers,relation.imports,relation.acks).takeUnless{it.phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
+        cloudTaskView(relation.task,relation.transfers,relation.imports,relation.acks).takeUnless{it.task.missing||it.phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
     }
     var claiming by remember(seed){mutableStateOf<CloudReview?>(null)}
     val matching=remember(batches,tasks,seed){

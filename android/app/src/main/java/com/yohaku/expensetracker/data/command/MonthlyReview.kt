@@ -25,7 +25,7 @@ data class MonthlyReviewEntity(val bookId:String,val month:String,val localId:St
     @Query("SELECT * FROM monthly_reviews WHERE bookId=:bookId AND month=:month") suspend fun review(bookId:String,month:String):MonthlyReviewEntity?
     @Query("SELECT * FROM monthly_reviews WHERE localId=:localId") suspend fun submission(localId:String):MonthlyReviewEntity?
     @Query("SELECT * FROM monthly_reviews WHERE planId=:planId") fun forPlan(planId:String):Flow<MonthlyReviewEntity?>
-    // Only CloudRepository.discard calls this after checking no remote task was created.
+    // Only CloudRepository.discard calls this after checking that the site has no such task.
     @Query("DELETE FROM monthly_reviews WHERE localId=:localId AND planId IS NULL") suspend fun discardUnsubmitted(localId:String)
     @Insert suspend fun insert(review:MonthlyReviewEntity)
     @Update suspend fun update(review:MonthlyReviewEntity)

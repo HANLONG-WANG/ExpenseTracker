@@ -323,6 +323,7 @@
 - 流水与小票任务的 instructions 附固定自由文本约定（`STATEMENT_TASK_RULES` / `RECEIPT_TASK_RULES`）：issues 只写页面上看不出、需要用户处理的具体问题，不复述规则、不写免责声明、不核对日期与店名、不写与原记录的金额差；小票 `uncertain_fields` 只列填了值但不确定的字段，`complete` 与日期店名无关；流水银行账户默认按入账日、信用卡按明细利用日，方向按金额栏判断，资料确实看不出时才要求补充。办理协议同样约束 message 只写预览中看不出的结果与假设。
 - 资料先复制到内部目录、记录大小/SHA-256与任务、Idempotency-Key及原始创建体，再由WorkManager串行上传；重试复用同一份字节和同一键，上传回包丢失先查任务文件。提交确认后才登记小票导出批次（`recordSavedReceiptExport`）。待补资料任务可补充文件后再次提交。
 - 领取只选`ready`、非过期且`inputRevision`一致的结果；任务卡片与领取预览不显示服务端`validation.warnings`，实际状态以本机预览为准。下载到临时文件核对大小与SHA-256后严格UTF-8解码，小票/流水再走原有`previewStatement`/`previewReceiptItems`预览，办理任务进入`CommandRepository.receive → preview`；保存时按任务锁定的账本/账户/批次校验。本地事务内同时写入业务资料、导入记录（站点+taskId+resultId+sha256）与imported回执；回执由WorkManager重试，绝不重新导入。实际保存失败才发failed，取消预览不发送。
+- 请求失败的说明由手机按状态码给出（`cloudHttpMessage`）；服务端 `error` 只有本身是中日双语时才直接显示，否则与状态码一起保存在 `lastError` 第二行，只在详情里显示。查询任务得到接口自身返回的404时，任务标为 `MISSING:` 加原阶段：保留已知结果资料，不再提供领取，也不参加30秒轮询；进入云端页、核对页或手动刷新时再查，查到就恢复原阶段。用户可重新办理，也可在确认后删除没有导入结果、也没有待确认方案的本机任务；不自动删除。
 - App 在前台且有任务等待结果（含待补资料）时每30秒刷新一次，与所在页面无关；无推送、无后台同步。网页工作台由系统浏览器打开。
 - 云端网站另提供 MCP Events：用户在 Work 建立持续订阅后，首次上传提交或补充资料提交可触发助手处理；此为服务端到 Work 的事件通知，不是手机推送。协议、投递重试边界与接入步骤见 `docs/mcp-implementation-handoff-package/reference/README.md`。手机仍需领取、预览并确认结果。
 

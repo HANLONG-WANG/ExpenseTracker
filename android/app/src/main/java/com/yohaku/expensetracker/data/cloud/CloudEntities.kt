@@ -54,5 +54,7 @@ interface CloudDao {
     @Insert suspend fun insertImport(value:CloudImportEntity)
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun insertAck(value:CloudAckEntity)
     @Update suspend fun updateAck(value:CloudAckEntity)
+    @Query("DELETE FROM cloud_acks WHERE localId=:localId") suspend fun deleteAcks(localId:String)
+    @Query("SELECT COUNT(*) FROM cloud_imports WHERE localId=:localId") suspend fun importCount(localId:String):Int
     @Query("SELECT * FROM cloud_acks WHERE sentAt IS NULL ORDER BY createdAt") suspend fun pendingAcks():List<CloudAckEntity>
 }
