@@ -145,7 +145,7 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
 private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
 
 @Composable internal fun AccountBillingSetup(s:BookSnapshot,vm:AppViewModel,name:String,type:AccountType,currency:Currency,
-    opening:String,date:String,cardDefault:String?,reminder:Boolean?,onSaved:(String)->Unit) {
+    opening:String,date:String,cardDefault:String?,reminder:Boolean?,accountGaps:List<FormGap>,targets:FormTargets,onSaved:(String)->Unit) {
     var openPool by rememberSaveable { mutableStateOf<String?>(null) }
     val target=openPool
     if(target!=null) {
@@ -179,6 +179,13 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     val combined=guidePool&&hasOpening || shared || cards&&limit.isNotBlank() || first&&hasOpening
     var review by remember(name,type,currency,opening,date,cardDefault,reminder,shared,raw,limit,amount,pay,first,modes,definitions,openingMode,guidePool){mutableStateOf<AccountInitializationReview?>(null)}
     var checks by remember(review){mutableStateOf(emptySet<String>())}
+    val gaps=accountGaps+buildList {
+        for(mode in selected){
+            val label=financeLabel(mode.name)
+            modeDraft(mode).missingPaymentTiers(currency).forEach{add(FormGap("mode-${mode.name}",label+" · "+paymentTierGap(it)))}
+        }
+        if(first&&hasOpening&&(amount.minorOrNull(currency)?:0)<=0)add(FormGap("amount",word("下次账单金额","次回の請求額")))
+    }
     val required=review?.model?.requirements.orEmpty().filter{it.kind!=ConfirmationKind.INFORMATION}
     var busy by remember{mutableStateOf(false)}
     fun submit() {
@@ -238,7 +245,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
                 for(mode in available)YChip(financeLabel(mode.name),mode in selected,{modes=if(mode.name in modes)modes-mode.name else modes+mode.name},Modifier.testTag("billing-mode-${mode.name}"))
             }
             for(mode in available)if(mode in selected && mode!=FinanceMode.SINGLE) {
-                YText(financeLabel(mode.name),14,bold=true)
+                YText(financeLabel(mode.name),14,targets.at("mode-${mode.name}"),bold=true)
                 ModeBusinessFields(mode,modeDraft(mode),currency){k,v->definitions=json.edited<Map<String,FinancialRuleDraft>>(definitions){it+(mode.name to modeDraft(mode,it).with(k,v))}}
             }
         }
@@ -252,12 +259,20 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             if(first) {
                 val modesForBill=if(cards)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE,FinanceMode.FIXED_LOAN)
                 YSelect(word("付款方式","支払方式"),openingMode,modesForBill.map{it to financeLabel(it.name)},{openingMode=it})
-                YField(word("下次账单金额","次回の請求額")+" · "+currency.name,amount,{amount=it},numeric=true,info=word("这是上面欠款的一部分，不会再加一份欠款。","上の残債の一部です。残債が増えることはありません。"))
+                YField(word("下次账单金额","次回の請求額")+" · "+currency.name,amount,{amount=it},targets.at("amount"),numeric=true,info=word("这是上面欠款的一部分，不会再加一份欠款。","上の残債の一部です。残債が増えることはありません。"))
                 YDateFields(listOf(YDateField("pay",word("扣款日","引落日"),pay,upcoming=true)),picker,{picker=it},{_,v->pay=v})
             }
         }
-        YButton(if(combined)word("预览","確認へ進む")else word("保存账户","口座を保存"),{submit()},Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy)
+        FormGapHint(gaps,targets)
+        YButton(if(combined)word("预览","確認へ進む")else word("保存账户","口座を保存"),{submit()},Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy&&gaps.isEmpty())
     }
+}
+
+@Composable private fun paymentTierGap(key:String)=when(key) {
+    "roundUnit"->word("取整单位","丸め単位")
+    "allowedDays"->word("可以选哪天扣款","選べる返済日")
+    "ruleSource"->word("依据","根拠")
+    else->word("每档金额","各区分の金額")
 }
 
 /** What each payment method currently follows, with the change behind it. */

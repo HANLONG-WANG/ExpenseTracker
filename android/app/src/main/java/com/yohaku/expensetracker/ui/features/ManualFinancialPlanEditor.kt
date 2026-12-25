@@ -134,8 +134,8 @@ import java.time.LocalDate
     }
 }
 
-@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String) {
-    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},Modifier.testTag("$tag-total"),numeric=true)
+@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,total:Modifier=Modifier) {
+    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},total.testTag("$tag-total"),numeric=true)
     KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag)
 }
 

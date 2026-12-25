@@ -447,8 +447,13 @@ import kotlinx.serialization.encodeToString
     }
     YSheet(word("平台账单金额","返済先の請求額"),{vm.financialBillReview.value=null;onClose()},action={FinancialDraftMenu()}) {
         FinancialDraftNotice()
-        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual")
-        SheetDock{YButton(word("预览","確認する"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&draft.total.minorOrNull(currency)!=null)}
+        val targets=remember{FormTargets()}
+        val gaps=if(draft.total.minorOrNull(currency)==null)listOf(FormGap("total",word("本期金额","今回の金額")))else emptyList()
+        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual",targets.at("total"))
+        SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            FormGapHint(gaps,targets)
+            YButton(word("预览","確認する"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
+        }}
     }
 }
 

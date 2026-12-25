@@ -79,9 +79,22 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val withPool=createPool&&poolReady&&!hasPool&&!opening&&d.mode==FinanceMode.CREDIT_LINE.name
     val principalMinor=d.principal.minorOrNull(account0)
     val receivedMinor=d.received.minorOrNull(Currency.valueOf(currency))
+    // A fee in another currency needs its value in the book's currency before it can be counted.
+    val book0=Currency.valueOf(s.book.currency)
+    val withheldNeedsBase=account0!=book0&&(d.withheld.minorOrNull(account0)?:0)>0
+    val separateNeedsBase=feeCurrency!=s.book.currency&&(d.separate.minorOrNull(Currency.valueOf(feeCurrency))?:0)>0
+    val withheldBaseLabel=word("折合","換算額")+" "+s.book.currency+word("（预扣费用）","（天引き分）")
+    val separateBaseLabel=word("折合","換算額")+" "+s.book.currency+word("（另付费用）","（別払い分）")
+    var fees by rememberSaveable{mutableStateOf(false)}
     val gaps=buildList {
         if((principalMinor?:0)<=0)add(FormGap("principal",word("借了多少","借入額")))
-        if(!opening&&d.funds==null)add(FormGap("funds",word("到账账户","入金口座")))
+        if(!opening) {
+            // Never filled in from the principal: the lender may have kept a fee.
+            if(receivedMinor==null)add(FormGap("received",word("到账多少","入金額")))
+            if(d.funds==null)add(FormGap("funds",word("到账账户","入金口座")))
+            if(withheldNeedsBase&&d.withheldBase.minorOrNull(book0)==null)add(FormGap("withheldBase",withheldBaseLabel))
+            if(separateNeedsBase&&d.separateBase.minorOrNull(book0)==null)add(FormGap("separateBase",separateBaseLabel))
+        }
         if(withPool&&poolOpening.minorOrNull(account0)==null)add(FormGap("pool",word("期初循环欠款","期首の循環残高")))
         if(withPool&&members.isNotEmpty()&&!adopt)add(FormGap("pool",word("合并已有的循环计划","既存の循環プランの統合")))
     }
@@ -89,7 +102,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         onClose={vm.financialLedgerReview.value=null;onClose()},onBack={vm.financialLedgerReview.value=null},
         scrollState=if(r!=null)reviewScroll else formScroll,actions={
             if(r!=null)FinancialLedgerReviewActions(r,vm,onClose)else {
-        FormGapHint(gaps,targets)
+        FormGapHint(gaps,targets){if(it=="withheldBase"||it=="separateBase")fees=true}
         YButton(word("预览","確認する"),{vm.execute {
             val input=FinancialBorrowingInput(account.id,d.name.ifBlank{autoName},FinanceMode.valueOf(d.mode),requireNotNull(money(account.currency,d.principal)),d.date,
                 if(opening)null else d.funds,if(opening)null else money(currency,d.received),if(opening)null else money(account.currency,d.withheld),if(opening)null else money(s.book.currency,d.withheldBase),
@@ -116,26 +129,26 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
         YSegments(listOf(FinanceMode.FIXED_LOAN.name,FinanceMode.CREDIT_LINE.name).map{it to financeLabel(it)},d.mode,{update{copy(mode=it)}},Modifier.testTag("finance-borrow-mode"),"finance-borrow-mode")
         YField(word("借了多少","借入額"),d.principal,{update{copy(principal=it)}},targets.at("principal").testTag("finance-borrow-principal"),numeric=true)
         if(!opening) {
-            YField(word("到账多少","入金額"),d.received,{update{copy(received=it)}},Modifier.testTag("finance-borrow-received"),numeric=true,placeholder=word("未知","不明"))
+            YField(word("到账多少","入金額"),d.received,{update{copy(received=it)}},targets.at("received").testTag("finance-borrow-received"),numeric=true)
             // The gap is a question, never an assumption: only a tap turns it into a fee.
             val gap=if(currency==account.currency&&principalMinor!=null&&receivedMinor!=null)principalMinor-receivedMinor else 0
             if(gap>0&&d.withheld.isBlank()&&d.separate.isBlank())Row(Modifier.testTag("finance-borrow-gap"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 YText(word("差 ${Money(account0,gap).display()}，是手续费吗？","差額 ${Money(account0,gap).display()} は手数料ですか？"),t.type.body,Modifier.weight(1f),number=true)
                 YLink(word("是","はい"),{update{copy(withheld=Money(account0,gap).decimal.toPlainString())}},Modifier.testTag("finance-borrow-gap-fee"))
-                YText(word("不确定就留空","不明なら空欄のまま"),t.type.label,color=t.muted)
+                YText(word("不确定就先不选","不明ならそのまま"),t.type.label,color=t.muted)
             }
             YSelect(word("到账账户","入金口座"),d.funds,listOf(null to word("请选择","選択してください"))+funds.map{it.id as String? to (it.name+" · "+it.currency)},{update{copy(funds=it,received=if(s.accounts.firstOrNull{a->a.id==it}?.currency==currency)received else "",separatePayer=null,separate="",separateBase="")}},targets.at("funds").testTag("finance-borrow-funds"),columns=2)
         }
         YDateFields(listOfNotNull(YDateField("date",word("借入日期","借入日"),d.date),YDateField("receipt",word("到账日","入金日"),d.receivedDate?:d.date).takeIf{!opening&&(statementSeed!=null||d.receivedDate!=null)}),dateOwner,{dateOwner=it},{i,v->update{if(i=="date")copy(date=v)else copy(receivedDate=v)}})
         if(!opening) {
             fun shown(value:String,unit:String)=value.minorOrNull(Currency.valueOf(unit))?.let{Money(Currency.valueOf(unit),it).display()}
-            FinancialFullDetails("finance-borrow-more",word("费用与备注","手数料とメモ"),listOfNotNull(word("预扣 ","天引き ")+(shown(d.withheld,account.currency)?:word("未知","不明")),shown(d.separate,feeCurrency)?.let{word("另付 ","別払い ")+it}).joinToString(" · ")) {
+            YDisclosure(word("费用与备注","手数料とメモ"),fees,{fees=!fees},toggleTag="finance-borrow-more",summary=listOfNotNull(word("预扣 ","天引き ")+(shown(d.withheld,account.currency)?:word("未知","不明")),shown(d.separate,feeCurrency)?.let{word("另付 ","別払い ")+it}).joinToString(" · ")) {
                 FeeField(word("到账前扣掉的费用","天引きの手数料"),d.withheld,{update{copy(withheld=it)}},Modifier.testTag("finance-borrow-withheld"))
-                if(account.currency!=s.book.currency&&(d.withheld.minorOrNull(account0)?:0)>0)YField(word("折合","換算額")+" "+s.book.currency+word("（预扣费用）","（天引き分）"),d.withheldBase,{update{copy(withheldBase=it)}},numeric=true)
+                if(withheldNeedsBase)YField(withheldBaseLabel,d.withheldBase,{update{copy(withheldBase=it)}},targets.at("withheldBase"),numeric=true)
                 FeeField(word("另外付的费用","別に払った手数料"),d.separate,{update{copy(separate=it)}},Modifier.testTag("finance-borrow-separate"))
                 if((d.separate.minorOrNull(Currency.valueOf(feeCurrency))?:0)>0||d.separatePayer!=null) {
                     YSelect(word("从哪个账户付","支払口座"),d.separatePayer,listOf(null to word("同到账账户","入金口座と同じ"))+funds.map{it.id as String? to it.name},{update{copy(separatePayer=it,separate="",separateBase="")}},columns=2)
-                    if(feeCurrency!=s.book.currency)YField(word("折合","換算額")+" "+s.book.currency+word("（另付费用）","（別払い分）"),d.separateBase,{update{copy(separateBase=it)}},numeric=true)
+                    if(feeCurrency!=s.book.currency)YField(separateBaseLabel,d.separateBase,{update{copy(separateBase=it)}},targets.at("separateBase"),numeric=true)
                 }
                 if(statementSeed==null&&d.receivedDate==null)YLink(word("到账日和借入日不同","入金日が借入日と違う"),{update{copy(receivedDate=date)}})
                 YField(word("备注","メモ"),d.note,{update{copy(note=it)}})
