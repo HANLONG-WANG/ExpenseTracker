@@ -39,7 +39,7 @@ internal fun List<OutlookRow>.payableTotal():CalendarTotal {
     val expanded=rememberSaveable(s.book.id,monthText){mutableStateOf(emptyList<String>())}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,month.atEndOfMonth(),attempt)
-    YPageHeader(pageName("calendar"),info=word("≈ 是预计，实际扣款以平台账单为准。逾期未付的列在本月；已记账的收支不再列出。","≈ は予測で、実際の引落しは明細で確定します。期日を過ぎた未払いは今月に表示し、記録済みの収支は表示しません。"),
+    YPageHeader(pageName("calendar"),info=word("≈ 是预计，实际扣款以平台账单为准。逾期未付的列在本月。已付的还款按实际扣款日列出；其他记过的收支，到了当天就不再列出。","≈ は予測で、実際の引落しは明細で確定します。期日を過ぎた未払いは今月に表示します。支払済みの返済は実際の引落日に表示し、そのほかの記録済みの収支は当日から表示しません。"),
         action={YLink(word("资金够不够","資金は足りる？"),onForecast,Modifier.testTag("calendar-open-forecast"),arrow=true)})
     MonthChooser(month.toString(),{monthText=it},"payment-calendar-prev","payment-calendar-next","payment-calendar-month",previousEnabled=month>current)
     when(val value=read) {
@@ -55,7 +55,7 @@ internal fun List<OutlookRow>.payableTotal():CalendarTotal {
                     if(total.unknown>0&&total.amounts.isNotEmpty())" · "+word("${total.unknown} 笔金额未知","金額不明 ${total.unknown} 件")else "",t.type.section,Modifier.testTag("payment-calendar-total"),number=true)
             }
             if(rows.isEmpty())YEmpty(word("本月没有已知安排","この月の既知の予定はありません"),inline=true)
-            val (late,coming)=rows.partition{row->when(row){is OutlookRow.Single->row.item.needsFunding&&row.item.scheduledDate<asOf;is OutlookRow.Group->row.funding.isNotEmpty()&&row.key.scheduledDate<asOf}}
+            val (late,coming)=rows.partition{s.isOverdue(it,asOf)}
             if(late.isNotEmpty()){ThemeSection(word("已逾期","期日超過"));OutlookRows(late,s,expanded,asOf,onItem,onGroup,value.originalTotals)}
             if(late.isNotEmpty()&&coming.isNotEmpty())ThemeSection(word("本月","今月"))
             OutlookRows(coming,s,expanded,asOf,onItem,onGroup,value.originalTotals)

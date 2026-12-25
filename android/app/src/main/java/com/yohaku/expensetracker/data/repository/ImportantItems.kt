@@ -31,7 +31,8 @@ fun List<ImportantPayment>.billGroups():List<ImportantBillGroup> = filter{it.ite
     .map{(key,payments)->ImportantBillGroup(key,payments)}
 
 private val CashTimelineItem.awaitingConfirmation get()=paidTowardEstimateMinor!=null||amountMinor==0L&&issue=="PENDING_CLEARING"
-internal val CashTimelineItem.needsFunding get()=!awaitingConfirmation&&(amountMinor!=0L||issue=="FEE_PENDING")
+/** Money still to be found; a payment already made ("PAID") only stays listed. */
+internal val CashTimelineItem.needsFunding get()=kind!="PAID"&&!awaitingConfirmation&&(amountMinor!=0L||issue=="FEE_PENDING")
 private fun CashTimelineItem.debitKey()=ImportantBillGroupKey(if(kind=="RECURRENCE")id else sourceId,scheduledDate,accountId,currency)
 private fun CashTimelineItem.paymentKey()=when(kind) {
     "BILL","BILL_GROUP","REQUEST","RECURRENCE"->debitKey()
@@ -102,9 +103,16 @@ internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String):List<
     val calendar=listed.outlookRows()
     val represented=calendar.flatMap{when(it){is OutlookRow.Single->listOf(it.item);is OutlookRow.Group->it.members}}.filter{it.kind in setOf("BILL","BILL_GROUP","REQUEST") && !it.needsFunding}
         .flatMap(::paymentsFor).map{it.id}.toSet()
-    val payments=repayments.filterNot{it.eventId in represented}.mapNotNull{p->visibleById[p.eventId]?.let{paidTimelineItem(it,p.debtAccountId)}}.filter{it.date.startsWith(month)}
+    // A recorded repayment whose money has not left yet is already in the timeline as that movement; it is not "paid" as well.
+    val leaving=listed.filter{it.kind=="ACTUAL"}.map{it.sourceId}.toSet()
+    val payments=repayments.filterNot{it.eventId in represented||it.eventId in leaving}.mapNotNull{p->visibleById[p.eventId]?.let{paidTimelineItem(it,p.debtAccountId)}}.filter{it.date.startsWith(month)}
     return (calendar+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
+}
 
+/** Still to be paid or received after its day; a recorded movement waiting to post, like a refund on its way, is not late. */
+internal fun BookSnapshot.isOverdue(row:OutlookRow,asOf:String)=when(row) {
+    is OutlookRow.Single->row.item.needsFunding&&row.item.scheduledDate<asOf&&pendingPostingKind(row.item,asOf)==null
+    is OutlookRow.Group->row.funding.isNotEmpty()&&row.key.scheduledDate<asOf
 }
 
 data class FinancialDeadline(val accountId:String,val accountName:String,val currency:String,val planName:String,
