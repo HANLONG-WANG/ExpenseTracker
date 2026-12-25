@@ -328,6 +328,9 @@ class FinancialFlowTest {
             tapTag("finance-borrow-name-edit");textField(text("合同名称","契約名")).performScrollTo().performTextReplacement("実契約")
             textField(text("借了多少","借入額")).performScrollTo().performTextReplacement("10000")
             tapTag("select-trigger-"+text("到账账户","入金口座"));ui.onNodeWithText("実資金 · JPY").performClick()
+            // What arrived may be less than the loan, so it is asked for before the preview opens.
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("到账多少","入金額"),substring=true)
+            ui.onNodeWithTag("finance-borrow-preview").assertIsNotEnabled();shot("$theme-$language-borrow-gaps")
             textField(text("到账多少","入金額")).performScrollTo().performTextReplacement("9700")
             // The gap between the two is asked about, not assumed.
             tapTag("finance-borrow-gap-fee")

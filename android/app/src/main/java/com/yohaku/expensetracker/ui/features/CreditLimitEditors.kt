@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -75,8 +76,8 @@ import kotlinx.serialization.json.*
     },Modifier.fillMaxWidth().testTag("limit-confirm"),primary=true,enabled=!busy)
 }
 
-/** Fill in, check, save. [missing] says why the check cannot start yet. */
-@Composable private fun CreditLimitFlow(title:String,vm:AppViewModel,onClose:()->Unit,previewTag:String,missing:String?,preview:suspend ()->CreditLimitReview,form:@Composable ColumnScope.()->Unit) {
+/** Fill in, check, save. [gaps] is what the check still waits for; [open] unfolds the section such a field sits in. */
+@Composable private fun CreditLimitFlow(title:String,vm:AppViewModel,onClose:()->Unit,previewTag:String,gaps:List<FormGap>,targets:FormTargets,preview:suspend ()->CreditLimitReview,open:(String)->Unit={},form:@Composable ColumnScope.()->Unit) {
     var review by remember{mutableStateOf<CreditLimitReview?>(null)}
     var stale by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -86,8 +87,8 @@ import kotlinx.serialization.json.*
     FinancialFlow(title,step=if(r!=null)1 else 0,onClose=onClose,onBack={review=null},scrollState=if(r!=null)reviewScroll else formScroll,actions={
         if(r!=null)CreditLimitReviewActions(r,vm,onClose){review=null;stale=true}
         else {
-            missing?.let{YText(it,LocalYohaku.current.type.label,Modifier.testTag("limit-missing"),color=LocalYohaku.current.warm)}
-            YButton(word("预览","確認へ進む"),{vm.execute{review=preview()}},Modifier.fillMaxWidth().testTag(previewTag),primary=true,enabled=!busy&&missing==null)
+            FormGapHint(gaps,targets,open)
+            YButton(word("预览","確認へ進む"),{vm.execute{review=preview()}},Modifier.fillMaxWidth().testTag(previewTag),primary=true,enabled=!busy&&gaps.isEmpty())
         }
     }) {
         if(r!=null)CreditLimitReviewContent(r,vm)
@@ -132,44 +133,75 @@ import kotlinx.serialization.json.*
     var method by remember{mutableStateOf(rules||configured)}
     var advanced by remember{mutableStateOf(zone!=defaultZone||obs==null&&(basisDate!=today||effective!=today))}
     val unknown=word("未知","不明");val undecided=word("未确定","未設定")
-    CreditLimitFlow(word("额度","利用枠"),vm,onClose,"limit-preview",if(obs!=null&&evidence.isBlank())word("请填写核实依据","確認根拠を入力してください")else null,{
+    val targets=remember{FormTargets()}
+    val gaps=buildList {
+        // Taking over the platform's figure means every number behind it has to be known.
+        if(obs!=null) {
+            fun need(key:String,label:String,value:String)=if(value.minorOrNull(c)==null)add(FormGap(key,label))else false
+            need("total",word("总额度","総枠"),total)
+            need("used",word("当前已用","現在の利用中の額"),used)
+            if(evidence.isBlank())add(FormGap("evidence",word("核实依据","確認根拠")))
+            if(credit&&sharing==null)add(FormGap("sharing",word("共享方式","共用方法")))
+            if(credit&&obs.scope!="TOTAL")when(sharing) {
+                CreditLimitSharing.SHARED_SUBPOOL.name->{
+                    need("combined",word("分期与循环还款共用上限","分割・リボの共通上限"),combined)
+                    need("usedSplit",word("分期已用","分割の利用中の額"),usedSplit)
+                    need("usedRevo",word("循环还款已用","リボの利用中の額"),usedRevo)
+                }
+                CreditLimitSharing.SEPARATE_CAPS.name->if(obs.scope=="INSTALLMENT") {
+                    need("split",word("分期上限","分割上限"),split)
+                    need("usedSplit",word("分期已用","分割の利用中の額"),usedSplit)
+                }else {
+                    need("revo",word("循环还款上限","リボ上限"),revo)
+                    need("usedRevo",word("循环还款已用","リボの利用中の額"),usedRevo)
+                }
+            }
+            if(usage==null)add(FormGap("usage",word("计入已用的金额","利用に数える額")))
+            if(start==null)add(FormGap("start",word("从哪天起占用","使用開始の時点")))
+            if(recovery==null)add(FormGap("recovery",word("还款后何时恢复","返済後の回復")))
+        }
+        if(recovery=="PAYMENT_DATE"&&delay.toIntOrNull()==null)add(FormGap("delay",word("付款后第几天","支払後の日数")))
+    }
+    /** Only an amount that may stay blank is shown as unknown. */
+    fun hint(key:String)=unknown.takeIf{gaps.none{it.target==key}}
+    CreditLimitFlow(word("额度","利用枠"),vm,onClose,"limit-preview",gaps,targets,{
         val separate=credit&&sharing=="SEPARATE_CAPS"
         val parts=credit&&sharing!="TOTAL_ONLY"
         vm.repository.previewCreditLimit(s.book.id,CreditLimitInput(a.id,amount(total),if(separate)amount(split)else null,if(separate)amount(revo)else null,
             sharing?.let{CreditLimitSharing.valueOf(it)},if(credit&&sharing=="SHARED_SUBPOOL")amount(combined)else null,
             if(obs==null)effective else LocalDate.now(vm.repository.clock.withZone(ZoneId.of(zone))).toString(),basisDate,amount(used),
             if(parts)amount(usedSplit)else null,if(parts)amount(usedRevo)else null,recovery?.let{LimitRecovery.valueOf(it)},usage?.let{CreditLimitUsageBasis.valueOf(it)},zone,start?.let{CreditLimitUsageStart.valueOf(it)},
-            if(recovery=="PAYMENT_DATE")delay.toIntOrNull()?:error("请输入恢复天数 / 回復日数を入力してください")else 0,obs?.let{LimitBasisCheck(LimitBasisDecision.ADOPT_OBSERVATION,old?.id,evidence,it.id)}))
-    }) {
+            if(recovery=="PAYMENT_DATE")delay.toInt()else 0,obs?.let{LimitBasisCheck(LimitBasisDecision.ADOPT_OBSERVATION,old?.id,evidence,it.id)}))
+    },{if(it !in setOf("total","used","evidence"))method=true}) {
         YText(a.name,t.type.section)
         obs?.let{
             val label=word("平台 ${md(basisDate)} 显示可用","返済先 ${md(basisDate)} の利用可能額")+if(it.scope=="TOTAL")"" else " · "+limitLabel(it.scope)
             RecordFacts(listOf(label to limitMoney(c,it.availableMinor)))
         }
-        YField(word("总额度","総枠"),total,{total=it},Modifier.testTag("limit-total"),numeric=true,placeholder=unknown)
-        YField(word("当前已用","現在の利用中の額"),used,{used=it},Modifier.testTag("limit-used"),numeric=true,placeholder=unknown,
+        YField(word("总额度","総枠"),total,{total=it},targets.at("total").testTag("limit-total"),numeric=true,placeholder=hint("total"))
+        YField(word("当前已用","現在の利用中の額"),used,{used=it},targets.at("used").testTag("limit-used"),numeric=true,placeholder=hint("used"),
             info=if(obs!=null)word("填写平台当天的实际已用额度。受共享组或子额度限制时，不能用总额减可用额。","返済先のその日の実際の利用額を入力します。共通枠や個別枠の制限がある場合、総枠から利用可能額を引いても求まりません。")
                 else word("没有占用时填 0。应包含到今天为止已记的消费；之后再记的会自动累加。","利用がなければ 0 を入力します。今日までに記録した利用を含めてください。以後の記録は自動で加算します。"))
-        if(obs!=null)YField(word("核实依据","確認根拠"),evidence,{evidence=it},Modifier.testTag("limit-evidence"),
+        if(obs!=null)YField(word("核实依据","確認根拠"),evidence,{evidence=it},targets.at("evidence").testTag("limit-evidence"),
             info=word("写明同一范围的总额、已用、共享限制和恢复条件从哪里看到。","同じ対象の総枠・利用中の額・共通枠の制限・回復条件をどこで確認したか入力してください。"))
         YDisclosure(word("计算方式","計算方法"),method,{method=!method},toggleTag="limit-method",summary=if(configured)listOfNotNull(sharing?.let{limitLabel(it)},recovery?.let{limitLabel(it,delay.toIntOrNull()?:0)}).joinToString(" · ")else undecided,
             info=word("贷款只算循环额度的本金，固定贷款不占用。手续费也占额度等特殊情况，请选“只记录平台数值”。","ローンは循環枠の元金だけを数え、固定ローンは含めません。手数料も枠を使う場合などは「返済先の値のみ記録」を選んでください。")) {
             if(credit) {
-                YSelect(word("共享方式","共用方法"),sharing,listOf(null to undecided)+CreditLimitSharing.entries.map{it.name as String? to limitLabel(it.name)},{sharing=it})
+                YSelect(word("共享方式","共用方法"),sharing,listOf(null to undecided)+CreditLimitSharing.entries.map{it.name as String? to limitLabel(it.name)},{sharing=it},targets.at("sharing"))
                 if(sharing==CreditLimitSharing.SEPARATE_CAPS.name) {
-                    YField(word("分期上限","分割上限"),split,{split=it},numeric=true,placeholder=unknown)
-                    YField(word("循环还款上限","リボ上限"),revo,{revo=it},numeric=true,placeholder=unknown)
+                    YField(word("分期上限","分割上限"),split,{split=it},targets.at("split"),numeric=true,placeholder=hint("split"))
+                    YField(word("循环还款上限","リボ上限"),revo,{revo=it},targets.at("revo"),numeric=true,placeholder=hint("revo"))
                 }
-                if(sharing==CreditLimitSharing.SHARED_SUBPOOL.name)YField(word("分期与循环还款共用上限","分割・リボの共通上限"),combined,{combined=it},numeric=true,placeholder=unknown)
+                if(sharing==CreditLimitSharing.SHARED_SUBPOOL.name)YField(word("分期与循环还款共用上限","分割・リボの共通上限"),combined,{combined=it},targets.at("combined"),numeric=true,placeholder=hint("combined"))
                 if(sharing!=null&&sharing!=CreditLimitSharing.TOTAL_ONLY.name) {
-                    YField(word("分期已用","分割の利用中の額"),usedSplit,{usedSplit=it},numeric=true,placeholder=unknown)
-                    YField(word("循环还款已用","リボの利用中の額"),usedRevo,{usedRevo=it},numeric=true,placeholder=unknown)
+                    YField(word("分期已用","分割の利用中の額"),usedSplit,{usedSplit=it},targets.at("usedSplit"),numeric=true,placeholder=hint("usedSplit"))
+                    YField(word("循环还款已用","リボの利用中の額"),usedRevo,{usedRevo=it},targets.at("usedRevo"),numeric=true,placeholder=hint("usedRevo"))
                 }
             }
-            YSelect(word("计入已用的金额","利用に数える額"),usage,listOf(null to undecided)+CreditLimitUsageBasis.entries.map{it.name as String? to limitLabel(it.name)},{usage=it})
-            YSelect(word("从哪天起占用","使用開始の時点"),start,listOf(null to undecided)+CreditLimitUsageStart.entries.map{it.name as String? to limitLabel(it.name)},{start=it})
-            YSelect(word("还款后何时恢复","返済後の回復"),recovery,listOf(null to undecided)+LimitRecovery.entries.map{it.name as String? to if(it==LimitRecovery.PAYMENT_DATE)word("付款后若干天恢复","支払の数日後に回復")else limitLabel(it.name)},{recovery=it})
-            if(recovery=="PAYMENT_DATE")YField(word("付款后第几天","支払後の日数"),delay,{delay=it},numeric=true,info=word("自然日，0 为付款当天。","暦日。0 は支払当日です。"))
+            YSelect(word("计入已用的金额","利用に数える額"),usage,listOf(null to undecided)+CreditLimitUsageBasis.entries.map{it.name as String? to limitLabel(it.name)},{usage=it},targets.at("usage"))
+            YSelect(word("从哪天起占用","使用開始の時点"),start,listOf(null to undecided)+CreditLimitUsageStart.entries.map{it.name as String? to limitLabel(it.name)},{start=it},targets.at("start"))
+            YSelect(word("还款后何时恢复","返済後の回復"),recovery,listOf(null to undecided)+LimitRecovery.entries.map{it.name as String? to if(it==LimitRecovery.PAYMENT_DATE)word("付款后若干天恢复","支払の数日後に回復")else limitLabel(it.name)},{recovery=it},targets.at("recovery"))
+            if(recovery=="PAYMENT_DATE")YField(word("付款后第几天","支払後の日数"),delay,{delay=it},targets.at("delay"),numeric=true,info=word("自然日，0 为付款当天。","暦日。0 は支払当日です。"))
         }
         YDisclosure(word("日期与时区","日付とタイムゾーン"),advanced,{advanced=!advanced},toggleTag="limit-dates",summary=(if(obs==null)md(basisDate)+" · " else "")+zoneLabel(zone)) {
             if(obs==null)YDateFields(listOf(YDateField("basisDate",word("已用额度的日期","利用中の額の日付"),basisDate),YDateField("effective",word("生效日","適用日"),effective)),owner,{owner=it},{i,v->if(i=="basisDate")basisDate=v else effective=v})
@@ -194,28 +226,32 @@ import kotlinx.serialization.json.*
     var date by financialField("date"){obs?.let{OffsetDateTime.parse(it.observedAt).toLocalDate().toString()}?:LocalDate.now(vm.repository.clock).toString()}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val unknown=word("未知","不明")
-    val missing=when {
-        name.isBlank()->word("请填写名称","名前を入力してください")
-        members.size<2->word("至少选择 2 个账户","口座を 2 件以上選択してください")
-        obs!=null&&evidence.isBlank()->word("请填写核实依据","確認根拠を入力してください")
-        else->null
+    val targets=remember{FormTargets()}
+    val gaps=buildList {
+        if(name.isBlank())add(FormGap("name",word("名称","名前")))
+        if(obs!=null) {
+            if(total.minorOrNull(c)==null)add(FormGap("total",word("共享总额度","共通の総枠")))
+            if(used.minorOrNull(c)==null)add(FormGap("used",word("当前已用","現在の利用中の額")))
+            if(evidence.isBlank())add(FormGap("evidence",word("核实依据","確認根拠")))
+        }
+        if(members.size<2)add(FormGap("members",word("至少 2 个账户","口座 2 件以上")))
     }
-    CreditLimitFlow(word("共享额度","共通枠"),vm,onClose,"limit-group-preview",missing,{
+    CreditLimitFlow(word("共享额度","共通枠"),vm,onClose,"limit-group-preview",gaps,targets,{
         vm.repository.previewCreditLimitGroup(s.book.id,CreditLimitGroupInput(name,c,amount(total),amount(used),date,members,old?.id,obs?.let{GroupObservationAdoption(it.id,requireNotNull(old).revision,evidence)}))
     }) {
         obs?.let{RecordFacts(listOf(word("平台 ${md(date)} 显示可用","返済先 ${md(date)} の利用可能額") to limitMoney(c,it.availableMinor)))}
-        YField(word("名称","名前"),name,{name=it},Modifier.testTag("limit-group-name"))
-        YField(word("共享总额度","共通の総枠"),total,{total=it},Modifier.testTag("limit-group-total"),numeric=true,placeholder=unknown,
+        YField(word("名称","名前"),name,{name=it},targets.at("name").testTag("limit-group-name"))
+        YField(word("共享总额度","共通の総枠"),total,{total=it},targets.at("total").testTag("limit-group-total"),numeric=true,placeholder=unknown.takeIf{obs==null},
             info=word("这一组共用的总额，不是各账户额度相加。","グループで共用する総枠です。各口座の枠の合計ではありません。"))
-        YField(word("当前已用","現在の利用中の額"),used,{used=it},Modifier.testTag("limit-group-used"),numeric=true,placeholder=unknown,
+        YField(word("当前已用","現在の利用中の額"),used,{used=it},targets.at("used").testTag("limit-group-used"),numeric=true,placeholder=unknown.takeIf{obs==null},
             info=word("没有占用时填 0。应包含各账户到今天为止已记的消费；之后再记的会自动累加。","利用がなければ 0 を入力します。各口座の今日までの記録を含めてください。以後の記録は自動で加算します。"))
-        if(obs!=null)YField(word("核实依据","確認根拠"),evidence,{evidence=it},Modifier.testTag("limit-evidence"),
+        if(obs!=null)YField(word("核实依据","確認根拠"),evidence,{evidence=it},targets.at("evidence").testTag("limit-evidence"),
             info=word("写明成员、总额、已用和恢复条件从哪里看到。","所属口座・総枠・利用中の額・回復条件をどこで確認したか入力してください。"))
-        FinancialRepaymentSummary(word("成员 · 已选 ${members.size} / 至少 2","所属口座・${members.size} 件選択 / 2 件以上"),"limit-group-members") {
+        Column(targets.at("members")){FinancialRepaymentSummary(word("成员 · 已选 ${members.size} / 至少 2","所属口座・${members.size} 件選択 / 2 件以上"),"limit-group-members") {
             s.accounts.filter{it.currency==a.currency&&AccountType.valueOf(it.type).debt&&(it.active||it.id in members)&&l.members.none{m->m.accountId==it.id&&m.groupId!=old?.id}}.forEach{account->
                 YToggle(account.name,account.id in members,{selected->members=if(selected)members+account.id else members-account.id})
             }
-        }
+        }}
         if(obs==null)YDateFields(listOf(YDateField("date",word("已用额度的日期","利用中の額の日付"),date)),owner,{owner=it},{_,v->date=v})
     }
 }
@@ -236,15 +272,18 @@ import kotlinx.serialization.json.*
     var date by financialField("date"){if(recovery)LocalDate.now(vm.repository.clock).toString()else LocalDateTime.now(vm.repository.clock).toString()}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val unknown=word("未知","不明")
+    val targets=remember{FormTargets()}
+    val amountLabel=if(recovery)word("恢复的本金","回復した元金")else word("可用额","利用可能額")
+    val filled=amount.minorOrNull(c)?.let{!recovery||it>0}==true
     CreditLimitFlow(if(recovery)word("确认恢复的额度","回復した枠の確認")else word("平台显示的可用额","返済先の利用可能額"),vm,onClose,"limit-fact-preview",
-        if(amount.isBlank())word("请填写金额","金額を入力してください")else null,{
+        if(filled)emptyList()else listOf(FormGap("amount",amountLabel)),targets,{
             if(recovery)vm.repository.previewCreditLimitRecovery(s.book.id,CreditLimitRecoveryInput(a.id,target!!,date,Money.parse(amount,c).minor,minor(split),minor(revo)))
             else vm.repository.previewCreditLimitObservation(s.book.id,a.id.takeIf{groupId==null},groupId,scope,Money.parse(amount,c).minor,
                 LocalDateTime.parse(date).atZone(zone).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME))
         }) {
         YText(groupId?.let{id->l.groups.first{it.id==id}.name}?:a.name,t.type.section)
         if(!recovery&&groupId==null&&a.type==AccountType.CREDIT.name)YSegments(listOf("TOTAL","INSTALLMENT","REVOLVING").map{it to limitLabel(it)},scope,{scope=it},tag="limit-fact-scope")
-        YField(if(recovery)word("恢复的本金","回復した元金")else word("可用额","利用可能額"),amount,{amount=it},Modifier.testTag("limit-fact-amount"),numeric=true)
+        YField(amountLabel,amount,{amount=it},targets.at("amount").testTag("limit-fact-amount"),numeric=true)
         if(recovery&&a.type==AccountType.CREDIT.name) {
             YField(word("其中分期","うち分割"),split,{split=it},numeric=true,placeholder=unknown)
             YField(word("其中循环还款","うちリボ"),revo,{revo=it},numeric=true,placeholder=unknown)
@@ -275,20 +314,20 @@ import kotlinx.serialization.json.*
     var decision by financialField("includedDecision"){chosen}
     var evidence by financialField("checkEvidence"){""}
     LaunchedEffect(chosen){if(chosen.isNotEmpty()&&decision!=chosen)decision=chosen}
-    val missing=when {
-        decision.isEmpty()->word("请选择是否已包含","含まれているか選択してください")
-        evidence.isBlank()->word("请填写核实依据","確認根拠を入力してください")
-        else->null
+    val targets=remember{FormTargets()}
+    val gaps=buildList {
+        if(decision.isEmpty())add(FormGap("decision",word("是否已包含","含まれているか")))
+        if(evidence.isBlank())add(FormGap("evidence",word("核实依据","確認根拠")))
     }
-    CreditLimitFlow(word("核对补记","追加記録の確認"),vm,onClose,"limit-late-preview",missing,{
+    CreditLimitFlow(word("核对补记","追加記録の確認"),vm,onClose,"limit-late-preview",gaps,targets,{
         val check=LimitBasisCheck(LimitBasisDecision.valueOf(decision),config.id,evidence,movement=movement)
         vm.repository.previewCreditLimit(s.book.id,config.revisedInput(check,LocalDate.now(vm.repository.clock.withZone(ZoneId.of(config.zoneId))).toString()))
     }) {
         YText(listOfNotNull(md(movement.date),s.visibleById[movement.sourceId]?.merchant?.takeIf{it.isNotBlank()},limitMoney(c,movement.total)).joinToString(" · "),t.type.section)
         RecordFacts(listOf(word("${md(config.basisDate)} 的已用额度","${md(config.basisDate)} の利用中の額") to limitMoney(c,config.usedTotalMinor)))
         YText(word("这笔补记算进已用额度了吗？","この記録は利用中の額に含まれていますか？"),t.type.body)
-        YSegments(listOf("ALREADY_INCLUDED" to word("已包含","含まれている"),"NOT_INCLUDED" to word("未包含","含まれていない")),decision,{decision=it},tag="limit-late-decision")
-        YField(word("核实依据","確認根拠"),evidence,{evidence=it},Modifier.testTag("limit-evidence"))
+        YSegments(listOf("ALREADY_INCLUDED" to word("已包含","含まれている"),"NOT_INCLUDED" to word("未包含","含まれていない")),decision,{decision=it},targets.at("decision"),tag="limit-late-decision")
+        YField(word("核实依据","確認根拠"),evidence,{evidence=it},targets.at("evidence").testTag("limit-evidence"))
         YLink(word("稍后处理","後で確認"),onClose,Modifier.testTag("limit-late-later"))
     }
 }

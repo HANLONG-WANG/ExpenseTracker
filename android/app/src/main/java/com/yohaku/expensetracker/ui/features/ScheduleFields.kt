@@ -65,13 +65,21 @@ internal fun String.periodCount():Int? = toIntOrNull()?.takeIf{it in 1..1200}
 }
 internal data class FormGap(val target:String,val label:String)
 
-/** Says what a disabled primary action still waits for; a tap goes to the first missing field. */
-@Composable internal fun FormGapHint(gaps:List<FormGap>,targets:FormTargets) {
+/** Says what a disabled primary action still waits for; a tap goes to the first missing field.
+ * [open] unfolds the section that field sits in, when it has one. */
+@Composable internal fun FormGapHint(gaps:List<FormGap>,targets:FormTargets,open:(String)->Unit={}) {
     if(gaps.isEmpty())return
     val scope=rememberCoroutineScope()
     val names=gaps.map{it.label}.distinct()
     val listed=names.take(3).joinToString("、")+if(names.size>3)word(" 等"," など")else ""
-    YText(word("还差：","未入力：")+listed,LocalYohaku.current.type.body,Modifier.testTag("form-gaps").clickable(role=Role.Button){scope.launch{targets.show(gaps.first().target)}}.padding(vertical=4.dp),color=LocalYohaku.current.warm)
+    val t=LocalYohaku.current
+    Box(Modifier.testTag("form-gaps").clickable(role=Role.Button){
+        val target=gaps.first().target
+        open(target)
+        scope.launch{withFrameNanos{};withFrameNanos{};targets.show(target)}
+    }.padding(vertical=4.dp)) {
+        WholeWords(word("还差：","未入力：")+listed){shown,quiet,onLayout->YText(shown,t.type.body,quiet,color=t.warm,onTextLayout=onLayout)}
+    }
 }
 
 /** An amount that may be unknown, known, or known to be nothing. */

@@ -30,6 +30,19 @@ internal fun newRuleDraft(mode:FinanceMode,effective:String,zone:String):Financi
         value.isBlank() -> sources-key
         else -> sources+(key to TechnicalSource.USER_EDITED)
     })
+    /** Fields of a tiered monthly payment that [build] cannot do without. */
+    fun missingPaymentTiers(currency:Currency):List<String> {
+        if(get("paymentMethod")!=PaymentMethod.BALANCE_TIERS.name)return emptyList()
+        val percent=get("tierType")=="PERCENT"
+        val key=if(percent)"rateTiers" else "tiers"
+        fun amount(text:String)=runCatching{Money.parse(text.trim(),currency)}.isSuccess
+        // An untouched amount table is an incomplete rule, which may be saved; a half-filled one cannot be read.
+        val filled=if(get(key).isBlank())!percent else get(key).split(',').all{row->
+            val bound=row.substringBefore(':').trim();val value=row.substringAfter(':',"")
+            (bound=="*"||amount(bound))&&if(percent)value.trim().toBigDecimalOrNull()!=null else amount(value)
+        }
+        return listOfNotNull(key.takeUnless{filled})+if(percent)listOf("roundUnit","allowedDays","ruleSource").filter{get(it).isBlank()}else emptyList()
+    }
     private fun optional(key:String)=get(key).takeIf{it.isNotBlank()}
     private fun integer(key:String)=optional(key)?.let{it.toIntOrNull()?:error("请输入整数 / 整数を入力してください")}
     private fun amount(key:String,currency:Currency)=optional(key)?.let{Money.parse(it,currency).minor}
