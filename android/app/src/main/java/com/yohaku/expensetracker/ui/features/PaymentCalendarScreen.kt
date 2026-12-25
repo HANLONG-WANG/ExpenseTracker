@@ -24,11 +24,24 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.*
 
-/** What is still to be paid in [rows], per currency; an unknown amount is counted, never treated as zero. */
+/**
+ * What is still to be paid in [rows], per currency; an unknown amount is counted, never treated as zero.
+ * Money moved between one's own accounts is not paid to anyone: of a transfer only its fee counts.
+ */
 internal class CalendarTotal(val count:Int,val unknown:Int,val amounts:Map<String,Long>,val estimated:Boolean)
-internal fun List<OutlookRow>.payableTotal():CalendarTotal {
-    val items=flatMap{when(it){is OutlookRow.Single->listOf(it.item);is OutlookRow.Group->it.funding}}.filter{!it.incoming&&it.needsFunding&&it.kind!="RESERVE"}
+internal fun BookSnapshot.payableTotal(rows:List<OutlookRow>):CalendarTotal {
+    val items=rows.flatMap{when(it){is OutlookRow.Single->listOf(it.item);is OutlookRow.Group->it.funding}}.filter{!it.incoming&&it.needsFunding&&it.kind!="RESERVE"}.mapNotNull(::payablePart)
     return CalendarTotal(items.size,items.count{it.amountMinor==null},items.filter{it.amountMinor!=null}.groupBy{it.currency}.mapValues{(_,rows)->rows.fold(0L){sum,row->Math.addExact(sum,row.amountMinor!!)}},items.any{it.estimated})
+}
+
+private fun BookSnapshot.payablePart(item:CashTimelineItem):CashTimelineItem? {
+    if(item.kind !in listOf("ACTUAL","TRANSFER")||visibleById[item.sourceId]?.kind!=EntryKind.TRANSFER.name)return item
+    val fee=expenseComponents.firstOrNull{it.eventId==item.sourceId}?:return null
+    return when {
+        item.id=="posting:"+fee.id->item
+        fee.position==TransferFeePosition.INCLUDED_FROM.name->item.copy(amountMinor=fee.amountMinor)
+        else->null
+    }
 }
 
 @Composable internal fun PaymentCalendarScreen(s:BookSnapshot,vm:AppViewModel,onItem:(CashTimelineItem)->Unit,onGroup:(OutlookRow.Group)->Unit,onForecast:()->Unit) {
@@ -39,7 +52,7 @@ internal fun List<OutlookRow>.payableTotal():CalendarTotal {
     val expanded=rememberSaveable(s.book.id,monthText){mutableStateOf(emptyList<String>())}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,month.atEndOfMonth(),attempt)
-    YPageHeader(pageName("calendar"),info=word("≈ 是预计，实际扣款以平台账单为准。逾期未付的列在本月；已记账的收支不再列出。","≈ は予測で、実際の引落しは明細で確定します。期日を過ぎた未払いは今月に表示し、記録済みの収支は表示しません。"),
+    YPageHeader(pageName("calendar"),info=word("≈ 是预计，实际扣款以平台账单为准。逾期未付的列在本月。已付的还款按实际扣款日列出；其他记过的收支，到了当天就不再列出。","≈ は予測で、実際の引落しは明細で確定します。期日を過ぎた未払いは今月に表示します。支払済みの返済は実際の引落日に表示し、そのほかの記録済みの収支は当日から表示しません。"),
         action={YLink(word("资金够不够","資金は足りる？"),onForecast,Modifier.testTag("calendar-open-forecast"),arrow=true)})
     MonthChooser(month.toString(),{monthText=it},"payment-calendar-prev","payment-calendar-next","payment-calendar-month",previousEnabled=month>current)
     when(val value=read) {
@@ -48,14 +61,14 @@ internal fun List<OutlookRow>.payableTotal():CalendarTotal {
         is FinancialOutlookRead.Ready->{
             val rows=s.calendarRows(value.timeline,month.toString())
             val asOf=value.timeline.asOf
-            val total=rows.payableTotal()
+            val total=s.payableTotal(rows)
             if(total.count>0) {
                 val sums=total.amounts.entries.map{(currency,n)->outlookAmount(currency,n,total.estimated)}.joinToString(" + ")
                 YText(word("待付 ","未払い ")+sums.ifEmpty{word("金额未知","金額不明")}+" · "+word("${total.count} 笔","${total.count} 件")+
                     if(total.unknown>0&&total.amounts.isNotEmpty())" · "+word("${total.unknown} 笔金额未知","金額不明 ${total.unknown} 件")else "",t.type.section,Modifier.testTag("payment-calendar-total"),number=true)
             }
             if(rows.isEmpty())YEmpty(word("本月没有已知安排","この月の既知の予定はありません"),inline=true)
-            val (late,coming)=rows.partition{row->when(row){is OutlookRow.Single->row.item.needsFunding&&row.item.scheduledDate<asOf;is OutlookRow.Group->row.funding.isNotEmpty()&&row.key.scheduledDate<asOf}}
+            val (late,coming)=rows.partition{s.isOverdue(it,asOf)}
             if(late.isNotEmpty()){ThemeSection(word("已逾期","期日超過"));OutlookRows(late,s,expanded,asOf,onItem,onGroup,value.originalTotals)}
             if(late.isNotEmpty()&&coming.isNotEmpty())ThemeSection(word("本月","今月"))
             OutlookRows(coming,s,expanded,asOf,onItem,onGroup,value.originalTotals)
