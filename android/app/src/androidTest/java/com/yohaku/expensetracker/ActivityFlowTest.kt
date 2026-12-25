@@ -321,6 +321,50 @@ class ActivityFlowTest {
         }
     }
 
+    @Test fun friendsAreAddedFromTheFormsThatSplitWithoutLosingInput() {
+        for((theme,language) in testLooks(this@ActivityFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val ids=runBlocking {
+                val book=repo.createBook("添加 $theme $language",Currency.JPY,startDate="2026-10-01",theme=theme,language=language)
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+                repo.saveAccount(book,"银行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,100000),"2026-10-01")
+                val category=repo.saveCategory(book,"餐饮",EntryKind.EXPENSE,null)
+                repo.setActivityMode(book,true)
+                val activity=repo.saveActivity(book,"周末聚餐","2026-10-01","2026-10-31",null)
+                val known=repo.saveFriend(book,"朋友A");vm.preferences.select(book);listOf(book,category,activity,known)
+            }
+            val book=ids[0];val activity=ids[2];val known=ids[3]
+            fun snapshot()=(vm.state.value as AppState.Ready).snapshot!!
+            fun friend(name:String)=snapshot().friends.single{it.name==name}.id
+            fun addNamed(name:String) {
+                ui.onNodeWithTag("field-"+text("新朋友的名字","新しい友達の名前")).performScrollTo().performTextReplacement(name)
+                ui.settleKeyboard();ui.onNodeWithTag("friends-add").performScrollTo().performClick()
+                ui.waitUntil(10000){!vm.busy.value&&snapshot().friends.any{it.name==name}&&ui.onAllNodesWithTag("friends-add").fetchSemanticsNodes().isEmpty()}
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            // An expense in an activity nobody has joined yet: one friend from the list, one new name.
+            ui.runOnIdle{vm.startEntry(snapshot(),activityId=activity)};ui.waitUntil(10000){vm.entry.value!=null&&!vm.busy.value}
+            ui.runOnIdle{vm.changeEntry(book,vm.entry.value!!.copy(categoryId=ids[1],amount="6000",note="两人份",treatEnabled=true));vm.navigate("entry")}
+            shot("$theme-$language-friend-split-empty",true,reset=false)
+            ui.onNodeWithTag("split-add-friend").performScrollTo().performClick()
+            ui.onNodeWithTag("friend-choice-$known").performScrollTo().performClick();shot("$theme-$language-friend-split-add",true)
+            addNamed("朋友C")
+            ui.onNodeWithTag("split-friend-$known").performScrollTo().assertIsSelected();ui.onNodeWithTag("split-friend-"+friend("朋友C")).assertIsSelected()
+            ui.onNodeWithTag("split-add-friend").assertExists();shot("$theme-$language-friend-split-added",true,reset=false)
+            assertEquals("6000",vm.entry.value!!.amount);assertEquals("两人份",vm.entry.value!!.note)
+            ui.entryAction("entry-save-button").performClick();tap(text("确认并保存","確認して保存"))
+            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value&&snapshot().allocations.size==3}
+            // Paid by someone who is not there yet: the new friend becomes the payer and the first save goes through.
+            ui.runOnIdle{vm.navigate("life/$activity")}
+            ui.onNodeWithTag("activity-other-paid").performScrollTo().performClick()
+            ui.onNodeWithTag("treat-amount").performScrollTo().performTextReplacement("2000")
+            ui.settleKeyboard();ui.onNodeWithTag("payer-add-friend").performScrollTo().performClick();addNamed("朋友D")
+            ui.onNodeWithTag("treat-payer-"+friend("朋友D")).performScrollTo().assertIsSelected();ui.onNodeWithTag("split-friend-"+friend("朋友D")).assertIsSelected()
+            ui.onNodeWithTag("treat-amount").assertTextContains("2000");shot("$theme-$language-friend-payer-added",true)
+            ui.press("treat-save")
+            ui.waitUntil(10000){!vm.busy.value&&snapshot().treats.any{it.payerFriendId==friend("朋友D")}}
+        }
+    }
     @Test fun friendShortcutsPreselectSecondFriendProtectDraftAndSaveOnlyOnce() {
         for((theme,language) in testLooks(this@ActivityFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh

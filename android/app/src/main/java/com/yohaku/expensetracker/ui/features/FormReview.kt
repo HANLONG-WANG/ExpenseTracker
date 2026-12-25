@@ -22,6 +22,11 @@ import com.yohaku.expensetracker.ui.theme.*
         seen=(if(same)snapshot(prepare()) else snapshot(review)).reviewState();changed=true
         return false
     }
+    /** A change the form itself asked for, such as a friend added on the way, is not news; anyone else's still is. */
+    suspend fun <R> own(read:suspend()->BookSnapshot,change:suspend()->R):R {
+        val same=read().reviewState()==seen
+        return change().also{if(same)seen=read().reviewState()}
+    }
 }
 @Composable internal fun rememberFormReview(s:BookSnapshot)=remember(s.book.id){FormReview(s)}
 @Composable internal fun FormChangedNote(review:FormReview) {

@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -18,6 +19,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 
 private fun Money.text()=decimal.toPlainString()
@@ -107,7 +109,8 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
 }
 
-@Composable internal fun AddFriendsSheet(s:BookSnapshot,a:ActivityEntity,vm:AppViewModel,onDismiss:()->Unit) {
+/** Adds to the activity, and to the friends list for a new name, at once. [onAdded] lets the form that asked select them; [review] is that form's own, if it has one. */
+@Composable internal fun AddFriendsSheet(s:BookSnapshot,a:ActivityEntity,vm:AppViewModel,onDismiss:()->Unit,review:FormReview?=null,onAdded:(List<String>)->Unit={}) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     val members=s.participants.filter{it.activityId==a.id}.map{it.friendId}
     val available=s.friends.filter{it.active&&it.id !in members}
@@ -118,10 +121,14 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             available.forEach{f->YChip(f.name,f.id in selected,{selected=if(f.id in selected)selected-f.id else selected+f.id},Modifier.testTag("friend-choice-${f.id}"))}
         }
         YField(word("新朋友的名字","新しい友達の名前"),name,{name=it})
-        YButton(word("添加","追加"),{vm.execute({vm.haptic(Haptic.Done);onDismiss()}) {
-            available.filter{it.id in selected}.forEach{vm.repository.addParticipant(s.book.id,a.id,it.id)}
-            if(name.isNotBlank())vm.repository.addParticipant(s.book.id,a.id,vm.repository.saveFriend(s.book.id,name))
-        }},Modifier.testTag("friends-add"),primary=true,enabled=!busy&&(selected.isNotEmpty()||name.isNotBlank()))
+        YButton(word("添加","追加"),{
+            var added=emptyList<String>()
+            suspend fun add()=(available.filter{it.id in selected}.map{it.id}+listOfNotNull(name.takeIf{it.isNotBlank()}?.let{vm.repository.saveFriend(s.book.id,it)}))
+                .onEach{vm.repository.addParticipant(s.book.id,a.id,it)}
+            vm.execute({vm.haptic(Haptic.Done);onAdded(added);onDismiss()}) {
+                added=if(review==null)add()else review.own({vm.repository.snapshot(vm.repository.dao.book(s.book.id)!!).first()}){add()}
+            }
+        },Modifier.testTag("friends-add"),primary=true,enabled=!busy&&(selected.isNotEmpty()||name.isNotBlank()))
     }
 }
 
@@ -240,13 +247,17 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
 }
 
-/** Who shares a purchase and how. [treatId] is the saved treat being edited, if any. [total] lets each person's share show next to their name while it is still being typed. */
-@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,currency:Currency,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit,total:Money?=null,treatId:String?=null) {
+/** The end of a row of friends: whoever is missing is added without leaving the form. */
+@Composable private fun AddFriendLink(tag:String,onAdd:()->Unit)=YLink(word("＋ 添加朋友","＋ 友達を追加"),onAdd,Modifier.testTag(tag))
+
+/** Who shares a purchase and how. [treatId] is the saved treat being edited, if any. [onAddFriend] is null where the activity no longer takes friends. [total] lets each person's share show next to their name while it is still being typed. */
+@Composable internal fun TreatSplitFields(s:BookSnapshot,activityId:String,currency:Currency,selected:List<String>,mode:TreatSplitMode,weights:Map<String,String>,onFriends:(List<String>)->Unit,onMode:(TreatSplitMode)->Unit,onWeights:(Map<String,String>)->Unit,total:Money?=null,treatId:String?=null,onAddFriend:(()->Unit)?=null) {
     val friends=s.treatFriends(activityId,treatId)
     val t=LocalYohaku.current
     YText(word("和谁分","誰と分ける？"),t.type.label,color=t.muted)
-    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+    FlowRow(Modifier.fillMaxWidth(),itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
         friends.forEach{f->YChip(f.name,f.id in selected,{val add=f.id !in selected;onFriends(if(add)selected+f.id else selected-f.id);if(!add&&weights["__tail"]==f.id)onWeights(weights-"__tail")},Modifier.testTag("split-friend-${f.id}"))}
+        onAddFriend?.let{AddFriendLink("split-add-friend",it)}
     }
     YText(word("怎么分","分け方"),t.type.label,color=t.muted)
     YSegments(TreatSplitMode.entries.map{it to when(it){TreatSplitMode.EQUAL->word("均分","均等");TreatSplitMode.AMOUNTS->word("金额","金額");TreatSplitMode.PERCENT->word("比例","割合")}},mode,onMode,tag="split-mode")
@@ -276,7 +287,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     var amount by rememberSaveable{mutableStateOf(old?.let{Money(Currency.valueOf(it.currency),it.amountMinor).text()}.orEmpty())}
     var baseAmount by rememberSaveable{mutableStateOf(old?.let{Money(base,it.baseMinor).text()}.orEmpty())}
     val selectedSaver=Saver<List<String>,ArrayList<String>>(save={ArrayList(it)},restore={it})
-    var selected by rememberSaveable(stateSaver=selectedSaver){mutableStateOf(if(old==null)listOf(payer) else s.allocations.filter{it.treatId==old.id}.mapNotNull{it.friendId})}
+    var selected by rememberSaveable(stateSaver=selectedSaver){mutableStateOf(if(old==null)listOf(payer).filter{it.isNotEmpty()} else s.allocations.filter{it.treatId==old.id}.mapNotNull{it.friendId})}
     var mode by rememberSaveable{mutableStateOf(old?.mode?:TreatSplitMode.EQUAL.name)}
     val weightsSaver=listSaver<Map<String,String>,String>(
         save={weights->weights.flatMap{(key,value)->listOf(key,value)}},
@@ -291,15 +302,26 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         val total=Money.parse(amount,currency)
         return OtherTreatInput(activity.id,payer,total,if(currency==base)total else Money.parse(baseAmount,base),date,name,selected,TreatSplitMode.valueOf(mode),weights,old?.id)
     }
-    YSheet(word("朋友付的","友達の支払"),onDismiss,info=word("只记你和朋友之间谁替谁付了多少，不算你的消费，也不动你的账户。","友達との間で誰がいくら負担したかだけを記録し、あなたの支出にも口座にも影響しません。")) {
+    // The form's values live here, so adding a friend in between keeps all of them.
+    var adding by rememberSaveable{mutableStateOf<String?>(null)}
+    val scroll=rememberScrollState()
+    adding?.let{from->
+        AddFriendsSheet(s,activity,vm,{adding=null},review) {ids->
+            if(from=="payer"||payer.isEmpty())payer=ids.first()
+            selected=(selected+ids).distinct()
+        }
+        return
+    }
+    YSheet(word("朋友付的","友達の支払"),onDismiss,scroll,info=word("只记你和朋友之间谁替谁付了多少，不算你的消费，也不动你的账户。","友達との間で誰がいくら負担したかだけを記録し、あなたの支出にも口座にも影響しません。")) {
         YText(word("谁付的","誰が払った？"),t.type.label,color=t.muted)
-        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        FlowRow(Modifier.fillMaxWidth(),itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             friends.forEach{f->YChip(f.name,f.id==payer,{payer=f.id;if(f.id !in selected)selected=selected+f.id},Modifier.testTag("treat-payer-${f.id}"))}
+            AddFriendLink("payer-add-friend"){adding="payer"}
         }
         YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it},numeric=true,inputTag="treat-amount")
         YSelect(word("币种","通貨"),currencyName,Currency.entries.map{it.name to it.name},{currencyName=it},columns=2)
         if(currency!=base)YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")
-        TreatSplitFields(s,activity.id,currency,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it},runCatching{Money.parse(amount,currency)}.getOrNull(),treatId)
+        TreatSplitFields(s,activity.id,currency,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it},runCatching{Money.parse(amount,currency)}.getOrNull(),treatId){adding="split"}
         YField(word("这次是什么","何の支払？"),name,{name=it})
         YDateFields(listOf(YDateField("date",word("日期","日付"),date)),dateOwner,{dateOwner=it},{_,value->date=value})
         val after=runCatching{s.previewTreatBalances(input())}.getOrNull()

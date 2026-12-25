@@ -32,7 +32,7 @@ import java.time.temporal.ChronoUnit
 /** What still blocks saving, shown beside the field that needs it. */
 private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT,PAYMENT,TREAT }
 
-@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},bookName:String?=null) {
+@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},onAddFriend:()->Unit={},bookName:String?=null) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
     val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
     val price=d.priceCurrency(accountCurrency)
@@ -124,7 +124,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
             onChange(if(index=="date")d.copy(date=date,settlementDate=if(d.settlementDate==d.date)date else d.settlementDate)else d.copy(settlementDate=date))
         })
         EntryDateNotice(s,d,onChange,onRules)
-        if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity)
+        if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity,onAddFriend)
         if(issue==EntryIssue.TREAT)d.treatGap(price)?.let{MissingNote(when(it){TreatGap.FRIENDS->word("请选择参与朋友","参加する友達を選択してください");TreatGap.PERCENT->word("请填写每人比例","全員の割合を入力してください");TreatGap.AMOUNTS->word("请填写每人金额，不分摊填 0","全員の金額を入力してください。負担なしは 0")},"entry-issue",attempt)}
         mediaContent()
         val noBudget=word("不计入预算","予算に含めない")
@@ -143,7 +143,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
 }
 
 /** Activity, its reserve and the treat split; leaving the recording mode sits beside the activity itself. */
-@Composable private fun EntryActivityFields(s:BookSnapshot,d:EntryDraft,price:Currency,onChange:(EntryDraft)->Unit,onExitActivity:()->Unit) {
+@Composable private fun EntryActivityFields(s:BookSnapshot,d:EntryDraft,price:Currency,onChange:(EntryDraft)->Unit,onExitActivity:()->Unit,onAddFriend:()->Unit) {
     Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         YSelect(word("活动","シーン"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},Modifier.weight(1f))
         if(s.features?.activeActivityId!=null)YIconAction("close",word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity,Modifier.padding(top=22.dp).testTag("entry-exit-activity"))
@@ -155,7 +155,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
             if(d.reserveId!=null)YField(word("使用金额","使用額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true,placeholder=word("本次支出","今回の支出額"))
         }
         YToggle(word("我请客，记录朋友份额","ごちそうした分を記録"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))},info=word("整笔支出只记一次，朋友的份额只用来算你们之间的往来。","支出は全額を1回だけ記録し、友達の分はやり取りの計算にだけ使います。"))
-        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0},treatId=d.id?.let{id->s.treats.find{it.eventId==id}?.id})
+        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0},treatId=d.id?.let{id->s.treats.find{it.eventId==id}?.id},onAddFriend=onAddFriend.takeIf{s.activities.any{it.id==activityId&&it.deletedAt==null}})
     }
 }
 
