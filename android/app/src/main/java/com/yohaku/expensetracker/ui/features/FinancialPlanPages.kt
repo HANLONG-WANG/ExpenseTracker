@@ -95,13 +95,14 @@ import com.yohaku.expensetracker.ui.theme.*
         summary.currentRemainders(finance,bill.id).forEach{r->
             YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)},arrow=true)
         }
-        YActionRow {
-            YButton(if(bill.confirmed)word("修改金额","金額を修正")else word("确认平台金额","返済先の金額を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
-            YLink(word("整个计划","プラン全体"),onPlan,Modifier.testTag("finance-period-plan-${plan.id}"),arrow=true)
+        YActionRow({
             YMenuButton(word("更多","その他"),listOfNotNull(
                 YMenuItem(word("更改付款方式","支払方法を変更"),"finance-compare-plan-${plan.id}",enabled=!busy,onClick=onCompare)
                     .takeIf{plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})},
                 YMenuItem(word("历史版本","過去の版"),"finance-plan-history-${plan.id}",enabled=!busy,onClick=onHistory)),Modifier.testTag("plan-more"))
+        }) {
+            YButton(if(bill.confirmed)word("修改金额","金額を修正")else word("确认平台金额","返済先の金額を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
+            YLink(word("整个计划","プラン全体"),onPlan,Modifier.testTag("finance-period-plan-${plan.id}"),arrow=true)
         }
         FinancialFullDetails("period-amounts-${bill.id}",word("金额组成","金額の内訳"),word("本金 ","元金 ")+amount(bill.principalMinor)+" · "+word("利息费用 ","利息・手数料 ")+amount(bill.feeMinor)) {
             val paidOff=word("付完后的本金","支払後の元金")
