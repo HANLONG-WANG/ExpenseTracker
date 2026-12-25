@@ -171,14 +171,8 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable private fun AccountAmount(amount:String,id:String,size:Int,color:Color) {
-    val style=TextStyle(color=color,fontFamily=LocalYohaku.current.number)
-    val measurer=rememberTextMeasurer();val density=LocalDensity.current
-    // Autosized text tells a row of equal cells the height of the default font size, then draws larger and pushes the last line out.
-    val line=remember(amount,style,size,density){with(density){measurer.measure(amount,style.copy(fontSize=size.sp),softWrap=false,maxLines=1).size.height.toDp()}}
-    BasicText(amount,Modifier.fillMaxWidth().heightIn(min=line).testTag("account-amount-$id"),style=style,maxLines=1,
-        autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=size.sp,stepSize=.5.sp))
-}
+@Composable private fun AccountAmount(amount:String,id:String,size:Int,color:Color)=
+    YFitText(amount,size,TextStyle(color=color,fontFamily=LocalYohaku.current.number),Modifier.fillMaxWidth().testTag("account-amount-$id"))
 
 /** What kind of account it is; the section title already tells funds from debts. */
 @Composable private fun AccountTypeIcon(a:AccountEntity,color:Color) {

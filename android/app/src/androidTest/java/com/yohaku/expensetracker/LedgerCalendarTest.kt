@@ -94,6 +94,35 @@ class LedgerCalendarTest {
         ui.waitUntil(10000){vm.entry.value!=null}
         assertEquals("2026-10-24",vm.entry.value!!.date)
     }
+    @Test fun monthFiguresKeepTheirSizeWithAndWithoutABudget() {
+        // Name, currency, first and second expense, budget.
+        val books=runBlocking{listOf("short" to Triple(Currency.JPY,listOf("1280","8960"),12000000L),"long" to Triple(Currency.CNY,listOf("234567.89","1000000"),999999999L)).flatMap{(name,facts)->
+            listOf(true,false).map{budgeted->
+                val (currency,amounts,limit)=facts
+                val book=repo.createBook(name,currency,startDate="2026-10-01",budgetMinor=if(budgeted)limit else null);repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+                val cash=repo.saveAccount(book,"现金",AccountType.CASH,currency,Money(currency,500000000),"2026-10-01");val food=repo.saveCategory(book,"餐饮",EntryKind.EXPENSE,null)
+                amounts.forEachIndexed{i,amount->repo.saveEntry(book,EntryDraft(accountId=cash,categoryId=food,amount=amount,date="2026-10-1$i"))}
+                "$name-${if(budgeted)"budget" else "open"}" to book
+            }
+        }}
+        val drawn=mutableListOf<List<Float>>()
+        for((theme,language) in testLooks(this))for((name,book) in books) {
+            runBlocking{repo.updateAppearance(book,theme,language);vm.preferences.select(book)}
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.let{it.id==book&&it.theme==theme&&it.language==language}==true}
+            ui.runOnIdle{vm.navigate("ledger")}
+            ui.onNodeWithTag("ledger-view-calendar").performScrollTo().performClick()
+            ui.onNodeWithTag("calendar-summary").performScrollTo();shot("$theme-$language-figures-$name")
+            // The notebook writes a sentence; long amounts may shrink to their column.
+            if(theme=="journal"||name.startsWith("long"))continue
+            // The spent and daily figures are the same with and without a budget, so they are drawn equally wide.
+            drawn+=listOf("¥10,240","¥393").map{figure->
+                val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                val node=ui.onNode(hasText(figure) and hasAnyAncestor(hasTestTag("calendar-summary")),useUnmergedTree=true).fetchSemanticsNode()
+                ui.runOnIdle{node.config[SemanticsActions.GetTextLayoutResult].action!!(result)};result.single().getLineRight(0)
+            }
+            if(drawn.size==2){assertEquals("$theme $language",drawn[0],drawn[1]);drawn.clear()}
+        }
+    }
     @Test fun swipingAfterAFilterOpensTheMonthOnADayOfTheFilteredRecords() {
         val book=runBlocking {
             val book=repo.createBook("筛选",Currency.JPY,startDate="2026-09-01");repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))

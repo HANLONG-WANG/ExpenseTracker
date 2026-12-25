@@ -41,6 +41,7 @@ import com.yohaku.expensetracker.data.repository.budgetLimit
 import com.yohaku.expensetracker.data.repository.dailyExpense
 import com.yohaku.expensetracker.data.repository.visibleComponents
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.components.YFitText
 import com.yohaku.expensetracker.ui.components.YText
 import com.yohaku.expensetracker.ui.theme.*
 import androidx.compose.foundation.selection.selectable
@@ -217,7 +218,7 @@ internal fun compactAmounts(currency:Currency,minor:Long,japanese:Boolean):List<
         "objects"->Row(Modifier.fillMaxWidth().padding(top=10.dp).height(IntrinsicSize.Min).testTag("calendar-summary"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             @Composable fun chip(weight:Float,label:String,value:String,progress:Float?=null)=Column(Modifier.weight(weight).fillMaxHeight().background(t.line,RoundedCornerShape(16.dp)).padding(bottom=2.dp).background(t.surface,RoundedCornerShape(16.dp)).padding(start=10.dp,end=10.dp,top=10.dp,bottom=11.dp)){
                 YText(label,11,color=t.muted,lineHeightMultiplier=1.3f,cssLineBox=true)
-                BasicText(value,Modifier.padding(top=5.dp),style=TextStyle(color=t.ink,fontFamily=t.number,fontWeight=FontWeight.Medium),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=15.sp))
+                YFitText(value,15,TextStyle(color=t.ink,fontFamily=t.number,fontWeight=FontWeight.Medium),Modifier.padding(top=5.dp))
                 if(progress!=null)Box(Modifier.padding(top=7.dp).fillMaxWidth().height(5.dp).background(t.soft,RoundedCornerShape(3.dp))){Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xffd7a46b),RoundedCornerShape(3.dp)))}
             }
             chip(1.25f,word("本月支出","今月の支出"),money(total),if(budget&&remaining!=null)(budgetSpent.toFloat()/(budgetSpent+remaining).coerceAtLeast(1)).coerceIn(0f,1f) else null)
@@ -230,7 +231,7 @@ internal fun compactAmounts(currency:Currency,minor:Long,japanese:Boolean):List<
             listOf(Triple(1.3f,word("本月支出 · ","今月の支出 · ")+currency.name,money(total)),Triple(1f,word("日均","1日平均"),money(average)),Triple(1f,third.first,third.second)).forEachIndexed{i,(weight,label,value)->
                 Column(Modifier.weight(weight).fillMaxHeight().then(if(i>0)Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height),1.dp.toPx())}.padding(start=10.dp) else Modifier).padding(top=11.dp,bottom=10.dp)){
                     YText(label,11,color=t.muted,letterSpacing=1f,lineHeightMultiplier=1.3f,cssLineBox=true)
-                    BasicText(value,Modifier.padding(top=5.dp,end=4.dp),style=TextStyle(color=t.ink,fontFamily=t.number),maxLines=1,autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=(if(i==0)18 else 14).sp))
+                    YFitText(value,if(i==0)18 else 14,TextStyle(color=t.ink,fontFamily=t.number),Modifier.padding(top=5.dp,end=4.dp))
                 }
             }
         }
