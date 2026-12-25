@@ -52,21 +52,26 @@ import java.time.*
 }
 
 private fun outlookDateSize(t:ThemeStyle)=if(t.id=="objects")12 else 16
+/** The whole date column, so a title and the members below it start at the same line; the objects tab has 5dp of room on each side. */
 @Composable private fun outlookDateWidth(narrow:Boolean):Dp {
     val t=LocalYohaku.current
-    return dateColumnWidth(if(t.id=="objects")50.dp else if(narrow)42.dp else 48.dp,ColumnText(monthDayTexts,outlookDateSize(t),number=true))
+    return dateColumnWidth(if(t.id=="objects")60.dp else if(narrow)42.dp else 48.dp,ColumnText(monthDayTexts,outlookDateSize(t),number=true),padding=if(t.id=="objects")10.dp else 0.dp)
 }
 
 @Composable private fun OutlookDate(date:String,narrow:Boolean,overdue:Boolean=false) {
     val t=LocalYohaku.current
     val marker=when {
         t.id=="objects"->Modifier.background(if(overdue)t.warm.copy(alpha=.16f) else Color(0xffeee2cb),RoundedCornerShape(7.dp)).padding(5.dp,8.dp)
-        overdue && t.id=="journal"->Modifier.rotate(-3f).border(1.dp,t.warm,RoundedCornerShape(2.dp)).padding(2.dp)
+        // The stamp is drawn around the date without taking room, or an overdue row would start its title further right.
+        overdue && t.id=="journal"->Modifier.rotate(-3f).drawBehind{
+            val room=2.dp.toPx()
+            drawRoundRect(t.warm,Offset(-room,-room),androidx.compose.ui.geometry.Size(size.width+room*2,size.height+room*2),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),Stroke(1.dp.toPx()))
+        }
         overdue->Modifier.drawBehind{drawLine(t.warm,Offset(0f,size.height),Offset(size.width,size.height),2.dp.toPx())}.padding(bottom=3.dp)
         else->Modifier
     }
     YText(date.takeLast(5).replace('-','/'),outlookDateSize(t),
-        marker.width(outlookDateWidth(narrow)),number=true,color=if(overdue)t.warm else t.muted)
+        Modifier.width(outlookDateWidth(narrow)).then(marker),number=true,color=if(overdue)t.warm else t.muted)
 }
 
 @Composable private fun OutlookAmount(amount:String,known:Boolean,narrow:Boolean,member:Boolean=false) {
