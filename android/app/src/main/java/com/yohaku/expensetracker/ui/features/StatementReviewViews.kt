@@ -167,7 +167,7 @@ import com.yohaku.expensetracker.ui.theme.*
         @Composable fun Cell(label:String,change:ReviewChange){
             val before=amount(change.before);val after=amount(change.after)
             if(t.id=="magazine")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                YText(label,11,Modifier.weight(1.05f),color=t.muted)
+                WholeWords(label,Modifier.weight(1.05f)){shown,quiet,onLayout->YText(shown,11,quiet,color=t.muted,onTextLayout=onLayout)}
                 YText(before,13,Modifier.weight(1.15f),number=true,lineHeightMultiplier=1.25f,balanced=true)
                 YText("→",12)
                 YText(after,13,Modifier.weight(1.15f),color=t.accent,number=true,bold=true,lineHeightMultiplier=1.25f,balanced=true)

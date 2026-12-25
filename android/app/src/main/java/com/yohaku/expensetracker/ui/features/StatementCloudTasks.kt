@@ -79,13 +79,9 @@ internal fun StatementEvidence.importedSource(view:CloudTaskView):Pair<Int,State
         else->Modifier
     }
     Column(Modifier.fillMaxWidth().testTag("statement-task-"+view.task.localId).then(frame),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth().then(if(claimable||view.phase==CloudPhase.NEEDS_INFO)Modifier else Modifier.testTag("statement-view-"+view.task.localId).clickable(role=androidx.compose.ui.semantics.Role.Button,onClickLabel=word("查看任务","タスクを見る"),onClick=onView)),
-            verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Column(Modifier.weight(1f)){
-                YText(view.task.title,15,bold=true)
-                StatementRequestFacts(view,coverage,imported)
-            }
-            YStatusTag(view.statementStatus(),warning=view.phase in setOf(CloudPhase.NEEDS_INFO,CloudPhase.BLOCKED))
+        Column(Modifier.fillMaxWidth().then(if(claimable||view.phase==CloudPhase.NEEDS_INFO)Modifier else Modifier.testTag("statement-view-"+view.task.localId).clickable(role=androidx.compose.ui.semantics.Role.Button,onClickLabel=word("查看任务","タスクを見る"),onClick=onView))){
+            CloudTaskTitle(view.task.title,15,Modifier.fillMaxWidth(),bold=true){YStatusTag(view.statementStatus(),warning=view.phase in setOf(CloudPhase.NEEDS_INFO,CloudPhase.BLOCKED))}
+            StatementRequestFacts(view,coverage,imported)
         }
         if(claimable){
             YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("statement-claim-"+view.task.localId),primary=true,enabled=connected && !busy)
@@ -100,7 +96,7 @@ internal fun StatementEvidence.importedSource(view:CloudTaskView):Pair<Int,State
     val view=views.find{it.task.localId==id} ?: return
     Panel(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("statement-submitted")) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            YText(view.task.title+" · "+view.statementStatus(),13,Modifier.weight(1f))
+            WholeWords(view.task.title+" · "+view.statementStatus(),Modifier.weight(1f)){shown,quiet,onLayout->YText(shown,13,quiet,onTextLayout=onLayout)}
             YLink(word("查看任务","タスクを見る"),{vm.openCloudTask(id)},Modifier.testTag("statement-submitted-view"))
         }
     }

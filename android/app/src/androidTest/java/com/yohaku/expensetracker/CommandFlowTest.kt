@@ -275,6 +275,53 @@ class CommandFlowTest {
         }
     }
 
+    /** Entry labels never break inside a word; a file name breaks between its parts, one without parts ends in …, and opening the card shows all of it. */
+    @Test fun cloudDeskKeepsWordsWhole() {
+        val short="sample-statement";val long="statement_2026_12_platinum_card_monthly_export.csv";val solid="statementexportforplatinumcarddecember2026"
+        for((theme,language) in testLooks(this)) {
+            val ja=language=="ja"
+            val ids=runBlocking {
+                val b=r.createBook("cloud",Currency.JPY,theme,language).also{r.updateBook(r.dao.book(it)!!.copy(initialized=true))}
+                r.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                fun waiting(title:String,status:String):CloudTaskEntity {
+                    val remote=cloudJson.encodeToString(CloudTask(r.id(),"general",status,1,emptyList(),emptyList(),emptyList()))
+                    return CloudTaskEntity(r.id(),b,"general",title,null,null,"https://example.test",r.id(),"{}",stage="SUBMITTED",remoteStatus=status,remoteJson=remote,createdAt=r.clock.millis(),updatedAt=r.clock.millis())
+                }
+                val tasks=listOf(waiting(short,"needs_info"),waiting(long,"needs_info"),waiting(solid,"needs_info"),waiting("$short-november","analyzing"))
+                tasks.forEach{db.cloudDao().insertTask(it)}
+                vm.preferences.select(b);b to tasks.map{it.localId}
+            }
+            ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==ids.first&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("cloud")}
+            ui.waitUntil(15000){ui.onAllNodesWithTag("cloud-expand-${ids.second.last()}").fetchSemanticsNodes().isNotEmpty()}
+            fun layout(tag:String,text:String):androidx.compose.ui.text.TextLayoutResult {
+                val found=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                ui.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult),useUnmergedTree=true)
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult){it(found)}
+                return found.single()
+            }
+            fun lines(tag:String,text:String)=layout(tag,text).let{shown->(0 until shown.lineCount).map{shown.layoutInput.text.text.substring(shown.getLineStart(it),shown.getLineEnd(it)).filter{ch->ch!='\u200b'&&ch!='\u2060'}}}
+            shot("$theme-$language-cloud-desk")
+            for((tag,label,words) in listOf(Triple("statement-cloud-start",if(ja)"公式明細を送る"else"上传官方明细",if(ja)"明細 送る"else"上传 明细"),
+                Triple("command-new",if(ja)"クラウドに記帳を頼む"else"让云端帮我记账",if(ja)"記帳 頼む"else"云端 记账"),
+                Triple("cloud-new-general",if(ja)"ファイルを分析"else"分析文件",if(ja)"分析"else"分析 文件"))) {
+                val shown=lines(tag,label)
+                words.split(" ").forEach{word->assertTrue("$theme $language $word in $shown",shown.any{word in it})}
+            }
+            val (first,second,third)=ids.second
+            assertEquals("$theme $language",listOf(short),lines("cloud-expand-$first",short))
+            layout("cloud-expand-$third",solid).let{assertTrue("$theme $language",it.lineCount==1&&it.isLineEllipsized(0))}
+            for((id,title) in listOf(second to long,third to solid)) {
+                tap("cloud-expand-$id")
+                layout("cloud-expand-$id",title).let{assertFalse("$theme $language $title",(0 until it.lineCount).any(it::isLineEllipsized))}
+            }
+            lines("cloud-expand-$second",long).let{shown->assertTrue("$theme $language $shown",shown.dropLast(1).all{it.endsWith("_")})}
+            ui.onNodeWithTag("cloud-expand-$second").performScrollTo()
+            shot("$theme-$language-cloud-long-name")
+            ui.onNodeWithTag("cloud-expand-${ids.second.last()}").performScrollTo();shot("$theme-$language-cloud-ongoing")
+        }
+    }
+
     @Test fun monthlyPlanSubmissionReviewHistoryAndAnswerAcrossLooks() {
         for((theme,language) in testLooks(this)) {
             val ja=language=="ja"

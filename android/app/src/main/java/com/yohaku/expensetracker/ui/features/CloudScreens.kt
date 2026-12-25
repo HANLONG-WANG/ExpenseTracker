@@ -163,10 +163,10 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
         "journal"->Modifier.rotate(if(icon=="cloud").8f else -.6f).background(Color(0xfffff8e7)).drawBehind{drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx()))))}
         else->Modifier.background(Color(0xfff2e4c9),shape).border(1.dp,Color(0xffe1ccaa),shape)
     }
-    Column(modifier.fillMaxHeight().testTag(tag).alpha(if(enabled)1f else .45f).clip(shape).clickable(enabled=enabled,role=androidx.compose.ui.semantics.Role.Button,onClick=onClick).then(frame).heightIn(min=92.dp).padding(horizontal=10.dp,vertical=14.dp),
+    Column(modifier.fillMaxHeight().testTag(tag).alpha(if(enabled)1f else .45f).clip(shape).clickable(enabled=enabled,role=androidx.compose.ui.semantics.Role.Button,onClick=onClick).then(frame).heightIn(min=92.dp).padding(horizontal=if(t.id=="magazine")10.dp else 6.dp,vertical=14.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp),horizontalAlignment=if(t.id=="magazine")Alignment.Start else Alignment.CenterHorizontally) {
         YIcon(icon,Modifier.size(24.dp),if(journal)t.warm else t.accent)
-        YText(label,if(journal)14 else 13,lineHeightMultiplier=1.4f,textAlign=if(t.id=="magazine")null else androidx.compose.ui.text.style.TextAlign.Center)
+        WholeWords(label){shown,quiet,onLayout->YText(shown,if(journal)14 else 13,quiet,lineHeightMultiplier=1.4f,textAlign=if(t.id=="magazine")null else androidx.compose.ui.text.style.TextAlign.Center,onTextLayout=onLayout)}
     }
 }
 
@@ -205,7 +205,7 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(journal)10.dp else 12.dp)) {
             val title=when{info==null->word("连接云端","クラウドに接続");info.needsReconnect->word("连接已失效","接続が無効です");else->info.origin.substringAfter("://")}
             Row(Modifier.fillMaxWidth().padding(end=if(journal)56.dp else 0.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                YText(title,when(t.id){"journal"->21;"objects"->18;else->22},Modifier.weight(1f,fill=false),lineHeightMultiplier=1.4f)
+                WholeWords(title,Modifier.weight(1f,fill=false)){shown,quiet,onLayout->YText(shown,when(t.id){"journal"->21;"objects"->18;else->22},quiet,lineHeightMultiplier=1.4f,onTextLayout=onLayout)}
                 if(info==null)YInfo(title,word("在网页版登录，从“设备连接”生成连接配置，再粘贴或选择文件导入。配置只加密保存在本机。","Web版にログインし「端末接続」で接続設定を作成して、貼り付けかファイルで取り込みます。設定は端末内で暗号化して保存します。"))
                 else if(bound)YInfo(word("这台设备","この端末"),word("设备 ID ","端末 ID ")+info.deviceId+word("；接口版本 ","、API バージョン ")+info.apiVersion)
                 Spacer(Modifier.weight(.01f))
@@ -293,9 +293,12 @@ private fun CloudPhase.step()=when(this) {
             val status=if(phase==CloudPhase.IMPORTED && task.purpose=="monthly-review")word("已保存","保存済み")else phase.label()
             Row(Modifier.fillMaxWidth().bringIntoViewRequester(focusRequester).clickable(role=androidx.compose.ui.semantics.Role.Button){expanded=!expanded}.testTag("cloud-expand-${task.localId}"),
                 horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                YText(task.title,if(compact)14 else if(journal)21 else 17,Modifier.weight(1f),maxLines=if(expanded)Int.MAX_VALUE else if(compact)1 else 2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                if(compact)YText(status,11,Modifier.testTag("cloud-phase-${task.localId}"),color=t.accent)else YStatusTag(status,Modifier.testTag("cloud-phase-${task.localId}"),warning=warn)
-                if(compact&&phase!=CloudPhase.IMPORTED&&phase!=CloudPhase.ARCHIVED)CloudTrack(phase.step())
+                CloudTaskTitle(task.title,if(compact)14 else if(journal)21 else 17,Modifier.weight(1f),maxLines=if(expanded)Int.MAX_VALUE else if(compact)1 else 2) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        if(compact)YText(status,11,Modifier.testTag("cloud-phase-${task.localId}"),color=t.accent)else YStatusTag(status,Modifier.testTag("cloud-phase-${task.localId}"),warning=warn)
+                        if(compact&&phase!=CloudPhase.IMPORTED&&phase!=CloudPhase.ARCHIVED)CloudTrack(phase.step())
+                    }
+                }
                 OpenMark(expanded)
             }
             val sources=view.sources
@@ -338,6 +341,16 @@ private fun CloudPhase.step()=when(this) {
                 if(!busy && connected && task.taskId!=null && phase!=CloudPhase.IMPORTED)YLink(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"))
                 if(!busy && task.taskId==null)YLink(word("放弃","破棄"),onDiscard,Modifier.testTag("cloud-discard-${task.localId}"),danger=true)
             }
+        }
+    }
+}
+
+/** A task's name with its state at the right, or on the next line when both do not fit. A long file name ends in … until [maxLines] is lifted. */
+@Composable internal fun CloudTaskTitle(title:String,size:Int,modifier:Modifier=Modifier,maxLines:Int=Int.MAX_VALUE,bold:Boolean=false,state:@Composable ()->Unit) {
+    val ellipsis=androidx.compose.ui.text.style.TextOverflow.Ellipsis
+    TitleWithAction(modifier,8.dp,6.dp,state) {
+        WholeWords(title,cut=if(maxLines==Int.MAX_VALUE)null else {{quiet,onLayout->YText(title,size,quiet,bold=bold,maxLines=1,overflow=ellipsis,onTextLayout=onLayout)}}) {shown,quiet,onLayout->
+            YText(shown,size,quiet,bold=bold,maxLines=maxLines,overflow=ellipsis,onTextLayout=onLayout)
         }
     }
 }

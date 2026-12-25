@@ -54,7 +54,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 else->Box(Modifier.background(t.accent.copy(alpha=.14f),RoundedCornerShape(9.dp)).padding(horizontal=9.dp,vertical=4.dp)){YText(number.toString(),13,number=true,color=t.accent)}
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                YText(title,if(t.id=="journal")16 else 15,lineHeightMultiplier=1.4f)
+                WholeWords(title){shown,quiet,onLayout->YText(shown,if(t.id=="journal")16 else 15,quiet,lineHeightMultiplier=1.4f,onTextLayout=onLayout)}
                 if(note.isNotEmpty())YText(note,12,color=t.muted,lineHeightMultiplier=1.4f)
                 if(warnings>0)YText(warned,12,color=t.warm,lineHeightMultiplier=1.4f)
             }
