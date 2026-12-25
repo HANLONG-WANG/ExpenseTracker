@@ -36,6 +36,8 @@ class EntryFlowTest {
     private fun waitFor(text:String){ui.waitUntil(10000){ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()}}
     private fun waitTag(tag:String){ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}}
     private fun tap(text:String){waitFor(text);ui.onNodeWithText(text).performScrollTo().performClick()}
+    /** The keyboard rises after the text is in and can push the button out of view between scrolling to it and the click. */
+    private fun setupNextAfterTyping(){ui.settleKeyboard();ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()}
     @Test fun firstSetupRepeatedNextCreatesOneBookWithSubmittedValues(){
         waitTag("setup-start-button");ui.onNodeWithTag("setup-start-button").performScrollTo().performClick()
         ui.onNodeWithTag("field-账本名称").performTextReplacement("唯一账本")
@@ -64,13 +66,13 @@ class EntryFlowTest {
         waitTag("setup-start-button");ui.onNodeWithTag("setup-start-button").performScrollTo().performClick()
         ui.onNodeWithTag("field-账本名称").performTextReplacement("补正账本")
         ui.onNodeWithTag("field-月预算（可选）").performScrollTo().performTextReplacement("invalid")
-        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
+        setupNextAfterTyping()
         ui.waitUntil(10000){vm.error.value!=null&&!vm.busy.value}
         assertTrue(runBlocking{repo.books.first()}.isEmpty())
         tap("知道了")
         ui.onNodeWithTag("field-账本名称").performScrollTo().assertTextEquals("补正账本")
         ui.onNodeWithTag("field-月预算（可选）").performScrollTo().performTextReplacement("50000")
-        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
+        setupNextAfterTyping()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.setupStep==2}
         assertEquals(50000L,runBlocking{repo.books.first()}.single().budgetMinor)
     }
@@ -121,7 +123,7 @@ class EntryFlowTest {
     @Test fun emptyBookCategoryFirstAndCreateAccountWithoutLosingEntry() {
         waitTag("setup-start-button");ui.onNodeWithTag("setup-start-button").performScrollTo().performClick()
         ui.onNodeWithTag("field-账本名称").performTextReplacement("我的日常")
-        ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
+        setupNextAfterTyping()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.setupStep==2&&!vm.busy.value};ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.setupStep==3&&!vm.busy.value};ui.onNodeWithTag("setup-next-button").performScrollTo().performClick()
         ui.waitUntil(10000){ui.onAllNodesWithTag("setup-finish-button").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("setup-finish-button").performScrollTo().performClick()
