@@ -124,12 +124,12 @@ private sealed interface DraftRowsRead {
     val finance by vm.financialState.collectAsStateWithLifecycle()
     val limitGraph by vm.creditLimitState.collectAsStateWithLifecycle()
     var attempt by remember(s.book.id,context){mutableIntStateOf(0)}
-    val read by produceState<DraftRead>(DraftRead.Loading,s.book.id,context,attempt) {
-        value=DraftRead.Loading
+    // produceState keeps its last value when only its keys change, which would open the new session on the draft just deleted.
+    val read by key(attempt){produceState<DraftRead>(DraftRead.Loading) {
         value=try{DraftRead.Ready(vm.repository.db.financialDao().draft(s.book.id,context.slot()))}
             catch(e:CancellationException){throw e}
             catch(e:Exception){if(attempt>0)vm.haptic(Haptic.Error);DraftRead.Failure(e.message?:"草稿读取失败 / 下書き読込失敗")}
-    }
+    }}
     // Reading usually takes a frame or two; only a slow read deserves the editor's shell.
     @Composable fun shell(content:@Composable ColumnScope.()->Unit) {
         if(context.kind in setOf("EXPECTED","BILL"))YSheet(financialDraftLabel(context.kind),onClose,content=content)
