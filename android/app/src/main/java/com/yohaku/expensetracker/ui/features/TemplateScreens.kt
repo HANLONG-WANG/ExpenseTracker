@@ -67,12 +67,18 @@ import com.yohaku.expensetracker.ui.theme.*
     var name by rememberSaveable(d.mediaSession){mutableStateOf(d.merchant.ifBlank{s.categories.firstOrNull{it.id==d.categoryId}?.name.orEmpty()})}
     var includeAmount by rememberSaveable(d.mediaSession){mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
+    // A template keeps the amount in the account's currency; without one there is nothing to offer.
+    val currency=Currency.valueOf(s.accounts.first{it.id==d.accountId}.currency)
+    val amount=runCatching{AmountExpression.money(if(d.originalCurrency!=null&&d.originalCurrency!=currency)d.accountAmount else d.amount,currency)}.getOrNull()?.takeIf{it.minor>0}
+    val targets=remember{FormTargets()}
+    val gaps=listOfNotNull(FormGap("name",word("模板名称","テンプレート名")).takeIf{name.isBlank()})
     YSheet(word("存为模板","テンプレートに保存"),onClose) {
-        YField(word("模板名称","テンプレート名"),name,{name=it},Modifier.testTag("template-name"))
-        YToggle(word("保存金额","金額を保存")+(runCatching{Money.parse(d.amount,d.originalCurrency?:Currency.valueOf(s.accounts.first{it.id==d.accountId}.currency)).display()}.getOrNull()?.let{" $it"}.orEmpty()),includeAmount,{includeAmount=it},Modifier.testTag("template-include-amount"))
+        YField(word("模板名称","テンプレート名"),name,{name=it},targets.at("name").testTag("template-name"))
+        if(amount!=null)YToggle(word("保存金额","金額を保存")+" "+amount.display(),includeAmount,{includeAmount=it},Modifier.testTag("template-include-amount"))
+        FormGapHint(gaps,targets)
         YButton(word("保存","保存"),{
-            vm.execute(onSuccess={vm.haptic(Haptic.Done);onClose()}){vm.repository.saveTemplate(s.book.id,s.templateInput(d,name,includeAmount))}
-        },Modifier.testTag("template-save"),primary=true,enabled=!busy)
+            vm.execute(onSuccess={vm.haptic(Haptic.Done);onClose()}){vm.repository.saveTemplate(s.book.id,s.templateInput(d,name,includeAmount&&amount!=null))}
+        },Modifier.testTag("template-save"),primary=true,enabled=!busy&&gaps.isEmpty())
     }
 }
 
@@ -87,25 +93,35 @@ import com.yohaku.expensetracker.ui.theme.*
     LaunchedEffect(t?.merchant,t?.merchantId,s.merchants){if(t!=null)d=d.syncMerchantFields(MerchantBaseline(t.merchant,t.merchantId),s.merchants).clearMissingMerchant(s.merchants)}
     val account=s.accounts.firstOrNull{it.id==d.accountId}
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val targets=remember{FormTargets()}
+    val gaps=buildList {
+        if(name.isBlank())add(FormGap("name",word("模板名称","テンプレート名")))
+        if(s.categories.none{it.id==d.categoryId&&it.kind==d.kind.name&&s.categoryEnabled(it.id)})add(FormGap("category",word("分类","カテゴリ")))
+        if(s.entryAccounts(d.kind).none{it.id==d.accountId})add(FormGap("account",word("账户","口座")))
+        if(s.cardPaymentGap(d)==CardPaymentGap.PERIODS)add(FormGap("payment",word("分期次数","分割回数")))
+        // The amount may stay open, but what is written has to be one.
+        if(account!=null&&d.amount.isNotBlank()&&runCatching{AmountExpression.money(d.amount,Currency.valueOf(account.currency)).minor>0}.getOrDefault(false).not())add(FormGap("amount",word("有效金额","有効な金額")))
+    }
     YSheet(if(t==null)word("新建模板","テンプレートを作成")else word("编辑模板","テンプレートを編集"),onClose) {
         YSegments(listOf(EntryKind.EXPENSE to word("支出","支出"),EntryKind.INCOME to word("收入","収入")),d.kind,{kind->if(kind!=d.kind) {
             // What still fits stays; a category belongs to one kind, a credit card only to spending.
             val keeps=s.entryAccounts(kind).any{it.id==d.accountId}
             d=d.clearCardPayment().copy(kind=kind,budgetExcluded=false,categoryId=null,accountId=if(keeps)d.accountId else null,amount=if(keeps)d.amount else "",activityId=null)
         }},Modifier.testTag("template-kind"),"template-kind")
-        YField(word("模板名称","テンプレート名"),name,{name=it},Modifier.testTag("template-name"))
-        CategorySelectField(word("分类","カテゴリ"),s.categories.filter{it.kind==d.kind.name},s.categories.filter{s.categoryEnabled(it.id)&&it.kind==d.kind.name},d.categoryId,{d=d.copy(categoryId=it)},Modifier.testTag("template-category"))
+        YField(word("模板名称","テンプレート名"),name,{name=it},targets.at("name").testTag("template-name"))
+        CategorySelectField(word("分类","カテゴリ"),s.categories.filter{it.kind==d.kind.name},s.categories.filter{s.categoryEnabled(it.id)&&it.kind==d.kind.name},d.categoryId,{d=d.copy(categoryId=it)},targets.at("category").testTag("template-category"))
         YSelect(word("账户","口座"),d.accountId,s.entryAccounts(d.kind).map{it.id as String? to it.name},{id->
             val next=s.accounts.first{it.id==id};d=d.clearCardPayment().copy(accountId=id,amount=if(next.currency!=account?.currency)""else d.amount)
-        },Modifier.testTag("template-account"),columns=2)
-        if(d.kind==EntryKind.EXPENSE&&account?.type==AccountType.CREDIT.name)FixedPaymentFields(d){d=it}
-        YField(word("金额","金額")+" · "+(account?.currency?:s.book.currency),d.amount,{d=d.copy(amount=it)},Modifier.testTag("template-amount"),numeric=true,placeholder=word("每次记账时再填","記録するたびに入力"))
+        },targets.at("account").testTag("template-account"),columns=2)
+        if(d.kind==EntryKind.EXPENSE&&account?.type==AccountType.CREDIT.name)Column(targets.at("payment"),verticalArrangement=Arrangement.spacedBy(14.dp)){FixedPaymentFields(d){d=it}}
+        YField(word("金额","金額")+" · "+(account?.currency?:s.book.currency),d.amount,{d=d.copy(amount=it)},targets.at("amount").testTag("template-amount"),numeric=true,placeholder=word("每次记账时再填","記録するたびに入力"))
         EntryMerchantInput(s,d){d=it}
         YField(word("备注","メモ"),d.note,{d=d.copy(note=it)},Modifier.testTag("template-note"),multiline=true)
         if(d.kind==EntryKind.EXPENSE&&(s.features?.activityMode==true||d.activityId!=null))YSelect(word("所属活动","シーン"),d.activityId,
             listOf(null to word("日常","日常"))+s.availableActivities.map{it.id as String? to it.name},{d=d.copy(activityId=it)},Modifier.testTag("template-activity"))
         if(d.kind==EntryKind.EXPENSE)BudgetExcludedToggle(d.budgetExcluded){d=d.copy(budgetExcluded=it)}
-        YButton(word("保存","保存"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onClose()}){vm.repository.saveTemplate(s.book.id,s.templateInput(d,name,d.amount.isNotBlank()).copy(id=t?.id))}},Modifier.testTag("template-save"),primary=true,enabled=!busy)
+        FormGapHint(gaps,targets)
+        YButton(word("保存","保存"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onClose()}){vm.repository.saveTemplate(s.book.id,s.templateInput(d,name,d.amount.isNotBlank()).copy(id=t?.id))}},Modifier.testTag("template-save"),primary=true,enabled=!busy&&gaps.isEmpty())
         if(t!=null)YLink(word("删除模板","テンプレートを削除"),onDelete,Modifier.testTag("delete-template-${t.id}"),danger=true)
     }
 }

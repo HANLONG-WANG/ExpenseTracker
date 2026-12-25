@@ -54,13 +54,24 @@ import com.yohaku.expensetracker.ui.haptics.*
     }
     val resultHaptic=LocalResultHaptic.current
     val fromFocus=remember{FocusRequester()};val toFocus=remember{FocusRequester()}
-    var issue by remember(d.amount,d.toAmount,d.accountId,d.toAccountId){mutableStateOf<String?>(null)}
+    var issue by remember(d.amount,d.toAmount,d.accountId,d.toAccountId,d.cardPaymentChoice,d.cardPaymentPeriods,d.cardPaymentMonth,d.date,d.feeAmount,d.feePosition,d.feeCurrency,d.feeAccountId,d.feeAccountAmount,d.feeBaseAmount){mutableStateOf<String?>(null)}
+    var attempt by remember{mutableIntStateOf(0)}
+    val feeAccounts=s.accounts.filter{it.active||it.id==original?.takeIf{o->o.feePosition==TransferFeePosition.SEPARATE}?.feeAccountId}
     val following=knownPair&&!different&&arrivalFollowsAmount(d,source)
     var separateArrival by rememberSaveable(d.mediaSession){mutableStateOf(false)}
     fun positive(text:String,unit:Currency)=runCatching{Money.parse(text,unit).minor>0}.getOrDefault(false)
     fun save() {
-        issue=if(!positive(d.amount,source))"from" else if(!positive(d.toAmount,target))"to" else null
-        when(issue){"from"->fromFocus.requestFocus();"to"->if(!following||separateArrival)toFocus.requestFocus()else fromFocus.requestFocus();else->{vm.saveEntry(s.book.id);return}}
+        issue=when {
+            from==null->"fromAccount"
+            to==null->"toAccount"
+            !positive(d.amount,source)->"from"
+            !positive(d.toAmount,target)->"to"
+            s.cardPaymentGap(d)!=null->"payment"
+            d.feeGap(feePayer(d,from,to,feeAccounts),Currency.valueOf(s.book.currency))!=null->"fee"
+            else->null
+        }
+        attempt++
+        when(issue){"from"->fromFocus.requestFocus();"to"->if(!following||separateArrival)toFocus.requestFocus()else fromFocus.requestFocus();null->{vm.saveEntry(s.book.id);return}}
         resultHaptic(Haptic.Error)
     }
     @Composable fun missing(side:String,text:String){if(issue==side)YText(if(text.isBlank())word("请填写金额","金額を入力してください")else word("金额应大于零，并核对手续费","金額と手数料を確認してください"),12,Modifier.testTag("transfer-issue"),color=t.danger)}
@@ -71,6 +82,7 @@ import com.yohaku.expensetracker.ui.haptics.*
         val fromLabel=word("转出账户","出金口座");val toLabel=word("转入账户","入金口座")
         TransferPair({
             YSelectTrigger(fromLabel,menu=="from",{menu=if(menu=="from")null else "from"},word("转出","出金"),if(from?.type==AccountType.CREDIT.name)word("计入该卡账单，不计消费。","カードの請求に計上し、支出には含めません。")else null){YText(from?.name?:word("选择账户","口座を選ぶ"),t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.4f,cssLineBox=true)}
+            if(issue=="fromAccount")MissingNote(word("请选择账户","口座を選んでください"),"transfer-issue",attempt)
             YField(word("转出金额","出金額")+" · "+(from?.currency?:"—"),d.amount,{value->
                 if(knownPair&&different)changeSide(d.copy(amount=value),"FROM")else changeAmounts(d.copy(amount=value))
             },Modifier.focusRequester(fromFocus).testTag("transfer-from-amount"),numeric=true,compactNumber=true,displayLabel=from?.currency?:word("金额","金額"))
@@ -78,6 +90,7 @@ import com.yohaku.expensetracker.ui.haptics.*
             YToggle(word("已转出","出金済み"),d.fromConfirmed,{stale=null;change(d.copy(fromConfirmed=it))},Modifier.testTag("transfer-from-confirmed"))
         },{
             YSelectTrigger(toLabel,menu=="to",{menu=if(menu=="to")null else "to"},word("转入","入金")){YText(to?.name?:word("选择账户","口座を選ぶ"),t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.4f,cssLineBox=true)}
+            if(issue=="toAccount")MissingNote(word("请选择账户","口座を選んでください"),"transfer-issue",attempt)
             if(following&&!separateArrival)TransferArrival(d.toAmount.ifBlank{"0"}.let{runCatching{Money.parse(it,target).display()}.getOrDefault("—")},to?.currency.orEmpty()){separateArrival=true}
             else YField(word("到账金额","入金額")+" · "+(to?.currency?:"—"),d.toAmount,{value->
                 if(knownPair&&different)changeSide(d.copy(toAmount=value),"TO")else change(d.copy(toAmount=value))
@@ -111,37 +124,49 @@ import com.yohaku.expensetracker.ui.haptics.*
                 }
             }
         }
-        if(from?.type==AccountType.CREDIT.name)CardPaymentFields(s,d,{change(it)})
+        if(from?.type==AccountType.CREDIT.name){
+            CardPaymentFields(s,d,{change(it)})
+            if(issue=="payment")s.cardPaymentGap(d)?.let{CardPaymentGapNote(it,"transfer-issue",attempt){onRules(from.id)}}
+        }
         val dates=listOf(YDateField("date",if(d.fromConfirmed)word("转出日","出金日")else word("预计转出日","出金予定日"),d.date,upcoming=!d.fromConfirmed),YDateField("toDate",if(d.toConfirmed)word("到账日","入金日")else word("预计到账日","入金予定日"),d.toDate,upcoming=!d.toConfirmed))
         YDateFields(dates,owner,{owner=it},{index,value->if(index=="date")rateDay(d.copy(date=value,toDate=if(d.toDate==d.date)value else d.toDate,feeDate=if(d.feeDate==d.date)value else d.feeDate))else change(d.copy(toDate=value))})
         EntryDateNotice(s,d,{change(it)},onRules)
-        TransferFeeFields(s,d,from,to,s.accounts.filter{it.active||it.id==original?.takeIf{o->o.feePosition==TransferFeePosition.SEPARATE}?.feeAccountId},owner,{owner=it},{change(it)},{changeAmounts(it)})
+        TransferFeeFields(s,d,from,to,feeAccounts,owner,{owner=it},{change(it)},{changeAmounts(it)},attempt.takeIf{issue=="fee"})
         YField(word("名称","名称"),d.merchant,{change(d.copy(merchant=it))})
         EntryMediaPanel(s,d,vm)
         EntryNotes(d.id,d.note,{change(d.copy(note=it))},listOfNotNull(d.cardBillingMonth?.takeIf{from?.type==AccountType.CREDIT.name}?.let{word("归属 $it 期","$it 締め")}),firstPhotoOption(s,d,vm)){if(from?.type==AccountType.CREDIT.name)CardBillingMonthField(s,d,{change(it)})}
         val planned=!d.fromConfirmed&&!d.toConfirmed
         val direct=d.id==null&&!different&&d.feeAmount.isBlank()&&following
-        EntrySaveArea(d.id!=null,busy,knownPair,{save()},onCancel,if(!direct)word("预览并保存","確認して保存")else if(planned)word("保存为计划","予定として保存")else null,
+        EntrySaveArea(d.id!=null,busy,eligible.any{sourceAccount->targets.any{it.id!=sourceAccount.id}},{save()},onCancel,if(!direct)word("预览并保存","確認して保存")else if(planned)word("保存为计划","予定として保存")else null,
             runCatching{Money.parse(d.amount,source)}.getOrNull()?.takeIf{it.minor>0}?.display(),d.date)
     }}
 }
 
-/** An explicitly charged fee only: what it costs, where it was taken from, and when. */
-@Composable private fun TransferFeeFields(s:BookSnapshot,d:EntryDraft,from:AccountEntity?,to:AccountEntity?,accounts:List<AccountEntity>,owner:YDateSelection?,onOwner:(YDateSelection?)->Unit,change:(EntryDraft)->Unit,changeAmounts:(EntryDraft)->Unit) {
-    val payer=when(d.feePosition){TransferFeePosition.INCLUDED_FROM->from;TransferFeePosition.DEDUCTED_TO->to;TransferFeePosition.SEPARATE->accounts.find{it.id==d.feeAccountId}}
+private fun feePayer(d:EntryDraft,from:AccountEntity?,to:AccountEntity?,accounts:List<AccountEntity>)=when(d.feePosition){TransferFeePosition.INCLUDED_FROM->from;TransferFeePosition.DEDUCTED_TO->to;TransferFeePosition.SEPARATE->accounts.find{it.id==d.feeAccountId}}
+
+/** An explicitly charged fee only: what it costs, where it was taken from, and when. [missingAttempt] is set while saving stopped here. */
+@Composable private fun TransferFeeFields(s:BookSnapshot,d:EntryDraft,from:AccountEntity?,to:AccountEntity?,accounts:List<AccountEntity>,owner:YDateSelection?,onOwner:(YDateSelection?)->Unit,change:(EntryDraft)->Unit,changeAmounts:(EntryDraft)->Unit,missingAttempt:Int?) {
+    val payer=feePayer(d,from,to,accounts)
     val feeCurrency=d.feeCurrency?:Currency.valueOf(payer?.currency?:from?.currency?:s.book.currency)
     var open by rememberSaveable(d.mediaSession){mutableStateOf(d.feeAmount.isNotBlank())}
+    LaunchedEffect(missingAttempt){if(missingAttempt!=null)open=true}
+    val gap=if(missingAttempt==null)null else d.feeGap(payer,Currency.valueOf(s.book.currency))
+    @Composable fun missing(kind:FeeGap,text:String){if(gap==kind)MissingNote(text,"transfer-issue",missingAttempt!!)}
     val summary=if(d.feeAmount.isBlank())word("无","なし")else runCatching{Money.parse(d.feeAmount,feeCurrency).display()}.getOrDefault(d.feeAmount)+" · "+feePositionName(d.feePosition)
     YDisclosure(word("手续费","手数料"),open,{open=!open},Modifier.testTag("transfer-fee"),summary=summary,info=word("手续费计入支出。已包含在转出或到账金额里的，不会再扣一次余额。","手数料は支出に含めます。出金額・入金額に含まれる分は残高から二重に引きません。"),toggleTag="transfer-fee-toggle") {
         YField(word("手续费金额","手数料の金額")+" · "+feeCurrency.name,d.feeAmount,{changeAmounts(d.copy(feeAmount=it))},Modifier.testTag("transfer-fee-amount"),numeric=true)
+        missing(FeeGap.AMOUNT,word("手续费应大于零，没有就留空","手数料は0より大きく、ない場合は空欄にしてください"))
         if(d.feeAmount.isNotBlank()) {
             // Moving the fee to another payer keeps the currency it was written in.
             YSelect(word("手续费如何扣收","手数料の扱い"),d.feePosition.name,TransferFeePosition.entries.map{it.name as String? to feePositionName(it)},{changeAmounts(d.copy(feePosition=TransferFeePosition.valueOf(it!!),feeCurrency=feeCurrency,feeAccountAmount="",feeBaseAmount=""))})
             YSelect(word("费用币种","手数料通貨"),feeCurrency.name,Currency.entries.map{it.name as String? to it.name},{changeAmounts(d.copy(feeCurrency=Currency.valueOf(it!!),feeAccountAmount="",feeBaseAmount=""))})
             if(d.feePosition==TransferFeePosition.SEPARATE)YSelect(word("另扣手续费的账户","別途手数料の口座"),payer?.id,accounts.map{it.id as String? to it.name},{changeAmounts(d.copy(feeAccountId=it,feeCurrency=feeCurrency,feeAccountAmount="",feeBaseAmount=""))},columns=2)
+            missing(FeeGap.ACCOUNT,word("请选择手续费账户","手数料の口座を選択してください"))
             if(payer!=null) {
                 if(feeCurrency.name!=payer.currency)YField(word("费用在账户中的金额","口座通貨での手数料額")+" · "+payer.currency,d.feeAccountAmount,{changeAmounts(d.copy(feeAccountAmount=it))},numeric=true)
+                missing(FeeGap.CHARGED,word("请填写金额","金額を入力してください"))
                 if(payer.currency!=s.book.currency)YField(word("手续费本位币统计金额","手数料の基準通貨集計額")+" · "+s.book.currency,d.feeBaseAmount,{change(d.copy(feeBaseAmount=it))},numeric=true)
+                missing(FeeGap.BASE,word("请填写金额","金額を入力してください"))
             }
             if(d.feePosition==TransferFeePosition.SEPARATE) {
                 YDateFields(listOf(YDateField("feeDate",if(d.feeConfirmed)word("手续费扣收日","手数料の引落日")else word("手续费预计扣收日","手数料の引落予定日"),d.feeDate,upcoming=!d.feeConfirmed)),owner,onOwner,{_,value->change(d.copy(feeDate=value))},group="fee-date")

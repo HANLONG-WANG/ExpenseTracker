@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import com.yohaku.expensetracker.data.repository.*
@@ -21,21 +23,27 @@ import com.yohaku.expensetracker.ui.theme.*
         YButton(word("打开回收站","ごみ箱を開く"),onTrash,Modifier.testTag("refund-open-trash"),primary=true)
         return
     }
-    val t=LocalYohaku.current
     val originalAccount=d.id?.let{s.eventById[it]?.accountId}
     val accounts=s.accounts.filter{it.active||it.id==originalAccount}
     val account=accounts.find{it.id==d.accountId}
     val refundCurrency=Currency.valueOf(original.currency)
     // One currency on both sides is one amount, unless an earlier save recorded them apart.
     fun apart(value:EntryDraft)=account?.currency!=original.currency||runCatching{Money.parse(value.amount,refundCurrency)!=Money.parse(value.accountAmount,refundCurrency)}.getOrDefault(value.amount!=value.accountAmount)
+    var issue by remember(d.amount,d.accountId,d.accountAmount,d.baseAmount){mutableStateOf<String?>(null)}
+    var attempt by remember{mutableIntStateOf(0)}
+    @Composable fun missing(field:String,text:String){if(issue==field)MissingNote(text,"refund-issue",attempt)}
+    val amountFocus=remember{FocusRequester()};val accountAmountFocus=remember{FocusRequester()};val baseFocus=remember{FocusRequester()}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         RefundSource(s,original)
-        YField(word("退款金额","返金額")+" · "+original.currency,d.amount,{value->onChange(d.copy(amount=value,accountAmount=if(apart(d))d.accountAmount else value))},Modifier.testTag("refund-amount"),numeric=true)
+        YField(word("退款金额","返金額")+" · "+original.currency,d.amount,{value->onChange(d.copy(amount=value,accountAmount=if(apart(d))d.accountAmount else value))},Modifier.focusRequester(amountFocus).testTag("refund-amount"),numeric=true)
+        missing("amount",word("请填写退款金额","返金額を入力してください"))
         YSelect(word("到账账户","入金口座"),account?.id,accounts.map{it.id as String? to it.name},{id->
             val next=s.accounts.first{it.id==id}
             onChange(d.copy(accountId=id,accountAmount=if(next.currency==account?.currency)d.accountAmount else if(next.currency==original.currency)d.amount else "",baseAmount=if(next.currency==account?.currency)d.baseAmount else ""))
         },columns=2)
-        if(apart(d))YField((if(d.settlementConfirmed)word("实际到账","実際の入金額")else word("预计到账","入金見込額"))+" · "+(account?.currency?:"—"),d.accountAmount,{onChange(d.copy(accountAmount=it))},Modifier.testTag("refund-account-amount"),numeric=true)
+        missing("account",word("请选择到账账户","入金口座を選択してください"))
+        if(apart(d))YField((if(d.settlementConfirmed)word("实际到账","実際の入金額")else word("预计到账","入金見込額"))+" · "+(account?.currency?:"—"),d.accountAmount,{onChange(d.copy(accountAmount=it))},Modifier.focusRequester(accountAmountFocus).testTag("refund-account-amount"),numeric=true)
+        missing("accountAmount",word("请填写到账金额","入金額を入力してください"))
         val base=Currency.valueOf(s.book.currency)
         val exact=when(s.book.currency) {
             account?.currency->d.accountAmount
@@ -43,12 +51,13 @@ import com.yohaku.expensetracker.ui.theme.*
             else->null
         }
         val month=original.date.take(7)
-        if(exact==null)YField(word("冲减 $month 支出","$month の支出から控除")+" · "+s.book.currency,d.baseAmount,{onChange(d.copy(baseAmount=it))},Modifier.testTag("refund-base-amount"),numeric=true)
+        if(exact==null)YField(word("冲减 $month 支出","$month の支出から控除")+" · "+s.book.currency,d.baseAmount,{onChange(d.copy(baseAmount=it))},Modifier.focusRequester(baseFocus).testTag("refund-base-amount"),numeric=true)
         else {
             val label=word("冲减 $month 支出","$month の支出から控除")
             Box(Modifier.testTag("refund-base-fact")){RecordFacts(listOf(label to (runCatching{Money.parse(exact,base).display()}.getOrNull()?:"—")),
                 info=mapOf(label to word("退款冲减原消费月的支出，沿用原分类与活动，不增加到账月的预算。","返金は元の購入月の支出から控除し、カテゴリとシーンを引き継ぎます。入金月の予算は増えません。")))}
         }
+        missing("baseAmount",word("请填写冲减金额","控除額を入力してください"))
         YToggle(word("已到账","入金済み"),d.settlementConfirmed,{onChange(d.copy(settlementConfirmed=it))},Modifier.testTag("refund-confirmed"),info=word("还没到账的退款不会提前冲减支出。","未入金の返金は支出から控除しません。"))
         var owner by remember{mutableStateOf<YDateSelection?>(null)}
         YDateFields(listOf(YDateField("date",word("退款日期","返金日"),d.date),
@@ -57,13 +66,20 @@ import com.yohaku.expensetracker.ui.theme.*
         })
         mediaContent()
         EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},photo=photoOption)
-        var issue by remember(d.amount,d.accountAmount,d.baseAmount){mutableStateOf(false)}
         val resultHaptic=LocalResultHaptic.current
-        if(issue)YText(word("请补全退款金额","返金額を入力してください"),12,Modifier.testTag("refund-issue"),color=t.danger)
-        EntrySaveArea(d.id!=null,busy,account!=null,{
+        EntrySaveArea(d.id!=null,busy,accounts.isNotEmpty(),{
             fun positive(text:String,unit:String)=runCatching{Money.parse(text,Currency.valueOf(unit)).minor>0}.getOrDefault(false)
-            issue=!positive(d.amount,original.currency)||!positive(d.accountAmount,account!!.currency)||exact==null&&!positive(d.baseAmount,s.book.currency)
-            if(issue)resultHaptic(Haptic.Error)else onSave()
+            issue=when {
+                !positive(d.amount,original.currency)->"amount"
+                account==null->"account"
+                !positive(d.accountAmount,account.currency)->"accountAmount"
+                exact==null&&!positive(d.baseAmount,s.book.currency)->"baseAmount"
+                else->null
+            }
+            if(issue==null)onSave()else {
+                attempt++;when(issue){"amount"->amountFocus;"accountAmount"->accountAmountFocus;"baseAmount"->baseFocus;else->null}?.requestFocus()
+                resultHaptic(Haptic.Error)
+            }
         },onCancel,word("预览并保存","確認して保存"),runCatching{Money.parse(d.amount,refundCurrency)}.getOrNull()?.takeIf{it.minor>0}?.display())
     }
 }

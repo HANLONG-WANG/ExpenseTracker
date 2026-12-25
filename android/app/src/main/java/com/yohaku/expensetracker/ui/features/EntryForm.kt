@@ -30,7 +30,7 @@ import java.time.temporal.ChronoUnit
 }
 
 /** What still blocks saving, shown beside the field that needs it. */
-private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
+private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT,PAYMENT,TREAT }
 
 @Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},bookName:String?=null) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
@@ -48,19 +48,31 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
     }
     val amountFocus=remember{FocusRequester()};val accountAmountFocus=remember{FocusRequester()};val baseFocus=remember{FocusRequester()}
     val resultHaptic=LocalResultHaptic.current
-    var issue by remember(d.mediaSession,d.amount,d.accountAmount,d.baseAmount,d.accountId,price){mutableStateOf<EntryIssue?>(null)}
+    var issue by remember(d.mediaSession,d.categoryId,d.amount,d.accountAmount,d.baseAmount,d.accountId,price,d.cardPaymentChoice,d.cardPaymentPeriods,d.cardPaymentMonth,d.date,d.treatEnabled,d.treatFriends,d.treatMode,d.treatWeights){mutableStateOf<EntryIssue?>(null)}
+    var attempt by remember{mutableIntStateOf(0)}
     fun positive(text:String,unit:Currency)=runCatching{AmountExpression.money(text,unit).minor>0}.getOrDefault(false)
     fun save() {
         issue=when {
+            d.categoryId==null->EntryIssue.CATEGORY
             !positive(d.amount,price)->EntryIssue.AMOUNT
+            a==null->EntryIssue.ACCOUNT
             foreign&&!positive(d.accountAmount,accountCurrency)->EntryIssue.ACCOUNT_AMOUNT
             d.exactBaseText(accountCurrency,bookCurrency)==null&&!positive(d.baseAmount,bookCurrency)->EntryIssue.BASE_AMOUNT
+            s.cardPaymentGap(d)!=null->EntryIssue.PAYMENT
+            d.treatGap(price)!=null->EntryIssue.TREAT
             else->null
         }
-        when(issue){null->{onSave();return};EntryIssue.AMOUNT->amountFocus;EntryIssue.ACCOUNT_AMOUNT->accountAmountFocus;EntryIssue.BASE_AMOUNT->baseFocus}.requestFocus()
+        if(issue==null){onSave();return}
+        attempt++
+        when(issue){EntryIssue.AMOUNT->amountFocus;EntryIssue.ACCOUNT_AMOUNT->accountAmountFocus;EntryIssue.BASE_AMOUNT->baseFocus;else->null}?.requestFocus()
         resultHaptic(Haptic.Error)
     }
-    @Composable fun missing(kind:EntryIssue,text:String){if(issue==kind)YText(text,12,Modifier.testTag("entry-issue"),color=t.danger)}
+    /** A template needs these too, but no amount; the form names them before the template sheet opens. */
+    fun saveTemplate() {
+        issue=when{d.categoryId==null->EntryIssue.CATEGORY;a==null->EntryIssue.ACCOUNT;s.cardPaymentGap(d)==CardPaymentGap.PERIODS->EntryIssue.PAYMENT;else->null}
+        if(issue==null)onSaveTemplate()else {attempt++;resultHaptic(Haptic.Error)}
+    }
+    @Composable fun missing(kind:EntryIssue,text:String){if(issue==kind)MissingNote(text,"entry-issue",attempt)}
     LaunchedEffect(focusAmount){if(focusAmount){withFrameNanos{};amountFocus.requestFocus();onAmountFocused()}}
     if(confirmingOccurrence) {
         ThemeAuditPanel(occurrence!!.name,Modifier.testTag("occurrence-payment-context")) {
@@ -79,6 +91,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
         return
     }
     EntrySummary(resolveCategoryIcon(d.categoryId,s.categories).takeIf{d.categoryId!=null},s.path(d.categoryId),bookName,onCategory)
+    missing(EntryIssue.CATEGORY,word("请选择分类","カテゴリを選択してください"))
     EntryFieldColumn { activeDate ->
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
             YField(word("金额","金額")+" · "+price.name,d.amount,{changePrice(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=price,amountSymbol=price.symbol.takeLast(1),
@@ -98,11 +111,13 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
             YButton(word("添加第一个账户","最初の口座を追加"),onAccount,primary=true)
         }else if(card)EntryAccountRow(s,d,accountLabel,accounts,onChange)
         else YSelect(accountLabel,d.accountId,accounts,{onChange(s.withEntryAccount(d,it))},columns=2)
+        missing(EntryIssue.ACCOUNT,word("请选择账户","口座を選択してください"))
         if(foreign||!d.settlementConfirmed)Box(Modifier.focusRequester(accountAmountFocus)){EntrySettlementFields(d,accountCurrency,bookCurrency,referenceService,onRate,onChange)}
         missing(EntryIssue.ACCOUNT_AMOUNT,word("请填写入账金额","計上額を入力してください"))
         if(d.exactBaseText(accountCurrency,bookCurrency)==null)Box(Modifier.focusRequester(baseFocus)){EntryBaseFields(d,accountCurrency,bookCurrency,referenceService,onChange)}
         missing(EntryIssue.BASE_AMOUNT,word("请填写本位币金额","基準通貨の金額を入力してください"))
         if(card)CardPaymentDetails(s,d,onChange)
+        if(issue==EntryIssue.PAYMENT)s.cardPaymentGap(d)?.let{CardPaymentGapNote(it,"entry-issue",attempt){onRules(a!!.id)}}
         if(d.kind==EntryKind.EXPENSE)EntryMerchantInput(s,d,location?.invoke(),onChange)
         else YField(word("名称","名称"),d.merchant,{onChange(d.copy(merchant=it,merchantId=null,merchantManuallyEdited=true))})
         YDateFields(listOf(YDateField("date",if(confirmingOccurrence)word("实际付款日期","実際の支払日")else word("日期","日付"),d.date))+if(foreign||!d.settlementConfirmed||d.settlementDate!=d.date||d.rateSource=="statement"||d.id!=null)listOf(YDateField("settlementDate",if(d.settlementConfirmed)word("实际入账日","実際の計上日")else word("预计入账日","計上予定日"),d.settlementDate,upcoming=!d.settlementConfirmed))else emptyList(),activeDate.value,{activeDate.value=it},{index,date->
@@ -110,6 +125,7 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
         })
         EntryDateNotice(s,d,onChange,onRules)
         if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity)
+        if(issue==EntryIssue.TREAT)d.treatGap(price)?.let{MissingNote(when(it){TreatGap.FRIENDS->word("请选择参与朋友","参加する友達を選択してください");TreatGap.PERCENT->word("请填写每人比例","全員の割合を入力してください");TreatGap.AMOUNTS->word("请填写每人金额，不分摊填 0","全員の金額を入力してください。負担なしは 0")},"entry-issue",attempt)}
         mediaContent()
         val noBudget=word("不计入预算","予算に含めない")
         EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},listOfNotNull(noBudget.takeIf{d.budgetExcluded},d.cardBillingMonth?.takeIf{card}?.let{word("归属 $it 期","$it 締め")}),photoOption) {
@@ -118,9 +134,9 @@ private enum class EntryIssue { AMOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT }
         }
         // Docked in the sheet footer normally; inline while the keyboard is up.
         val saveAmount=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
-        EntrySaveArea(d.id!=null,busy,a!=null,{save()},onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
+        EntrySaveArea(d.id!=null,busy,eligible.isNotEmpty(),{save()},onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-            if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))YLink(word("存为模板","テンプレートに保存"),onSaveTemplate,Modifier.testTag("entry-save-template"))
+            if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))YLink(word("存为模板","テンプレートに保存"),{saveTemplate()},Modifier.testTag("entry-save-template"))
             else if(d.id!=null)YLink(word("改为转账","振替に変更"),onConvert,Modifier.testTag("entry-convert-transfer"))
         }
     }
