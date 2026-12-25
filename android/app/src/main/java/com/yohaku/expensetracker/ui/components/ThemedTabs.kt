@@ -25,7 +25,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val objects=t.id=="objects";val journal=t.id=="journal"
     val frame=if(objects)Modifier.background(Color(0xffecdfc7),RoundedCornerShape(17.dp)).padding(5.dp)
         else Modifier.drawBehind{drawLine(if(journal)t.accent else t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.then(if(journal)Modifier.padding(top=7.dp)else Modifier)
-    Row(Modifier.fillMaxWidth().selectableGroup().then(frame),horizontalArrangement=Arrangement.spacedBy(if(objects)4.dp else if(journal)7.dp else 25.dp),verticalAlignment=Alignment.Bottom) {
+    WholeChoices(Modifier.fillMaxWidth().selectableGroup().then(frame),if(objects)4.dp else if(journal)7.dp else 25.dp,lineGap=if(objects)4.dp else if(journal)7.dp else 0.dp) {
         items.forEachIndexed{index,(id,label)->
             val selected=id==current
             val shape=RoundedCornerShape(if(objects)12.dp else 4.dp,if(objects)12.dp else 4.dp,if(objects)12.dp else 0.dp,if(objects)12.dp else 0.dp)
@@ -39,7 +39,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 !objects&&selected->Modifier.drawBehind{drawLine(t.accent,Offset(15.dp.toPx(),size.height),Offset(size.width-15.dp.toPx(),size.height),2.dp.toPx())}
                 else->Modifier
             }
-            Box(Modifier.weight(1f).testTag("$tag-$id").selectable(selected,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id)},role=Role.Tab).then(surface).padding(horizontal=if(journal)7.dp else if(objects)6.dp else 0.dp,vertical=if(journal)10.dp else if(objects)10.dp else 12.dp),contentAlignment=Alignment.Center){YText(label,if(journal)13 else if(objects)12 else 11,color=if(selected)t.accent else t.muted,weight=if(objects&&selected)FontWeight.Medium else FontWeight.Normal)}
+            Box(Modifier.testTag("$tag-$id").selectable(selected,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id)},role=Role.Tab).then(surface).padding(horizontal=if(journal)7.dp else if(objects)6.dp else 0.dp,vertical=if(journal)10.dp else if(objects)10.dp else 12.dp),contentAlignment=Alignment.Center){YText(label,if(journal)13 else if(objects)12 else 11,color=if(selected)t.accent else t.muted,weight=if(objects&&selected)FontWeight.Medium else FontWeight.Normal)}
         }
     }
 }

@@ -29,14 +29,7 @@ internal object FillActionLine:ParentDataModifier {
         val reserved=mark?.let{it.width+space}?:0
         val natural=actions.map{it.maxIntrinsicWidth(Constraints.Infinity)}
         val full=if(constraints.hasBoundedWidth)constraints.maxWidth else natural.sumOf{it+space}+reserved
-        val lines=mutableListOf(mutableListOf<Int>())
-        fun room()=if(lines.size==1)full-reserved else full
-        var used=0
-        natural.forEachIndexed {i,width->
-            if(lines.last().isNotEmpty()&&used+width>room()){lines+=mutableListOf<Int>();used=0}
-            lines.last()+=i;used+=width+space
-        }
-        val rows=lines.mapIndexed {row,line->
+        val rows=wholeLines(natural,space,full,first=full-reserved).mapIndexed {row,line->
             val room=if(row==0)full-reserved else full
             val filling=line.count{actions[it].parentData==FillActionLine}
             val spare=(room-line.sumOf{natural[it]}-space*(line.size-1)).coerceAtLeast(0)

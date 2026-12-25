@@ -77,9 +77,9 @@ import com.yohaku.expensetracker.ui.theme.*
     val t = LocalYohaku.current
     val journal = t.id == "journal"
     val objects = t.id == "objects"
-    Row(Modifier.fillMaxWidth().testTag("finance-navigation").selectableGroup()
+    WholeChoices(Modifier.fillMaxWidth().testTag("finance-navigation").selectableGroup()
         .then(if (objects) Modifier.background(t.soft, RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 4.dp) else Modifier),
-        horizontalArrangement = Arrangement.spacedBy(if (journal) 5.dp else if (objects) 4.dp else 12.dp), verticalAlignment = Alignment.Bottom) {
+        if (journal) 5.dp else if (objects) 4.dp else 12.dp) {
         listOf("overview", "statement", "plans", "manage").forEach { id ->
             val selected = current == id
             val surface = when {
@@ -92,8 +92,8 @@ import com.yohaku.expensetracker.ui.theme.*
                     if (selected) drawLine(t.ink, Offset(0f, size.height), Offset(size.width, size.height), 3.dp.toPx())
                 }
             }
-            Column(Modifier.weight(1f).testTag("finance-tab-$id").selectable(selected, role = Role.Tab, onClick = { if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id) })
-                .then(surface).padding(horizontal = 3.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.testTag("finance-tab-$id").selectable(selected, role = Role.Tab, onClick = { if(!selected)haptics.perform(Haptic.TabSwitch);onSelect(id) })
+                .then(surface).padding(horizontal = 3.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                 YText(financialTaskLabel(id), 12, color = if (selected) t.ink else t.muted, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }

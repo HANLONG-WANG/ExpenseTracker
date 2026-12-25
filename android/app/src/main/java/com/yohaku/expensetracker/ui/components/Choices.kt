@@ -68,16 +68,15 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-/** Two or three short words where exactly one applies, small enough to sit at the end of a row. */
+/** Two to four short words where exactly one applies, small enough to sit at the end of a row. Words stay whole; what does not fit goes to a second line. */
 @Composable fun <T> YSegments(options:List<Pair<T,String>>,selected:T,onSelect:(T)->Unit,modifier:Modifier=Modifier,tag:String="segment") {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val frame=if(objects)Modifier.background(Color(0xffecdfc7),RoundedCornerShape(13.dp)).padding(3.dp)else Modifier
-    Row(modifier.selectableGroup().then(frame),verticalAlignment=Alignment.CenterVertically) {
+    // Editorial slash between two words, as in a bilingual masthead.
+    WholeChoices(modifier.selectableGroup().then(frame),fill=false,separators={if(!journal&&!objects)repeat(options.size-1){YText("/",t.type.body,Modifier.clearAndSetSemantics{},color=t.line)}}) {
         options.forEachIndexed{index,(id,label)->
             val on=id==selected
-            // Editorial slash between two words, as in a bilingual masthead.
-            if(index>0&&!journal&&!objects)YText("/",t.type.body,Modifier.clearAndSetSemantics{},color=t.line)
             val mark=when {
                 objects&&on->Modifier.background(Color(0xfffffaf0),RoundedCornerShape(10.dp)).border(1.dp,Color(0xffdcc4a0),RoundedCornerShape(10.dp))
                 journal&&on->Modifier.drawBehind {
