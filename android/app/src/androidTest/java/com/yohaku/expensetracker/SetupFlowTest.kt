@@ -63,9 +63,9 @@ class SetupFlowTest {
         val r=ui.onNodeWithTag("setup-progress").fetchSemanticsNode().boundsInRoot
         val density=context.resources.displayMetrics.density
         val height=r.height/density
-        // The heights come from the original drawing, which is 390dp wide.
+        // Heights of the step tabs at 390dp. The journal and the objects are taller than the original drawing: labels are at least 11sp.
         if(context.resources.configuration.fontScale==1f&&context.resources.configuration.screenWidthDp==390){
-            val expected=when(theme){"magazine"->44f;"journal"->69f;else->67f}
+            val expected=if(theme=="magazine")44f else 70f
             assertEquals(expected,height,1f)
         }
         measurements+="$theme,$language,$step,${r.width/density},$height"

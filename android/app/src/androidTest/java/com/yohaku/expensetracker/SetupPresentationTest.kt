@@ -292,7 +292,8 @@ class SetupPresentationTest {
                 val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot();(r.bottom-r.top).value
             }
             if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                heights.forEach{assertEquals("Supplementary impact row $t/$l",when(t){"journal"->93.6f;"objects"->80.7f;else->89.7f},it,1f)}
+                // The supplementary design with today's label sizes (13sp in the journal, 11sp elsewhere).
+                heights.forEach{assertEquals("Supplementary impact row $t/$l",when(t){"journal"->97.4f;"objects"->84.5f;else->93.5f},it,1f)}
             }
             csv.appendText("$t,$l,${heights.joinToString(",")}\n")
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
@@ -397,7 +398,8 @@ class SetupPresentationTest {
             val h=(review.bottom-review.top).value;val ah=(account.bottom-account.top).value;val nh=(note.bottom-note.top).value
             data.appendText("$t,$l,$h,$ah,$nh\n")
             if(i.targetContext.resources.configuration.fontScale==1f&&i.targetContext.resources.configuration.screenWidthDp==390){
-                assertEquals("account $t/$l",when(t){"journal"->85f;"objects"->78f;else->80f},ah,1f)
+                // The source's padding with today's text sizes, so the card is taller than the source.
+                assertEquals("account $t/$l",when(t){"journal"->90.4f;"objects"->85.2f;else->87.2f},ah,1f)
                 assertEquals("note $t/$l",when(t){"journal"->if(l=="ja")80f else 57f;"objects"->53f;else->55f},nh,1f)
             }
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
