@@ -95,6 +95,9 @@ class ExpectedIncomeFlowTest {
             val (book,bank,bill,category)=ids
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("analysis")};tapTag("analysis-tab-future");tapTag("future-tab-income");tapTag("expected-add")
+            ui.onNodeWithTag("expected-save").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("名称、金额","名前、金額"),substring=true)
+            shot("$theme-$language-income-gaps")
             textField(text("名称","名前")).performScrollTo().performTextReplacement("給与見込み")
             val label=text("金额","金額")
             val field=textField(label);field.performScrollTo()
@@ -120,6 +123,9 @@ class ExpectedIncomeFlowTest {
             row.performScrollTo();shot("$theme-$language-income-scenarios")
             tapTag("future-tab-income")
             tapTag("expected-arrive-$id")
+            ui.onNodeWithTag("expected-arrival-preview").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("收入分类","収入カテゴリ"),substring=true)
+            shot("$theme-$language-income-arrival-gaps")
             textField(text("实际到账金额","実入金額")+" · JPY").performScrollTo().performTextReplacement("450")
             tapTag("select-trigger-"+text("收入分类","収入カテゴリ"));ui.onNodeWithText("給与").performClick()
             tapTag("expected-arrival-preview")

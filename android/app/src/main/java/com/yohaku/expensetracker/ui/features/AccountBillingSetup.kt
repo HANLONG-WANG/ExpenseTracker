@@ -268,8 +268,10 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     }
 }
 
-@Composable private fun paymentTierGap(key:String)=when(key) {
+@Composable internal fun paymentTierGap(key:String)=when(key) {
+    "rateTiers"->word("每档比例","各区分の割合")
     "roundUnit"->word("取整单位","丸め単位")
+    "paymentRound"->word("月还取整","月額の端数処理")
     "allowedDays"->word("可以选哪天扣款","選べる返済日")
     "ruleSource"->word("依据","根拠")
     else->word("每档金额","各区分の金額")

@@ -41,7 +41,7 @@ internal fun newRuleDraft(mode:FinanceMode,effective:String,zone:String):Financi
             val bound=row.substringBefore(':').trim();val value=row.substringAfter(':',"")
             (bound=="*"||amount(bound))&&if(percent)value.trim().toBigDecimalOrNull()!=null else amount(value)
         }
-        return listOfNotNull(key.takeUnless{filled})+if(percent)listOf("roundUnit","allowedDays","ruleSource").filter{get(it).isBlank()}else emptyList()
+        return listOfNotNull(key.takeUnless{filled})+if(percent)listOf("roundUnit","paymentRound","allowedDays","ruleSource").filter{get(it).isBlank()}else emptyList()
     }
     private fun optional(key:String)=get(key).takeIf{it.isNotBlank()}
     private fun integer(key:String)=optional(key)?.let{it.toIntOrNull()?:error("请输入整数 / 整数を入力してください")}

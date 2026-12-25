@@ -4,6 +4,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -134,6 +135,7 @@ import java.time.*
     val mergeBills=finance.bills.filter{bill->merging&&bill.active&&bill.date==mergeFeeDate&&(bill.planId==destinationPool.id||destinationInput?.pool?.facts?.retained?.any{r->r.bill.id==bill.id}==true)}
     val unassigned=laterClearings.filter{source->clearingMoves.none{it.allocationId==source.id}}
     val unbilledMinor=unbilled.minorOrNull(currency)
+    val more=rememberSaveable{mutableStateOf(false)}
     val gaps=buildList {
         if(old.origin=="POOL"&&poolParts.isEmpty()&&(unbilledMinor?:0)==0L)add(FormGap("transfer",word("转出多少","移す額")))
         poolParts.forEach{part->if(part.principal.minorOrNull(currency)==null)add(FormGap("transfer",word("转出金额","移す額")))
@@ -141,6 +143,7 @@ import java.time.*
         if(merging){if(mergeRows.isEmpty())add(FormGap("merge",word("循环计划的付款日","循環プランの支払日")))}
         else if(periodCount()==null)add(FormGap("count",word("期数","回数")))
         else if(selected==FinanceMode.SINGLE&&singleDateBasis=="DEFERRED"&&runCatching{YearMonth.parse(singleMonth)}.isFailure)add(FormGap("date",word("付款月份","支払月")))
+        if(!merging&&!manual&&selected!=FinanceMode.SINGLE&&(firstPeriod.toIntOrNull()?:0)<=0)add(FormGap("first",word("从第几期开始计费","計算を始める回")))
         if(byAmounts){
             periods.withIndex().filter{it.value.total.minorOrNull(currency)==null}.let{blank->if(blank.isNotEmpty())add(FormGap("periods",if(blank.size==periods.size)word("每期金额","各回の金額")else blank.map{(i,_)->word("第${i+1}期金额","第${i+1}回の金額")}.joinToString("、")))}
             if(manualComplete==null&&periods.isNotEmpty())add(FormGap("periods",word("后面还有没有","以降の有無")))
@@ -148,14 +151,16 @@ import java.time.*
         if(feeMinor==null)add(FormGap("fee",word("变更费用","変更手数料")))
         if(merging&&(feeMinor?:0)>0&&mergeRows.none{it.date==mergeFeeDate})add(FormGap("merge",word("变更费算进哪次付款","変更手数料を加える支払日")))
         if(feesRemain&&treatment==null)add(FormGap("treatment",word("原计划剩余费用","元のプランの残り手数料")))
-        if(unassigned.isNotEmpty())add(FormGap("clearing",word("还款算在哪期","返済をどの回に充てるか")))
+        if(limitDirection.isNotEmpty()&&loanLimitDelta.minorOrNull(currency)==null)add(FormGap("limit",if(limitDirection=="RELEASE")word("释放多少额度","空く枠の額")else word("多占用多少额度","増える枠の額")))
+        if(unassigned.isNotEmpty()||clearingMoves.any{it.destination==null})add(FormGap("clearing",word("还款算在哪期","返済をどの回に充てるか")))
+        if(clearingMoves.any{m->listOf(m.principal,m.interest,m.fee).any{it.minorOrNull(currency)==null}})add(FormGap("clearing",word("拆开的还款金额","分けた返済の金額")))
     }
     fun input():FinancialArrangementInput {
         val paymentRows=if(merging)mergeRows else periods
         val moves=clearingMoves.map{move->val destination=requireNotNull(move.destination);ArrangementClearingMove(move.allocationId,if(destination=="ORIGINAL"||destination.startsWith("POOL:"))null else destination.toInt(),Money.parse(move.principal,currency).minor,Money.parse(move.interest,currency).minor,Money.parse(move.fee,currency).minor,destination.takeIf{it.startsWith("POOL:")}?.removePrefix("POOL:"))}
         val resolved=treatment?.let(OriginalFeeTreatment::valueOf)?:OriginalFeeTreatment.RETAIN
-        return FinancialArrangementInput(old.id,name,selected,FinancialScheduleTerms(effective,paymentRows.map{it.date},if(revolving&&!byAmounts)paymentRows.map{AccrualWindow(it.start,it.end)}else emptyList(),
-            firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toIntOrNull()?:0),if(merging)destinationInput?.paymentAccountId else bank,resolved,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
+        return FinancialArrangementInput(old.id,name.ifBlank{defaultName},selected,FinancialScheduleTerms(effective,paymentRows.map{it.date},if(revolving&&!byAmounts)paymentRows.map{AccrualWindow(it.start,it.end)}else emptyList(),
+            firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toInt()),if(merging)destinationInput?.paymentAccountId else bank,resolved,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
             mergePoolId=destinationPool?.id,mergeFeeDate=mergeFeeDate.takeIf{merging&&(feeMinor?:0)>0},mergeFeeIncludedInRetained=merging&&(feeMinor?:0)>0&&mergeIncluded,
             loanLimitDeltaMinor=loanLimitDelta.takeIf{limitDirection.isNotEmpty()&&it.isNotBlank()}?.let{val n=Money.parse(it,currency).minor;if(limitDirection=="RELEASE")Math.negateExact(n)else n},
             manualPeriods=if(byAmounts)periods.map{r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,r.principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=byAmounts&&manualComplete==true,
@@ -180,7 +185,7 @@ import java.time.*
             val late=review?.deadlines?.any{Instant.parse(appliedInstant)>it.instant()}==true
             when {
                 review==null->{
-                    FormGapHint(gaps,targets)
+                    FormGapHint(gaps,targets){if(it=="first")more.value=true}
                     YButton(if(byAmounts)word("核对","確認する")else word("比较现在和改后","現在と変更後を比較"),{if(dropped.isEmpty())preview()else dropping=true},Modifier.testTag("arrangement-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
                 }
                 !applying&&!byAmounts->YButton(word("已在平台办理，记录结果","返済先で手続き済み・結果を記録"),{applying=true;exception=false},Modifier.testTag("arrangement-record-applied"),primary=true,enabled=!busy&&review.calculation is Calculation.Ready)
@@ -193,7 +198,7 @@ import java.time.*
         if(review==null) {
             FinancialDraftNotice()
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                PlanNameField(name,{name=it},"arrangement-name")
+                PlanNameField(name,{name=it},"arrangement-name",defaultName)
                 YText(old.name+" · "+financeLabel(old.mode)+" → "+financeLabel(mode),t.type.label,color=t.muted)
             }
             if(!merging)YSegments(listOf(true to word("平台已给方案","返済先の提示あり"),false to word("先算算看","先に試算")),manual,{manual=it;reschedule()},Modifier.testTag("arrangement-manual"),"arrangement-manual")
@@ -274,14 +279,14 @@ import java.time.*
                         encoded=vm.repository.json.edited<List<ArrangementDateDraft>>(encoded){now->now.mapIndexed{k,r->if(k!=i)r else (if(j=="date")r.copy(date=v)else if(j=="start")r.copy(start=v)else r.copy(end=v)).copy(typed=r.typed+j)}}},group="period-${row.calendarId}")
                 }}}
             }
-            if(!merging&&!manual&&selected!=FinanceMode.SINGLE)FinancialFullDetails("arrangement-more",word("更多条件","その他の条件")) {
-                YField(word("从第几期开始计费","計算を始める回"),firstPeriod,{firstPeriod=it},Modifier.testTag("arrangement-first-period"),numeric=true)
+            if(!merging&&!manual&&selected!=FinanceMode.SINGLE)FinancialFullDetails("arrangement-more",word("更多条件","その他の条件"),state=more) {
+                YField(word("从第几期开始计费","計算を始める回"),firstPeriod,{firstPeriod=it},targets.at("first").testTag("arrangement-first-period"),numeric=true)
                 if(revolving)YDateFields(listOf(YDateField("firstEnd",word("首次计费截止日","初回計算終了日"),firstEnd)),owner,{owner=it},{_,v->firstEnd=v;firstEndTyped=true;reschedule{i,field->i==0&&field=="end"}},group="first-end")
             }
             if(account.type==AccountType.LOAN.name)Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){YText(word("循环额度","循環枠"),t.type.label,color=t.muted);YInfo(word("循环额度","循環枠"),word("换还款方式不等于释放额度。选“不清楚”时额度预计会标为待核对，之后可以按平台显示的已用额度更正。","返済方式を変えても枠が空くとは限りません。「不明」の場合、枠の予測は要確認になります。後で返済先の利用中の額で修正できます。"))}
                 YSegments(listOf("" to word("不清楚","不明"),"RELEASE" to word("释放","空く"),"USE" to word("多占用","増える")),limitDirection,{limitDirection=it},Modifier.testTag("arrangement-loan-limit"),"arrangement-loan-limit")
-                if(limitDirection.isNotEmpty())YField(if(limitDirection=="RELEASE")word("释放多少","空く額")else word("多占用多少","増える額"),loanLimitDelta,{loanLimitDelta=it},Modifier.testTag("arrangement-loan-limit-delta"),numeric=true)
+                if(limitDirection.isNotEmpty())YField(if(limitDirection=="RELEASE")word("释放多少","空く額")else word("多占用多少","増える額"),loanLimitDelta,{loanLimitDelta=it},targets.at("limit").testTag("arrangement-loan-limit-delta"),numeric=true)
             }
             if(laterClearings.isNotEmpty()||clearingMoves.isNotEmpty())Column(targets.at("clearing"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ThemeSection(word("这些还款算在哪期","この返済をどの回に充てるか"),info=word("${effective} 当天及以前的还款按改之前的计划处理。这里只改算在哪一期，已付的钱不变。","${effective} 当日までの返済は変更前のプランで処理します。充当先だけを選び、支払った金額は変わりません。"))

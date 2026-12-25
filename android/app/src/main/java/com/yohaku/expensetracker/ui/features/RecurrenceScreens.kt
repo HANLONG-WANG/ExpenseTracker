@@ -192,17 +192,25 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val t=LocalYohaku.current
     val unknown=amountKind==AmountKind.UNKNOWN.name
+    val targets=remember{FormTargets()}
+    val gaps=buildList {
+        if(name.isBlank())add(FormGap("name",word("名称","名称")))
+        if(!unknown&&account!=null&&(amount.minorOrNull(Currency.valueOf(account.currency))?:0)<=0)add(FormGap("amount",word("金额，或选“不固定”","金額（または「毎回違う」）")))
+        if(account==null)add(FormGap("account",word("付款账户","支払口座")))
+        if(account?.type==AccountType.CREDIT.name&&fixed.cardPaymentChoice==CardPaymentChoice.INSTALLMENT.name&&(fixed.cardPaymentPeriods.toIntOrNull()?:0)<=0)add(FormGap("payment",word("分期次数","分割回数")))
+        if(categories.none{it.id==categoryId})add(FormGap("category",word("分类","カテゴリ")))
+    }
     YSheet(if(original==null)word("添加固定支出","固定費を追加")else word("编辑固定支出","固定費を編集"),onClose) {
-        YField(word("名称","名称"),name,{name=it})
-        YField(word("金额","金額")+" · "+(account?.currency?:"—"),if(unknown)"" else amount,{amount=it;if(unknown)amountKind=AmountKind.ABOUT.name},numeric=true,placeholder=if(unknown)word("每次付款时再填","支払うときに入力")else null,inputTag="recurrence-amount")
+        YField(word("名称","名称"),name,{name=it},targets.at("name"))
+        YField(word("金额","金額")+" · "+(account?.currency?:"—"),if(unknown)"" else amount,{amount=it;if(unknown)amountKind=AmountKind.ABOUT.name},targets.at("amount"),numeric=true,placeholder=if(unknown)word("每次付款时再填","支払うときに入力")else null,inputTag="recurrence-amount")
         YSegments(listOf(AmountKind.FIXED to word("固定","固定"),AmountKind.ABOUT to word("大约","だいたい"),AmountKind.UNKNOWN to word("不固定","毎回違う")),AmountKind.valueOf(amountKind),{amountKind=it.name},tag="recurrence-amount-kind")
         if(unknown)YText(word("还能花的钱里不会先扣掉它。选“大约”填个估计值，就会先留出来。","使える額から先に引かれません。「だいたい」を選んで見込み額を入れると確保されます。"),t.type.label,Modifier.testTag("recurrence-unknown-amount"),color=t.muted)
         else if(account!=null&&account.currency!=s.book.currency)YField(word("折合","換算額")+" · "+s.book.currency,base,{base=it},numeric=true,placeholder=word("留空则预算暂不扣除","空欄なら予算からまだ引きません"),inputTag="recurrence-base")
         YSelect(word("付款账户","支払口座"),accountId,accounts.map{it.id as String? to it.name},{id->
             val next=accounts.first{it.id==id};if(next.currency!=account?.currency){amount="";base=""};accountId=id;fixed=fixed.clearCardPayment().copy(cardPaymentChoice=defaultFixedPayment(next))
-        },columns=2)
-        if(account?.type==AccountType.CREDIT.name)FixedPaymentFields(fixed){fixed=it}
-        CategorySelectField(word("分类","カテゴリ"),s.categories,categories,categoryId,{categoryId=it})
+        },targets.at("account"),columns=2)
+        if(account?.type==AccountType.CREDIT.name)Column(targets.at("payment"),verticalArrangement=Arrangement.spacedBy(14.dp)){FixedPaymentFields(fixed){fixed=it}}
+        CategorySelectField(word("分类","カテゴリ"),s.categories,categories,categoryId,{categoryId=it},targets.at("category"))
         YSegments(listOf(RecurrenceFrequency.MONTHLY,RecurrenceFrequency.WEEKLY,RecurrenceFrequency.YEARLY).map{it to frequencyName(it)},RecurrenceFrequency.valueOf(frequency),{frequency=it.name},tag="recurrence-frequency")
         YDateFields(listOf(YDateField("date",word("从哪天开始","開始日")+" · "+recurrenceDayText(RecurrenceFrequency.valueOf(frequency),LocalDate.parse(date)),date,upcoming=true)),owner,{owner=it},{_,value->date=value})
         YDisclosure(word("更多","その他"),moreOpen,{moreOpen=!moreOpen},summary=listOfNotNull(fixed.merchant.ifBlank{null},if(endEnabled)word("到 $end","$end まで")else null,s.activities.find{it.id==activity}?.name,fixed.note.ifBlank{null}).joinToString(" · "),toggleTag="recurrence-more") {
@@ -213,21 +221,21 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
             if(s.features?.activityMode==true)YSelect(word("所属活动","シーン"),activity,listOf(null to word("日常","日常"))+s.availableActivities.map{it.id as String? to it.name},{activity=it})
         }
         if(original!=null)YToggle(word("暂停","停止"),!active,{active=!it},Modifier.testTag("recurrence-paused"),info=word("暂停后不再出现新的待付；已经记的账不变。","停止すると新しい支払予定は出ません。記録済みの支出は変わりません。"))
+        FormGapHint(gaps,targets)
         YButton(word("保存","保存"),{
             val capturedName=name;val capturedAccount=accountId;val capturedCategory=categoryId;val capturedAmount=if(unknown)"" else amount;val capturedBase=if(unknown)"" else base
             val capturedFrequency=frequency;val capturedDate=date;val capturedEnd=if(endEnabled)end else null
             val capturedFixed=fixed;val capturedKind=amountKind;val capturedActive=active;val capturedActivity=activity
             var result:Pair<String,RecurrenceInput>?=null
             vm.execute(onSuccess={vm.haptic(Haptic.Done);result?.let{onSaved(it.first,it.second)}}) {
-                require(capturedKind==AmountKind.UNKNOWN.name||capturedAmount.isNotBlank()){"请填写金额，或选“不固定” / 金額を入力するか「毎回違う」を選んでください"}
-                val selected=accounts.firstOrNull{it.id==capturedAccount}?:error("请选择付款账户 / 支払口座を選択してください")
+                val selected=accounts.first{it.id==capturedAccount}
                 val value=capturedAmount.takeIf{it.isNotBlank()}?.let{Money.parse(it,Currency.valueOf(selected.currency))}
                 val baseValue=capturedBase.takeIf{it.isNotBlank()}?.let{Money.parse(it,Currency.valueOf(s.book.currency))}
-                val input=RecurrenceInput(capturedName,selected.id,capturedCategory?:error("请选择分类 / カテゴリを選択してください"),value,baseValue,
+                val input=RecurrenceInput(capturedName,selected.id,requireNotNull(capturedCategory),value,baseValue,
                     capturedKind==AmountKind.ABOUT.name,RecurrenceFrequency.valueOf(capturedFrequency),capturedDate,capturedEnd,original?.id,capturedActive,capturedActivity,capturedFixed.merchant,capturedFixed.merchantId,capturedFixed.note,capturedFixed.cardPaymentChoice,capturedFixed.cardPaymentPeriods.toIntOrNull(),merchantBaseline=capturedFixed.merchantBaseline)
                 result=vm.repository.saveRecurrence(s.book.id,input) to input
             }
-        },Modifier.testTag("recurrence-save"),primary=true,enabled=!busy)
+        },Modifier.testTag("recurrence-save"),primary=true,enabled=!busy&&gaps.isEmpty())
     }
 }
 @Composable internal fun frequencyName(frequency:RecurrenceFrequency)=when(frequency) {
@@ -268,9 +276,11 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
     YSheet(o.name,{vm.dismissOccurrenceConfirmation()}) {
         val amount=runCatching{Money.parse(d.amount,Currency.valueOf(account.currency)).display()}.getOrNull()
         val open=o.estimated||o.amountMinor==null
+        val targets=remember{FormTargets()}
+        val gaps=if(open&&(d.amount.minorOrNull(Currency.valueOf(account.currency))?:0)<=0)listOf(FormGap("amount",word("这次付了多少","今回の支払額")))else emptyList()
         Column(Modifier.fillMaxWidth().testTag("occurrence-confirmation"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             // An open amount is what this sheet is for, so the field itself takes the place of the figure.
-            if(open)YField(word("这次付了多少","今回の支払額")+" · "+account.currency,d.amount,vm::changeOccurrenceAmount,Modifier.testTag("occurrence-confirm-amount"),numeric=true,emphasizeAmount=true,amountSymbol=Currency.valueOf(account.currency).symbol)
+            if(open)YField(word("这次付了多少","今回の支払額")+" · "+account.currency,d.amount,vm::changeOccurrenceAmount,targets.at("amount").testTag("occurrence-confirm-amount"),numeric=true,emphasizeAmount=true,amountSymbol=Currency.valueOf(account.currency).symbol)
             else ScheduledBillHero(amount.orEmpty(),true,d.date,"")
             RecordFacts((if(open)listOf(word("日期","日付") to d.date)else emptyList())+listOf(word("付款账户","支払口座") to account.name)+
                 (if(account.type==AccountType.CREDIT.name)listOf(word("付款方式","支払方法") to (cardPaymentLabel(d.cardPaymentChoice)+if(d.cardPaymentChoice=="INSTALLMENT")" · ${d.cardPaymentPeriods}"else ""))else emptyList())+
@@ -278,15 +288,15 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
                 (if(d.note.isNotBlank())listOf(word("备注","メモ") to d.note)else emptyList()),audit=true)
         }
         if(c.refreshed)YText(word("资料已变化，请确认重新计算结果。","情報が変わりました。再計算した結果を確認してください。"),12,Modifier.testTag("occurrence-confirm-refreshed"),color=t.warm)
-        c.issue?.let{YText(bilingual(it),12,Modifier.testTag("occurrence-confirm-issue"),color=t.warm)}
+        if(gaps.isEmpty())c.issue?.let{YText(bilingual(it),12,Modifier.testTag("occurrence-confirm-issue"),color=t.warm)}
         c.review?.let{review->
             val balances=review.impacts.flatMap{it.balances}.filter{it.before!=it.after}
             if(balances.isNotEmpty())RecordFacts(balances.map{b->b.account.name+" · "+(if(AccountType.valueOf(b.account.type).debt)word("欠款","借入残高")else word("余额","残高")) to Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display()},total=true)
             YDisclosure(word("其他变化","その他の変化"),effectsOpen,{effectsOpen=!effectsOpen},toggleTag="occurrence-confirm-effects"){review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(today).toString())}}
         }
-        if(c.review==null&&c.issue==null&&amount!=null)YText(word("正在计算…","計算中…"),12,color=t.muted)
+        if(c.review==null&&c.issue==null&&amount!=null&&gaps.isEmpty())YText(word("正在计算…","計算中…"),12,color=t.muted)
         YLink(word("修改后再记","編集して記録"),onEdit,Modifier.testTag("occurrence-confirm-edit"))
-        SheetDock{YButton(word("记账","記録する")+(amount?.let{" $it"}?:""),{vm.confirmOccurrence()},Modifier.testTag("occurrence-confirm-save"),primary=true,enabled=!busy&&c.review!=null)}
+        SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){FormGapHint(gaps,targets);YButton(word("记账","記録する")+(amount?.let{" $it"}?:""),{vm.confirmOccurrence()},Modifier.fillMaxWidth().testTag("occurrence-confirm-save"),primary=true,enabled=!busy&&c.review!=null)}}
     }
 }
 /** 新建固定支出与换卡时默认一次付；非信用卡没有付款方式。 */

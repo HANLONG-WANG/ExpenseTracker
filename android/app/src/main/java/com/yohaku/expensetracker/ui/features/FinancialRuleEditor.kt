@@ -70,13 +70,17 @@ import java.time.LocalDate
     val interestMode=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||mode==FinanceMode.FIXED_LOAN&&draft["loanMethod"]!=LoanMethod.MANUAL.name
     val revolving=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)
     val r=review?.takeIf{it.rule.accountId==account.id&&it.rule.mode==mode}
+    val targets=remember{FormTargets()}
+    // A rule may be saved incomplete; only what cannot even be read as one is asked for first.
+    val gaps=(if(revolving)draft.missingPaymentTiers(currency)else emptyList()).map{FormGap(it,paymentTierGap(it))}
     val formScroll=rememberScrollState();val resultScroll=rememberScrollState()
     LaunchedEffect(r,trial){resultScroll.scrollTo(0)}
     FinancialFlow(word("计算规则","計算条件"),step=if(r!=null||trial!=null)1 else 0,
         onClose={vm.financialRuleReview.value=null;onClose()},onBack={vm.financialRuleReview.value=null;trial=null},trial=trial!=null&&r==null,
         scrollState=if(r!=null||trial!=null)resultScroll else formScroll,actions={
             if(r!=null)FinancialRuleReviewActions(r,vm,onClose)else {
-                YButton(word("下一步","次へ"),{vm.execute{vm.financialReviewRefreshed.value=false;vm.financialRuleReview.value=vm.repository.previewFinancialRule(s.book.id,account.id,input())}},Modifier.testTag("finance-rule-preview"),primary=true,enabled=!busy)
+                FormGapHint(gaps,targets)
+                YButton(word("下一步","次へ"),{vm.execute{vm.financialReviewRefreshed.value=false;vm.financialRuleReview.value=vm.repository.previewFinancialRule(s.book.id,account.id,input())}},Modifier.testTag("finance-rule-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
             }
         }) {
         if(r!=null){FinancialRuleReviewContent(r,vm);return@FinancialFlow}
@@ -105,7 +109,7 @@ import java.time.LocalDate
                 BillingExample(billing,draft["effective"])
             }
         }
-        ModeBusinessFields(mode,draft,currency,{k,v->change(k,v)})
+        ModeBusinessFields(mode,draft,currency,targets){k,v->change(k,v)}
         if(mode!=FinanceMode.SINGLE)TechnicalField(draft,"rounding",{edit(it)}){RuleChoice(draft,"rounding",word("零头怎么处理","端数の扱い"),listOf("DOWN","HALF_UP","UP"),{k,v->change(k,v)})}
         YDateFields(listOf(YDateField("effective",word("从哪天起适用","適用開始日"),draft["effective"])),calendar,{calendar=it;trialCalendar=null;deadlineCalendar=null},{_,v->change("effective",v)})
         val defaultZone=defaultRuleZone(currency)
@@ -166,13 +170,13 @@ import java.time.LocalDate
                 val r=input().let{if(it.billingBaseId!=null)it.copy(billing=base?.definition()?.billing?.withExceptions(it.billing))else it}
                 val count=if(mode in listOf(FinanceMode.INSTALLMENT,FinanceMode.FIXED_LOAN))captured["trialCount"].toIntOrNull()?:error("请输入有效期数 / 有効な回数を入力してください")else 1
                 computed=calculateRulePreview(r,RulePreviewInput(Money.parse(captured["trialAmount"],currency).minor,count,dates.getValue("trialStart"),dates.getValue("trialEnd"),dates.getValue("trialPayment")))
-            }},Modifier.testTag("finance-calculate"),enabled=!busy&&(draft["trialAmount"].minorOrNull(currency)?:0)>0)
+            }},Modifier.testTag("finance-calculate"),enabled=!busy&&gaps.isEmpty()&&(draft["trialAmount"].minorOrNull(currency)?:0)>0)
         }
     }
 }
 
 @Composable private fun RuleText(draft:FinancialRuleDraft,key:String,label:String,onChange:(String,String)->Unit,modifier:Modifier=Modifier,numeric:Boolean=false,info:String?=null)=YField(label,draft[key],{onChange(key,it)},modifier.testTag("finance-field-$key"),numeric=numeric,info=info)
-@Composable private fun RuleChoice(draft:FinancialRuleDraft,key:String,label:String,options:List<String>,onChange:(String,String)->Unit)=YSelect(label,draft[key],listOf("" to word("未填写","未入力"))+options.map{it to financeLabel(it)},{onChange(key,it)},Modifier.testTag("finance-choice-$key"))
+@Composable private fun RuleChoice(draft:FinancialRuleDraft,key:String,label:String,options:List<String>,onChange:(String,String)->Unit,modifier:Modifier=Modifier)=YSelect(label,draft[key],listOf("" to word("未填写","未入力"))+options.map{it to financeLabel(it)},{onChange(key,it)},modifier.testTag("finance-choice-$key"))
 
 /** Two exclusive answers side by side; neither is lit until one is chosen. */
 @Composable private fun RuleSegments(draft:FinancialRuleDraft,key:String,label:String,options:List<Pair<String,String>>,onChange:(String,String)->Unit) {
@@ -285,7 +289,7 @@ import java.time.LocalDate
     else->key
 }
 
-@Composable internal fun ModeBusinessFields(mode:FinanceMode,draft:FinancialRuleDraft,currency:Currency,onChange:(String,String)->Unit) {
+@Composable internal fun ModeBusinessFields(mode:FinanceMode,draft:FinancialRuleDraft,currency:Currency,targets:FormTargets=remember{FormTargets()},onChange:(String,String)->Unit) {
     val revolving=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)
     val interestMode=revolving || mode==FinanceMode.FIXED_LOAN && draft["loanMethod"]!=LoanMethod.MANUAL.name
     if(mode==FinanceMode.INSTALLMENT)FinanceFormSection(word("分期手续费","分割手数料")) {
@@ -309,12 +313,12 @@ import java.time.LocalDate
             if(draft["paymentMethod"]==PaymentMethod.BALANCE_TIERS.name) {
                 if(mode==FinanceMode.CREDIT_LINE)YToggle(word("按余额比例计算含息月还","残高に対する割合で元利月額を計算"),draft["tierType"]=="PERCENT",{onChange("tierType",if(it)"PERCENT" else "")})
                 val percent=draft["tierType"]=="PERCENT"
-                PaymentTierFields(draft,percent,onChange)
+                Box(targets.at(if(percent)"rateTiers" else "tiers")){PaymentTierFields(draft,percent,onChange)}
                 if(percent){
-                    RuleText(draft,"roundUnit",word("取整单位","丸め単位")+" · "+currency.name,onChange,numeric=true)
-                    RuleChoice(draft,"paymentRound",word("月还取整","月額の端数処理"),listOf("UP","DOWN","HALF_UP"),onChange)
-                    NumberChips(word("可以选哪天扣款","選べる返済日"),draft["allowedDays"].split(',').mapNotNull{it.trim().toIntOrNull()},listOf(5,10,15,20,25,27,31),{if(it==31)word("月末","月末")else word("$it 日","$it 日")},"finance-days",{onChange("allowedDays",it.joinToString(","))},31)
-                    RuleChoice(draft,"ruleSource",word("依据","根拠"),RuleEvidence.entries.map{it.name},onChange)
+                    RuleText(draft,"roundUnit",word("取整单位","丸め単位")+" · "+currency.name,onChange,targets.at("roundUnit"),numeric=true)
+                    RuleChoice(draft,"paymentRound",word("月还取整","月額の端数処理"),listOf("UP","DOWN","HALF_UP"),onChange,targets.at("paymentRound"))
+                    Box(targets.at("allowedDays")){NumberChips(word("可以选哪天扣款","選べる返済日"),draft["allowedDays"].split(',').mapNotNull{it.trim().toIntOrNull()},listOf(5,10,15,20,25,27,31),{if(it==31)word("月末","月末")else word("$it 日","$it 日")},"finance-days",{onChange("allowedDays",it.joinToString(","))},31)}
+                    RuleChoice(draft,"ruleSource",word("依据","根拠"),RuleEvidence.entries.map{it.name},onChange,targets.at("ruleSource"))
                 }
                 YSelect(word("按哪天的余额选档","区分を決める残高"),draft["tierBalanceDate"],listOf("" to word("未填写","未入力"),"LAST_BORROWING" to financeLabel("LAST_BORROWING"),"BILL_CLOSING" to word("计费截止日的余额","計算終了日の残高"),"PAYMENT_DATE" to word("付款日还款前的余额","支払日の返済前残高")),{onChange("tierBalanceDate",it)})
                 if(!percent)RuleSegments(draft,"tiersIncludeFees",word("表里的金额","表の金額"),listOf("true" to word("已含利息费用","利息・手数料込み"),"false" to word("只是本金","元金のみ")),onChange)

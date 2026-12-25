@@ -95,8 +95,8 @@ internal val LocalFlowMenu=staticCompositionLocalOf<(@Composable ()->Unit)?>{nul
     }
 }
 
-@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),summary:String="",info:String?=null,content:@Composable ColumnScope.()->Unit) {
-    var expanded by rememberSaveable(tag){mutableStateOf(false)}
+@Composable internal fun FinancialFullDetails(tag:String="finance-review-full-details",title:String=word("完整依据","すべての根拠"),summary:String="",info:String?=null,state:MutableState<Boolean> =rememberSaveable(tag){mutableStateOf(false)},content:@Composable ColumnScope.()->Unit) {
+    var expanded by state
     YDisclosure(title,expanded,{expanded=!expanded},summary=summary,info=info,toggleTag=tag,content=content)
 }
 

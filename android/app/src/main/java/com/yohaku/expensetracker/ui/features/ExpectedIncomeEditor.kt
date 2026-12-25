@@ -49,6 +49,21 @@ import kotlinx.serialization.encodeToString
     val r=receipt
     val t=LocalYohaku.current
     LaunchedEffect(r){if(r!=null)previewScroll.scrollTo(0)}
+    val targets=remember{FormTargets()}
+    fun missing(value:String,unit:String)=(value.minorOrNull(Currency.valueOf(unit))?:0)<=0
+    val gaps=buildList {
+        if(!arriving) {
+            if(name.isBlank())add(FormGap("name",word("名称","名前")))
+            if(missing(amount,currencyCode))add(FormGap("amount",word("金额","金額")))
+            if(account==null)add(FormGap("account",word("到账账户","入金口座")))
+        }else if(existingMode) {
+            if(existingId==null)add(FormGap("existing",word("已有收入记录","既存の収入記録")))
+        }else {
+            if(missing(actualAmount,account!!.currency))add(FormGap("actual",word("实际到账金额","実入金額")))
+            if(account.currency!=s.book.currency&&missing(baseAmount,s.book.currency))add(FormGap("base",word("实际本位币金额","実際の基準通貨額")))
+            if(category==null)add(FormGap("category",word("收入分类","収入カテゴリ")))
+        }
+    }
     YSheet(if(arriving)word("确认到账","入金を確認")else if(old==null)word("添加预计收入","収入予定を追加")else word("修改预计收入","収入予定を修正"),{if(r!=null)receipt=null else onClose()},scrollState=if(r!=null)previewScroll else formScroll,
         action={if(r==null)FinancialDraftMenu()}) {
         if(refreshed)FinanceRefreshed()
@@ -67,13 +82,13 @@ import kotlinx.serialization.encodeToString
             }}
         }else if(!arriving) {
             FinancialDraftNotice()
-            YField(word("名称","名前"),name,{name=it})
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            YField(word("名称","名前"),name,{name=it},targets.at("name"))
+            Row(targets.at("amount"),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 YField(word("金额","金額"),amount,{amount=it;if(estimateJson!=null)accountAmount="";estimateJson=null},Modifier.weight(1f),numeric=true)
                 Box(Modifier.weight(.6f)){YSelect(word("币种","通貨"),currencyCode,Currency.entries.map{it.name to it.name},{currencyCode=it;accountAmount="";estimateJson=null})}
             }
             YDateFields(listOf(YDateField("date",word("预计到账日","入金予定日"),date,upcoming=true)),owner,{owner=it},{_,v->date=v},group="expected")
-            YSelect(word("到账账户","入金口座"),accountId,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{accountId=it;accountAmount="";estimateJson=null},columns=2)
+            YSelect(word("到账账户","入金口座"),accountId,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{accountId=it;accountAmount="";estimateJson=null},targets.at("account"),columns=2)
             if(account!=null&&account.currency!=currencyCode) {
                 YField(word("折合到账账户","入金口座での金額")+" · "+account.currency,accountAmount,{accountAmount=it;estimateJson=null},numeric=true,placeholder=word("未知","不明"))
                 fun apply(q:ReferenceRateSnapshot){accountAmount=q.convert(Money.parse(amount,Currency.valueOf(currencyCode))).decimal.toPlainString();estimateJson=vm.repository.json.encodeToString(listOf(q))}
@@ -84,28 +99,28 @@ import kotlinx.serialization.encodeToString
                 ReferenceRateRow(reference,from,to,used?.let{"参考 1 ${it.base.name} = ${it.rate} ${it.quote.name} · ${rateDay(it.date)}"},onUse={apply(it)})
             }
             // Saving a plan moves no money, so there is nothing to preview; the commit still rejects a changed basis.
-            SheetDock{YButton(word("保存","保存"),{var saved=false
+            SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){FormGapHint(gaps,targets);YButton(word("保存","保存"),{var saved=false
                 vm.execute(onSuccess={if(saved)onClose()else refreshed=true}) {
-                    val value=vm.repository.previewExpectedIncome(s.book.id,ExpectedIncomeInput(name,Money.parse(amount,Currency.valueOf(currencyCode)),date,accountId?:error("请选择账户 / 口座を選択してください"),account?.takeIf{it.currency!=currencyCode&&accountAmount.isNotBlank()}?.let{Money.parse(accountAmount,Currency.valueOf(it.currency))},old?.id,estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}))
+                    val value=vm.repository.previewExpectedIncome(s.book.id,ExpectedIncomeInput(name,Money.parse(amount,Currency.valueOf(currencyCode)),date,requireNotNull(accountId),account?.takeIf{it.currency!=currencyCode&&accountAmount.isNotBlank()}?.let{Money.parse(accountAmount,Currency.valueOf(it.currency))},old?.id,estimateJson?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).single()}))
                     saved=commitFinancialDraft(draftSession){vm.repository.commitExpectedIncome(value)}!=null
                 }
-            },Modifier.testTag("expected-save"),primary=true,enabled=!busy)}
+            },Modifier.fillMaxWidth().testTag("expected-save"),primary=true,enabled=!busy&&gaps.isEmpty())}}
         }else {
             FinancialDraftNotice()
             YText(old!!.name,t.type.section)
             YToggle(word("这笔收入已经记过","この収入は記録済み"),existingMode,{existingMode=it},Modifier.testTag("expected-link-existing"))
             if(existingMode) {
                 val candidates=s.visibleEvents.filter{it.kind==EntryKind.INCOME.name&&it.accountId==old.accountId&&!it.historicalIncluded&&it.date<=today&&s.settlements.any{p->p.eventId==it.id&&p.confirmed&&p.settlementDate<=today}&&s.expectedIncomes.none{p->p.id!=old.id&&p.eventId==it.id}}
-                YSelect(word("已有收入记录","既存の収入記録"),existingId,listOf(null to word("请选择","選択してください"))+candidates.map{it.id as String? to (it.date+" · "+s.accountMoney(it).display()+" · "+it.note)},{existingId=it})
+                YSelect(word("已有收入记录","既存の収入記録"),existingId,listOf(null to word("请选择","選択してください"))+candidates.map{it.id as String? to (it.date+" · "+s.accountMoney(it).display()+" · "+it.note)},{existingId=it},targets.at("existing").testTag("expected-existing"))
             }else {
                 YText(account!!.name+" · "+account.currency,t.type.body)
-                YField(word("实际到账金额","実入金額")+" · "+account.currency,actualAmount,{actualAmount=it},numeric=true)
-                if(account.currency!=s.book.currency)YField(word("实际本位币金额","実際の基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},numeric=true)
+                YField(word("实际到账金额","実入金額")+" · "+account.currency,actualAmount,{actualAmount=it},targets.at("actual"),numeric=true)
+                if(account.currency!=s.book.currency)YField(word("实际本位币金额","実際の基準通貨額")+" · "+s.book.currency,baseAmount,{baseAmount=it},targets.at("base"),numeric=true)
                 YDateFields(listOf(YDateField("actualDate",word("实际到账日","実入金日"),actualDate)),owner,{owner=it},{_,v->actualDate=v},group="actual")
-                YSelect(word("收入分类","収入カテゴリ"),category,listOf(null to word("请选择","選択してください"))+s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.INCOME.name}.map{it.id as String? to s.path(it.id)},{category=it})
+                YSelect(word("收入分类","収入カテゴリ"),category,listOf(null to word("请选择","選択してください"))+s.categories.filter{s.categoryEnabled(it.id)&&it.kind==EntryKind.INCOME.name}.map{it.id as String? to s.path(it.id)},{category=it},targets.at("category"))
                 YLink(word("新建收入分类","収入カテゴリを追加"),{creatingCategory=true},Modifier.testTag("expected-new-category"))
             }
-            SheetDock{YButton(word("下一步","次へ"),{vm.execute{receipt=vm.repository.previewExpectedIncomeArrival(s.book.id,old.id,if(existingMode)null else s.expectedIncomeReceiptDraft(old,actualDate).copy(categoryId=category,amount=actualAmount,baseAmount=baseAmount),if(existingMode)existingId?:error("请选择已有收入 / 既存の収入を選択してください")else null)}},Modifier.testTag("expected-arrival-preview"),primary=true,enabled=!busy)}
+            SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){FormGapHint(gaps,targets);YButton(word("下一步","次へ"),{vm.execute{receipt=vm.repository.previewExpectedIncomeArrival(s.book.id,old.id,if(existingMode)null else s.expectedIncomeReceiptDraft(old,actualDate).copy(categoryId=category,amount=actualAmount,baseAmount=baseAmount),if(existingMode)existingId else null)}},Modifier.fillMaxWidth().testTag("expected-arrival-preview"),primary=true,enabled=!busy&&gaps.isEmpty())}}
         }
     }
     if(creatingCategory)CategoryEditor(s,EntryKind.INCOME,null,null,vm,{creatingCategory=false},onUse={category=it;creatingCategory=false})

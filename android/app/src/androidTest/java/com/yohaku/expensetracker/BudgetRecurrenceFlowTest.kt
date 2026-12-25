@@ -604,6 +604,9 @@ class BudgetRecurrenceFlowTest {
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
             ui.press("recurrence-add")
+            ui.onNodeWithTag("recurrence-save").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("名称、金额，或选“不固定”","名称、金額（または「毎回違う」）"),substring=true)
+            sheetTarget(ui.onNodeWithTag("form-gaps"));shot("$theme-$language-rule-editor-gaps",true,false)
             val name=sheetTarget(ui.onNodeWithTag("field-名称"));name.performClick();name.performTextReplacement("未定の支払")
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
             // Leaving the amount open is a choice, not an empty field.

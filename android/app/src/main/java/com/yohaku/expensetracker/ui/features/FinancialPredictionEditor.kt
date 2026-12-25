@@ -121,7 +121,7 @@ import java.time.YearMonth
     val overriding=old!=null||activeMode==FinanceMode.INSTALLMENT
     val feeKnown=source=="OPENING"&&activeMode==FinanceMode.INSTALLMENT
     val dropped=rows.withIndex().filter{(i,p)->p.override&&(i>=periods.size||!overriding)}.map{it.index+1}
-    val autoName=(if(source=="EVENT")event?.merchant?.ifBlank{event.note}else sourceContract?.name?:account.name).orEmpty().let{if(it.isBlank())"" else it+" · "+financeLabel(mode)}
+    val autoName=(if(source=="EVENT")event?.merchant?.ifBlank{event.note}else sourceContract?.name).orEmpty().ifBlank{account.name}+" · "+financeLabel(mode)
     val gaps=buildList {
         if(source=="EVENT"&&event==null)add(FormGap("source",word("为哪笔钱做计划","どの金額のプランか")))
         if(arrangementConfirmed==null)add(FormGap("confirmed",word("平台是否已经这样安排","返済先で適用済みか")))

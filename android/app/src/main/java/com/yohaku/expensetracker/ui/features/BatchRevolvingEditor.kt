@@ -48,11 +48,12 @@ import java.time.ZoneId
     val targets=remember{FormTargets()}
     val feeMinor=fee.minorOrNull(c)
     val amountMinor=amount.minorOrNull(c)
+    val dates=pool?.let{vm.repository.json.decodeFromString<FinancialPredictionInput>(it.termsJson!!).terms.paymentDates.filter{date->date>=effective}}.orEmpty()
     val gaps=buildList {
         if(eligible.isEmpty())add(FormGap("amount",word("要转的消费","変更する利用")))
         else if(amountMinor==null||amountMinor !in 1..total)add(FormGap("amount",word("不超过 ${Money(c,total).display()} 的转换金额","${Money(c,total).display()} 以内の変更額")))
         if(feeMinor==null)add(FormGap("fee",word("办理手续费","変更手数料")))
-        else if(feeMinor>0&&feeDate==null)add(FormGap("fee",word("手续费付款日","手数料の支払日")))
+        else if(feeMinor>0&&feeDate !in dates)add(FormGap("fee",word("手续费付款日","手数料の支払日")))
     }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState();val applyScroll=rememberScrollState()
     LaunchedEffect(value,applying){if(applying)applyScroll.scrollTo(0)else if(value!=null)reviewScroll.scrollTo(0)}
@@ -103,7 +104,6 @@ import java.time.ZoneId
             Column(targets.at("fee"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 FeeField(word("办理手续费","変更手数料"),fee,{fee=it;if((it.minorOrNull(c)?:0)==0L){feeDate=null;included=false}},Modifier.testTag("batch-revolving-fee"))
                 if((feeMinor?:0)>0) {
-                    val dates=vm.repository.json.decodeFromString<FinancialPredictionInput>(pool.termsJson!!).terms.paymentDates.filter{it>=effective}
                     YSelect(word("手续费付款日","手数料の支払日"),feeDate,listOf(null to word("请选择","選択してください"))+dates.map{it as String? to it},{feeDate=it;included=false},Modifier.testTag("batch-revolving-fee-date"))
                     if(feeDate!=null&&f.bills.any{it.planId==pool.id&&it.active&&it.confirmed&&it.date==feeDate})
                         YSegments(listOf(false to word("还没包含","まだ含まない"),true to word("已包含手续费","手数料を含む")),included,{included=it},Modifier.testTag("batch-revolving-fee-included"),"batch-revolving-fee-included")

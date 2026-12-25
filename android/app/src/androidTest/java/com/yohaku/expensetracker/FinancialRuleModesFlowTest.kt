@@ -259,6 +259,45 @@ class FinancialRuleModesFlowTest {
             }
         }
     }
+    @Test fun percentageTiersListEveryRequiredFieldBeforeTheNextStep() {
+        for((theme,language) in testLooks(this)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,loan)=runBlocking {
+                val b=repo.createBook("Tiers $theme $language",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val a=repo.saveAccount(b,"カードローン",AccountType.LOAN,Currency.JPY,Money(Currency.JPY,100000),"2026-10-01")
+                vm.preferences.select(b);b to a
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$loan");tapTag("finance-tab-manage");tapTag("finance-manage-rules");tapTag("finance-edit-CREDIT_LINE")
+            fun choice(label:String,index:Int){tapTag("select-trigger-$label");tapTag("select-option-$label-$index")}
+            fun input(tag:String,value:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(value)
+            choice(text("每月还款方式","毎月の支払方式"),PaymentMethod.BALANCE_TIERS.ordinal+1)
+            ui.onNodeWithTag("form-gaps").assertDoesNotExist()
+            tapTag("toggle-"+text("按余额比例计算含息月还","残高に対する割合で元利月額を計算"))
+            fun gaps(expected:String){ui.onNodeWithTag("form-gaps").assertTextContains(expected,substring=true);ui.onNodeWithTag("finance-rule-preview").assertIsNotEnabled()}
+            // The hint names the first three and says there are more.
+            gaps(text("每档比例、取整单位、月还取整","各区分の割合、丸め単位、月額の端数処理"))
+            shot("$theme-$language-tier-gaps","finance-flow")
+            input("finance-rule-tier-amount-0","3")
+            gaps(text("取整单位、月还取整、可以选哪天扣款","丸め単位、月額の端数処理、選べる返済日"))
+            tapTag("form-gaps")
+            ui.onNodeWithTag("finance-field-roundUnit").assertIsDisplayed()
+            shot("$theme-$language-tier-gaps-jump","finance-flow")
+            input("finance-field-roundUnit","1000")
+            choice(text("月还取整","月額の端数処理"),1)
+            tapTag("finance-days-10")
+            gaps(text("依据","根拠"))
+            choice(text("依据","根拠"),1)
+            ui.onNodeWithTag("form-gaps").assertDoesNotExist()
+            tapTag("finance-rule-preview")
+            ui.waitUntil(10000){vm.financialRuleReview.value!=null&&!vm.busy.value}
+            assertEquals(listOf(10),vm.financialRuleReview.value!!.rule.revolving!!.percentagePayment!!.allowedPaymentDays)
+            tapTag("finance-flow-back");tapTag("finance-flow-close")
+        }
+    }
+
     @Test fun editedVersionShowsClearedConditionsAndRefreshesItsComparisonBaseline() {
         for((theme,language) in testLooks(this)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh

@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -100,10 +101,12 @@ import java.time.LocalDate
     fun feeBills(date:String)=retained.filter{it.date==date}
     val percentage=candidate.rule?.revolving?.percentagePayment!=null||saved?.pool?.minimumPaymentOnly==true
     val fullPlanIssues=candidate.rule?.revolving?.interest?.issues().orEmpty()
+    val scheduleOpen=rememberSaveable{mutableStateOf(false)}
     val gaps=buildList {
         if(openingMinor==null)add(FormGap("opening",word("期初循环欠款","期首のリボ残高")))
         if(sourceDate==null)add(FormGap("source",word("从哪天计入","いつから加えるか")))
-        if(count.periodCount()==null)add(FormGap("schedule",word("期数","回数")))else if(periods.isEmpty())add(FormGap("first",word("第一次扣款","初回の引落")))
+        if(count.periodCount()==null)add(FormGap("count",word("期数","回数")))else if(periods.isEmpty())add(FormGap("first",word("第一次扣款","初回の引落")))
+        if((firstNumber.toIntOrNull()?:0)<=0)add(FormGap("number",word("第一次是第几期","初回は何回目か")))
         if(missingDates.isNotEmpty()||beforeOpening)add(FormGap("schedule",word("付款日程","支払日程")))
         if(memberPlans.isNotEmpty()&&!adopt)add(FormGap("adopt",word("合并已有的循环计划","既存の循環プランの統合")))
         feeChanges.forEach{change->val row=feeOf(change.id)
@@ -117,15 +120,15 @@ import java.time.LocalDate
             if(r!=null) {
                 YButton(word("保存还款计划","返済プランを保存"),{var ok=false;vm.execute(onSuccess={if(ok)onClose()else{review=null;stale=true}}){ok=commitFinancialDraft(draftSession){vm.repository.commitFinancialPrediction(r)}!=null}},Modifier.testTag("pool-confirm"),primary=true,enabled=!busy&&r.calculation is Calculation.Ready)
             }else {
-            FormGapHint(gaps,targets)
+            FormGapHint(gaps,targets){if(it=="count"||it=="number"||it=="source"&&saved!=null)scheduleOpen.value=true}
             YButton(word("预览","確認する"),{encoded=vm.repository.json.encodeToString(periods);vm.execute {
                 val source=PoolSourceDate.valueOf(requireNotNull(sourceDate))
                 val initial=Money.parse(opening,c).minor
-                val number=firstNumber.toIntOrNull()?:error("请输入起始期数 / 開始回数を入力してください")
+                val number=firstNumber.toInt()
                 val terms=(saved?.terms?:FinancialScheduleTerms(a.openingDate,emptyList())).copy(agreementDate=a.openingDate,paymentDates=periods.map{it.date},accrualWindows=periods.map{AccrualWindow(it.start,it.end)},firstPeriodNumber=number)
                 val values=resolvedShares.mapValues{Money.parse(requireNotNull(it.value),c).minor}
-                val pool=(saved?.pool?:FinancialPoolInput(initial,source)).copy(openingMinor=initial,sourceDate=source,unallocatedShares=values,adoptExisting=adopt,minimumPaymentOnly=minimumOnly,adoptedFees=feeChanges.map{change->feeOf(change.id).let{PoolAdoptedFee(it.arrangementId,it.date,it.included,Money.parse(it.waived,c).minor)}},facts=saved?.pool?.facts?.let{facts->facts.copy(openingDate=a.openingDate,accountOpeningMinor=a.openingMinor,payments=facts.payments.filter{it.eventId !in values.keys})})
-                review=vm.repository.previewFinancialPool(s.book.id,FinancialPredictionInput(a.id,name,mode,terms,paymentAccountId=bank,planId=old?.id,currentArrangementConfirmed=true,pool=pool))
+                val pool=(saved?.pool?:FinancialPoolInput(initial,source)).copy(openingMinor=initial,sourceDate=source,unallocatedShares=values,adoptExisting=adopt,minimumPaymentOnly=minimumOnly,adoptedFees=feeChanges.map{change->feeOf(change.id).let{PoolAdoptedFee(it.arrangementId,it.date,it.included,Money.parse(it.waived.ifBlank{"0"},c).minor)}},facts=saved?.pool?.facts?.let{facts->facts.copy(openingDate=a.openingDate,accountOpeningMinor=a.openingMinor,payments=facts.payments.filter{it.eventId !in values.keys})})
+                review=vm.repository.previewFinancialPool(s.book.id,FinancialPredictionInput(a.id,name.ifBlank{old?.name?:a.name},mode,terms,paymentAccountId=bank,planId=old?.id,currentArrangementConfirmed=true,pool=pool))
             }},Modifier.testTag("pool-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
             }
         }) {
@@ -134,7 +137,7 @@ import java.time.LocalDate
         if(r!=null)PoolReviewContent(r,s,c,vm)
         else {
             FinancialDraftNotice()
-            PlanNameField(name,{name=it},"pool-name")
+            PlanNameField(name,{name=it},"pool-name",old?.name?:a.name)
             Column(targets.at("opening")) {
                 YField(word("期初循环欠款（本金）","期首のリボ残高（元金）"),opening,{opening=it},Modifier.testTag("pool-opening"),numeric=true,
                     info=word("建账那天（${a.openingDate}）已经在按循环还款的本金，不含分期、固定贷款和一次付。","記帳開始日（${a.openingDate}）時点でリボ・循環返済中の元金です。分割・固定ローン・一括払いは含めません。"),
@@ -166,9 +169,9 @@ import java.time.LocalDate
                         firstPay=missingDates.first();firstEnd=LocalDate.parse(firstEnd).minusMonths(back).toString();firstStart=maxOf(a.openingDate,minOf(firstStart,LocalDate.parse(firstEnd).minusMonths(1).plusDays(1).toString()));reschedule{_,_->true}
                     })
                 }
-                FinancialFullDetails("pool-schedule",word("排期细节","日程の詳細"),listOfNotNull(scheduleLabel(periods.map{it.date}).ifEmpty{null},periods.firstOrNull()?.let{word("首次计费到 ","初回の計算終了 ")+md(it.end)}).joinToString(" · ")) {
-                    YField(word("算多少期","計算する回数"),count,{if(it!=count){count=it;reschedule()}},Modifier.testTag("pool-count"),numeric=true)
-                    YField(word("第一次是第几期","初回は何回目か"),firstNumber,{firstNumber=it},numeric=true)
+                FinancialFullDetails("pool-schedule",word("排期细节","日程の詳細"),listOfNotNull(scheduleLabel(periods.map{it.date}).ifEmpty{null},periods.firstOrNull()?.let{word("首次计费到 ","初回の計算終了 ")+md(it.end)}).joinToString(" · "),state=scheduleOpen) {
+                    YField(word("算多少期","計算する回数"),count,{if(it!=count){count=it;reschedule()}},targets.at("count").testTag("pool-count"),numeric=true)
+                    YField(word("第一次是第几期","初回は何回目か"),firstNumber,{firstNumber=it},targets.at("number").testTag("pool-first-number"),numeric=true)
                     if(saved!=null)sourceChoice()
                     Box(Modifier.testTag("pool-first-window")){YDateFields(listOf(YDateField("firstStart",word("首期计费开始","初回計算開始"),firstStart),YDateField("firstEnd",word("首期计费结束","初回計算終了"),firstEnd)),calendar,{calendar=it},{i,v->if(i=="firstStart")firstStart=v else firstEnd=v;reschedule{n,field->n==0&&field==if(i=="firstStart")"start" else "end"}})}
                     YLink(word("重新按月排期","月ごとに並べ直す"),{reschedule{_,_->true}},Modifier.testTag("pool-generate"))
