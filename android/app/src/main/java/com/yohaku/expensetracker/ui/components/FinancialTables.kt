@@ -91,7 +91,7 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
 }
 
 /** Compact repayment facts: editorial note, ledger margin, or a labelled storage slot. */
-@Composable internal fun FinancialRepaymentSummary(title:String,tag:String,content:@Composable ColumnScope.()->Unit) {
+@Composable internal fun FinancialRepaymentSummary(title:String,tag:String,info:String?=null,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
     val surface=when(t.id) {
         "journal"->Modifier.drawBehind{drawLine(t.warm,Offset(6.dp.toPx(),0f),Offset(6.dp.toPx(),size.height),1.dp.toPx())}.padding(start=18.dp)
@@ -99,8 +99,11 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
         else->Modifier.padding(vertical=6.dp)
     }
     Column(Modifier.fillMaxWidth().testTag(tag).then(surface),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        if(t.id=="objects")YText(title,11,Modifier.background(t.surface,RoundedCornerShape(4.dp)).padding(horizontal=8.dp,vertical=4.dp),color=t.accent)
-        else YText((if(t.id=="journal")"· "else "")+title,14,color=t.accent)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            if(t.id=="objects")YText(title,11,Modifier.weight(1f,fill=false).background(t.surface,RoundedCornerShape(4.dp)).padding(horizontal=8.dp,vertical=4.dp),color=t.accent)
+            else YText((if(t.id=="journal")"· "else "")+title,14,Modifier.weight(1f,fill=false),color=t.accent)
+            info?.let{YInfo(title,it)}
+        }
         content()
     }
 }

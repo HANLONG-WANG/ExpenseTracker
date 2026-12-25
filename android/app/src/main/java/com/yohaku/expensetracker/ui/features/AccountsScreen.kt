@@ -172,8 +172,11 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 @Composable private fun AccountAmount(amount:String,id:String,size:Int,color:Color) {
-    BasicText(amount,Modifier.fillMaxWidth().testTag("account-amount-$id"),
-        style=TextStyle(color=color,fontFamily=LocalYohaku.current.number),maxLines=1,
+    val style=TextStyle(color=color,fontFamily=LocalYohaku.current.number)
+    val measurer=rememberTextMeasurer();val density=LocalDensity.current
+    // Autosized text tells a row of equal cells the height of the default font size, then draws larger and pushes the last line out.
+    val line=remember(amount,style,size,density){with(density){measurer.measure(amount,style.copy(fontSize=size.sp),softWrap=false,maxLines=1).size.height.toDp()}}
+    BasicText(amount,Modifier.fillMaxWidth().heightIn(min=line).testTag("account-amount-$id"),style=style,maxLines=1,
         autoSize=TextAutoSize.StepBased(minFontSize=11.sp,maxFontSize=size.sp,stepSize=.5.sp))
 }
 

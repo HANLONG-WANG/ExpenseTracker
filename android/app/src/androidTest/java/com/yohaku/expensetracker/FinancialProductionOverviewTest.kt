@@ -157,6 +157,56 @@ class FinancialProductionOverviewTest {
         }
     }
 
+    @Test fun accountCellsShowTheirLastLineInFull() {
+        val accounts=runBlocking {
+            val b=repo.createBook("二列の口座",Currency.JPY,"magazine","zh",startDate="2026-10-01");book=b
+            repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+            fun yen(n:Long)=Money(Currency.JPY,n)
+            suspend fun account(name:String,type:AccountType,opening:Long)=repo.saveAccount(b,name,type,Currency.JPY,yen(opening),"2026-10-01")
+            // Neighbours differ in height: payment and gap, gap only, payment only, neither.
+            val both=account("青空銀行",AccountType.BANK,3000)
+            val gap=account("みなと信用金庫 駅前支店 普通預金口座",AccountType.BANK,200000)
+            val payment=account("中央銀行",AccountType.BANK,50000)
+            val plain=account("財布",AccountType.CASH,8000)
+            val card=account("ショッピング専用カード",AccountType.CREDIT,90000)
+            val loan=account("教育ローン",AccountType.LOAN,1500)
+            suspend fun bill(target:String,mode:FinanceMode,date:String,amount:Long,payer:String)=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,
+                ManualFinancialPlanInput(target,"予定",mode,listOf(KnownBillInput(date,amount,amount,0,payer)),principalMinor=amount,opening=true)))
+            bill(card,FinanceMode.SINGLE,"2026-10-26",1000,both);bill(loan,FinanceMode.FIXED_LOAN,"2026-10-27",1500,payment)
+            suspend fun observe(id:String,amount:Long,basis:com.yohaku.expensetracker.data.repository.BalanceBasis)=repo.saveBalanceObservation(
+                requireNotNull(repo.dao.account(b,id)),"2026-10-14",ReadingPoint.CLOSE,null,basis,yen(amount),"通帳")
+            observe(both,8000,com.yohaku.expensetracker.data.repository.BalanceBasis.FUNDS)
+            observe(gap,190000,com.yohaku.expensetracker.data.repository.BalanceBasis.FUNDS)
+            observe(card,95000,com.yohaku.expensetracker.data.repository.BalanceBasis.PRINCIPAL)
+            listOf(both,gap,payment,plain,card,loan)
+        }
+        for((theme,language) in testLooks(this)){
+            runBlocking{repo.updateAppearance(requireNotNull(book),theme,language);app.preferences.select(requireNotNull(book))}
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap("nav-accounts")
+                listOf(accounts[0],accounts[2],accounts[4],accounts[5]).forEach{id->
+                    ui.waitUntil(10000){ui.onAllNodesWithTag("account-subtitle-$id",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+                }
+                val gapText=if(language=="ja")"実際は帳簿より" else "实际比账面"
+                listOf(accounts[0],accounts[1],accounts[4]).forEach{ui.onNodeWithTag("account-$it").assert(hasText(gapText,substring=true))}
+                accounts.forEachIndexed{index,id->
+                    ui.onNodeWithTag("account-$id").performScrollTo()
+                    if(index==0||index==accounts.lastIndex)shot("$theme-$language-account-cells-${if(index==0)"funds" else "debts"}")
+                    val card=ui.onNodeWithTag("account-$id").fetchSemanticsNode()
+                    val texts=ui.onAllNodes(hasAnyAncestor(hasTestTag("account-$id")) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult) and !hasText("↗"),useUnmergedTree=true).fetchSemanticsNodes()
+                    val last=texts.maxBy{it.positionInRoot.y}
+                    val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                    ui.runOnIdle{last.config[SemanticsActions.GetTextLayoutResult].action!!(result)}
+                    // A squeezed line keeps its full height only in its layout result.
+                    val height=result.single().let{it.getLineBottom(it.lineCount-1)}
+                    val text=result.single().layoutInput.text
+                    assertTrue("$theme $language $text: $height > ${last.size.height}",height<=last.size.height+1)
+                    assertTrue("$theme $language $text",last.positionInRoot.y+height<=card.positionInRoot.y+card.size.height)
+                }
+            }
+        }
+    }
+
     @Test fun actualActivityShowsThemedDebtCoversAndAnHonestLoanSchedule() {
         val args=InstrumentationRegistry.getArguments()
         val unknown=args.getString("unknown")=="true"

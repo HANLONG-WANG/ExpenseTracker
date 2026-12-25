@@ -202,8 +202,8 @@ private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usag
     if(payments.isEmpty()&&recoveries.isEmpty())return
     var all by rememberSaveable(a.id){mutableStateOf(false)}
     val rows=payments.map{it.eventId}+recoveries.map{it.eventId}.filter{id->payments.none{it.eventId==id}}.distinct()
-    FinancialRepaymentSummary(word("还款后恢复的额度","返済で回復した枠"),"limit-recoveries") {
-        YInfo(word("恢复的额度","回復した枠"),word("平台实际恢复了多少，以逐笔确认为准；确认一部分后，其余本金仍算占用。","実際の回復額は個別の確認を優先します。一部だけ確認した場合、残りの元金は利用中のままです。"))
+    FinancialRepaymentSummary(word("还款后恢复的额度","返済で回復した枠"),"limit-recoveries",
+        info=word("平台实际恢复了多少，以逐笔确认为准；确认一部分后，其余本金仍算占用。","実際の回復額は個別の確認を優先します。一部だけ確認した場合、残りの元金は利用中のままです。")) {
         (if(all)rows else rows.take(3)).forEach{id->
             val payment=payments.firstOrNull{it.eventId==id}
             val own=recoveries.filter{it.eventId==id}
