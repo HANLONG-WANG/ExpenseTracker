@@ -145,7 +145,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         vm.statementCommandSeed.value=active.evidenceTarget(row.summary,row.row_id)
         vm.navigate("command-submit")
     }
-    @Composable fun ComponentFields(index:Int) {
+    @Composable fun ComponentFields(index:Int)=Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(15.dp)) {
         val c=components[index]
         val source=file.rows.find{it.row_id==c.row_id}
         val link=reviewRows.links[index.toString()]
@@ -158,7 +158,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         if(link!=null)YStatusTag(if(index in verified)word("已关联账单","請求に関連済み")else word("账单已改动，待核对","請求が変更・要確認"),warning=index !in verified)
         val targets=remember(index){FormTargets()}
         YSelect(word("对应哪期账单","対応する請求"),bill,listOf(null to word("请选择","選んでください"))+bills.map{b->
-            b.id as String? to md(b.date)+word(" 扣款 · 第 ${b.number} 期 · "," 引落・第 ${b.number} 回・")+Money(currency,b.totalMinor).display()
+            b.id as String? to componentBill(b,currency)
         },{bill=it},targets.at("bill"))
         if(c.amount==null)YField(word("金额","金額"),supplied,{supplied=it},targets.at("amount"),numeric=true,placeholder=word("可稍后填写","後で入力できます"))
         val gaps=buildList {
@@ -705,7 +705,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 val c=components[i]
                 if(i in verified)ThemeAuditPanel(null){ComponentFields(i)}
                 else ReviewCompactRow(c.locations?.firstNotNullOfOrNull{it.line},c.original_date ?: c.original_period.orEmpty(),componentLabel(c.kind),
-                    c.amount?.let{receiptCurrencyText(it.amount,it.currency)} ?: word("金额未知","金額不明"),"review-compact-component-$i",{selectFocus("part:$i")})
+                    componentAmount(c,reviewRows.links[i.toString()]),"review-compact-component-$i",{selectFocus("part:$i")})
             }}
         }
         val otherMatched=settledRows.filterNot{it==focused}

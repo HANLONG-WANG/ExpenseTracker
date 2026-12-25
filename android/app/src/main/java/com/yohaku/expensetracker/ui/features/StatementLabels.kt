@@ -2,7 +2,9 @@ package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.runtime.Composable
 import com.yohaku.expensetracker.data.files.*
+import com.yohaku.expensetracker.data.db.FinancialBillEntity
 import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.reconcile.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
@@ -51,13 +53,22 @@ import java.time.YearMonth
     return (closing?.let{md(it)+word(" 结账 · "," 締め・")}.orEmpty())+word("$day 扣款","$day 引落")
 }
 
-@Composable internal fun componentFacts(file:StatementFile,index:Int):String{
+/** The original's own amount, else the one filled in by hand and marked as such. */
+@Composable internal fun componentAmount(part:StatementComponent,link:StatementComponentLink?):String=
+    part.amount?.let{receiptCurrencyText(it.amount,it.currency)}?:link?.suppliedAmount?.let{receiptCurrencyText(it.amount,it.currency)+word("（手填）","（手入力）")}?:word("金额未知","金額不明")
+
+/** A bill as the picker lists it and as the confirmation repeats it. */
+@Composable internal fun componentBill(bill:FinancialBillEntity,currency:Currency)=
+    md(bill.date)+word(" 扣款 · 第 ${bill.number} 期 · "," 引落・第 ${bill.number} 回・")+Money(currency,bill.totalMinor).display()
+
+/** Without [link] only what the original itself says. */
+@Composable internal fun componentFacts(file:StatementFile,index:Int,link:StatementComponentLink?=null):String{
     val part=file.componentEvidence()[index]
     val row=file.rows.firstOrNull{it.row_id==part.row_id}
     if(row!=null)return rowFacts(file,row)
     val page=part.locations?.firstNotNullOfOrNull{it.page}
     return listOfNotNull(componentLabel(part.kind),part.original_date?.let(::md)?:part.original_period,
-        part.amount?.let{receiptCurrencyText(it.amount,it.currency)}?:word("金额未知","金額不明"),
+        componentAmount(part,link),
         listOfNotNull(page?.let{"p.$it"},"#${index+1}").joinToString(" ")).joinToString(" · ")
 }
 

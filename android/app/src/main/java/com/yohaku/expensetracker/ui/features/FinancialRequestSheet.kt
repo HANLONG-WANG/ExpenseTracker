@@ -188,7 +188,7 @@ import java.time.YearMonth
                 val post=s.reconciliationPostings().find{it.postingId==key}
                 when{
                     row!=null->key to rowFacts(source.file,row)
-                    index!=null->key to componentFacts(source.file,index)
+                    index!=null->key to componentFacts(source.file,index,source.batch.componentLinks()[index.toString()])
                     post!=null->key to postingFacts(source.file,post,s)
                     else->null
                 }
@@ -197,8 +197,8 @@ import java.time.YearMonth
                 listOfNotNull(word("${composition.evidence.size} 条已关联","関連済み ${composition.evidence.size} 件").takeIf{composition.evidence.isNotEmpty()},word("${waiting.size} 项没核","未照合 ${waiting.size} 件").takeIf{waiting.isNotEmpty()}).joinToString(" · ")) {
                 source?.let{ExpandableSource(it.file.source)}
                 composition.evidence.forEach{e->
-                    val file=all.first{it.batch.id==e.batchId}.file
-                    YLink(componentFacts(file,e.index),{
+                    val origin=all.first{it.batch.id==e.batchId}
+                    YLink(componentFacts(origin.file,e.index,origin.batch.componentLinks()[e.index.toString()]),{
                         onClose();vm.openCommandStatement(s.book.id,CommandStatementSource(e.batchId,e.rowId,e.index))
                     })
                 }
