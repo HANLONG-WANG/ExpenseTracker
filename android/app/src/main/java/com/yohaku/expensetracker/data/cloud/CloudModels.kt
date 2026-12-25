@@ -80,10 +80,13 @@ data class CloudTaskView(val task:CloudTaskEntity, val transfers:List<CloudTrans
 
 // A connection failure can interrupt any operation, including a receipt after submission.
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
+/** The site had no such task when last asked. Everything known about it stays, and the next answer that has it clears the mark. */
+internal val CloudTaskEntity.missing get() = stage.startsWith("MISSING:")
 /** Submitted, and the next change shows up in the cloud. That includes needs_info: the user may add the missing material on the website. */
-internal val CloudTaskEntity.awaitingCloud get() = resumeStage()=="SUBMITTED" && remoteStatus !in setOf("ready","archived")
+internal val CloudTaskEntity.awaitingCloud get() = !missing && resumeStage()=="SUBMITTED" && remoteStatus !in setOf("ready","archived")
 internal fun CloudTaskEntity.resumeStage():String = when {
     connectionBlocked -> stage.removePrefix("CONNECTION:")
+    missing -> stage.removePrefix("MISSING:")
     stage.startsWith("TRANSFER_ERROR:") -> stage.removePrefix("TRANSFER_ERROR:")
     stage != "BLOCKED" -> stage
     taskId == null -> "PREPARED"
@@ -99,6 +102,7 @@ fun cloudTaskView(task:CloudTaskEntity, transfers:List<CloudTransferEntity>, imp
         it.sha256 == remote.files.find { file -> file.id == result.fileId }?.sha256 }
     val phase = when {
         imported -> CloudPhase.IMPORTED
+        task.missing -> if (remote?.status == "archived") CloudPhase.ARCHIVED else CloudPhase.BLOCKED
         task.connectionBlocked || task.stage.startsWith("TRANSFER_ERROR:") -> CloudPhase.BLOCKED
         result != null -> CloudPhase.READY
         task.stage == "BLOCKED" -> CloudPhase.BLOCKED
@@ -112,7 +116,7 @@ fun cloudTaskView(task:CloudTaskEntity, transfers:List<CloudTransferEntity>, imp
         task.stage == "UPLOADING" || remote?.status == "uploading" -> CloudPhase.UPLOADING
         else -> CloudPhase.PREPARING
     }
-    return CloudTaskView(task, transfers.sortedBy { it.position }, imports, acks.filter { it.sentAt == null }, phase, result, remote,
+    return CloudTaskView(task, transfers.sortedBy { it.position }, imports, acks.filter { it.sentAt == null }, phase, result.takeUnless { task.missing }, remote,
         acks.filter { it.sentAt != null }.mapNotNull { it.lastError },
         acks.filter { it.sentAt != null && it.lastError == null }.maxByOrNull { it.sentAt!! })
 }

@@ -24,6 +24,8 @@ data class CommandEffectEntity(@PrimaryKey val id:String,val planId:String,val s
     @Query("SELECT * FROM command_plans WHERE planId=:id") suspend fun plan(id:String):CommandPlanEntity?
     @Query("SELECT * FROM command_plans WHERE sourceKey=:key") suspend fun source(key:String):CommandPlanEntity?
     @Query("SELECT * FROM command_plans WHERE undoOf=:id") suspend fun undoFor(id:String):CommandPlanEntity?
+    /** Plans still to be confirmed; an unreadable result ("invalid:") was never one. */
+    @Query("SELECT COUNT(*) FROM command_plans WHERE localId=:localId AND status IN ('PENDING','FAILED') AND planId NOT LIKE 'invalid:%'") suspend fun openPlans(localId:String):Int
     @Insert suspend fun insert(plan:CommandPlanEntity)
     @Update suspend fun update(plan:CommandPlanEntity)
     @Insert suspend fun enqueue(effect:CommandEffectEntity)

@@ -140,7 +140,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val task=row(localId)
         check(task.taskId == remote.id && task.type == remote.type) { "云任务关联不一致 / クラウドタスクの関連が一致しません" }
         val stage = when {
-            task.connectionBlocked -> task.resumeStage()
+            task.connectionBlocked || task.missing -> task.resumeStage()
             task.stage == "BLOCKED" && remote.status in confirmedStatuses + "archived" -> "SUBMITTED"
             else -> task.stage
         }
@@ -153,6 +153,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val stage = when {
             error is CloudBlockedException || error is CloudHttpException && error.status==401 ->
                 if(task.stage.startsWith("TRANSFER_ERROR:")) task.stage else "CONNECTION:"+task.resumeStage()
+            error is CloudHttpException && error.taskMissing -> "MISSING:"+task.resumeStage()
             block && !cloudRetryable(error) -> "TRANSFER_ERROR:"+task.resumeStage()
             else -> task.stage
         }
@@ -496,12 +497,15 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         }
         scheduleAcknowledgements()
     }
+    /** Only for a task the site never had, or no longer has. What it already brought into the book keeps its task and files. */
     suspend fun discard(localId:String) = locked(localId) {
         val task=row(localId)
-        check(task.taskId==null) { "已创建的云任务不能本地丢弃 / 作成済みのクラウドタスクは破棄できません" }
+        check(task.taskId==null || task.missing) { "已创建的云任务不能本地丢弃 / 作成済みのクラウドタスクは破棄できません" }
+        check(dao.importCount(localId)==0) { "这个任务的结果已导入，不能删除 / 結果を取り込んだタスクは削除できません" }
+        check(db.commandDao().openPlans(localId)==0) { "这个任务的方案还没确认，仍可在方案历史里办理，不能删除 / このタスクのプランは未確認で、プランの履歴からまだ実行できるため削除できません" }
         val directory=File(root,localId)
         check(!directory.exists() || directory.deleteRecursively()) { "无法清理任务文件 / タスクファイルを削除できません" }
-        db.withTransaction {db.monthlyDao().discardUnsubmitted(localId);dao.deleteTask(localId)}
+        db.withTransaction {db.monthlyDao().discardUnsubmitted(localId);dao.deleteAcks(localId);dao.deleteTask(localId)}
     }
     internal suspend fun resumePending() {
         commands.followups.resume()

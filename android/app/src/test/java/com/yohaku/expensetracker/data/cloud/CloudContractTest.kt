@@ -1,5 +1,7 @@
 package com.yohaku.expensetracker.data.cloud
 
+import com.yohaku.expensetracker.ui.features.errorDetails
+import com.yohaku.expensetracker.ui.features.errorReason
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -93,6 +95,30 @@ class CloudContractTest {
             assertEquals(0,redirects.get())
             assertEquals("Bearer device-test",received["typesAuth"]); assertEquals("Bearer platform-test",received["typesPlatform"])
         } finally { server.stop(0); directory.deleteRecursively() }
+    }
+    @Test fun aTaskTheSiteLostIsExplainedAndKeepsItsResult() = runBlocking {
+        val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
+        server.createContext("/api/v1/tasks/remote") { exchange ->
+            val bytes="{\"error\":\"not found\"}".toByteArray()
+            exchange.responseHeaders.add("Content-Type","application/json"); exchange.sendResponseHeaders(404,bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val cfg=config("http://127.0.0.1:${server.address.port}")
+            val lost=assertThrows(CloudHttpException::class.java) { runBlocking { CloudApi(cfg.baseUrl,cfg).task("remote") } }
+            assertTrue(lost.taskMissing)
+            assertTrue(errorReason(lost.message!!,"zh")!!.startsWith("网站上找不到这个任务"))
+            assertTrue(errorReason(lost.message!!,"ja")!!.startsWith("サイトにこのタスクが見つかりません"))
+            assertEquals("HTTP 404: not found",errorDetails(lost.message!!))
+        } finally { server.stop(0) }
+        val remote=CloudTask("remote","general","ready",1,listOf(CloudFile("file","result","result.txt",4,"sha")),
+            listOf(CloudResult("good",1,1,"file","ready",false,CloudValidation(emptyList(),emptyList()))),emptyList())
+        val row=CloudTaskEntity("local","book","general","title",null,null,"https://example.com","key","{}",
+            taskId="remote",stage="MISSING:SUBMITTED",remoteStatus="ready",remoteJson=cloudJson.encodeToString(remote),createdAt=1,updatedAt=1)
+        val missing=cloudTaskView(row,emptyList(),emptyList(),emptyList())
+        assertEquals(CloudPhase.BLOCKED,missing.phase); assertNull(missing.claimable)
+        assertEquals("good",cloudTaskView(row.copy(stage=row.resumeStage()),emptyList(),emptyList(),emptyList()).claimable?.id)
     }
     @Test fun downloadMismatchDeletesPartialFile() = runBlocking {
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
