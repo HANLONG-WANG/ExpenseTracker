@@ -369,7 +369,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 val label=if(reserved)word("重新确认","再確認")else word("已含在期初欠款里","期首残債に含まれている")
                 val note=word("只做标记，不改账户本金 ","記録のみで、口座の元金は変わりません：")+Money(currency,activeAccount.openingMinor).display()
                 if(!resolved && activeAccount.active && !reserved)menu+=ignore
-                YActionRow {
+                YActionRow({Menu()}) {
                     if(!resolved) {
                         if(openingIndex==null || balanceLink){
                             if(activeAccount.openingEvidence(file,row)!=null)YButton(label,{stage(StatementAction.Opening(row.row_id,true,reconfirm=balanceLink))},
@@ -384,19 +384,17 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                         stage(if(balanceLink)StatementAction.Opening(row.row_id,false)else StatementAction.Component(requireNotNull(linkedOpening),null,row.row_id))
                     },Modifier.testTag("review-opening-undo-"+row.row_id))
                     else if(activeAccount.active)YLink(word("没有含，补记","含まれていない・追加記録"),{supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
-                    Menu()
                 }
             }else if(group==7)linkedPost?.let{post->
                 if(manual!=null)menu+=decisionItem
-                YActionRow {
+                YActionRow({Menu()}) {
                     s.statementMoveTarget(file,post,row)?.let{month->
                         YButton(word("按明细移到 ${billMonthName(month)}","明細に合わせ${billMonthName(month)}に移す"),{stage(StatementAction.Move(post.postingId,month,row.row_id))},Modifier.testTag("review-align-${row.row_id}"),primary=true,compact=true,enabled=!busy)
                     }
-                    Menu()
                 }
             }else if(group==5){
                 periodIndices.filter{components[it].row_id==row.row_id}.forEach{index->ComponentFields(index)}
-                if(row !in settledRows){menu+=cloud;menu+=ignore;Menu()}
+                if(row !in settledRows){menu+=cloud;menu+=ignore;YActionRow({Menu()}) {}}
             }else if(exact!=null || manual?.active==true){
                 if(manual?.active==true) {
                     selectedPost?.takeIf{!correction&&it.amount.compareTo(sourceAmount)!=0&&it.kind in setOf("expense","income","transfer","refund")}?.let{post->
@@ -404,10 +402,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     }
                     moveItem?.let{menu+=it}
                     if(repay)menu+=repayItem
-                    YActionRow {YLink(decisionItem.label,decisionItem.onClick,Modifier.testTag(decisionItem.tag));Menu()}
+                    YActionRow({Menu()}) {YLink(decisionItem.label,decisionItem.onClick,Modifier.testTag(decisionItem.tag))}
                 }else {
                     menu+=ignore
-                    YActionRow {if(repay)RepayLink();Menu()}
+                    YActionRow({Menu()}) {if(repay)RepayLink()}
                 }
             }else {
                 if(correction&&selectedPost!=null) {
@@ -431,7 +429,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 else if(repay&&waiting&&manual==null)menu+=actualItem
                 menu+=cloud
                 if(manual==null)menu+=ignore
-                YActionRow {
+                YActionRow({Menu()}) {
                     when {
                         group==1&&activeAccount.active->YButton(word("补记","追加記録"),{supplement=row.row_id},
                             Modifier.testTag("statement-supplement-${row.row_id}"),primary=true,compact=true,enabled=!busy)
@@ -454,7 +452,6 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     }
                     if(group==3&&activeAccount.active)YLink(if(available.size>1)word("都不是，补记","どれも違う・追加記録")else word("不是这笔，补记","この記録ではない・追加記録"),
                         {supplement=row.row_id},Modifier.testTag("statement-supplement-${row.row_id}"))
-                    Menu()
                 }
             }
         },actionPanel=false)

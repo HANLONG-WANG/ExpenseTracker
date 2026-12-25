@@ -7,7 +7,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -130,12 +129,12 @@ private val bankCommands=listOf("financialRepayment.","financialBorrowing.","fin
         PageDock("command-dock") {
             Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 if(model!=null&&blocked==null&&model.executable&&steps>0)UndoPromise(model,undo)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                YActionRow {
                     YButton(if(undo)word("不撤销","取り消さない")else word("拒绝","拒否"),reject,Modifier.testTag("command-reject"),enabled=!busy)
-                    val main=Modifier.weight(1f).testTag("command-confirm")
+                    val main=Modifier.then(FillActionLine).testTag("command-confirm")
                     when {
-                        model==null||blocked!=null||row.status=="FAILED"||model.conflicts.isNotEmpty()->YButton(word("重新试算","再試算"),{repreview()},Modifier.weight(1f).testTag("command-retry"),primary=true,enabled=!busy)
-                        steps==0->YButton(word("恢复全部步骤","すべての手順を戻す"),{checks=emptySet();vm.execute{commands.restoreFactSelection(row.planId)}},Modifier.weight(1f).testTag("command-restore-steps"),primary=true,enabled=!busy)
+                        model==null||blocked!=null||row.status=="FAILED"||model.conflicts.isNotEmpty()->YButton(word("重新试算","再試算"),{repreview()},Modifier.testTag("command-retry"),primary=true,enabled=!busy)
+                        steps==0->YButton(word("恢复全部步骤","すべての手順を戻す"),{checks=emptySet();vm.execute{commands.restoreFactSelection(row.planId)}},Modifier.testTag("command-restore-steps"),primary=true,enabled=!busy)
                         !model.executable->YButton(word("缺少资料，无法执行","情報不足のため実行できません"),{coroutine.launch{attention.bringIntoView()}},main,enabled=!busy)
                         left.isNotEmpty()->YButton(word("还需确认 ${left.size} 项","あと ${left.size} 件の確認が必要"),{coroutine.launch{anchors.getValue(left.first().key).bringIntoView()}},main,enabled=!busy)
                         undo->YButton(word("撤销整份方案","プラン全体を取り消す"),run,main,primary=true,danger=true,enabled=!busy)

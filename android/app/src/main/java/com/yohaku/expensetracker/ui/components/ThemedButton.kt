@@ -52,7 +52,7 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
             val x=6.dp.toPx();var y=0f;while(y<size.height){drawLine(t.surface.copy(alpha=.7f),Offset(x,y),Offset(x,(y+4.dp.toPx()).coerceAtMost(size.height)),1.dp.toPx());y+=7.dp.toPx()}
         } else Modifier) else Modifier.border(1.dp,border,shape)
         Box(Modifier.clip(shape).background(background,shape).then(line).padding(horizontal=(padding+if(large&&!journal&&!objects)0 else 1).dp,vertical=((if(inline&&!primary&&(journal||objects))8 else padding)+if(large&&!journal&&!objects)0 else 1).dp),contentAlignment=Alignment.Center){
-            YText(label,fontSize,color=textColor,letterSpacing=if(t.id=="magazine"&&primary).5f else 0f,lineHeightMultiplier=if(journal)if(large)24f/16 else 19f/13 else if(objects)if(large)20f/14 else 17f/12 else if(large)18f/13 else 17f/12,cssLineBox=true,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            YText(label,fontSize,color=textColor,letterSpacing=if(t.id=="magazine"&&primary).5f else 0f,lineHeightMultiplier=if(journal)if(large)24f/16 else 19f/13 else if(objects)if(large)20f/14 else 17f/12 else if(large)18f/13 else 17f/12,cssLineBox=true,textAlign=androidx.compose.ui.text.style.TextAlign.Center,balanced=true)
         }
     }
 }
