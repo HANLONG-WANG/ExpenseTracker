@@ -191,23 +191,30 @@ private fun BigInteger.amount(a:AccountEntity):String {
     // The date field turns into date and time once a clock time is what the balance refers to.
     var time by rememberSaveable{mutableStateOf(java.time.LocalTime.now(vm.repository.clock).toString().take(5))}
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val targets=remember{FormTargets()}
     YSheet(word("记录实际余额","実際の残高を記録"),onClose){
         YText(a.name,15)
         if(a.type=="CREDIT")YSelect(word("金额类型","金額の種類"),basis,listOf(BalanceBasis.PRINCIPAL,BalanceBasis.DUE).map{it to it.label()},
             {basis=it;if(it==BalanceBasis.DUE)point=ReadingPoint.CLOSE},info=word("“本期应还总额”填这个扣款日的账单总额，含息费，不减去已付金额。","「当期請求総額」には、この引落日の請求合計を入力します。利息・手数料を含み、支払済みの金額は引きません。"))
-        YField(basis.label()+" · "+a.currency,amount,{amount=it},numeric=true,inputTag="balance-observation-amount")
-        YDateFields(listOfNotNull(if(point==ReadingPoint.TIME)YDateField("date",word("日期与时间","日付と時刻"),date+"T"+time)else YDateField("date",word("日期","日付"),date),
+        YField(basis.label()+" · "+a.currency,amount,{amount=it},targets.at("amount"),numeric=true,inputTag="balance-observation-amount")
+        Column(targets.at("date")){YDateFields(listOfNotNull(if(point==ReadingPoint.TIME)YDateField("date",word("日期与时间","日付と時刻"),date+"T"+time)else YDateField("date",word("日期","日付"),date),
             if(basis==BalanceBasis.DUE)YDateField("payment",word("扣款日","引落日"),paymentDate,upcoming=true)else null),owner,{owner=it},
-            {field,v->if(field=="payment")paymentDate=v else{date=v.substringBefore("T");if("T" in v)time=v.substringAfter("T").take(5)}})
+            {field,v->if(field=="payment")paymentDate=v else{date=v.substringBefore("T");if("T" in v)time=v.substringAfter("T").take(5)}})}
         if(basis!=BalanceBasis.DUE)YSelect(word("余额时点","残高の時点"),point,listOf(ReadingPoint.CLOSE,ReadingPoint.OPEN,ReadingPoint.TIME).map{it to it.label()},{point=it})
         YSelect(word("来源","出典"),source,listOf(bankApp,passbook,"").map{it to it.ifEmpty{word("其他","その他")}},{source=it},Modifier.testTag("balance-observation-source"))
-        if(source.isEmpty())YField(word("来源名称","出典名"),other,{other=it},inputTag="balance-observation-source-other")
+        if(source.isEmpty())YField(word("来源名称","出典名"),other,{other=it},targets.at("source"),inputTag="balance-observation-source-other")
         val origin=source.ifEmpty{other}
+        val currency=Currency.valueOf(a.currency)
+        val value=runCatching{if(basis==BalanceBasis.DUE)Money.parse(amount,currency)else Money.parseSigned(amount,currency)}.getOrNull()
+        val gaps=buildList {
+            if(value==null)add(FormGap("amount",if(amount.isBlank())basis.label()else word("有效的金额","正しい金額")))
+            if(date<a.openingDate||date>today.toString())add(FormGap("date",word("${a.openingDate} 到今天之间的日期","${a.openingDate} から今日までの日付")))
+            if(origin.isBlank())add(FormGap("source",word("来源名称","出典名")))
+        }
+        FormGapHint(gaps,targets)
         YButton(word("保存","保存"),{vm.execute(onSuccess=onClose){
-            val currency=Currency.valueOf(a.currency)
-            val value=if(basis==BalanceBasis.DUE)Money.parse(amount,currency)else Money.parseSigned(amount,currency)
-            vm.repository.saveBalanceObservation(a,date,point,time,basis,value,origin,paymentDate)
-        }},Modifier.fillMaxWidth().testTag("balance-observation-save"),primary=true,enabled=!busy&&origin.isNotBlank()&&amount.isNotBlank())
+            vm.repository.saveBalanceObservation(a,date,point,time,basis,requireNotNull(value),origin,paymentDate)
+        }},Modifier.fillMaxWidth().testTag("balance-observation-save"),primary=true,enabled=!busy&&gaps.isEmpty())
     }
 }
 
@@ -245,6 +252,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val currency=Currency.valueOf(a.currency)
         val anchor=batch.readings.first{!it.derived && it.basis!=BalanceBasis.DUE}
         val observed=requireNotNull(anchor.ledger)
+        val targets=remember(proposal){FormTargets()}
         var opening by rememberSaveable(proposal){mutableStateOf(Money(currency,proposal).decimal.toPlainString())}
         val busy by vm.busy.collectAsStateWithLifecycle()
         val value=runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()
@@ -252,8 +260,9 @@ private fun BigInteger.amount(a:AccountEntity):String {
         RecordFacts(listOf(word("原件","原本") to p.file.source,
             word("依据","根拠") to md(anchor.date)+" · "+anchor.point.label()+" "+anchor.source.amount(a),
             word("已核对","照合済み") to word("${evidence.earliestCoveredDate} 起 ${evidence.openingRows} 笔","${evidence.earliestCoveredDate} から ${evidence.openingRows} 件")))
-        YField(word("期初余额","期首残高")+" · "+a.currency,opening,{opening=it},numeric=true,inputTag="balance-opening-amount",
+        YField(word("期初余额","期首残高")+" · "+a.currency,opening,{opening=it},targets.at("opening"),numeric=true,inputTag="balance-opening-amount",
             info=word("${a.openingDate} 开始前的余额。","${a.openingDate} の開始前の残高。"))
+        if(value==null)FormGapHint(listOf(FormGap("opening",if(opening.isBlank())word("期初余额","期首残高")else word("有效的金额","正しい金額"))),targets)
         if(shift!=null)RecordFacts(listOf(word("期初余额","期首残高") to Money(currency,a.openingMinor).display()+" → "+Money(currency,value).display(),
             word("之后每天的余额","以降の毎日の残高") to (if(shift.signum()>0)"+"else "")+shift.amount(a),
             word("${md(anchor.date)} 账面余额","${md(anchor.date)} の帳簿残高") to observed.amount(a)+" → "+(observed+shift).amount(a)))

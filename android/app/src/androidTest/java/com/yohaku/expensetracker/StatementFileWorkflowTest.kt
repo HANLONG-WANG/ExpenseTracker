@@ -300,6 +300,25 @@ class StatementFileWorkflowTest {
             ui.onNodeWithTag("request-preview").assertIsNotEnabled()
             click("request-time-restore")
             ui.onNodeWithTag("request-preview").assertIsEnabled()
+            // The form names what the preview still needs, and submits only what it shows.
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            fun amount(value:String)=ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("request-amount"))).performScrollTo().performTextReplacement(value)
+            fun waits(label:String){ui.onNodeWithTag("form-gaps").assertTextEquals(text("还差：","未入力：")+label);ui.onNodeWithTag("request-preview").assertIsNotEnabled()}
+            click("request-amount-manual");amount("12.5")
+            waits(text("有效的平台金额","返済先の正しい金額"))
+            amount("10000");androidx.test.espresso.Espresso.closeSoftKeyboard()
+            click("request-amount-status-1");click("request-contents")
+            val coverage=text("包含哪些账单","含まれる請求")
+            click("select-trigger-$coverage");click("select-option-$coverage-2")
+            waits(coverage);shot("$theme-$language-5-request-gap")
+            click("select-trigger-$coverage");click("select-option-$coverage-1")
+            ui.onNodeWithTag("form-gaps").assertDoesNotExist()
+            amount("");androidx.test.espresso.Espresso.closeSoftKeyboard()
+            ui.onNodeWithTag("request-amount-status").assertDoesNotExist();ui.onNodeWithTag("request-basis").assertDoesNotExist()
+            click("request-preview")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("request-confirm").fetchSemanticsNodes().isNotEmpty()}
+            ui.onAllNodesWithText(text("暂定","暫定"),substring=true).assertCountEquals(0)
+            shot("$theme-$language-5-request-blank");click("sheet-close")
             click("sheet-close");click("request-abandon")
             ui.onNodeWithTag("request-funding").assert(hasAnyDescendant(hasText("11/5", substring=true)))
             click("sheet-close")
@@ -571,6 +590,8 @@ class StatementFileWorkflowTest {
             pageClick("statement-matched-toggle");shot("$theme-$language-next")
             val missing=source.rows[3]
             pageClick("statement-supplement-${missing.row_id}");click("statement-supplement-kind-0")
+            ui.onNodeWithTag("form-gaps").assertTextEquals(text("还差：分类","未入力：カテゴリ"));ui.onNodeWithTag("review-add").assertIsNotEnabled()
+            shot("$theme-$language-supplement-gap")
             click("select-trigger-"+text("分类","カテゴリ"))
             shot("$theme-$language-supplement-category")
             val child=state().categories.single{it.name=="日用品"&&it.parentId!=null}
@@ -770,6 +791,7 @@ class StatementFileWorkflowTest {
         ui.waitUntil(10000){vm.entry.value==null}
         click("sheet-close")
         pageClick("review-compact-${refund.row_id}");choose(refund,3)
+        ui.onNodeWithTag("form-gaps").assertTextEquals(text("还差：原消费","未入力：元の支出"));ui.onNodeWithTag("statement-start-supplement").assertIsNotEnabled()
         click("select-trigger-"+text("原消费","元の支出"))
         click("select-option-"+text("原消费","元の支出")+"-1");click("statement-start-supplement")
         ui.waitUntil(10000){vm.entry.value?.kind==EntryKind.REFUND}

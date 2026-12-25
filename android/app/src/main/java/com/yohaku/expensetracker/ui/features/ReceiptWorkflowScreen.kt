@@ -67,9 +67,9 @@ import com.yohaku.expensetracker.ui.haptics.*
     }
     if(open)YSheet(word("交给云端整理","クラウドで整理"),{if(!busy)open=false}) {
         YText(word("${selected.size} 组小票的图片会上传到你的云端。","レシート ${selected.size} 組の画像をあなたのクラウドへ送信します。"),LocalYohaku.current.type.body,Modifier.testTag("receipt-cloud-scope"))
-        YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("receipt-cloud-title"))
+        YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("receipt-cloud-title"),placeholder=defaultTitle)
         YField(word("补充说明（可选）","補足（任意）"),note,{note=it},Modifier.testTag("receipt-cloud-note"),multiline=true)
-        YButton(word("上传","送信"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;note="";onQueued()}){cloud.prepareReceiptTask(s.book.id,selected.toSet(),title,note)}},Modifier.testTag("receipt-cloud-confirm"),primary=true,enabled=!busy&&title.isNotBlank())
+        YButton(word("上传","送信"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;note="";onQueued()}){cloud.prepareReceiptTask(s.book.id,selected.toSet(),title.ifBlank{defaultTitle}.take(150),note)}},Modifier.testTag("receipt-cloud-confirm"),primary=true,enabled=!busy)
     }
 }
 

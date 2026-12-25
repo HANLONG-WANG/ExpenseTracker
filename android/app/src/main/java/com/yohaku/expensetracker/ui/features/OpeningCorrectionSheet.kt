@@ -70,6 +70,7 @@ import java.time.YearMonth
     // Opened from a bill or plan form, the correction replaces what that unfinished form would save.
     val draft=LocalFinancialDraft.current
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val targets=remember(key){FormTargets()}
     var raw by rememberSaveable(key){mutableStateOf(check.expected?.let{Money(c,it).decimal.toPlainString()}.orEmpty())}
     var blocked by remember(key,raw){mutableStateOf<OpeningCorrectionBlocked?>(null)}
     val target=raw.toBigDecimalOrNull()?.let{runCatching{Money.parse(raw,c).minor}.getOrNull()}?.takeIf{it>=0}
@@ -82,7 +83,7 @@ import java.time.YearMonth
     }
     val confirmed=f.statementTotalsByDebitDate()[account.id to bill.date]?.takeIf{it.status=="confirmed"&&it.money.currency==c}
     YSheet(word("修改期初本金","期首元金を修正"),onClose){
-        YField(word("$day 扣款中，建账前的消费","$day 引落分のうち、記録開始前の利用"),raw,{raw=it},Modifier.testTag("opening-target"),numeric=true)
+        YField(word("$day 扣款中，建账前的消费","$day 引落分のうち、記録開始前の利用"),raw,{raw=it},targets.at("target").testTag("opening-target"),numeric=true)
         if(check.expected!=null&&target==check.expected)YText(word("按原件逐行合计","原本の明細を合計した値"),12,color=theme.muted)
         if(target==0L)ReviewWarning(word("计划的本金必须大于零。请到账户页核对是否仍需保留这份计划。","プランの元金は 0 より大きい金額が必要です。口座画面でこのプランが必要か確認してください。"))
         @Composable fun change(old:Long?,new:Long?)=if(old==new)financialAmount(c,old) else financialAmount(c,old)+" → "+(new?.let{Money(c,it).display()}?:"—")
@@ -100,15 +101,18 @@ import java.time.YearMonth
             YLink(word("查看这份计划","このプランを見る"),{vm.openAccountPage(account.id,"rules","plans/${plan.id}")})
         }
         if(done)YText(word("金额已一致，无需修改","金額は一致しています。修正は不要です"),15,Modifier.testTag("opening-done"),bold=true)
-        else YButton(word("保存","保存"),{
-            var problem:OpeningCorrectionBlocked?=null
-            vm.execute(onSuccess={if(problem!=null)blocked=problem else onClose()}){
-                try{
-                    val save:suspend()->String?={vm.repository.commitOpeningCorrection(account,plan,bill,requireNotNull(target));plan.id}
-                    if(draft!=null)commitFinancialDraft(draft,save) else save()
-                }catch(e:OpeningCorrectionBlocked){problem=e}
-            }
-        },Modifier.fillMaxWidth().testTag("opening-save"),primary=true,enabled=!busy&&target!=null&&target>0&&goal!=null)
+        else {
+            if(target==null)FormGapHint(listOf(FormGap("target",if(raw.isBlank())word("建账前的消费金额","記録開始前の利用額")else word("有效的金额","正しい金額"))),targets)
+            YButton(word("保存","保存"),{
+                var problem:OpeningCorrectionBlocked?=null
+                vm.execute(onSuccess={if(problem!=null)blocked=problem else onClose()}){
+                    try{
+                        val save:suspend()->String?={vm.repository.commitOpeningCorrection(account,plan,bill,requireNotNull(target));plan.id}
+                        if(draft!=null)commitFinancialDraft(draft,save) else save()
+                    }catch(e:OpeningCorrectionBlocked){problem=e}
+                }
+            },Modifier.fillMaxWidth().testTag("opening-save"),primary=true,enabled=!busy&&target!=null&&target>0&&goal!=null)
+        }
     }
 }
 

@@ -61,6 +61,9 @@ import java.time.YearMonth
     var drill by remember(id){mutableStateOf<String?>(null)}
     val detail=remember(s,f,v,today,all,editing){s.requestDetail(f,v,today,all,current?.takeIf{!editing&&it.input()==v})}
     val pending=detail.pendingRows
+    val blank=v.sourceBatchId==null&&raw.isBlank()
+    val confirmable=if(!blank&&v.status=="provisional")emptyList()else composition.bills.filter{!it.bill.confirmed&&it.bill.id in detail.verifiedBills&&(v.coverage=="period"||it.bill.id in v.billIds)}
+    val contents=androidx.compose.runtime.saveable.rememberSaveable(id){mutableStateOf(false)}
     fun process(key:String){
         if(source==null)return
         onClose()
@@ -110,7 +113,7 @@ import java.time.YearMonth
             SheetDock{YButton(word("保存","保存"),{vm.execute(onSuccess={review=null;editing=false}){vm.repository.commitRequest(currentReview)}},
                 Modifier.fillMaxWidth().testTag("request-confirm"),primary=true,enabled=!busy)}
         }else if(editing) {
-            RequestForm(s,vm,info,composition,detail,v,{v=it},raw,{raw=it},currency,today,targets)
+            RequestForm(s,vm,info,composition,detail,confirmable,v,{v=it},raw,{raw=it},currency,today,targets,contents)
             val printedAsOf=info?.amount_as_of?.takeIf{v.sourceBatchId!=null}
             val changedSourceTime=printedAsOf!=null&&v.asOf!=printedAsOf
             SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -122,8 +125,15 @@ import java.time.YearMonth
                         YLink(word("改用手动金额","手入力の金額に切り替える"),{v=v.detached()},Modifier.testTag("request-time-manual"))
                     }
                 }
-                YButton(word("预览","確認する"),{preview(if(v.sourceBatchId==null)v.copy(amountMinor=raw.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor})else v)},
-                    Modifier.fillMaxWidth().testTag("request-preview"),primary=true,enabled=!busy&&!changedSourceTime&&v.paymentDate.isNotBlank()&&(v.sourceBatchId!=null||raw.isBlank()||raw.minorOrNull(currency)!=null))
+                val gaps=buildList {
+                    if(v.paymentDate.isBlank())add(FormGap("date",word("扣款日","引落日")))
+                    if(v.sourceBatchId==null&&!blank&&raw.minorOrNull(currency)==null)add(FormGap("amount",word("有效的平台金额","返済先の正しい金額")))
+                    if(!blank&&v.reflected.isNotEmpty()&&v.asOf==null)add(FormGap("time",word("算到什么时候","いつ時点か")))
+                    if(v.coverage=="selected"&&v.billIds.isEmpty())add(FormGap("contents",word("包含哪些账单","含まれる請求")))
+                }
+                FormGapHint(gaps,targets){if(it=="contents")contents.value=true}
+                YButton(word("预览","確認する"),{preview(v.asShown(raw.minorOrNull(currency),confirmable.map{it.bill.id}.toSet(),s.payingAccounts().map{it.id}.toSet()))},
+                    Modifier.fillMaxWidth().testTag("request-preview"),primary=true,enabled=!busy&&!changedSourceTime&&gaps.isEmpty())
             }}
         }else {
             Column(Modifier.fillMaxWidth().testTag("request-status"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -217,6 +227,16 @@ import java.time.YearMonth
 private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="unspecified",confirmBillIds=emptyList(),adjustmentIndices=emptyList(),
     dateSource=if(dateSource=="platform")"manual" else dateSource)
 
+private fun BookSnapshot.payingAccounts()=accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}
+/** What the form shows is what gets saved: a choice whose field is hidden waits there for its field to return, but never goes along. */
+internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<String>,payers:Set<String>):FinancialRequestInput {
+    val amount=if(sourceBatchId==null)typedMinor else amountMinor
+    val blank=sourceBatchId==null&&amount==null
+    val remaining=!blank&&basis=="remaining"
+    return copy(paymentAccountId=paymentAccountId?.takeIf{it in payers},amountMinor=amount,status=if(blank)"unspecified"else status,basis=if(blank)"unknown"else basis,
+        reflected=if(remaining)reflected else emptyList(),reflectedKnown=remaining&&reflectedKnown,confirmBillIds=confirmBillIds.filter{it in confirmable})
+}
+
 /** Only what still needs someone; finished checks leave no trace here. */
 @Composable private fun RequestTodo(s:BookSnapshot,v:FinancialRequestInput,detail:RequestDetail,composition:PeriodComposition,source:StatementReviewProjection?,opening:OpeningCheck?,amount:(Long?)->String,busy:Boolean,
     onGross:()->Unit,onExplain:(String)->Unit,onOpening:()->Unit,onProcess:(String)->Unit,onSupplement:(StatementImportSeed)->Unit,onOriginal:(String)->Unit,onBill:(FinancialStatementRow)->Unit) {
@@ -282,12 +302,12 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
     }
 }
 
-@Composable private fun RequestForm(s:BookSnapshot,vm:AppViewModel,info:com.yohaku.expensetracker.data.files.StatementInfo?,composition:PeriodComposition,detail:RequestDetail,v:FinancialRequestInput,onChange:(FinancialRequestInput)->Unit,
-    raw:String,onRaw:(String)->Unit,currency:Currency,today:LocalDate,targets:FormTargets) {
+@Composable private fun RequestForm(s:BookSnapshot,vm:AppViewModel,info:com.yohaku.expensetracker.data.files.StatementInfo?,composition:PeriodComposition,detail:RequestDetail,confirmable:List<FinancialStatementRow>,v:FinancialRequestInput,onChange:(FinancialRequestInput)->Unit,
+    raw:String,onRaw:(String)->Unit,currency:Currency,today:LocalDate,targets:FormTargets,contents:MutableState<Boolean>) {
     val t=LocalYohaku.current
     var calendar by remember{mutableStateOf<YDateSelection?>(null)}
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
-    Column(Modifier.testTag("request-date"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+    Column(targets.at("date").testTag("request-date"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         YDateFields(listOf(YDateField("paymentDate",word("扣款日","引落日"),v.paymentDate.ifEmpty{today.toString()},upcoming=true)),
             calendar,{calendar=it},{_,date->onChange(v.copy(paymentDate=date,dateSource="manual"))},
             displayValues=listOf(v.paymentDate.ifEmpty{word("选择日期","日付を選択")}),group="request-payment")
@@ -297,8 +317,8 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
             YLink(word("这天银行休息，顺延到 ${md(next)}","銀行休業日のため ${md(next)} に繰り下げ"),{onChange(v.copy(paymentDate=next,dateSource="weekend"))},Modifier.testTag("request-next-business-day"))
         }
     }
-    YSelect(word("从哪扣","引落口座"),v.paymentAccountId,listOf(null to word("未定","未定"))+
-        s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to it.name},{onChange(v.copy(paymentAccountId=it))},Modifier.testTag("request-payer"))
+    YSelect(word("从哪扣","引落口座"),v.paymentAccountId?.takeIf{id->s.payingAccounts().any{it.id==id}},listOf(null to word("未定","未定"))+
+        s.payingAccounts().map{it.id as String? to it.name},{onChange(v.copy(paymentAccountId=it))},Modifier.testTag("request-payer"))
     if(v.sourceBatchId!=null&&info?.total!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             YText(word("平台金额","返済先の金額"),t.type.label,color=t.muted)
@@ -306,28 +326,31 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
         }
         YLink(word("改用手动金额","手入力に切り替える"),{onChange(v.detached())},Modifier.testTag("request-amount-manual"))
     }else {
-        YField(word("平台金额","返済先の金額"),raw,{onRaw(it);if(v.sourceBatchId!=null)onChange(v.detached())},Modifier.testTag("request-amount"),numeric=true,placeholder=word("平台没给就留空","不明なら空欄"))
+        YField(word("平台金额","返済先の金額"),raw,{onRaw(it);if(v.sourceBatchId!=null)onChange(v.detached())},targets.at("amount").testTag("request-amount"),numeric=true,placeholder=word("平台没给就留空","不明なら空欄"))
         if(raw.isNotBlank())YSegments(listOf("confirmed","provisional","unspecified").map{it to requestTerm(it)},v.status,{onChange(v.copy(status=it))},Modifier.testTag("request-amount-status"),"request-amount-status")
     }
-    if(v.amountMinor!=null||raw.isNotBlank())Column(targets.at("basis").testTag("request-basis"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    val known=if(v.sourceBatchId==null)raw.isNotBlank()else v.amountMinor!=null
+    val remaining=known&&v.basis=="remaining"
+    if(known)Column(targets.at("basis").testTag("request-basis"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(word("这个金额是","この金額は"),t.type.label,color=t.muted)
         YRadioRow(requestTerm("gross"),v.basis=="gross",{onChange(v.copy(basis="gross",reflected=emptyList()))},Modifier.testTag("request-form-gross"),note=word("结账时算出的，没扣之后的还款","締日に計算された額・その後の返済は引いていない"))
         YRadioRow(requestTerm("remaining"),v.basis=="remaining",{onChange(v.copy(basis="remaining",reflected=emptyList()))},Modifier.testTag("request-form-remaining"),note=word("已经扣掉还过的部分","返済済みの分を引いた額"))
     }
     val ids=composition.bills.filter{v.coverage=="period"||it.bill.id in v.billIds}.map{it.bill.id}.toSet()
-    val timed=v.basis=="remaining"||v.asOf!=null
+    val timed=remaining||v.asOf!=null
     if(timed)Column(targets.at("time")) {
         RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.copy(asOf=asOf,reflectedKnown=false,reflected=emptyList()))}
     }
-    if(v.basis=="remaining")Column(targets.at("payments"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        val paid=s.allocatedPayments(ids).orEmpty()
+    if(remaining)Column(targets.at("payments"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        // A payment made after that moment cannot be part of the amount.
+        val until=v.asOf?.let{OffsetDateTime.parse(it).toLocalDate().toString()}
+        val paid=s.allocatedPayments(ids).orEmpty().filter{p->until==null||s.visibleById.getValue(p.eventId).date<=until}
         paid.forEach{p->YToggle(word("已扣掉 ${s.visibleById[p.eventId]?.date?.let{md(it)}.orEmpty()} 的还款 ${amount(p.minor)}","${s.visibleById[p.eventId]?.date?.let{md(it)}.orEmpty()} の返済 ${amount(p.minor)} を差し引き済み"),
             p in v.reflected,{onChange(v.copy(reflectedKnown=true,reflected=if(it)v.reflected+p else v.reflected-p))},Modifier.testTag("request-reflected-${p.eventId}"))}
         if(!v.reflectedKnown||v.reflected.isEmpty())YToggle(if(paid.isEmpty())word("那时还没有还过款","その時点で返済はなかった")else word("以上都没扣掉","上の返済はどれも差し引かれていない"),v.reflectedKnown,{onChange(v.copy(reflectedKnown=it,reflected=emptyList()))},Modifier.testTag("request-reflected-none"))
     }
-    val confirmable=composition.bills.filter{v.status!="provisional"&&!it.bill.confirmed&&it.bill.id in detail.verifiedBills&&it.bill.id in ids}
     val adjustments=if(v.coverage=="unknown")emptyList()else detail.adjustmentOptions.distinctBy{it.key}
-    FinancialFullDetails("request-contents",word("这个金额包含什么","この金額に含まれるもの"),requestTerm(v.coverage)) {
+    Column(targets.at("contents")){FinancialFullDetails("request-contents",word("这个金额包含什么","この金額に含まれるもの"),requestTerm(v.coverage),state=contents) {
         YSelect(word("包含哪些账单","含まれる請求"),v.coverage,listOf("unknown","period","selected").map{it to requestTerm(it)},{onChange(v.copy(coverage=it,billIds=emptyList(),reflected=emptyList(),confirmBillIds=emptyList(),adjustmentIndices=emptyList()))},Modifier.testTag("request-coverage"))
         if(v.coverage=="selected")composition.bills.forEach{r->YToggle(r.plan.name+word(" 第${r.bill.number}期"," 第${r.bill.number}回"),r.bill.id in v.billIds,{on->
             onChange(v.copy(billIds=if(on)v.billIds+r.bill.id else v.billIds-r.bill.id,reflected=emptyList(),confirmBillIds=emptyList()))
@@ -337,8 +360,9 @@ private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="uns
                 {onChange(v.copy(adjustmentIndices=if(it)v.adjustmentIndices+a.index else v.adjustmentIndices-a.index))})
         }
         if(!timed)RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.copy(asOf=asOf,reflectedKnown=false,reflected=emptyList()))}
-    }
-    if(confirmable.isNotEmpty())FinancialFullDetails("request-confirm-bills",word("同时确认账单","請求も同時に確定"),if(v.confirmBillIds.isEmpty())"" else word("${v.confirmBillIds.size} 张","${v.confirmBillIds.size} 件"),
+    }}
+    val confirming=confirmable.count{it.bill.id in v.confirmBillIds}
+    if(confirmable.isNotEmpty())FinancialFullDetails("request-confirm-bills",word("同时确认账单","請求も同時に確定"),if(confirming==0)"" else word("$confirming 张","$confirming 件"),
         info=word("确认后的账单不再随规则重算。","確定した請求は条件変更で再計算されません。")) {
         confirmable.forEach{row->val bill=row.bill
             YToggle(row.plan.name+word(" 第${bill.number}期"," 第${bill.number}回"),bill.id in v.confirmBillIds,{onChange(v.copy(confirmBillIds=if(it)v.confirmBillIds+bill.id else v.confirmBillIds-bill.id))},Modifier.testTag("request-confirm-bill-${bill.id}"))

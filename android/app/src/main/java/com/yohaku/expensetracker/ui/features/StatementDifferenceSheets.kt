@@ -13,7 +13,6 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
-import com.yohaku.expensetracker.ui.haptics.Haptic
 import com.yohaku.expensetracker.domain.reconcile.*
 
 internal data class PendingSettlements(val postings:List<PostingEntity>,val repayments:List<EventEntity>)
@@ -151,7 +150,7 @@ private const val PICK_PENDING="pending:"
     var occurred by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.occurredDate?:knownOccurred?:knownPosted?:row.date)}
     var posted by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.postedDate?:knownPosted?:row.occurred_date?:row.date)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
-    var issue by remember(kind){mutableStateOf<String?>(null)}
+    val targets=remember(row.row_id){FormTargets()}
     val options=buildList<EntryKind> {
         if(row.direction=="out") {
             add(EntryKind.EXPENSE)
@@ -164,11 +163,10 @@ private const val PICK_PENDING="pending:"
             add(EntryKind.REFUND)
         }
     }
-    val haptic=LocalResultHaptic.current
-    @Composable fun Submit(label:String,tag:String,missing:()->String?,go:()->Unit)=SheetDock {
+    @Composable fun Submit(label:String,tag:String,gaps:List<FormGap>,go:()->Unit)=SheetDock {
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            issue?.let{YText(it,12,Modifier.testTag("statement-supplement-issue"),color=t.danger)}
-            YButton(label,{issue=missing();if(issue==null)go()else haptic(Haptic.Error)},Modifier.fillMaxWidth().testTag(tag),primary=true)
+            FormGapHint(gaps,targets)
+            YButton(label,go,Modifier.fillMaxWidth().testTag(tag),primary=true,enabled=gaps.isEmpty())
         }
     }
     val posting=word("入账 ${md(posted)}","${md(posted)} 計上")
@@ -181,20 +179,20 @@ private const val PICK_PENDING="pending:"
             YDateFields(listOf(YDateField("occurred",if(knownOccurred==null)word("消费日 · 推算","利用日・推定")else word("消费日","利用日"),occurred),
                 YDateField("posted",if(knownPosted==null)word("入账日 · 推算","計上日・推定")else word("入账日","計上日"),posted)),owner,{owner=it},{i,date->if(i=="occurred")occurred=date else posted=date})
         }
-        val noAccount=word("请选择借款或信用卡账户","借入・カード口座を選んでください");val noOriginal=word("请选择原消费","元の支出を選んでください")
         val choose=word("请选择","選択してください")
         when(chosen) {
             null->{}
-            EntryKind.EXPENSE,EntryKind.INCOME->OrdinarySupplement(s,source,row,account,chosen,occurred,posted,known,waiting,previous,posting,{label,tag,missing,go->Submit(label,tag,missing,go)},onAdd,onStart)
+            EntryKind.EXPENSE,EntryKind.INCOME->OrdinarySupplement(s,source,row,account,chosen,occurred,posted,known,waiting,previous,posting,targets,{label,tag,gaps,go->Submit(label,tag,gaps,go)},onAdd,onStart,{vm.openAccountPage(account.id,"rules")})
             EntryKind.REPAYMENT,EntryKind.BORROWING->{
-                YSelect(if(chosen==EntryKind.REPAYMENT)word("还给","返済先")else word("借款账户","借入口座"),debtAccount,listOf(null to choose)+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(chosen!=EntryKind.BORROWING||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it;issue=null},columns=2)
-                Submit(if(chosen==EntryKind.REPAYMENT)word("继续填写还款","返済の入力へ")else word("继续填写借入","借入の入力へ"),"statement-start-supplement",{noAccount.takeIf{debtAccount==null}}){
+                val debtLabel=if(chosen==EntryKind.REPAYMENT)word("还给","返済先")else word("借款账户","借入口座")
+                YSelect(debtLabel,debtAccount,listOf(null to choose)+s.accounts.filter{it.active&&AccountType.valueOf(it.type).debt&&(chosen!=EntryKind.BORROWING||it.type==AccountType.LOAN.name)}.map{it.id as String? to it.name},{debtAccount=it},targets.at("debt"),columns=2)
+                Submit(if(chosen==EntryKind.REPAYMENT)word("继续填写还款","返済の入力へ")else word("继续填写借入","借入の入力へ"),"statement-start-supplement",listOfNotNull(FormGap("debt",debtLabel).takeIf{debtAccount==null})){
                     onFinancial(StatementSupplementSeed(s.book.id,account.id,row,chosen,occurred,posted),requireNotNull(debtAccount))
                 }
             }
             else->{
-                if(chosen==EntryKind.REFUND)YSelect(word("原消费","元の支出"),original,listOf(null to choose)+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it;issue=null})
-                Submit(if(chosen==EntryKind.REFUND)word("继续填写退款","返金の入力へ")else word("继续填写转账","振替の入力へ"),"statement-start-supplement",{noOriginal.takeIf{chosen==EntryKind.REFUND&&original==null}}){
+                if(chosen==EntryKind.REFUND)YSelect(word("原消费","元の支出"),original,listOf(null to choose)+s.visibleEvents.filter{it.kind==EntryKind.EXPENSE.name}.map{it.id as String? to (it.date+" · "+it.merchant+" · "+Money(Currency.valueOf(it.currency),it.amountMinor).display())},{original=it},targets.at("original"))
+                Submit(if(chosen==EntryKind.REFUND)word("继续填写退款","返金の入力へ")else word("继续填写转账","振替の入力へ"),"statement-start-supplement",listOfNotNull(FormGap("original",word("原消费","元の支出")).takeIf{chosen==EntryKind.REFUND&&original==null})){
                     onStart(StatementSupplementSeed(s.book.id,account.id,row,chosen,occurred,posted,original))
                 }
             }
@@ -205,7 +203,7 @@ private const val PICK_PENDING="pending:"
 
 /** An expense or income the page can preview itself. Suggestions fill the fields and say they are suggestions; saving is what confirms them. */
 @Composable private fun OrdinarySupplement(s:BookSnapshot,source:CountedStatement,row:StatementRow,account:AccountEntity,kind:EntryKind,occurred:String,posted:String,known:StatementMerchant?,waiting:OccurrenceEntity?,
-    previous:StatementAction.Add?,posting:String,submit:@Composable (String,String,()->String?,()->Unit)->Unit,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit) {
+    previous:StatementAction.Add?,posting:String,targets:FormTargets,submit:@Composable (String,String,List<FormGap>,()->Unit)->Unit,onAdd:(StatementAction.Add)->Unit,onStart:(StatementSupplementSeed)->Unit,onRules:()->Unit) {
     val t=LocalYohaku.current
     val saved=previous?.takeIf{it.seed.kind==kind}
     val bill=waiting?.takeIf{kind==EntryKind.EXPENSE}
@@ -227,10 +225,13 @@ private const val PICK_PENDING="pending:"
     if(bill!=null)YToggle(word("这是固定支出「${bill.name}」${md(bill.scheduledDate)}","固定費「${bill.name}」${md(bill.scheduledDate)} の支払い"),linkBill,{linkBill=it},Modifier.testTag("statement-supplement-occurrence"))
     YField(word("商户","お店"),merchant,{merchant=it},displayLabel=word("商户","お店")+if(offered!=null&&!known.confirmed&&linkedId!=null)" · $suggested" else "",inputTag="statement-supplement-merchant")
     val categories=s.categories.filter{it.kind==kind.name}
-    CategorySelectField(word("分类","カテゴリ")+if(saved==null&&suggestion!=null&&category==suggestion)" · $suggested" else "",categories,categories.filter{s.categoryEnabled(it.id)},category,{category=it},Modifier.testTag("review-category"))
+    CategorySelectField(word("分类","カテゴリ")+if(saved==null&&suggestion!=null&&category==suggestion)" · $suggested" else "",categories,categories.filter{s.categoryEnabled(it.id)},category,{category=it},targets.at("category").testTag("review-category"))
+    // Only a card purchase has a payment method; a count belongs to instalments alone.
+    val choice=method.takeIf{card}
+    val gap=s.cardPaymentGap(EntryDraft(kind=kind,accountId=account.id,date=occurred,cardPaymentChoice=choice,cardPaymentPeriods=periods))
     if(card){
         YSelect(word("付款方式","支払方法"),method,listOf(null to cardPaymentLabel(null))+
-            listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it},Modifier.testTag("statement-supplement-method"))
+            listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it},targets.at("method").testTag("statement-supplement-method"))
         if(method=="SINGLE"){
             val single=source.singlePurchaseBill(row,account,occurred)
             single.input?.let{YText(word("本期扣款 ","今回の引落 ")+md(it.date)+" · "+Money(Currency.valueOf(account.currency),it.totalMinor).display(),12)}
@@ -240,21 +241,21 @@ private const val PICK_PENDING="pending:"
                 YInfo(word("为什么是预计","見込みの理由"),gaps.joinToString(""){it.removeSuffix("。")+"。"})
             }
         }
-        if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
+        if(method=="INSTALLMENT")YField(word("分期次数","分割回数"),periods,{periods=it},targets.at("periods"),numeric=true)
+        if(gap==CardPaymentGap.BONUS_RULE)YLink(word("填写卡片设置","カード設定を入力"),onRules,Modifier.testTag("statement-supplement-rules"),arrow=true)
     }
-    if(baseRequired)YField(word("折合 ${s.book.currency}","${s.book.currency} 換算額"),baseAmount,{baseAmount=it},numeric=true,inputTag="statement-supplement-base")
-    val noCategory=word("请选择分类","カテゴリを選んでください");val noBase=word("请填写折合金额","換算額を入力してください");val noPeriods=word("请填写分期次数","分割回数を入力してください")
-    if(method=="DEFERRED"&&card)submit(word("继续填写付款月","支払月の入力へ"),"statement-start-supplement",{null}){onStart(seed)}
-    else submit(word("补记 · ","追加記録・")+posting,"review-add",{when {
-        category==null->noCategory
-        baseRequired&&baseAmount.isBlank()->noBase
-        method=="INSTALLMENT"&&(periods.toIntOrNull()?:0)<=0->noPeriods
-        else->null
-    }}){
+    if(baseRequired)YField(word("折合 ${s.book.currency}","${s.book.currency} 換算額"),baseAmount,{baseAmount=it},targets.at("base"),numeric=true,inputTag="statement-supplement-base")
+    if(choice=="DEFERRED")submit(word("继续填写付款月","支払月の入力へ"),"statement-start-supplement",emptyList()){onStart(seed)}
+    else submit(word("补记 · ","追加記録・")+posting,"review-add",buildList {
+        if(category==null)add(FormGap("category",word("分类","カテゴリ")))
+        if(gap==CardPaymentGap.PERIODS)add(FormGap("periods",word("分期次数","分割回数")))
+        if(gap==CardPaymentGap.BONUS_RULE)add(FormGap("method",word("卡片的奖金月付款设置","カードのボーナス払い設定")))
+        if(baseRequired&&baseAmount.minorOrNull(Currency.valueOf(s.book.currency))==null)add(FormGap("base",word("折合 ${s.book.currency}","${s.book.currency} 換算額")))
+    }){
         // A bill's rule already names its merchant; the statement's own wording stays the fallback.
         val name=merchant.trim().ifBlank{row.summary}
         val billMerchant=rule?.merchantId?.takeIf{linkBill&&name==row.summary}
-        onAdd(StatementAction.Add(seed,requireNotNull(category),baseAmount,method,periods.toIntOrNull(),merchant=if(billMerchant!=null)rule.merchant else name,merchantId=billMerchant?:linkedId,occurrence=bill?.id?.takeIf{linkBill}))
+        onAdd(StatementAction.Add(seed,requireNotNull(category),if(baseRequired)baseAmount else "",choice,periods.toIntOrNull().takeIf{choice=="INSTALLMENT"},merchant=if(billMerchant!=null)rule.merchant else name,merchantId=billMerchant?:linkedId,occurrence=bill?.id?.takeIf{linkBill}))
     }
 }
 

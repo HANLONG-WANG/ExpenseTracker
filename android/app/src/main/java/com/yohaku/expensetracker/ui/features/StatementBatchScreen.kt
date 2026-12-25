@@ -156,12 +156,18 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         c.amount?.let{YText(receiptCurrencyText(it.amount,it.currency),22,number=true)}
         StatementLocationLinks(c.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
         if(link!=null)YStatusTag(if(index in verified)word("已关联账单","請求に関連済み")else word("账单已改动，待核对","請求が変更・要確認"),warning=index !in verified)
+        val targets=remember(index){FormTargets()}
         YSelect(word("对应哪期账单","対応する請求"),bill,listOf(null to word("请选择","選んでください"))+bills.map{b->
             b.id as String? to md(b.date)+word(" 扣款 · 第 ${b.number} 期 · "," 引落・第 ${b.number} 回・")+Money(currency,b.totalMinor).display()
-        },{bill=it})
-        if(c.amount==null)YField(word("金额","金額"),supplied,{supplied=it},numeric=true,placeholder=word("可稍后填写","後で入力できます"))
+        },{bill=it},targets.at("bill"))
+        if(c.amount==null)YField(word("金额","金額"),supplied,{supplied=it},targets.at("amount"),numeric=true,placeholder=word("可稍后填写","後で入力できます"))
+        val gaps=buildList {
+            if(bills.none{it.id==bill})add(FormGap("bill",word("对应哪期账单","対応する請求")))
+            if(c.amount==null&&supplied.isNotBlank()&&supplied.minorOrNull(currency)==null)add(FormGap("amount",word("有效的金额","正しい金額")))
+        }
+        FormGapHint(gaps,targets)
         YButton(word("关联到这期账单","この請求に関連付け"),{sourceComponent=null;stage(StatementAction.Component(index,bill,c.row_id,supplied))},
-            Modifier.testTag("review-component-$index"),primary=true,compact=true,enabled=bills.any{it.id==bill}&&!busy)
+            Modifier.testTag("review-component-$index"),primary=true,compact=true,enabled=gaps.isEmpty()&&!busy)
         if(link!=null)YLink(word("解除账单关联","請求との関連を解除"),{sourceComponent=null;stage(StatementAction.Component(index,null,c.row_id))})
     }
     val suggestions=remember(active){active.result.differences.associate{it.rowId to it.candidatePostingIds}}
@@ -408,14 +414,18 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                     YActionRow({Menu()}) {if(repay)RepayLink()}
                 }
             }else {
+                val targets=remember(row.row_id){FormTargets()}
+                val methodGap=if(correction&&selectedPost!=null)remember(s,selectedPost,method,periods,paymentMonth){
+                    s.cardPaymentGap(s.editingEntryDraft(s.visibleById.getValue(selectedPost.eventId)).copy(cardPaymentChoice=method,cardPaymentPeriods=periods,cardPaymentMonth=paymentMonth))
+                }else null
                 if(correction&&selectedPost!=null) {
                     if(statedMethod==null||statedMethod=="OTHER")YSelect(word("付款方式","支払方法"),method,
-                        listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it})
-                    if(method=="INSTALLMENT"&&statedCount==null)YField(word("分期次数","分割回数"),periods,{periods=it},numeric=true)
+                        listOf("SINGLE","INSTALLMENT","REVOLVING","BONUS","DEFERRED").map{it as String? to cardPaymentLabel(it)},{method=it},targets.at("method"))
+                    if(method=="INSTALLMENT"&&statedCount==null)YField(word("分期次数","分割回数"),periods,{periods=it},targets.at("periods"),numeric=true)
                     if(method=="DEFERRED"){
                         YText(word("付款月","支払月"),t.type.label,color=t.muted)
                         MonthChooser(paymentMonth,{paymentMonth=it},"review-payment-previous","review-payment-next","review-payment-month")
-                        YField(word("手续费","手数料"),fee,{fee=it},numeric=true,placeholder=word("未知可留空","不明なら空欄"))
+                        YField(word("手续费","手数料"),fee,{fee=it},targets.at("fee"),numeric=true,placeholder=word("未知可留空","不明なら空欄"))
                     }
                 }
                 if(selectedPost!=null)ReviewComparison(rowFacts(file,row,separator="\n"),postingFacts(file,selectedPost,s,separator="\n"))
@@ -429,14 +439,27 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 else if(repay&&waiting&&manual==null)menu+=actualItem
                 menu+=cloud
                 if(manual==null)menu+=ignore
+                val methodGaps=if(!correction||selectedPost==null)emptyList()else buildList {
+                    if(method==null)add(FormGap("method",word("付款方式","支払方法")))
+                    when(methodGap) {
+                        CardPaymentGap.PERIODS->add(FormGap("periods",word("分期次数","分割回数")))
+                        CardPaymentGap.BONUS_RULE->add(FormGap("rules",word("卡片的奖金月付款设置","カードのボーナス払い設定")))
+                        CardPaymentGap.SINGLE_RULE->add(FormGap("rules",word("卡片的账单日与扣款日","カードの締日と引落日")))
+                        else->{}
+                    }
+                    if(method=="DEFERRED"&&fee.isNotBlank()&&fee.minorOrNull(currency)==null)add(FormGap("fee",word("有效的手续费","正しい手数料")))
+                }
+                if(methodGap==CardPaymentGap.BONUS_RULE||methodGap==CardPaymentGap.SINGLE_RULE)
+                    YLink(word("填写卡片设置","カード設定を入力"),{vm.openAccountPage(activeAccount.id,"rules")},targets.at("rules").testTag("review-method-rules-${row.row_id}"),arrow=true)
+                FormGapHint(methodGaps,targets)
                 YActionRow({Menu()}) {
                     when {
                         group==1&&activeAccount.active->YButton(word("补记","追加記録"),{supplement=row.row_id},
                             Modifier.testTag("statement-supplement-${row.row_id}"),primary=true,compact=true,enabled=!busy)
                         correction->YButton(word("更正付款方式","支払方法を訂正"),{
-                            stage(StatementAction.Method(row.row_id,requireNotNull(selectedPost).postingId,requireNotNull(method),periods.toIntOrNull(),paymentMonth.takeIf{method=="DEFERRED"}.orEmpty(),fee))
+                            stage(StatementAction.Method(row.row_id,requireNotNull(selectedPost).postingId,requireNotNull(method),periods.toIntOrNull().takeIf{method=="INSTALLMENT"},paymentMonth.takeIf{method=="DEFERRED"}.orEmpty(),fee.takeIf{method=="DEFERRED"}.orEmpty()))
                         },Modifier.testTag("review-method-${row.row_id}"),primary=true,compact=true,
-                            enabled=!busy&&selectedPost!=null&&method!=null&&(method!="INSTALLMENT"||(periods.toIntOrNull()?:0)>0))
+                            enabled=!busy&&selectedPost!=null&&methodGaps.isEmpty())
                         group==3||group==4->if(openingIndex==null || available.isNotEmpty()) {
                             YButton(if(differs)word("关联，保留差额","関連付け・差額を保持")else if(selectedPost==null)word("先选一笔","先に記録を選択")else word("关联","関連付け"),{
                                 stage(StatementAction.Associate(row.row_id,requireNotNull(selectedPost).postingId))
