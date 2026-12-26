@@ -644,6 +644,61 @@ class StatementFileWorkflowTest {
             println("Statement file workflow passed: $theme $language; saved statement → exact 1:1/manual difference → normal supplement → duplicate rejected; ledger preserved on deletion")
         }
     }
+    /** Opened from the October period: one original lies wholly in November, the other reaches into it. */
+    @Test fun rowsOutsideTheOpenedPeriodSaveWithNoticeAndUndo() {
+        for((theme,language) in testLooks(this))for(from in listOf("2026-11-01","2026-10-20")) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val b=runBlocking{repo.createBook("账期外 $from",Currency.JPY,theme=theme,language=language)}
+            val account=runBlocking{repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")}
+            val category=runBlocking{repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)}
+            fun row(date:String,amount:String,name:String)=StatementRow(repo.id(),date,"out",FileMoney("JPY",amount),name,occurred_date=date,posted_date=date)
+            val inside=if(from<"2026-11-01")listOf(row("2026-10-25","700","期内"))else emptyList()
+            val first=row("2026-11-10","321","餐饮A");val second=row("2026-11-10","321","餐饮B");val extra=row("2026-11-12","450","売店")
+            val source=StatementFile("yohaku.statement",1,repo.id(),b,account,"JPY",from,"2026-11-30","posted_date",true,"銀行CSV",emptyList(),inside+listOf(first,second,extra))
+            val posting=runBlocking{
+                val events=(0..1).map{repo.saveEntry(b,EntryDraft(accountId=account,categoryId=category,amount="321",date="2026-11-10",merchant="餐饮$it"))}
+                repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(source)))
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b)
+                "${events.first()}:settlement"
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.openStatementBatch(source.file_id,StatementPeriodTarget(b,account,"2026-10-01","2026-10-31"))}
+            fun links()=runBlocking{db.fileWorkflowDao().statement(b,source.file_id)!!.links()}
+            fun decided()=runBlocking{db.fileWorkflowDao().decisions(b).first().map{it.rowId}}
+            /** Confirms, expects the notice instead of the error sheet, then takes the change back from the notice. */
+            fun saveAndUndo(name:String,shown:String?=null,applied:()->Boolean) {
+                click("review-confirm")
+                ui.waitUntil(10000){!vm.busy.value&&applied()}
+                assertNull(vm.error.value)
+                ui.waitUntil(10000){ui.onAllNodesWithTag("theme-toast").fetchSemanticsNodes().isNotEmpty()}
+                shown?.let{tag->ui.waitUntil(5000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}}
+                shot("$theme-$language-outside-$from-$name")
+                ui.onNodeWithTag("toast-undo").performClick()
+                ui.waitUntil(10000){!vm.busy.value&&!applied()};assertNull(vm.error.value)
+            }
+            if(inside.isEmpty())ui.revealOnPage("review-position").assertTextEquals("1 / 3")
+            else {
+                ui.revealOnPage("review-position").assertTextEquals("1 / 1")
+                pageClick("review-compact-${first.row_id}")
+                ui.onNodeWithTag("review-position").assertDoesNotExist()
+            }
+            pageClick("review-candidate-${first.row_id}-$posting");pageClick("review-link-${first.row_id}")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            // In the queue the next row comes up; outside it the handled row stays with its result.
+            saveAndUndo("link","statement-row-${if(inside.isEmpty())second.row_id else first.row_id}"){first.row_id in decided()}
+
+            if(ui.onAllNodesWithTag("statement-row-${extra.row_id}").fetchSemanticsNodes().isEmpty())pageClick("review-compact-${extra.row_id}")
+            pageClick("statement-supplement-${extra.row_id}");click("statement-supplement-kind-0")
+            click("select-trigger-"+text("分类","カテゴリ"));click("category-select-option-$category");click("review-add")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            saveAndUndo("add"){extra.row_id in decided()}
+
+            if(ui.onAllNodesWithTag("statement-row-${extra.row_id}").fetchSemanticsNodes().isEmpty())pageClick("review-compact-${extra.row_id}")
+            pageClick("review-menu-${extra.row_id}");click("statement-ignore-${extra.row_id}")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("review-confirm").fetchSemanticsNodes().isNotEmpty()}
+            saveAndUndo("ignore"){extra.row_id in links().ignoredRows}
+        }
+    }
     private fun confirmNormalEntryReview() {
         ui.waitUntil(10000){!vm.busy.value&&vm.entryReview.value!=null}
         ui.onNode(hasText("確認して保存")and hasClickAction()).performScrollTo().performClick()
