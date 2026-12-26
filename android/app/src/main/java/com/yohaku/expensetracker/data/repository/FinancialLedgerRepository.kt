@@ -86,15 +86,17 @@ suspend fun LedgerRepository.previewBorrowing(bookId:String,input:FinancialBorro
         }
         val linked=state.finance.contractPlans.filter{it.contractId==old.id}.map{it.planId}.toSet()
         require(state.finance.plans.filter{it.active&&state.finance.arrangements.none{a->a.originalPlanId==it.id||a.targetPlanId==it.id}&&(it.id in linked||old.fundingEventId!=null&&it.sourceEventId==old.fundingEventId)}.all{it.mode==input.mode.name}){"已有计划的借款方式不能直接改换，请记录已办理变更 / 既存プランの借入方式は直接変更できません。手続き済みの変更を記録してください"}
-        val cleared=s.appliedRepaymentAllocations().filter{it.contractId==old.id}.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}
-        require(input.principal.minor>=cleared){"合同本金小于已还本金，请先核对还款记录 / 契約元金が充当済み返済元金を下回っています。返済記録を先に確認してください"}
     }
+    /** Also covers a contract added to a borrowing whose plan has already been repaid. */
+    fun requireRepaid(contract:DebtContractEntity)=require(s.contractUnallocated(state.finance.copy(contracts=state.finance.contracts.filter{it.id!=contract.id}+contract),contract)>=0){
+        "合同本金小于已还本金，请先核对还款记录 / 契約元金が充当済み返済元金を下回っています。返済記録を先に確認してください"}
     if(input.opening) {
         require(input.date<=debt.openingDate){"期初合同日期不能晚于账户期初 / 期首契約日は口座の期首日以前にしてください"}
         require(input.eventId==null&&input.received==null&&input.withheldFee==null&&input.separateFee==null){"期初合同只补已有本金，不重新记录到账或费用 / 期首契約は既存元金のみ補完し、入金・手数料を再記録しません"}
         val used=s.contracts.filter{it.accountId==debt.id&&it.fundingEventId==null&&it.id!=old?.id}.fold(0L){sum,c->addExact(sum,c.principalMinor)}
         require(input.principal.minor<=subtractExact(debt.openingMinor,used)){"本金超过尚未分配的期初欠款 / 元金が未割当ての期首残高を超えています"}
         val contract=DebtContractEntity(bookId,old?.id?:id(),debt.id,input.name.trim(),input.mode.name,debt.currency,input.principal.minor,input.date,null,null,null,null,null,null,null,null,old?.createdAt?:clock.millis(),(old?.revision?:0)+1)
+        requireRepaid(contract)
         return@withTransaction financialReview(state,null,contract,input,null)
     }
     val funds=requireNotNull(s.accounts.firstOrNull{it.id==input.fundingAccountId&&it.active&&!AccountType.valueOf(it.type).debt}){"请选择实际到账资金账户 / 実際の入金先資金口座を選択してください"}
@@ -121,6 +123,7 @@ suspend fun LedgerRepository.previewBorrowing(bookId:String,input:FinancialBorro
         }
     }
     val contract=DebtContractEntity(bookId,old?.id?:id(),debt.id,input.name.trim(),input.mode.name,debt.currency,input.principal.minor,input.date,event.id,funds.id,received.minor,input.withheldFee?.minor,withheldBase?.minor,input.separateFee?.minor,input.separateFee?.let{input.separateFeeAccountId?:funds.id},separateBase?.minor,old?.createdAt?:clock.millis(),(old?.revision?:0)+1)
+    requireRepaid(contract)
     val settlement=SettlementEntity(bookId,event.id,input.principal.minor,debt.currency,true,input.date,"manual",input.date,input.principal.minor,0,expectedAccountCurrency=debt.currency)
     val change=PreparedLedgerChange(previous,event,settlement,postings,components=components,contract=contract)
     financialReview(state,change,contract,input,null,poolRequest)
@@ -232,7 +235,8 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
 private fun LedgerRepository.prepareRepaymentAllocations(state:FinancialReviewState,eventId:String,debt:AccountEntity,input:FinancialRepaymentInput,applied:Boolean):List<FinancialRepaymentAllocationEntity> {
     val s=state.ledger;val f=state.finance
     require(input.allocations.map{it.billId to it.contractId}.distinct().size==input.allocations.size){"同一笔付款不能重复关联同一笔待付 / 同じ支払を同じ未払いに重複関連付けできません"}
-    val previous=s.repaymentAllocations.filter{it.eventId==eventId}.associateBy{it.billId to it.contractId}
+    val contractOf=f.allocationContracts()
+    val previous=s.repaymentAllocations.filter{it.eventId==eventId}.associateBy{it.billId to contractOf(it)}
     val revision=(s.visibleById[eventId]?.revision?:0)+1
     val allocations=input.allocations.mapIndexed{index,a->
         require((a.billId!=null||a.contractId!=null)&&listOfNotNull(a.principalMinor,a.interestMinor,a.feeMinor).all{it>=0})
@@ -324,6 +328,8 @@ suspend fun LedgerRepository.linkFinancialContractPlan(bookId:String,contractId:
     val previous=state.finance.contractPlans.firstOrNull{it.planId==plan.id}
     require(previous==null||previous.contractId==contract.id||state.ledger.appliedRepaymentAllocations().none{a->state.finance.bills.any{it.planId==plan.id&&it.id==a.billId}}){"此计划已有还款，不能改换合同 / このプランには返済記録があり、契約を変更できません"}
     if(previous?.contractId==contract.id)return@withTransaction
+    val remaining=state.ledger.contractRemainingLinked(state.finance,contract,plan.id)
+    require(remaining>=0){contractLinkExcess(contract.currency,-remaining)}
     archiveExistingPlan(plan,state.finance.bills.filter{it.planId==plan.id},predictionFacts(state.ledger,state.finance,plan.id,plan.sourceEventId,LocalDate.now(clock).toString()))
     db.financialDao().putContractPlan(FinancialContractPlanEntity(bookId,plan.id,contract.id))
     val next=plan.copy(revision=Math.addExact(plan.revision,1))

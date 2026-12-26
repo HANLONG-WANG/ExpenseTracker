@@ -126,14 +126,15 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
     val allowed=(originalBills+targetBills).map{it.id}.toSet()
     val relevant=before.appliedRepaymentAllocations().filter{it.billId in allowed||it.billId==null&&it.contractId!=null&&it.contractId==json.decodeFromString<FinancialArrangementBaseline>(applied.baselineJson).contractId}
     if(input.clearingMoves.any{move->relevant.none{it.id==move.allocationId}||move.billId?.let{it !in allowed}==true||listOf(move.principalMinor,move.interestMinor,move.feeMinor).any{it<0}})return failed("arrangement.clearingSplit")
+    val contractOf=f.allocationContracts()
     val changes=relevant.mapNotNull{row->val moves=input.clearingMoves.filter{it.allocationId==row.id};if(moves.isEmpty())null else {
         if(moves.sumOf{it.principalMinor}!=row.principalMinor||moves.sumOf{it.interestMinor}!=row.interestMinor||moves.sumOf{it.feeMinor}!=row.feeMinor)return failed("arrangement.clearingSplit")
-        if(moves.size==1&&moves.single().billId==row.billId)null else ArrangementClearingChange(row,moves.map{row.copy(id=id(),creditedMinor=null,creditedCurrency=null,creditEvidence=null,finalBillFeeMinor=null,billId=it.billId,principalMinor=it.principalMinor,interestMinor=it.interestMinor,feeMinor=it.feeMinor)})
+        if(moves.size==1&&moves.single().billId==row.billId)null else ArrangementClearingChange(row,moves.map{row.copy(id=id(),creditedMinor=null,creditedCurrency=null,creditEvidence=null,finalBillFeeMinor=null,billId=it.billId,contractId=if(it.billId==null)contractOf(row)else row.contractId,principalMinor=it.principalMinor,interestMinor=it.interestMinor,feeMinor=it.feeMinor)})
     }}
     if(changes.flatMap{it.replacements}.any{row->
         val bill=row.billId?.let{id->f.bills.first{it.id==id}}
         val billContract=bill?.let{f.contractForBill(it)}
-        row.billId==null&&row.contractId==null||billContract!=null&&row.contractId!=billContract
+        row.billId==null&&row.contractId==null||billContract!=null&&contractOf(row)!=billContract
     })return failed("arrangement.clearingSplit")
     val allocations=before.repaymentAllocations.filter{r->changes.none{it.original.id==r.id}}+changes.flatMap{it.replacements}
     var s=before.copy(repaymentAllocations=allocations)
@@ -233,7 +234,7 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
         val transferred=next.poolArrangements(destinationPool.id).filter{change->
             json.decodeFromString<FinancialArrangementBaseline>(change.baselineJson).contractId==contractId
         }.sumOf{it.principalMinor}
-        val paid=s.appliedRepaymentAllocations().filter{it.contractId==contractId&&it.billId in targetBills.map{b->b.id}}.sumOf{it.principalMinor!!}
+        val paid=s.appliedRepaymentAllocations().filter{contractOf(it)==contractId&&it.billId in targetBills.map{b->b.id}}.sumOf{it.principalMinor!!}
         if(paid>transferred)return failed("arrangement.reviewPrincipalCap")
     }
     val poolPrediction=(destinationPool?:sourcePool)?.let{pool->

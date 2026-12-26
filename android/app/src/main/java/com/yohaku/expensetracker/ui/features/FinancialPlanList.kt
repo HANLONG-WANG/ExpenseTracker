@@ -114,6 +114,15 @@ internal fun contractPlanCandidates(s:BookSnapshot,f:FinancialGraph,c:DebtContra
                 note=(if(p.id==created&&periods==0)word("正在读取期次…","各回の予定を読込中…")else word("$periods 期","$periods 回"))+if(p.complete)"" else " · "+word("只录了部分期次","一部の回のみ記録"),enabled=!busy)
         }
         YLink(word("＋ 新建计划","＋ プランを作成"),onCreate,Modifier.testTag("finance-contract-create-plan"))
-        if(candidates.isNotEmpty())SheetDock{YButton(word("关联","関連付ける"),{chosen?.let(onLink)},Modifier.testTag("finance-contract-link-confirm"),primary=true,enabled=!busy&&candidates.any{it.id==chosen})}
+        if(candidates.isNotEmpty())SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            // Repayments already made on the plan count towards the contract from here on.
+            val plan=candidates.firstOrNull{it.id==chosen}
+            val before=s.contractRemaining(f,c)
+            val after=plan?.let{s.contractRemainingLinked(f,c,it.id)}?:before
+            fun money(n:Long)=Money(Currency.valueOf(c.currency),n).display()
+            if(after<0)YText(bilingual(contractLinkExcess(c.currency,-after)),LocalYohaku.current.type.body,Modifier.testTag("finance-contract-link-excess"),color=LocalYohaku.current.warm,number=true)
+            else if(after!=before)RecordFacts(listOf(word("合同剩余本金","契約の残元金") to money(before)+" → "+money(after)))
+            YButton(word("关联","関連付ける"),{chosen?.let(onLink)},Modifier.fillMaxWidth().testTag("finance-contract-link-confirm"),primary=true,enabled=!busy&&plan!=null&&after>=0)
+        }}
     }
 }
