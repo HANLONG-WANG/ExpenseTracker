@@ -38,8 +38,8 @@ import com.yohaku.expensetracker.ui.theme.*
                 val typical=open.groupingBy{it.period.totalMinor}.eachCount().maxByOrNull{it.value}?.key
                 ResultFigures(listOfNotNull(typical?.let{ResultFigure(if(open.size==1)word("要付","支払額")else word("每期约","各回およそ"),Money(currency,it).display()+if(open.size>1)" × ${open.size}" else "")},
                     ResultFigure(word("总费用","手数料の合計"),if(r.bills.any{it.hasUnknownPredictedFee()})word("未知","不明")else Money(currency,open.sumOf{it.period.feeMinor}).display()),
-                    left.overdueMinor.takeIf{it!=0L}?.let{ResultFigure(word("逾期未还本金","延滞中の元金"),Money(currency,it).display(),warning=true,tag="prediction-overdue")},
-                    left.otherMinor.takeIf{it!=0L||left.overdueMinor==0L}?.let{ResultFigure(word("还完后剩","完了後の残り"),Money(currency,it).display(),warning=it!=0L,tag="prediction-remaining")}),"prediction-result")
+                    left.overdueMinor.takeIf{it>0}?.let{ResultFigure(word("逾期未还本金","延滞中の元金"),Money(currency,it).display(),warning=true,tag="prediction-overdue")},
+                    left.otherMinor.takeIf{it!=0L||left.overdueMinor<=0}?.let{ResultFigure(word("还完后剩","完了後の残り"),Money(currency,it).display(),warning=it!=0L,tag="prediction-remaining")}),"prediction-result")
             }
         }
         RecordFacts(listOf(word("账户余额","口座残高") to word("不变","変化なし")))
@@ -88,7 +88,7 @@ import com.yohaku.expensetracker.ui.theme.*
             basis.assumedPrincipalMinor?.let{assumedPrincipalFact(it,principal,currency)},
             basis.additionalFeeMinor.takeIf{it>0}?.let{word("本期追加费用","この回の追加手数料") to money(it)}))
         if(basis.minimumBasisMinor==null)Column(Modifier.testTag("prediction-basis-detail-${bill.id}")){RecordFacts(listOfNotNull(
-            (if(principal.overdueMinor>0)word("到期时的剩余本金","支払日時点の残り元金")else word("这期付完后的本金","この回の支払後の元金")) to money(basis.remainingPrincipalMinor),
+            (if(principal.balanceOnDue)word("到期时的剩余本金","支払日時点の残り元金")else word("这期付完后的本金","この回の支払後の元金")) to money(basis.remainingPrincipalMinor),
             principal.earlierFact(currency)))}
         basis.paymentSetting?.let{setting->FinancialReviewSection(word("本期的每月还款额","この回の毎月の返済額"),Modifier.testTag("pool-payment-basis-${bill.id}")){PoolPaymentSettingFacts(setting,currency)}}
         basis.segments.forEach{segment->
@@ -104,11 +104,14 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** Overdue principal of one period and of the periods before it, as the calculation behind them saw it. */
-internal data class PeriodPrincipal(val overdueMinor:Long,val earlierOverdueMinor:Long)
+internal data class PeriodPrincipal(val overdueMinor:Long,val earlierOverdueMinor:Long,val paidAfterDue:Boolean) {
+    /** The calculated balance is the one of the payment date, not the one after paying. */
+    val balanceOnDue get()=overdueMinor>0||paidAfterDue
+}
 /** A period kept from an earlier calculation ([historical]) says nothing about what the current one leaves overdue before it. */
 internal fun periodPrincipal(bill:FinancialBillEntity,input:FinancialPredictionInput,basis:FinancialCalculationBasis,historical:Boolean):PeriodPrincipal {
     val date=bill.predictedDate?:bill.date
-    return PeriodPrincipal((bill.predictedPrincipalMinor?:bill.principalMinor)?.let{input.overduePrincipal(bill.number,date,it,basis)}?:0,if(historical)0 else input.earlierOverduePrincipal(date))
+    return PeriodPrincipal((bill.predictedPrincipalMinor?:bill.principalMinor)?.let{input.overduePrincipal(bill.number,date,it,basis)}?:0,if(historical)0 else input.earlierOverduePrincipal(date),input.paidAfterDue(bill.number,date,basis))
 }
 @Composable internal fun assumedPrincipalFact(assumedMinor:Long,principal:PeriodPrincipal,currency:Currency)=
     if(principal.overdueMinor>0)word("逾期未付，不算已还","延滞中・返済済みに含めない") to Money(currency,principal.overdueMinor).display()
@@ -119,8 +122,8 @@ internal fun periodPrincipal(bill:FinancialBillEntity,input:FinancialPredictionI
 @Composable internal fun FinancialProjectionFacts(projection:FinancialPeriodProjection,input:FinancialPredictionInput,currency:Currency) {
     val basis=projection.basis
     val assumed=basis.assumedPrincipalMinor?.takeIf{basis.forecastFrom!=null}?:return
-    val principal=PeriodPrincipal(input.overduePrincipal(projection.number,projection.date,projection.principalMinor,basis),input.earlierOverduePrincipal(projection.date))
+    val principal=PeriodPrincipal(input.overduePrincipal(projection.number,projection.date,projection.principalMinor,basis),input.earlierOverduePrincipal(projection.date),input.paidAfterDue(projection.number,projection.date,basis))
     RecordFacts(listOfNotNull(
-        (if(principal.overdueMinor>0)word("按最新资料算，到期时的剩余本金","最新情報での支払日時点の残り元金")else word("按最新资料算，付完后的本金","最新情報での支払後の元金")) to Money(currency,basis.remainingPrincipalMinor).display(),
+        (if(principal.balanceOnDue)word("按最新资料算，到期时的剩余本金","最新情報での支払日時点の残り元金")else word("按最新资料算，付完后的本金","最新情報での支払後の元金")) to Money(currency,basis.remainingPrincipalMinor).display(),
         principal.earlierFact(currency),assumedPrincipalFact(assumed,principal,currency)))
 }

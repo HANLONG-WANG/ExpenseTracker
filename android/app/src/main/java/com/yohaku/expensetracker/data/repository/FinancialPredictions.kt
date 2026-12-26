@@ -15,8 +15,10 @@ import java.time.LocalDate
     val currentArrangementConfirmed:Boolean=false,val facts:FinancialPredictionFacts?=null,val projections:List<FinancialPeriodProjection> = emptyList(),val pool:FinancialPoolInput?=null,val additionalFeeUnknown:Boolean=false,val confirmationIssues:List<String> = emptyList(),val confirmationBlockedBills:List<String> = emptyList()
 )
 /** A pool numbers its bills on their own; its payments refer to the place of the date in the schedule. */
-internal fun FinancialPredictionInput.overduePrincipal(number:Int,date:String?,principalMinor:Long,basis:FinancialCalculationBasis):Long =
-    basis.overduePrincipal(if(pool==null)number else terms.paymentDates.indexOf(date)+1,principalMinor)
+private fun FinancialPredictionInput.scheduleNumber(number:Int,date:String)=if(pool==null)number else terms.paymentDates.indexOf(date)+1
+internal fun FinancialPredictionInput.overduePrincipal(number:Int,date:String,principalMinor:Long,basis:FinancialCalculationBasis):Long =
+    basis.overduePrincipal(scheduleNumber(number,date),principalMinor)
+internal fun FinancialPredictionInput.paidAfterDue(number:Int,date:String,basis:FinancialCalculationBasis)=basis.paidAfterDue(scheduleNumber(number,date),date)
 /** Overdue principal of the periods before [date], which the balance after that period still contains. */
 internal fun FinancialPredictionInput.earlierOverduePrincipal(date:String):Long =
     projections.filter{it.date<date}.fold(0L){sum,p->Math.addExact(sum,overduePrincipal(p.number,p.date,p.principalMinor,p.basis))}

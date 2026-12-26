@@ -102,6 +102,10 @@ class ReconciledScheduleTest {
         // A period paid after its last due date is neither overdue nor left over.
         val late=reconciledSchedule(10000,FinanceMode.INSTALLMENT,terms,listOf(EffectiveFinancialRule(1,rule)),known,terms.paymentDates.indices.map{SchedulePrincipalFact("late$it","2026-08-05",listOf(3333L,3333L,3334L)[it],it+1)},LocalDate.parse("2026-08-10")) as Calculation.Ready
         assertEquals(SchedulePrincipalLeft(0,0),late.value.principalLeft())
+        // Each balance is the one of the payment date and still contains what was paid afterwards.
+        assertEquals(listOf(10000L,10000L,10000L),late.value.map{it.basis.remainingPrincipalMinor})
+        assertTrue(late.value.all{it.basis.paidAfterDue(it.period.number,it.period.date.toString())&&it.basis.overduePrincipal(it.period.number,it.period.principalMinor)==0L})
+        assertFalse(before.value.first().let{it.basis.paidAfterDue(it.period.number,it.period.date.toString())})
     }
     @Test fun aFixedDailyLoanUsesRealEarlyClearingAndStillChargesInterestBeforeFullSettlement() {
         val rule=revolving.copy(mode=FinanceMode.FIXED_LOAN,loanMethod=LoanMethod.EQUAL_PRINCIPAL,loanInterest=daily.copy(includeStart=false),loanPrincipalRemainder=RemainderPlacement.LAST,allocation=AllocationOrder.FEES_FIRST)

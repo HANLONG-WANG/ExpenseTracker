@@ -173,6 +173,8 @@ internal fun FinancialCalculationBasis.overduePrincipal(number:Int,principalMino
     val paid=principalFacts.filter{it.periodNumber==number}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}
     return Math.subtractExact(Math.subtractExact(principalMinor,paid),assumed)
 }
+/** Whether principal of this period was only paid after its date; the balance of that day still contains it. */
+internal fun FinancialCalculationBasis.paidAfterDue(number:Int,date:String)=principalFacts.any{it.periodNumber==number&&it.date>date&&it.principalMinor>0}
 
 internal data class SchedulePrincipalLeft(val overdueMinor:Long,val otherMinor:Long)
 /** Splits what the schedule leaves into overdue principal and principal no listed period covers.

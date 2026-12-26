@@ -106,14 +106,15 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         FinancialFullDetails("period-amounts-${bill.id}",word("金额组成","金額の内訳"),word("本金 ","元金 ")+amount(bill.principalMinor)+" · "+word("利息费用 ","利息・手数料 ")+amount(bill.feeMinor)) {
             val principal=if(current!=null&&basis!=null)periodPrincipal(bill,current,basis,historical)else null
-            val paidOff=if((principal?.overdueMinor?:0)>0)word("到期时的剩余本金","支払日時点の残り元金")else word("付完后的本金","支払後の元金")
+            val paidOff=if(principal?.balanceOnDue==true)word("到期时的剩余本金","支払日時点の残り元金")else word("付完后的本金","支払後の元金")
             RecordFacts(listOfNotNull(word("本金","元金") to amount(bill.principalMinor),word("利息费用","利息・手数料") to amount(bill.feeMinor),
                 word("合计","合計") to (if(bill.hasUnknownPredictedFee())unknown else amount(bill.totalMinor)),
                 bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来预测","元の予測") to amount(it)+(bill.predictedDate?.takeIf{it!=bill.date}?.let{" · $it"}?:"")},
                 (word("已还本金","返済元金") to amount(outstanding.paidPrincipalMinor)).takeIf{outstanding.paidPrincipalMinor!=0L},
                 (word("已付息费","支払済みの利息・手数料") to amount(outstanding.paidFeeMinor)).takeIf{outstanding.paidFeeMinor!=0L},
                 paidOff to (basis?.let{(if(stale||manualReview)word("原预测 ","元の予測 ")else "≈ ")+amount(it.remainingPrincipalMinor)}?:word("未推算","未計算")),principal?.earlierFact(currency)),
-                info=mapOf(paidOff to word("假设还没到期的各期都按时付款得出，逾期未付的仍算在内。不是账户现在的欠款。","期日前の各回を期日どおりに支払う前提の金額で、延滞分は残っているものとして計算します。現在の残債ではありません。")))
+                info=mapOf(paidOff to if(principal?.balanceOnDue==true)word("这期到期当天的余额，之后才还的没有扣除。不是账户现在的欠款。","この回の支払日時点の残高で、その後の返済は引いていません。現在の残債ではありません。")
+                    else word("假设还没到期的各期都按时付款得出，逾期未付的仍算在内。不是账户现在的欠款。","期日前の各回を期日どおりに支払う前提の金額で、延滞分は残っているものとして計算します。現在の残債ではありません。")))
             if(plan.reconciliation()?.input?.bills?.any{it.billId==bill.id}==true)RecordFacts(listOf(word("核对后待付本金","再確認後の未払元金") to amount(outstanding.principalMinor),word("核对后待付息费","再確認後の未払利息・手数料") to amount(outstanding.feeMinor)))
             if(bill.confirmed||historical)current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it,current,currency)}
         }

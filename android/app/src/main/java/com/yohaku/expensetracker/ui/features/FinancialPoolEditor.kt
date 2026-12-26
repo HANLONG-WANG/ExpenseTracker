@@ -244,8 +244,8 @@ import java.time.LocalDate
                 YText(word("本金与利息怎么拆分，等平台确认","元金と利息の内訳は返済先の確定待ちです"),t.type.body,color=t.warm)
             }else ResultFigures(listOfNotNull(first?.let{ResultFigure(word("下次还款","次回の返済"),"≈ "+Money(c,it.totalMinor).display())},
                 ResultFigure(word("总利息费用","利息・手数料の合計"),"≈ "+Money(c,periods.sumOf{it.period.feeMinor}).display()),
-                left.overdueMinor.takeIf{it!=0L}?.let{ResultFigure(word("逾期未还本金","延滞中の元金"),Money(c,it).display(),warning=true,tag="pool-overdue")},
-                if(left.otherMinor==0L&&left.overdueMinor!=0L)null else if(left.otherMinor==0L)ResultFigure(word("预计还清","完済予定"),periods.lastOrNull{it.period.totalMinor>0}?.period?.date?.let{"${it.year}/${it.monthValue}"}?:"—",tag="pool-remaining")
+                left.overdueMinor.takeIf{it>0}?.let{ResultFigure(word("逾期未还本金","延滞中の元金"),Money(c,it).display(),warning=true,tag="pool-overdue")},
+                if(left.otherMinor==0L&&left.overdueMinor>0)null else if(left.otherMinor==0L)ResultFigure(word("预计还清","完済予定"),periods.lastOrNull{it.period.totalMinor>0}?.period?.date?.let{"${it.year}/${it.monthValue}"}?:"—",tag="pool-remaining")
                 else ResultFigure(word("${periods.size} 期后还剩","${periods.size} 回後の残り"),Money(c,left.otherMinor).display(),warning=true,tag="pool-remaining")),"pool-result")
         }
     }
