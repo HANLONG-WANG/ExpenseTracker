@@ -41,7 +41,7 @@ internal fun CashTimelineItem.isPaymentRequest()=isDebtDebit && (needsFunding ||
                 YText(title,13,bold=true)
                 content()
             }else Row(Modifier.padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                YText(title,13,Modifier.weight(.8f),bold=true)
+                YText(title,13,Modifier.weight(.8f),bold=true,balanced=true)
                 Column(Modifier.weight(1.2f),verticalArrangement=Arrangement.spacedBy(4.dp),content=content)
             }
         }

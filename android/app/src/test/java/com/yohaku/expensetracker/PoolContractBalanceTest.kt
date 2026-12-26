@@ -105,10 +105,73 @@ class PoolContractBalanceTest {
             s.copy(repayments=s.repayments.map{it.copy(paymentType=RepaymentType.SETTLEMENT.name)})}
         assertTrue(paid(186062).billOutstanding(bill).settled)
         val input=Json.decodeFromString<FinancialPredictionInput>(f.plans.single().termsJson!!)
-        fun shares(s:BookSnapshot)=input.withSettlementShare(s,f.copy(repayments=s.repayments,repaymentAllocations=s.repaymentAllocations),"payoff","2026-12-20").pool!!.unallocatedShares
+        fun shares(s:BookSnapshot)=input.withSettlementShare(s,f.copy(repayments=s.repayments,repaymentAllocations=s.repaymentAllocations),"payoff").pool!!.unallocatedShares
         assertEquals(mapOf("payoff" to 186062L),shares(paid(186062)))
         // Only the exact rest of the pool is assigned without asking.
         assertTrue(shares(paid(180000)).isEmpty())
+    }
+
+    @Test fun historicalSettlementExcludesTheEditedPaymentAndLaterDebt() {
+        val effective="2026-12-10"
+        val later=contract("later",50000,"2026-12-15")
+        val ledger=ledger(first,later).repay("edit",effective,10000,0).repay("laterPayment","2026-12-18",1000,0)
+        val credit=PostingEntity("b","edit:cleared","edit",loan.id,-10000,"JPY",effective)
+        val paid=ledger.copy(postings=ledger.postings+credit,storedPostings=ledger.storedPostings+credit)
+        val f=saved(paid,mapOf("edit" to 10000L,"laterPayment" to 1000L))
+        val (book,graph)=paid.withoutRepayment(f,"edit")
+        val rows=book.statementRows(graph,graph.plans,emptySet(),effective)
+        val settlement=book.poolSettlement(graph,loan.id,rows,effective)!!
+        assertEquals(186062L,settlement.principalMinor)
+        assertEquals(235062L,book.poolSettlement(graph,loan.id,rows,"2026-12-20")!!.principalMinor)
+        val edited=paid.repay("edit","2026-12-19",186062,0).let{result->
+            result.copy(repayments=result.repayments.map{if(it.eventId=="edit")it.copy(paymentType="SETTLEMENT",clearingDate=effective)else it})
+        }
+        val input=Json.decodeFromString<FinancialPredictionInput>(f.plans.single().termsJson!!)
+        assertEquals(mapOf("edit" to 186062L,"laterPayment" to 1000L),input.withSettlementShare(edited,f,"edit").pool!!.unallocatedShares)
+    }
+
+    @Test fun contractOnlyPaymentAfterTransferBlocksAutomaticPayoffFromItsClearingDate() {
+        val fixed=contract("fixed",10000,"2026-12-01","FIXED_LOAN")
+        val s=ledger(fixed).repay("partial","2026-12-12",3000,0,listOf(share("partial",null,fixed.id,3000,0)))
+        val input=FinancialPredictionInput(loan.id,"月々の返済",FinanceMode.CREDIT_LINE,terms,planId="pool",
+            pool=FinancialPoolInput(0,PoolSourceDate.TRANSACTION))
+        val original=FinancialPlanEntity("b","old",loan.id,"原契約",fixed.mode,"EVENT",fixed.id,"JPY",10000,true,0)
+        val baseline=FinancialArrangementBaseline(10000,fixed.date,listOf(original.id),fixed.id,emptyList(),emptyList(),emptyList(),0)
+        for(merged in listOf(true,false)){
+            val member=original.copy(id="member",mode=input.mode.name,origin=if(merged)"POOL_MEMBER" else "POOL_RETAINED")
+            val change=FinancialArrangementInput(original.id,"移行",input.mode,terms,null,mergePoolId=input.planId.takeIf{merged})
+            val arrangement=FinancialArrangementEntity("b","move",original.id,member.id,"2026-12-05","2026-12-05T00:00:00Z",
+                10000,0,"RETAIN",false,Json.encodeToString(baseline),Json.encodeToString(change),"{}",0)
+            val f=graph(s,input).let{it.copy(plans=it.plans+original+member,arrangements=listOf(arrangement))}
+            assertEquals(10000L,s.poolSettlement(f,loan.id,emptyList(),"2026-12-11")!!.principalMinor)
+            assertNull(s.poolSettlement(f,loan.id,emptyList(),"2026-12-12"))
+            assertTrue("arrangement.allocateClearing" in currentPoolFacts(s,f,input,"2026-12-20"){null}.issues)
+        }
+    }
+
+    @Test fun largerForecastAfterNewBorrowingDoesNotHideHistoricalPrincipalOrTakeItsPayment() {
+        val s=ledger(contract("later",50000,"2026-12-15"))
+        val input=FinancialPredictionInput(loan.id,"月々の返済",FinanceMode.CREDIT_LINE,terms,planId="pool",
+            pool=FinancialPoolInput(5000,PoolSourceDate.TRANSACTION))
+        val f=graph(s,input).copy(bills=listOf(bill.copy(predictedPrincipalMinor=20000,predictedTotalMinor=21533)))
+        val rows=s.statementRows(f,f.plans,emptySet(),"2026-12-20")
+        val payoff=s.poolSettlement(f,loan.id,rows,"2026-12-10")!!
+        assertEquals(5000L,payoff.principalMinor)
+        assertTrue(payoff.split(50,0).isEmpty())
+        val paid=s.repay("payoff","2026-12-10",5000,50).let{it.copy(repayments=it.repayments.map{p->p.copy(paymentType="SETTLEMENT")})}
+        assertEquals(mapOf("payoff" to 5000L),input.withSettlementShare(paid,f,"payoff").pool!!.unallocatedShares)
+    }
+
+    @Test fun changingTheContractOfAPrincipalAllocationRequiresANewShare() {
+        val second=contract("second",50000,"2026-12-10")
+        fun paid(contract:String,interest:Long)=ledger(first,second).repay("pay","2026-12-12",10000,interest,
+            listOf(share("pay",null,contract,4000,interest)))
+        val f=saved(paid(first.id,0),mapOf("pay" to 6000L))
+        val interestOnly=paid(first.id,100)
+        assertEquals(0L,interestOnly.repaymentPrincipalNeedingAllocation(f,loan.id))
+        val moved=paid(second.id,100)
+        assertEquals(6000L,moved.repaymentPrincipalNeedingAllocation(f,loan.id))
+        assertEquals("pool.repaymentShare",poolPredictionIssue(moved,f,f.plans.single(),true))
     }
 
     @Test fun declaredPoolPrincipalStaysDeclaredWhileThatPaymentIsUnchanged() {

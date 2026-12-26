@@ -117,6 +117,90 @@ class StatementReviewStorageTest {
         assertEquals("$out:from",decisions.single().postingId)
         assertTrue(after.reviewStatements(db.fileWorkflowDao().statements(book).first(),decisions).first().decisions.single().active)
     }
+    @Test fun matchingRefundToStatementAdjustsOnlyTheAmountCredited()=runBlocking {
+        val purchase=repo.saveEntry(book,draft())
+        val full=Money(Currency.JPY,1000)
+        val refund=repo.saveRefund(book,RefundInput(purchase,full,account,full,full,"2026-10-14",true))
+        val source=file("950").let{it.copy(rows=listOf(it.rows.single().copy(direction="in")))}
+        save(source)
+        val row=source.rows.single().row_id
+        val posting=state().storedPostings.single{it.eventId==refund}.id
+        val review=repo.previewStatementActions(book,source.file_id,listOf(
+            StatementAction.Amount(row,posting),StatementAction.Associate(row,posting)))
+        assertTrue(repo.commitStatementActions(review))
+        val saved=state()
+        assertEquals(1000L,saved.eventById.getValue(refund).amountMinor)
+        assertEquals(950L,saved.eventById.getValue(refund).baseMinor)
+        assertEquals(950L,saved.settlementByEvent.getValue(refund).accountMinor)
+        assertEquals(950L,saved.postings.single{it.eventId==refund}.deltaMinor)
+    }
+    private suspend fun addReceipt(event:String,name:String):String {
+        val receipt=repo.id();val image=repo.id();val attachment=repo.id()
+        listOf(image,attachment).forEach{repo.dao.putFile(FileBlobEntity(book,it,it,name,"image/jpeg",1,"hash"))}
+        repo.dao.putAttachments(listOf(AttachmentLinkEntity(book,repo.id(),event,attachment)))
+        repo.dao.putReceipt(ReceiptEntity(book,receipt,event))
+        repo.dao.putReceiptImages(listOf(ReceiptImageEntity(book,receipt,1,0,image)))
+        val item=ReceiptItem(repo.id(),listOf(image),emptyList(),name=name,line_amount="500")
+        repo.saveDirectReceiptItems(book,receipt,null,ReceiptItemsRecord(event,receipt,1,1,"JPY",listOf(image),listOf(item),emptyList(),true,emptyList()))
+        return image
+    }
+    @Test fun localEditAfterRemovingLastReceiptImageKeepsProductsWithoutSourceLinks()=runBlocking {
+        val event=repo.saveEntry(book,draft())
+        addReceipt(event,"商品")
+        repo.saveEntry(book,draft(event).copy(mediaInitialized=true))
+        val receipt=state().receipts.single()
+        val doc=requireNotNull(db.fileWorkflowDao().itemsForReceipt(book,receipt.id))
+        val record=FileProtocols.json.decodeFromString<ReceiptItemsRecord>(doc.recordJson)
+        repo.editReceiptItems(book,receipt.id,doc.revision,record.copy(items=listOf(record.items.single().copy(name="手工修改"))))
+        val updated=requireNotNull(db.fileWorkflowDao().itemsForReceipt(book,receipt.id))
+        val result=FileProtocols.json.decodeFromString<ReceiptItemsRecord>(updated.recordJson)
+        assertEquals("手工修改",result.items.single().name)
+        assertTrue(result.image_ids.isEmpty()&&result.items.single().image_ids.isEmpty())
+        assertFalse(result.complete);assertEquals(receipt.revision,result.receipt_revision)
+    }
+    @Test fun transferKeepsEditableProductsAfterAllSourceImagesWereRemoved()=runBlocking {
+        val cash=repo.saveAccount(book,"現金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        val category=repo.saveCategory(book,"収入",EntryKind.INCOME,null)
+        val out=repo.saveEntry(book,draft())
+        val received=repo.saveEntry(book,EntryDraft(kind=EntryKind.INCOME,accountId=cash,categoryId=category,amount="1000",date="2026-10-15"))
+        addReceipt(out,"出金")
+        repo.saveEntry(book,draft(out).copy(mediaInitialized=true))
+        val s=state()
+        val merged=s.withTransferCounterpart(s.convertedTransferDraft(s.eventById.getValue(received)),s.eventById.getValue(out))
+        assertEquals(received,repo.commitEntryReview(book,repo.previewEntry(book,merged)))
+        val receipt=requireNotNull(repo.dao.receipt(book,received))
+        val document=requireNotNull(db.fileWorkflowDao().itemsForReceipt(book,receipt.id))
+        val record=FileProtocols.json.decodeFromString<ReceiptItemsRecord>(document.recordJson)
+        assertTrue(record.image_ids.isEmpty());assertFalse(record.complete)
+        assertEquals("出金",record.items.single().name);assertTrue(record.items.single().image_ids.isEmpty())
+        repo.editReceiptItems(book,receipt.id,document.revision,record.copy(issues=listOf("確認")))
+        assertEquals(document.revision+1,db.fileWorkflowDao().itemsForReceipt(book,receipt.id)?.revision)
+    }
+    @Test fun transferKeepsBothReceiptsAndProductsAfterPurge()=runBlocking {
+        val cash=repo.saveAccount(book,"現金",AccountType.CASH,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        val category=repo.saveCategory(book,"収入",EntryKind.INCOME,null)
+        val out=repo.saveEntry(book,draft())
+        val received=repo.saveEntry(book,EntryDraft(kind=EntryKind.INCOME,accountId=cash,categoryId=category,amount="1000",date="2026-10-15"))
+        val outgoing=addReceipt(out,"出金");val incoming=addReceipt(received,"入金")
+        val s=state()
+        val draft=s.convertedTransferDraft(s.eventById.getValue(received)).copy(mediaInitialized=true,
+            attachmentIds=s.entryAttachments(received).map{it.id},receiptFileIds=listOf(incoming))
+        val merged=s.withTransferCounterpart(draft,s.eventById.getValue(out))
+        assertEquals(listOf(incoming),repo.previewEntry(book,s.withTransferCounterpart(merged,null)).change.media!!.receiptImages)
+        val preview=repo.previewEntry(book,merged)
+        assertEquals(received,repo.commitEntryReview(book,preview))
+        val purge=repo.previewEntryLifecycle(book,out,EntryLifecycleOperation.PURGE)
+        assertEquals(0,purge.fileCount)
+        assertTrue(repo.commitEntryLifecycle(purge))
+        val after=state()
+        assertEquals(2,after.entryAttachments(received).size)
+        assertEquals(listOf(incoming,outgoing),after.entryReceiptImages(received).map{it.id})
+        val receipt=after.receipts.single()
+        assertEquals("SORTED",receipt.status)
+        val items=FileProtocols.json.decodeFromString<ReceiptItemsRecord>(db.fileWorkflowDao().items(book).first().single().recordJson)
+        assertEquals(received,items.record_id);assertEquals(receipt.id,items.receipt_id)
+        assertEquals(setOf("出金","入金"),items.items.map{it.name}.toSet())
+    }
     @Test fun exactReservationsAndBookAccountDirectionAndPreviewRaceAreEnforced()=runBlocking {
         val event=repo.saveEntry(book,draft())
         val exact=file("1000");save(exact)
@@ -133,6 +217,32 @@ class StatementReviewStorageTest {
         try{repo.previewStatementDifference(book,other.file_id,other.rows.single().row_id,foreign.postingId,"");fail("cross account")}catch(_:IllegalArgumentException){}
         assertTrue(db.fileWorkflowDao().decisions(book).first().isEmpty())
     }
+    @Test fun occurrenceDraftIsRecheckedBeforeStatementCommit()=runBlocking {
+        val single=file("1000")
+        val row=single.rows.single()
+        val other=row.copy(row_id=repo.id(),date="2026-10-15")
+        val source=single.copy(rows=listOf(row,other));save(source)
+        repo.saveRecurrence(book,RecurrenceInput("月费",account,category,Money(Currency.JPY,1000),null,false,RecurrenceFrequency.MONTHLY,row.date))
+        val bill=state().pendingOccurrences().single()
+        val seed=StatementSupplementSeed(book,account,row,EntryKind.EXPENSE,row.date,row.date,batchId=source.file_id)
+        val add=StatementAction.Add(seed,category,occurrence=bill.id)
+        val duplicate=add.copy(seed=seed.copy(row=other,occurredDate=other.date,postedDate=other.date))
+        try {
+            repo.previewStatementActions(book,source.file_id,listOf(add,duplicate))
+            fail("A payment was assigned twice")
+        }catch(e:StatementActionFailure){assertEquals(duplicate,e.action)}
+        val initial=repo.previewStatementActions(book,source.file_id,listOf(add))
+        assertNull(initial.basis.paymentDraft)
+        repo.saveDraft(book,state().occurrencePaymentDraft(bill))
+        assertFalse(repo.commitStatementActions(initial))
+        assertTrue(state().draft.isOccurrencePaymentDraft(bill.id))
+        val refreshed=repo.previewStatementActions(book,source.file_id,listOf(add))
+        assertTrue(refreshed.basis.paymentDraft.isOccurrencePaymentDraft(bill.id))
+        assertTrue(repo.commitStatementActions(refreshed))
+        assertNull(state().draft)
+        assertEquals(state().visibleEvents.single().id,state().occurrences.single().eventId)
+    }
+
     @Test fun supplementalPostingReopensItsBankPostingDate()=runBlocking {
         val occurred="2026-10-14";val posted="2026-10-16"
         val source=file("950").let{it.copy(from=occurred,to=occurred,date_basis="occurred_date",

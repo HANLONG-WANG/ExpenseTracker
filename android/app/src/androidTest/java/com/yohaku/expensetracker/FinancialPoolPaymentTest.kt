@@ -35,11 +35,14 @@ class FinancialPoolPaymentTest {
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         try {
             val r=LedgerRepository(db,clock);val x=fixture(r,opening=0)
+            r.commitManualFinancialPlan(r.previewManualFinancialPlan(x.b,ManualFinancialPlanInput(x.card,"別の請求",FinanceMode.SINGLE,
+                listOf(KnownBillInput("2026-11-05",500,500,0,null)))))
             val review=r.previewPoolPaymentChange(x.b,PoolPaymentChangeInput(x.pool,"2026-10-25",
                 RevolvingPaymentSetting("2026-11-05",PaymentMethod.TOTAL_PAYMENT,600),0))
             val comparison=requireNotNull(review.comparison)
             assertTrue(comparison.original.isEmpty()&&comparison.proposed.isEmpty())
             assertEquals("2027-03-05",comparison.fundingThrough)
+            assertTrue(comparison.fundingUnassigned)
             assertEquals(x.pool,r.commitPoolPaymentChange(review,clock.instant().toString(),true))
         }finally{db.close()}
     }

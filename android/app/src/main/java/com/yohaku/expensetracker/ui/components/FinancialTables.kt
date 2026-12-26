@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
@@ -75,16 +77,17 @@ internal data class FinancialComparisonLine(val date:String,val before:String,va
     }
 }
 
-@Composable internal fun FinancialPeriodRow(number:Int,date:String,amount:String,status:String,tag:String,onOpen:()->Unit) {
+@Composable internal fun FinancialPeriodRow(number:Int,date:String,amount:String,status:String,tag:String,onOpen:()->Unit,expanded:Boolean?=null) {
     val t=LocalYohaku.current
-    Column(Modifier.fillMaxWidth().testTag(tag).clickable(role=Role.Button,onClick=onOpen).drawBehind {
+    val state=expanded?.let{if(it)word("已展开","展開中")else word("已收起","折りたたみ")}
+    Column(Modifier.fillMaxWidth().testTag(tag).semantics{if(state!=null)stateDescription=state}.clickable(role=Role.Button,onClick=onOpen).drawBehind {
         if(t.id!="objects")drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())
     }.padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             if(t.id=="journal")YText(number.toString(),t.type.label,Modifier.width(22.dp),color=t.accent,number=true)
             YText(date,t.type.body,Modifier.weight(1f).then(if(t.id=="objects")Modifier.background(t.soft,RoundedCornerShape(5.dp)).padding(6.dp)else Modifier),number=true)
             YText(amount,16,number=true)
-            YText("›",16,color=t.accent)
+            if(expanded==null)YText("›",16,color=t.accent)else OpenMark(expanded)
         }
         YText((if(t.id!="journal")word("第${number}期","第${number}回")+" · "else "")+status,t.type.label,color=t.muted)
     }

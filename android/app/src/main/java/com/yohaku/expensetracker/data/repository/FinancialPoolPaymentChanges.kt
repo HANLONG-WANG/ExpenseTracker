@@ -57,15 +57,23 @@ private fun LedgerRepository.poolPaymentComparison(state:FinancialReviewState,ol
     val first=(original+proposed).filter{it.date>=input.setting.fromPaymentDate&&it.totalMinor>0}.minOfOrNull{it.date}
     val through=maxOf(LocalDate.now(clock),LocalDate.parse((prediction.input.terms.paymentDates+original.map{it.date}+proposed.map{it.date}).max()))
     val stale=f.plans.filter{financialPredictionStale(s,f,it)}.map{it.id}.toSet()
-    val before=s.cashTimeline(f,LocalDate.now(clock),through,stale,input.referenceRates).accountRisks()
-    val after=s.cashTimeline(next,LocalDate.now(clock),through,stale-old.id,input.referenceRates).accountRisks()
-    val funding=before.map{a->val b=after.first{it.opening.account.id==a.opening.account.id};ArrangementFundingAccount(a.opening.account.id,a.opening.account.currency,a.maximumGapMinor,b.maximumGapMinor,a.includingIncomeGapMinor,b.includingIncomeGapMinor,a.firstRiskDate,b.firstRiskDate,a.estimated||b.estimated)}
+    val before=s.cashTimeline(f,LocalDate.now(clock),through,stale,input.referenceRates)
+    val after=s.cashTimeline(next,LocalDate.now(clock),through,stale-old.id,input.referenceRates)
+    val steps=before.steps+after.steps
+    val afterRisks=after.accountRisks().associateBy{it.opening.account.id}
+    val funding=before.accountRisks().map{a->
+        val id=a.opening.account.id
+        val b=afterRisks.getValue(id)
+        val estimated=a.estimated||b.estimated||steps.any{it.item.accountId==id&&it.item.referenceRate!=null}
+        ArrangementFundingAccount(id,a.opening.account.currency,a.maximumGapMinor,b.maximumGapMinor,a.includingIncomeGapMinor,b.includingIncomeGapMinor,a.firstRiskDate,b.firstRiskDate,estimated)
+    }
+    val unassigned=steps.any{row->!row.item.incoming&&row.item.accountId !in afterRisks}
     val oldFees=original.map{it.feeMinor}.knownTotal();val newFees=proposed.map{it.feeMinor}.knownTotal()
     val residual=(prediction.calculation as Calculation.Ready).value.lastOrNull()?.basis?.remainingPrincipalMinor?:0
     val oldInput=json.decodeFromString<FinancialPredictionInput>(old.termsJson!!)
     val originalResidual=oldInput.projections.lastOrNull()?.basis?.remainingPrincipalMinor?:0
     return FinancialArrangementComparison(original,proposed,first,first?.let{d->subtractExact(original.filter{it.date<=d}.sumOf{it.totalMinor},proposed.filter{it.date<=d}.sumOf{it.totalMinor})},oldFees,newFees,
-        if(old.complete&&prediction.plan.complete&&!input.feeIncludedInRetained&&oldFees!=null&&newFees!=null)subtractExact(newFees,oldFees)else null,originalResidual,residual,funding,through.toString(),(original+proposed).any{it.paymentAccountId==null},input.referenceRates,originalComplete=old.complete,proposedComplete=prediction.plan.complete)
+        if(old.complete&&prediction.plan.complete&&!input.feeIncludedInRetained&&oldFees!=null&&newFees!=null)subtractExact(newFees,oldFees)else null,originalResidual,residual,funding,through.toString(),unassigned,steps.mapNotNull{it.item.referenceRate}.distinct(),originalComplete=old.complete,proposedComplete=prediction.plan.complete)
 }
 
 suspend fun LedgerRepository.commitPoolPaymentChange(review:PoolPaymentChangeReview,appliedAt:String,platformConfirmed:Boolean,exceptionAccepted:Boolean=false):String?=db.withTransaction {

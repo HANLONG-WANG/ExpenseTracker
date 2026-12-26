@@ -48,7 +48,7 @@ import com.yohaku.expensetracker.ui.theme.*
         }
     }
     val frame=when(t.id) {
-        "magazine"->Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx());drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
+        "magazine"->Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
         "journal"->Modifier.background(Color(0xfffff8e7)).drawBehind{
             drawRect(t.line,style=Stroke(1.dp.toPx(),pathEffect=paperDash()))
             drawRect(Color(0x90c6c3a5),Offset(size.width/2-27.dp.toPx(),-6.dp.toPx()),androidx.compose.ui.geometry.Size(54.dp.toPx(),13.dp.toPx()))

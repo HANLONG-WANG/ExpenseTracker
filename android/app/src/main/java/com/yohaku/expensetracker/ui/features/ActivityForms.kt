@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -41,9 +42,40 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     val review=rememberFormReview(s)
     val busy by vm.busy.collectAsStateWithLifecycle()
     fun input()=ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},categoryValues.filterValues{it.isNotBlank()}.mapValues{Money.parse(it.value,currency)},excluded,old?.ended==true,old?.id)
-    YSheet(if(old==null)word("新活动","新しいシーン") else word("编辑活动","シーンを編集"),onDismiss) {
+    var confirmation by remember{mutableStateOf<ActivityReview?>(null)}
+    val scroll=rememberScrollState()
+    fun save(approved:ActivityReview?=null) {
+        var saved:String?=null
+        vm.execute({
+            confirmation=null
+            saved?.let{id->vm.haptic(Haptic.Done);onDismiss();if(old==null)vm.navigate("life/$id")}?:vm.haptic(Haptic.Warning)
+        }) {
+            val value=input()
+            val committed=review.save({vm.repository.previewActivity(s.book.id,value)},{it.snapshot}){actual->
+                // A newly arrived bill must also go through the withdrawal confirmation.
+                if(actual.withdrawn!=approved?.withdrawn.orEmpty())false
+                else vm.repository.commitActivity(actual).also{if(it)saved=actual.activity.id}
+            }
+            if(committed&&value.ended)vm.reminders?.rebuildSafely(false)
+        }
+    }
+    confirmation?.let{value->
+        val cancel={if(!busy)confirmation=null}
+        YSheet(word("更改活动日期","シーンの期間を変更"),cancel,danger=true) {
+            ConsequenceList(listOf(withdrawalLabel(value.withdrawn.size)))
+            ActivityWithdrawals(value)
+            ActivityBudgetChanges(value)
+            YButton(word("撤下并保存","取り下げて保存"),{save(value)},Modifier.testTag("activity-confirm-withdraw"),primary=true,enabled=!busy,danger=true)
+            YButton(word("取消","キャンセル"),cancel)
+        }
+        return
+    }
+    val targets=remember{FormTargets()}
+    val nameLabel=word("活动名称","シーン名")
+    val gaps=listOfNotNull(FormGap("name",nameLabel).takeIf{name.isBlank()})
+    YSheet(if(old==null)word("新活动","新しいシーン") else word("编辑活动","シーンを編集"),onDismiss,scroll) {
         if(old?.ended==true)YText(word("已结束","終了"),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
-        YField(word("活动名称","シーン名"),name,{name=it})
+        YField(nameLabel,name,{name=it},targets.at("name"))
         YDateFields(listOf(YDateField("start",word("开始日期","開始日"),start),YDateField("end",word("结束日期","終了日"),end)),dateOwner,{dateOwner=it},{id,value->
             // Moving one end past the other keeps the range valid instead of leaving an error to fix.
             if(id=="start"){start=value;if(end<value)end=value} else {end=value;if(start>value)start=value}
@@ -51,18 +83,41 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         YField(word("总预算","総予算")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="activity-budget")
         ActivityCategoryBudgetEditor(s,categoryValues,{categoryValues=it},amount,pickerOpen,{pickerOpen=it},focusCategory,{focusCategory=it})
         YToggle(word("不计入月预算","月予算に含めない"),excluded,{excluded=it},info=word("开启后，这个活动的消费不占用各月预算和分类预算，但仍会出现在分析和资产里。","オンにすると、このシーンの支出は各月の予算とカテゴリ予算に数えません。分析と資産には反映されます。"))
-        val changes=old?.let{runCatching{s.prepareActivity(input(),it.id).months}.getOrNull()}.orEmpty().filter{(before,after)->before.spentMinor!=after.spentMinor}
-        if(changes.isNotEmpty())RecordFacts(changes.map{(before,after)->monthName(before.month)+word("预算已用","の予算使用額") to shift(Money(currency,before.spentMinor).display(),Money(currency,after.spentMinor).display())},audit=true)
+        val preview=old?.let{runCatching{s.prepareActivity(input(),it.id)}.getOrNull()}
+        if(preview!=null)ActivityBudgetChanges(preview)
         FormChangedNote(review)
+        FormGapHint(gaps,targets)
         YButton(if(old==null)word("创建","作成") else word("保存","保存"),{
-            var saved:String?=null
-            vm.execute({saved?.let{id->vm.haptic(Haptic.Done);onDismiss();if(old==null)vm.navigate("life/$id")}?:vm.haptic(Haptic.Warning)}) {
-                val value=input()
-                var id=""
-                if(review.save({vm.repository.previewActivity(s.book.id,value)},{it.snapshot}){id=it.activity.id;vm.repository.commitActivity(it)})saved=id
-            }
-        },Modifier.testTag("activity-save"),primary=true,enabled=!busy)
+            if(preview!=null&&preview.withdrawn.isNotEmpty())confirmation=preview else save()
+        },Modifier.testTag("activity-save"),primary=true,enabled=!busy&&gaps.isEmpty())
     }
+}
+
+@Composable private fun withdrawalLabel(count:Int)=word("撤下期间外的 $count 笔待付","期間外の支払予定 $count 件を取り下げ")
+
+@Composable private fun ActivityWithdrawals(review:ActivityReview) {
+    if(review.withdrawn.isEmpty())return
+    YList {
+        review.withdrawn.sortedBy{it.scheduledDate}.forEach{o->
+            val amount=o.amountMinor?.let{(if(o.estimated)"≈ " else "")+Money(Currency.valueOf(o.currency),it).display()}
+            YListRow(o.name,Modifier.testTag("activity-withdraw-${o.id}"),note=o.scheduledDate,value=amount?:word("金额未定","金額未定"))
+        }
+    }
+}
+
+@Composable private fun ActivityBudgetChanges(review:ActivityReview) {
+    val changes=review.months.flatMap{(before,after)->
+        val month=trendLabel(before.month)
+        fun amount(minor:Long)=Money(before.currency,minor).display()
+        val japanese=LocalLanguage.current=="ja"
+        fun reserved(s:BookSnapshot)=s.budgetHeadline(before.month).let{pendingLabel(before.currency,it.knownReserveMinor,it.unknownCount,japanese)}
+        listOfNotNull(
+            if(before.spentMinor!=after.spentMinor)month+word("预算已用","の予算使用額") to shift(amount(before.spentMinor),amount(after.spentMinor)) else null,
+            if(before.reserveMinor!=after.reserveMinor||before.pendingCount!=after.pendingCount||before.activityReserveMinor!=after.activityReserveMinor)
+                month+word("预算预留","の予算確保額") to shift(reserved(review.snapshot),reserved(review.after)) else null
+        )
+    }
+    if(changes.isNotEmpty())RecordFacts(changes,audit=true)
 }
 
 /** Ending cannot be undone, so it is always its own confirmation, with what it releases and withdraws. */
@@ -82,10 +137,11 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         ConsequenceList(listOfNotNull(
             word("结束后不能重新开启","終了すると再開できません"),
             held.takeIf{it>0}?.let{word("释放预留 ","確保を解放 ")+Money(currency,it).display()},
-            rules.takeIf{it>0}?.let{word("停止 $it 条固定支出，期间内的照常提醒","固定費 $it 件を停止（期間内の分は通常どおり）")},
-            value.withdrawn.size.takeIf{it>0}?.let{word("撤下期间外的 $it 笔待付","期間外の支払予定 $it 件を取り下げ")},
+            rules.takeIf{it>0}?.let{word("$it 条固定支出仅在活动期间内生效","固定費 $it 件はシーンの期間内のみ有効です")},
+            value.withdrawn.size.takeIf{it>0}?.let{withdrawalLabel(it)},
             word("期间内的支出仍可补记","期間内の支出はあとから記録できます")
         ))
+        ActivityWithdrawals(value)
         YButton(word("结束活动","シーンを終了"),{
             var saved=false
             vm.execute({if(saved){vm.haptic(Haptic.Done);onDismiss()} else vm.haptic(Haptic.Warning)}) {
@@ -118,7 +174,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     var name by rememberSaveable{mutableStateOf("")}
     YSheet(word("添加朋友","友達を追加"),onDismiss) {
         if(available.isNotEmpty())FlowRow(horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            available.forEach{f->YChip(f.name,f.id in selected,{selected=if(f.id in selected)selected-f.id else selected+f.id},Modifier.testTag("friend-choice-${f.id}"))}
+            available.forEach{f->YToggleChip(f.name,f.id in selected,{selected=if(f.id in selected)selected-f.id else selected+f.id},Modifier.testTag("friend-choice-${f.id}"),avatar=true)}
         }
         YField(word("新朋友的名字","新しい友達の名前"),name,{name=it})
         YButton(word("添加","追加"),{
@@ -256,7 +312,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     val t=LocalYohaku.current
     YText(word("和谁分","誰と分ける？"),t.type.label,color=t.muted)
     FlowRow(Modifier.fillMaxWidth(),itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-        friends.forEach{f->YChip(f.name,f.id in selected,{val add=f.id !in selected;onFriends(if(add)selected+f.id else selected-f.id);if(!add&&weights["__tail"]==f.id)onWeights(weights-"__tail")},Modifier.testTag("split-friend-${f.id}"))}
+        friends.forEach{f->YToggleChip(f.name,f.id in selected,{val add=f.id !in selected;onFriends(if(add)selected+f.id else selected-f.id);if(!add&&weights["__tail"]==f.id)onWeights(weights-"__tail")},Modifier.testTag("split-friend-${f.id}"),avatar=true)}
         onAddFriend?.let{AddFriendLink("split-add-friend",it)}
     }
     YText(word("怎么分","分け方"),t.type.label,color=t.muted)
@@ -314,23 +370,23 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
     YSheet(word("朋友付的","友達の支払"),onDismiss,scroll,info=word("只记你和朋友之间谁替谁付了多少，不算你的消费，也不动你的账户。","友達との間で誰がいくら負担したかだけを記録し、あなたの支出にも口座にも影響しません。")) {
         YText(word("谁付的","誰が払った？"),t.type.label,color=t.muted)
-        FlowRow(Modifier.fillMaxWidth(),itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            friends.forEach{f->YChip(f.name,f.id==payer,{payer=f.id;if(f.id !in selected)selected=selected+f.id},Modifier.testTag("treat-payer-${f.id}"))}
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(),itemVerticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            friends.forEach{f->YRadioChip(f.name,f.id==payer,{payer=f.id;if(f.id !in selected)selected=selected+f.id},Modifier.testTag("treat-payer-${f.id}"),avatar=true)}
             AddFriendLink("payer-add-friend"){adding="payer"}
         }
         YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it},numeric=true,inputTag="treat-amount")
         YSelect(word("币种","通貨"),currencyName,Currency.entries.map{it.name to it.name},{currencyName=it},columns=2)
-        if(currency!=base)YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")
         TreatSplitFields(s,activity.id,currency,selected,TreatSplitMode.valueOf(mode),weights,{selected=it},{mode=it.name},{weights=it},runCatching{Money.parse(amount,currency)}.getOrNull(),treatId){adding="split"}
+        if(currency!=base)YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")
         YField(word("这次是什么","何の支払？"),name,{name=it})
         YDateFields(listOf(YDateField("date",word("日期","日付"),date)),dateOwner,{dateOwner=it},{_,value->date=value})
         val after=runCatching{s.previewTreatBalances(input())}.getOrNull()
         if(after!=null) {
             val before=s.friendBalances(activity.id).associate{it.friend.id to it.difference}
             val changes=after.filter{it.difference!=(before[it.friend.id]?:0L)}
-            fun side(difference:Long,mine:String,theirs:String,even:String)=if(difference==0L)even else (if(difference>0)mine else theirs)+Money(base,abs(difference)).display()
-            val mine=word("你多付 ","あなたが多く ");val theirs=word("对方多付 ","相手が多く ");val even=word("平衡","差額なし")
-            if(changes.isNotEmpty())RecordFacts(changes.map{b->b.friend.name to side(before[b.friend.id]?:0L,mine,theirs,even)+" → "+side(b.difference,mine,theirs,even)},audit=true)
+            val mine=word("你多付 ","あなたが多く負担 ");val theirs=word("对方多付 ","相手が多く負担 ");val even=word("平衡","差額なし")
+            fun side(difference:Long)=keepTogether(if(difference==0L)even else (if(difference>0)mine else theirs)+Money(base,abs(difference)).display())
+            if(changes.isNotEmpty())RecordFacts(changes.map{b->b.friend.name to side(before[b.friend.id]?:0L)+" → "+side(b.difference)},audit=true)
         }
         FormChangedNote(review)
         YButton(word("保存","保存"),{var saved=false;vm.execute({if(saved){vm.haptic(Haptic.Done);onDismiss()} else vm.haptic(Haptic.Warning)}) {

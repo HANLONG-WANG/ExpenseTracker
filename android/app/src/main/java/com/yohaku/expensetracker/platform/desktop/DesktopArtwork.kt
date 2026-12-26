@@ -18,6 +18,13 @@ internal class DesktopArtwork(private val context:Context,private val theme:Stri
     private val pxPerDp=context.resources.displayMetrics.density
     private val fontScale=context.resources.configuration.fontScale
     private fun bitmap(width:Int,height:Int)=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply{density=context.resources.displayMetrics.densityDpi}
+    fun fitsLabel(value:String,widthDp:Float,sizeSp:Float):Boolean {
+        val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
+            typeface=ThemeTypefaces.body(context,theme)
+            textSize=sizeSp*pxPerDp*fontScale
+        }
+        return paint.measureText(value)<=widthDp*pxPerDp
+    }
     /** 只画一个文字字段，按实际 dp×density 分配；单行超长名称省略，读屏保留全文。 */
     fun text(value:String,widthDp:Float,sizeSp:Float,ink:Int,number:Boolean=false,smallSymbol:Boolean=false):Bitmap {
         val width=ceil(widthDp*pxPerDp).toInt().coerceAtLeast(1)

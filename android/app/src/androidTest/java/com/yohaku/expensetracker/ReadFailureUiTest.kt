@@ -73,6 +73,32 @@ class ReadFailureUiTest {
         assertEquals(9700L,after.balance(after.accounts.single()))
         assertEquals(1,runBlocking{repo.dao.revisions(bookId,after.events.single().id).first()}.size)
     }
+    @Test fun creditLimitRetryKeepsTheOpenAccountTab(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
+        val repo=LedgerRepository(db);val prefs=testPreferences.preferences
+        val card=runBlocking{
+            val book=repo.createBook("日常",Currency.JPY)
+            repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+            prefs.select(book)
+            repo.saveAccount(book,"卡",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+        }
+        // Only the credit limit graph reads recoveries on this screen.
+        val sql=db.openHelper.writableDatabase
+        sql.execSQL("ALTER TABLE credit_limit_recoveries RENAME TO unavailable_recoveries")
+        vm=AppViewModel(repo,prefs,testReferenceRates(prefs,repo.clock))
+        vm.openAccountPage(card,"rules","manage")
+        ui.setContent{NativeApp(vm)}
+        ui.waitUntil(10000){ui.onAllNodesWithTag("finance-manage-limits").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("finance-manage-limits").performScrollTo().performClick()
+        ui.waitUntil(10000){ui.onAllNodesWithTag("error-close").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("error-close").performScrollTo().performClick()
+        ui.onNodeWithTag("read-failure").performScrollTo().assertIsDisplayed()
+        sql.execSQL("ALTER TABLE unavailable_recoveries RENAME TO credit_limit_recoveries")
+        ui.onNodeWithTag("read-retry").performScrollTo().performClick()
+        ui.waitUntil(10000){ui.onAllNodesWithTag("limit-estimate").fetchSemanticsNodes().isNotEmpty()}
+        assertNull(vm.creditLimitReadFailure.value)
+    }
     @Test fun invalidSetupDataShowsFailureAndRestoresKnownLanguageAfterRetry(){
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()

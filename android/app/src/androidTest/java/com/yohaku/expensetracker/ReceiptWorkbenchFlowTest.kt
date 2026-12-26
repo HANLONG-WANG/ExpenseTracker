@@ -196,6 +196,8 @@ class ReceiptWorkbenchFlowTest {
             clearHeader(ui.onNodeWithTag("media-receipt-remove-$first")).performClick()
             clearHeader(ui.onNodeWithTag("media-remove-$attachment")).performClick()
             ui.waitUntil(10000){vm.entry.value?.receiptFileIds==listOf(second)&&attachment !in vm.entry.value!!.attachmentIds}
+            ui.onNodeWithTag("media-receipt-previous-$second").assertDoesNotExist()
+            ui.onNodeWithTag("media-receipt-next-$second").assertDoesNotExist()
             ui.entryAction("entry-cancel-edit").performClick()
             ui.onNodeWithTag("entry-leave-discard").performClick()
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}

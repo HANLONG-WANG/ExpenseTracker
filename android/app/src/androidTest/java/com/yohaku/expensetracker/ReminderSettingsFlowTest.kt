@@ -44,7 +44,9 @@ class ReminderSettingsFlowTest {
             prefs.select(book)
             ui.setContent{NativeApp(vm,haptics=haptics)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
-            ui.runOnIdle{vm.navigate("notification-settings")}
+            ui.runOnIdle{vm.navigate("settings")}
+            ui.waitUntil(10000){ui.onAllNodes(hasTestTag("settings-reminders") and hasText("仅月度评语",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("settings-reminders").performScrollTo().performClick()
             fun saved()=runBlocking{prefs.reminderSettings.first()[book]}
             fun shot(name:String) {
                 if(!visualEnabled())return
@@ -61,8 +63,9 @@ class ReminderSettingsFlowTest {
                 ui.onNodeWithTag("reminder-monthly-review").performScrollTo().performClick();review=!review
                 ui.waitUntil(10000){!vm.busy.value&&saved()?.monthlyReview==review}
                 ui.onNodeWithTag("select-trigger-分").performScrollTo().performClick()
+                ui.onNodeWithTag("select-option-分-1").performScrollTo();shot("$theme-$language-minutes")
                 ui.onNodeWithTag("select-option-分-${index+1}").performScrollTo().performClick()
-                ui.waitUntil(10000){!vm.busy.value&&saved()?.time?.endsWith(":"+((index+1)*5).toString().padStart(2,'0'))==true}
+                ui.waitUntil(10000){!vm.busy.value&&saved()?.time?.endsWith(":"+(index+1).toString().padStart(2,'0'))==true}
                 assertFalse(saved()!!.enabled)
                 ui.onNodeWithTag("page-title").performScrollTo();shot("$theme-$language")
                 ui.onNodeWithTag("reminder-time").performScrollTo();shot("$theme-$language-form")
@@ -74,8 +77,16 @@ class ReminderSettingsFlowTest {
             ui.onNodeWithTag("reminder-day-recurring-1").performScrollTo().performClick()
             ui.waitUntil(10000){!vm.busy.value&&saved()!!.recurringDays==listOf(3)}
             // The last day cannot be taken away; switching the reminder off does that.
-            ui.onNodeWithTag("reminder-day-recurring-3").performScrollTo().performClick();ui.waitForIdle()
-            assertEquals(listOf(3),saved()!!.recurringDays)
+            ui.onNodeWithTag("reminder-day-recurring-3").performScrollTo().assertIsNotEnabled()
+            // Keep both picks in each group on the same visible snapshot, even on fast devices.
+            val release=CompletableDeferred<Unit>()
+            ui.runOnIdle{vm.execute{release.await()}}
+            val hour=if(repo.dao.book(book)!!.language=="ja")"時"else"时"
+            for(tag in listOf("reminder-day-repayment-0","reminder-day-repayment-3","select-trigger-$hour","select-option-$hour-2","select-trigger-分","select-option-分-3"))
+                ui.onNodeWithTag(tag).performScrollTo().performClick()
+            release.complete(Unit)
+            ui.waitUntil(10000){!vm.busy.value&&saved()?.time=="02:03"}
+            assertEquals(listOf(7,3,1,0),saved()!!.repaymentDays)
             val other=repo.createBook("跳转目标",Currency.JPY)
             repo.dao.putBook(repo.dao.book(other)!!.copy(initialized=true))
             val target=com.yohaku.expensetracker.domain.reminders.ReminderItem(other,"occurrence:test","RECURRING","2026-10-17","JPY",1200,"Rent")

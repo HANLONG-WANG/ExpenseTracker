@@ -41,13 +41,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     letterSpacing=if(objects)0f else 3f,lineHeightMultiplier=1.4f,
                     weight=if(journal)FontWeight.Normal else if(objects)FontWeight.SemiBold else FontWeight(650))
             }
-            Box {if(bookName!=null)Row(Modifier.widthIn(max=(if(narrow)98 else 130).dp).testTag("header-book").clickable(role=Role.Button,onClick=onBooks)
-                .then(if(objects)Modifier.background(Color(0xfff2e5d1),RoundedCornerShape(14.dp)).padding(horizontal=(if(narrow)7 else 10).dp) else if(!journal)Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())} else Modifier)
-                .padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                YText(bookName,if(journal)if(narrow)12 else 13 else if(narrow)11 else 12,Modifier.weight(1f,fill=false),color=if(journal)t.accent else t.muted,lineHeightMultiplier=1.5f)
-                YText("⌄",14,color=t.muted,lineHeightMultiplier=1.5f)
-            }
-            }
+            Box {if(bookName!=null)YBookSwitch(bookName,Modifier.testTag("header-book"),onBooks)}
             Box {if(showActions)Row(Modifier.padding(end=right.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy((if(narrow)7 else 11).dp)) {
                 val shape=when(t.id){"journal"->RoundedCornerShape(8.dp,11.dp,9.dp,13.dp);"objects"->RoundedCornerShape(10.dp,10.dp,14.dp,10.dp);else->RoundedCornerShape(50)}
                 Box(Modifier.testTag("header-settings").size((if(narrow)27 else 31).dp).background(if(journal)Color.Transparent else if(objects)Color(0xffe9ddc2) else t.soft,shape).then(if(journal)Modifier.border(1.dp,t.line,shape) else Modifier).semantics{contentDescription=if(language=="zh")"设置" else "設定"}.clickable(role=Role.Button,onClick=onSettings),contentAlignment=Alignment.Center){YIcon("settings",Modifier.size(16.dp))}
@@ -64,5 +58,17 @@ import com.yohaku.expensetracker.ui.theme.*
             Canvas(Modifier.fillMaxWidth().padding(start=left.dp,end=right.dp).height(1.dp)){drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))}
             Spacer(Modifier.height(18.dp))
         }
+    }
+}
+
+@Composable internal fun YBookSwitch(bookName:String,modifier:Modifier=Modifier,onBooks:()->Unit) {
+    val t=LocalYohaku.current
+    val narrow=LocalConfiguration.current.screenWidthDp<=360
+    val journal=t.id=="journal";val objects=t.id=="objects"
+    Row(modifier.widthIn(max=(if(narrow)98 else 130).dp).clickable(role=Role.Button,onClickLabel=word("切换账本","帳簿を切り替える"),onClick=onBooks)
+        .then(if(objects)Modifier.background(Color(0xfff2e5d1),RoundedCornerShape(14.dp)).padding(horizontal=(if(narrow)7 else 10).dp) else if(!journal)Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())} else Modifier)
+        .padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+        YText(bookName,if(journal)if(narrow)12 else 13 else 12,Modifier.weight(1f,fill=false),color=if(journal)t.accent else t.muted,lineHeightMultiplier=1.5f,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        YText("⌄",14,color=t.muted,lineHeightMultiplier=1.5f)
     }
 }

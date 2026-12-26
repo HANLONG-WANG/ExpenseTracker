@@ -45,6 +45,16 @@ import java.time.*
     else->word("未确定","未設定")
 }
 
+/** Observation scope qualifies availability, not the configured credit cap. */
+@Composable internal fun observationScopeName(scope:String)=when(scope){
+    "TOTAL"->word("整体","全体")
+    "INSTALLMENT"->word("分期","分割")
+    "REVOLVING"->word("循环还款","リボ")
+    else->word("未知","不明")
+}
+
+@Composable internal fun observationScopeSuffix(scope:String)=if(scope=="TOTAL")"" else " · "+observationScopeName(scope)
+
 @Composable internal fun limitMoney(currency:Currency,value:Long?)=value?.let{Money(currency,it).display()}?:word("未知","不明")
 /** What setting up an estimate still needs, as opposed to something that went wrong with one. */
 private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usageStart")
@@ -65,10 +75,16 @@ private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usag
     }
 }
 
+@Composable internal fun CreditLimitPending(vm:AppViewModel) {
+    val failure=vm.creditLimitReadFailure.collectAsStateWithLifecycle().value
+    if(failure==null)YProgress(Modifier.testTag("limit-loading"))
+    else ReadFailure(word("额度资料读取失败","利用枠情報を読み込めません"),failure,vm::retryCreditLimitRead)
+}
+
 @Composable internal fun CreditLimitSection(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onRecord:(EventEntity)->Unit) {
     val graph by vm.creditLimitState.collectAsStateWithLifecycle()
     val l=graph?.takeIf{it.book.id==s.book.id}
-    if(l==null){YProgress();return}
+    if(l==null){CreditLimitPending(vm);return}
     val t=LocalYohaku.current
     val today=LocalDate.now(vm.repository.clock).toString()
     val value=accountCreditLimit(s,f,l,a.id,today)
@@ -208,20 +224,32 @@ private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usag
             val payment=payments.firstOrNull{it.eventId==id}
             val own=recoveries.filter{it.eventId==id}
             val valid=own.filter{it.voidedAt==null}
-            Column(Modifier.fillMaxWidth().testTag("limit-recovery-$id"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                val name=payment?.let{md(it.date)+" · "+limitMoney(c,it.principalMinor)}?:(own.first().let{md(it.date)+" · "+limitMoney(c,it.principalMinor)})
-                s.visibleById[id]?.let{e->YLink(name,{onRecord(e)},arrow=true)}?:YText(name,t.type.body)
-                valid.forEach{r->
-                    val moved=payment==null||payment.proof!=r.sourceProof
-                    YText(word("${md(r.date)} 已恢复 ${limitMoney(c,r.principalMinor)}","${md(r.date)} 回復済み ${limitMoney(c,r.principalMinor)}")+
-                        if(moved)word("\n付款已改动，请作废后重新确认","\n支払が変更されています。無効にして確認し直してください")else "",t.type.label,color=if(moved)t.warm else t.accent)
+            val recovered=valid.sumOf{it.principalMinor}
+            val changed=valid.any{payment==null||payment.proof!=it.sourceProof}
+            var expanded by rememberSaveable(id){mutableStateOf(false)}
+            Column(Modifier.fillMaxWidth().testTag("limit-recovery-$id")) {
+                val name=payment?.let{md(it.date)+" · "+limitMoney(c,it.principalMinor)}
+                    ?:if(id in s.visibleById)word("原付款","元の支払") else word("原付款已移除","元の支払は削除済み")
+                @Composable fun recoveryLine(r:CreditLimitRecoveryEntity){
+                    val date=if(r.date==payment?.date&&valid.size==1)"" else md(r.date)+" "
+                    YText(date+word("已恢复 ","回復済み ")+limitMoney(c,r.principalMinor),t.type.label,color=if(changed)t.warm else t.accent)
                     YLink(word("作废","無効にする"),{if(!busy)onVoid(r.id)},Modifier.testTag("limit-void-${r.id}"),danger=true)
                 }
-                own.filter{it.voidedAt!=null}.takeIf{it.isNotEmpty()}?.let{YText(word("已作废 ${it.size} 次确认","無効にした確認 ${it.size} 件"),t.type.label,color=t.muted)}
-                if(payment!=null) {
-                    if(payment.principalMinor==null)YText(word("本金未知，暂不能确认","元金が不明のため確認できません"),t.type.label,color=t.warm)
-                    else if(payment.principalMinor>valid.sumOf{it.principalMinor})YButton(word("确认恢复","回復を確認"),{onRecover(id)},Modifier.testTag("limit-recover-$id"),enabled=!busy,compact=true)
+                YActionRow {
+                    s.visibleById[id]?.let{e->YLink(name,{onRecord(e)},arrow=true)}?:YText(name,t.type.body)
+                    if(valid.size==1)recoveryLine(valid.single())
+                    if(valid.size>1)YLink(word("已恢复 ","回復済み ")+limitMoney(c,recovered)+
+                        if(expanded)word(" · 收起"," · 閉じる") else word(" · ${valid.size} 笔"," · ${valid.size} 件"),
+                        {expanded=!expanded},Modifier.testTag("limit-recovery-details-$id"))
+                    if(payment!=null&&!changed) {
+                        if(payment.principalMinor==null)YText(word("本金未知，暂不能确认","元金が不明のため確認できません"),t.type.label,color=t.warm)
+                        else if(payment.principalMinor>recovered)YButton(word("确认恢复","回復を確認"),{onRecover(id)},Modifier.testTag("limit-recover-$id"),enabled=!busy,compact=true,inline=true)
+                    }
                 }
+                if(valid.size>1&&expanded)valid.forEach{r->YActionRow{recoveryLine(r)}}
+                if(changed)YText(word("付款已改动，请作废后重新确认","支払が変更されています。無効にして確認し直してください"),t.type.label,color=t.warm)
+                val voided=own.size-valid.size
+                if(voided>0)YText(word("已作废 ${voided} 次确认","無効にした確認 ${voided} 件"),t.type.label,color=t.muted)
             }
         }
         if(rows.size>3&&!all)YLink(word("全部 ${rows.size} 笔","全 ${rows.size} 件"),{all=true},Modifier.testTag("limit-recoveries-all"))
@@ -252,7 +280,7 @@ private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usag
     val basis=remember(s,f,l,accountId,groupId,today){vm.repository.creditLimitObservationBasis(FinancialReviewState(s,f,l),accountId,groupId,today)}
     @Composable fun observation(obs:CreditLimitObservationEntity,size:Int)=Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)) {
         val time=OffsetDateTime.parse(obs.observedAt)
-        if(obs.scope!="TOTAL")YText(limitLabel(obs.scope),t.type.label,color=t.muted)
+        if(obs.scope!="TOTAL"||groupId!=null)YText(word("可用额","利用可能額")+observationScopeSuffix(obs.scope),t.type.label,color=t.muted)
         YText(Money(c,obs.availableMinor).display(),size,number=true)
         YText(word("平台","返済先")+" · "+md(time.toLocalDate().toString())+" %02d:%02d".format(time.hour,time.minute),t.type.label,Modifier.testTag("finance-time-observation-${obs.id}"),color=t.muted)
         if(basis!=obs.basisJson)YText(word("之后有新记录","その後に新しい記録あり"),t.type.label,color=t.warm)
@@ -267,7 +295,7 @@ private val limitSetupIssues=listOf("limit.sharing","limit.recovery","limit.usag
     YDisclosure(word("历史记录","過去の記録"),open,{open=!open},toggleTag="limit-observations-earlier",summary=earlier.size.toString()) {
         earlier.forEach{obs->
             if(chosen==obs.id)observation(obs,18)
-            else FinancialCompactRow(md(OffsetDateTime.parse(obs.observedAt).toLocalDate().toString()),Money(c,obs.availableMinor).display(),if(obs.scope=="TOTAL")"" else limitLabel(obs.scope),"limit-observation-${obs.id}"){chosen=obs.id}
+            else FinancialCompactRow(md(OffsetDateTime.parse(obs.observedAt).toLocalDate().toString()),Money(c,obs.availableMinor).display(),word("可用额","利用可能額")+observationScopeSuffix(obs.scope),"limit-observation-${obs.id}"){chosen=obs.id}
         }
     }
 }

@@ -137,6 +137,8 @@ class FinancialPoolPaymentFlowTest {
             }
             tapTag("pool-payment-preview")
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("pool-payment-record").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("comparison-figures").assert(hasAnyDescendant(hasText(text("截至 2026-12-05 的累计扣款","2026-12-05 までの支払累計"))))
+            if(!course)ui.onNodeWithTag("comparison-figures").assert(hasAnyDescendant(hasText(text("少付 ¥400","減る ¥400"))))
             ui.onNodeWithTag("pool-payment-comparison").performScrollTo();shot("$theme-$language-payment-review")
             ui.onNodeWithTag("finance-comparison-row-${original.date}").assertDoesNotExist()
             alignFinancialFlowSection(ui,"finance-comparison-changes-only");shot("$theme-$language-comparison-changed-dates")

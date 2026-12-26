@@ -94,7 +94,9 @@ class FinancialBatchRevolvingFlowTest {
         tap("finance-tab-statement")
         shot("$prefix-stage8-bill")
         tap("statement-batch-revolving-2026-12-10")
-        ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("batch-revolving-fee"))).performScrollTo().performTextReplacement("0")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("batch-revolving-fee-date").fetchSemanticsNodes().isNotEmpty()}
+        tap("fee-none-"+if(prefix.endsWith("-ja"))"変更手数料" else "办理手续费")
+        ui.onNodeWithTag("batch-revolving-fee-date").assertDoesNotExist()
         tap("batch-revolving-preview");tap("batch-revolving-record")
         ui.onNodeWithTag("record-only-notice").assertExists()
         val time=if(prefix.endsWith("-ja"))"2026年11月4日 10:59・Asia/Tokyo"else"2026年11月4日 10:59 · Asia/Tokyo"

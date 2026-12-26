@@ -20,7 +20,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun OpenMark(open:Boolean) {
     val t=LocalYohaku.current
     val silent=Modifier.clearAndSetSemantics{}
-    if(t.id=="objects")Box(silent.size(20.dp).background(Color(0xffdfc4a0),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(if(open)"▴" else "▾",14,color=Color(0xff8f683f),lineHeightMultiplier=20f/14,cssLineBox=true)}
+    if(t.id=="objects")Box(silent.size(20.dp).background(Color(0xffdfc4a0),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(if(open)"▴" else "▾",14,color=t.ink,lineHeightMultiplier=20f/14,cssLineBox=true)}
     else YText(if(t.id=="journal")if(open)"↑" else "↓" else if(open)"⌃" else "⌄",if(t.id=="journal")18 else 13,silent,color=if(t.id=="journal")t.warm else t.ink,lineHeightMultiplier=if(t.id=="journal")26f/18 else 19f/13,cssLineBox=true)
 }
 

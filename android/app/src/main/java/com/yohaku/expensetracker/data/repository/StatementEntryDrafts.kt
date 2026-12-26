@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.files.StatementRow
 import com.yohaku.expensetracker.domain.ledger.exactBaseAmount
+import com.yohaku.expensetracker.domain.ledger.settlementText
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.serialization.Serializable
 
@@ -56,7 +57,7 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
             EntryDraft(kind=EntryKind.TRANSFER,accountId=if(outgoing)account.id else null,
                 toAccountId=if(outgoing)null else account.id,amount=if(outgoing)row.settlement.amount else "",
                 toAmount=if(outgoing)""else row.settlement.amount,date=seed.postedDate,toDate=seed.postedDate,
-                fromConfirmed=outgoing,toConfirmed=!outgoing)
+                fromConfirmed=outgoing,toConfirmed=!outgoing,estimateDirection=if(outgoing)"TO" else "FROM")
         }
         else->error("请选择对应金融表单 / 対応する金融フォームを選択してください")
     }
@@ -70,6 +71,11 @@ fun BookSnapshot.statementSupplementDraft(seed:StatementSupplementSeed):EntryDra
 
 @Serializable
 data class StatementActualSeed(val eventId:String,val accountId:String,val row:StatementRow,val postedDate:String,val postingId:String?=null,val batchId:String?=null,val reviewedPostingId:String?=null,val reviewedEventRevision:Int?=null)
+
+/** A bank statement confirms the credit to the account, not how much the merchant refunded. */
+internal fun EntryDraft.withStatementAmount(currency:String,value:String)=copy(
+    amount=if(kind!=EntryKind.REFUND&&originalCurrency?.name==currency)value else amount,
+    accountAmount=value)
 
 fun BookSnapshot.statementActualDraft(seed:StatementActualSeed):EntryDraft {
     java.time.LocalDate.parse(seed.postedDate)
@@ -92,8 +98,8 @@ fun BookSnapshot.statementActualDraft(seed:StatementActualSeed):EntryDraft {
         }
     }else {
         require(event.kind in listOf("EXPENSE","INCOME","REFUND")&&event.accountId==account.id)
-        current.copy(amount=if(event.currency==account.currency)seed.row.settlement.amount else current.amount,
-            accountAmount=seed.row.settlement.amount,settlementDate=seed.postedDate,settlementConfirmed=true,
+        current.withStatementAmount(account.currency,seed.row.settlement.amount).copy(
+            settlementDate=seed.postedDate,settlementConfirmed=true,
             baseAmount=exactBaseAmount(book.currency,account.currency,seed.row.settlement.amount,event.currency,current.amount).orEmpty(),rateSource="statement",rateDate=seed.postedDate)
     }
 }
@@ -104,7 +110,7 @@ fun BookSnapshot.statementPosting(eventId:String,accountId:String,row:StatementR
     val candidates=storedPostings.filter{p->p.eventId==eventId&&p.accountId==accountId&&p.currency==row.settlement.currency&&p.deltaMinor!=0L&&
         (if(if(AccountType.valueOf(account.type).debt)p.deltaMinor>0 else p.deltaMinor<0)"out"else"in")==row.direction&&
         (postingId==null||p.id==postingId)}
-    require(candidates.size==1){"请指定与流水账户、币种和方向一致的具体资金端 postingId / 明細の口座・通貨・方向に一致する資金側 postingId を指定してください"}
+    require(candidates.size==1){"请指定与明细行的账户、币种和方向一致的具体资金端 postingId / 明細行の口座・通貨・方向に一致する資金側 postingId を指定してください"}
     return candidates.single()
 }
 
@@ -117,10 +123,10 @@ fun BookSnapshot.requireStatementSupplementFacts(seed:StatementSupplementSeed,dr
         else draft.toAccountId==seed.accountId&&same(draft.toAmount)&&draft.toDate==seed.postedDate&&draft.toConfirmed
     }else {
         val originalCurrency=draft.originalCurrency?:currency
-        draft.accountId==seed.accountId&&same(if(originalCurrency==currency)draft.amount else draft.accountAmount)&&
+        draft.accountId==seed.accountId&&same(draft.settlementText(currency))&&
             draft.date==seed.occurredDate&&draft.settlementDate==seed.postedDate&&draft.settlementConfirmed&&!draft.historicalIncluded&&
             (if(seed.kind==EntryKind.EXPENSE)"out"else"in")==row.direction&&
             (row.original==null||Money.parse(draft.amount,originalCurrency)==Money.parse(row.original.amount,Currency.valueOf(row.original.currency)))
     }
-    require(draft.kind==seed.kind&&draft.originalEventId==seed.originalEventId&&valid){"不能改写流水已知的金额、币种、日期或方向 / 明細の既知の金額・通貨・日付・方向は変更できません"}
+    require(draft.kind==seed.kind&&draft.originalEventId==seed.originalEventId&&valid){"不能改写明细行已知的金额、币种、日期或方向 / 明細行の既知の金額・通貨・日付・方向は変更できません"}
 }

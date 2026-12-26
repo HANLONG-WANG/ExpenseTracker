@@ -242,12 +242,24 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val financialPredictionReview=MutableStateFlow<FinancialPredictionReview?>(null)
     val financialRuleReview=MutableStateFlow<FinancialRuleReview?>(null)
     val manualFinancialPlanReview=MutableStateFlow<ManualFinancialPlanReview?>(null)
+    val creditLimitReadFailure=MutableStateFlow<String?>(null)
+    // A failed credit read can retry in place without reloading the whole ledger.
+    private val creditReadRequests=MutableStateFlow(0L)
+    fun retryCreditLimitRead(){creditReadRequests.update{it+1}}
     private var handledCreditReadRequest=0L
-    val creditLimitState=combine(state.map{(it as? AppState.Ready)?.snapshot?.book?.id}.distinctUntilChanged(),readRequests){bookId,request->bookId to request}
+    val creditLimitState=combine(state.map{(it as? AppState.Ready)?.snapshot?.book?.id}.distinctUntilChanged(),creditReadRequests){bookId,request->bookId to request}
         .flatMapLatest{(bookId,request)->
+            creditLimitReadFailure.value=null
             if(bookId==null)flowOf(null)else repository.db.creditLimitDao().graph(bookId)
-            .onEach{handledCreditReadRequest=request}
-            .catch{if(request>handledCreditReadRequest)readFailed(request);handledCreditReadRequest=request;error.value=it.message ?: "额度资料读取失败 / 利用枠情報の読込に失敗しました";emit(null)}}
+                .onEach{handledCreditReadRequest=request}
+                .catch{
+                    if(request>handledCreditReadRequest)haptic(Haptic.Error)
+                    handledCreditReadRequest=request
+                    creditLimitReadFailure.value=it.message ?: "额度资料读取失败 / 利用枠情報の読込に失敗しました"
+                    error.value=creditLimitReadFailure.value
+                    emit(null)
+                }
+        }
         .stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
     val financialArrangementReview=MutableStateFlow<FinancialArrangementReview?>(null)
     val financialLedgerReview=MutableStateFlow<FinancialLedgerReview?>(null)
@@ -403,6 +415,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     /** Continues the open edit as a transfer: same record, with the money already recorded as one side. */
     fun convertToTransfer(snapshot:BookSnapshot) {
         val current=entry.value?:return
+        if(current.statementOrigin!=null)return
         val event=snapshot.events.firstOrNull{it.id==current.id}?:return
         val next=try{snapshot.convertedTransferDraft(event,current)}catch(e:IllegalArgumentException){error.value=e.message;haptic(Haptic.Error);return}
         changeEntry(snapshot.book.id,next)
@@ -410,7 +423,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun switchEntryKind(snapshot:BookSnapshot,kind:EntryKind) {
         if(savingEntry)return
         val current=entry.value?:return
-        if(current.id!=null||current.occurrenceId!=null||current.kind==EntryKind.REFUND||current.kind==kind)return
+        if(!current.canSwitchEntryKind()||current.kind==kind)return
         val next=if(kind==EntryKind.TRANSFER)snapshot.newTransferDraft(current.date)else snapshot.withRememberedAccount(EntryDraft(kind=kind,date=current.date,activityId=if(kind==EntryKind.EXPENSE)snapshot.features?.takeIf{it.activityMode}?.activeActivityId else null))
         // Defaults of the new kind are clean; retained user content must stay outside that baseline.
         entryBaseline=next.copy(date=entryBaseline?.date?:current.date,mediaSession=current.mediaSession,mediaInitialized=current.mediaInitialized)

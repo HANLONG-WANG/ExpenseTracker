@@ -14,5 +14,7 @@ class CalendarAmountTest {
         assertEquals(listOf("1234.6万","1235万","0.1億"),yen(12_345_678))
         assertEquals(listOf("1.2亿","1亿"),yen(123_456_789,false))
         assertEquals(listOf("13"),compactAmounts(Currency.USD,1250,false))
+        assertEquals(listOf("<1"),compactAmounts(Currency.USD,20,false))
+        assertEquals(listOf(">−1"),compactAmounts(Currency.CNY,-20,true))
     }
 }

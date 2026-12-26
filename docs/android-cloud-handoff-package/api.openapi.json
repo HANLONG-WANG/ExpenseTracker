@@ -417,7 +417,7 @@
             }
           },
           "404": {
-            "description": "对象不存在",
+            "description": "任务不存在或不属于当前用户，返回 code=TASK_NOT_FOUND。其他 404 不代表任务不存在。",
             "content": {
               "application/json": {
                 "schema": {
@@ -1379,6 +1379,10 @@
       "Error": {
         "type": "object",
         "properties": {
+          "code": {
+            "type": "string",
+            "description": "稳定错误码。任务不存在时为 TASK_NOT_FOUND。旧服务可省略。"
+          },
           "error": {
             "type": "string"
           }

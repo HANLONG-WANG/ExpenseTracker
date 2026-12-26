@@ -32,7 +32,7 @@ import java.time.temporal.ChronoUnit
 /** What still blocks saving, shown beside the field that needs it. */
 private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT,PAYMENT,TREAT }
 
-@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},onAddFriend:()->Unit={},bookName:String?=null) {
+@Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},onAddFriend:()->Unit={}) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
     val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
     val price=d.priceCurrency(accountCurrency)
@@ -90,7 +90,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
         EntrySaveArea(false,busy,existingId!=null,{existingId?.let(onPreviewExisting)},{},word("预览关联","関連付けを確認"))
         return
     }
-    EntrySummary(resolveCategoryIcon(d.categoryId,s.categories).takeIf{d.categoryId!=null},s.path(d.categoryId),bookName,onCategory)
+    EntrySummary(resolveCategoryIcon(d.categoryId,s.categories).takeIf{d.categoryId!=null},s.path(d.categoryId),onCategory)
     missing(EntryIssue.CATEGORY,word("请选择分类","カテゴリを選択してください"))
     EntryFieldColumn { activeDate ->
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -134,10 +134,24 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
         }
         // Docked in the sheet footer normally; inline while the keyboard is up.
         val saveAmount=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0}?.display()
-        EntrySaveArea(d.id!=null,busy,eligible.isNotEmpty(),{save()},onCancelEdit,if(confirmingOccurrence&&!d.settlementConfirmed)word("记录消费并解除预留","支出を記録して予定を解除")else if(confirmingOccurrence)word("确认付款并解除预留","支払を確認して予定を解除")else null,saveAmount,d.date)
+        val effect=if(confirmingOccurrence) {
+            val planned=occurrence!!.baseMinor?.let{Money(bookCurrency,it).display()}
+            when {
+                planned==null->word("将从待付中移除","支払い待ちから外します")
+                occurrence.estimated->word("将解除约 $planned 的预留","約 $planned の確保を解除します")
+                else->word("将解除 $planned 的预留","$planned の確保を解除します")
+            }
+        }else null
+        val action=when {
+            d.statementOrigin!=null->word("预览并保存","確認して保存")
+            confirmingOccurrence&&!d.settlementConfirmed->word("记录消费","支出を記録")
+            confirmingOccurrence->word("确认付款","支払いを確認")
+            else->null
+        }
+        EntrySaveArea(d.id!=null,busy,eligible.isNotEmpty(),{save()},onCancelEdit,action,saveAmount,d.date,afterSaveLabel=effect)
         Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
             if(d.id==null&&d.occurrenceId==null&&d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))YLink(word("存为模板","テンプレートに保存"),{saveTemplate()},Modifier.testTag("entry-save-template"))
-            else if(d.id!=null)YLink(word("改为转账","振替に変更"),onConvert,Modifier.testTag("entry-convert-transfer"))
+            else if(d.id!=null&&d.statementOrigin==null)YLink(word("改为转账","振替に変更"),onConvert,Modifier.testTag("entry-convert-transfer"))
         }
     }
 }

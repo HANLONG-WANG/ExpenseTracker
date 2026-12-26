@@ -92,6 +92,7 @@ class EntryDefaultsTest {
         assertTrue(selected.copy(amount="100").hasManualInput(base));assertTrue(selected.copy(attachmentIds=listOf("file")).hasManualInput(base))
         assertTrue(selected.hasManualInput(null));assertFalse(base.hasManualInput(null))
         val edit=selected.copy(id="old",amount="100");assertFalse(edit.hasManualInput(edit));assertTrue(edit.copy(amount="200").hasManualInput(edit))
+        assertTrue(edit.copy(categoryId="other").hasManualInput(edit))
         val transfer=base.copy(kind=EntryKind.TRANSFER,toAccountId="cash");assertFalse(transfer.hasManualInput(transfer));assertTrue(transfer.copy(amount="100").hasManualInput(transfer));assertTrue(transfer.hasManualInput(null))
     }
     @Test fun negativeBalanceWarningOnlyAppliesToDecreasingFunds() {

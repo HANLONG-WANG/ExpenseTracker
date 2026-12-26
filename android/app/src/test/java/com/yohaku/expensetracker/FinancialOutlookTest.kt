@@ -4,6 +4,7 @@ import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
+import com.yohaku.expensetracker.ui.features.homeShortages
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -30,12 +31,26 @@ class FinancialOutlookTest {
 
     @Test fun aStalePlanIsOneTaskThatNamesThePlanHoweverManyPeriodsItHas() {
         val x=CashProjectionFixture()
-        val f=x.graph.copy(bills=listOf(x.bill,x.bill.copy(id="next",number=2,confirmedDate="2026-11-20")))
-        val current=x.snapshot().cashTimeline(f,LocalDate.parse("2026-10-15"),LocalDate.parse("2026-12-31"))
-        val timeline=current.copy(steps=current.steps.map{it.copy(item=it.item.copy(issue="STALE_PLAN",accountDeltaMinor=null))})
+        val bill=FinancialBillEntity("b","first",x.plan.id,1,x.bank.id,null,x.due,400,0,400,null,null,null,null,null,null)
+        val f=x.graph.copy(bills=listOf(bill,bill.copy(id="next",number=2,predictedDate="2026-11-20")))
+        val today=LocalDate.parse("2026-10-25")
+        val timeline=x.snapshot().cashTimeline(f,today,LocalDate.parse("2026-12-31"),setOf(x.plan.id))
         assertEquals(2,timeline.steps.size)
-        val attention=x.snapshot().financialAttention(f,"2026-10-15",timeline,setOf(x.plan.id)).single{it.reason=="STALE_PLAN"}
+        assertTrue(timeline.steps.first().item.overdueAsOf(timeline.asOf))
+        assertTrue(timeline.steps.all{it.item.stalePlanIds==listOf(x.plan.id)})
+        val attention=x.snapshot().financialAttention(f,timeline.asOf,timeline,setOf(x.plan.id)).single{it.reason=="STALE_PLAN"}
         assertEquals("STALE_PLAN",attention.kind);assertEquals(x.plan.id,attention.sourceId);assertEquals(x.card.id,attention.accountId)
+
+        // A period credit groups the valid bill first, without changing which plan needs attention.
+        val confirmed=x.plan.copy(id="confirmed",name="A")
+        val grouped=f.copy(plans=listOf(confirmed,x.plan),bills=listOf(x.bill.copy(planId=confirmed.id),bill))
+        val s=x.pending(x.snapshot(),300).let{it.copy(accounts=listOf(x.card.copy(openingMinor=1600),x.bank,x.payer),
+            repayments=it.repayments.map{p->p.copy(periodCreditMinor=300,periodPaymentDate=x.due)},repaymentAllocations=emptyList())}
+        val reduced=s.cashTimeline(grouped,today,today,setOf(x.plan.id))
+        val item=reduced.steps.single().item
+        assertEquals("BILL_GROUP",item.kind);assertEquals(listOf(x.bill.id,bill.id),item.periodBillIds)
+        assertEquals("STALE_PLAN",item.issue);assertEquals(listOf(x.plan.id),item.stalePlanIds)
+        assertEquals(x.plan.id,s.financialAttention(grouped,reduced.asOf,reduced,setOf(x.plan.id)).single{it.kind=="STALE_PLAN"}.sourceId)
     }
 
     private val bank=AccountEntity("b","bank","引落","BANK","JPY",100,"2026-10-01")
@@ -52,8 +67,22 @@ class FinancialOutlookTest {
         val reversed=listOf(timeline.steps[1].copy(baselineAfterMinor=50),timeline.steps[0].copy(baselineAfterMinor=-200))+timeline.steps.drop(2)
         assertEquals(risk.firstGapMinor,timeline.copy(steps=reversed).accountRisks().first().firstGapMinor)
         assertEquals(500L,risk.maximumGapMinor);assertEquals(0L,risk.includingIncomeGapMinor)
+        assertEquals("2026-11-20",risk.maximumGapDate)
         assertEquals("2026-11-05",risk.firstRiskDate)
         assertEquals(0L,timeline.accountRisks().last().maximumGapMinor)
+    }
+    @Test fun homeKeepsAllAccountsAfterTheEarliestAndLargestGaps() {
+        val accounts=(1..4).map{bank.copy(id="bank$it")}
+        val steps=accounts.mapIndexed{i,a->
+            val debit=item(a.id,"2026-11-0${i+1}",-200L-i).copy(accountId=a.id)
+            CashTimelineStep(debit,-100L-i,-100L-i)
+        }
+        val timeline=CashTimeline("2026-10-15","2026-11-30",accounts.map{CashAccountOpening(it,100)},steps)
+        val rows=homeShortages(timeline.accountRisks())
+        assertEquals(listOf("bank1","bank4","bank2","bank3"),rows.map{it.risk.opening.account.id})
+        assertTrue(rows[1].maximum)
+        val same=homeShortages(timeline.accountRisks().map{if(it.opening.account.id=="bank1")it.copy(maximumGapMinor=200,maximumGapDate="2026-11-15")else it})
+        assertEquals(listOf("bank1","bank1","bank2","bank3","bank4"),same.map{it.risk.opening.account.id})
     }
     @Test fun laterUnknownDoesNotEraseAnEarlierKnownDeficitOrBecomeZero() {
         val timeline=CashTimeline("2026-10-15","2026-11-30",listOf(CashAccountOpening(bank,100)),listOf(
@@ -81,6 +110,8 @@ class FinancialOutlookTest {
         val income=rich.copy(expectedIncomes=listOf(ExpectedIncomeEntity("b","income","奖金",10000,"USD","2026-11-01",x.bank.id,null,updatedAt=0)))
         // Known amount, nobody to pay it: no account risk sees it, yet enough money is not proven either.
         val timeline=reserved.cashTimeline(null,today,through)
+        val during=reserved.cashTimeline(null,LocalDate.parse("2026-11-02"),through)
+        assertFalse(reserved.isOverdue(during.steps.map{it.item}.outlookRows().single(),during.asOf))
         assertEquals(3000L,timeline.steps.single().item.amountMinor)
         assertTrue(timeline.accountRisks().all{it.firstRiskDate==null&&it.incompleteDate==null})
         assertEquals(listOf("reserve:reserve"),timeline.undeterminedItems().map{it.id})

@@ -86,9 +86,7 @@ internal fun BookSnapshot.keepCardPurchase(draft:EntryDraft):EntryDraft {
     val received=draft.id?.let(eventById::get)?.takeIf{draft.kind==EntryKind.TRANSFER&&it.kind==EntryKind.INCOME.name}?:return draft
     val purchase=draft.replacesEventId?.let(eventById::get)?.takeIf{it.kind==EntryKind.EXPENSE.name}?:return draft
     if(accounts.none{it.id==purchase.accountId&&it.type==AccountType.CREDIT.name}||keepTransferCounterpart(draft).replacesEventId==null)return draft
-    return draft.copy(id=purchase.id,replacesEventId=received.id,merchantBaseline=MerchantBaseline(purchase.merchant,null),note=draft.note.ifBlank{purchase.note},
-        attachmentIds=if(draft.mediaInitialized)(entryAttachments(purchase.id).map{it.id}+draft.attachmentIds).distinct()else draft.attachmentIds,
-        receiptFileIds=if(draft.mediaInitialized)(entryReceiptImages(purchase.id).map{it.id}+draft.receiptFileIds).distinct()else draft.receiptFileIds)
+    return draft.copy(id=purchase.id,replacesEventId=received.id,merchantBaseline=MerchantBaseline(purchase.merchant,null),note=draft.note.ifBlank{purchase.note})
 }
 
 internal suspend fun LedgerRepository.replacedTransferSide(snapshot:BookSnapshot,old:EventEntity,draft:EntryDraft):EventEntity? {

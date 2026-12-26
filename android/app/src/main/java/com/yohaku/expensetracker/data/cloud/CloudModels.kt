@@ -84,8 +84,13 @@ internal val CloudTransferEntity.picked get() = File(path).name=="source-$positi
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
 /** The site had no such task when last asked. Everything known about it stays, and the next answer that has it clears the mark. */
 internal val CloudTaskEntity.missing get() = stage.startsWith("MISSING:")
-/** Submitted, and the next change shows up in the cloud. That includes needs_info: the user may add the missing material on the website. */
-internal val CloudTaskEntity.awaitingCloud get() = !missing && resumeStage()=="SUBMITTED" && remoteStatus !in setOf("ready","archived")
+/** A ready task can still be under review if only an older input revision has a result. */
+internal enum class CloudPoll { WAITING, FINISHED }
+internal val CloudTaskView.poll:CloudPoll? get() = when {
+    task.missing || task.resumeStage()!="SUBMITTED" || phase==CloudPhase.ARCHIVED -> null
+    claimable!=null -> CloudPoll.FINISHED
+    else -> CloudPoll.WAITING
+}
 internal fun CloudTaskEntity.resumeStage():String = when {
     connectionBlocked -> stage.removePrefix("CONNECTION:")
     missing -> stage.removePrefix("MISSING:")
@@ -118,7 +123,12 @@ fun cloudTaskView(task:CloudTaskEntity, transfers:List<CloudTransferEntity>, imp
         task.stage == "UPLOADING" || remote?.status == "uploading" -> CloudPhase.UPLOADING
         else -> CloudPhase.PREPARING
     }
+    val success=acks.filter{it.sentAt!=null && it.lastError==null}.maxByOrNull{it.sentAt!!}
+    // A conflict stops being actionable once this result is superseded or acknowledged successfully.
+    val conflicts=acks.filter{ack->
+        !task.missing && ack.resultId==result?.id && ack.sentAt!=null &&
+            (success==null || ack.sentAt>success.sentAt!!)
+    }.mapNotNull{it.lastError}
     return CloudTaskView(task, transfers.sortedBy { it.position }, imports, acks.filter { it.sentAt == null }, phase, result.takeUnless { task.missing }, remote,
-        acks.filter { it.sentAt != null }.mapNotNull { it.lastError },
-        acks.filter { it.sentAt != null && it.lastError == null }.maxByOrNull { it.sentAt!! })
+        conflicts,success)
 }

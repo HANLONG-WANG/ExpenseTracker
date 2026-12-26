@@ -143,7 +143,10 @@ private fun ReceiptItem.withUncertain(key:String,on:Boolean)=copy(uncertain_fiel
 
 @Composable private fun ReceiptItemEditor(s:BookSnapshot,document:ReceiptItemDocumentEntity,original:ReceiptItemsRecord,vm:AppViewModel,onClose:()->Unit) {
     val baseRevision=rememberSaveable(document.receiptId){document.revision}
-    val start=rememberSaveable(document.receiptId){FileProtocols.json.encodeToString(original)}
+    val start=rememberSaveable(document.receiptId){
+        val noImages=s.entryReceiptImages(original.record_id).isEmpty()
+        FileProtocols.json.encodeToString(if(noImages)original.retainingImages(emptySet())else original)
+    }
     var raw by rememberSaveable(document.receiptId){mutableStateOf(start)}
     var rebound by rememberSaveable(document.receiptId){mutableStateOf(false)}
     var leaving by rememberSaveable(document.receiptId){mutableStateOf(false)}

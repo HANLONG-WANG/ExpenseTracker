@@ -40,7 +40,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         if(action in setOf("supplement","confirmActual"))java.time.LocalDate.parse(requireNotNull(v.postedDate))
         if(action=="supplement")java.time.LocalDate.parse(requireNotNull(v.occurredDate))
         if(v.set.isNotEmpty())validateEntryValues(v.set)
-        if(action=="confirmActual")require(v.set.keys.all{it in setOf("baseAmount","feeBaseAmount")}){"实际金额来自流水，只可补充本位币金额 / 実額は明細から取得し、基準通貨額のみ補足できます"}
+        if(action=="confirmActual")require(v.set.keys.all{it in setOf("baseAmount","feeBaseAmount")}){"实际金额来自明细行，只可补充本位币金额 / 実額は明細行から取得し、基準通貨額のみ補足できます"}
     }
     override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {
         val v=commandJson.decodeFromJsonElement<StatementCommandInput>(step.input);val r=run.ledger
@@ -73,7 +73,7 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
                     val sourceFields=if(d.kind==EntryKind.TRANSFER) {
                         if(row.direction=="out")setOf("kind","account","amount","date","fromConfirmed")else setOf("kind","toAccount","toAmount","toDate","toConfirmed")
                     }else setOf("kind","account","date","settlementDate","accountAmount","settlementConfirmed","originalEvent","historicalIncluded")
-                    require(v.set.keys.none{it in sourceFields}){"不能改写流水来源端，请只补充缺少资料 / 明細の元の側は変更せず、不足情報のみ補足してください"}
+                    require(v.set.keys.none{it in sourceFields}){"明细行已确定的信息不能修改，请只补充缺少的资料 / 明細行で確定済みの情報は変更せず、不足情報のみ補足してください"}
                     entryDraft(v.set,run,s,d,preserveSettlementFact=true).also{s.requireStatementSupplementFacts(seed,it)}
                 }else {
                     val source=s.statementPosting(run.resolve(requireNotNull(v.entry)),file.account_id,row,v.postingId)
@@ -111,8 +111,8 @@ internal class StatementAdapter(private val action:String):LedgerAdapter() {
         val accounts=(s.storedPostings+after.ledger.storedPostings).filter{it.eventId in ids}.map{it.accountId}.toSet()+file.account_id
         var effect=run.effect(step,before,after,accounts,ids,entries.mapNotNull{it.categoryId}.toSet(),entries.map{it.date.take(7)}.toSet()).let{it.copy(objects=it.objects+basis)}
         if(action in setOf("supplement","confirmActual"))effect=effect.copy(requirements=effect.requirements+requirement(step.id,ConfirmationKind.USER_FACT,run.semantic(encoded(listOf(step.input,encoded(row)))),
-            "已核对流水「${row.summary}」的实际入账日期 ${v.postedDate} 与金额 ${row.settlement.amount} ${row.settlement.currency}。",
-            "明細「${row.summary}」の実計上日 ${v.postedDate} と金額 ${row.settlement.amount} ${row.settlement.currency} を確認しました。"))
+            "已核对明细行「${row.summary}」的实际入账日期 ${v.postedDate} 与金额 ${row.settlement.amount} ${row.settlement.currency}。",
+            "明細行「${row.summary}」の実計上日 ${v.postedDate} と金額 ${row.settlement.amount} ${row.settlement.currency} を確認しました。"))
         return effect
     }
 }
@@ -148,7 +148,7 @@ internal class AnalysisAdapter:LedgerAdapter() {
 }
 internal class ReceiptProductsAdapter:LedgerAdapter() {
     override val capability=ledgerCapability("receipt.items.save",descriptorSchema(ReceiptProductsInput.serializer().descriptor),defaults="receipt/items required; imageIds required for first backfill; omitted on edit preserves the previous document coverage (never assumes newly added images covered). Item imageIds defaults to the document coverage. adjustments=[], total=null (unknown), complete=false, issues=[]. Optional item facts stay unknown. Posted/line/adjustment/total amounts are {currency,minor}; quantity is decimal string. Unit-price facts accept unitPrice={currency,minor} OR unitPriceDecimal (exact decimal in receipt currency, allowing sub-minor prices as in the existing receipt protocol). Complete document replacement.",
-        prerequisites="Live receipt and entry in this book, current images; currency matches original entry. Same FileProtocols receipt validation as backfill/local editor. Existing document revision and all source entry/image facts compared.",
+        prerequisites="Live receipt and entry in this book. Source images must be current. An existing document without source images may remain without them on edit. Currency matches original entry. Same item validation as the local editor. Existing document revision and all source entry/image facts compared.",
         description="Backfill or edit product details directly in the result, without changing ledger amount/category. Explicit source image coverage is checked against the current receipt; source revisions are assigned on device; no invented export bundle or image path.",example="""{"receipt":"receipt-id","imageIds":["image-id"],"items":[{"name":"牛奶","quantity":"1","amount":{"currency":"JPY","minor":200}}],"complete":false}""")
     override fun validate(input:JsonObject){commandJson.decodeFromJsonElement<ReceiptProductsInput>(input)}
     override suspend fun execute(step:CommandStep,run:CommandRun):StepEffect {

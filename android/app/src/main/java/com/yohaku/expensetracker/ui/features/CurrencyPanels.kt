@@ -19,9 +19,10 @@ import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.accountMoney
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.YText
+import com.yohaku.expensetracker.ui.components.TitleWithAction
 import com.yohaku.expensetracker.ui.theme.*
 
-/** Frozen v55 .audit-refund-source: each theme has its own frame and typography. */
+/** The original payment can share the heading when there is no separate currency to show. */
 @Composable internal fun RefundSource(s:BookSnapshot,original:EventEntity) {
     val t=LocalYohaku.current
     val frame=when(t.id) {
@@ -30,9 +31,18 @@ import com.yohaku.expensetracker.ui.theme.*
         else->Modifier.background(Color(0xffe5e9d5),RoundedCornerShape(15.dp)).padding(20.dp)
     }
     Column(Modifier.fillMaxWidth().testTag("refund-source").then(frame)) {
-        YText(original.merchant.ifBlank{word("原消费","元の購入")},if(t.id=="journal")22 else 17,weight=FontWeight.Medium,lineHeightMultiplier=1.8f,cssLineBox=true)
-        YText(original.date+" · "+s.accountMoney(original).display(),12,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
-        if(original.currency!=s.accountMoney(original).currency.name)YText(word("原币","原通貨")+" "+Money(Currency.valueOf(original.currency),original.amountMinor).display(),12,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+        val paid=s.accountMoney(original)
+        val title=entryTitle(s,original)
+        val payment=original.date+" · "+paid.display()
+        @Composable fun heading(){YText(title,if(t.id=="journal")22 else 17,weight=FontWeight.Medium,lineHeightMultiplier=1.8f,cssLineBox=true)}
+        if(original.currency==paid.currency.name) {
+            TitleWithAction(Modifier.fillMaxWidth(),12.dp,8.dp,
+                action={YText(payment,12,color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)}){heading()}
+        }else {
+            heading()
+            YText(payment,12,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+            YText(word("原币","原通貨")+" "+Money(Currency.valueOf(original.currency),original.amountMinor).display(),12,Modifier.padding(top=8.dp),color=t.muted,lineHeightMultiplier=1.8f,cssLineBox=true)
+        }
     }
 }
 

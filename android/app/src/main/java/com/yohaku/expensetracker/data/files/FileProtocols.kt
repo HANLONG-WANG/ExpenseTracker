@@ -166,7 +166,7 @@ object FileProtocols {
             values.orEmpty().forEachIndexed { i, loc ->
                 val p = "$path[$i]"
                 id("$p.file_id", loc.file_id)
-                check("$p.file_id", task == null || loc.file_id in task.sourceFileIds, "原件不属于此任务 / このタスクの原本ではありません")
+                check("$p.file_id", task == null || loc.file_id in task.sourceFileIds, "这份官方明细不属于此任务 / このタスクの公式明細ではありません")
                 loc.page?.let { positive("$p.page", it) }
                 loc.line?.let { positive("$p.line", it) }
             }
@@ -225,7 +225,7 @@ object FileProtocols {
                 val q = "$p.components[$i]"
                 choice("$q.kind", c.kind, listOf("purchase", "installment", "revolving", "interest", "fee", "carryover", "credit", "other"))
                 c.amount?.let { accountMoney("$q.amount", it) }
-                c.row_id?.let { check("$q.row_id", it in rowIds, "需要本批流水行 / このバッチの明細行が必要です") }
+                c.row_id?.let { check("$q.row_id", it in rowIds, "请指定这份官方明细中的明细行 / この公式明細の明細行を指定してください") }
                 c.original_date?.let { date("$q.original_date", it) }
                 c.original_period?.let { period("$q.original_period", it) }
                 c.payment?.let { payment("$q.payment", it) }
@@ -237,7 +237,9 @@ object FileProtocols {
             info.payment_date?.let { date("$.statement_info.payment_date", it) }
         }
     } }
-    fun receiptItems(text: String): ReceiptItemsFile = decode<ReceiptItemsFile>(text).also { file -> validate {
+    fun receiptItems(text: String): ReceiptItemsFile = decode<ReceiptItemsFile>(text).also { validateReceiptItems(it) }
+    /** Imported results always require images. An existing local document may outlive its images. */
+    internal fun validateReceiptItems(file: ReceiptItemsFile, requireImages: Boolean = true) = validate {
         header(file.kind, file.version, "receipt-items")
         id("$.bundle_id", file.bundle_id); id("$.book_id", file.book_id)
         check("$.records", file.records.isNotEmpty(), "没有小票 / レシートがありません")
@@ -246,7 +248,7 @@ object FileProtocols {
             val p = "$.records[$i]"
             id("$p.record_id", record.record_id); id("$p.receipt_id", record.receipt_id)
             revisions(p, record.record_revision, record.receipt_revision); currency("$p.currency", record.currency)
-            check("$p.image_ids", record.image_ids.isNotEmpty(), "需要来源图片 / 画像が必要です")
+            if (requireImages) check("$p.image_ids", record.image_ids.isNotEmpty(), "需要来源图片 / 画像が必要です")
             ids("$p.image_ids", record.image_ids); unique("$p.items.item_id", record.items.map { it.item_id })
             record.items.forEachIndexed { j, item ->
                 val q = "$p.items[$j]"
@@ -262,7 +264,7 @@ object FileProtocols {
             }
             record.receipt_total?.let { money("$p.receipt_total", FileMoney(record.currency, it)) }
         }
-    } }
+    }
     fun receiptBundle(text: String): ReceiptBundleFile = decode<ReceiptBundleFile>(text).also { file -> validate {
         header(file.kind, file.version, "receipt-bundle"); id("$.bundle_id", file.bundle_id); id("$.book_id", file.book_id)
         check("$.part", file.part >= 1 && file.part <= file.parts, "分包编号无效 / 分割番号が無効です")

@@ -23,11 +23,11 @@ import java.time.*
 @Serializable private data class PoolTransferDraft(val billId:String,val principal:String="",val cancelFee:String="")
 @Serializable private data class ClearingMoveDraft(val allocationId:String,val destination:String?=null,val principal:String="0",val interest:String="0",val fee:String="0")
 
-@Composable internal fun FinancialArrangementEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity,vm:AppViewModel,onClose:()->Unit,onPoolReview:(String)->Unit,onPoolBill:(String)->Unit) {
-    FinancialDraftHost(s,FinancialDraftContext("ARRANGEMENT",account.id,targetId=old.id),vm,onClose){FinancialArrangementEditorContent(s,account,finance,old,vm,onClose,onPoolReview,onPoolBill)}
+@Composable internal fun FinancialArrangementEditor(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity,vm:AppViewModel,onClose:()->Unit,onPoolReview:(String)->Unit,onPoolBill:(String)->Unit,onRecalculate:()->Unit) {
+    FinancialDraftHost(s,FinancialDraftContext("ARRANGEMENT",account.id,targetId=old.id),vm,onClose){FinancialArrangementEditorContent(s,account,finance,old,vm,onClose,onPoolReview,onPoolBill,onRecalculate)}
 }
 
-@Composable private fun FinancialArrangementEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity,vm:AppViewModel,onClose:()->Unit,onPoolReview:(String)->Unit,onPoolBill:(String)->Unit) {
+@Composable private fun FinancialArrangementEditorContent(s:BookSnapshot,account:AccountEntity,finance:FinancialGraph,old:FinancialPlanEntity,vm:AppViewModel,onClose:()->Unit,onPoolReview:(String)->Unit,onPoolBill:(String)->Unit,onRecalculate:()->Unit) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
     val currency=Currency.valueOf(account.currency)
     val today=LocalDate.now(vm.repository.clock).toString()
@@ -145,6 +145,28 @@ import java.time.*
         else clearingMoves.filter{it.destination=="ORIGINAL"}.sumOf{it.principal.minorOrNull(currency)!!}.let{kept->remember(s,finance,old,effective,kept){arrangementAvailablePrincipal(s,finance,old,effective,kept)}})?.takeIf{it>0}
     val splits=periods.splits(currency,transferred,manualComplete)
     val more=rememberSaveable{mutableStateOf(false)}
+    val editIssue=targets.returnToField{target->
+        vm.financialArrangementReview.value=null
+        if(target=="first")more.value=true
+    }
+    fun fieldFix(target:String):()->Unit={editIssue(target)}
+    val fixes:FinancialIssueActions={code->
+        when(code){
+            "arrangement.poolChoice","arrangement.poolChanged","arrangement.manualMerge"->fieldFix("mode")
+            "arrangement.refreshOriginal"->{ {vm.financialArrangementReview.value=null;onRecalculate()} }
+            "arrangement.refreshPool","pool.mergeHorizon"->destinationPool?.let{pool->{vm.financialArrangementReview.value=null;onPoolReview(pool.id)}}
+            "pool.mergeFeeDate","pool.mergeFeeConfirmation"->fieldFix("merge").takeIf{merging}
+            "arrangement.poolSelection","arrangement.poolFees","arrangement.partialAmount"->fieldFix("transfer").takeIf{old.origin=="POOL"}
+            "arrangement.originalFees"->fieldFix("treatment").takeIf{feesRemain}
+            "arrangement.changeFee"->fieldFix("fee")
+            "arrangement.limitDelta"->fieldFix("limit").takeIf{limitDirection.isNotEmpty()}
+            "arrangement.effectiveBeforeOriginal","plan.accrualBeforeAgreement","plan.billBeforeSource","plan.paymentBeforeAccrualEnd","plan.billDateOrder"->fieldFix("date")
+            "arrangement.poolClearingChoice","arrangement.clearingChanged","arrangement.laterClearing","arrangement.clearingSplit","arrangement.clearingExceedsBill"->fieldFix("clearing").takeIf{laterClearings.isNotEmpty()||clearingMoves.isNotEmpty()}
+            "prediction.firstPeriodNumber"->fieldFix("first").takeIf{!merging&&!manual&&selected!=FinanceMode.SINGLE}
+            "arrangement.originalBreakdown","plan.confirmedPrincipal","plan.overduePrincipal"->finance.bills.firstOrNull{it.active&&it.planId==old.id&&it.principalMinor==null}?.let{bill->{vm.financialArrangementReview.value=null;onPoolBill(bill.id)}}
+            else->null
+        }
+    }
     val gaps=buildList {
         if(old.origin=="POOL"&&poolParts.isEmpty()&&(unbilledMinor?:0)==0L)add(FormGap("transfer",word("转出多少","移す額")))
         poolParts.forEach{part->if(part.principal.minorOrNull(currency)==null)add(FormGap("transfer",word("转出金额","移す額")))
@@ -213,7 +235,7 @@ import java.time.*
             }
             if(!merging)YSegments(listOf(true to word("平台已给方案","返済先の提示あり"),false to word("先算算看","先に試算")),manual,{manual=it;reschedule()},Modifier.testTag("arrangement-manual"),"arrangement-manual")
             val modes=if(account.type==AccountType.CREDIT.name)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.FIXED_LOAN,FinanceMode.CREDIT_LINE)
-            YSelect(word("新付款方式","新しい支払方式"),mode,modes.filter{old.origin!="POOL"||it.name!=old.mode}.map{it.name to financeLabel(it.name)},{mode=it;mergeFeeDate=null;mergeIncluded=false;fillFirstDate();reschedule()})
+            YSelect(word("新付款方式","新しい支払方式"),mode,modes.filter{old.origin!="POOL"||it.name!=old.mode}.map{it.name to financeLabel(it.name)},{mode=it;mergeFeeDate=null;mergeIncluded=false;fillFirstDate();reschedule()},targets.at("mode"))
             val single=account.type==AccountType.CREDIT.name&&selected==FinanceMode.SINGLE
             Column(targets.at("date"),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 if(single) {
@@ -269,18 +291,22 @@ import java.time.*
             }
             FeeField(word("变更费用","変更手数料"),fee,{fee=it},targets.at("fee").testTag("arrangement-fee"))
             if(!merging)YSelect(word("付款账户","引落口座"),bank,listOf(null to word("未确定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{bank=it},columns=2)
-            if(byAmounts&&periods.isNotEmpty())Column(targets.at("periods"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            if(byAmounts&&periods.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 ThemeSection(word("每期金额","各回の金額"),word("重新按月排期","月ごとに並べ直す"),{reschedule{_,_->true}},linkTag="arrangement-generate")
                 periods.forEachIndexed{i,row->key(row.calendarId){
                     fun changeRow(change:ArrangementDateDraft.()->ArrangementDateDraft){encoded=vm.repository.json.edited<List<ArrangementDateDraft>>(encoded){now->now.mapIndexed{k,r->if(k==i)r.change()else r}}}
-                    PeriodAmountRow(i+1,row.date,row.total,{changeRow{copy(total=it)}},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
-                        note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
-                        YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow{copy(date=v,typed=typed+"date")}},group="period-${row.calendarId}")
+                    PeriodAmountRow(i+1,row,{changeRow{copy(total=it)}},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
+                        targets,owner,{owner=it},{date->changeRow{copy(date=date,typed=typed+"date")}},
+                        note=if(i==0&&feeMinor!=null&&feeMinor>0) {
+                            val amount=row.total.minorOrNull(currency)
+                            val charge=word("变更费 ","変更手数料 ")+Money(currency,feeMinor).display()
+                            if(amount==null)"+ $charge" else Money(currency,amount).display()+" + "+charge+" = "+Money(currency,Math.addExact(amount,feeMinor)).display()
+                        }else "") {
                         YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},targets.at("principal-${row.calendarId}").testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=splitPlaceholder(splits[i].principal,currency,manualComplete==true))
                         FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},targets.at("fee-${row.calendarId}").testTag("arrangement-manual-fee-$i"),placeholder=splitPlaceholder(splits[i].fee,currency))
                     }
                 }}
-                ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")
+                Box(targets.at("periods")){ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")}
             }
             if(!merging&&!manual)ScheduleDisclosure(periods.map{it.date},"arrangement-schedule","arrangement-generate",{reschedule{_,_->true}}) {
                 periods.forEachIndexed{i,row->key(row.calendarId){Column(Modifier.testTag("arrangement-period-$i"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -329,7 +355,7 @@ import java.time.*
             if(byAmounts)FinancialTimeField(appliedInstant,ZoneId.of(ruleFor(mode,effective)?.zoneId?:vm.repository.clock.zone.id),owner,{owner=it},{appliedInstant=it})
         }else if(!applying) {
             if(refreshed)FinanceRefreshed()
-            FinancialArrangementComparisonContent(review,currency,s,vm)
+            FinancialArrangementComparisonContent(review,currency,s,vm,fixes)
         }else {
             YText(review.input.name,t.type.section)
             RecordFacts(listOf(word("转入本金","移す元金") to Money(currency,review.target!!.principalMinor!!).display(),word("从哪天起","適用開始日") to review.input.terms.agreementDate,word("变更费用","変更手数料") to Money(currency,review.input.changeFeeMinor!!).display(),word("账户余额","口座残高") to word("不变","変化なし")))
@@ -351,7 +377,7 @@ import java.time.*
     }
 }
 
-@Composable private fun FinancialArrangementComparisonContent(r:FinancialArrangementReview,currency:Currency,s:BookSnapshot,vm:AppViewModel) {
+@Composable private fun FinancialArrangementComparisonContent(r:FinancialArrangementReview,currency:Currency,s:BookSnapshot,vm:AppViewModel,actions:FinancialIssueActions) {
     val t=LocalYohaku.current
     val finance=r.before.finance
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -359,7 +385,7 @@ import java.time.*
         YText(financeLabel(r.original.mode)+" → "+financeLabel(r.input.mode.name),t.type.label,color=t.muted)
     }
     when(val result=r.calculation) {
-        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能比较","まだ比較できません"))
+        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能比较","まだ比較できません"),actions)
         is Calculation.Unsupported->FinancialCalculationResult(result,currency,compact=true)
         is Calculation.CannotSettle->FinancialCalculationResult(result,currency,compact=true)
         is Calculation.Ready->Unit

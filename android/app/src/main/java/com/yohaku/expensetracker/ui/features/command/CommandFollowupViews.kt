@@ -23,6 +23,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.AppViewModel
 import com.yohaku.expensetracker.ui.features.ThemeAuditPanel
 import com.yohaku.expensetracker.ui.features.RecordFacts
+import com.yohaku.expensetracker.ui.features.receiptCameraLabel
 import com.yohaku.expensetracker.ui.features.receiptCurrencyText
 import com.yohaku.expensetracker.ui.features.balanceReviewProjections
 import com.yohaku.expensetracker.ui.features.ReviewComparison
@@ -31,6 +32,11 @@ import com.yohaku.expensetracker.ui.features.rowFacts
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
+
+@Composable internal fun receiptCameraGuide():String {
+    val label=receiptCameraLabel()
+    return word("在表单点「$label」扫描小票","フォームの「$label」でレシートをスキャン")
+}
 
 @Composable internal fun CommandExecutionMode(step:StepEffect) {
     if(step.mode=="transactional")return
@@ -100,7 +106,7 @@ import kotlinx.serialization.json.*
         if(row.status=="RETRY")row.lastError?.let{YText(localizedCommand(it),12,color=LocalYohaku.current.warm)}
         if(waiting&&payload.kind=="PERMISSION")YText(if(location)word("只在记账时使用前台定位","記録するときだけ前景の位置情報を使います")else word("允许后，提醒才会通知你","許可すると、設定した通知が届きます"),12)
         if(waiting&&payload.kind=="EXPORT")YText(word("已导出的文件不能随整份方案撤销","書き出したファイルは、プランを取り消しても残ります"),12)
-        if(waiting&&requestedMedia=="RECEIPT_CAMERA")YText(word("打开后点「拍照」扫描小票","開いたら「撮影する」でレシートをスキャン"),12,Modifier.testTag("command-followup-camera-guide"))
+        if(waiting&&requestedMedia=="RECEIPT_CAMERA")YText(receiptCameraGuide(),12,Modifier.testTag("command-followup-camera-guide"))
         val button=Modifier.fillMaxWidth()
         if(row.status=="RETRY")YButton(word("重试","再試行"),{if(payload.kind=="EXPORT")overwrite=true else retry()},button.testTag("command-followup-retry-${row.stepId}"),enabled=!busy)
         if(waiting)when(payload.kind) {
@@ -123,9 +129,9 @@ internal val workflowFieldLabels=mapOf(
     "scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"scanAutoProcess" to ("小票自动裁剪" to "レシートの自動切り抜き"),
     "activeBook" to ("当前账本" to "現在の帳簿"),"automaticRates" to ("自动汇率" to "自動レート取得"),"photoOriginal" to ("照片保存方式" to "写真の保存方法"),"haptics" to ("触感反馈" to "触覚フィードバック"),"location" to ("记账时定位" to "記録時の位置情報"),"reminders" to ("提醒" to "通知"),
     "monthlyReview" to ("月度评语提醒" to "月の振り返り通知"),"enabled" to ("开启重要提醒" to "通知を有効にする"),"deadline" to ("变更截止提醒" to "変更期限の通知"),"recurring" to ("固定支出提醒" to "固定費の通知"),"budget" to ("预算提醒" to "予算の通知"),"funds" to ("资金不足提醒" to "資金不足の通知"),"repaymentDays" to ("还款提前天数" to "返済の何日前"),"deadlineDays" to ("截止提前天数" to "期限の何日前"),"recurringDays" to ("固定支出提前天数" to "固定費の何日前"),"time" to ("提醒时间" to "通知時刻"),
-    "modulesJson" to ("分析模块顺序" to "分析項目の順序"),"pinnedJson" to ("置顶分析模块" to "固定する分析項目"),"sourceSummary" to ("流水摘要" to "明細の摘要"),"sourceDate" to ("流水日期" to "明細の日付"),"summary" to ("流水摘要" to "明細の摘要"),"direction" to ("资金方向" to "資金の方向"),"postedDate" to ("实际入账日" to "実計上日"),"occurredDate" to ("发生日" to "利用日"),"postingJson" to ("对应的记录" to "対応する記録"),
+    "modulesJson" to ("分析模块顺序" to "分析項目の順序"),"pinnedJson" to ("置顶分析模块" to "固定する分析項目"),"sourceSummary" to ("明细行摘要" to "明細行の摘要"),"sourceDate" to ("明细行日期" to "明細行の日付"),"summary" to ("明细行摘要" to "明細行の摘要"),"direction" to ("资金方向" to "資金の方向"),"postedDate" to ("实际入账日" to "実計上日"),"occurredDate" to ("发生日" to "利用日"),"postingJson" to ("对应的记录" to "対応する記録"),
     "record_revision" to ("原记账版本" to "元記録の版"),"receipt_revision" to ("小票图片版本" to "レシート画像の版"),"recordJson" to ("商品明细" to "商品明細"),"image_ids" to ("来源图片" to "元画像"),"items" to ("商品" to "商品"),"quantity" to ("数量" to "数量"),"unit" to ("单位" to "単位"),"unit_price" to ("单价" to "単価"),"line_amount" to ("商品金额" to "商品金額"),"receipt_total" to ("票面合计" to "レシート合計"),"adjustments" to ("税费与折扣" to "税・割引"),"included_in_items" to ("已含于商品行" to "商品行に含む"),"uncertain_fields" to ("不确定字段" to "不確かな項目"),
-    "requestedMedia" to ("本机补充方式" to "端末での補完方法"),"source_ref" to ("来源行" to "元の行"),"fileName" to ("文件名" to "ファイル名"),"importedCount" to ("导入笔数" to "取込件数"),"skippedCount" to ("跳过行数" to "スキップ行数"),"rowCount" to ("源文件行数" to "元ファイルの行数"),"size" to ("文件字节数" to "ファイルのバイト数"),"mime" to ("文件格式" to "ファイル形式"),"permission" to ("系统权限" to "システム権限"),"amount" to ("金额" to "金額"),"originalCurrency" to ("原币种" to "元の通貨"))
+    "requestedMedia" to ("本机补充方式" to "端末での補完方法"),"source_ref" to ("官方明细出处" to "公式明細の参照情報"),"fileName" to ("文件名" to "ファイル名"),"importedCount" to ("导入笔数" to "取込件数"),"skippedCount" to ("跳过行数" to "スキップ行数"),"rowCount" to ("源文件行数" to "元ファイルの行数"),"size" to ("文件字节数" to "ファイルのバイト数"),"mime" to ("文件格式" to "ファイル形式"),"permission" to ("系统权限" to "システム権限"),"amount" to ("金额" to "金額"),"originalCurrency" to ("原币种" to "元の通貨"))
 
 @Composable internal fun WorkflowSummary(e:ObjectEffect,s:BookSnapshot,model:ConfirmationModel) {
     val a=e.before as? JsonObject;val b=e.after as? JsonObject

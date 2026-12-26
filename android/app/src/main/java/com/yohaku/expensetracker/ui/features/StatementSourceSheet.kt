@@ -45,12 +45,12 @@ internal data class OriginalPage(val source:StatementSource,val location:Stateme
     }
 }
 
-private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
+private fun renderPage(file:File,source:CloudFile,page:Int,limit:Int?=null):Pair<Bitmap,Int>? {
     if(source.mime=="application/pdf"||source.name.endsWith(".pdf",true)) {
         return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->PdfRenderer(fd).use{pdf->
-            require(page in 1..pdf.pageCount){"原件没有这一页 / 原本にこのページがありません"}
+            require(page in 1..pdf.pageCount){"来源文件没有这一页 / 元ファイルにこのページがありません"}
             pdf.openPage(page-1).use{p->
-                val scale=1800f/maxOf(p.width,p.height)
+                val scale=(limit?:1800).toFloat()/maxOf(p.width,p.height)
                 val bitmap=Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1),(p.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 p.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -60,23 +60,51 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
     }
     if(source.mime?.startsWith("image/")==true||source.name.substringAfterLast('.').lowercase() in listOf("jpg","jpeg","png","webp","heic")) {
         return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
-            val size=scaledPhotoSize(info.size.width,info.size.height,2400)
+            val size=scaledPhotoSize(info.size.width,info.size.height,limit?:2400)
             decoder.setTargetSize(size.width,size.height);decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
         } to 1
     }
     return null
 }
 
-/** Where a statement came from: its files, grouped by the day they were read when there was more than one round. */
+private val thumbnails=Dispatchers.IO.limitedParallelism(2)
+
+/** Never fetch a missing source just to build the list. The full viewer handles retrieval and errors. */
+@Composable private fun SourceThumbnail(source:StatementSource) {
+    val directory=LocalContext.current.filesDir
+    val bitmap by produceState<Bitmap?>(null,source) {
+        value=withContext(thumbnails) {
+            try {source.verifiedFile(directory)?.let{renderPage(it,source.file,1,160)?.first}}
+            catch(e:java.io.IOException){null}
+            catch(e:SecurityException){null}
+            catch(e:IllegalArgumentException){null}
+        }
+    }
+    val preview=bitmap
+    Box(Modifier.size(44.dp,54.dp).background(LocalYohaku.current.soft),contentAlignment=Alignment.Center){
+        if(preview!=null)Image(preview.asImageBitmap(),null,Modifier.fillMaxSize().testTag("statement-thumbnail-${source.file.id}"))
+        else YIcon("file",Modifier.size(22.dp),LocalYohaku.current.muted)
+    }
+}
+
+/** Where a statement came from: each file belongs to the first import that included it. */
 @Composable internal fun StatementOriginsSheet(file:StatementFile,origins:List<StatementOrigin>,related:List<StatementBatchEntity>,onClose:()->Unit,onOpen:(OriginalPage)->Unit,onBatch:(String)->Unit) {
     val t=LocalYohaku.current
-    YSheet(word("原件","原本"),onClose) {
+    val groups=remember(origins){
+        val seen=mutableSetOf<String>()
+        origins.mapNotNull{origin->
+            val files=origin.sources.filter{seen.add(it.file.id)}
+            val day=Instant.ofEpochMilli(origin.receipt.importedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+            if(files.isEmpty())null else day to files
+        }
+    }
+    YSheet(word("来源文件","元ファイル"),onClose) {
         file.issues.forEach{YText(it,12,color=t.warm)}
-        if(origins.none{it.sources.isNotEmpty()})YText(word("本机没有这份原件的图片（备份不含原图）","この端末には原本の画像がありません（バックアップに画像は含まれません）"),13,color=t.muted)
-        origins.filter{it.sources.isNotEmpty()}.forEachIndexed{index,origin->
-            val day=Instant.ofEpochMilli(origin.receipt.importedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-            val added=md(day)+if(index==0)word(" 导入"," 取込")else word(" 补充"," 追加")
-            YList{origin.sources.forEach{src->YListRow(src.file.name,Modifier.testTag("statement-source-${src.file.id}"),note=added,onClick={onOpen(OriginalPage(src,null))})}}
+        if(groups.isEmpty())YText(word("本机没有来源文件（备份不含原图）","この端末に元ファイルがありません（バックアップに画像は含まれません）"),13,color=t.muted)
+        groups.forEachIndexed{index,(day,sources)->
+            YText(day.toString()+if(index==0)word(" 导入"," 取込")else word(" 补充"," 追加"),13,color=t.muted)
+            YList{sources.forEach{src->YListRow(src.file.name,Modifier.testTag("statement-source-${src.file.id}"),
+                leading={SourceThumbnail(src)},onClick={onOpen(OriginalPage(src,null))})}}
         }
         if(related.isNotEmpty())YList{related.forEach{other->
             val f=remember(other.id){FileProtocols.statement(other.originalJson)}
@@ -127,7 +155,7 @@ private fun renderPage(file:File,source:CloudFile,page:Int):Pair<Bitmap,Int>? {
             error!=null->{}
             !read->Box(Modifier.fillMaxWidth().height(260.dp).background(t.soft).testTag("statement-original-loading"),contentAlignment=Alignment.Center){YText(word("正在读取…","読み込み中…"),13,color=t.muted)}
             physical==null->{
-                YText(word("本机没有这份原件的图片（备份不含原图）","この端末には原本の画像がありません（バックアップに画像は含まれません）"),13,Modifier.testTag("statement-original-missing"))
+                YText(word("本机没有来源文件（备份不含原图）","この端末に元ファイルがありません（バックアップに画像は含まれません）"),13,Modifier.testTag("statement-original-missing"))
                 vm.cloud?.let{cloud->YButton(word("从云端取回","クラウドから取得"),{vm.execute(onSuccess={revision++}){cloud.fetchStatementSource(source)}},Modifier.testTag("statement-original-retrieve"),primary=true)}
             }
             else->{

@@ -66,7 +66,7 @@ internal fun deriveRepaymentClearing(input:FinancialRepaymentInput,debt:Currency
     val same=input.paid.currency==debt
     if(input.cashOnly)return cash("仅记录实扣 / 実出金のみ記録")
     if(!same && !input.platformConfirmed && (input.explainedInSource==null || input.paymentEvidence.isNullOrBlank()))
-        return cash("请补充债务币种的组成和实际折算凭据 / 債務通貨の内訳と実際の換算根拠を入力してください")
+        return cash("请补充债务币种的金额构成和实际折算依据 / 債務通貨での金額の内訳と実際の換算根拠を入力してください")
     if(!same && !input.platformConfirmed && input.explainedInSource!!.minor>input.paid.minor-(input.sourceFee?.minor?:0))
         return cash("实际折合金额超过银行扣款 / 換算額が実出金額を超えています")
     val bound=if(same)input.paid.minor-(input.sourceFee?.minor?:0) else input.received?.minor
@@ -84,7 +84,7 @@ internal fun deriveRepaymentClearing(input:FinancialRepaymentInput,debt:Currency
         val due=proposal.paid
         val total=listOf(proposal.principal,proposal.interest,proposal.fee).knownTotal()
         if(!same || due==null || total!=due)
-            return cash("本期组成或折算依据不足 / 当期の内訳または換算根拠が不足しています")
+            return cash("本期金额构成或折算依据不足 / 今回の金額の内訳または換算根拠が不足しています")
         val credit=row.credited?.minor?:when {
             available!=null && suggestionsTotal!=null && available>=suggestionsTotal->due
             unassigned.size==1 && available!=null->minOf(available,due)
@@ -106,7 +106,7 @@ internal fun deriveRepaymentClearing(input:FinancialRepaymentInput,debt:Currency
     if(p==null||i==null||f==null)return cash("请补充本金、利息及费用 / 元金・利息・手数料を入力してください")
     val total=Math.addExact(p.minor,Math.addExact(i.minor,f.minor))
     if(!input.platformConfirmed && (total<=0 || bound!=null&&total>bound || input.received?.minor?.let{it!=total}==true))
-        return cash("实扣、实收和组成需要核对 / 実出金・受取額と内訳を確認してください")
+        return cash("请核对实扣、实收和金额构成 / 実出金・受取額・金額の内訳を確認してください")
     val normalized=input.copy(received=input.received?:Money(debt,total),principal=p,interest=i,fee=f,allocations=allocations,
         clearingDate=input.clearingDate?:input.date)
     return RepaymentClearing(normalized,if(input.platformConfirmed)ClearingSource.PLATFORM else ClearingSource.DERIVED)
@@ -126,9 +126,7 @@ internal fun FinancialReviewState.contractDebitTargets(input:FinancialRepaymentI
 internal fun FinancialReviewState.repaymentSuggestions(input:FinancialRepaymentInput,today:String):Map<String,Pair<RepaymentSuggestion,AllocationOrder?>> {
     val ids=input.allocations.filter{it.principalMinor==null||it.interestMinor==null||it.feeMinor==null}.mapNotNull{it.billId}.toSet()
     if(ids.isEmpty())return emptyMap()
-    val s=if(input.eventId==null)ledger else ledger.copy(repayments=ledger.repayments.filterNot{it.eventId==input.eventId},
-        repaymentAllocations=ledger.repaymentAllocations.filterNot{it.eventId==input.eventId})
-    val graph=finance.copy(repayments=s.repayments,repaymentAllocations=s.repaymentAllocations)
+    val (s,graph)=ledger.withoutRepayment(finance,input.eventId)
     val planIds=graph.bills.filter{it.id in ids}.map{it.planId}.toSet()
     val plans=graph.plans.filter{it.id in planIds&&it.accountId==input.debtAccountId}
     val stale=plans.filter{predictionEvidenceIssue(ledger,finance,it,includeConfirmation=true)!=null}.map{it.id}.toSet()
@@ -143,9 +141,7 @@ internal fun FinancialReviewState.periodCredit(input:FinancialRepaymentInput,tod
     val date=input.periodPaymentDate?:return null
     val debt=ledger.accounts.first{it.id==input.debtAccountId}
     require(debt.currency==input.paid.currency.name && input.allocations.all{it.principalMinor!=null && it.interestMinor!=null && it.feeMinor!=null})
-    val book=if(input.eventId==null)ledger else ledger.copy(repayments=ledger.repayments.filterNot{it.eventId==input.eventId},
-        repaymentAllocations=ledger.repaymentAllocations.filterNot{it.eventId==input.eventId})
-    val graph=finance.copy(repayments=book.repayments,repaymentAllocations=book.repaymentAllocations)
+    val (book,graph)=ledger.withoutRepayment(finance,input.eventId)
     val stale=graph.plans.filter{it.accountId==debt.id && predictionEvidenceIssue(book,graph,it,true)!=null}.map{it.id}.toSet()
     val timeline=book.cashTimeline(graph,today,maxOf(today,java.time.LocalDate.parse(date)),stale)
     val targets=timeline.steps.map{it.item}.filter{item->
@@ -176,9 +172,7 @@ internal fun FinancialReviewState.periodClearingPlan(input:FinancialRepaymentInp
         ?.takeIf{selected.size>1} ?: return null
     val rows=finance.plans.filter{it.active && it.accountId==input.debtAccountId}
     val stale=rows.filter{predictionEvidenceIssue(ledger,finance,it,true)!=null}.map{it.id}.toSet()
-    val book=ledger.copy(repayments=ledger.repayments.filterNot{it.eventId==input.eventId},
-        repaymentAllocations=ledger.repaymentAllocations.filterNot{it.eventId==input.eventId})
-    val graph=finance.copy(repayments=book.repayments,repaymentAllocations=book.repaymentAllocations)
+    val (book,graph)=ledger.withoutRepayment(finance,input.eventId)
     val bills=book.statementRows(graph,rows,stale,today.toString())
     val funding=book.periodFunding(graph,bills,today,input.debtAccountId)
     val ids=if(request!=null)funding.find{it.request.requestId==request.requestId}?.covered.orEmpty()
@@ -187,7 +181,7 @@ internal fun FinancialReviewState.periodClearingPlan(input:FinancialRepaymentInp
     if(selected.isNotEmpty() && selected!=group.map{it.bill.id}.toSet())return null
     val period=input.copy(periodPaymentDate=date,allocations=emptyList())
     fun pending(reason:String)=PeriodClearingPlan(period,note=reason)
-    val missing="本期本金或息费尚未核清。请补账单组成，或在还款明细中填写已知分项。 / 元金・利息等の内訳が不明です。請求の内訳を補うか、返済詳細で判明分を入力してください。"
+    val missing="本期本金或息费尚未核清。请补齐账单的金额构成，或在还款明细中填写已知分项。 / 元金・利息等の内訳が不明です。請求額の内訳を補うか、返済詳細で判明分を入力してください。"
     if(group.isEmpty())return pending(missing)
     val parts=group.sortedWith(compareBy({it.plan.name},{it.bill.number},{it.bill.id})).associate{it.bill.id to repaymentSuggestion(it,it.plan.id in stale)}
     if(parts.values.any{it.paid==null || it.principal==null || it.interest==null || it.fee==null || it.paid!=it.principal+it.interest+it.fee})return pending(missing)
@@ -216,7 +210,7 @@ internal fun FinancialReviewState.periodClearingPlan(input:FinancialRepaymentInp
         val prior=completed.filterNot{it.eventId==input.eventId}
         val n=prior.size
         return PeriodClearingPlan(current,prior,if(n==0)null else
-            "合计覆盖整组，同时更新此前 $n 笔实扣。按账单和付款顺序分摊已知组成，不再扣款。 / 合計で全請求額に達し、以前の ${n} 件にも反映します。請求・支払順で既知の内訳を配分し、再出金はありません。")
+            "合计覆盖整组，同时更新此前 $n 笔实扣。按已知的金额构成，依账单和付款顺序分摊，不再扣款。 / 合計で全請求額に達し、以前の ${n} 件にも反映します。判明した金額の内訳を請求・支払順に配分し、再出金はありません。")
     }
     if(parts.values.all{it.interest==0L&&it.fee==0L} && (request==null || funding.find{it.request.requestId==request.requestId}?.minor==due-older.sumOf{it.periodCreditMinor!!})){
         val zero=Money(unit,0)

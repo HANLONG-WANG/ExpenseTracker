@@ -3,6 +3,7 @@ package com.yohaku.expensetracker
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.reconcile.StatementMatchingResult
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,15 +13,21 @@ class StatementMatchesTest {
     private val base=BookSnapshot(BookEntity("b","生活","JPY","2026-10-01"),emptyList(),emptyList(),emptyList(),emptyList(),null)
 
     @Test fun confirmedWordingsLeadToTheirMerchantAndNamesInsideThemAreOnlySuggestions() {
-        val s=base.copy(events=listOf(expense("linked","东京瓦斯","2026-10-01"),expense("supplement","711","2026-10-02",note="ｾﾌﾞﾝ-ｲﾚﾌﾞﾝ"),expense("later","东京瓦斯","2026-10-03",note="ＦＡＭＩＬＹ")),
+        val s=base.copy(events=listOf(expense("linked","东京瓦斯","2026-10-01"),expense("supplement","711","2026-10-02",note="TOKYO GAS"),expense("later","东京瓦斯","2026-10-03",note="ＦＡＭＩＬＹ")),
             merchants=listOf(MerchantEntity("b","gas","东京瓦斯"),MerchantEntity("b","seven","711"),MerchantEntity("b","cafe","Doutor"),MerchantEntity("b","cafe2","Doutor Coffee"),MerchantEntity("b","off","Suica",active=false)),
             eventMerchants=listOf(EventMerchantEntity("b","linked","gas"),EventMerchantEntity("b","supplement","seven"),EventMerchantEntity("b","later","gas")),
             storedPostings=listOf(PostingEntity("b","p","linked","card",-1000,"JPY","2026-10-01")))
-        val aliases=s.statementMerchantAliases(listOf(row("TOKYO GAS") to "p"))
+        val file=StatementFile("yohaku.statement",1,"batch","b","card","JPY","2026-10-01","2026-10-31","posted_date",true,"card",emptyList(),listOf(row("TOKYO GAS")))
+        val batch=StatementBatchEntity("b","batch","card","batch","",0)
+        val saved=StatementDecisionEntity("b","batch","r","p","","",0)
+        val fact=ReviewedPostingFact("b","card","p","linked","JPY","1000","out","2026-10-01","2026-10-01")
+        val result=StatementMatchingResult(emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
+        fun aliases(active:Boolean)=s.statementMerchantAliases(listOf(StatementReviewProjection(batch,file,result,listOf(ReviewedStatementDifference(saved,fact,fact,active)))))
+        assertTrue(aliases(false).isEmpty())
+        val aliases=aliases(true)
         fun suggested(text:String)=s.suggestStatementMerchant(text,aliases)?.let{it.merchant.id to it.confirmed}
         assertEquals("gas" to true,suggested("tokyo gas"))
-        assertEquals("seven" to true,suggested("ｾﾌﾞﾝ-ｲﾚﾌﾞﾝ"))
-        assertEquals("gas" to true,suggested("family"))
+        assertNull(suggested("family"))
         assertEquals("cafe2" to false,suggested("DOUTOR COFFEE 渋谷"))
         assertNull(suggested("SUICA チャージ"));assertNull(suggested("不明"))
     }
@@ -32,9 +39,10 @@ class StatementMatchesTest {
         assertEquals("near",s.recordedPaymentFor(bill)?.id)
         assertEquals("power-paid",s.recordedPaymentFor(about)?.id)
         assertNull(s.copy(occurrences=listOf(bill,bill.copy(id="other",status="COMPLETED",eventId="near"))).recordedPaymentFor(bill))
-        assertEquals("rent",s.occurrenceForStatementRow("card",row("月额"))?.id)
-        assertNull(s.occurrenceForStatementRow("bank",row("月额")))
-        assertNull(s.occurrenceForStatementRow("card",row("月额",direction="in")))
-        assertNull(s.occurrenceForStatementRow("card",row("月额",amount="1001")))
+        val two=s.copy(occurrences=listOf(bill,bill.copy(id="other",scheduledDate="2026-10-05")))
+        assertEquals(listOf("other","rent"),two.occurrencesForStatementRow("card",row("月额")).map{it.id})
+        assertTrue(s.occurrencesForStatementRow("bank",row("月额")).isEmpty())
+        assertTrue(s.occurrencesForStatementRow("card",row("月额",direction="in")).isEmpty())
+        assertTrue(s.occurrencesForStatementRow("card",row("月额",amount="1001")).isEmpty())
     }
 }

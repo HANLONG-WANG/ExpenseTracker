@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -30,12 +31,14 @@ class CreditLimitFlowTest {
     private lateinit var db:YohakuDatabase
     private lateinit var repo:LedgerRepository
     private lateinit var vm:AppViewModel
+    private lateinit var restoration:StateRestorationTester
     @Before fun open() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         repo=LedgerRepository(db,Clock.fixed(Instant.parse("2026-10-15T00:00:00Z"),ZoneId.of("Asia/Tokyo")))
         vm=AppViewModel(repo,testPreferences.preferences, testReferenceRates(testPreferences.preferences,repo.clock))
-        ui.setContent{NativeApp(vm)}
+        restoration=StateRestorationTester(ui)
+        restoration.setContent{NativeApp(vm)}
     }
     @After fun close(){vm.viewModelScope.cancel();db.close()}
     private fun tapTag(tag:String,ancestor:String?=null) {
@@ -112,7 +115,9 @@ class CreditLimitFlowTest {
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.configs?.count{it.accountId==card}==2}
             tapTag("limit-observe")
             textField(text("可用额","利用可能額")).performScrollTo().performTextReplacement("7800")
-            tapTag("limit-fact-preview");ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-time-observation-preview").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("finance-time-observation-preview").assertTextContains("2026年10月15日 09:00",substring=true);shot("$theme-$language-limit-observation-preview");tapTag("limit-confirm")
+            tapTag("limit-fact-preview");ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("finance-time-observation-preview").fetchSemanticsNodes().isNotEmpty()};ui.onNodeWithTag("finance-time-observation-preview").assertTextContains("2026年10月15日 09:00",substring=true)
+            ui.onNodeWithTag("limit-observation-available").assertTextEquals(text("可用额 ¥7,800","利用可能額 ¥7,800"))
+            shot("$theme-$language-limit-observation-preview");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.observations?.size==1}
             val observation=vm.creditLimitState.value!!.observations.single()
             assertEquals(repo.clock.instant(),Instant.parse(observation.observedAt))
@@ -139,6 +144,8 @@ class CreditLimitFlowTest {
             textField(text("恢复的本金","回復した元金")).performScrollTo().performTextReplacement("400")
             tapTag("limit-fact-preview");shot("$theme-$language-recovery-review");tapTag("limit-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.recoveries?.size==1}
+            ui.onNodeWithTag("limit-recovery-$payment").performScrollTo().assert(hasAnyDescendant(hasText("¥400",substring=true)))
+            shot("$theme-$language-recovery-row")
             tapTag("limit-void-${vm.creditLimitState.value!!.recoveries.single().id}")
             tapTag("limit-void-confirm")
             ui.waitUntil(10000){!vm.busy.value&&vm.creditLimitState.value?.recoveries?.single()?.voidedAt!=null}
@@ -213,6 +220,17 @@ class CreditLimitFlowTest {
             ui.waitUntil(10000){ui.onAllNodesWithTag("limit-check-late").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("limit-check-late").performScrollTo()
             shot("$theme-$language-stage9-backdated")
+            tapTag("limit-late-included")
+            tapTag("limit-late-change");tapTag("limit-late-decision-0")
+            ui.onNodeWithTag("limit-late-change").assertExists()
+            ui.onNodeWithTag("limit-late-decision-0").assertDoesNotExist()
+            shot("$theme-$language-stage9-backdated-evidence")
+            tapTag("limit-late-change");tapTag("limit-late-decision-1")
+            restoration.emulateSavedInstanceStateRestore()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("limit-late-change").fetchSemanticsNodes().isNotEmpty()}
+            tapTag("limit-late-change")
+            ui.onNodeWithTag("limit-late-decision-1").assertIsSelected()
+            tapTag("limit-late-later")
             val config=vm.creditLimitState.value!!.configs.maxBy{it.version}
             assertEquals(2200L,config.usedTotalMinor)
             assertEquals(obs.id,repo.json.decodeFromString<LimitAnchor>(config.basisJson).check?.observationId)

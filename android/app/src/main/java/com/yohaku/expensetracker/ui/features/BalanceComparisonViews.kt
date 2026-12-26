@@ -93,7 +93,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         else->Modifier.drawBehind{drawLine(if(highlight)t.ink else t.line,Offset.Zero,Offset(0f,size.height),
             (if(highlight)5 else 1).dp.toPx())}.padding(start=10.dp,top=5.dp,bottom=5.dp)
     }
-    val source=if(manual)word("实际","実際") else if(r.derived)word("按原件推算","原本から計算") else word("原件","原本")
+    val source=if(manual)word("实际","実際") else if(r.derived)word("按官方明细推算","公式明細から計算") else word("官方明细","公式明細")
     Column(Modifier.fillMaxWidth().then(if(highlight)Modifier.testTag("balance-first-row")else Modifier).then(frame),
         verticalArrangement=Arrangement.spacedBy(3.dp)){
         if(showTitle)YText(title,15,bold=highlight,color=if(highlight)t.warm else t.ink)
@@ -134,7 +134,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val moment=if(r.basis==BalanceBasis.DUE)r.basis.label()+r.paymentDate?.let{" · "+word("扣款日 ","引落日 ")+md(it)}.orEmpty() else r.point.label()+r.time?.let{" "+it}.orEmpty()
         YText(gap.sourceName+" · "+moment,t.type.label,color=t.muted)
         YActionRow {
-            if(p!=null)YButton(word("查看原流水","元明細を見る"),{review(p.batch.id)},Modifier.testTag("balance-gap-review"),primary=true)
+            if(p!=null)YButton(word("查看官方明细","公式明細を見る"),{review(p.batch.id)},Modifier.testTag("balance-gap-review"),primary=true)
             YButton(statementUploadLabel(a.type),{open(target)},Modifier.testTag("balance-gap-image"),primary=p==null)
             if(a.active)YLink(word("补记交易","取引を追加"),{choose=true},Modifier.testTag("balance-gap-add"))
         }
@@ -243,7 +243,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         if(rest.isNotEmpty())YLink(if(expanded)word("收起余额明细","残高明細を閉じる")else word("逐笔余额","取引ごとの残高"),{expanded=!expanded})
         if(expanded)rest.forEach{BalanceRow(a,it)}
         if(proposal!=null){
-            YText(word("差额早于最早流水：可能是期初有误，也可能缺少更早的记录。","差は最古の明細より前にあります。期首残高の誤りか、それ以前の記録漏れの可能性があります。"),13)
+            YText(word("差额早于最早的官方明细。可能是期初有误，也可能缺少更早的记录。","差は最古の公式明細より前にあります。期首残高の誤りか、それ以前の記録漏れの可能性があります。"),13)
             YToggle(word("已查过，没有更早的记录可补","確認済み。補える以前の記録はない"),exhausted,{exhausted=it},Modifier.testTag("balance-evidence-exhausted"))
             if(exhausted)YButton(word("修正期初余额","期首残高を修正"),{preview=true},Modifier.fillMaxWidth().testTag("balance-opening-preview"),primary=true)
         }
@@ -257,7 +257,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val busy by vm.busy.collectAsStateWithLifecycle()
         val value=runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()
         val shift=value?.let{BigInteger.valueOf(it)-BigInteger.valueOf(a.openingMinor)}
-        RecordFacts(listOf(word("原件","原本") to p.file.source,
+        RecordFacts(listOf(word("官方明细","公式明細") to p.file.source,
             word("依据","根拠") to md(anchor.date)+" · "+anchor.point.label()+" "+anchor.source.amount(a),
             word("已核对","照合済み") to word("${evidence.earliestCoveredDate} 起 ${evidence.openingRows} 笔","${evidence.earliestCoveredDate} から ${evidence.openingRows} 件")))
         YField(word("期初余额","期首残高")+" · "+a.currency,opening,{opening=it},targets.at("opening"),numeric=true,inputTag="balance-opening-amount",

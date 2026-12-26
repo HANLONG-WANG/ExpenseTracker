@@ -100,6 +100,8 @@ class CategoryManagementFlowTest {
                 // Its budget moves along with it, so this move shows the change first.
                 tap("category-manage-child-$child");pick(label("分类层级","階層"));tap("category-editor-save")
                 ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("category-operation-consequence").assert(hasText("「食事」 → 「日常」",substring=true))
+                ui.onNodeWithText("2026-10 · 食事 / コーヒー").assertDoesNotExist()
                 shot("$theme-$language-reparent");tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.firstOrNull{it.id==child}?.parentId==target&&!vm.busy.value}
                 tap("category-manage-child-$child");tap("category-delete");pick(label("记录移到","記録の移動先"))
@@ -110,9 +112,23 @@ class CategoryManagementFlowTest {
                 shot("$theme-$language-merge");tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.none{it.id==child}==true&&!vm.busy.value}
                 assertEquals(target,current()!!.events.single().categoryId);assertEquals(1000L,current()!!.budgetLimit("2026-10",target));assertNull(vm.error.value)
+                // A new reference while the empty-group confirmation is open must lead to target selection.
+                val archived=repo.saveCategory(b,"お茶",EntryKind.EXPENSE,parent)
+                assertTrue(repo.commitCategoryOperation(repo.previewCategoryOperation(b,archived,CategoryOperation.ARCHIVE)))
+                tap("category-manage-parent-$parent");tap("category-delete")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()}
+                repo.saveEntry(b,EntryDraft(accountId=a,categoryId=parent,amount="250",date="2026-10-16"))
+                tap("confirm-category-operation")
+                pick(label("记录移到","記録の移動先"))
+                ui.onNodeWithTag("confirm-category-operation").assertDoesNotExist()
+                tap("category-operation-preview")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("category-operation-consequence").assert(hasText(label(
+                    "「食事」和 1 个子分类（含 1 个已归档）将被永久删除",
+                    "「食事」と子カテゴリ 1 件（うち 1 件はアーカイブ済み）を完全に削除"),substring=true))
+                shot("$theme-$language-merge-group");tap("confirm-category-operation")
+                ui.waitUntil(10000){current()?.categories?.none{it.id==parent||it.id==archived}==true&&!vm.busy.value}
                 // With nowhere left to move the records, deleting says so and offers a way on.
-                tap("category-manage-parent-$parent");tap("category-delete");ui.waitUntil(10000){ui.onAllNodesWithTag("confirm-category-operation").fetchSemanticsNodes().isNotEmpty()};tap("confirm-category-operation")
-                ui.waitUntil(10000){current()?.categories?.none{it.id==parent}==true&&!vm.busy.value}
                 tap("category-manage-parent-$target");tap("category-delete");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-blocked").fetchSemanticsNodes().isNotEmpty()}
                 shot("$theme-$language-delete-blocked");tap("category-operation-create")
                 // Leaving the new category unsaved comes back to the same explanation.
@@ -128,10 +144,10 @@ class CategoryManagementFlowTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()}
                 // Closing the consequence only steps back; nothing has moved yet.
                 tap("sheet-close");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-preview").fetchSemanticsNodes().isNotEmpty()}
-                assertEquals(target,current()!!.events.single().categoryId)
+                assertEquals(listOf(target,target),current()!!.events.map{it.categoryId})
                 tap("category-operation-preview");ui.waitUntil(10000){ui.onAllNodesWithTag("category-operation-consequence").fetchSemanticsNodes().isNotEmpty()};tap("confirm-category-operation")
                 ui.waitUntil(10000){current()?.categories?.none{it.id==target}==true&&!vm.busy.value}
-                assertEquals(created.id,current()!!.events.single().categoryId);assertNull(vm.error.value)
+                assertEquals(listOf(created.id,created.id),current()!!.events.map{it.categoryId});assertNull(vm.error.value)
             }
         }finally{vm.viewModelScope.cancel();scope.cancel();db.close();path.delete()}
     }

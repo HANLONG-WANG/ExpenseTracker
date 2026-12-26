@@ -9,5 +9,6 @@ class ReconciliationMoveDraftTest {
         val parts=listOf(first.copy(principal="60"),first.copy(billId="other",principal="40"))
         val added=first.copy(id="added")
         assertEquals(parts+added,refreshClearingMoves(parts+first.copy(id="removed"),listOf(first,added)))
+        assertEquals(first.copy(billId="other"),refreshClearingMoves(parts.drop(1),listOf(first)).single())
     }
 }

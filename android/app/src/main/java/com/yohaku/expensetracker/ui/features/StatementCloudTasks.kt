@@ -34,13 +34,19 @@ import kotlinx.coroutines.launch
     val connection by cloud.connection.collectAsStateWithLifecycle()
     val tasks by remember(cloud,bookId){cloud.tasks(bookId)}.collectAsStateWithLifecycle(emptyList())
     val connected=connection?.let{it.bound&&!it.needsReconnect}==true
-    val waiting by rememberUpdatedState(tasks.any{it.task.awaitingCloud && it.task.origin==connection?.origin})
+    val polls by rememberUpdatedState(tasks.filter{it.task.origin==connection?.origin}.mapNotNull{it.poll}.toSet())
     val all by rememberUpdatedState(everything)
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(cloud,bookId,connected,lifecycle) {
         if(connected)lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch{snapshotFlow{all}.collectIndexed{i,on->if(i==0 || on)cloud.refreshActive(bookId,waitingOnly=!on)}}
-            snapshotFlow{waiting}.collectLatest{on->while(on){delay(30_000);cloud.refreshActive(bookId,waitingOnly=true)}}
+            launch{snapshotFlow{all}.collectIndexed{i,on->if(i==0 || on)cloud.refreshActive(bookId,if(on)null else CloudPoll.WAITING)}}
+            // A long history should never hold up the 30-second check for new results.
+            for(poll in CloudPoll.entries)launch {
+                snapshotFlow{poll in polls}.collectLatest{on->while(on){
+                    delay(if(poll==CloudPoll.WAITING)30_000L else 300_000L)
+                    cloud.refreshActive(bookId,poll)
+                }}
+            }
         }
     }
 }

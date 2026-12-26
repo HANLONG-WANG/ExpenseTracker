@@ -18,10 +18,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.*
 
-internal suspend fun LedgerRepository.openingSample(theme:String,language:String,complete:Boolean):Pair<StatementFile,FinancialPredictionInput>{
+internal suspend fun LedgerRepository.openingSample(theme:String,language:String,complete:Boolean,openingMinor:Long=5000):Pair<StatementFile,FinancialPredictionInput>{
     val book=createBook("開始日の確認",Currency.JPY,theme,language,"2026-09-01")
     val bank=saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-09-01")
-    val card=saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,5000),"2026-09-01")
+    val card=saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,openingMinor),"2026-09-01")
     val rule=FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-09-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))
     commitFinancialRule(previewFinancialRule(book,card,rule))
     val previous=commitManualFinancialPlan(previewManualFinancialPlan(book,ManualFinancialPlanInput(card,"前月",FinanceMode.SINGLE,listOf(KnownBillInput("2026-09-10",2000,2000,0,bank)),principalMinor=2000,opening=true)))!!
@@ -80,15 +80,20 @@ class FinancialPredictionTest {
                 return listOf(state.ledger.accounts.single{it.id==source.account_id}.openingMinor,
                     state.finance.plans.single{it.id==input.planId}.principalMinor,state.finance.bills.single{it.planId==input.planId}.principalMinor)
             }
-            suspend fun correct(target:Long){
+            suspend fun correct(target:Long,opening:Long){
                 val state=repo.financialReviewState(book)
-                repo.commitOpeningCorrection(state.ledger.accounts.single{it.id==source.account_id},state.finance.plans.single{it.id==input.planId},
-                    state.finance.bills.single{it.planId==input.planId},target)
+                val account=state.ledger.accounts.single{it.id==source.account_id}
+                val plan=state.finance.plans.single{it.id==input.planId}
+                val bill=state.finance.bills.single{it.planId==input.planId}
+                val goal=state.finance.openingTargets(account,plan,bill,target).single{it.accountMinor==opening}
+                repo.commitOpeningCorrection(account,plan,bill,goal)
             }
             // The bill is already overdue, so its unpaid principal is retained while the plan is recalculated.
-            correct(2500);assertEquals(listOf<Long?>(4500,2500,2500),amounts())
-            correct(3500);assertEquals(listOf<Long?>(5500,3500,3500),amounts())
+            correct(2500,4500);assertEquals(listOf<Long?>(4500,2500,2500),amounts())
+            correct(3500,5500);assertEquals(listOf<Long?>(5500,3500,3500),amounts())
             assertFalse(repo.financialReviewState(book).let{state->repo.financialPredictionStale(state.ledger,state.finance,state.finance.plans.single{it.id==input.planId})})
+            repo.saveAccount(book,"秋カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,6000),"2026-09-01",source.account_id)
+            correct(3000,6000);assertEquals(listOf<Long?>(6000,3000,3000),amounts())
         }finally{db.close()}
     }
 

@@ -48,21 +48,21 @@ import kotlin.math.abs
     val processed=values.filter{it.id !in pending}
     var processedOpen by rememberSaveable(s.book.id,month){mutableStateOf(false)}
     var expanded by rememberSaveable(s.book.id,month){mutableStateOf<String?>(null)}
-    val overdue=waiting.count{it.scheduledDate<today.toString()}
+    val overdue=waiting.filter{it.scheduledDate<today.toString()}
     val due=waiting.count{it.scheduledDate==today.toString()}
     val soon=waiting.count{it.scheduledDate>today.toString()&&it.scheduledDate<=today.plusDays(7).toString()}
-    val toPay=s.budgetPending(month)
-    val unknown=toPay.filter{it.baseMinor==null}
+    val unknown=waiting.filter{it.baseMinor==null}
+    val japanese=LocalLanguage.current=="ja"
+    fun pendingTotal(rows:List<OccurrenceEntity>)=pendingLabel(currency,
+        rows.fold(0L){sum,o->Math.addExact(sum,o.baseMinor?:0L)},rows.count{it.baseMinor==null},japanese)
     if(s.recurrences.isNotEmpty())Panel(Modifier.testTag("recurring-reserve-summary"),contentSpacing=4.dp) {
         @Composable fun reserve() {
-            val label=if(current)word("本月还要付","今月これから払う額")else word("${month.substring(5).toInt()} 月要付","${month.substring(5).toInt()} 月に払う額")
+            val label=word("待付合计","支払予定の合計")
             Row(verticalAlignment=Alignment.CenterVertically){YText(label,t.type.label,color=t.muted);YInfo(label,word("还没确认付款的固定支出。确认付款，或关联已经记下的支出后，就从这里去掉，不会重复扣。","支払いを確認していない固定費です。確認するか記録済みの支出に関連付けると外れ、二重には引かれません。"))}
-            YText(Money(currency,toPay.fold(0L){sum,o->Math.addExact(sum,o.baseMinor?:0L)}).display(),t.type.number,number=true,lineHeightMultiplier=1.15f)
-            if(unknown.isNotEmpty())YLink(word("+ ${unknown.size} 笔金额未定","+ ${unknown.size} 件 金額未定"),{if(unknown.size==1)editor=unknown.single().recurrenceId else unknownOpen=true},Modifier.testTag("recurring-unknown"),arrow=true)
-            if(current) {
-                val counts=listOfNotNull(if(overdue>0)word("已过期 $overdue","期限超過 $overdue")else null,if(due>0)word("今天 $due","今日 $due")else null,if(soon>0)word("7 天内 $soon","7日以内 $soon")else null)
-                if(counts.isNotEmpty())YText(counts.joinToString(" · "),t.type.label,color=if(overdue+due>0)t.warm else t.muted)
-            }
+            YText(pendingTotal(waiting),t.type.number,number=true,lineHeightMultiplier=1.15f)
+            if(unknown.isNotEmpty())YLink(word("${unknown.size} 笔金额未定","${unknown.size} 件 金額未定"),{if(unknown.size==1)editor=unknown.single().recurrenceId else unknownOpen=true},Modifier.testTag("recurring-unknown"),arrow=true)
+            if(overdue.isNotEmpty())YText(word("其中逾期 ${overdue.size} 笔","うち期限超過 ${overdue.size} 件")+" · "+pendingTotal(overdue),t.type.label,color=t.warm)
+            if(current&&soon>0)YText(word("7 天内 $soon 笔","7日以内 $soon 件"),t.type.label,color=t.muted)
         }
         if(current)RecurringToday(today){reserve()}else reserve()
     }
@@ -107,15 +107,19 @@ import kotlin.math.abs
         val match=if(isPending)remember(s,o){s.recordedPaymentFor(o)}else null
         if(match!=null)YStatusLine(word("可能已经记过：","記録済みかもしれません：")+match.merchant.ifBlank{s.path(match.categoryId)}+" · "+match.date.substring(5).replace('-','.')+" · "+s.accountMoney(match).display(),word("关联","関連付け"),{vm.previewOccurrenceLink(s.book.id,o.id,match.id)},Modifier.testTag("occurrence-match-${o.id}"),"occurrence-match-link-${o.id}")
     }
+    val dueTitle=when {
+        due==0->word("逾期未记账","期限超過の未記録分")
+        overdue.isEmpty()->word("今天到期 · $due 笔","今日が期日 · $due 件")
+        else->word("已到期 · 今天 $due 笔","期日到来 · 今日 $due 件")
+    }
     val groups=if(current)listOf(
-        Triple("due",word("到期还没记账","期日になった未記録分"),waiting.filter{it.scheduledDate<=today.toString()}),
+        Triple("due",dueTitle,waiting.filter{it.scheduledDate<=today.toString()}),
         Triple("soon",word("7 天内","7日以内"),waiting.filter{it.scheduledDate>today.toString()&&it.scheduledDate<=today.plusDays(7).toString()}),
         Triple("later",word("本月稍后","今月のこの先"),waiting.filter{it.scheduledDate>today.plusDays(7).toString()})
     )else listOf(Triple("pending",word("待付","支払予定"),waiting))
     groups.filter{it.third.isNotEmpty()}.forEach{(tag,title,rows)->
         Column(Modifier.fillMaxWidth().testTag("recurring-group-$tag"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            ThemeSection(title)
-            if(tag=="due")YText(word("不会自动记账，确认付款后才算进账本。","自動では記録されません。支払を確認すると帳簿に入ります。"),t.type.label,color=t.muted)
+            ThemeSection(title,info=if(tag=="due")word("不会自动记账，确认付款后才算进账本。","自動では記録されません。支払を確認すると帳簿に入ります。")else null)
             rows.forEach{occurrence(it)}
         }
     }

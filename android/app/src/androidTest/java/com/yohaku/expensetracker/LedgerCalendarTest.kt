@@ -43,7 +43,7 @@ class LedgerCalendarTest {
     }
 
     @Test fun calendarShowsDailyNetSpendingAndOpensTheChosenDay() {
-        val amounts=mapOf(1 to 1280,2 to 2620,3 to 12800,5 to 980,6 to 2350,7 to 1640,9 to 1980,10 to 15400,11 to 3200,12 to 760,13 to 1890,14 to 300,15 to 2480,16 to 2720,17 to 4850,18 to 2100,19 to 1150,21 to 3480,22 to 1920,23 to 2300,25 to 2750,26 to 1210)
+        val amounts=mapOf(1 to 1280,2 to 2620,3 to 12800,5 to 980,6 to 2350,7 to 1640,9 to 1980,10 to 15400,11 to 3200,12 to 760,13 to 1890,14 to 300,15 to 2480,16 to 2720,17 to 4850,18 to 2100,19 to 1150,21 to 3480,22 to 1920,23 to 2300,25 to 2750,26 to 6100)
         for((theme,language) in testLooks(this@LedgerCalendarTest)) {
             val book=runBlocking {
                 val book=repo.createBook("日常 $theme $language",Currency.JPY,startDate="2026-09-01",budgetMinor=120000,theme=theme,language=language)

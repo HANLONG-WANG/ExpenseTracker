@@ -28,7 +28,7 @@ internal fun LedgerRepository.financialPlanImpacts(before:FinancialReviewState,a
     }.map{plan->
         val facts=predictionFacts(after,finance,plan.id,plan.sourceEventId,LocalDate.now(clock).toString())
         val input=plan.termsJson?.let{json.decodeFromString<FinancialPredictionInput>(it).copy(planId=plan.id)}
-            ?.let{saved->change?.repayment?.let{saved.withSettlementShare(after,finance,it.eventId,LocalDate.now(clock).toString())}?:saved}
+            ?.let{saved->change?.repayment?.let{saved.withSettlementShare(after,finance,it.eventId)}?:saved}
         var issue=if(plan.origin=="POOL_RETAINED")FinancialPlanImpactIssue.RETAINED_POOL else if(plan.origin!="POOL"&&finance.arrangements.any{it.originalPlanId==plan.id})FinancialPlanImpactIssue.RETAINED_ARRANGEMENT else if(input==null)FinancialPlanImpactIssue.MANUAL else autoPredictionIssue(state,plan,input,facts)
         val forecast=if(issue==null)prepareFinancialPrediction(state,input!!)else null
         if(forecast?.calculation is Calculation.Ready&&forecast.bills.any{it.active&&it.date>=facts.asOf&&it.paymentAccountId!=null&&after.accounts.none{a->a.id==it.paymentAccountId&&a.active}})issue=FinancialPlanImpactIssue.PAYMENT_ACCOUNT

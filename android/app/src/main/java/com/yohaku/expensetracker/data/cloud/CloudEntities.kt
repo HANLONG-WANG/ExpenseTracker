@@ -32,6 +32,8 @@ data class CloudTaskRelations(@Embedded val task:CloudTaskEntity,
 
 @Dao
 interface CloudDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM command_plans WHERE bookId=:bookId) OR EXISTS(SELECT 1 FROM monthly_reviews WHERE bookId=:bookId)")
+    fun hasLocalHistory(bookId:String):Flow<Boolean>
     @Transaction @Query("SELECT * FROM cloud_tasks WHERE bookId=:bookId ORDER BY createdAt DESC")
     fun tasks(bookId:String):Flow<List<CloudTaskRelations>>
     @Query("SELECT * FROM cloud_tasks WHERE localId=:localId") suspend fun task(localId:String):CloudTaskEntity?

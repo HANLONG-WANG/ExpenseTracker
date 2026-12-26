@@ -38,7 +38,7 @@ import com.yohaku.expensetracker.ui.theme.*
         Currency.entries.forEachIndexed{index,currency->
             val active=currency==selected
             val frame=when(t.id) {
-                "objects"->Modifier.background(if(active)Color(0xffb97852) else Color(0xffeee2cd),RoundedCornerShape(50)).padding(horizontal=11.dp)
+                "objects"->Modifier.background(if(active)t.primaryFill else Color(0xffeee2cd),RoundedCornerShape(50)).padding(horizontal=11.dp)
                 "journal"->Modifier.drawBehind{
                     if(active)withTransform({rotate(-4f)}){drawOval(t.warm,Offset(1.dp.toPx(),6.dp.toPx()),Size(size.width-2.dp.toPx(),size.height-12.dp.toPx()),style=Stroke(1.3.dp.toPx()))}
                 }.padding(horizontal=9.dp)

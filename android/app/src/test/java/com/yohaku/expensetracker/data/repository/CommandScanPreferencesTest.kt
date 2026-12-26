@@ -62,6 +62,7 @@ class CommandScanPreferencesTest {
         restored.restoreBackup(backup, device)
         assertNull(restored.lastBackupExport.first())
         device.recordBackupExport(exported)
+        device.recordBackupExport(exported.minusSeconds(86400)) // Retry of yesterday's prepared export.
         restored.restoreBackup(backup, device)
         assertEquals(exported, restored.lastBackupExport.first())
     }

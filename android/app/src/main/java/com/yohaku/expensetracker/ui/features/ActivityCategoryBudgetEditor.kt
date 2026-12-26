@@ -13,6 +13,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -47,8 +48,9 @@ import kotlin.math.abs
     val keyboard=LocalSoftwareKeyboardController.current
     val pickerRequester=remember{BringIntoViewRequester()}
     LaunchedEffect(pickerOpen){if(pickerOpen){withFrameNanos{};pickerRequester.bringIntoView()}}
-    Column(Modifier.fillMaxWidth().testTag("activity-category-section").then(if(t.id=="magazine")Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=12.dp)else Modifier),verticalArrangement=Arrangement.spacedBy(if(objects)8.dp else 4.dp)) {
-        if(rows.isNotEmpty()||pickerOpen)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+    val expanded=rows.isNotEmpty()||pickerOpen
+    Column(Modifier.fillMaxWidth().testTag("activity-category-section").then(if(t.id=="magazine"&&expanded)Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}.padding(top=12.dp)else Modifier),verticalArrangement=Arrangement.spacedBy(if(objects)8.dp else 4.dp)) {
+        if(expanded)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
             val title=word("分类预算","カテゴリ予算")
             YText((if(journal)"✎ "else "")+title,if(journal)19 else if(objects)14 else 17,color=if(journal)t.warm else t.ink)
             YInfo(title,word("只给想单独控制的分类设额度，其他分类照常算在总预算里。一级分类已经包含它的二级分类，合计时不重复相加。","個別に管理したいカテゴリだけ予算を設定し、ほかは総予算に含まれます。親カテゴリには子カテゴリが含まれ、合計に二重加算しません。"))
@@ -126,7 +128,9 @@ import kotlin.math.abs
     val journal=t.id=="journal"
     var open by remember{mutableStateOf(false)}
     val requester=remember{BringIntoViewRequester()}
-    LaunchedEffect(open){if(open){withFrameNanos{};requester.bringIntoView()}}
+    // Show the first choices with the heading, even when the full list is taller than the sheet.
+    val reveal=with(LocalDensity.current){(180.dp*fontScale).toPx()}
+    LaunchedEffect(open){if(open){withFrameNanos{};requester.bringIntoView(Rect(0f,0f,1f,reveal))}}
     val current=categories.find{it.id==selected}
     Column(modifier.fillMaxWidth().testTag("select-field-$label")) {
         YSelectTrigger(label,open,{open=!open}) {

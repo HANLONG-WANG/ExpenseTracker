@@ -100,7 +100,10 @@ class FinancialRepaymentFlowTest {
             ui.onNodeWithTag("period-amount-status-$first").assertTextEquals(text("平台已确认","返済先が確定"))
             ui.onNodeWithTag("period-payment-status-$first").assertTextEquals(text("未付","未払い"))
             ui.onNodeWithTag("finance-pay-bill-$first").assertIsDisplayed();shot("$theme-$language-statement-repayment-actions")
-            tapTag("finance-pay-bill-$first");shot("$theme-$language-overdue-first-step");tapTag("finance-debit-as-shown")
+            tapTag("finance-pay-bill-$first")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("finance-debit-check").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("finance-debit-check").assert(hasAnyAncestor(hasTestTag("theme-sheet")))
+            shot("$theme-$language-overdue-first-step");tapTag("finance-debit-as-shown")
             val paid=textField(text("实际扣款总额","実出金総額")+" · JPY")
             paid.assertTextEquals("10000");ui.onNodeWithTag("repay-basis-1").assertDoesNotExist()
             textField(text("平台实际收到","返済先の実受取額")+" · JPY").assertDoesNotExist()
@@ -181,6 +184,40 @@ class FinancialRepaymentFlowTest {
         }
     }
 
+    @Test fun settlementPreservesInstallmentUntilPoolIsChosen() {
+        for((theme,language) in testLooks(this)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,card)=runBlocking {
+                val b=repo.createBook("完済",Currency.JPY,theme,language,startDate="2026-10-01")
+                val bank=repo.saveAccount(b,"ゆうちょ",AccountType.BANK,Currency.JPY,Money(Currency.JPY,60000),"2026-10-01")
+                val c=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,40000),"2026-10-01")
+                repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(c,"家電",FinanceMode.INSTALLMENT,
+                    listOf("2026-10-25","2026-11-25").map{KnownBillInput(it,10400,10000,400,bank)},20000,true)))
+                val rule=FinancialRuleVersion("",b,c,FinanceMode.REVOLVING,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank),
+                    revolving=RevolvingRule(InterestRule("0.18",ChargeFrequency.DAILY,BalanceBasis.EVENT_BALANCE,true,true,365,ChargeRounding.PERIOD_TOTAL,"HALF_UP",FirstCharge.NORMAL),
+                        PaymentMethod.FIXED_PRINCIPAL,10000,allocation=AllocationOrder.FEES_FIRST,automatic=true))
+                repo.commitFinancialRule(repo.previewFinancialRule(b,c,rule))
+                val terms=FinancialScheduleTerms("2026-10-01",listOf("2026-11-05","2026-12-05"),
+                    listOf(AccrualWindow("2026-10-01","2026-10-31"),AccrualWindow("2026-11-01","2026-11-30")))
+                repo.commitFinancialPrediction(repo.previewFinancialPool(b,FinancialPredictionInput(c,"リボ",FinanceMode.REVOLVING,terms,
+                    paymentAccountId=bank,currentArrangementConfirmed=true,pool=FinancialPoolInput(20000,PoolSourceDate.TRANSACTION))))
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true));vm.preferences.select(b)
+                b to c
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$card");tapTag("finance-overview-repay");tapTag("repay-type-3")
+            textField(text("实际扣款总额","実出金総額")+" · JPY").assertTextEquals("10400")
+            ui.onNodeWithTag("repay-waive").assertExists()
+            shot("$theme-$language-settle-installment")
+            tapTag("repay-settle-pool")
+            textField(text("已还本金","返済元金")+" · JPY").assertTextEquals("20000")
+            if(visualEnabled())showSection("field-group-"+text("已还本金","返済元金")+" · JPY")
+            shot("$theme-$language-settle-pool")
+            discardFinancialDraft(ui)
+        }
+    }
+
     @Test fun earlyPaymentCombinesNextDebitAndWaivedInstallmentsAcrossLooks() {
         for((theme,language) in testLooks(this)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
@@ -216,6 +253,16 @@ class FinancialRepaymentFlowTest {
                 showSection("field-group-"+text("平台实际收到","返済先の実受取額")+" · JPY")
                 shot("$theme-$language-early-amounts")
             }
+            paid.performScrollTo().performTextReplacement("30000")
+            received.performScrollTo().performTextReplacement("30700")
+            ui.onNodeWithTag("repay-gap-paid").assertDoesNotExist()
+            tapTag("repay-differences")
+            ui.onNodeWithTag("repay-gap-paid").assert(hasText("¥700",substring=true))
+            ui.onNodeWithTag("repay-gap-received").assert(hasText("¥100",substring=true))
+            if(visualEnabled())showSection("finance-repay-allocation-summary")
+            shot("$theme-$language-early-difference")
+            tapTag("repay-reset-totals");tapTag("repay-follow-parts")
+            paid.assertTextEquals("30800")
             tapTag("finance-repay-row-1")
             textField(text("分配利息","充当利息"),"finance-repay-allocation-1").performScrollTo().performTextReplacement("250")
             received.assertTextEquals("30650");paid.assertTextEquals("30650")

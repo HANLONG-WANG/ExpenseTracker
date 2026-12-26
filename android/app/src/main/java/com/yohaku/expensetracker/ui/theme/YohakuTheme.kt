@@ -23,13 +23,16 @@ const val MIN_TEXT_SP=11
 data class TypeScale(val title:Int,val section:Int,val body:Int,val label:Int,val number:Int)
 /** [danger] belongs to destructive actions only; [warm] stays the theme's ordinary highlight and warning color. */
 data class ThemeStyle(val id:String,val bg:Color,val surface:Color,val ink:Color,val muted:Color,val accent:Color,val soft:Color,val line:Color,val warm:Color,
-    val body:FontFamily,val display:FontFamily,val number:FontFamily,val radius:Int,val danger:Color,val type:TypeScale)
+    val body:FontFamily,val display:FontFamily,val number:FontFamily,val radius:Int,val danger:Color,val type:TypeScale) {
+    /** Solid controls use their own fill so small lettering stays legible in either direction. */
+    val primaryFill=when(id){"objects"->Color(0xffa15a39);"journal"->accent;else->ink}
+}
 private val editorial=FontFamily(Font(R.font.editorial))
 private val hand=FontFamily(Font(R.font.hand_full))
 private val round=FontFamily(Font(R.font.round_full))
-val Magazine=ThemeStyle("magazine",Color(0xfff7f7ef),Color(0xfffffef8),Color(0xff263d32),Color(0xff788577),Color(0xff355b43),Color(0xffe8eddf),Color(0xffd2dacc),Color(0xffbc664f),editorial,editorial,FontFamily(Font(R.font.editorial_number)),0,Color(0xffa2452f),TypeScale(26,19,13,MIN_TEXT_SP,35))
-val Journal=ThemeStyle("journal",Color(0xfff1e8d5),Color(0xfffaf5e7),Color(0xff354d61),Color(0xff898679),Color(0xff3b5b70),Color(0xffe6e6d9),Color(0xffd4cbb5),Color(0xffae6657),hand,hand,hand,2,Color(0xffa5402f),TypeScale(28,20,15,13,39))
-val Objects=ThemeStyle("objects",Color(0xfffaf1e5),Color(0xfffffcf5),Color(0xff634b3b),Color(0xff9c8976),Color(0xffae6246),Color(0xfff0e3cc),Color(0xffe9d8be),Color(0xffb56340),round,round,round,22,Color(0xff974028),TypeScale(24,17,13,MIN_TEXT_SP,37))
+val Magazine=ThemeStyle("magazine",Color(0xfff7f7ef),Color(0xfffffef8),Color(0xff263d32),Color(0xff5b6b5c),Color(0xff355b43),Color(0xffe8eddf),Color(0xffd2dacc),Color(0xffa45036),editorial,editorial,FontFamily(Font(R.font.editorial_number)),0,Color(0xffa2452f),TypeScale(26,19,13,MIN_TEXT_SP,35))
+val Journal=ThemeStyle("journal",Color(0xfff1e8d5),Color(0xfffaf5e7),Color(0xff354d61),Color(0xff666355),Color(0xff3b5b70),Color(0xffe6e6d9),Color(0xffd4cbb5),Color(0xff994e41),hand,hand,hand,2,Color(0xffa5402f),TypeScale(28,20,15,13,39))
+val Objects=ThemeStyle("objects",Color(0xfffaf1e5),Color(0xfffffcf5),Color(0xff634b3b),Color(0xff765e4b),Color(0xff90502e),Color(0xfff0e3cc),Color(0xffe9d8be),Color(0xff984224),round,round,round,22,Color(0xff8c362a),TypeScale(24,17,13,MIN_TEXT_SP,37))
 val LocalYohaku=staticCompositionLocalOf{Magazine}
 val LocalLanguage=staticCompositionLocalOf{"zh"}
 @Composable fun word(zh:String,ja:String)=if(LocalLanguage.current=="ja")ja else zh

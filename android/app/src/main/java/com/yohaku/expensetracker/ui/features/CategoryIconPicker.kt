@@ -194,6 +194,6 @@ import kotlinx.coroutines.launch
     Box(modifier.aspectRatio(1f).testTag("category-icon-cell-$id").semantics{contentDescription=label}.selectable(selected,role=Role.RadioButton,onClick={haptics.perform(Haptic.Select);onClick()}).then(cell),contentAlignment=Alignment.Center) {
         CategoryIconBadge(id,CategoryBadge.CELL,selected=selected)
         if(selected&&t.id=="journal")YText("✓",15,Modifier.align(Alignment.TopEnd).padding(end=2.dp).rotate(8f).clearAndSetSemantics{},color=t.warm,lineHeightMultiplier=1f)
-        if(selected&&t.id=="objects")Box(Modifier.align(Alignment.TopEnd).offset(x=5.dp,y=(-5).dp).size(17.dp).background(t.accent,RoundedCornerShape(50)).clearAndSetSemantics{},contentAlignment=Alignment.Center){YText("✓",10,color=Color.White,lineHeightMultiplier=1f)}
+        if(selected&&t.id=="objects")Box(Modifier.align(Alignment.TopEnd).offset(x=5.dp,y=(-5).dp).size(17.dp).background(t.accent,RoundedCornerShape(50)).clearAndSetSemantics{},contentAlignment=Alignment.Center){YIcon("check",Modifier.size(13.dp),Color.White,stroke=2.4f)}
     }
 }

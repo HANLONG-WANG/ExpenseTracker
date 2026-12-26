@@ -28,7 +28,7 @@ class ReminderCoordinator(private val app:YohakuApplication,private val reposito
     @Volatile private var stopped=false
     private val requests=Channel<Unit>(Channel.CONFLATED)
     val plan=MutableStateFlow<List<ReminderSlot>>(emptyList())
-    val failure=MutableStateFlow<String?>(null)
+    val rebuildFailed=MutableStateFlow(false)
     private val manager get()=app.getSystemService(NotificationManager::class.java)
     private val alarms get()=app.getSystemService(AlarmManager::class.java)
     private val wakeup get()=PendingIntent.getBroadcast(app,0,Intent(app,ReminderReceiver::class.java).setAction(ACTION_REBUILD),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -48,10 +48,10 @@ class ReminderCoordinator(private val app:YohakuApplication,private val reposito
         }
     }
     suspend fun rebuildSafely(deliver:Boolean) {
-        try {rebuild(deliver);failure.value=null}
+        try {rebuild(deliver);rebuildFailed.value=false}
         catch(e:CancellationException){throw e}
         catch(e:Exception) {
-            failure.value=e.message?:"提醒重建失败 / 通知の再構築に失敗しました"
+            rebuildFailed.value=true
             android.util.Log.e("YohakuReminders","Cannot rebuild reminders",e)
             // Persisted ledger writes are never rolled back because a system service failed.
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,System.currentTimeMillis()+15*60*1000,wakeup)
@@ -104,7 +104,7 @@ class ReminderCoordinator(private val app:YohakuApplication,private val reposito
         preferences.saveReminderRuntime(state,current.slots)
         plan.value=current.slots
         // Midnight re-evaluation rolls forecasts and recurrence instances forward without a service.
-        if(books.values.any{it.initialized&&(settings[it.id]?:ReminderPreferences()).let{p->p.enabled||p.monthlyReview}}) {
+        if(books.values.any{it.initialized&&(settings[it.id]?:ReminderPreferences()).let{p->p.importantEnabled()||p.monthlyReview}}) {
             val midnight=now.atZone(zone).toLocalDate().plusDays(1).atTime(0,5).atZone(zone).toInstant().toEpochMilli()
             val next=if(allowed())minOf(midnight,current.slots.minOfOrNull{it.at}?:midnight)else midnight
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,maxOf(now.toEpochMilli()+1000,next),wakeup)

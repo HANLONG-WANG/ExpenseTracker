@@ -5,6 +5,8 @@ import com.yohaku.expensetracker.domain.model.SchemaFormat
 import kotlinx.serialization.Serializable
 import java.time.*
 
+const val MAX_REMINDER_DAYS=10
+
 @Serializable data class ReminderPreferences(
     val enabled:Boolean=false,val repayment:Boolean=true,val deadline:Boolean=true,val recurring:Boolean=true,
     val budget:Boolean=true,val funds:Boolean=true,@SchemaRange(minimum=0,maximum=365,items=true) val repaymentDays:List<Int> = listOf(7,1),
@@ -12,9 +14,17 @@ import java.time.*
 ) {
     fun validate() {
         LocalTime.parse(time)
-        require(listOf(repaymentDays,deadlineDays,recurringDays).all{it.isNotEmpty()&&it.size<=10&&it.all{n->n in 0..365}}){"提前天数请输入0–365的整数，以逗号分隔 / 0〜365日前をカンマ区切りで指定してください"}
+        require(listOf(repaymentDays,deadlineDays,recurringDays).all{it.isNotEmpty()&&it.size<=MAX_REMINDER_DAYS&&it.all{n->n in 0..365}}){"请选择 1 至 $MAX_REMINDER_DAYS 个提醒日，每项提前 0 至 365 天 / 0〜365日前の範囲で 1〜$MAX_REMINDER_DAYS 件を選んでください"}
     }
+    fun importantEnabled()=enabled&&(repayment||deadline||recurring||budget||funds)
     fun allows(kind:String)=if(kind=="MONTHLY_REVIEW")monthlyReview else enabled&&when(kind){"REPAYMENT"->repayment;"DEADLINE"->deadline;"RECURRING"->recurring;"BUDGET"->budget;"FUNDS"->funds;else->false}
+}
+
+/** Apply one selection to the latest saved days, including when another queued tap reached a limit. */
+internal fun List<Int>.withReminderDay(day:Int,selected:Boolean):List<Int> {
+    val days=distinct()
+    val next=if(selected)days+day else days-day
+    return next.distinct().sortedDescending().takeIf{it.size in 1..MAX_REMINDER_DAYS}?:this
 }
 
 /** Amounts are always in the item's currency. No sums across currencies or books. */

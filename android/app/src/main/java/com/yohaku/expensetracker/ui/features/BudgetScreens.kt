@@ -20,11 +20,11 @@ import com.yohaku.expensetracker.domain.category.*
 import java.time.YearMonth
 
 /** Every page steps through months the same way. With [onPick] the month itself opens a choice of dates. */
-@Composable internal fun RowScope.MonthSteps(month:String,onMonth:(String)->Unit,previousTag:String,nextTag:String,monthTag:String,previousEnabled:Boolean=true,onPick:(()->Unit)?=null) {
+@Composable internal fun RowScope.MonthSteps(month:String,onMonth:(String)->Unit,previousTag:String,nextTag:String,monthTag:String,previousEnabled:Boolean=true,pickLabel:String=word("选择日期范围","期間を選ぶ"),onPick:(()->Unit)?=null) {
     val haptics=LocalHaptics.current
     fun shift(by:Long){haptics.perform(Haptic.Step);onMonth(YearMonth.parse(month).plusMonths(by).toString())}
     if(previousEnabled)YIconButton("previous",word("上个月","前の月"),{shift(-1)},Modifier.testTag(previousTag))else Spacer(Modifier.width(40.dp))
-    val pick=onPick?.let{Modifier.clickable(role=Role.Button,onClickLabel=word("选择日期范围","期間を選ぶ"),onClick=it)}?:Modifier
+    val pick=onPick?.let{Modifier.clickable(role=Role.Button,onClickLabel=pickLabel,onClick=it)}?:Modifier
     Box(Modifier.weight(1f).heightIn(min=44.dp).testTag(monthTag).then(pick).semantics(mergeDescendants=true){},contentAlignment=androidx.compose.ui.Alignment.Center) {MonthTitle(trendLabel(month))}
     YIconButton("next",word("下个月","次の月"),{shift(1)},Modifier.testTag(nextTag))
 }
@@ -57,7 +57,7 @@ import java.time.YearMonth
     BudgetOverview(s,vm,month,{month=it},onRecurring,onCategories)
     YList(Modifier.padding(top=10.dp).testTag("budget-monthly")) {
         YListRow(word("固定支出","固定費"),Modifier.testTag("budget-recurring"),onClick={onRecurring(month)})
-        YListRow(word("月计划","月の計画"),Modifier.testTag("budget-monthly-plan"),onClick={vm.navigate("monthly-plan")})
+        YListRow(word("月度计划","月の計画"),Modifier.testTag("budget-monthly-plan"),onClick={vm.navigate("monthly-plan")})
         YListRow(word("月度评语","月の振り返り"),Modifier.testTag("budget-monthly-history"),onClick={vm.navigate("monthly-history")})
     }
 }
@@ -107,7 +107,7 @@ import java.time.YearMonth
     val t=LocalYohaku.current
     YSheet((if(categoryId==null)word("月预算","月予算")else s.path(categoryId))+" · "+trendLabel(month),onClose) {
         YField(word("预算金额","予算額")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="budget-amount")
-        previous?.let{YChip(word("上月 ","前月 ")+money(it),text(it)==amount,{amount=text(it)},Modifier.testTag("budget-previous"))}
+        previous?.let{YActionChip(word("上月 ","前月 ")+money(it),text(it)==amount,{amount=text(it)},Modifier.testTag("budget-previous"))}
         if(entered.isSuccess) {
             val before=s.budgetHeadline(month,categoryId);val after=next.budgetHeadline(month,categoryId)
             val none=word("不设预算","予算なし")

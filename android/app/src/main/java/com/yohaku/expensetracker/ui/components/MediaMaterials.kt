@@ -63,7 +63,7 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
         }
     }
 }
-@Composable internal fun MaterialReceiptImage(id:String,index:Int,onOpen:()->Unit,onRemove:(()->Unit)?,onPrevious:(()->Unit)?,onNext:(()->Unit)?,onProcess:(()->Unit)?=null,enabled:Boolean=true,image:@Composable ()->Unit) {
+@Composable internal fun MaterialReceiptImage(id:String,index:Int,onOpen:()->Unit,onRemove:(()->Unit)?,onPrevious:(()->Unit)?,onNext:(()->Unit)?,enabled:Boolean=true,image:@Composable ()->Unit) {
     val t=LocalYohaku.current
     Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(67.dp,99.dp).rotate(if(t.id=="journal")if(index%2==0)-3f else 3f else if(t.id=="objects")if(index%2==0)-4f else 5f else 0f).shadow(if(t.id=="magazine")0.dp else 3.dp,clip=false).background(Color.White).border(1.dp,t.line)) {
@@ -71,20 +71,7 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
             YText("${index+1}",11,Modifier.align(Alignment.BottomEnd).padding(5.dp).background(t.surface).padding(horizontal=5.dp,vertical=2.dp),number=true)
             onRemove?.takeIf{enabled}?.let{MaterialRemove(Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-8).dp),"media-receipt-remove-$id",word("移除这张图片","この画像を削除"),it)}
         }
-        // A separate full-width action keeps processing clear of the remove/order controls.
-        onProcess?.let{process->
-            Box(Modifier.width(72.dp).heightIn(min=44.dp).testTag("media-receipt-process-$id")
-                .alpha(if(enabled)1f else .35f)
-                .then(when(t.id){
-                    "journal"->Modifier.background(t.surface).dashed(t.warm)
-                    "objects"->Modifier.background(t.soft,RoundedCornerShape(9.dp)).border(1.dp,t.line,RoundedCornerShape(9.dp))
-                    else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
-                })
-                .clickable(enabled=enabled,role=Role.Button,onClick=process).padding(horizontal=3.dp,vertical=7.dp),contentAlignment=Alignment.Center) {
-                YText(word("裁剪","切り抜き"),11,color=t.accent)
-            }
-        }
-        if(onRemove!=null)Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+        if(onPrevious!=null||onNext!=null)Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             ReceiptOrder("←",word("提前一张","前に移動"),"media-receipt-previous-$id",onPrevious?.takeIf{enabled})
             ReceiptOrder("→",word("后移一张","後に移動"),"media-receipt-next-$id",onNext?.takeIf{enabled})
         }
@@ -92,7 +79,14 @@ private fun Modifier.dashed(color:Color)=drawBehind{drawRect(color,style=Stroke(
 }
 @Composable private fun ReceiptOrder(label:String,description:String,tag:String,onClick:(()->Unit)?) {
     val t=LocalYohaku.current;val haptics=LocalHaptics.current
-    Box(Modifier.size(44.dp).testTag(tag).alpha(if(onClick==null).25f else 1f).semantics{contentDescription=description}.clickable(enabled=onClick!=null,role=Role.Button){onClick?.let{haptics.perform(Haptic.Step);it()}}.padding(6.dp).border(1.dp,t.line,RoundedCornerShape(if(t.id=="objects")7.dp else 0.dp)),contentAlignment=Alignment.Center){YText(label,12,color=t.accent)}
+    val frame=when(t.id) {
+        "journal"->Modifier.background(t.surface).dashed(t.warm)
+        "objects"->Modifier.background(t.soft,RoundedCornerShape(9.dp)).border(1.dp,t.line,RoundedCornerShape(9.dp))
+        else->Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
+    }
+    Box(Modifier.size(44.dp).testTag(tag).alpha(if(onClick==null).25f else 1f).semantics{contentDescription=description}
+        .clickable(enabled=onClick!=null,role=Role.Button){onClick?.let{haptics.perform(Haptic.Step);it()}}
+        .padding(5.dp).then(frame),contentAlignment=Alignment.Center){YText(label,15,color=t.accent)}
 }
 @Composable private fun MaterialRemove(modifier:Modifier,tag:String,label:String,onClick:()->Unit) {
     val t=LocalYohaku.current

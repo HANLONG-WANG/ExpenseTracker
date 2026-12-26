@@ -3,7 +3,10 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -55,54 +58,67 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable internal fun ReviewRowFrame(date:String,tag:String,source:@Composable ()->Unit,evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,actions:@Composable ()->Unit,ledgerOnly:Boolean=false,sourceLabel:String?=null,ledgerLabel:String?=null,actionPanel:Boolean=true,candidates:@Composable ()->Unit={}) {
+/** Journal dates occupy the margin. Elsewhere the date and its basis stay with the line reference. */
+@Composable internal fun ReviewRowFrame(date:String,basis:String,tag:String,source:@Composable ()->Unit,status:@Composable ()->Unit,
+    evidence:@Composable ()->Unit,ledger:@Composable ()->Unit,candidates:@Composable ()->Unit,actions:@Composable ()->Unit) {
     val t=LocalYohaku.current
-    val line=t.line
-    val space=Arrangement.spacedBy(6.dp)
-    val base=Modifier.fillMaxWidth().testTag(tag)
-    when(t.id){
-        "magazine"->Column(base.drawBehind{drawLine(line,Offset.Zero,Offset(size.width,0f))}.padding(vertical=10.dp),verticalArrangement=space){
-            Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                Column(Modifier.weight(.47f),verticalArrangement=space){
-                    if(ledgerOnly){YText(word("明细","明細"),11,color=t.muted);ledger()}else{if(sourceLabel!=null)YText(sourceLabel,11);source();evidence()}
-                }
-                Spacer(Modifier.fillMaxHeight().width(1.dp).background(line))
-                Column(Modifier.weight(.53f),verticalArrangement=space){
-                    if(ledgerOnly){YText(date,11);source()}else ledger()
-                }
+    val journal=t.id=="journal"
+    val frame=when(t.id){
+        "magazine"->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f))}.padding(top=10.dp)
+        "journal"->Modifier.padding(vertical=6.dp)
+        else->Modifier.background(t.soft,RoundedCornerShape(18.dp)).padding(14.dp)
+    }
+    Column(Modifier.fillMaxWidth().testTag(tag).then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            if(journal)Column(Modifier.widthIn(min=40.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                YText(basis,12,color=t.muted)
+                YText(md(date),14,number=true)
             }
-            candidates()
-            actions()
-        }
-        "journal"->Row(base.padding(vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YText(if(date.length==7)date.takeLast(2)+"月" else date.takeLast(5).replace('-','/'),12,Modifier.widthIn(min=40.dp),number=true)
-            Column(Modifier.weight(1f).drawBehind{drawLine(line,Offset.Zero,Offset(0f,size.height))}.padding(start=12.dp),verticalArrangement=space){
-                source();Column(Modifier.fillMaxWidth(),horizontalAlignment=androidx.compose.ui.Alignment.End){evidence()};YText("↳ "+if(ledgerOnly)word("明细","明細")else ledgerLabel?:word("账本","帳簿"),11,color=t.muted);ledger();candidates();actions()
+            val rail=if(journal)Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(0f,size.height))}.padding(start=10.dp)else Modifier
+            Column(Modifier.weight(1f).then(rail),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                BoxWithConstraints(Modifier.fillMaxWidth()){
+                    val scale=LocalDensity.current.fontScale
+                    // Cap long labels without squeezing the merchant into a few characters.
+                    val statusWidth=minOf(maxWidth*.65f,maxWidth-132.dp*scale)
+                    if(maxWidth<245.dp*scale)
+                        Column(verticalArrangement=Arrangement.spacedBy(5.dp)){source();status()}
+                    else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Column(Modifier.weight(1f)){source()}
+                        Box(Modifier.widthIn(max=statusWidth)){status()}
+                    }
+                }
+                evidence()
             }
         }
-        else->Column(base.background(t.soft,RoundedCornerShape(18.dp)).padding(14.dp),verticalArrangement=space){
-            if(ledgerOnly||sourceLabel!=null)YText(if(ledgerOnly)word("账本记录","帳簿の記録")else sourceLabel.orEmpty(),11,color=t.muted)
-            source();evidence()
-            YText("⇣  "+if(ledgerOnly)word("明细","明細")else ledgerLabel?:word("账本记录","帳簿の記録"),11,color=t.muted)
-            Column(Modifier.fillMaxWidth().background(t.surface,RoundedCornerShape(10.dp)).padding(10.dp),verticalArrangement=space){ledger();candidates()}
-            // Statement rows keep their actions on the card itself; a second inset panel made them read as a separate block.
-            if(actionPanel)Column(Modifier.fillMaxWidth().background(t.bg,RoundedCornerShape(10.dp)).padding(8.dp),verticalArrangement=space){actions()}
-            else actions()
-        }
+        ledger()
+        candidates()
+        actions()
     }
 }
 
-@Composable internal fun ReviewCandidate(detail:String,selected:Boolean,enabled:Boolean,tag:String,onSelect:()->Unit) {
+/** An occupied record is evidence only. Its owning line immediately below is the navigation target. */
+@Composable internal fun ReviewOccupied(detail:String,tag:String) {
     val t=LocalYohaku.current
-    val style=when(t.id){
-        "objects"->Modifier.background(if(selected)t.soft else t.surface,RoundedCornerShape(9.dp))
-            .border(1.dp,if(selected)t.accent else t.line,RoundedCornerShape(9.dp)).padding(7.dp)
-        "journal"->Modifier.padding(start=4.dp,top=3.dp,bottom=3.dp)
-        else->Modifier.padding(vertical=3.dp)
+    Row(Modifier.fillMaxWidth().testTag(tag).semantics(mergeDescendants=true){disabled()},
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        YIcon("lock",Modifier.size(15.dp),t.muted)
+        YText(detail,13,color=t.muted)
     }
-    val mark=when{!enabled->"⊘";selected->"●";else->"○"}
-    YText("$mark  $detail",12,Modifier.fillMaxWidth().testTag(tag).selectable(selected,enabled,Role.RadioButton,onClick=onSelect).then(style),
-        bold=true,color=if(enabled)t.ink else t.muted,lineHeightMultiplier=1.4f)
+}
+
+/** Related lines and unavailable records follow the choices, separated by a rule, a pencil line or an inset. */
+@Composable internal fun ReviewReferences(title:String,content:@Composable ColumnScope.()->Unit) {
+    val t=LocalYohaku.current
+    val frame=when(t.id) {
+        "journal"->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f),
+            pathEffect=androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(top=9.dp)
+        "objects"->Modifier.background(t.surface,RoundedCornerShape(10.dp)).padding(horizontal=10.dp,vertical=6.dp)
+        else->Modifier.drawBehind{drawLine(t.line,Offset.Zero,Offset(size.width,0f))}.padding(top=7.dp)
+    }
+    Column(Modifier.fillMaxWidth().then(frame),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        YText(title,13,bold=true,color=t.warm)
+        content()
+    }
 }
 
 @Composable internal fun reviewMethodLabel(choice:String?,count:Int?):String {
@@ -196,14 +212,46 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
+@Composable private fun ReviewEdit.label()=when(this) {
+    ReviewEdit.ADD->word("补记","追加記録")
+    ReviewEdit.EDIT->word("修改账本记录","帳簿の記録を修正")
+    ReviewEdit.LINK->word("关联明细行","明細行を関連付け")
+    ReviewEdit.UNLINK->word("解除关联","関連を解除")
+    ReviewEdit.BILL->word("账单变动","請求の変更")
+    ReviewEdit.REQUEST->word("扣款信息变动","引落情報の変更")
+    ReviewEdit.RULE->word("规则变动","ルールの変更")
+    ReviewEdit.PLAN->word("还款计划变动","返済プランの変更")
+    ReviewEdit.PAYMENT->word("固定支出变动","固定費の変更")
+    ReviewEdit.DRAFT->word("付款草稿变动","支払いの下書きの変更")
+    ReviewEdit.OPENING->word("期初标记变动","期首記録の変更")
+    ReviewEdit.IGNORE->word("忽略明细行","明細行を除外")
+    ReviewEdit.RESTORE->word("恢复明细行","明細行を復元")
+    ReviewEdit.COMPONENT->word("金额构成变动","金額の内訳の変更")
+}
+
 @Composable internal fun UndoLocalReview(vm:AppViewModel,bookId:String,scope:String,label:String=word("撤销这里的上次修改","ここでの直前の変更を取り消す"),tag:String="review-undo",action:(@Composable ()->Unit)?=null){
     val token by remember(bookId,scope){vm.repository.db.fileWorkflowDao().localUndoToken(bookId,scope)}.collectAsState(initial=null)
     var selected by remember(bookId,scope){mutableStateOf<String?>(null)}
+    var edits by remember(bookId,scope){mutableStateOf(emptyMap<ReviewEdit,List<String>>())}
     val undoLink:@Composable ()->Unit={
-        token?.let{current->YLink(label,{selected=current},Modifier.testTag(tag))}
+        token?.let{current->YLink(label,{vm.execute(onSuccess={selected=current}){
+            edits=vm.repository.localReviewEdits(bookId,scope,current)
+        }},Modifier.testTag(tag))}
     }
     if(action!=null)YActionRow { action();undoLink() } else undoLink()
     selected?.let{current->YSheet(word("撤销上次修改","直前の変更を取り消す"),{selected=null}){
+        if(edits.isNotEmpty())Column(Modifier.testTag("review-undo-changes"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            edits.forEach{(kind,items)->
+                val title=kind.label()+" · "+word("${items.size} 项","${items.size} 件")
+                val names=items.filter{it.isNotBlank()}.distinct().let{if(kind==ReviewEdit.BILL)it.sorted()else it}
+                if(names.size>3){
+                    var open by remember(kind){mutableStateOf(false)}
+                    YDisclosure(title,open,{open=!open},summary=names.take(3).joinToString("、")+"…"){
+                        names.forEach{YText(it,14)}
+                    }
+                }else YText((listOf(title)+names).joinToString(" · "),14)
+            }
+        }
         YText(word("上次在这里改动的账目和关联都会恢复原样。","ここで直前に変更した記録と関連をすべて元に戻します。"),13)
         YButton(word("撤销","取り消す"),{vm.execute(onSuccess={selected=null}){vm.repository.undoLocalReview(bookId,scope,current)}},Modifier.testTag("review-undo-confirm"),primary=true)
     }}

@@ -24,7 +24,11 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun HomeTemplates(s:BookSnapshot,onUse:(EntryTemplateEntity)->Unit,onManage:()->Unit) {
     val haptics=LocalHaptics.current
     val available=s.templates.filter{s.templateIssue(it)==null}
-    if(available.isEmpty())return
+    if(available.isEmpty()){
+        if(s.templates.isEmpty())YLink(word("＋ 模板","＋ テンプレート"),onManage,Modifier.testTag("home-add-template"))
+        else YLink(word("管理模板","テンプレート管理"),onManage,Modifier.testTag("home-manage-templates"),arrow=true)
+        return
+    }
     ThemeSection(word("常用模板","よく使うテンプレート"),word("管理","管理"),onManage,linkTag="home-manage-templates")
     TemplateShelf {
         available.forEachIndexed{index,t->
@@ -45,7 +49,11 @@ import com.yohaku.expensetracker.ui.theme.*
     var order by remember(s.templates){mutableStateOf(s.templates)}
     fun settle() {
         val moves=order.map{it.id}
-        if(moves!=s.templates.map{it.id})vm.execute{vm.repository.orderTemplates(s.book.id,moves)}
+        if(moves==s.templates.map{it.id})return
+        var saved=false
+        vm.execute(onSuccess={saved=true},onComplete={if(!saved)order=s.templates}){
+            vm.repository.orderTemplates(s.book.id,moves)
+        }
     }
     if(order.isEmpty())YEmpty(word("还没有模板","テンプレートはまだありません"),{editing=""},word("新建模板","テンプレートを作成"))
     else YReorderColumn(order,{it.id},{it.name},{from,to->order=order.toMutableList().apply{add(to,removeAt(from))}},{settle()},gap=if(LocalYohaku.current.id=="objects")8.dp else 0.dp,enabled=!busy) {t,handle->

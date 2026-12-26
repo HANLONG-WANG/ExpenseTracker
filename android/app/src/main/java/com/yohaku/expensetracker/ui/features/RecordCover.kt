@@ -25,8 +25,10 @@ import com.yohaku.expensetracker.ui.theme.*
     val amountSize=if(narrow)40 else when(t.id){"magazine"->49;"journal"->45;else->44}
     when(t.id){
         "magazine"->Column(Modifier.testTag("record-cover").fillMaxWidth()){
-            Box(Modifier.fillMaxWidth().height(2.dp).background(t.ink))
-            Column(Modifier.padding(vertical=24.dp)){
+            // A sheet already has a masthead rule immediately above the cover.
+            val inSheet=LocalSheetViewport.current!=null
+            if(!inSheet)Box(Modifier.fillMaxWidth().height(2.dp).background(t.ink))
+            Column(Modifier.padding(vertical=if(inSheet)16.dp else 24.dp)){
                 YText(title,25,Modifier.padding(bottom=12.dp),weight=FontWeight.Medium,lineHeightMultiplier=1.7f)
                 RecordAmount(amount,amountSize,Modifier.padding(bottom=7.dp),spacing=-2f)
                 YText("$date · $kind",12,color=t.muted,lineHeightMultiplier=1.9f)

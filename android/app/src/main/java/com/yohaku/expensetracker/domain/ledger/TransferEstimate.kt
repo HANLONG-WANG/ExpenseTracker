@@ -42,11 +42,13 @@ fun refreshTransferEstimate(d:EntryDraft,from:Currency,to:Currency,direction:Str
 }
 
 /** Two accounts in one currency differ only by a stated fee. Null while an amount cannot be read yet. */
-fun sameCurrencyArrival(d:EntryDraft,currency:Currency):String? = runCatching {
+fun sameCurrencyArrival(d:EntryDraft,currency:Currency)=sameCurrencySide(d,currency,true)
+fun sameCurrencyOutgoing(d:EntryDraft,currency:Currency)=sameCurrencySide(d,currency,false)
+private fun sameCurrencySide(d:EntryDraft,currency:Currency,arrival:Boolean):String? = runCatching {
     fun value(text:String)=Money.parse(text,currency).decimal
     val fee=if(d.feeAmount.isBlank()||d.feePosition==TransferFeePosition.SEPARATE)BigDecimal.ZERO
         else value(if((d.feeCurrency?:currency)==currency)d.feeAmount else d.feeAccountAmount)
-    value(d.amount).subtract(fee).takeIf{it.signum()>0}?.toPlainString()
+    (if(arrival)value(d.amount).subtract(fee)else value(d.toAmount).add(fee)).takeIf{it.signum()>0}?.toPlainString()
 }.getOrNull()
 fun arrivalFollowsAmount(d:EntryDraft,currency:Currency)=d.toAmount.isBlank()||
     runCatching{Money.parse(d.toAmount,currency).decimal.compareTo(BigDecimal(sameCurrencyArrival(d,currency)))==0}.getOrDefault(false)

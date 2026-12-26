@@ -40,10 +40,17 @@ class CloudContractTest {
         val imported=CloudImportEntity(importKey(row.origin,"remote","good","sha"),"local","remote","good",1,"sha","saved.txt",2)
         val ack=CloudAckEntity("local","good","imported","remote",2)
         val view=cloudTaskView(row,emptyList(),listOf(imported),listOf(ack))
+        assertEquals(CloudPoll.FINISHED,view.poll)
+        val stale=cloudTaskView(row.copy(remoteJson=cloudJson.encodeToString(task.copy(inputRevision=4))),emptyList(),listOf(imported),emptyList())
+        assertEquals(CloudPhase.REVIEW,stale.phase);assertEquals(CloudPoll.WAITING,stale.poll)
         assertEquals(CloudPhase.IMPORTED,view.phase); assertTrue(view.savedAckPending)
         val conflict=cloudTaskView(row,emptyList(),listOf(imported),listOf(ack.copy(sentAt=3,lastError="version conflict")))
         assertEquals(CloudPhase.IMPORTED,conflict.phase); assertFalse(conflict.savedAckPending)
         assertEquals(listOf("version conflict"),conflict.ackWarnings)
+        val oldConflict=ack.copy(status="failed",sentAt=3,lastError="version conflict")
+        assertTrue(cloudTaskView(row,emptyList(),listOf(imported),listOf(oldConflict,ack.copy(sentAt=4))).ackWarnings.isEmpty())
+        val redone=task.copy(results=listOf(good.copy(id="replacement",version=5)))
+        assertTrue(cloudTaskView(row.copy(remoteJson=cloudJson.encodeToString(redone)),emptyList(),listOf(imported),listOf(oldConflict)).ackWarnings.isEmpty())
         assertEquals(CloudPhase.SUBMITTED,cloudTaskView(row.copy(remoteJson=null),emptyList(),emptyList(),emptyList()).phase)
         assertEquals(CloudPhase.READY,cloudTaskView(row.copy(stage="BLOCKED"),emptyList(),emptyList(),emptyList()).phase)
         for(stage in listOf("PREPARED","UPLOADING","SUBMITTED")) {
@@ -57,10 +64,13 @@ class CloudContractTest {
     }
     @Test fun onlyTasksTheCloudStillOwesAnAnswerArePolled() {
         val row=CloudTaskEntity("local","book","statement","title",null,null,"https://example.com","key","{}",taskId="remote",stage="SUBMITTED",createdAt=1,updatedAt=1)
-        for(status in listOf(null,"queued","analyzing","review","needs_info"))assertTrue(status,row.copy(remoteStatus=status).awaitingCloud)
-        for(status in listOf("ready","archived"))assertFalse(row.copy(remoteStatus=status).awaitingCloud)
-        assertFalse(row.copy(stage="UPLOADING",remoteStatus="needs_info").awaitingCloud)
-        assertTrue(row.copy(stage="CONNECTION:SUBMITTED",remoteStatus="analyzing").awaitingCloud)
+        fun poll(status:String,stage:String="SUBMITTED"):CloudPoll? {
+            val task=CloudTask("remote","statement",status,1,emptyList(),emptyList(),emptyList())
+            return cloudTaskView(row.copy(stage=stage,remoteStatus=status,remoteJson=cloudJson.encodeToString(task)),emptyList(),emptyList(),emptyList()).poll
+        }
+        for(status in listOf("queued","analyzing","review","needs_info","ready"))assertEquals(status,CloudPoll.WAITING,poll(status))
+        assertNull(poll("archived"));assertNull(poll("needs_info","UPLOADING"));assertNull(poll("ready","MISSING:SUBMITTED"))
+        assertEquals(CloudPoll.WAITING,poll("analyzing","CONNECTION:SUBMITTED"))
     }
     @Test fun httpUsesTwoHeadersFixedLengthAndNeverFollowsRedirects() = runBlocking {
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
@@ -98,8 +108,12 @@ class CloudContractTest {
     }
     @Test fun aTaskTheSiteLostIsExplainedAndKeepsItsResult() = runBlocking {
         val server=HttpServer.create(InetSocketAddress("127.0.0.1",0),0)
-        server.createContext("/api/v1/tasks/remote") { exchange ->
-            val bytes="{\"error\":\"not found\"}".toByteArray()
+        server.createContext("/api/v1/tasks/") { exchange ->
+            val bytes=when(exchange.requestURI.path.substringAfterLast('/')) {
+                "remote" -> """{"error":"任务不存在"}"""
+                "coded" -> """{"code":"TASK_NOT_FOUND","error":"missing"}"""
+                else -> """{"error":"route not found"}"""
+            }.toByteArray()
             exchange.responseHeaders.add("Content-Type","application/json"); exchange.sendResponseHeaders(404,bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
@@ -110,7 +124,14 @@ class CloudContractTest {
             assertTrue(lost.taskMissing)
             assertTrue(errorReason(lost.message!!,"zh")!!.startsWith("网站上找不到这个任务"))
             assertTrue(errorReason(lost.message!!,"ja")!!.startsWith("サイトにこのタスクが見つかりません"))
-            assertEquals("HTTP 404: not found",errorDetails(lost.message!!))
+            assertEquals("HTTP 404: 任务不存在",errorDetails(lost.message!!))
+            val technical="FileNotFoundException: /storage/凭证/領収書.png"
+            assertNull(errorReason(technical,"zh"))
+            assertEquals(technical,errorDetails(technical))
+            val api=CloudApi(cfg.baseUrl,cfg)
+            assertTrue(assertThrows(CloudHttpException::class.java){runBlocking{api.task("coded")}}.taskMissing)
+            val gateway=assertThrows(CloudHttpException::class.java){runBlocking{api.task("gateway")}}
+            assertFalse(gateway.taskMissing);assertTrue(cloudRetryable(gateway))
         } finally { server.stop(0) }
         val remote=CloudTask("remote","general","ready",1,listOf(CloudFile("file","result","result.txt",4,"sha")),
             listOf(CloudResult("good",1,1,"file","ready",false,CloudValidation(emptyList(),emptyList()))),emptyList())

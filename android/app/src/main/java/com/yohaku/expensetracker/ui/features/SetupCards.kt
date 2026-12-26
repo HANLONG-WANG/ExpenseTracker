@@ -85,11 +85,8 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 @Composable internal fun AccountCurrencyFixed(currency:String){
-    val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
-    val frame=if(objects)Modifier.background(Color(0xffede7d4),RoundedCornerShape(14.dp)).padding(18.dp) else Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height-.5.dp.toPx()),Offset(size.width,size.height-.5.dp.toPx()),1.dp.toPx(),pathEffect=if(journal)PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())) else null)}.padding(top=16.dp,bottom=17.dp)
-    Column(Modifier.fillMaxWidth().testTag("account-currency-fixed").then(frame)){
-        YText(word("账户币种","口座通貨"),if(journal)13 else 12,Modifier.testTag("fixed-currency-label"),color=t.muted,lineHeightMultiplier=1.5f,cssLineBox=true)
-        YText(currency,23,Modifier.padding(vertical=9.dp).testTag("fixed-currency-code"),number=true,lineHeightMultiplier=if(t.id=="magazine")26f/23 else 34f/23,cssLineBox=true)
-        YText(word("已有流水，币种保持固定；其他币种请新建账户。","記録あり。通貨は固定。他の通貨は新口座へ。"),if(journal)12 else 11,Modifier.testTag("fixed-currency-description"),color=t.muted,lineHeightMultiplier=1.9f,cssLineBox=true)
+    Box(Modifier.testTag("account-currency-fixed")) {
+        LockedRow(word("账户币种","口座通貨"),currency,
+            word("此账户已有记录，币种不能更改。如需使用其他币种，请新建账户。","この口座に記録があるため、通貨は変更できません。別の通貨を使う場合は口座を作成してください。"))
     }
 }

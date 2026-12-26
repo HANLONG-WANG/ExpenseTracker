@@ -12,16 +12,16 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 /** [taskMissing] is the site itself saying it has no such task; a gateway's own 404 does not count. */
-class CloudHttpException(val status:Int, message:String, val taskMissing:Boolean=false):IOException(message)
+class CloudHttpException(val status:Int, message:String, val taskMissing:Boolean=false,val uncertainTaskLookup:Boolean=false):IOException(message)
 internal const val HTTP_DETAIL = "HTTP "
 /**
  * What the user reads about a refused request, with the HTTP status and the server's own words on a second line for "详情".
  * The server answers for programs ("not found"), so its text is only shown as the reason when it comes in both languages.
  */
-internal fun cloudHttpMessage(status:Int, path:String, serverError:String?):String {
+internal fun cloudHttpMessage(status:Int, taskMissing:Boolean, serverError:String?):String {
     if(serverError!=null && " / " in serverError && serverError.any { it.code>0x2e80 })return serverError+"\n$HTTP_DETAIL$status"
     val reason=when {
-        status==404 && serverError!=null && cloudTaskPath.matches(path) -> "网站上找不到这个任务。可以刷新再看一次，仍没有就重新办理 / サイトにこのタスクが見つかりません。更新しても見つからなければ、もう一度依頼してください"
+        taskMissing -> "网站上找不到这个任务。可以刷新再看一次，仍没有就重新办理 / サイトにこのタスクが見つかりません。更新しても見つからなければ、もう一度依頼してください"
         status==404 && serverError!=null -> "网站上找不到需要的内容，请刷新状态后再试 / サイトに必要な内容が見つかりません。状態を更新してからもう一度お試しください"
         status==409 -> "网站上的任务已经变化，请刷新状态后再试 / サイトのタスクが変わりました。状態を更新してからもう一度お試しください"
         status==413 -> "内容超过网站的大小限制，请减少后再试 / サイトの容量制限を超えています。減らしてからもう一度お試しください"
@@ -63,14 +63,21 @@ class CloudApi(private val baseUrl:String, private val config:CloudConnectionCon
         val status=connection.responseCode
         if (status in 200..299) return
         var serverError:String?=null
+        val taskLookup=status==404 && cloudTaskPath.matches(connection.url.path)
+        var taskMissing=false
         if (status !in 300..399 && connection.contentType?.substringBefore(';')?.trim() == "application/json") {
             val body=connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             if (body != null) try {
-                (cloudJson.parseToJsonElement(body) as? JsonObject)?.get("error")?.jsonPrimitive?.contentOrNull?.let { serverError=safe(it) }
+                val value=cloudJson.parseToJsonElement(body).jsonObject
+                serverError=(value["error"] as? JsonPrimitive)?.contentOrNull?.let(::safe)
+                // Legacy responses from the task service have no code. A generic gateway "not found" is ambiguous.
+                taskMissing=taskLookup && when(val code=value["code"]) {
+                    null -> serverError=="任务不存在"
+                    else -> code==JsonPrimitive("TASK_NOT_FOUND")
+                }
             } catch (_:IllegalArgumentException) { /* Gateway errors need not follow the API schema. */ }
         }
-        val path=connection.url.path
-        throw CloudHttpException(status,cloudHttpMessage(status,path,serverError),status==404 && serverError!=null && cloudTaskPath.matches(path))
+        throw CloudHttpException(status,cloudHttpMessage(status,taskMissing,serverError),taskMissing,taskLookup && !taskMissing)
     }
     private fun response(connection:HttpURLConnection):JsonObject {
         checkStatus(connection)

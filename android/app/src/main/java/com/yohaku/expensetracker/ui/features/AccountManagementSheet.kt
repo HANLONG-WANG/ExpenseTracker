@@ -38,12 +38,20 @@ import com.yohaku.expensetracker.ui.theme.*
                 val balance=(if(debt)word("当前欠款","現在の残債")else word("当前余额","現在の残高")) to money(value.balanceMinor)
                 val pending=word("待处理的扣款","未処理の引落") to value.pendingCount.takeIf{it>0}?.toString()
                 val facts=if(deleting)listOf(
-                    word("流水（含回收站）","記録（ごみ箱を含む）") to value.recordCount.takeIf{it>0}?.toString(),pending,
+                    word("流水（含回收站）","記録（ごみ箱を含む）") to value.recordCount.takeIf{it>0}?.toString(),
                     word("记账模板","記録テンプレート") to count("entry_templates"),
-                    word("对账资料与余额记录","照合資料・残高の記録") to count("statement_batches","balance_observations"),
+                    word("固定收支与期次","定期収支と各回の予定") to count("recurrences","occurrences"),
+                    word("活动预留","シーンの取り置き") to count("activity_reserves"),
+                    word("预计收入","収入予定") to count("expected_incomes"),
+                    word("账单与还款规则","請求・返済の条件") to count("financial_rules"),
+                    word("还款计划","返済プラン") to count("financial_plans"),
+                    word("付款账单","支払明細") to count("financial_bills","financial_requests"),
+                    word("借款合同","借入契約") to count("debt_contracts"),
+                    word("还款记录","返済記録") to count("financial_repayments"),
+                    word("信用额度","利用枠") to count("credit_limit_configs","credit_limit_group_members","credit_limit_recoveries","credit_limit_observations"),
+                    word("官方明细与余额记录","公式明細・残高の記録") to count("statement_batches","balance_observations"),
                     word("未完成草稿","未完了の下書き") to value.usage.draftKeys.size.takeIf{it>0}?.toString())
-                else if(a.active)listOf(balance,word("未付账单","未払いの請求") to money(value.knownOutstandingMinor),pending)
-                else listOf(balance)
+                else listOf(balance,word("未付账单","未払いの請求") to money(value.knownOutstandingMinor),pending)
                 facts.mapNotNull{(label,text)->text?.let{label to it}}.takeIf{it.isNotEmpty()}?.let{RecordFacts(it,audit=true)}
                 val blocked=deleting&&value.usage.inUse
                 if(blocked)YText(word("还有历史或计划在使用，不能删除"+(if(a.active)"，可以改为停用。" else "。"),"履歴や予定で使われているため削除できません。"+(if(a.active)"代わりに停止できます。" else "")),LocalYohaku.current.type.body,color=LocalYohaku.current.warm)

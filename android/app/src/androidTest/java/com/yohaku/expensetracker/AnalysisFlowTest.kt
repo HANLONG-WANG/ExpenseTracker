@@ -123,6 +123,9 @@ class AnalysisFlowTest {
             restoration.emulateSavedInstanceStateRestore()
             ui.onNodeWithTag("analysis-module-MERCHANTS").assertIsOn()
             ui.onNodeWithTag("analysis-pin-TREND").assertIsSelected()
+            ui.onNodeWithTag("reorder-TREND").assertDoesNotExist()
+            val actions=ui.onNodeWithTag("reorder-MERCHANTS").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            assertEquals(text("下移","下へ移動"),actions.single().label)
             assertTrue(ui.onNodeWithTag("analysis-module-TREND").getUnclippedBoundsInRoot().top<ui.onNodeWithTag("analysis-module-MERCHANTS").getUnclippedBoundsInRoot().top)
             assertNull((vm.state.value as AppState.Ready).snapshot!!.analysisPreferences)
             shot("$theme-$language-custom-selected",true)
@@ -138,6 +141,9 @@ class AnalysisFlowTest {
             ui.onNodeWithTag("trend-point-2026-10-05").assertContentDescriptionEquals("2026-10-05 · ¥0")
             ui.onNodeWithTag("trend-selected-value",useUnmergedTree=true).assertTextEquals("¥4,000")
             shot("$theme-$language-daily-trend",false,false)
+            val previousDay=ui.onNodeWithTag("trend-open").fetchSemanticsNode().config[SemanticsActions.CustomActions].single{it.label==text("前一天","前日")}
+            ui.runOnIdle{assertTrue(previousDay.action())}
+            ui.onNodeWithTag("trend-selected-value",useUnmergedTree=true).assertTextEquals("¥2,000")
             ui.press("trend-mode-1")
             ui.onNodeWithTag("trend-selected-value",useUnmergedTree=true).assertTextEquals("¥6,000")
             shot("$theme-$language-trend",false,false)
@@ -196,6 +202,40 @@ class AnalysisFlowTest {
             assertEquals(merchant,after.merchantCandidates(35.0,139.0).single().merchant.id)
         }
     }
+    @Test fun categoryArrowExpandsAndCollapsesTheTailAboveASingleMerchant() {
+        for((theme,language) in testLooks(this@AnalysisFlowTest)) {
+            val (book,smallest)=runBlocking {
+                val id=repo.createBook("分析",Currency.JPY,startDate="2026-10-01",theme=theme,language=language)
+                repo.updateBook(repo.dao.book(id)!!.copy(initialized=true))
+                val account=repo.saveAccount(id,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
+                val categories=(1..8).map{amount->
+                    val category=repo.saveCategory(id,"日常 $amount",EntryKind.EXPENSE,null)
+                    repo.saveEntry(id,EntryDraft(accountId=account,categoryId=category,amount=amount.toString(),date="2026-10-01"))
+                    category
+                }
+                vm.preferences.select(id)
+                id to categories.first()
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            ui.runOnIdle{vm.navigate("analysis")}
+            val tail=ui.onNodeWithTag("analysis-category-$smallest")
+            tail.assertDoesNotExist()
+            fun arrow()=ui.onNodeWithTag("analysis-category-more").performScrollTo().performTouchInput{
+                click(androidx.compose.ui.geometry.Offset(width*.96f,centerY))
+            }
+            arrow()
+            tail.assertExists()
+            arrow()
+            tail.assertDoesNotExist()
+            ui.onNodeWithTag("analysis-merchant-list").performScrollTo()
+            shot("$theme-$language-single-merchant",false,false)
+            ui.press("analysis-month-next")
+            ui.onNodeWithTag("lead-amount").assertDoesNotExist()
+            ui.onNodeWithTag("theme-empty").assertExists()
+            shot("$theme-$language-empty-month",false)
+        }
+    }
+
     @Test fun activityCardsSeparateWholeSceneBudgetFromFilteredNetAndIncludeIndependentExpenses() {
         for((theme,language) in testLooks(this@AnalysisFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
@@ -340,12 +380,12 @@ class AnalysisFlowTest {
                 val merchant=repo.saveMerchant(book,"喫茶店")
                 repo.setActivityMode(book,true)
                 val activity=repo.saveActivity(book,"長い旅","2026-09-01","2026-10-31",Money(Currency.JPY,30000),excludeMonthly=true)
-                val previous=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=child,amount="3000",date="2026-09-02",merchant="喫茶店",merchantId=merchant,activityId=activity))
+                val previous=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=parent,amount="3000",date="2026-09-02",merchant="喫茶店",merchantId=merchant,activityId=activity))
                 val current=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=child,amount="5000",date="2026-10-02",merchant="喫茶店",merchantId=merchant,activityId=activity))
                 val later=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=child,amount="9000",date="2026-10-20",merchant="喫茶店",merchantId=merchant,activityId=activity))
                 val refund=repo.saveRefund(book,RefundInput(current,Money(Currency.JPY,1000),account,Money(Currency.JPY,1000),Money(Currency.JPY,1000),"2026-11-02",true))
                 repo.saveAnalysisPreferences(book,listOf(AnalysisModule.COMPARISON),emptySet())
-                vm.preferences.select(book);listOf(book,parent,merchant,activity,previous,current,later,refund)
+                vm.preferences.select(book);listOf(book,parent,merchant,activity,previous,current,later,refund,child)
             }
             val book=ids[0];val parent=ids[1];val merchant=ids[2];val activity=ids[3];val previous=ids[4];val current=ids[5];val later=ids[6];val refund=ids[7]
             println("Analysis comparison UI: $theme $language")
@@ -360,6 +400,7 @@ class AnalysisFlowTest {
             shot("$theme-$language-comparison",false,false)
             ui.onNodeWithTag("comparison-cause-category:$parent").performScrollTo().performClick()
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥4,000")
+            sheetTap("analysis-child-${ids[8]}")
             ui.onNodeWithTag("analysis-tab-previous").performClick()
             ui.onNodeWithTag("analysis-detail-net").assertTextEquals("¥3,000")
             restoration.emulateSavedInstanceStateRestore()

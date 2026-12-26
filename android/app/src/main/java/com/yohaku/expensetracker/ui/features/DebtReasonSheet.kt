@@ -61,7 +61,7 @@ import com.yohaku.expensetracker.ui.theme.*
                         val row=p.file.rows.first{it.row_id==rowId}
                         val facts=p.counted.singlePurchaseBill(row,a,event.date)
                         for((zh,ja) in facts.missing)YText(word(zh,ja),12)
-                        YLink(word("查看原件明细","元の明細を見る"),{onClose();vm.openStatementBatch(p.batch.id,source=CommandStatementSource(p.batch.id,rowId,null,true))})
+                        YLink(word("查看官方明细","公式明細を見る"),{onClose();vm.openStatementBatch(p.batch.id,source=CommandStatementSource(p.batch.id,rowId,null,true))})
                     }
                 }
                 YActionRow {
@@ -202,7 +202,7 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** What an earlier first day adds. A verified rule is kept and gains a version, so the header says which one happens. */
-@Composable private fun RuleStartReview(a:AccountEntity,start:FinancialRuleStartReview,vm:AppViewModel,onSaved:()->Unit,onBack:()->Unit) {
+@Composable internal fun RuleStartReview(a:AccountEntity,start:FinancialRuleStartReview,vm:AppViewModel,onSaved:()->Unit,onBack:()->Unit) {
     val busy by vm.busy.collectAsStateWithLifecycle()
     RecordFacts(listOf(word("规则生效日","条件の適用日") to (start.previousStart+" → "+start.start)))
     if(start.updated.isEmpty())YText(word("原规则已由账单核对过，将为提前的这段日期新增一版。","元の条件は明細で確認済みのため、早めた期間用に新しい版を追加します。"),12)

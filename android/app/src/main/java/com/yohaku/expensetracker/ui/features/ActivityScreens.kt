@@ -48,20 +48,24 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     var creating by rememberSaveable(s.book.id){mutableStateOf(false)}
     var endedOpen by rememberSaveable(s.book.id){mutableStateOf(false)}
     var deletedOpen by rememberSaveable(s.book.id){mutableStateOf(false)}
-    fun create(){if(enabled)creating=true else vm.execute(onSuccess={creating=true}){vm.repository.setActivityMode(s.book.id,true)}}
+    val shown=s.availableActivities.sortedByDescending{it.startDate}
+    val createLabel=if(enabled)word("创建活动","シーンを作成")else word("开启并创建活动","オンにしてシーンを作成")
+    fun create() {
+        if(busy)return
+        if(enabled)creating=true else vm.execute(onSuccess={creating=true}){vm.repository.setActivityMode(s.book.id,true)}
+    }
     YPageHeader(word("生活","暮らし")) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            YIconButton("add",word("创建活动","シーンを作成"),{create()},Modifier.testTag("activity-create"),enabled=!busy)
-            YMenuButton(word("活动的更多操作","シーンのその他の操作"),listOf(YMenuItem(if(enabled)word("关闭活动功能","シーン機能をオフにする") else word("开启活动功能","シーン機能をオンにする"),"activity-mode-toggle"){
-                vm.haptic(if(enabled)Haptic.ToggleOff else Haptic.ToggleOn);vm.execute{vm.repository.setActivityMode(s.book.id,!enabled,s.features?.activeActivityId)}
+            if(shown.isNotEmpty())YIconButton("add",createLabel,{create()},Modifier.testTag("activity-create"),enabled=!busy)
+            if(enabled)YMenuButton(word("活动的更多操作","シーンのその他の操作"),listOf(YMenuItem(word("关闭活动功能","シーン機能をオフにする"),"activity-mode-toggle"){
+                vm.haptic(Haptic.ToggleOff);vm.execute{vm.repository.setActivityMode(s.book.id,false)}
             }),Modifier.testTag("activity-list-more"))
         }
     }
     ActivityModeLines(s,vm)
-    val shown=s.availableActivities.sortedByDescending{it.startDate}
     val running=shown.filter{!it.ended}
     val main=running.firstOrNull{today.toString() in it.startDate..it.endDate}?:running.firstOrNull()?:shown.firstOrNull()
-    if(main==null)YEmpty(word("还没有活动","シーンはまだありません"),{create()},word("创建活动","シーンを作成"))
+    if(main==null)YEmpty(word("还没有活动","シーンはまだありません"),{create()},createLabel,actionTag="activity-create")
     else ActivityCard(s.activitySummary(main),{vm.navigate("life/"+main.id)},Modifier.testTag("activity-open-${main.id}"))
     fun open(a:ActivityEntity)=vm.navigate("life/"+a.id)
     running.filter{it!=main}.let{others->if(others.isNotEmpty())YList{others.forEach{ActivityRow(s.activitySummary(it),{open(it)},Modifier.testTag("activity-open-${it.id}"))}}}
@@ -81,7 +85,8 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
         val count=s.friends.count{it.active}
         YListRow(word("朋友","友達"),Modifier.testTag("life-friends"),value=if(count==0)"" else word("$count 人","$count 人"),onClick={vm.navigate("friends")})
     }
-    if(creating)ActivityEditor(s,null,vm,{creating=false})
+    // Wait for the enabled snapshot so opening the editor does not itself trigger a save conflict.
+    if(creating&&enabled)ActivityEditor(s,null,vm,{creating=false})
 }
 
 @Composable private fun ActivityDetail(s:BookSnapshot,activity:ActivityEntity,vm:AppViewModel,onExpense:(String,String?)->Unit,onRecord:(EventEntity)->Unit) {
@@ -114,7 +119,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val members=s.participants.filter{it.activityId==activity.id}.map{it.friendId}
     if(!deleted)YActionRow {
         YButton(if(activity.ended)word("补记一笔","あとから記録") else word("记一笔","記録する"),{onExpense(activity.id,null)},Modifier.testTag("activity-record"),primary=true,enabled=enabled)
-        if(members.isNotEmpty())YButton(word("朋友付的","友達が支払"),{sheet="treat"},Modifier.testTag("activity-other-paid"),enabled=enabled)
+        if(members.isNotEmpty())YButton(word("朋友付的","友達が支払い"),{sheet="treat"},Modifier.testTag("activity-other-paid"),enabled=enabled)
     }
 
     val expenses=s.activityExpenses(activity.id)
@@ -233,7 +238,10 @@ internal fun BookSnapshot.treatPayer(treat:TreatEntity)=friends.find{it.id==trea
             }
             val config=LocalConfiguration.current
             if(config.screenWidthDp<=360&&config.fontScale>1.2f)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){buttons(Modifier.fillMaxWidth(),Modifier.fillMaxWidth())}
-            else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){buttons(Modifier.weight(1f),Modifier.weight(1f))}
+            else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                val half=Modifier.weight(1f).fillMaxHeight()
+                buttons(half,half)
+            }
         }
         val history=s.balanceTreats(a.id).filter{t->t.payerFriendId==friendId||t.payerFriendId==null&&s.allocations.any{it.treatId==t.id&&it.friendId==friendId}}.sortedByDescending{it.date}
         if(history.isNotEmpty()) {

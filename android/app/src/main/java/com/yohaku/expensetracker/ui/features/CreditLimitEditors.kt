@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,7 +26,7 @@ import kotlinx.serialization.json.*
     val c=Currency.valueOf(review.config?.currency?:review.group?.currency?:review.observation?.groupId?.let{id->limits.groups.first{it.id==id}.currency}
         ?:accounts.first{it.id==(review.recovery?.accountId?:review.observation?.accountId)}.currency)
     review.observation?.let{
-        YText(limitLabel(it.scope)+" · "+Money(c,it.availableMinor).display(),t.type.section)
+        YText(word("可用额","利用可能額")+" "+Money(c,it.availableMinor).display()+observationScopeSuffix(it.scope),t.type.section,Modifier.testTag("limit-observation-available"))
         FinancialTime(Instant.parse(it.observedAt),OffsetDateTime.parse(it.observedAt).offset,"observation-preview")
     }
     review.recovery?.let{RecordFacts(listOf(word("恢复的本金","回復した元金") to Money(c,it.principalMinor).display(),word("恢复日","回復日") to it.date))}
@@ -175,7 +176,7 @@ import kotlinx.serialization.json.*
     },{if(it !in setOf("total","used","evidence"))method=true}) {
         YText(a.name,t.type.section)
         obs?.let{
-            val label=word("平台 ${md(basisDate)} 显示可用","返済先 ${md(basisDate)} の利用可能額")+if(it.scope=="TOTAL")"" else " · "+limitLabel(it.scope)
+            val label=word("平台 ${md(basisDate)} 显示可用","返済先 ${md(basisDate)} の利用可能額")+observationScopeSuffix(it.scope)
             RecordFacts(listOf(label to limitMoney(c,it.availableMinor)))
         }
         YField(word("总额度","総枠"),total,{total=it},targets.at("total").testTag("limit-total"),numeric=true,placeholder=hint("total"))
@@ -282,7 +283,7 @@ import kotlinx.serialization.json.*
                 LocalDateTime.parse(date).atZone(zone).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME))
         }) {
         YText(groupId?.let{id->l.groups.first{it.id==id}.name}?:a.name,t.type.section)
-        if(!recovery&&groupId==null&&a.type==AccountType.CREDIT.name)YSegments(listOf("TOTAL","INSTALLMENT","REVOLVING").map{it to limitLabel(it)},scope,{scope=it},tag="limit-fact-scope")
+        if(!recovery&&groupId==null&&a.type==AccountType.CREDIT.name)YSegments(listOf("TOTAL","INSTALLMENT","REVOLVING").map{it to observationScopeName(it)},scope,{scope=it},tag="limit-fact-scope")
         YField(amountLabel,amount,{amount=it},targets.at("amount").testTag("limit-fact-amount"),numeric=true)
         if(recovery&&a.type==AccountType.CREDIT.name) {
             YField(word("其中分期","うち分割"),split,{split=it},numeric=true,placeholder=unknown)
@@ -299,7 +300,7 @@ import kotlinx.serialization.json.*
     val c=Currency.valueOf(config.currency)
     limits.observations.find{it.id==check.observationId}?.let{
         val day=md(OffsetDateTime.parse(it.observedAt).toLocalDate().toString())
-        YText(word("采用平台 $day 的可用额 ${limitMoney(c,it.availableMinor)}","返済先 $day の利用可能額 ${limitMoney(c,it.availableMinor)} を採用")+if(it.scope=="TOTAL")"" else " · "+limitLabel(it.scope),t.type.body)
+        YText(word("采用平台 $day 的可用额 ${limitMoney(c,it.availableMinor)}","返済先 $day の利用可能額 ${limitMoney(c,it.availableMinor)} を採用")+observationScopeSuffix(it.scope),t.type.body)
     }
     check.movement?.let{
         YText(md(it.date)+" · "+limitMoney(c,it.total)+" · "+if(check.decision==LimitBasisDecision.ALREADY_INCLUDED)word("已包含在已用额度里","利用中の額に含まれている")else word("补加到已用额度","利用中の額に追加"),t.type.body)
@@ -312,8 +313,16 @@ import kotlinx.serialization.json.*
     val t=LocalYohaku.current
     val c=Currency.valueOf(config.currency)
     var decision by financialField("includedDecision"){chosen}
+    var changeDecision by remember{mutableStateOf(false)}
     var evidence by financialField("checkEvidence"){""}
-    LaunchedEffect(chosen){if(chosen.isNotEmpty()&&decision!=chosen)decision=chosen}
+    // Apply a fresh answer from the account page once. Restoring the editor must keep any later correction.
+    var initializedFor by rememberSaveable{mutableStateOf<String?>(null)}
+    LaunchedEffect(movement.id){
+        if(initializedFor!=movement.id){
+            if(chosen.isNotEmpty())decision=chosen
+            initializedFor=movement.id
+        }
+    }
     val targets=remember{FormTargets()}
     val gaps=buildList {
         if(decision.isEmpty())add(FormGap("decision",word("是否已包含","含まれているか")))
@@ -325,8 +334,14 @@ import kotlinx.serialization.json.*
     }) {
         YText(listOfNotNull(md(movement.date),s.visibleById[movement.sourceId]?.merchant?.takeIf{it.isNotBlank()},limitMoney(c,movement.total)).joinToString(" · "),t.type.section)
         RecordFacts(listOf(word("${md(config.basisDate)} 的已用额度","${md(config.basisDate)} の利用中の額") to limitMoney(c,config.usedTotalMinor)))
-        YText(word("这笔补记算进已用额度了吗？","この記録は利用中の額に含まれていますか？"),t.type.body)
-        YSegments(listOf("ALREADY_INCLUDED" to word("已包含","含まれている"),"NOT_INCLUDED" to word("未包含","含まれていない")),decision,{decision=it},targets.at("decision"),tag="limit-late-decision")
+        val choices=listOf("ALREADY_INCLUDED" to word("已包含","含まれている"),"NOT_INCLUDED" to word("未包含","含まれていない"))
+        if(decision.isEmpty()||changeDecision){
+            if(decision.isEmpty())YText(word("这笔补记算进已用额度了吗？","この記録は利用中の額に含まれていますか？"),t.type.body)
+            YSegments(choices,decision,{decision=it;changeDecision=false},targets.at("decision"),tag="limit-late-decision",onReselect={changeDecision=false})
+        }else{
+            val status=if(decision=="ALREADY_INCLUDED")word("已计入已用额度","利用中の額に反映済み") else word("未计入已用额度","利用中の額に未反映")
+            YLink(status+word(" · 修改"," · 変更"),{changeDecision=true},Modifier.testTag("limit-late-change"))
+        }
         YField(word("核实依据","確認根拠"),evidence,{evidence=it},targets.at("evidence").testTag("limit-evidence"))
         YLink(word("稍后处理","後で確認"),onClose,Modifier.testTag("limit-late-later"))
     }

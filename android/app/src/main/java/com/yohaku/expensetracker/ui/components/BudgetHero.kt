@@ -37,7 +37,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val body:@Composable ColumnScope.()->Unit={
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             YText(title,if(journal)17 else 14,Modifier.testTag("budget-hero-title").semantics{heading()},color=if(over)t.warm else if(journal)t.warm else t.muted,weight=if(objects)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.4f)
-            if(left!=null)YInfo(word("还能花","使える額"),word("预算减去已花和这个月还要付的。不计入预算的支出不算在内，收入也不会让它变多。","予算から支出と今月これから払う分を引いた額です。予算に含めない支出は対象外で、入金しても増えません。"))
+            if(left!=null)YInfo(title,if(over)budgetOverInfo(h.unknownCount>0)else word("预算减去已花和这个月还要付的。不计入预算的支出不算在内，收入也不会让它变多。","予算から支出と今月これから払う分を引いた額です。予算に含めない支出は対象外で、入金しても増えません。"))
         }
         androidx.compose.foundation.text.BasicText(figure,Modifier.fillMaxWidth().testTag("budget-hero-amount"),maxLines=1,
             style=TextStyle(color=if(over)t.warm else if(journal||objects)t.accent else t.ink,fontFamily=t.number,fontSize=t.type.number.sp,letterSpacing=(-1).sp,fontWeight=if(objects)FontWeight.Medium else FontWeight.Normal),
@@ -47,7 +47,10 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         FlowRow(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(if(LocalConfiguration.current.screenWidthDp<=360)12.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(2.dp),itemVerticalAlignment=Alignment.CenterVertically) {
             if(left!=null)LegendFigure(BudgetPart.SPENT,word("已花","支出"),money(h.spentMinor))
-            if(h.knownReserveMinor>0||h.unknownCount>0)LegendFigure(BudgetPart.PENDING,word("待付","支払予定"),pending,Modifier.testTag("budget-reserve-toggle").semantics{stateDescription=if(reserveOpen)"open" else "closed"}.clickable(role=Role.Button,onClick=onReserve),if(reserveOpen)"up" else "down")
+            if(h.knownReserveMinor>0||h.unknownCount>0) {
+                val state=if(reserveOpen)word("已展开","展開中")else word("已收起","折りたたみ")
+                LegendFigure(BudgetPart.PENDING,word("待付","支払予定"),pending,Modifier.testTag("budget-reserve-toggle").semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onReserve),if(reserveOpen)"up" else "down")
+            }
             h.limitMinor?.let{LegendFigure(null,word("预算","予算"),money(it))}
         }
         if(reserveOpen)Column(Modifier.fillMaxWidth().testTag("budget-reserve-detail"),content=reserves)
@@ -71,6 +74,10 @@ import com.yohaku.expensetracker.ui.theme.*
         else->Column(Modifier.fillMaxWidth().testTag("budget-hero").drawBehind{drawLine(t.ink,Offset(0f,1.dp.toPx()),Offset(size.width,1.dp.toPx()),2.dp.toPx())}.padding(top=18.dp,bottom=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp),content=body)
     }
 }
+
+@Composable internal fun budgetOverInfo(unknown:Boolean)=
+    word("计入预算的已花金额和待付合计超过了本月预算。","予算に含める支出と支払予定の合計が今月の予算を超えています。")+
+        if(unknown)word("金额未定的固定支出尚未计入。","金額未定の固定費はまだ含まれていません。")else ""
 
 private enum class BudgetPart { SPENT, PENDING }
 

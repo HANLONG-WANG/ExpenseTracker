@@ -11,6 +11,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class FinancialRuleDraftTest {
+    @Test fun monthlyFrequencyReplacesDailyRoundingAndItsSource() {
+        val draft=newRuleDraft(FinanceMode.REVOLVING,"2026-10-01","Asia/Tokyo")
+            .with("frequency","DAILY").with("roundAt","EACH_DAY").with("frequency","MONTHLY")
+        assertEquals("PERIOD_TOTAL",draft["roundAt"])
+        assertEquals(TechnicalSource.SYSTEM_DEFAULT,draft.sources["roundAt"])
+    }
+
     @Test fun sharedBillingReadsOnlyEnabledModesAndKeepsTheirPinnedDateAndException() {
         val settings=FinancialRuleVersion("base1","b","a",FinanceMode.SINGLE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,27,"bank"),billingBaseOnly=true)
         fun row(rule:FinancialRuleVersion,version:Int)=FinancialRuleEntity("b",rule.id,"a",if(rule.billingBaseOnly)BILLING_BASE else rule.mode.name,

@@ -99,6 +99,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var repaymentReturn by rememberSaveable{mutableStateOf<String?>(null)}
     var mixedItems by rememberSaveable{mutableStateOf<String?>(null)}
     var riskAccountId by rememberSaveable{mutableStateOf<String?>(null)}
+    var riskThrough by rememberSaveable{mutableStateOf<String?>(null)}
     var earlyAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeTarget by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
@@ -108,6 +109,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var editAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var editBookId by rememberSaveable{mutableStateOf<String?>(null)}
     var leaveTarget by rememberSaveable{mutableStateOf("home")}
+    var switchBookId by rememberSaveable{mutableStateOf<String?>(null)}
     var categoryParent by remember{mutableStateOf<String?>(null)}
     var categoryKind by remember{mutableStateOf(EntryKind.EXPENSE)}
     var categoryName by remember{mutableStateOf("")}
@@ -149,6 +151,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val returnPage=if(openEntry)entryReturnRoute else route
             val baseRoute=if(returnPage=="detail")detailReturnRoute else returnPage
             var managedAccountId by rememberSaveable(book.id){mutableStateOf<String?>(null)}
+            var recurringRuleReview by remember(book.id){mutableStateOf<Pair<String,FinancialRuleStartReview>?>(null)}
             fun openRecord(event:EventEntity){selectedEventId=event.id;detailReturnRoute=baseRoute;vm.navigate("detail")}
             fun editRecord(event:EventEntity) {
                 selectedEventId=event.id
@@ -212,9 +215,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             fun openTimelineItem(item:CashTimelineItem) {
                 // A forecast whose evidence changed needs recalculating; recording a payment here would invent one.
-                if(item.issue=="STALE_PLAN"&&item.scheduledDate>=today.toString()) {
-                    val billId=item.periodBillIds.firstOrNull()?:item.id.removePrefix("bill:")
-                    vm.financialState.value?.bills?.firstOrNull{it.id==billId}?.let{openFinancial(item.sourceId,target="recalculate/"+it.planId);return}
+                if(item.issue=="STALE_PLAN") {
+                    openFinancial(item.sourceId,target="recalculate/"+item.stalePlanIds.first())
+                    return
                 }
                 when(item.kind) {
                     "PAID"->{openRepayment(item.sourceId,item.repaymentAnchor());return}
@@ -231,7 +234,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 when(item.kind) {
                     "CARD_RECURRENCE"->when(item.issue) {
                         "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->openRecurring(item)
-                        "CARD_RULE_STARTS_LATER","CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
+                        "CARD_RULE_STARTS_LATER"->vm.execute {
+                            val mode=com.yohaku.expensetracker.domain.finance.FinanceMode.valueOf(requireNotNull(item.ruleStartMode))
+                            recurringRuleReview=item.name to vm.repository.previewRuleStart(book.id,item.sourceId,mode,item.scheduledDate)
+                        }
+                        "CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
                         else->openFinancial(item.sourceId)
                     }
                     "RECURRENCE"->openRecurring(item)
@@ -245,10 +252,10 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 if(item.kind=="DEBT_ATTENTION")openFinancial(item.sourceId,target="attention/"+item.reason)
                 else if(item.kind=="STALE_PLAN")openFinancial(requireNotNull(item.accountId),target="recalculate/"+item.sourceId)
                 else if(item.kind=="RECORD_BEFORE_OPENING"){earlyAccountId=item.sourceId;sheet="records-before-opening"}
-                else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason,recurrenceId=item.recurrenceId.takeIf{item.count==1}))
+                else openTimelineItem(CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason,recurrenceId=item.recurrenceId.takeIf{item.count==1},ruleStartMode=item.ruleStartMode))
             }
             fun openCalendar(){financialPages.removeState("calendar/"+book.id);vm.navigate("calendar")}
-            fun openRisk(id:String){riskAccountId=id;sheet="cash-risk"}
+            fun openRisk(id:String,through:String=today.plusDays(90).toString()){riskAccountId=id;riskThrough=through;sheet="cash-risk"}
             val desktopTarget by vm.desktopTarget.collectAsStateWithLifecycle()
             LaunchedEffect(book.id,desktopTarget) {
                 val target=desktopTarget?.takeIf{it.bookId==book.id}?:return@LaunchedEffect
@@ -277,7 +284,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     "DEADLINE"->target.targetAccountId?.let{openFinancial(it,target.targetMonth?:target.date.take(7))}
                     "MONTHLY_REVIEW"->{sheet=null;target.targetMonth?.let{vm.openMonthlyReview(it)}}
                     "RECURRING"->{sheet=null;recurringInitialMonth=target.date.take(7);vm.navigate("recurring")}
-                    "BUDGET"->{sheet=null;vm.navigate("forecast")}
+                    "BUDGET"->{sheet=null;vm.navigate("forecast/budget")}
                     "FUNDS"->target.targetAccountId?.let{openRisk(it)}
                 }
             }
@@ -289,9 +296,17 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     vm.reminderBook.value=null
                 }
             }
-            fun requestLeave(target:String=entryReturnRoute) {
-                if(vm.entryHasManualInput()){leaveTarget=target;sheet="leave-entry"}
-                else vm.leaveEntry(book.id,false,target){sheet=null}
+            val entryBooks=if(openEntry)ready.overviews.filter{it.book.deletedAt==null&&(!it.book.archived||it.book.id==book.id)}else emptyList()
+            fun leave(keep:Boolean,target:String,nextBook:String?) {
+                vm.leaveEntry(book.id,keep,target){
+                    if(!keep&&sheet=="leave-entry")vm.haptic(Haptic.Removed)
+                    sheet=null
+                    nextBook?.let(vm::selectBook)
+                }
+            }
+            fun requestLeave(target:String=entryReturnRoute,nextBook:String?=null) {
+                if(vm.entryHasManualInput()){leaveTarget=target;switchBookId=nextBook;sheet="leave-entry"}
+                else leave(false,target,nextBook)
             }
             fun resumeDraft(){requestedStatement=null;requestedStatementActual=null;vm.resumeEntry(snapshot);sheet=null}
             fun requestOccurrence(occurrence:OccurrenceEntity,amount:String,baseAmount:String) {
@@ -319,7 +334,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val statementPeriod by vm.statementPeriod.collectAsStateWithLifecycle()
             var submittedStatement by rememberSaveable(book.id,route,accountPage,statementPeriod,statementBatch){mutableStateOf<String?>(null)}
             vm.cloud?.let{RefreshCloudTasks(it,book.id,everything=baseRoute in setOf("statements","cloud"))}
-            BalanceEvidenceHost(snapshot,vm,enabled=baseRoute in setOf("home","accounts","account-detail","account-records","forecast","rules","reminders","statements","cloud") || sheet=="cash-risk",
+            BalanceEvidenceHost(snapshot,vm,enabled=baseRoute in setOf("home","accounts","account-detail","account-records","forecast","forecast/budget","rules","reminders","statements","cloud") || sheet=="cash-risk",
                 onAdd={account,kind->
                     sheet=null
                     when(kind){
@@ -334,7 +349,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 var csvWizard by remember{mutableStateOf(false)}
                 val mainPage=baseRoute in listOf("home","analysis","life","accounts")
                 val pageDock=remember{SheetFooter()}
-                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
+                val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry)sheet="entry-books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
                 CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock) {
@@ -375,8 +390,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                             HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{openRecord(it)},today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},
                                 onFill={vm.openRecurrence.value=it.recurrenceId;recurringInitialMonth=it.scheduledDate.take(7);vm.navigate("recurring")},onConfirm={vm.previewOccurrence(snapshot,it)},
                                 onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},
-                                todo={HomeTodo(snapshot,vm,today,outlook,{vm.resumeEntry(snapshot)},{openRisk(it)},{vm.navigate("forecast")},{openAttention(it)},{account,month->openFinancial(account,month)},{vm.navigate("reminders")})},
-                                payments={HomePayments(snapshot,outlook,today,{attempt++},{openCalendar()},{vm.navigate("forecast")},{openTimelineItem(it)},{openGroup(it)})})
+                                todo={HomeTodo(snapshot,vm,today,outlook,{vm.resumeEntry(snapshot)},{openRisk(it)},{vm.navigate("forecast/budget")},{openAttention(it)},{account,month->openFinancial(account,month)},{vm.navigate("reminders")})},
+                                payments={HomePayments(snapshot,outlook,today,{attempt++},{openCalendar()},{openTimelineItem(it)},{openGroup(it)})})
                         }
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})
                         "book-management"->BookManagementScreen(ready.overviews,book.id,vm,{sheet="new-book"},{editBookId=it;sheet="rename-book"})
@@ -387,8 +402,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         }
                         "calendar"->financialPages.SaveableStateProvider("calendar/"+book.id){PaymentCalendarScreen(snapshot,vm,{openTimelineItem(it)},{openGroup(it)},{vm.navigate("forecast")})}
                         "notification-settings"->NotificationSettingsScreen(snapshot,vm)
-                        "reminders"->ImportantItemsScreen(snapshot,vm,{openTimelineItem(it)},{members->openRepayment(members.first().sourceId,members.debitAnchor())},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")})
-                        "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},{openRisk(it)},{openAttention(it)},{openTimelineItem(it)})
+                        "reminders"->ImportantItemsScreen(snapshot,vm,{openTimelineItem(it)},{members->openRepayment(members.first().sourceId,members.debitAnchor())},{account,month->openFinancial(account,month)},{openRisk(it)},{openAttention(it)},{vm.navigate("forecast")},{vm.navigate("forecast/budget")})
+                        "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},::openRisk,{openAttention(it)},{openTimelineItem(it)},showBudget=pageItem=="budget")
                         "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;categoryName="";editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
                             {vm.archiveCategory(it,false)})
                         "backup"->BackupScreen()
@@ -405,7 +420,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "trash"->TrashScreen(snapshot,vm)
                         "budget"->BudgetScreen(snapshot,vm,{recurringInitialMonth=it;vm.navigate("recurring")},{vm.navigate("categories")})
                         "recurring"->RecurringScreen(snapshot,vm,{vm.previewOccurrence(snapshot,it)},{openRecord(it)},{vm.navigate("accounts")},{vm.navigate("categories")},recurringInitialMonth)
-                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{recurringInitialMonth=it;vm.navigate("recurring")},{openRisk(it)},onAttention={openAttention(it)},onTimelineItem={item->
+                        "analysis"->AnalysisScreen(snapshot,vm,{openRecord(it)},{vm.navigate("categories")},{recurringInitialMonth=it;vm.navigate("recurring")},::openRisk,onAttention={openAttention(it)},onTimelineItem={item->
                             val bill=vm.financialState.value?.bills?.firstOrNull{item.id=="bill:${it.id}"}
                             if(bill!=null&&item.issue!="STALE_PLAN")openFinancial(item.sourceId,target="plans/${bill.planId}/${bill.id}")else openTimelineItem(item)
                         })
@@ -434,11 +449,12 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val fromCurrency=snapshot.accounts.find{it.id==activeDraft.accountId}?.currency
                 val toCurrency=snapshot.accounts.find{it.id==activeDraft.toAccountId}?.currency
                 val transferTitle=if(activeDraft.id!=null)word("编辑转账","振替を編集")else if(fromCurrency!=null&&toCurrency!=null&&fromCurrency!=toCurrency)word("换汇","両替")else word("转账","振替")
-                YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款","返金") else if(route=="category-picker")word("选分类","カテゴリを選ぶ") else if(draft?.id!=null)word("编辑记录","記録を編集") else if(activeDraft.occurrenceId!=null)word("确认固定支出","固定費を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll){
+                YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款","返金") else if(route=="category-picker")word("选分类","カテゴリを選ぶ") else if(draft?.id!=null)word("编辑记录","記録を編集") else if(activeDraft.occurrenceId!=null)word("确认固定支出","固定費を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll,
+                    action=if(entryBooks.size>1)({YBookSwitch(book.name,Modifier.padding(horizontal=6.dp).widthIn(max=110.dp).testTag("entry-book")){sheet="entry-books"}})else null){
                     if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{requestLeave()},onRules={vm.openAccountPage(it,"rules","rules")})
                     else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm),onTrash={vm.navigate("trash")})
                     else if(route=="category-picker")CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})
-                    else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},bookName=book.name.takeIf{ready.books.count{b->!b.archived&&b.deletedAt==null}>1},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
+                    else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
                 }
             }
             occurrenceConfirmation?.takeIf{it.bookId==book.id}?.let{c->OccurrenceConfirmationSheet(snapshot,c,vm){
@@ -451,6 +467,14 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             entryReview?.let{EntryReviewSheet(it,reviewRefreshed,busy,{vm.confirmEntryReview(book.id)},{vm.dismissEntryReview()})}
             occurrenceLinkReview?.takeIf{it.occurrence.bookId==book.id}?.let{r->
                 OccurrenceLinkReviewSheet(r,occurrenceLinkRefreshed,busy,openEntry,{vm.occurrenceLinkReview.value=null},{vm.confirmOccurrenceLink()})
+            }
+            recurringRuleReview?.let{(name,start)->
+                val account=snapshot.accounts.first{it.id==start.review.rule.accountId}
+                val close:()->Unit={recurringRuleReview=null}
+                YSheet(word("提前规则生效日","条件の適用日を早める"),close) {
+                    YText(name+" · "+financeLabel(start.review.rule.mode.name),LocalYohaku.current.type.body)
+                    RuleStartReview(account,start,vm,onSaved=close,onBack=close)
+                }
             }
             when(sheet) {
                 "upcoming-repayment"->{
@@ -471,7 +495,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     }
                 }
                 "records-before-opening"->snapshot.accounts.firstOrNull{it.id==earlyAccountId}?.let{a->RecordsBeforeOpeningSheet(snapshot,a,{sheet=null},{sheet=null;openRecord(it)}){editAccountId=a.id;sheet="account"}}
-                "cash-risk"->riskAccountId?.let{id->FinancialRiskActions(snapshot,vm,id,{sheet=null},{openTimelineItem(it)},{openGroup(it)},{sheet=null;vm.navigate("forecast")},{incomeAccount=it;incomeTarget=null;incomeArriving=false;sheet="outlook-income"},{from,to->sheet=null;requestEntry(EntryKind.TRANSFER,from,toAccountId=to)},{sheet=null;requestEntry(EntryKind.INCOME,it)})}
+                "cash-risk"->riskAccountId?.let{id->FinancialRiskActions(snapshot,vm,id,requireNotNull(riskThrough),{sheet=null},{openTimelineItem(it)},{openGroup(it)},{sheet=null;vm.navigate("forecast")},{incomeAccount=it;incomeTarget=null;incomeArriving=false;sheet="outlook-income"},{from,to->sheet=null;requestEntry(EntryKind.TRANSFER,from,toAccountId=to)},{sheet=null;requestEntry(EntryKind.INCOME,it)})}
                 "outlook-income"->{
                     val old=snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}
                     if(incomeTarget==null||old!=null)ExpectedIncomeEditor(snapshot,old,incomeArriving,vm,{sheet=null},incomeAccount)
@@ -499,7 +523,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 "manual-rate"->draft?.let{ManualRateEditor(snapshot,it,vm,{sheet=null})}
                 "record-existing-draft"->selectedEvent?.let{event->DraftConflictSheet(snapshot,if(pendingRecordAction=="confirm")word("放弃草稿，确认入账","下書きを破棄して計上を確認")else word("放弃草稿，编辑记录","下書きを破棄して記録を編集"),busy,{resumeDraft()},
                     {vm.execute({if(pendingRecordAction=="confirm")vm.confirmActual(snapshot,event)else vm.editEntry(snapshot,event);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
-                "statement-existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，按流水记账","下書きを破棄して明細から記録"),busy,{resumeDraft()},
+                "statement-existing-draft"->DraftConflictSheet(snapshot,word("放弃草稿，按明细行记账","下書きを破棄して明細行から記録"),busy,{resumeDraft()},
                     {vm.execute(onSuccess={sheet=null;startStatementRequest()}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null;requestedStatement=null;requestedStatementActual=null})
                 "refund-existing-draft"->selectedEvent?.let{original->DraftConflictSheet(snapshot,word("放弃草稿，记录退款","下書きを破棄して返金を記録"),busy,{resumeDraft()},
                     {vm.execute({vm.startRefund(snapshot,original);sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})}
@@ -515,9 +539,15 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     {vm.execute({if(requestedOccurrence!=null)vm.startOccurrence(snapshot,snapshot.occurrences.first{it.id==requestedOccurrence},requestedOccurrenceAmount,requestedOccurrenceBase)else startRequestedEntry(snapshot.copy(draft=null));sheet=null}){vm.repository.clearDraft(book.id);vm.haptic(Haptic.Removed)}},{sheet=null})
                 "new-book"->BookEditor(null,book,vm,{sheet=null})
                 "rename-book"->(ready.overviews.firstOrNull{it.book.id==editBookId}).let{editing->BookEditor(editing?.book?:book,book,vm,{sheet=null},hasRecords=editing?.hasPlanningOrRecords?:snapshot.events.isNotEmpty(),monthlyBudgetMinor=editing?.monthlyBudgetMinor)}
+                "entry-books"->YSheet(word("切换账本","帳簿を切り替える"),{sheet=null}){
+                    entryBooks.forEach{row->
+                        BookCard(row,row.book.id==book.id){
+                            if(row.book.id==book.id)sheet=null else requestLeave("home",row.book.id)
+                        }
+                    }
+                }
                 "leave-entry"->draft?.let{d->
-                    fun leave(keep:Boolean)=vm.leaveEntry(book.id,keep,leaveTarget){if(!keep)vm.haptic(Haptic.Removed);sheet=null}
-                    LeaveEntrySheet(snapshot,d,busy,{leave(true)},{leave(false)},{sheet=null})
+                    LeaveEntrySheet(snapshot,d,busy,{leave(true,leaveTarget,switchBookId)},{leave(false,leaveTarget,switchBookId)},{sheet=null})
                 }
                 "delete"->selectedEvent?.takeIf{it.deletedAt==null}?.let{event->EntryLifecycleSheet(snapshot,vm,event.id,EntryLifecycleOperation.TRASH,{sheet=null},{sheet=null;vm.returnToRoute("ledger")})}
 
@@ -525,10 +555,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
         }
         BookOperationConfirmation(vm)
-        if(backupResult!=null&&!restored)YSheet(word("恢复失败","復元に失敗しました"),onDismissBackupResult) {
-            YText((if(LocalLanguage.current=="ja")backupResult.substringAfter(" / ",backupResult)else backupResult.substringBefore(" / ")).substringAfter("："),LocalYohaku.current.type.body+1,Modifier.testTag("restore-failure"))
-            YButton(word("关闭","閉じる"),onDismissBackupResult,primary=true)
-        }
+        if(backupResult!=null&&!restored)RestoreFailureSheet(backupResult,onDismissBackupResult)
         error?.let{ErrorSheet(it){vm.error.value=null}}
         notice?.takeIf{it.bookId==book?.id&&error==null}?.let{
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom=95.dp),contentAlignment=Alignment.BottomCenter){
@@ -540,8 +567,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     }
 }
 
-/** The lines of an error written for the user. An HTTP status with the server's own words is not one, whatever its language. */
-private fun toldLine(line:String)=!line.startsWith(HTTP_DETAIL)&&line.any{it.code>0x2e80}
+/** Application messages are supplied as a Chinese/Japanese pair. File names and server details can use either script. */
+private fun toldLine(line:String)=!line.startsWith(HTTP_DETAIL)&&" / " in line
 /** What an error says to the user in [language], one line per reason; null when it holds only technical text. */
 internal fun errorReason(message:String,language:String)=message.lines().filter(::toldLine).ifEmpty{null}
     ?.joinToString("\n"){if(language=="ja")it.substringAfter(" / ",it)else it.substringBefore(" / ")}

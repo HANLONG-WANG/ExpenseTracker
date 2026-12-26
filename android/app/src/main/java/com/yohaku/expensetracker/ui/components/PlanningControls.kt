@@ -31,12 +31,15 @@ import com.yohaku.expensetracker.ui.theme.*
 /** An applied condition, taken off by tapping it. */
 @Composable internal fun YConditionChip(label:String,onRemove:()->Unit,modifier:Modifier=Modifier) {
     val spoken=word("移除筛选：$label","絞込を解除：$label")
-    YChip("$label ×",true,onRemove,modifier.semantics{contentDescription=spoken})
+    YActionChip("$label ×",true,onRemove,modifier.semantics{contentDescription=spoken})
 }
 
 /** Rows of [YListRow]: ruled lines on paper, separate little tiles for objects. */
 @Composable internal fun YList(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) =
     Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp),content=content)
+
+/** Text actions at the end of a list row include their side padding in the touch target. */
+internal val LocalListTrailing=staticCompositionLocalOf{false}
 
 /**
  * One line of a list, tappable as a whole. [value] is the figure the row is about, [note] what qualifies it, [status] a state that must stay visible.
@@ -68,6 +71,6 @@ import com.yohaku.expensetracker.ui.theme.*
             if(!stacked&&value.isNotEmpty())YText(value,if(journal)19 else 17,number=true,color=if(dim)t.muted else valueColor,lineHeightMultiplier=1.3f)
             if(onClick!=null&&arrow)YMark("next",Modifier.size(14.dp),if(journal)t.warm else t.muted)
         }
-        trailing?.invoke()
+        if(trailing!=null)CompositionLocalProvider(LocalListTrailing provides true,content=trailing)
     }
 }

@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.Color
 /** Shortcuts, then every group; search replaces both with the matches themselves. */
 @Composable internal fun CategoryPicker(vm:AppViewModel,s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onCreate:(parentId:String?,name:String)->Unit,onChoose:()->Unit) {
     val t=LocalYohaku.current
-    if(d.id==null&&d.occurrenceId==null&&d.kind!=EntryKind.REFUND)CategoryKindTabs(d.kind){vm.switchEntryKind(s,it)}
+    if(d.canSwitchEntryKind())CategoryKindTabs(d.kind){vm.switchEntryKind(s,it)}
     var search by rememberSaveable(s.book.id,d.kind){mutableStateOf("")}
     var expanded by rememberSaveable(s.book.id,d.kind){mutableStateOf(s.categories.find{it.id==d.categoryId}?.let{listOf(it.parentId?:it.id)} ?: emptyList())}
     val categories=s.categories.filter{s.categoryEnabled(it.id)&&it.kind==d.kind.name}

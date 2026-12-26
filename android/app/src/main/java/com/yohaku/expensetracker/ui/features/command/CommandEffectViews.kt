@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features.command
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -17,8 +18,11 @@ import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.financeLabel
+import com.yohaku.expensetracker.ui.features.cumulativePaymentChange
+import com.yohaku.expensetracker.ui.features.FinancialIssueRow
 import com.yohaku.expensetracker.ui.features.cashIssue
 import com.yohaku.expensetracker.ui.features.limitLabel
+import com.yohaku.expensetracker.ui.features.observationScopeName
 import com.yohaku.expensetracker.ui.features.ThemeAuditPanel
 import com.yohaku.expensetracker.ui.features.RequestVerification
 import com.yohaku.expensetracker.ui.features.RecordFacts
@@ -27,6 +31,28 @@ import com.yohaku.expensetracker.ui.features.FinancialLimitRelationship
 import com.yohaku.expensetracker.ui.features.FinancialBatchSummary
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.json.*
+
+@Composable internal fun CommandEstimates(effects:List<ObjectEffect>,s:BookSnapshot,model:ConfirmationModel) {
+    val estimates=remember(effects,s.book.currency){commandEstimates(effects,s.book.currency)}
+    val quotes=model.context.referenceRates
+    if(quotes.isNotEmpty() && effects.any{it.type=="budgetForecast" && it.before!=it.after && it.after is JsonObject &&
+        (it.after["pace"] as? JsonObject)?.get("conversions")==null}) {
+        var ratesOpen by rememberSaveable{mutableStateOf(false)}
+        YDisclosure(word("试算时的参考汇率","試算時の参考レート"),ratesOpen,{ratesOpen=!ratesOpen},toggleTag="command-legacy-quotes") {
+            YText(word("旧方案未记录各笔预算采用的汇率。","以前のプランでは、各予算額に使ったレートは記録されていません。"),12,color=LocalYohaku.current.muted)
+            quotes.forEach{rate->YText("1 ${rate.base} = ${rate.rate} ${rate.quote} · ${rate.date}",13)}
+        }
+    }
+    if(estimates.isEmpty())return
+    var expanded by rememberSaveable{mutableStateOf(false)}
+    (if(expanded)estimates else estimates.take(3)).forEach{estimate->
+        val rate=estimate.rate
+        val quote="1 ${rate.base} = ${rate.rate} ${rate.quote}"
+        YListRow(estimate.name?:resolveName(estimate.source,s,model),value=estimate.amount.display(),
+            note=word("按 $quote 估算 · ${rate.date}","$quote で概算・${rate.date}"))
+    }
+    if(estimates.size>3)YLink(if(expanded)word("收起","閉じる")else word("另有 ${estimates.size-3} 项估算","ほか ${estimates.size-3} 件の概算"),{expanded=!expanded})
+}
 
 /** The three main changes of a step and a way to the rest; without [onDetails] nothing is left out. */
 @Composable internal fun StepSummary(step:StepEffect,s:BookSnapshot,model:ConfirmationModel,onDetails:(()->Unit)?=null) {
@@ -162,8 +188,8 @@ private val projectedTypes=setOf("balance","bill","budget","budgetSetting","acti
             val confirmed=word("已确认","確定");val predicted=word("预测","予測")
             fun bill(row:JsonObject?):String {
                 if(row==null)return none
-                val sure=row["confirmed"]?.jsonPrimitive?.booleanOrNull==true
-                return listOf(row[if(sure)"confirmedDate"else"predictedDate"]?.jsonPrimitive?.contentOrNull.orEmpty(),amount(row,row[if(sure)"confirmedTotalMinor"else"predictedTotalMinor"])?:unknown,if(sure)confirmed else predicted).joinToString(" · ")
+                val sure=row.commandBillConfirmed
+                return listOf(row[if(sure)"confirmedDate"else"predictedDate"]?.jsonPrimitive?.contentOrNull.orEmpty(),amount(row,row.commandBillTotal())?:unknown,if(sure)confirmed else predicted).joinToString(" · ")
             }
             listOf(CommandDelta("",bill(before),bill(after)))
         }
@@ -203,7 +229,7 @@ private val projectedTypes=setOf("balance","bill","budget","budgetSetting","acti
 internal data class CommandFact(val path:String,val label:String,val before:String?,val after:String?,val changed:Boolean,val technical:Boolean)
 private val technicalFields=setOf("version","revision","zoneId","technicalDefaultsVersion","technicalSources","sortOrder","size","mime","latitude","longitude","accuracyMeters","radiusMeters","sourceProof",
     "receiptRevision","record_revision","receipt_revision","billRevision","ruleVersionId","cardPaymentRuleId","billingBaseId","billingBaseOnly","setupStep","initialized","sessionId","mediaSession",
-    "contextJson","originalInputJson","baselineJson","basisJson","referenceRatesJson","accountEstimateJson","source_ref","original")
+    "contextJson","originalInputJson","baselineJson","basisJson","conversions","referenceRatesJson","accountEstimateJson","source_ref","original")
 
 @Composable internal fun commandFacts(effect:ObjectEffect,effects:List<ObjectEffect>,s:BookSnapshot,model:ConfirmationModel):List<CommandFact> {
     val beforeMoney=remember(effects){CommandMoneyFacts(s,effects,after=false)}
@@ -280,6 +306,7 @@ private val technicalFields=setOf("version","revision","zoneId","technicalDefaul
             val row=(effect.after as? JsonObject)?:effect.before as? JsonObject
             FinancialLimitRelationship(FinancialDisplayFacts.limitRelationship(row?.get("config") as? JsonObject),Currency.valueOf(row?.get("currency")?.jsonPrimitive?.contentOrNull?:s.book.currency))
         }
+        CommandEstimates(listOf(effect),s,model)
         val facts=commandFacts(effect,effects,s,model)
         if(facts.isEmpty()){YText(word("没有明细","明細なし"),12);return@Panel}
         // An object that is new or goes away has one set of values, not a before and an after.
@@ -329,7 +356,7 @@ internal fun resolveName(id:String,s:BookSnapshot,model:ConfirmationModel):Strin
                 "repayment","repaymentAllocation"->value?.let{(it["debtAccountId"]?:it["contractId"]?:it["billId"])?.jsonPrimitive?.contentOrNull?.let{target->resolveName(target,s,model)}}
                 "creditLimitConfig","creditLimitRecovery","creditLimitObservation","creditLimitMember"->value?.let{(it["accountId"]?:it["groupId"])?.jsonPrimitive?.contentOrNull?.let{target->resolveName(target,s,model)}}
                 "financialDraft"->label("预计收入草稿","収入予定の下書き")
-                "rule"->value?.let{label("规则版本","条件バージョン")+" "+it["version"]?.jsonPrimitive?.content.orEmpty()+" · "+it["effectiveFrom"]?.jsonPrimitive?.content.orEmpty()}
+                "rule"->value?.let{label("计算规则","計算条件")+" · "+it["effectiveFrom"]?.jsonPrimitive?.content.orEmpty()}
                 "bill"->value?.let{bill->
                     val planId=bill["planId"]?.jsonPrimitive?.contentOrNull
                     val plan=(model.steps.flatMap{it.objects}+model.net).firstOrNull{it.type=="prediction"&&it.key==planId}
@@ -390,6 +417,7 @@ private val commandEnumFields=setOf(
     if(isCommandMoneyField(key)&&raw.jsonPrimitive.longOrNull!=null) {
         // Older saved reviews may lack both explicit units and their now-deleted source record.
         if(value.second==null)return word("币种缺失，最小单位：","通貨不明、最小単位：")+text
+        if(key=="currentReductionMinor")return cumulativePaymentChange(raw.jsonPrimitive.long,Currency.valueOf(requireNotNull(value.second)))
         return commandMoneyDisplay(value)
     }
     if(key in setOf("automaticRates","location","haptics","scanAutoCapture","scanAutoProcess","enabled"))return if(text=="true"||text=="1")word("开","オン")else word("关","オフ")
@@ -397,7 +425,7 @@ private val commandEnumFields=setOf(
     if(key=="activeBook")return resolveName(text,s,model)
     if(key in setOf("modulesJson","pinnedJson"))return when(text){"CATEGORIES"->word("分类","カテゴリ");"MERCHANTS"->word("商户","お店");"TREND"->word("趋势","推移");"ACTIVITIES"->word("活动","シーン");"COMPARISON"->word("对比","比較");else->word("无","なし")}
     if(key=="uncertain_fields")return fieldName(text)
-    if(key=="requestedMedia")return when(text){"NONE"->word("无","なし");"ATTACHMENT"->word("在表单中选择附件","フォームで添付を選択");"RECEIPT_IMAGES"->word("在表单中选择小票图片","フォームでレシート画像を選択");"RECEIPT_CAMERA"->word("在表单点「拍照」扫描小票","フォームの「撮影する」でレシートをスキャン");else->word("补全记账资料","記録情報を補完")}
+    if(key=="requestedMedia")return when(text){"NONE"->word("无","なし");"ATTACHMENT"->word("在表单中选择附件","フォームで添付を選択");"RECEIPT_IMAGES"->word("在表单中选择小票图片","フォームでレシート画像を選択");"RECEIPT_CAMERA"->receiptCameraGuide();else->word("补全记账资料","記録情報を補完")}
     if(key=="permission")return if(text=="LOCATION")word("前台定位","前景の位置情報")else word("系统通知","システム通知")
     if(key=="direction")return if(text=="in")word("流入","入金")else word("流出","出金")
     if(key=="mode"&&text in setOf("interactive","post-commit"))return if(text=="interactive")word("需要你在本机操作","端末での操作が必要")else word("提交后执行","保存後に実行")
@@ -405,7 +433,7 @@ private val commandEnumFields=setOf(
     if(key=="language")return if(text=="ja")"日本語"else"中文"
     if(key=="icon")return com.yohaku.expensetracker.domain.category.categoryIconOf(text)?.let{word(it.zh,it.ja)}?:word("自动 / 继承","自動・親に従う")
     if(key=="rateSource")return when(text){"manual"->word("手填","手入力");else->text}
-    if(key=="scope"&&text in setOf("TOTAL","INSTALLMENT","REVOLVING"))return when(text){"TOTAL"->word("总额度","総枠");"INSTALLMENT"->word("分期额度","分割枠");else->word("循环额度","リボ枠")}
+    if(key=="scope"&&text in setOf("TOTAL","INSTALLMENT","REVOLVING"))return observationScopeName(text)
     if(key in setOf("sourceId","sourceKey","movementId","key")&&(text.startsWith("source:")||text.startsWith("charge:")||text.startsWith("refund:")||text.startsWith("rule:")||text.startsWith("actual:")||text.startsWith("arrangement:")||text.startsWith("refund-allocation:")))return word("相关本金／额度变动","関連する元金・利用枠の変動")
     if(key=="scope"&&text.isEmpty())return word("月预算","月予算")
     if(key=="position"||key=="feePosition")return when(text){"INCLUDED_FROM"->word("包含在转出金额","出金額に含む");"DEDUCTED_TO"->word("从到账金额扣除","入金額から差引");"SEPARATE"->word("单独付款","別途支払");"WITHHELD"->word("预扣费用","天引手数料");"INCLUDED_PAYMENT"->word("包含于还款的费用","返済に含む手数料");else->text}
@@ -430,7 +458,7 @@ private val commandEnumFields=setOf(
     val parts=mutableListOf<String>()
     val currencies=CommandMoneyFacts(s,model.net,after=true)
     when(value) {
-        is JsonObject->for((field,v) in value) {
+        is JsonObject->for((field,v) in currencies.displayRow(value)) {
             if(field in setOf("id","bookId","createdAt","deletionGroupId"))continue
             val label=if(field=="ME")word("本人","自分")else if((key=="treatWeights" && field!="__tail")||field.startsWith("@")||field.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}")))resolveName(field,s,model)else fieldName(field)
             val unit=currencies.fieldCurrency(value,field,currencies.objectCurrency(value,currency))
@@ -483,12 +511,12 @@ private val commandEnumFields=setOf(
         "trashedRecords" to ("其中回收站记录" to "うちごみ箱の記録"),"linkedRefunds" to ("关联退款" to "関連する返金"),"templates" to ("模板" to "テンプレート"),
         "recurrenceRules" to ("固定支出" to "固定費"),"savedLocations" to ("保存地点" to "保存場所"),"pendingPlaces" to ("待整理位置" to "未整理の位置"),"drafts" to ("草稿" to "下書き"),
         "endDate" to ("结束日期" to "終了日"),"anchorDate" to ("首次安排日期" to "最初の予定日"),"excludeMonthly" to ("不计入月预算" to "月予算から独立"),"ended" to ("已结束" to "終了済み"),"activityMode" to ("活动模式" to "シーンモード"),"activeActivityId" to ("当前活动" to "現在のシーン"),"recurrenceId" to ("固定支出" to "固定費"),"reserveId" to ("预留" to "確保"),"releasedMinor" to ("已释放金额" to "解放済み額"),"payerFriendId" to ("请客的朋友" to "ごちそうした友達"),"accountEstimateJson" to ("预计到账换算依据" to "入金見込の換算根拠"),"categoryBudgets" to ("分类预算" to "カテゴリ予算"),"friendBalances" to ("互请往来" to "ごちそうのやり取り"),"iGiveMinor" to ("我请对方" to "自分からのおごり"),"theyGiveMinor" to ("对方请我" to "相手からのおごり"),"differenceMinor" to ("互请差额" to "ごちそうの差額"),"receiptId" to ("小票" to "レシート"),"sessionId" to ("附件所属草稿" to "添付先の下書き"),"fileId" to ("附件" to "添付資料"),"mediaSession" to ("草稿附件会话" to "下書きの添付先"),
-        "original" to ("原对象" to "元の対象"),"settlements" to ("相关结算" to "関連する決済"),"plans" to ("关联计划" to "関連プラン"),"bills" to ("关联账期" to "関連する請求"),"occurrences" to ("关联的固定支出期次" to "関連する固定費の予定"),"statementDecisions" to ("流水关联" to "明細との関連"),"postingJson" to ("入账核对依据" to "計上照合の根拠"),"status" to ("状态" to "状態"),"recoveryDeadline" to ("恢复期限" to "復元期限"),"accounts" to ("账户数" to "口座数"),"records" to ("记录数" to "記録数"),"files" to ("文件数" to "ファイル数"),"financialPlans" to ("还款计划数" to "返済プラン数"),"statements" to ("流水批次数" to "明細の件数"),"theme" to ("主题" to "テーマ"),"language" to ("语言" to "言語"),"startDate" to ("开始日期" to "開始日"),"budgetMinor" to ("预算金额" to "予算額"),"initialized" to ("已完成设置" to "設定完了"),"setupStep" to ("设置步骤" to "設定ステップ"),"archived" to ("已归档" to "アーカイブ済み"),
+        "original" to ("原对象" to "元の対象"),"settlements" to ("相关结算" to "関連する決済"),"plans" to ("关联计划" to "関連プラン"),"bills" to ("关联账期" to "関連する請求"),"occurrences" to ("关联的固定支出期次" to "関連する固定費の予定"),"statementDecisions" to ("明细行关联" to "明細との関連"),"postingJson" to ("入账核对依据" to "計上照合の根拠"),"status" to ("状态" to "状態"),"recoveryDeadline" to ("恢复期限" to "復元期限"),"accounts" to ("账户数" to "口座数"),"records" to ("记录数" to "記録数"),"files" to ("文件数" to "ファイル数"),"financialPlans" to ("还款计划数" to "返済プラン数"),"statements" to ("官方明细份数" to "公式明細の件数"),"theme" to ("主题" to "テーマ"),"language" to ("语言" to "言語"),"startDate" to ("开始日期" to "開始日"),"budgetMinor" to ("预算金额" to "予算額"),"initialized" to ("已完成设置" to "設定完了"),"setupStep" to ("设置步骤" to "設定ステップ"),"archived" to ("已归档" to "アーカイブ済み"),
         "latitude" to ("纬度" to "緯度"),"longitude" to ("经度" to "経度"),"radiusMeters" to ("匹配半径（米）" to "選択半径（m）"),"accuracyMeters" to ("定位精度（米）" to "測位精度（m）"),"sortOrder" to ("排序位置" to "並び順"),
-        "toAccountId" to ("转入账户" to "入金口座"),"toMinor" to ("到账金额" to "入金額"),"fromCurrency" to ("转出币种" to "出金通貨"),"toCurrency" to ("到账币种" to "入金通貨"),"fromDate" to ("转出日期" to "出金日"),"toDate" to ("到账日期" to "入金日"),"fromConfirmed" to ("转出已确认" to "出金確定"),"toConfirmed" to ("到账已确认" to "入金確定"),"expectedToMinor" to ("预计到账金额" to "入金見込額"),"expectedToCurrency" to ("预计到账币种" to "入金見込通貨"),"position" to ("手续费位置" to "手数料の扱い"),"deltaMinor" to ("入账变化" to "計上の変化"),"originalMinor" to ("原币金额" to "原通貨額"),"originalCurrency" to ("原币" to "原通貨"),"invalidatedAt" to ("流水关联失效日" to "明細関連の失効日"),"participant" to ("参与人" to "参加者"),"friendId" to ("朋友" to "友達"),"treatId" to ("互请记录" to "ごちそう記録"),"weightsJson" to ("分摊份额" to "分担割合"),
+        "toAccountId" to ("转入账户" to "入金口座"),"toMinor" to ("到账金额" to "入金額"),"fromCurrency" to ("转出币种" to "出金通貨"),"toCurrency" to ("到账币种" to "入金通貨"),"fromDate" to ("转出日期" to "出金日"),"toDate" to ("到账日期" to "入金日"),"fromConfirmed" to ("转出已确认" to "出金確定"),"toConfirmed" to ("到账已确认" to "入金確定"),"expectedToMinor" to ("预计到账金额" to "入金見込額"),"expectedToCurrency" to ("预计到账币种" to "入金見込通貨"),"position" to ("手续费位置" to "手数料の扱い"),"deltaMinor" to ("入账变化" to "計上の変化"),"originalMinor" to ("原币金额" to "原通貨額"),"originalCurrency" to ("原币" to "原通貨"),"invalidatedAt" to ("明细行关联失效日" to "明細関連の失効日"),"participant" to ("参与人" to "参加者"),"friendId" to ("朋友" to "友達"),"treatId" to ("互请记录" to "ごちそう記録"),"weightsJson" to ("分摊份额" to "分担割合"),
         "object" to ("对象存在状态" to "対象の存在状態"),"references" to ("关联资料数量" to "関連情報の件数"),"draftKeys" to ("引用此账户的草稿" to "この口座を参照する下書き"),
-        "settlement" to ("结算" to "決済"),"transfer" to ("转账" to "振替"),"components" to ("手续费等组成" to "手数料などの内訳"),"activityId" to ("活动" to "シーン"),"occurrenceId" to ("固定支出期次" to "固定費の回"),"reserveUses" to ("预留使用" to "確保の使用"),"treat" to ("请客" to "おごり"),"allocations" to ("分摊" to "分担"),"merchantId" to ("商户" to "お店"),"attachmentIds" to ("附件" to "添付資料"),"receiptRevision" to ("小票版本" to "レシートの版"),"contract" to ("合同" to "契約"),"repayment" to ("还款" to "返済"),"repaymentAllocations" to ("还款分配" to "返済の充当"),"postings" to ("入账" to "計上"),"createdAt" to ("创建时间" to "作成日時"),"events" to ("记录" to "記録"),
-        "text" to ("月计划原文" to "月の計画の原文"),"value" to ("内容" to "内容"),"name" to ("名称" to "名前"),"type" to ("类型" to "種類"),"kind" to ("种类" to "種類"),"currency" to ("币种" to "通貨"),"openingMinor" to ("期初余额 / 欠款" to "期首残高・残債"),"statementReminderEnabled" to ("在首页提醒核对" to "ホームで照合を知らせる"),"defaultCardPayment" to ("卡片默认付款方式" to "カードの既定支払方法"),"openingDate" to ("期初日期" to "期首日"),"active" to ("启用" to "有効"),
+        "settlement" to ("结算" to "決済"),"transfer" to ("转账" to "振替"),"components" to ("手续费等支出的金额构成" to "手数料などの支出内訳"),"activityId" to ("活动" to "シーン"),"occurrenceId" to ("固定支出期次" to "固定費の回"),"reserveUses" to ("预留使用" to "確保の使用"),"treat" to ("请客" to "おごり"),"allocations" to ("分摊" to "分担"),"merchantId" to ("商户" to "お店"),"attachmentIds" to ("附件" to "添付資料"),"receiptRevision" to ("小票版本" to "レシートの版"),"contract" to ("合同" to "契約"),"repayment" to ("还款" to "返済"),"repaymentAllocations" to ("还款分配" to "返済の充当"),"postings" to ("入账" to "計上"),"createdAt" to ("创建时间" to "作成日時"),"events" to ("记录" to "記録"),
+        "text" to ("月度计划原文" to "月の計画の原文"),"value" to ("内容" to "内容"),"name" to ("名称" to "名前"),"type" to ("类型" to "種類"),"kind" to ("种类" to "種類"),"currency" to ("币种" to "通貨"),"openingMinor" to ("期初余额 / 欠款" to "期首残高・残債"),"statementReminderEnabled" to ("在首页提醒核对" to "ホームで照合を知らせる"),"defaultCardPayment" to ("卡片默认付款方式" to "カードの既定支払方法"),"openingDate" to ("期初日期" to "期首日"),"active" to ("启用" to "有効"),
         "date" to ("日期" to "日付"),"amountMinor" to ("金额" to "金額"),"baseMinor" to ("账本币金额" to "基準通貨額"),"accountId" to ("账户" to "口座"),"categoryId" to ("分类" to "カテゴリ"),"merchant" to ("商户" to "お店"),"note" to ("备注" to "メモ"),"historicalIncluded" to ("包含于期初" to "期首に含む"),"budgetExcluded" to ("不计入预算" to "予算に含めない"),"deletedAt" to ("回收站时间" to "削除日時"),"purgedAt" to ("清理时间" to "消去日時"),"originalEventId" to ("原记录" to "元の記録"),"eventId" to ("记录" to "記録"),
         "accountMinor" to ("入账金额" to "計上額"),"accountCurrency" to ("账户币种" to "口座通貨"),"confirmed" to ("已确认" to "確定済み"),"settlementDate" to ("入账日" to "計上日"),"rateSource" to ("汇率来源" to "レートの出典"),"rateDate" to ("汇率日期" to "レートの日付"),"expectedAccountMinor" to ("预计入账" to "計上見込"),"expectedBaseMinor" to ("预计账本币金额" to "基準通貨の見込額"),"manualRate" to ("手填汇率" to "手入力レート"),"expectedAccountCurrency" to ("预计账户币种" to "見込口座通貨"),"referenceRatesJson" to ("参考汇率" to "参考レート"),
         "cardBillingMonth" to ("实际归属账期" to "実際の請求締め月"),"cardPaymentMode" to ("付款模式" to "支払方式"),"cardPaymentChoice" to ("付款选择" to "支払の選択"),"cardPaymentPeriods" to ("分期期数" to "分割回数"),"cardPaymentMonth" to ("指定付款月" to "指定支払月"),"cardPaymentFeeMinor" to ("付款费用" to "支払手数料"),"cardPaymentRuleId" to ("付款规则" to "支払条件"),
@@ -500,12 +528,13 @@ private val commandEnumFields=setOf(
         "interest" to ("计息" to "利息計算"),"annualRate" to ("年率（小数）" to "年利率（小数）"),"frequency" to ("频率" to "頻度"),"balanceBasis" to ("余额依据" to "残高の基準"),"includeStart" to ("包含开始日" to "開始日を含む"),"includeEnd" to ("包含结束日" to "終了日を含む"),"yearDays" to ("年度天数" to "年間日数"),"rounding" to ("取整时点" to "端数処理の時点"),"roundingMode" to ("取整方向" to "端数処理の方向"),"firstCharge" to ("首次计费" to "初回手数料"),"method" to ("还款方式" to "返済方式"),"paymentMinor" to ("月设定金额" to "月設定額"),"tiers" to ("阶梯" to "残高別コース"),"upToMinor" to ("余额上限" to "残高上限"),"tierPaymentIncludesFees" to ("阶梯金额含费用" to "コース額に手数料を含む"),"allocation" to ("分配顺序" to "充当順序"),"automatic" to ("自动循环" to "自動リボ"),"tierBalanceDate" to ("阶梯余额判定日" to "残高コース判定日"),
         "supportedPeriods" to ("支持期数" to "対応回数"),"feeMethod" to ("费用算法" to "手数料の計算方式"),"totalFeeMinor" to ("总费用" to "総手数料"),"totalRate" to ("总费率（小数）" to "総料率（小数）"),"feeTable" to ("费用表" to "手数料表"),"periods" to ("期数" to "回数"),"feePerHundred" to ("每100单位费用" to "100通貨単位当たり手数料"),"principalRemainder" to ("本金尾差" to "元金端数"),"feeRemainder" to ("费用尾差" to "手数料端数"),"loanMethod" to ("贷款算法" to "ローン計算方式"),"loanInterest" to ("贷款计息" to "ローン利息"),"loanPrincipalRemainder" to ("贷款本金尾差" to "ローン元金端数"),"limitRecovery" to ("历史恢复规则" to "旧回復条件"),"unsupportedReason" to ("不适用原因" to "未対応の理由"),"deadlines" to ("办理期限" to "手続き期限"),
         "planId" to ("计划" to "プラン"),"sourceEventId" to ("来源记录" to "対象記録"),"origin" to ("来源" to "対象"),"principalMinor" to ("本金" to "元金"),"feeMinor" to ("费用" to "手数料"),"complete" to ("完整预测" to "全期間の予測"),"termsJson" to ("预测条件" to "予測条件"),"reconciliationJson" to ("核对依据" to "照合の根拠"),"terms" to ("日期与金额条件" to "日付・金額の条件"),"agreementDate" to ("合同或期初日期" to "契約・期首の日付"),"paymentDates" to ("付款日期" to "支払日"),"accrualWindows" to ("计息区间" to "計算期間"),"start" to ("开始" to "開始"),"end" to ("截止" to "終了"),"overrides" to ("平台逐期金额" to "返済先の各回金額"),"firstPeriodNumber" to ("合同起始期数" to "契約の開始回数"),"remainingFeeMinor" to ("剩余总费用" to "残手数料"),"currentArrangementConfirmed" to ("本机事实确认要求" to "端末での事実確認要件"),
-        "number" to ("期数" to "回数"),"ruleVersionId" to ("规则版本" to "条件バージョン"),"predictedDate" to ("预测日期" to "予測日"),"predictedPrincipalMinor" to ("预测本金" to "予測元金"),"predictedFeeMinor" to ("预测费用" to "予測手数料"),"predictedTotalMinor" to ("预测合计" to "予測合計"),"confirmedDate" to ("确认日期" to "確定日"),"confirmedPrincipalMinor" to ("确认本金" to "確定元金"),"confirmedFeeMinor" to ("确认费用" to "確定手数料"),"confirmedTotalMinor" to ("确认合计" to "確定合計"),"basisJson" to ("计算依据" to "計算根拠"),"basis" to ("依据" to "根拠"),"facts" to ("实际事实" to "実際の事実"),"projections" to ("逐期预测" to "各回の予測"),"asOf" to ("基准日期" to "基準日"),"retainedBills" to ("保留账期" to "保持する請求"),"repayments" to ("实际还款" to "実返済"),"refunds" to ("退款" to "返金"),"revision" to ("事实修订" to "事実の改訂"),
+        "number" to ("期数" to "回数"),"ruleVersionId" to ("计算规则" to "計算条件"),"predictedDate" to ("预测日期" to "予測日"),"predictedPrincipalMinor" to ("预测本金" to "予測元金"),"predictedFeeMinor" to ("预测费用" to "予測手数料"),"predictedTotalMinor" to ("预测合计" to "予測合計"),"confirmedDate" to ("确认日期" to "確定日"),"confirmedPrincipalMinor" to ("确认本金" to "確定元金"),"confirmedFeeMinor" to ("确认费用" to "確定手数料"),"confirmedTotalMinor" to ("确认合计" to "確定合計"),"basisJson" to ("计算依据" to "計算根拠"),"basis" to ("依据" to "根拠"),"facts" to ("实际事实" to "実際の事実"),"projections" to ("逐期预测" to "各回の予測"),"asOf" to ("基准日期" to "基準日"),"retainedBills" to ("保留账期" to "保持する請求"),"repayments" to ("实际还款" to "実返済"),"refunds" to ("退款" to "返金"),"revision" to ("事实修订" to "事実の改訂"),
         "firstRiskDate" to ("首次不足日期" to "初回不足日"),"firstGapMinor" to ("首次不足额" to "初回不足額"),
         "firstGapEstimated" to ("首次不足含估值" to "初回不足は見込み"),"firstGapLowerBoundMinor" to ("可证的最低不足额" to "根拠のある最小不足額"),
         "incompleteDate" to ("余额未知起始日" to "残高不明の開始日"),"lowerBoundMinor" to ("已知尚欠本金" to "既知の残元金"),
         "paidTowardEstimateMinor" to ("已付，欠款未减" to "支払済み・実請求額待ち"),"previousFeeInclusiveTotalMinor" to ("上次含费估值" to "前回の手数料込み見込額"),
         "confirmationIssues" to ("后续预测待核对" to "後続予測の要確認事項"),
+        "conversions" to ("预算折算" to "予算の換算"),
         "item" to ("资金事项" to "資金項目"),"sourceId" to ("来源" to "対象"),"incoming" to ("流入" to "入金"),"accountDeltaMinor" to ("账户变动" to "口座の変動"),"estimated" to ("估算" to "見込"),"issue" to ("待核对" to "要確認"),"scheduledDate" to ("计划日期" to "予定日"),"referenceRate" to ("参考汇率" to "参考レート"),"baselineAfterMinor" to ("付款后余额" to "支払後の残高"),"includingIncomeAfterMinor" to ("包含预计收入后余额" to "入金見込を含む残高"),"baselineEstimated" to ("余额含估算" to "残高に見込を含む"),"includingEstimated" to ("合计余额含估算" to "合計残高に見込を含む")
     )
     return (workflowFieldLabels[key]?:financeFieldLabels[key]?:names[key])?.let{word(it.first,it.second)}?:word("补充依据","補足の根拠")
@@ -513,9 +542,11 @@ private val commandEnumFields=setOf(
 
 @Composable internal fun CommandRiskNotices(risks:List<CommandRisk>,s:BookSnapshot,model:ConfirmationModel) {
     for(risk in risks) {
+        val missing=risk.code=="RULE_INCOMPLETE"||risk.code=="PREDICTION_INCOMPLETE"
+        val step=if(missing)model.steps.firstOrNull{it.stepId==risk.subject}else null
         val subject=when {
             risk.code.startsWith("BUDGET")->risk.subject.substringBefore(':')+risk.subject.substringAfter(':',"").takeIf{it.isNotEmpty()}?.let{" · "+resolveName(it,s,model)}.orEmpty()
-            risk.code=="RULE_INCOMPLETE"->model.steps.firstOrNull{it.stepId==risk.subject}?.targets?.joinToString{resolveName(it,s,model)}.orEmpty()
+            step!=null->step.targets.joinToString{resolveName(it,s,model)}.ifBlank{commandName(step.command)}
             else->resolveName(risk.subject,s,model)
         }
         val amount=if(risk.currency!=null&&risk.minor!=null)(if(risk.detail=="ESTIMATED")"≈ "else "")+Money(Currency.valueOf(risk.currency),risk.minor).display()else ""
@@ -534,6 +565,7 @@ private val commandEnumFields=setOf(
             "CASH_ISSUE"->"$subject · ${risk.date.orEmpty()} · "+cashIssue(risk.detail.orEmpty())
             else->"$subject · "+commandIssue(risk.detail.orEmpty())
         }
-        YText(text,12,color=LocalYohaku.current.warm)
+        if(missing)FinancialIssueRow(risk.detail.orEmpty(),text,12)
+        else YText(text,12,color=LocalYohaku.current.warm)
     }
 }

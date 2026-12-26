@@ -14,17 +14,19 @@ internal fun BookSnapshot.cardRecurrenceForecast(o:OccurrenceEntity,finance:Fina
     val rules=finance?.rules.orEmpty()
     fun item(number:Int,date:String,amount:Long?,payer:String?,delta:Long?,issue:String?,rate:ReferenceRateSnapshot?=null)=
         CashTimelineItem("cardOccurrence:${o.id}:$number","CARD_RECURRENCE",card.id,date,"${card.name} · ${o.name}",payer,card.currency,amount,false,delta,true,issue,referenceRate=rate,recurrenceId=o.recurrenceId)
-    fun failed(issue:String,date:String=o.scheduledDate,payer:String?=null)=listOf(item(1,date,null,payer,null,issue).copy(currency=o.currency,amountMinor=o.amountMinor))
+    fun failed(issue:String,date:String=o.scheduledDate,payer:String?=null,ruleStartMode:String?=null)=
+        listOf(item(1,date,null,payer,null,issue).copy(currency=o.currency,amountMinor=o.amountMinor,ruleStartMode=ruleStartMode))
     if(!card.active)return failed("CARD_ACCOUNT_INACTIVE")
     val choice=recurrence.cardPaymentChoice?.let{CardPaymentChoice.valueOf(it)}?:return failed("CARD_PAYMENT_CHOICE_REQUIRED")
     val automatic=if(choice==CardPaymentChoice.ACCOUNT_RULE)rules.cardRule(card.id,o.scheduledDate,"REVOLVING")?.let{Json.decodeFromString<FinancialRuleVersion>(it.json).revolving?.automatic}else null
-    val mode=resolvedCardPaymentMode(choice,automatic)?:return failed("CARD_AUTOMATIC_RULE_INCOMPLETE")
+    val mode=resolvedCardPaymentMode(choice,automatic)?:return if(rules.cardRuleStart(card.id,o.scheduledDate,choice)!=null)
+        failed("CARD_RULE_STARTS_LATER",ruleStartMode=FinanceMode.REVOLVING.name)else failed("CARD_AUTOMATIC_RULE_INCOMPLETE")
     // Pool bills cover posted principal. An unposted occurrence has no known incremental debit.
     if(mode==FinanceMode.REVOLVING.name)return failed("REVOLVING_OCCURRENCE_UNCOVERED")
     val event=EventEntity(book.id,o.id,EntryKind.EXPENSE.name,card.id,o.categoryId,o.amountMinor?:0,o.currency,o.baseMinor?:0,o.scheduledDate,o.name,"",
         cardPaymentChoice=choice.name,cardPaymentMode=mode,cardPaymentPeriods=recurrence.cardPaymentPeriods)
     val schedule=cardEntrySchedule(event,accounts,rules)
-    schedule.issue?.let{return failed(it)}
+    schedule.issue?.let{issue->return failed(issue,ruleStartMode=mode.takeIf{issue=="CARD_RULE_STARTS_LATER"})}
     val terms=requireNotNull(schedule.terms)
     val payer=accounts.first{it.id==schedule.paymentAccountId}
     fun rate(from:String,to:String)=referenceRates.filter{it.base.name==from&&it.quote.name==to&&it.date<=asOf.toString()}.maxByOrNull{it.date}

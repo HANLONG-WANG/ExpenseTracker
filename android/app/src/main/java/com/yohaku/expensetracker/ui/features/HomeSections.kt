@@ -37,34 +37,51 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** What the plans still to pay are made of. Costs without an amount are named and lead to where the amount is filled in. */
-@Composable internal fun HomeReserve(currency:Currency,budget:BudgetHeadline,activityMinor:Long,unknown:List<OccurrenceEntity>,onFill:(OccurrenceEntity)->Unit,onRecurring:()->Unit) {
+@Composable internal fun HomeReserve(currency:Currency,budget:BudgetHeadline,activityMinor:Long,unknown:List<OccurrenceEntity>,open:Boolean,onToggle:()->Unit,onFill:(OccurrenceEntity)->Unit,onRecurring:()->Unit) {
     val t=LocalYohaku.current
-    val missing=unknown.isNotEmpty()
-    var open by rememberSaveable(missing){mutableStateOf(missing)}
     fun money(value:Long)=Money(currency,value).display()
-    YDisclosure(word("待付","支払い待ち"),open,{open=!open},Modifier.testTag("home-reserve"),
-        summary=listOfNotNull(money(budget.knownReserveMinor).takeIf{!missing||budget.knownReserveMinor>0},if(missing)word("${unknown.size} 笔金额未定","金額未定 ${unknown.size} 件")else null).joinToString(word(" · ","・")),toggleTag="home-reserve-toggle") {
-        RecordFacts(listOfNotNull(word("固定支出","固定費") to pendingLabel(currency,budget.knownReserveMinor-activityMinor,unknown.size,LocalLanguage.current=="ja"),
-            if(activityMinor>0)word("活动预留","シーンの確保分") to money(activityMinor)else null),audit=true)
-        unknown.forEach{o->
-            Row(Modifier.fillMaxWidth().testTag("home-fill-amount-${o.id}").clickable(role=Role.Button){onFill(o)}.heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+    @Composable fun pending(o:OccurrenceEntity,more:Int=0) {
+        val line=when(t.id){
+            "objects"->Modifier.background(t.soft,RoundedCornerShape(13.dp)).padding(horizontal=12.dp)
+            "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=paperDash())}
+            else->Modifier
+        }
+        Row(Modifier.fillMaxWidth().then(line),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.weight(1f).testTag("home-fill-amount-${o.id}").clickable(role=Role.Button){onFill(o)}.heightIn(min=44.dp),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 YText(monthDay(o.scheduledDate)+" "+o.name,t.type.body,Modifier.weight(1f),lineHeightMultiplier=1.5f)
                 YText(word("补金额","金額を入力"),t.type.body,color=t.warm,lineHeightMultiplier=1.5f)
-                YIcon("arrow",Modifier.size(15.dp),t.warm)
+                if(more==0)YIcon("arrow",Modifier.size(15.dp),t.warm)
             }
+            if(more>0)YLink(word("另 $more 笔","ほか $more 件"),onToggle,Modifier.testTag("home-reserve-more"))
         }
+    }
+    val details=@Composable {
+        RecordFacts(listOfNotNull(word("固定支出","固定費") to pendingLabel(currency,budget.knownReserveMinor-activityMinor,budget.unknownCount,LocalLanguage.current=="ja"),
+            if(activityMinor>0)word("活动预留","シーンの確保分") to money(activityMinor)else null),audit=true)
+        unknown.forEach{pending(it)}
         YLink(word("固定支出","固定費"),onRecurring,Modifier.testTag("home-open-recurring"),arrow=true)
+    }
+    if(!open&&unknown.isEmpty()&&budget.limitMinor!=null)return
+    Column(Modifier.fillMaxWidth().testTag("home-reserve"),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        if(budget.limitMinor==null)YDisclosure(word("待付","支払い待ち"),open,onToggle,
+            summary=pendingLabel(currency,budget.knownReserveMinor,budget.unknownCount,LocalLanguage.current=="ja"),toggleTag="home-reserve-toggle"){details()}
+        else if(open)details()
+        if(!open&&unknown.isNotEmpty())pending(unknown.first(),unknown.size-1)
     }
 }
 
 /** Fixed costs whose day has come. They never book themselves, so the page says so next to the button that does it. */
-@Composable internal fun HomeDueOccurrences(due:List<OccurrenceEntity>,onConfirm:(OccurrenceEntity)->Unit,onAll:()->Unit) {
+@Composable internal fun HomeDueOccurrences(due:List<OccurrenceEntity>,onConfirm:(OccurrenceEntity)->Unit,onFill:(OccurrenceEntity)->Unit) {
     if(due.isEmpty())return
     val t=LocalYohaku.current
-    val shown=due.take(3)
-    ThemeSection(word("到期的固定支出","期日になった固定費"),if(due.size>shown.size)word("查看全部","すべて見る")else word("管理","管理"),onAll,linkTag="home-due-all")
+    var all by rememberSaveable(due.first().bookId){mutableStateOf(false)}
+    val shown=if(all)due else due.take(3)
     Column(Modifier.fillMaxWidth().testTag("home-due"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 0.dp)) {
-        YText(word("确认后才会记账","確認するまで記録されません"),t.type.label,Modifier.padding(bottom=4.dp),color=t.warm,lineHeightMultiplier=1.5f)
+        FlowRow(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            YText(word("到期的固定支出","期日になった固定費"),t.type.body+1)
+            YText(word("确认后才会记账","確認するまで記録されません"),t.type.label,color=t.warm)
+        }
         shown.forEach{o->
             val frame=if(t.id=="objects")Modifier.background(t.surface,RoundedCornerShape(13.dp)).border(1.dp,Color(0xffead6b8),RoundedCornerShape(13.dp)).padding(horizontal=13.dp,vertical=9.dp)
                 else Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=if(t.id=="journal")paperDash()else null)}.padding(vertical=9.dp)
@@ -72,11 +89,13 @@ import com.yohaku.expensetracker.ui.theme.*
                 YText(monthDay(o.scheduledDate),t.type.body,color=t.muted,number=true,lineHeightMultiplier=1.5f)
                 Column(Modifier.weight(1f)) {
                     YText(o.name,t.type.body+1,lineHeightMultiplier=1.4f)
-                    YText(o.amountMinor?.let{(if(o.estimated)"≈ "else "")+Money(Currency.valueOf(o.currency),it).display()}?:word("金额未定","金額未定"),t.type.body,number=o.amountMinor!=null,color=t.muted,lineHeightMultiplier=1.4f)
+                    o.amountMinor?.let{YText((if(o.estimated)"≈ "else "")+Money(Currency.valueOf(o.currency),it).display(),t.type.body,number=true,color=t.muted,lineHeightMultiplier=1.4f)}
+                    if(o.baseMinor==null)YLink(word("金额未定 · 补金额","金額未定・入力"),{onFill(o)},Modifier.testTag("home-fill-amount-${o.id}"),arrow=true)
                 }
                 YButton(word("确认付款","支払いを確認"),{onConfirm(o)},Modifier.testTag("home-due-confirm-${o.id}"),inline=true)
             }
         }
+        if(due.size>3)YLink(if(all)word("收起","折りたたむ")else word("查看全部 ${due.size} 项","全 ${due.size} 件を見る"),{all=!all},Modifier.testTag("home-due-all"))
     }
 }
 
@@ -92,7 +111,7 @@ import com.yohaku.expensetracker.ui.theme.*
         Column(Modifier.weight(1f)) {
             if(amounts.isEmpty())YText("—",26,number=true)
             amounts.forEach{amount->Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                YText(amount.currency.name,t.type.label,Modifier.widthIn(min=32.dp),color=if(objects)Color(0xff7f8a63)else t.muted,letterSpacing=if(paper)0f else .8f)
+                YText(amount.currency.name,t.type.label,Modifier.widthIn(min=32.dp),color=if(objects)Color(0xff58633b)else t.muted,letterSpacing=if(paper)0f else .8f)
                 YText(amount.display(),if(paper)29 else 26,number=true,lineHeightMultiplier=1.4f)
             }}
         }

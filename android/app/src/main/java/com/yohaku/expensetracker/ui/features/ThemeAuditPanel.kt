@@ -23,7 +23,7 @@ import com.yohaku.expensetracker.ui.theme.*
 
 /**
  * One framed group of facts. Without [title] it is a plain frame under a section heading.
- * [status] is a short real state ("待支付", "原件"), never a description.
+ * [status] is a short real state ("待支付", "官方明细"), never a description.
  */
 @Composable internal fun ThemeAuditPanel(title:String?,modifier:Modifier=Modifier,contentTopMargin:Int=0,status:String?=null,info:String?=null,showRule:Boolean=true,content:@Composable ColumnScope.()->Unit){
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"

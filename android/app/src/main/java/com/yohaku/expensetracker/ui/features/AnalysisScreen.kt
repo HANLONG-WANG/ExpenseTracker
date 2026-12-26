@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features
 import com.yohaku.expensetracker.ui.haptics.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
@@ -43,7 +44,7 @@ internal fun shortPeriod(start:String,end:String):String {
 }
 private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).takeIf{it.atDay(1).toString()==start&&it.atEndOfMonth().toString()==end}
 
-@Composable internal fun AnalysisScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onCategories:()->Unit,onRecurring:(String)->Unit,onRisk:(String)->Unit={},onTimelineItem:(CashTimelineItem)->Unit={},onAttention:(FinancialAttention)->Unit={}) {
+@Composable internal fun AnalysisScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onCategories:()->Unit,onRecurring:(String)->Unit,onRisk:(String,String)->Unit={_,_->},onTimelineItem:(CashTimelineItem)->Unit={},onAttention:(FinancialAttention)->Unit={}) {
     val today by vm.today.collectAsStateWithLifecycle()
     var start by rememberSaveable(s.book.id){mutableStateOf(YearMonth.from(today).atDay(1).toString())}
     var end by rememberSaveable(s.book.id){mutableStateOf(YearMonth.from(today).atEndOfMonth().toString())}
@@ -81,12 +82,13 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
                 merchant?.let{key->YConditionChip(s.merchantLabel(key).ifBlank{word("未填写商户","お店未入力")},{merchant=null},Modifier.testTag("analysis-condition-merchant"))}
                 activity?.let{id->YConditionChip(s.activities.find{it.id==id}?.name?:word("日常","日常"),{activity=null},Modifier.testTag("analysis-condition-activity"))}
             }
-            val provisional=report.events.any{event->s.settlementByEvent[event.id]?.confirmed==false}
-            YLead(word("净消费","純支出"),money(report.total),status="${report.events.size} "+word("笔","件")+if(provisional)word(" · ≈ 含未确认换算","・≈ 未確定の換算を含む")else "",
-                info=word("包括不计入预算的消费和手续费。退款从原来那笔消费的日期里扣除。","予算に含めない支出と手数料も含みます。返金は元の支出の日付から差し引きます。"))
-            if(report.refunds!=0L||report.fees!=0L)YText(analysisFormula(report,currency),LocalYohaku.current.type.label,Modifier.testTag("analysis-formula"),color=LocalYohaku.current.muted,number=true)
-            // One quiet page instead of the same "nothing here" under every module.
             if(report.facts.isEmpty())YEmpty(word("这段时间没有消费","この期間の支出はありません"))
+            else {
+                val provisional=report.events.any{event->s.settlementByEvent[event.id]?.confirmed==false}
+                YLead(word("净消费","純支出"),money(report.total),status="${report.events.size} "+word("笔","件")+if(provisional)word(" · ≈ 含未确认换算","・≈ 未確定の換算を含む")else "",
+                    info=word("包括不计入预算的消费和手续费。退款从原来那笔消费的日期里扣除。","予算に含めない支出と手数料も含みます。返金は元の支出の日付から差し引きます。"))
+                if(report.refunds!=0L||report.fees!=0L)YText(analysisFormula(report,currency),LocalYohaku.current.type.label,Modifier.testTag("analysis-formula"),color=LocalYohaku.current.muted,number=true)
+            }
             ordered.filter{report.facts.isNotEmpty()||it==AnalysisModule.COMPARISON&&s.compareAnalysis(filter,today).previous.facts.isNotEmpty()}.forEach{module->
                 when(module) {
                     AnalysisModule.CATEGORIES->ThemeSection(analysisModuleName(module),word("管理分类","カテゴリ管理"),onCategories,linkTag="analysis-manage-categories")
@@ -149,7 +151,8 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
     var mode by rememberSaveable(report.filter.start,report.filter.end){mutableStateOf(if(short)"day" else "month")}
     var selected by rememberSaveable(mode,report.filter.start,report.filter.end){mutableStateOf<String?>(null)}
     val values=remember(report,mode){report.trend(mode=="day")}
-    AnalysisTrendChart(values.map{TrendPoint(it.key,it.amount,Money(currency,it.amount).display())},selected?:(values.lastOrNull{it.count>0}?:values.last()).key,{haptics.perform(Haptic.Select);selected=it},
+    val points=remember(values,currency){values.map{TrendPoint(it.key,it.amount,Money(currency,it.amount).display())}}
+    AnalysisTrendChart(points,selected?:(values.lastOrNull{it.count>0}?:values.last()).key,{haptics.perform(Haptic.Select);selected=it},
         {YSegments(listOf("day" to word("日","日"),"month" to word("月","月")),mode,{mode=it},tag="trend-mode")},
         onDetail?.let{open->{key->open((if(mode=="month")"month:"else "day:")+key)}})
 }
@@ -177,7 +180,7 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
     val shown=if(all||causes.size<=6)causes else causes.take(5)
     if(causes.isEmpty())YText(word("没有变化","変化なし"),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
     else ComparisonCauseList(view,shown.map{(id,c)->ComparisonCause(id.first,id.second,display(c.before),display(c.after),signedMoney(currency,c.change),c.change>0)},onDetail?.let{action->{key->action("current",key)}})
-    if(shown.size<causes.size)YLink(word("其余 ${causes.size-shown.size} 项","ほか ${causes.size-shown.size} 件"),{all=true},Modifier.testTag("comparison-more"),arrow=true)
+    if(causes.size>6)YLink(if(all)word("收起","折りたたむ")else word("其余 ${causes.size-shown.size} 项","ほか ${causes.size-shown.size} 件"),{all=!all},Modifier.testTag("comparison-more"))
 }
 
 /** Only what was spent inside the period; everyday spending closes the list. The whole trip lives on its own page. */
@@ -210,7 +213,10 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
         key.startsWith("month:")||key.startsWith("day:")->trendLabel(key.substringAfter(':'))
         else->word("手续费","手数料")
     }
-    var child by rememberSaveable(key){mutableStateOf<String?>(null)}
+    val children=if(key.startsWith("category:"))s.categoryChildren(selected,key.removePrefix("category:")).filter{it.amount!=0L} else emptyList()
+    val showChildren=children.any{it.key!="UNSPECIFIED"}
+    var chosen by rememberSaveable(key,period){mutableStateOf<String?>(null)}
+    val child=chosen?.takeIf{id->showChildren&&children.any{it.key==id}}
     val visible=if(child==null)selected else AnalysisReport(report.filter,facts.filter{it.categoryId==(if(child=="UNSPECIFIED")key.removePrefix("category:")else child)})
     YSheet(title,onDismiss) {
         // Opened from a comparison row: the same sheet switches between the current and the previous period.
@@ -220,9 +226,8 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
             YList{YListRow(word("全程 ","全期間 ")+money(s.activitySpent(a.id)),Modifier.testTag("analysis-activity-open-${a.id}"),note=a.budgetMinor?.let{word("预算 ","予算 ")+money(it)}.orEmpty(),onClick={onActivity(a.id)})}
         }
         if(visible.refunds!=0L||visible.fees!=0L&&visible.gross!=0L)YText(analysisFormula(visible,currency),LocalYohaku.current.type.label,Modifier.testTag("analysis-detail-formula"),color=LocalYohaku.current.muted,number=true)
-        if(key.startsWith("category:")) {
-            val children=s.categoryChildren(selected,key.removePrefix("category:")).filter{it.amount!=0L}
-            if(children.any{it.key!="UNSPECIFIED"})AnalysisChildFilter(listOf(Triple<String?,String,String>(null,word("全部","すべて"),""))+children.map{g->Triple(g.key,s.categories.find{it.id==g.key}?.name?:word("其他（未细分）","その他（内訳なし）"),money(g.amount))},child){child=it}
+        if(showChildren) {
+            AnalysisChildFilter(listOf(Triple<String?,String,String>(null,word("全部","すべて"),""))+children.map{g->Triple(g.key,s.categories.find{it.id==g.key}?.name?:word("其他（未细分）","その他（内訳なし）"),money(g.amount))},child){chosen=it}
         }
         val expenses=visible.events.filter{it.kind==EntryKind.EXPENSE.name}
         if(visible.facts.isEmpty())YEmpty(word("没有记录","記録はありません"),inline=true)
@@ -259,7 +264,15 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
     }
     YSheet(word("调整模块","表示する項目"),onDismiss) {
         val gap=if(LocalYohaku.current.id=="objects")9.dp else 0.dp
-        YReorderColumn(order,{it.name},{analysisModuleName(it)},{from,to->modules=order.toMutableList().apply{add(to,removeAt(from))}},gap=gap) {m,handle->row(m,handle)}
+        Column(verticalArrangement=Arrangement.spacedBy(gap)) {
+            val split=order.count{it in pinned}
+            listOf(order.take(split) to 0,order.drop(split) to split).forEach{(group,offset)->
+                if(group.size==1)row(group.single(),null)
+                else if(group.isNotEmpty())YReorderColumn(group,{it.name},{analysisModuleName(it)},{from,to->
+                    modules=order.toMutableList().apply{add(offset+to,removeAt(offset+from))}
+                },gap=gap){m,handle->row(m,handle)}
+            }
+        }
         Column(verticalArrangement=Arrangement.spacedBy(gap)){AnalysisModule.entries.filter{it !in modules}.forEach{m->key(m){row(m,null)}}}
         YButton(word("保存","保存"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);onDismiss()}){vm.repository.saveAnalysisPreferences(s.book.id,order,pinned)}},Modifier.testTag("analysis-preferences-save"),primary=true,enabled=!busy&&modules.isNotEmpty())
     }
@@ -276,9 +289,9 @@ private fun wholeMonth(start:String,end:String)=YearMonth.parse(start.take(7)).t
     var range by rememberSaveable{mutableStateOf(ranges.firstOrNull{it.second==old.start to old.end}?.first?:"custom")}
     YSheet(if(conditions)word("筛选","絞り込み")else word("日期范围","期間"),onDismiss) {
         if(conditions&&(category!=null||merchant!=null||activity!=null))Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){YLink(word("清除条件","条件を解除"),{category=null;merchant=null;activity=null},Modifier.testTag("analysis-filter-clear"),haptic=Haptic.Select)}
-        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             listOf("month" to word("本月","今月"),"last" to word("上月","先月"),"three" to word("近3个月","3か月"),"year" to word("今年","今年"),"custom" to word("自定义","期間を指定")).forEach{(id,label)->
-                YChip(label,range==id,{range=id;ranges.firstOrNull{it.first==id}?.second?.let{(from,to)->start=from;end=to}},Modifier.testTag("analysis-range-$id"))
+                YRadioChip(label,range==id,{range=id;ranges.firstOrNull{it.first==id}?.second?.let{(from,to)->start=from;end=to}},Modifier.testTag("analysis-range-$id"))
             }
         }
         if(range=="custom")YDateFields(listOf(YDateField("start",word("开始日期","開始日"),start),YDateField("end",word("结束日期","終了日"),end)),owner,{owner=it},{index,value->if(index=="start")start=value else end=value})

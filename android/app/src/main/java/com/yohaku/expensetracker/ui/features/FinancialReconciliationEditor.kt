@@ -29,7 +29,11 @@ import java.time.format.DateTimeFormatter
 @Serializable internal data class ReconciliationMoveDraft(val id:String,val billId:String?,val principal:String,val interest:String,val fee:String)
 internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:List<ReconciliationMoveDraft>):List<ReconciliationMoveDraft> {
     val parts=saved.groupBy{it.id}
-    return current.flatMap{parts[it.id]?:listOf(it)}
+    return current.flatMap{original->
+        val split=parts[original.id]?:return@flatMap listOf(original)
+        // One destination always takes the whole repayment, including after removing a split.
+        if(split.size==1)listOf(original.copy(billId=split.single().billId))else split
+    }
 }
 
 @Composable internal fun FinancialReconciliationEditor(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,target:FinancialPlanEntity,vm:AppViewModel,onClose:()->Unit,onBill:((String)->Unit)?=null,onParent:((String)->Unit)?=null) {
@@ -68,7 +72,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     var opening by financialField("opening"){value(sourcePool?.let{poolInput(it)!!.openingMinor}?:source.principalMinor)}
     var poolDate by financialField("poolDate"){sourcePool?.let{poolInput(it)!!.sourceDate.name}.orEmpty()}
     var poolSharesJson by financialField("poolShares"){vm.repository.json.encodeToString(sourcePool?.let{poolInput(it)!!.unallocatedShares}.orEmpty().mapValues{value(it.value)})}
-    val unallocated=if(sourcePool==null)emptyList()else poolUnallocatedPayments(s,a.id)
+    val unallocated=if(sourcePool==null)emptyList()else poolUnallocatedPayments(s,a.id).filter{it.date>=a.openingDate&&it.minor>0}
     val poolShares=vm.repository.json.decodeFromString<Map<String,String>>(poolSharesJson).filterKeys{id->unallocated.any{it.eventId==id}}
     var limitDelta by financialField("limitDelta"){vm.repository.json.decodeFromString<FinancialArrangementInput>(applied.inputJson).loanLimitDeltaMinor?.let{value(it)}.orEmpty()}
     var note by financialField("note"){""}
@@ -143,11 +147,26 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     }?.takeIf{it>=0}
     val finished=target.termsJson==null&&complete
     val keptTarget=bills.filter{row->row.id !in sourceBillIds&&(row.keep||mandatoryBill(allBills.first{it.id==row.id},zero))}
+    val urgentRefunds=refunds.filter{it.eventId in newRefunds||it.date>effective&&shares.first{row->row.id==it.eventId}.target.isBlank()}
+    val splitIds=moves.groupBy{it.id}.filterValues{it.size>1}.keys
+    val urgentPayments=clearings.map{it.id}.filter{it in newPayments||it in splitIds}
     val gaps=buildList {
         if(principal.minorOrNull(c)==null)add(FormGap("principal",word("转入的本金","移した元金")))
         if(ownOpening&&opening.minorOrNull(c)==null)add(FormGap("opening",word("建账前的本金","記帳前の元金")))
-        if(refunds.any{fact->fact.date>effective&&shares.first{it.id==fact.eventId}.target.minorOrNull(c)==null})add(FormGap("refunds",word("退款从哪里减","返金をどこから減らすか")))
-        if(unallocated.any{it.minor>0&&poolShares[it.eventId].orEmpty().minorOrNull(c)==null})add(FormGap("shares",word("还款里有多少属于循环计划","返済のうち循環プラン分")))
+        refunds.forEach{fact->
+            val row=shares.first{it.id==fact.eventId}
+            val target=if(fact.date>effective)row.target.minorOrNull(c)else 0L
+            val portions=row.bills.values.filter{it.isNotBlank()}.map{it.minorOrNull(c)}
+            val key="refund-${fact.eventId}"
+            if(target==null||null in portions)add(FormGap(key,word("退款从哪里减","返金をどこから減らすか")))
+            else if(target+portions.sumOf{it!!}>fact.principalMinor)add(FormGap(key,word("分配金额超过退款","配分額が返金額を超えています"),problem=true))
+        }
+        unallocated.forEach{p->
+            val amount=poolShares[p.eventId].orEmpty().minorOrNull(c)
+            val key="share-${p.eventId}"
+            if(amount==null)add(FormGap(key,word("还款里有多少属于循环计划","返済のうち循環プラン分")))
+            else if(amount>p.minor)add(FormGap(key,word("循环部分超过未分配本金","リボ分が未配分の元金を超えています"),problem=true))
+        }
         // An amount the bill itself has must be stated; one it never had stays unknown.
         bills.forEach{row->val b=allBills.first{it.id==row.id}
             if(row.keep||mandatoryBill(b,zero)) {
@@ -155,10 +174,17 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
                 if(b.principalMinor!=null&&row.principal.minorOrNull(c)==null)add(FormGap("bill-${b.id}",word("${owner}第${b.number}期还剩本金","${owner} 第${b.number}回の残りの元金")))
                 if(b.feeMinor!=null&&row.fee.minorOrNull(c)==null)add(FormGap("bill-${b.id}",word("${owner}第${b.number}期还剩息费","${owner} 第${b.number}回の残りの利息・手数料")))
             }}
-        if(moves.any{m->listOf(m.principal,m.interest,m.fee).any{it.minorOrNull(c)==null}})add(FormGap("moves",word("拆开的还款金额","分けた返済の金額")))
-        else if(clearings.any{source->moves.filter{it.id==source.id}.let{parts->parts.isNotEmpty()&&(parts.sumOf{it.principal.minorOrNull(c)!!}!=source.principalMinor||
-            parts.sumOf{it.interest.minorOrNull(c)!!}!=source.interestMinor||parts.sumOf{it.fee.minorOrNull(c)!!}!=source.feeMinor)}})
-            add(FormGap("moves",word("拆开的还款与原来的金额不符","分けた返済が元の金額と一致しません"),problem=true))
+        clearings.forEach{source->
+            val parts=moves.filter{it.id==source.id}
+            val key="move-${source.id}"
+            if(parts.any{m->listOf(m.principal,m.interest,m.fee).any{it.minorOrNull(c)==null}})
+                add(FormGap(key,word("拆开的还款金额","分けた返済の金額")))
+            else if(parts.sumOf{it.principal.minorOrNull(c)!!}!=source.principalMinor||
+                parts.sumOf{it.interest.minorOrNull(c)!!}!=source.interestMinor||parts.sumOf{it.fee.minorOrNull(c)!!}!=source.feeMinor)
+                add(FormGap(key,word("拆开的还款与原来的金额不符","分けた返済が元の金額と一致しません"),problem=true))
+        }
+        if(a.type==AccountType.LOAN.name&&limitDelta.isNotBlank()&&runCatching{Money.parseSigned(limitDelta,c)}.isFailure)
+            add(FormGap("limit",word("请核对占用额度变化","利用枠の増減を確認してください"),problem=true))
         if(destinationPool==null) {
             val unknown=keptTarget.map{row->allBills.first{it.id==row.id}}.firstOrNull{finished&&it.principalMinor==null}
             val owed=keptTarget.map{it.principal.minorOrNull(c)}
@@ -170,16 +196,20 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
                 add(if(left==null)gap else gap.copy(label=word("新计划第${left.number}期还没核对，","新しいプラン第${left.number}回が未確認：")+gap.label))}
         }
     }
+    fun openIssue(key:String){
+        if(key=="effective"||key=="limit"||key=="opening"&&!openingMismatch)moreOpen.value=true
+        if(allBills.any{"bill-${it.id}"==key&&!needsBill(it)}||
+            key.startsWith("refund-")&&urgentRefunds.none{"refund-${it.eventId}"==key}||
+            key.startsWith("move-")&&urgentPayments.none{"move-$it"==key})sameOpen.value=true
+    }
+    val editIssue=targets.returnToField{target->review=null;openIssue(target)}
     FinancialFlow(word("重新核对","再確認"),step=if(review!=null)1 else 0,
         onClose=onClose,onBack={review=null},scrollState=if(review==null)formScroll else previewScroll,actions={
             val r=review
             if(r==null&&blockers.isNotEmpty()) {
                 if(onParent!=null)blockers.first().let{first->YButton(word("先核对「${first.name}」","先に「${first.name}」を確認"),{onParent(first.id)},Modifier.testTag("reconciliation-parent-${first.id}"),primary=true,enabled=!busy)}
             }else if(r==null) {
-                FormGapHint(gaps,targets){key->
-                    if(key=="opening"&&!openingMismatch)moreOpen.value=true
-                    if(allBills.any{"bill-${it.id}"==key&&!needsBill(it)})sameOpen.value=true
-                }
+                FormGapHint(gaps,targets){openIssue(it)}
                 YButton(word("预览","確認する"),{vm.execute {
                     val rows=bills.filter{row->val b=allBills.first{it.id==row.id};row.keep||mandatoryBill(b,zero)}.map{ReconciledBillObligation(it.id,it.principal.takeIf{v->v.isNotBlank()}?.let{v->Money.parse(v,c).minor},it.fee.takeIf{v->v.isNotBlank()}?.let{v->Money.parse(v,c).minor})}
                     val allocations=moves.map{ReconciledClearingMove(it.id,it.billId,Money.parse(it.principal,c).minor,Money.parse(it.interest,c).minor,Money.parse(it.fee,c).minor)}
@@ -193,7 +223,25 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
             }
         }) {
         val r=review
-        if(r!=null){ReconciliationReviewFacts(r,c,vm);return@FinancialFlow}
+        if(r!=null){
+            ReconciliationReviewFacts(r,c,vm,{review=null}){code->
+                val field=when(code){
+                    "plan.clearedExceedsSource","plan.retainedBillExceedsPrincipal","arrangement.reviewPrincipalCap","arrangement.sourcePrincipal"->"principal"
+                    "plan.clearingBeforeSource","plan.accrualBeforeAgreement","plan.billBeforeSource"->"effective"
+                    "plan.confirmedPrincipal","plan.overduePrincipal"->bills.firstOrNull{it.principal.isBlank()}?.let{"bill-${it.id}"}
+                    "arrangement.reviewContractPrincipal"->if(ownOpening)"opening" else "principal"
+                    "arrangement.reviewEffectiveDate","arrangement.effectiveBeforeOriginal"->"effective"
+                    "arrangement.reviewRefundShares","arrangement.allocateRefund"->refunds.firstOrNull()?.let{"refund-${it.eventId}"}
+                    "arrangement.reviewEarlierClearing","arrangement.allocateClearing","arrangement.clearingSplit","arrangement.clearingExceedsBill"->clearings.firstOrNull()?.let{"move-${it.id}"}
+                    "arrangement.reviewBillBreakdown","arrangement.reviewOriginalPrincipal"->sourceBills.firstOrNull{it.principalMinor==null||it.feeMinor==null}?.let{"bill-${it.id}"}
+                    "arrangement.reviewBills","arrangement.reviewBillCap","arrangement.reviewManualComplete"->(allBills.firstOrNull(::needsBill)?:allBills.firstOrNull())?.let{"bill-${it.id}"}
+                    "arrangement.limitDelta"->"limit".takeIf{a.type==AccountType.LOAN.name}
+                    else->null
+                }
+                field?.let{key->{editIssue(key)}}
+            }
+            return@FinancialFlow
+        }
         FinancialDraftNotice()
         if(refreshed)FinanceRefreshed()
         YText(target.name,t.type.section)
@@ -217,23 +265,20 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
         }
 
         val refundRows:@Composable (List<PredictionRefundFact>)->Unit={rows->rows.forEach{fact->
-            RefundQuestion(fact,shares.first{it.id==fact.eventId},fact.date>effective,sourceBills,c){change->share(fact.eventId,change)}
+            Box(targets.at("refund-${fact.eventId}")){RefundQuestion(fact,shares.first{it.id==fact.eventId},fact.date>effective,sourceBills,c){change->share(fact.eventId,change)}}
         }}
-        val urgentRefunds=refunds.filter{it.eventId in newRefunds||it.date>effective&&shares.first{row->row.id==it.eventId}.target.isBlank()}
-        if(urgentRefunds.isNotEmpty())Column(targets.at("refunds"),verticalArrangement=Arrangement.spacedBy(12.dp)){refundRows(urgentRefunds)}
+        if(urgentRefunds.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(12.dp)){refundRows(urgentRefunds)}
 
         val paymentRows:@Composable (List<String>)->Unit={ids->clearings.filter{it.id in ids}.forEach{original->
-            PaymentQuestion(s,original,moves.filter{it.id==original.id},allBills,sourceBillIds,c){change->
-                val (own,rest)=refreshedMoves().partition{it.id==original.id};moveJson=vm.repository.json.encodeToString(rest+change(own))}
+            Box(targets.at("move-${original.id}")){PaymentQuestion(s,original,moves.filter{it.id==original.id},allBills,sourceBillIds,c){change->
+                val (own,rest)=refreshedMoves().partition{it.id==original.id};moveJson=vm.repository.json.encodeToString(rest+change(own))}}
         }}
-        val splitIds=moves.groupBy{it.id}.filterValues{it.size>1}.keys
-        val urgentPayments=clearings.map{it.id}.filter{it in newPayments||it in splitIds}
-        if(urgentPayments.isNotEmpty())Column(targets.at("moves"),verticalArrangement=Arrangement.spacedBy(12.dp)){paymentRows(urgentPayments)}
+        if(urgentPayments.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(12.dp)){paymentRows(urgentPayments)}
 
-        if(unallocated.any{it.minor>0})Column(targets.at("shares"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            unallocated.filter{it.minor>0}.forEach{p->
+        if(unallocated.isNotEmpty())Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            unallocated.forEach{p->
                 fun put(v:String){poolSharesJson=vm.repository.json.edited<Map<String,String>>(poolSharesJson){it+(p.eventId to v)}}
-                YField(word("${md(p.date)} 的还款，有多少还的是循环计划","${md(p.date)} の返済のうち循環プラン分"),poolShares[p.eventId].orEmpty(),{put(it)},Modifier.testTag("reconciliation-pool-share-${p.eventId}"),numeric=true,
+                YField(word("${md(p.date)} 的还款，有多少还的是循环计划","${md(p.date)} の返済のうち循環プラン分"),poolShares[p.eventId].orEmpty(),{put(it)},targets.at("share-${p.eventId}").testTag("reconciliation-pool-share-${p.eventId}"),numeric=true,
                     labelAccessory={YLink(word("没有","なし"),{put("0")});YLink(word("全部","全額"),{put(value(p.minor))},Modifier.testTag("reconciliation-pool-share-all-${p.eventId}"))})
             }
         }
@@ -252,10 +297,10 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
             billRows(sameBills);refundRows(foldedRefunds);paymentRows(foldedPayments)
         }
         FinancialFullDetails("reconciliation-more",word("更多","その他"),word("生效日 ","適用日 ")+md(effective),state=moreOpen) {
-            YDateFields(listOf(YDateField("effective",word("生效日","適用日"),effective)),calendar,{calendar=it},{_,v->effective=v})
+            Box(targets.at("effective")){YDateFields(listOf(YDateField("effective",word("生效日","適用日"),effective)),calendar,{calendar=it},{_,v->effective=v})}
             if(ownOpening&&!openingMismatch)YField(word("建账前就有的本金","記帳前からの元金"),opening,{opening=it},targets.at("opening").testTag("reconciliation-opening"),numeric=true)
             if(sourcePool!=null)YSelect(word("新消费从哪天算进循环欠款","新しい利用を残高に入れる日"),poolDate,listOf(PoolSourceDate.TRANSACTION.name to word("交易当天","取引日"),PoolSourceDate.ACCOUNT_POSTING.name to word("入账那天","口座計上日")),{poolDate=it})
-            if(a.type==AccountType.LOAN.name)YField(word("占用额度变了多少","利用枠の増減"),limitDelta,{limitDelta=it},Modifier.testTag("reconciliation-limit"),numeric=true,placeholder=word("未知","不明"))
+            if(a.type==AccountType.LOAN.name)YField(word("占用额度变了多少","利用枠の増減"),limitDelta,{limitDelta=it},targets.at("limit").testTag("reconciliation-limit"),numeric=true,placeholder=word("未知","不明"))
             if(target.termsJson==null)ScheduleEnd(complete,{complete=it},"reconciliation-complete")
             YField(word("备注","メモ"),note,{note=it},Modifier.testTag("reconciliation-note"))
         }
@@ -268,15 +313,16 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     val full=Money(c,fact.principalMinor).decimal.toPlainString()
     fun minor(text:String)=text.minorOrNull(c)?:0
     val used=row.bills.filterValues{minor(it)!=0L}
-    val answered=!later||row.target.minorOrNull(c)!=null
+    val target=if(later)row.target else "0"
+    val answered=target.minorOrNull(c)!=null
     val whole=when {
         !answered->null
-        minor(row.target)==fact.principalMinor&&used.isEmpty()->"TARGET"
-        minor(row.target)==0L&&used.size==1&&minor(used.values.single())==fact.principalMinor->used.keys.single()
-        minor(row.target)==0L&&used.isEmpty()->"REST"
+        minor(target)==fact.principalMinor&&used.isEmpty()->"TARGET"
+        minor(target)==0L&&used.size==1&&minor(used.values.single())==fact.principalMinor->used.keys.single()
+        minor(target)==0L&&used.isEmpty()->"REST"
         else->"SPLIT"
     }
-    var splitting by remember(row.id){mutableStateOf(whole=="SPLIT")}
+    var splitting by remember(row.id){mutableStateOf(whole=="SPLIT"||row.bills.values.any{it.isNotBlank()&&it.minorOrNull(c)==null})}
     Column(Modifier.fillMaxWidth().testTag("reconciliation-refund-${fact.eventId}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(word("${md(fact.date)} 退款 ${Money(c,fact.principalMinor).display()}，从哪里减？","${md(fact.date)} の返金 ${Money(c,fact.principalMinor).display()} をどこから減らしますか？"),t.type.body+1,number=true)
         YSelect(word("从哪里减","減らす先"),if(splitting)"SPLIT" else whole,listOfNotNull((null as String? to word("请选择","選択してください")).takeIf{!answered},
@@ -293,7 +339,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
         if(splitting) {
             if(later)YField(word("新计划减少","新しいプランから"),row.target,{onChange{copy(target=it)}},Modifier.testTag("reconciliation-refund-target-${fact.eventId}"),numeric=true)
             sourceBills.forEach{b->YField(word("原计划 ${md(b.date)} 减少","元のプラン ${md(b.date)} から"),row.bills[b.id].orEmpty(),{onChange{copy(bills=bills+(b.id to it))}},Modifier.testTag("reconciliation-refund-bill-${fact.eventId}-${b.id}"),numeric=true)}
-            val left=fact.principalMinor-minor(row.target)-row.bills.values.sumOf(::minor)
+            val left=fact.principalMinor-minor(target)-row.bills.values.sumOf(::minor)
             YText(if(left<0)word("超出退款 ${Money(c,-left).display()}","返金額を ${Money(c,-left).display()} 超えています")else word("剩下 ${Money(c,left).display()} 从原计划还没排期的本金里减","残り ${Money(c,left).display()} は元のプランの未予定の元金から減らします"),t.type.label,color=if(left<0)t.danger else t.muted,number=true)
         }
     }
@@ -341,7 +387,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     }
 }
 
-@Composable private fun ReconciliationReviewFacts(r:ArrangementReconciliationReview,c:Currency,vm:AppViewModel) {
+@Composable private fun ReconciliationReviewFacts(r:ArrangementReconciliationReview,c:Currency,vm:AppViewModel,onReturn:()->Unit,actions:FinancialIssueActions) {
     val t=LocalYohaku.current
     val finance=r.before.finance
     val loan=r.before.ledger.accounts.first{it.id==r.original.accountId}.type==AccountType.LOAN.name
@@ -351,7 +397,7 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     Column(Modifier.testTag("reconciliation-review"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         YText(r.original.name,t.type.section)
         when(val result=r.calculation) {
-            is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能保存","まだ保存できません"))
+            is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能保存","まだ保存できません"),actions)
             is Calculation.Unsupported->FinancialCalculationResult(result,c,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(result,c,compact=true)
             is Calculation.Ready->{
@@ -368,7 +414,10 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
                 if(loan&&record.input.loanLimitDeltaMinor==null)ReviewWarning(word("占用额度变了多少还不知道，额度暂不调整","利用枠の増減が不明のため、枠は調整しません"))
                 // A typed plan with nothing after it has no later periods to work out.
                 val listed=r.original.termsJson==null&&r.input.manualComplete==true
-                forecasts.filterNot{(shared,forecast)->listed&&!shared&&forecast==null}.forEach{(shared,forecast)->ReconciliationForecast(shared,forecast,poolSource,c)}
+                forecasts.filterNot{(shared,forecast)->listed&&!shared&&forecast==null}.forEach{(shared,forecast)->
+                    val fixes=if(forecast!=null)forecastIssueActions(r.before,forecast.plan.id,vm,actions,onReturn)else actions
+                    ReconciliationForecast(shared,forecast,poolSource,c,fixes)
+                }
                 val previous=r.original.reconciliation()?.input
                 FinancialReviewSection(word("改了什么","変更点")) {
                     FinancialFieldChanges(FinancialDisplayFacts.reconciliation(previous?.let{vm.repository.json.encodeToJsonElement(ArrangementReconciliationInput.serializer(),it).jsonObject},
@@ -400,14 +449,14 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     }
 }
 
-@Composable private fun ReconciliationForecast(shared:Boolean,forecast:FinancialPredictionReview?,poolSource:Boolean,c:Currency) {
+@Composable private fun ReconciliationForecast(shared:Boolean,forecast:FinancialPredictionReview?,poolSource:Boolean,c:Currency,actions:FinancialIssueActions) {
     val title=if(shared)word("整个循环计划的付款","循環プラン全体の支払")else word("新计划的付款","新しいプランの支払")
     when(val result=forecast?.calculation) {
         is Calculation.Ready->FinancialFullDetails(if(shared)"reconciliation-pool-details"else"reconciliation-prediction-details",title,word("${result.value.size} 期","${result.value.size} 回")) {
             result.value.forEach{p->RecordFacts(listOf(p.period.date.toString() to Money(c,p.period.totalMinor).display()+word("（本金 ","（元金 ")+Money(c,p.period.principalMinor).display()+word("）","）")))}
         }
         // Saving still works; the forecast stays as it was until these are filled in.
-        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),(if(poolSource)title+"："else "")+word("保存后还需补","保存後に入力が必要"))
+        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),(if(poolSource)title+"："else "")+word("保存后还需补","保存後に入力が必要"),actions)
         null->YText(word("保存后，之后的期次还要再核对","保存後、以降の回は引き続き確認が必要です"),LocalYohaku.current.type.body,color=LocalYohaku.current.warm)
         is Calculation.Unsupported,is Calculation.CannotSettle->{
             YText((if(poolSource)title+"："else "")+word("可以保存，但后面的预测算不出来，会保留原预测","保存できますが、以降は計算できないため元の予測を残します"),LocalYohaku.current.type.body,color=LocalYohaku.current.warm)

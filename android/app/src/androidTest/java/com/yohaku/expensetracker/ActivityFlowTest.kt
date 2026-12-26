@@ -3,7 +3,9 @@ package com.yohaku.expensetracker
 import com.yohaku.expensetracker.ui.haptics.Haptic
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -27,6 +29,7 @@ import java.time.*
 class ActivityFlowTest {
     @get:Rule(order=-2) val testPreferences=TestAppPreferencesRule()
     @get:Rule val ui=createComposeRule()
+    @get:Rule(order=1) val failureArtifacts=RegressionFailureArtifacts(ui)
     private lateinit var db:YohakuDatabase
     private lateinit var repo:LedgerRepository
     private val recorder=RecordingHapticOutput()
@@ -157,6 +160,9 @@ class ActivityFlowTest {
             ui.onNodeWithTag("lead-amount").assertTextEquals("¥1,500")
             ui.onNode(hasText("夜の喫茶") and hasAnyAncestor(hasTestTag("sheet-scroll"))).performScrollTo().assertExists()
             ui.onNode(hasText("晚餐") and hasAnyAncestor(hasTestTag("sheet-scroll"))).assertDoesNotExist()
+            val mine=ui.onNode(hasText(text("我请客","ごちそうした")) and hasClickAction()).getUnclippedBoundsInRoot()
+            val theirs=ui.onNode(hasText(text("别人请我","ごちそうになった")) and hasClickAction()).getUnclippedBoundsInRoot()
+            if(mine.right<=theirs.left)assertEquals(mine.bottom.value-mine.top.value,theirs.bottom.value-theirs.top.value,1.5f)
             shot("$theme-$language-friend",true,reset=false)
             ui.onNodeWithTag("sheet-close").performClick()
             val s=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
@@ -193,10 +199,13 @@ class ActivityFlowTest {
             ui.onNodeWithTag(restoreTag).performScrollTo()
             shot("$theme-$language-treat-deleted",false,reset=false)
 
-            // With the feature off the history stays readable, but nothing can be changed.
+            // Disabling also exits recording mode. The history stays readable.
+            ui.pressMenu("activity-more","activity-record-here")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.features?.activeActivityId==activity&&!vm.busy.value}
             ui.runOnIdle{vm.navigate("life")}
             ui.pressMenu("activity-list-more","activity-mode-toggle")
             ui.waitUntil(10000){ui.onAllNodesWithTag("activity-mode-off").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+            assertNull((vm.state.value as AppState.Ready).snapshot!!.features!!.activeActivityId)
             ui.runOnIdle{vm.navigate("life/$activity")}
             ui.press("activity-removed-treats")
             ui.onNodeWithTag(restoreTag).assertDoesNotExist()
@@ -223,6 +232,7 @@ class ActivityFlowTest {
                 assertTrue(repo.commitReserve(repo.previewReserve(book,reserve)))
                 repo.saveRecurrence(book,RecurrenceInput(text("交通月票","定期券"),account,category,Money(Currency.JPY,2000),
                     null,false,RecurrenceFrequency.MONTHLY,"2026-10-20",endDate="2026-12-20",activityId=activity))
+                repo.ensureOccurrences(book,"2026-11")
                 repo.ensureOccurrences(book,"2026-12")
                 vm.preferences.select(book)
                 Triple(book,activity,repo.dao.reserves(book).single().id)
@@ -240,11 +250,53 @@ class ActivityFlowTest {
             ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("sheet-close").fetchSemanticsNodes().isEmpty()}
             assertEquals("2026-11-20",runBlocking{repo.dao.reserves(book).single().date})
             ui.pressMenu("activity-more","activity-end")
-            for(line in listOf(text("结束后不能重新开启","終了すると再開できません"),text("停止 1 条固定支出，期间内的照常提醒","固定費 1 件を停止（期間内の分は通常どおり）"),text("撤下期间外的 1 笔待付","期間外の支払予定 1 件を取り下げ")))
+            for(line in listOf(text("结束后不能重新开启","終了すると再開できません"),text("1 条固定支出仅在活动期间内生效","固定費 1 件はシーンの期間内のみ有効です"),text("撤下期间外的 1 笔待付","期間外の支払予定 1 件を取り下げ")))
                 ui.onNodeWithText(line).assertExists()
             shot("$theme-$language-activity-end-preview",true,reset=false)
             ui.press("confirm-activity-end")
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.activities?.any{it.id==activity&&it.ended}==true&&!vm.busy.value}
+            val november=runBlocking{repo.dao.occurrences(book).single{it.scheduledDate=="2026-11-20"}}
+            ui.pressMenu("activity-more","activity-edit")
+            ui.press("date-field-1")
+            ui.onNodeWithContentDescription("2026-11-19").performScrollTo().performClick()
+            ui.press("activity-save")
+            ui.onNodeWithTag("activity-withdraw-${november.id}").assertExists()
+            ui.onNode(hasText("¥2,000 → ¥0") and sheet).assertExists()
+            shot("$theme-$language-activity-withdraw",true)
+            ui.onNodeWithTag("sheet-close").performClick()
+            assertEquals("PENDING",runBlocking{repo.dao.occurrence(book,november.id)!!.status})
+            ui.press("activity-save")
+            ui.press("activity-confirm-withdraw")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.occurrences?.any{it.id==november.id&&it.status=="WITHDRAWN"}==true&&!vm.busy.value}
+        }
+    }
+
+    @Test fun creatingFromEmptyLifeEnablesOnceAndWaitsForAName() {
+        for((theme,language) in testLooks(this@ActivityFlowTest)) {
+            val book=runBlocking {
+                val id=repo.createBook("生活",Currency.JPY,startDate="2026-10-01",theme=theme,language=language)
+                repo.updateBook(repo.dao.book(id)!!.copy(initialized=true))
+                vm.preferences.select(id)
+                id
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("life")}
+            ui.onNodeWithTag("activity-list-more").assertDoesNotExist()
+            ui.onNodeWithTag("activity-create").assertTextContains(if(language=="ja")"オンにしてシーンを作成"else"开启并创建活动")
+            shot("$theme-$language-activity-disabled-empty",false)
+            ui.press("activity-create")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("activity-save").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+            ui.onNodeWithTag("activity-save").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertExists()
+            shot("$theme-$language-activity-new",true)
+            val name=ui.onNodeWithTag("field-"+if(language=="ja")"シーン名"else"活动名称")
+            name.performTextReplacement("休日")
+            name.assertTextEquals("休日")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            ui.waitUntil(10000){!imeVisible()}
+            ui.onNodeWithTag("activity-save").assertIsEnabled()
+            ui.press("activity-save")
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.availableActivities?.singleOrNull()?.name=="休日"&&!vm.busy.value}
         }
     }
 
@@ -349,7 +401,9 @@ class ActivityFlowTest {
             ui.onNodeWithTag("split-add-friend").performScrollTo().performClick()
             ui.onNodeWithTag("friend-choice-$known").performScrollTo().performClick();shot("$theme-$language-friend-split-add",true)
             addNamed("朋友C")
-            ui.onNodeWithTag("split-friend-$known").performScrollTo().assertIsSelected();ui.onNodeWithTag("split-friend-"+friend("朋友C")).assertIsSelected()
+            ui.onNodeWithTag("split-friend-$known").performScrollTo().assertIsOn()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Checkbox))
+            ui.onNodeWithTag("split-friend-"+friend("朋友C")).assertIsOn()
             ui.onNodeWithTag("split-add-friend").assertExists();shot("$theme-$language-friend-split-added",true,reset=false)
             assertEquals("6000",vm.entry.value!!.amount);assertEquals("两人份",vm.entry.value!!.note)
             ui.entryAction("entry-save-button").performClick();tap(text("确认并保存","確認して保存"))
@@ -359,7 +413,9 @@ class ActivityFlowTest {
             ui.onNodeWithTag("activity-other-paid").performScrollTo().performClick()
             ui.onNodeWithTag("treat-amount").performScrollTo().performTextReplacement("2000")
             ui.settleKeyboard();ui.onNodeWithTag("payer-add-friend").performScrollTo().performClick();addNamed("朋友D")
-            ui.onNodeWithTag("treat-payer-"+friend("朋友D")).performScrollTo().assertIsSelected();ui.onNodeWithTag("split-friend-"+friend("朋友D")).assertIsSelected()
+            ui.onNodeWithTag("treat-payer-"+friend("朋友D")).performScrollTo().assertIsSelected()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton))
+            ui.onNodeWithTag("split-friend-"+friend("朋友D")).assertIsOn()
             ui.onNodeWithTag("treat-amount").assertTextContains("2000");shot("$theme-$language-friend-payer-added",true)
             ui.press("treat-save")
             ui.waitUntil(10000){!vm.busy.value&&snapshot().treats.any{it.payerFriendId==friend("朋友D")}}

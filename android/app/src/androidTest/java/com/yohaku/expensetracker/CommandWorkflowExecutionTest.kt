@@ -300,6 +300,23 @@ class CommandWorkflowExecutionTest {
         undo(plan)
     }
 
+    @Test fun ignoredStatementCannotSupportAnEntryUpdate()=runBlocking<Unit> {
+        val (book,account,category)=setup()
+        val entry=r.saveEntry(book,EntryDraft(accountId=account,categoryId=category,amount="1000",date="2026-11-02"))
+        val row=StatementRow(r.id(),"2026-11-02","out",FileMoney("JPY","1000"),"消费")
+        val source=StatementFile("yohaku.statement",1,r.id(),book,account,"JPY","2026-11-01","2026-11-02","posted_date",true,"银行",emptyList(),listOf(row))
+        r.saveStatement(book,r.previewStatement(book,FileProtocols.json.encodeToString(source)))
+        val batch=requireNotNull(db.fileWorkflowDao().statement(book,source.file_id))
+        val update=step("change","entry.update","""{"targets":{"ids":["$entry"]},"set":{"note":"核对后调整"}}""")
+            .copy(evidence=StatementEvidenceRef(batch.id,row.row_id,batch.fingerprint))
+        val plan=receive(book,listOf(update))
+        assertTrue(commands.preview(plan.planId).executable)
+        r.applyStatementAction(book,batch.id,StatementAction.Ignore(row.row_id,true))
+        val error=assertThrows(IllegalArgumentException::class.java){runBlocking{commands.preview(plan.planId)}}
+        assertTrue(error.message.orEmpty().contains("此行已忽略"))
+        assertTrue(commands.preview(receive(book,listOf(update.copy(evidence=null))).planId).executable)
+    }
+
     @Test fun statementsProductsAndSourceAttachmentRetryThenUndo()=runBlocking<Unit> {
         val (book,account,category)=setup()
         val draft=EntryDraft(accountId=account,categoryId=category,amount="1000",date="2026-11-02")

@@ -1,12 +1,17 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
@@ -15,7 +20,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialPredictionReviewContent(r:FinancialPredictionReview,vm:AppViewModel,onOpening:(String)->Unit) {
+@Composable internal fun FinancialPredictionReviewContent(r:FinancialPredictionReview,vm:AppViewModel,actions:FinancialIssueActions,onOpening:(String)->Unit) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
     val currency=Currency.valueOf(r.plan.currency);val t=LocalYohaku.current
     val previous=r.before.finance.plans.firstOrNull{it.id==r.plan.id}
@@ -29,15 +34,24 @@ import com.yohaku.expensetracker.ui.theme.*
         when(val calculation=r.calculation) {
             is Calculation.Incomplete->if("plan.retainedBillExceedsPrincipal" in calculation.fields&&previous!=null)
                 RetainedIssue(r.before.ledger,r.before.finance,previous,calculation.amounts,vm,r.facts.retainedBills.singleOrNull()?.date,onOpening)
-            else FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("还不能保存","まだ保存できません"))
+            else FinancialReadiness(RuleReadiness.Incomplete(calculation.fields),word("还不能保存","まだ保存できません"),actions)
             is Calculation.Unsupported->FinancialCalculationResult(calculation,currency,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(calculation,currency,compact=true)
             is Calculation.Ready->{
-                val open=calculation.value.filter{it.period.totalMinor>0}
+                // Retained bills can have confirmed amounts and partial payments absent from the rule projection.
+                val open=remember(r){r.bills.map{r.before.ledger.billOutstanding(it)}.filter{it.hasUnpaidObligation}}
+                val (overdue,upcoming)=open.partition{it.bill.date<r.facts.asOf}
+                val dates=upcoming.groupBy{it.bill.date}
+                val equal=upcoming.map{it.knownTotalMinor}.distinct().singleOrNull()?.takeIf{dates.size>1&&dates.size==upcoming.size}
                 val left=calculation.value.principalLeft()?:SchedulePrincipalLeft(0,actualRemaining)
-                val typical=open.groupingBy{it.period.totalMinor}.eachCount().maxByOrNull{it.value}?.key
-                ResultFigures(listOfNotNull(typical?.let{ResultFigure(if(open.size==1)word("要付","支払額")else word("每期约","各回およそ"),Money(currency,it).display()+if(open.size>1)" × ${open.size}" else "")},
-                    ResultFigure(word("总费用","手数料の合計"),if(r.bills.any{it.hasUnknownPredictedFee()})word("未知","不明")else Money(currency,open.sumOf{it.period.feeMinor}).display()),
+                ResultFigures(listOfNotNull(
+                    if(equal!=null)ResultFigure(word("接下来每期","今後の各回"),Money(currency,equal).display()+" × ${upcoming.size}")
+                    else dates.keys.minOrNull()?.let{date->ResultFigure(word("下次待付","次回の支払")+"\n"+date,
+                        financialAmount(currency,dates.getValue(date).map{it.knownTotalMinor}.knownTotal()),tag="prediction-next")},
+                    if(dates.size>1&&equal==null)ResultFigure(if(overdue.isEmpty())word("待付合计","未払合計")else word("未逾期合计","延滞分を除く合計"),
+                        financialAmount(currency,upcoming.map{it.knownTotalMinor}.knownTotal()),tag="prediction-upcoming")else null,
+                    if(overdue.isNotEmpty())ResultFigure(word("逾期待付","延滞中の支払"),financialAmount(currency,overdue.map{it.knownTotalMinor}.knownTotal()),warning=true,tag="prediction-past-due")else null,
+                    ResultFigure(word("待付息费","未払いの利息・手数料"),financialAmount(currency,open.map{it.feeMinor}.knownTotal())),
                     left.overdueMinor.takeIf{it>0}?.let{ResultFigure(word("逾期未还本金","延滞中の元金"),Money(currency,it).display(),warning=true,tag="prediction-overdue")},
                     left.otherMinor.takeIf{it!=0L||left.overdueMinor<=0}?.let{ResultFigure(word("还完后剩","完了後の残り"),Money(currency,it).display(),warning=it!=0L,tag="prediction-remaining")}),"prediction-result")
             }
@@ -79,27 +93,61 @@ import com.yohaku.expensetracker.ui.theme.*
     fun money(n:Long)=Money(currency,n).display()
     val principal=periodPrincipal(bill,input,basis,historical)
     YDisclosure(if(bill.confirmed||historical)word("原预测的计算依据","元の予測の計算根拠")else word("计算依据","計算根拠"),open,{open=!open},toggleTag="prediction-basis-${bill.id}") {
+        if(basis.segments.isNotEmpty())InterestSegments(basis.segments,currency,bill.id)
         RecordFacts(listOfNotNull(
             basis.minimumBasisMinor?.let{word("最低月还的计算余额","最低月額の基準残高") to "${basis.minimumBasisDate} · ${money(it)}"},
-            basis.start?.let{word("计费区间","計算期間") to "$it → ${basis.end}"},
-            basis.closingDate?.let{word("账单日","締日") to it},
-            basis.agreementDate?.let{word("合同或消费日","契約・利用日") to it},
-            basis.forecastFrom?.let{word("按哪天的欠款算","残高の基準日") to it},
             basis.assumedPrincipalMinor?.let{assumedPrincipalFact(it,principal,currency)},
             basis.additionalFeeMinor.takeIf{it>0}?.let{word("本期追加费用","この回の追加手数料") to money(it)}))
         if(basis.minimumBasisMinor==null)Column(Modifier.testTag("prediction-basis-detail-${bill.id}")){RecordFacts(listOfNotNull(
             (if(principal.balanceOnDue)word("到期时的剩余本金","支払日時点の残り元金")else word("这期付完后的本金","この回の支払後の元金")) to money(basis.remainingPrincipalMinor),
             principal.earlierFact(currency)))}
         basis.paymentSetting?.let{setting->FinancialReviewSection(word("本期的每月还款额","この回の毎月の返済額"),Modifier.testTag("pool-payment-basis-${bill.id}")){PoolPaymentSettingFacts(setting,currency)}}
-        basis.segments.forEach{segment->
-            YText(segment.start+" → "+segment.end,t.type.label,number=true)
-            RecordFacts(listOf(word("计费余额","計算対象残高") to money(segment.balanceMinor),word("年率","年利率") to (segment.annualRate.toBigDecimal().movePointRight(2).stripTrailingZeros().toPlainString()+"%"),word("天数 / 全年天数","日数・年間日数") to "${segment.days} / ${segment.yearDays}"))
+        FinancialFullDetails("prediction-basis-more-${bill.id}",word("日期、还款与规则","日付・返済と計算条件")) {
+            RecordFacts(listOfNotNull(
+                basis.start?.let{word("计费区间","計算期間") to "$it → ${basis.end}"},
+                basis.closingDate?.let{word("账单日","締日") to it},
+                basis.agreementDate?.let{word("合同或消费日","契約・利用日") to it},
+                basis.forecastFrom?.let{word("按哪天的欠款算","残高の基準日") to it}))
+            basis.principalAdditions.forEach{fact->YText(fact.date+" · "+word("新增本金","追加元金")+" · "+money(fact.principalMinor),t.type.label,number=true)}
+            basis.principalFacts.forEach{fact->YText(fact.date+" · "+(if(fact.kind=="REFUND")word("退款","返金")else word("已还本金","返済元金"))+" · "+money(fact.principalMinor),t.type.label,number=true)}
+            rows.forEach{row->YText(word("计算规则 ","計算条件 ")+row.effectiveFrom+word(" 起","から"),t.type.label,color=t.muted)}
+            rows.firstOrNull{it.id==bill.ruleVersionId}?.let{FinancialRuleFacts(vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json),snapshot,finance.bills)}
         }
-        basis.principalAdditions.forEach{fact->YText(fact.date+" · "+word("新增本金","追加元金")+" · "+money(fact.principalMinor),t.type.label,number=true)}
-        basis.principalFacts.forEach{fact->YText(fact.date+" · "+(if(fact.kind=="REFUND")word("退款","返金")else word("已还本金","返済元金"))+" · "+money(fact.principalMinor),t.type.label,number=true)}
-        rows.forEach{row->YText(word("计算规则 ","計算条件 ")+row.effectiveFrom+word(" 起","から"),t.type.label,color=t.muted)}
-        rows.firstOrNull{it.id==bill.ruleVersionId}?.let{FinancialRuleFacts(vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json),snapshot,finance.bills)}
         extra()
+    }
+}
+
+@Composable private fun InterestSegments(segments:List<InterestSegmentSnapshot>,currency:Currency,billId:String) {
+    val t=LocalYohaku.current
+    val labels=listOf(word("计费日期","計算期間"),word("余额","残高"),word("年率","年利率"),word("天数","日数"))
+    val daysInfo=word("计费天数 / 全年天数","利息計算の日数 / 年間日数")
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("prediction-segments-$billId")) {
+        val stacked=maxWidth<270.dp*LocalDensity.current.fontScale
+        @Composable fun row(values:List<String>,header:Boolean=false) {
+            val frame=if(header)Modifier.background(t.soft)else Modifier.drawBehind{
+                drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
+            Column(frame.fillMaxWidth().padding(horizontal=4.dp,vertical=7.dp)) {
+                if(stacked&&!header)YText(values.first(),t.type.label,number=true,color=t.muted)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    val color=if(header)t.muted else t.ink
+                    if(!stacked)YText(values[0],t.type.label,Modifier.weight(1.35f),number=!header,color=color)
+                    YText(values[1],t.type.label,Modifier.weight(1.35f),number=!header,color=color,textAlign=TextAlign.End)
+                    YText(values[2],t.type.label,Modifier.weight(.85f),number=!header,color=color,textAlign=TextAlign.End)
+                    Row(Modifier.weight(1f),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+                        YText(values[3],t.type.label,number=!header,color=color)
+                        if(header)YInfo(labels[3],daysInfo)
+                    }
+                }
+            }
+        }
+        Column {
+            row(labels,header=true)
+            segments.forEach{segment->
+                val date=if(segment.start==segment.end)segment.start else segment.start+(if(stacked)" → "else "\n")+segment.end
+                val rate=segment.annualRate.toBigDecimal().movePointRight(2).stripTrailingZeros().toPlainString()+"%"
+                row(listOf(date,Money(currency,segment.balanceMinor).display(),rate,"${segment.days}/${segment.yearDays}"))
+            }
+        }
     }
 }
 

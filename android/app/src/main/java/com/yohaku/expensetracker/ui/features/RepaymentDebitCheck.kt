@@ -45,7 +45,8 @@ import java.time.temporal.ChronoUnit
     }
     val unknown=scope.rows.filter{due[it.bill.id]?.paid==null}
     val sameLabel=scope.suggestedMinor?.let{val shown=financialAmount(currency,it);word("已扣 $shown","$shown で引落済み")}
-    FinancialFlow(word("扣了吗？","引き落とされましたか？"),0,onClose,onClose,showSteps=false,actions={
+    val simple=scope.rows.size==1&&sameLabel!=null&&unknown.isEmpty()&&difference==null
+    DebitCheckSurface(simple,onClose,actions={
         if(difference!=null&&cycle!=null)YButton(word("先核对","先に照合する"),{
             onClose();vm.openStatementPeriod(StatementPeriodTarget(s.book.id,account.id,cycle.start.toString(),cycle.end.toString()))
         },Modifier.fillMaxWidth().testTag("debit-review-period"),primary=true)
@@ -71,7 +72,7 @@ import java.time.temporal.ChronoUnit
             }
             FinancialRepaymentSummary(billDetailName(row.plan.name,row.plan.origin)+word(" 第 ${row.bill.number} 期"," 第 ${row.bill.number} 回")+" · "+state,"debit-unknown-${row.bill.id}"){
                 YActionRow{
-                    YButton(word("按原件确认这期","原本どおりに確定"),{onCorrect(row.bill.id)},Modifier.testTag("debit-confirm-${row.bill.id}"),compact=true)
+                    YButton(word("按官方明细确认这期","公式明細どおりに確定"),{onCorrect(row.bill.id)},Modifier.testTag("debit-confirm-${row.bill.id}"),compact=true)
                     if(row.plan.id in stale)YButton(word("查看计划","プランを見る"),{onClose();vm.openAccountPage(account.id,"rules","plans/${row.plan.id}")},compact=true)
                 }
             }
@@ -79,7 +80,7 @@ import java.time.temporal.ChronoUnit
         if(difference!=null)PeriodDifferenceNote(s,requireNotNull(original).money.minor,requireNotNull(local),difference,currency)
         if(scope.rows.size>1){
             var open by rememberSaveable{mutableStateOf(false)}
-            YDisclosure(word("组成","内訳"),open,{open=!open},summary=word("${scope.rows.size} 项账单","請求 ${scope.rows.size} 件"),toggleTag="finance-debit-parts"){
+            YDisclosure(word("金额构成","金額の内訳"),open,{open=!open},summary=word("${scope.rows.size} 项账单","請求 ${scope.rows.size} 件"),toggleTag="finance-debit-parts"){
                 RecordFacts(scope.rows.map{row->billDetailName(row.plan.name,row.plan.origin)+word(" · 第${row.bill.number}期"," · 第${row.bill.number}回") to
                     (due[row.bill.id]?.paid?.let{financialAmount(currency,it)}?:word("金额未知","金額不明"))})
             }
@@ -88,17 +89,27 @@ import java.time.temporal.ChronoUnit
     }
 }
 
+/** In a straightforward check the answers sit directly under the amount. Longer reviews keep their fixed actions. */
+@Composable private fun DebitCheckSurface(simple:Boolean,onClose:()->Unit,actions:@Composable ColumnScope.()->Unit,
+    content:@Composable ColumnScope.()->Unit) {
+    val title=word("扣了吗？","引落済みですか？")
+    if(simple)YSheet(title,onClose,action=LocalFlowMenu.current){
+        content()
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp),content=actions)
+    }else FinancialFlow(title,0,onClose,onClose,showSteps=false,actions=actions,content=content)
+}
+
 /** The two totals, their difference, and the records or rows it comes from. */
 @Composable internal fun PeriodDifferenceNote(s:BookSnapshot,original:Long,local:Long,difference:PeriodDifference,currency:Currency) {
-    ReviewComparison(Money(currency,original).display(),Money(currency,local).display(),word("原件确定额","原本の確定額"),word("账本合计","帳簿の合計"))
-    ReviewWarning(word("与原件相差 ${Money(currency,Math.abs(difference.totalMinor)).display()}，请先核对","原本との差額 ${Money(currency,Math.abs(difference.totalMinor)).display()}。先に照合してください"),Modifier.testTag("debit-difference"))
+    ReviewComparison(Money(currency,original).display(),Money(currency,local).display(),word("官方明细确定额","公式明細の確定額"),word("账本合计","帳簿の合計"))
+    ReviewWarning(word("与官方明细相差 ${Money(currency,Math.abs(difference.totalMinor)).display()}，请先核对","公式明細との差額 ${Money(currency,Math.abs(difference.totalMinor)).display()}。先に照合してください"),Modifier.testTag("debit-difference"))
     PeriodDifferenceParts(difference,currency)
 }
 
 /** The records and rows a difference comes from, once the two totals are already on screen. */
 @Composable internal fun PeriodDifferenceParts(difference:PeriodDifference,currency:Currency) {
     var open by rememberSaveable{mutableStateOf(false)}
-    val groups=listOf(word("只在原件里","原本のみ") to difference.originalOnly,word("只在账本里","帳簿のみ") to difference.ledgerOnly,word("金额不同","金額の違い") to difference.changed)
+    val groups=listOf(word("仅官方明细有","公式明細のみ") to difference.originalOnly,word("仅账本有","帳簿のみ") to difference.ledgerOnly,word("金额不同","金額の違い") to difference.changed)
         .filter{it.second.isNotEmpty()}
     if(groups.isEmpty()&&difference.openingMinor==0L)return
     val rest=difference.unexplainedMinor
@@ -107,7 +118,7 @@ import java.time.temporal.ChronoUnit
         groups.forEach{(name,rows)->FinancialReviewSection(name+" · "+signedMoney(currency,rows.sumOf{it.minor})){
             RecordFacts(rows.map{(it.name.ifBlank{word("未命名","名称なし")}+" · "+md(it.date)) to signedMoney(currency,it.minor)})
         }}
-        RecordFacts(listOfNotNull((word("期初欠款与原件不同","期首残債の違い") to signedMoney(currency,difference.openingMinor)).takeIf{difference.openingMinor!=0L},
+        RecordFacts(listOfNotNull((word("期初欠款与官方明细不同","公式明細との期首残債の差額") to signedMoney(currency,difference.openingMinor)).takeIf{difference.openingMinor!=0L},
             (word("还没找到原因","原因不明") to signedMoney(currency,rest)).takeIf{rest!=0L}))
     }
 }

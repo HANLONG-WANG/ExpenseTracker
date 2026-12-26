@@ -5,8 +5,19 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.repository.reconciliationPool
 import com.yohaku.expensetracker.ui.features.AppViewModel
+
+/** Both short JPY examples fit at normal phone width. A clipped last digit can still pass assertIsDisplayed. */
+internal fun ComposeContentTestRule.assertRemainingFitsBeforeSwipe(date:String) {
+    val config=InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
+    if(config.screenWidthDp<384||config.fontScale>1f)return
+    val table=onNodeWithTag("arrangement-table-scroll-after").fetchSemanticsNode().boundsInRoot
+    val cell=onNodeWithTag("arrangement-cell-after-$date-0-remaining").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val right=with(density){cell.right.toPx()}
+    org.junit.Assert.assertTrue("The full remaining amount must fit inside the table ($right vs ${table.right})",right<table.right-1f)
+}
 
 /** Exercise the visible list/detail navigation before an existing business operation. */
 internal fun openFinancialPlan(ui:ComposeContentTestRule,vm:AppViewModel,id:String) {

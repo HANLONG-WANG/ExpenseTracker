@@ -93,9 +93,9 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
     Column(Modifier.fillMaxWidth().testTag("command-record-scope"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(word("附带记录","記録を添付"),12,color=LocalYohaku.current.muted)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            YChip(word("不附带","添付しない"),!byDate&&!byAccount,{byDate=false;byAccount=false},Modifier.testTag("command-scope-none"))
-            YChip(word("按日期","日付で指定"),byDate,{byDate=!byDate},Modifier.testTag("command-scope-dates"))
-            YChip(word("按账户","口座で指定"),byAccount,{byAccount=!byAccount},Modifier.testTag("command-scope-account"),enabled=s.accounts.isNotEmpty())
+            YActionChip(word("不附带","添付しない"),!byDate&&!byAccount,{byDate=false;byAccount=false},Modifier.testTag("command-scope-none"))
+            YToggleChip(word("按日期","日付で指定"),byDate,{byDate=!byDate},Modifier.testTag("command-scope-dates"))
+            YToggleChip(word("按账户","口座で指定"),byAccount,{byAccount=!byAccount},Modifier.testTag("command-scope-account"),enabled=s.accounts.isNotEmpty())
         }
         if(byDate)YDateFields(listOf(YDateField("from",word("从","開始"),from),YDateField("through",word("至","終了"),through)),dateOwner,{dateOwner=it},{i,v->if(i=="from")from=v else through=v})
         if(byAccount)YSelect(word("账户","口座"),account,s.accounts.map{it.id as String? to it.name},{account=it},Modifier.testTag("command-record-account"),columns=2)
@@ -112,7 +112,7 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
             }
             val records=content.records?.records?.size?:0
             val extras=listOfNotNull(content.records?.activityTreats?.size?.takeIf{it>0}?.let{word("他人请客 $it 笔","友達のごちそう $it 件")},
-                content.records?.workflows?.size?.takeIf{it>0}?.let{word("相关流水与小票商品 $it 项（不含图片）","関連する明細・レシート商品 $it 件（画像を除く）")})
+                content.records?.workflows?.size?.takeIf{it>0}?.let{word("相关官方明细与小票商品 $it 项（不含图片）","関連する公式明細・レシート商品 $it 件（画像を除く）")})
             YList {
                 YListRow(word("记录","記録"),Modifier.testTag("command-upload-records"),word("$records 笔","$records 件"),
                     (listOfNotNull("$from – $through".takeIf{byDate},s.accounts.firstOrNull{it.id==account}?.name?.takeIf{byAccount})+extras).joinToString(" · "))
@@ -123,7 +123,7 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
     exportError?.let{YText(localizedCommand(it),13,color=LocalYohaku.current.warm)}
 
     var more by rememberSaveable(s.book.id){mutableStateOf(false)}
-    val fallback=request.trim().lineSequence().firstOrNull().orEmpty().take(20).ifBlank{if(attached!=null)word("核对流水差异","明細差異の照合")else ""}
+    val fallback=request.trim().lineSequence().firstOrNull().orEmpty().take(20).ifBlank{if(attached!=null)word("核对官方明细差异","公式明細との差異を照合")else ""}
     YDisclosure(word("更多","その他"),more,{more=!more},summary=title,toggleTag="command-more") {
         YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("command-title"),placeholder=fallback.ifEmpty{null})
     }
@@ -157,9 +157,9 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
         else->Modifier.background(Color(0xfff7eddb),RoundedCornerShape(14.dp)).border(1.dp,Color(0xffe3d0b0),RoundedCornerShape(14.dp)).padding(start=13.dp)
     }),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            YText(attached[3].ifBlank{word("流水","明細")},12,color=t.muted)
+            YText(attached[3].ifBlank{word("官方明细","公式明細")},12,color=t.muted)
             YText(detail,14,lineHeightMultiplier=1.45f)
         }
-        YIconButton("close",word("移除附带的流水","添付した明細を外す"),onRemove,Modifier.testTag("command-attached-remove"),tint=t.muted)
+        YIconButton("close",word("移除附带的官方明细","添付した公式明細を外す"),onRemove,Modifier.testTag("command-attached-remove"),tint=t.muted)
     }
 }

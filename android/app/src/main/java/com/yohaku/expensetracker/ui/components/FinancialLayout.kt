@@ -110,10 +110,10 @@ import com.yohaku.expensetracker.ui.theme.*
         "objects" -> Modifier.background(t.surface, RoundedCornerShape(12.dp))
         else -> Modifier
     }
-    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().testTag(tag).clickable(role = Role.Button, onClick = onOpen).then(surface).padding(vertical = 15.dp, horizontal = if(t.id=="magazine")0.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (t.id == "journal") YText("·", 14, Modifier.width(22.dp), color = t.accent)
         YText(title, 15, Modifier.weight(1f))
-        YText(if (t.id == "objects") "▸" else "→", 16, color = t.accent)
+        YIcon(if(t.id=="objects")"next" else "arrow",Modifier.size(16.dp),t.accent)
     }
 }
 

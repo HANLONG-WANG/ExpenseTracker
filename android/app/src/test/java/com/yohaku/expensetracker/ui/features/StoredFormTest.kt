@@ -46,10 +46,10 @@ class StoredFormTest {
         assertEquals(true,reconfirm)
         assertNull(Json.decodeFromString<RepaymentDraft>(stored).confirmationChoice)
     }
-    @Test fun changingTheDateSettlesThePoolAsOfThatDate() {
+    @Test fun changingTheEffectiveDateSettlesThePoolAsOfThatDate() {
         val draft=RepaymentDraft(source="bank",date="2026-10-20",clearingDate="2026-10-20",interest="10",fee="0",sourceFee="0",paidManual=false,singleTarget=false,settlePool=true)
         val pools=mapOf("2026-10-20" to PoolSettlement(1000,emptyList()),"2026-10-25" to PoolSettlement(800,emptyList()))
-        fun change(date:String)=draft.edit(Currency.JPY,false,true,{true},{pools[it]}){it.copy(date=date)}.draft
+        fun change(date:String)=draft.edit(Currency.JPY,false,false,{true},{pools[it]}){it.copy(clearingDate=date)}.draft
         assertEquals("800" to "810",change("2026-10-25").let{it.principal to it.paid})
         assertFalse(change("2026-10-30").settlePool)
     }

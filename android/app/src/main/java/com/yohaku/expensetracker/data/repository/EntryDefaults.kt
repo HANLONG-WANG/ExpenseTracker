@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.data.repository
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.ledger.changeEntryAccount
 import com.yohaku.expensetracker.domain.ledger.sameCurrencyArrival
+import com.yohaku.expensetracker.domain.ledger.sameCurrencyOutgoing
 import com.yohaku.expensetracker.domain.model.*
 
 fun EventEntity.isFinancialSource(account:AccountEntity)=accountId==account.id&&if(account.type==AccountType.CREDIT.name)kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)else kind==EntryKind.BORROWING.name
@@ -47,6 +48,8 @@ fun BookSnapshot.newTransferDraft(date:String,fromId:String?=null,toAccountId:St
 fun BookSnapshot.withTransferAccounts(d:EntryDraft,fromId:String?,toId:String?):EntryDraft {
     fun currency(id:String?)=accounts.firstOrNull{it.id==id}?.currency
     val fromChanged=currency(fromId)!=currency(d.accountId);val toChanged=currency(toId)!=currency(d.toAccountId)
+    val incoming=d.id==null&&d.toAccountId!=null&&(d.statementOrigin?.accountId==d.toAccountId||d.accountId==null&&d.toConfirmed)
+    val same=fromId!=null&&toId!=null&&currency(fromId)==currency(toId)
     var next=d.copy(accountId=fromId,toAccountId=toId)
     if(toId==null)next=next.copy(toAmount="")
     if(fromChanged||toChanged) {
@@ -56,11 +59,18 @@ fun BookSnapshot.withTransferAccounts(d:EntryDraft,fromId:String?,toId:String?):
             referenceExpectedFromMinor=null,referenceExpectedToMinor=null,referenceExpectedAccountMinor=null,referenceExpectedBaseMinor=null,
             feeCurrency=d.feeCurrency?:currency(payer)?.takeIf{d.feeAmount.isNotBlank()}?.let(Currency::valueOf),
             feeAccountAmount=if(feeMoved)"" else d.feeAccountAmount,feeBaseAmount=if(feeMoved)"" else d.feeBaseAmount)
-        // A new transfer stays done unless its arrival now needs converting; a saved one has to be confirmed again.
-        next=if(d.id==null)next.copy(toConfirmed=d.fromConfirmed&&currency(fromId)==currency(toId))
-            else next.copy(fromConfirmed=d.fromConfirmed&&!fromChanged,toConfirmed=d.toConfirmed&&!toChanged)
+        // A statement can start on either side. Only the opposite side needs an estimate.
+        next=when {
+            d.id!=null->next.copy(fromConfirmed=d.fromConfirmed&&!fromChanged,toConfirmed=d.toConfirmed&&!toChanged)
+            incoming->next.copy(fromConfirmed=same,toConfirmed=true)
+            else->next.copy(toConfirmed=d.fromConfirmed&&same)
+        }
     }
-    if(toId!=null&&next.toAmount.isBlank()&&currency(fromId)==currency(toId))currency(fromId)?.let{next=next.copy(toAmount=sameCurrencyArrival(next,Currency.valueOf(it)).orEmpty())}
+    if(same) {
+        val unit=Currency.valueOf(requireNotNull(currency(fromId)))
+        if(incoming&&next.amount.isBlank())next=next.copy(amount=sameCurrencyOutgoing(next,unit).orEmpty())
+        else if(next.toAmount.isBlank())next=next.copy(toAmount=sameCurrencyArrival(next,unit).orEmpty())
+    }
     return keepTransferCounterpart(next)
 }
 val cardPaymentDefaults=listOf("SINGLE","ACCOUNT_RULE","REVOLVING")
@@ -76,9 +86,10 @@ fun BookSnapshot.withRememberedCardPayment(d:EntryDraft):EntryDraft {
     val last=lastSavedEntry{it.accountId==d.accountId&&it.kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)}
     return d.clearCardPayment().copy(cardPaymentChoice=last?.cardPaymentChoice?:accounts.first{it.id==d.accountId}.defaultCardPayment,cardPaymentPeriods=last?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
 }
+fun EntryDraft.canSwitchEntryKind()=id==null&&occurrenceId==null&&statementOrigin==null&&kind!=EntryKind.REFUND
 fun EntryDraft.hasManualInput(baseline:EntryDraft?):Boolean {
     if(baseline==null)return kind==EntryKind.TRANSFER||categoryId!=null||note.isNotBlank()||attachmentIds.isNotEmpty()||receiptFileIds.isNotEmpty()||amount.isNotBlank()||accountAmount.isNotBlank()||merchantManuallyEdited||merchantPlace!=null
-    fun EntryDraft.comparable()=copy(merchantBaseline=null,merchantSyncVersion=0,capturedPlace=null,categoryId=null,merchant=if(merchantManuallyEdited)merchant else "",merchantId=if(merchantManuallyEdited)merchantId else null,merchantLocated=false)
+    fun EntryDraft.comparable()=copy(merchantBaseline=null,merchantSyncVersion=0,capturedPlace=null,categoryId=categoryId.takeIf{id!=null},merchant=if(merchantManuallyEdited)merchant else "",merchantId=if(merchantManuallyEdited)merchantId else null,merchantLocated=false)
     return comparable()!=baseline.comparable()
 }
 fun AccountBalanceChange.needsNegativeBalanceConfirmation()=!AccountType.valueOf(account.type).debt&&after<0&&after<before
@@ -87,12 +98,15 @@ fun normalizedMerchantName(value:String)=normalizedSearchText(value.trim())
 fun List<MerchantEntity>.matchingMerchants(query:String)=filter{it.active&&normalizedMerchantName(it.name).contains(normalizedMerchantName(query))}
 fun BookSnapshot.merchantInput(d:EntryDraft,value:String)=d.copy(merchant=value,merchantId=(resolveMerchant(book.id,d.kind,null,value,merchants) as? MerchantResolution.Resolved)?.merchant?.id,merchantManuallyEdited=true,merchantLocated=false)
 
-/** Changes the form cannot show by itself are previewed; statement, merchant and balance checks are separate. */
+/** The form and save path agree about which transfers need a preview. */
+fun EntryDraft.transferNeedsReview(sameCurrency:Boolean)=statementOrigin!=null||id!=null||!sameCurrency||
+    feeAmount.isNotBlank()||amount.toBigDecimalOrNull()?.stripTrailingZeros()!=toAmount.toBigDecimalOrNull()?.stripTrailingZeros()
+
+/** Changes the form cannot show by itself are previewed; merchant and balance checks are separate. */
 suspend fun LedgerRepository.entryNeedsReview(bookId:String,d:EntryDraft):Boolean {
-    // The two amounts of a new same-currency transfer are the whole effect.
-    fun amount(text:String)=text.toBigDecimalOrNull()?.stripTrailingZeros()
-    if(d.kind==EntryKind.TRANSFER)return d.id!=null||d.feeAmount.isNotBlank()||amount(d.amount)!=amount(d.toAmount)||
-        dao.account(bookId,d.accountId?:"")?.currency!=dao.account(bookId,d.toAccountId?:"")?.currency
+    if(d.statementOrigin!=null)return true
+    if(d.kind==EntryKind.TRANSFER)return d.transferNeedsReview(
+        dao.account(bookId,d.accountId?:"")?.currency==dao.account(bookId,d.toAccountId?:"")?.currency)
     val old=d.id?.let{dao.event(bookId,it)}
     val account=dao.account(bookId,d.accountId?:"")
     val linked=old?.let{dao.refunds(bookId,it.id)}.orEmpty()

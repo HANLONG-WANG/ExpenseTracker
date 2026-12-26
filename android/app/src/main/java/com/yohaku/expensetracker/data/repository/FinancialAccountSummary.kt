@@ -7,7 +7,9 @@ import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
 import java.lang.Math.addExact
 import java.lang.Math.subtractExact
 
-internal fun FinancialBillEntity.hasUnknownPredictedFee() = !confirmed && basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it).additionalFeeUnknown}==true
+/** Corrections revise the actual bill, never the original forecast used by its past validations. */
+internal fun FinancialBillEntity.predictedFeeWasUnknown() = basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it).additionalFeeUnknown}==true
+internal fun FinancialBillEntity.hasUnknownPredictedFee() = !confirmed && predictedFeeWasUnknown()
 
 /** Bill month follows its effective debit date, never the purchase's calendar month. */
 data class FinancialStatementRow(val plan:FinancialPlanEntity,val bill:FinancialBillEntity,val outstanding:FinancialBillOutstanding,

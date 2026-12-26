@@ -115,8 +115,22 @@ class FinancialProductionOverviewTest {
                     assertFalse(result.single().hasVisualOverflow)
                 }
                 shot("$prefix-account-subtitle")
-                ui.onNodeWithTag("accounts-rate-refresh").performScrollTo()
+                center(ui.onNodeWithTag("accounts-valuation"))
+                val panel=ui.onNodeWithTag("accounts-valuation").getUnclippedBoundsInRoot()
+                val refresh=ui.onNodeWithTag("accounts-rate-refresh").getUnclippedBoundsInRoot()
+                val iconInset=if(theme=="objects")5f else 12f
+                val panelInset=when(theme){"objects"->17f;"journal"->19f;else->0f}
+                assertEquals("Refresh should align with the panel inset",panelInset,(panel.right-refresh.right).value+iconInset,2f)
+                ui.onNodeWithTag("valuation-debt").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
+                    val result=mutableListOf<androidx.compose.ui.text.TextLayoutResult>();action(result)
+                    assertEquals(1,result.single().lineCount)
+                    assertFalse(result.single().hasVisualOverflow)
+                }
                 shot("$prefix-valuation")
+                ui.onNodeWithTag("accounts-forecast").performScrollTo()
+                ui.onNodeWithTag("accounts-calendar").assertIsDisplayed()
+                ui.onNodeWithTag("accounts-important").assertIsDisplayed()
+                shot("$prefix-account-directory")
                 tap("account-$card")
                 ui.onNodeWithTag("lead-amount").assertTextEquals("¥123,456,789,012")
                 ui.onNodeWithTag("lead-amount").performSemanticsAction(SemanticsActions.GetTextLayoutResult){action->
@@ -128,7 +142,7 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("finance-funding-amount-$other").assertTextEquals("¥3,200")
                 ui.onNodeWithTag("finance-overdue-$late").assert(hasText("¥900") or hasAnyDescendant(hasText("¥900")))
                 tap("account-review")
-                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("page-title-heading").assertTextEquals("ショッピング専用カード")
+                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("statement-batch").assertTextEquals("ショッピング専用カード ▾")
                 tap("nav-accounts");tap("account-$card")
                 val row=ui.onNodeWithTag("finance-overdue-$late")
                 row.performScrollTo();val before=row.getUnclippedBoundsInRoot().top
@@ -152,7 +166,7 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("bank-day-2026-10-26").performScrollTo();shot("$prefix-bank-day")
                 tap("account-evidence");ui.onNodeWithTag("statement-target").assertExists();tap("sheet-close")
                 tap("nav-accounts");tap("account-${ids[5]}");tap("account-review")
-                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("page-title-heading").assertTextEquals("教育ローン")
+                ui.revealOnPage("statement-summary").assertExists();ui.revealOnPage("statement-batch").assertTextEquals("教育ローン ▾")
             }
         }
     }
@@ -367,13 +381,17 @@ class FinancialProductionOverviewTest {
                 ui.onNodeWithTag("lead-amount").assert(hasText(Money.parse("18000",Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-nav-overview")
                 val row=ui.onNodeWithTag("loan-schedule-bill-$first")
-                row.performScrollTo();ui.waitForIdle()
+                center(row)
                 // Each period reads on its own: date and total first, then principal, fee and what is left afterwards.
                 row.assert(hasText("10/25"))
                 val total=if(unknown)(if(language=="ja")"不明"else"未知")else Money.parse("8500",Currency.CNY).display()
                 row.assert(hasText(total))
                 if(!unknown)for(value in listOf("8000","500","10000"))row.assert(hasText(Money.parse(value,Currency.CNY).display(),substring=true))
                 shot("$theme-$language-loan-schedule"+if(unknown)"-unknown"else"")
+                tap("loan-schedule-bill-$first")
+                ui.onNodeWithTag("finance-bill-$first").assertExists()
+                tap("finance-back")
+                ui.onNodeWithTag("finance-tab-overview").assertIsSelected()
                 tap("loan-schedule-open")
                 ui.onNodeWithTag("finance-plan-row-$plan").assertExists()
                 tap("finance-tab-overview")
@@ -411,13 +429,18 @@ class FinancialProductionOverviewTest {
             val b=repo.createBook("未来资金",Currency.JPY,"magazine","zh",startDate="2026-10-01");book=b
             repo.updateBook(repo.dao.book(b)!!.copy(initialized=true,budgetMinor=1000))
             val bank=repo.saveAccount(b,"引落銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,100),"2026-10-01")
+            for(name in listOf("ゆうちょ銀行","住信SBIネット銀行","三井住友銀行","みずほ銀行","楽天銀行","セブン銀行"))
+                repo.saveAccount(b,name,AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-10-01")
             val card=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,300),"2026-10-01")
             val plan=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"本期账单",FinanceMode.SINGLE,
                 listOf(KnownBillInput("2026-10-25",1500,300,1200,bank)),300,complete=true,opening=true)))!!
+            // The first deficit and the later maximum belong on one summary above the seven-account selector.
+            val later=repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"動画配信",FinanceMode.SINGLE,
+                listOf(KnownBillInput("2026-11-25",300,300,0,bank)))))!!
             repo.commitExpectedIncome(repo.previewExpectedIncome(b,ExpectedIncomeInput("給与見込み",Money(Currency.JPY,1600),"2026-10-24",bank)))
-            listOf(b,bank,card,plan)
+            listOf(b,bank,card,plan,repo.db.financialDao().bills(b,later).single().id)
         }
-        val (b,bank,card,plan)=ids
+        val (b,bank,card,plan,laterBill)=ids
         val original=runBlocking{repo.snapshot(repo.dao.book(b)!!).first()}
         val bills=runBlocking{repo.db.financialDao().bills(b,plan)}
         for((theme,language) in testLooks(this@FinancialProductionOverviewTest)) {
@@ -430,22 +453,31 @@ class FinancialProductionOverviewTest {
                 val lead=ui.onNodeWithTag("page-title-heading").getUnclippedBoundsInRoot()
                 val budget=ui.onNodeWithTag("forecast-budget").getUnclippedBoundsInRoot()
                 assertTrue("page title precedes the budget",lead.top<budget.top)
-                assertTrue("budget precedes account risk",budget.top<ui.onNodeWithTag("cash-risk-$bank").getUnclippedBoundsInRoot().top)
+                assertTrue("budget precedes the timeline",budget.top<ui.onNodeWithTag("future-tab-timeline").getUnclippedBoundsInRoot().top)
                 ui.onNodeWithTag("page-scroll").performSemanticsAction(SemanticsActions.ScrollBy){it(0f,-100000f)}
                 shot("$theme-$language-forecast-cover")
+                tap("cash-account-picker")
+                ui.onNodeWithTag("cash-account-$bank").assertExists()
+                shot("$theme-$language-forecast-picker")
+                tap("cash-account-$bank")
                 ui.onNodeWithTag("forecast-budget").performScrollTo().assertIsDisplayed()
                 shot("$theme-$language-forecast-budget")
                 tap("forecast-budget-details")
                 ui.onAllNodesWithText("¥1,200",substring=true).onFirst().assertExists()
                 shot("$theme-$language-forecast-basis")
                 val risk=ui.onNodeWithTag("cash-risk-$bank");risk.performScrollTo()
-                risk.assert(hasAnyDescendant(hasText(if(language=="ja")"10/25 までに ¥1,400"else"10/25 前补 ¥1,400")))
+                val summary=ui.onNodeWithTag("cash-risk-open-$bank")
+                summary.assertHasClickAction().assert(hasText("10/25",substring=true) and hasText("¥1,400") and hasText("引落銀行",substring=true) and hasText("¥1,700",substring=true))
                 shot("$theme-$language-forecast-accounts")
                 val timeline=ui.onNodeWithTag("cash-bill:"+bills.single().id)
                 timeline.performScrollTo()
                 timeline.assert(hasAnyDescendant(hasText(if(language=="ja")"不足 ¥1,400"else"差 ¥1,400")))
                 tap("cash-include-income");timeline.performScrollTo()
                 timeline.assert(hasAnyDescendant(hasText(if(language=="ja")"残 ≈ ¥200"else"余 ≈ ¥200")))
+                ui.onNodeWithTag("cash-open-bill:$laterBill").performScrollTo()
+                    .assert(hasText(if(language=="ja")"不足 ≈ ¥100"else"差 ≈ ¥100"))
+                fun dateStart(id:String)=ui.onNodeWithTag("cash-date-bill:$id",useUnmergedTree=true).getUnclippedBoundsInRoot().left
+                assertEquals(dateStart(bills.single().id),dateStart(laterBill))
                 shot("$theme-$language-forecast-timeline")
             }
             val now=runBlocking{repo.snapshot(repo.dao.book(b)!!).first()}
@@ -512,7 +544,11 @@ class FinancialProductionOverviewTest {
                 ui.onAllNodesWithTag("important-payment-occurrence:$occurrence").assertCountEquals(0)
                 ui.onNodeWithTag("important-budget").assert(hasText("≈ ¥200"))
                 tap("important-risk-$bank");ui.onNodeWithTag("risk-transfer-$bank").assertExists();tap("sheet-close")
-                tap("important-budget");ui.onNodeWithTag("forecast-budget").assert(hasText("≈ ¥200"));backToImportant()
+                tap("important-budget")
+                ui.waitUntil(10000){ui.onAllNodesWithTag("forecast-budget").fetchSemanticsNodes().isNotEmpty()}
+                ui.onNodeWithTag("forecast-budget").assert(hasText("≈ ¥200"))
+                ui.onNodeWithText(if(language=="ja")"推計の期間"else"推算依据").assertExists()
+                backToImportant()
                 ui.onNodeWithTag("nav-accounts").performClick();tap("accounts-important")
                 ui.onNodeWithTag("important-payment-bill:$card:2026-10-25:$bank:JPY").assertExists()
                 val empty=runBlocking {

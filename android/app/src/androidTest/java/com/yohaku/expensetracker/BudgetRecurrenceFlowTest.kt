@@ -3,6 +3,7 @@ package com.yohaku.expensetracker
 import com.yohaku.expensetracker.ui.haptics.*
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +16,7 @@ import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.features.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -158,12 +160,21 @@ class BudgetRecurrenceFlowTest {
         ui.waitUntil(10000){saved()==ids&&!vm.busy.value}
         ui.runOnIdle{vm.navigate("templates")}
         val (water,bus,coffee)=ids
-        for(order in listOf(listOf(water,coffee,bus),listOf(coffee,water,bus))) {
-            val up=ui.onNodeWithTag("reorder-$coffee").fetchSemanticsNode().config[SemanticsActions.CustomActions].first()
-            ui.runOnIdle{assertTrue(up.action())}
-            ui.waitUntil(10000){saved()==order&&!vm.busy.value}
-            ui.waitForIdle()
-        }
+        val handle=ui.onNodeWithTag("reorder-$coffee")
+        val up=handle.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        ui.runOnIdle{assertTrue(up.action())}
+        ui.waitUntil(10000){saved()==listOf(water,coffee,bus)&&!vm.busy.value}
+        handle.performSemanticsAction(SemanticsActions.RequestFocus)
+        val gate=CompletableDeferred<Unit>()
+        ui.runOnIdle{vm.execute{gate.await()}}
+        try {
+            ui.waitUntil(10000){vm.busy.value}
+            handle.assertIsNotEnabled().performKeyInput{pressKey(Key.DirectionUp)}
+            handle.assertIsFocused()
+        } finally {gate.complete(Unit)}
+        ui.waitUntil(10000){!vm.busy.value}
+        handle.assertIsFocused().performKeyInput{pressKey(Key.DirectionUp)}
+        ui.waitUntil(10000){saved()==listOf(coffee,water,bus)&&!vm.busy.value}
     }
     @Test fun homeAndRecurringOverviewUseTheSameBudgetAndFutureTasks() {
         for((theme,language) in testLooks(this@BudgetRecurrenceFlowTest)) {
@@ -185,7 +196,7 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("cover-left").assertTextContains("50,000",substring=true)
             ui.onNodeWithTag("home-spend-context").assertTextContains("¥20,000",substring=true)
             shot("$theme-$language-planning-overview-home",false)
-            ui.onNodeWithTag("home-reserve-toggle").performScrollTo().performClick()
+            ui.onNodeWithTag("cover-pending").performScrollTo().performClick()
             ui.onNodeWithTag("home-reserve").assert(hasAnyDescendant(hasText("¥20,000",substring=true)))
             shot("$theme-$language-planning-overview-home-reserve",false,false)
             ui.onNodeWithTag("cover-daily",useUnmergedTree=true).performScrollTo().assertTextContains("¥2,777",substring=true).assertTextContains("18",substring=true)
@@ -283,7 +294,8 @@ class BudgetRecurrenceFlowTest {
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true")ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
             // 新记录的外币入账默认待确认。
             assertFalse(vm.entry.value!!.settlementConfirmed)
-            ui.entryAction("entry-save-button").assert(hasText(text("记录消费并解除预留","支出を記録して予定を解除"),substring=true))
+            ui.entryAction("entry-save-button").assert(hasText(text("记录消费","支出を記録"),substring=true))
+            ui.onNodeWithTag("entry-save-effect").assertTextContains("2,000",substring=true)
             shot("$theme-$language-recurring-estimated-payment-footer",true,false)
             ui.entryAction("entry-save-button").performClick()
             confirmEntry()
@@ -460,7 +472,7 @@ class BudgetRecurrenceFlowTest {
             sheetTarget(ui.onNodeWithTag("occurrence-confirm-edit")).performClick()
             ui.waitUntil(10000){vm.entry.value?.occurrenceId==occurrence.id}
             ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY").performScrollTo().performTextReplacement("21000")
-            ui.entryAction("entry-save-button").assert(hasText(text("确认付款并解除预留","支払を確認して予定を解除"),substring=true)).performClick()
+            ui.entryAction("entry-save-button").assert(hasText(text("确认付款","支払いを確認"),substring=true)).performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             ui.onNodeWithTag("impact-reserve").assertExists()
             ui.onNodeWithText(text("原固定支出预计","元の固定費の見込み")).assertExists()
@@ -542,10 +554,14 @@ class BudgetRecurrenceFlowTest {
         for((theme,language) in testLooks(this@BudgetRecurrenceFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
             val ids=runBlocking {
-                val book=repo.createBook("周期 $theme $language",Currency.JPY,startDate="2026-10-01",budgetMinor=100000,theme=theme,language=language)
+                val book=repo.createBook("周期 $theme $language",Currency.JPY,startDate="2026-09-01",budgetMinor=100000,theme=theme,language=language)
                 repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
-                val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01")
+                val account=repo.saveAccount(book,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-09-01")
                 val category=repo.saveCategory(book,"生活",EntryKind.EXPENSE,null)
+                repo.setActivityMode(book,true)
+                val trip=repo.saveActivity(book,"旅行","2026-09-01","2026-10-31",null,excludeMonthly=true)
+                repo.saveRecurrence(book,RecurrenceInput("旅費",account,category,Money(Currency.JPY,500),null,false,RecurrenceFrequency.MONTHLY,"2026-09-12",endDate="2026-10-12",activityId=trip))
+                repo.ensureOccurrences(book,"2026-09")
                 val known=repo.saveRecurrence(book,RecurrenceInput("已知费用",account,category,Money(Currency.JPY,2000),null,false,RecurrenceFrequency.MONTHLY,"2026-10-14"))
                 val unknown=repo.saveRecurrence(book,RecurrenceInput("金额未定",account,category,null,null,true,RecurrenceFrequency.MONTHLY,"2026-10-14"))
                 val paid=repo.saveRecurrence(book,RecurrenceInput("已付账单",account,category,Money(Currency.JPY,3000),null,true,RecurrenceFrequency.MONTHLY,"2026-10-14"))
@@ -558,6 +574,9 @@ class BudgetRecurrenceFlowTest {
             val book=ids[0];val known=ids[1];val unknown=ids[2];val paid=ids[3];val rule=ids[4]
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
             ui.runOnIdle{vm.navigate("recurring")}
+            ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText(text("¥3,000 起","¥3,000〜"))))
+                .assert(hasAnyDescendant(hasText(text("其中逾期 2 笔","うち期限超過 2 件")+" · ¥1,000")))
+            shot("$theme-$language-recurring-overdue",false)
             ui.onNodeWithTag("occurrence-status-$known",useUnmergedTree=true).assertDoesNotExist()
             ui.showProcessedOccurrence("$unknown")
             ui.onNodeWithTag("occurrence-$unknown").assert(hasAnyDescendant(hasText(text("金额未定","金額未定"),substring=true)))
@@ -622,6 +641,7 @@ class BudgetRecurrenceFlowTest {
             val before=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val rule=before.recurrences.single();assertEquals("WEEKLY",rule.frequency);assertNull(rule.amountMinor);assertTrue(rule.estimated)
             assertEquals(3,before.pendingOccurrences().size);assertNull(before.budgetProjection("2026-10").reserveMinor);assertTrue(before.events.isEmpty())
+            ui.onNodeWithTag("recurring-reserve-summary").assert(hasAnyDescendant(hasText("未定")))
             val occurrence=before.occurrences.first()
             ui.occurrenceMenu("${occurrence.id}")
             ui.press("edit-occurrence-${occurrence.id}")

@@ -4,6 +4,25 @@ import android.content.Context
 import java.io.File
 import java.io.RandomAccessFile
 
+/** Only the first line of the cross-process result identifies the failure. The rest is diagnostic text. */
+internal enum class RestoreFailure(val zh:String,val ja:String) {
+    INTERRUPTED("上次恢复中断，已还原原数据。","復元が中断されたため、元のデータに戻しました。"),
+    INVALID("备份未通过检查，请重新选择备份文件。","バックアップを確認できませんでした。ファイルを選び直してください。"),
+    FILE("无法读写恢复文件，请检查剩余空间后重试。","復元用ファイルを読み書きできません。空き容量を確認して再試行してください。"),
+    OTHER("未能完成数据替换，请重启应用后重试。","データを置き換えられませんでした。アプリを再起動して再試行してください。");
+
+    companion object {
+        fun result(error:Exception):String {
+            val reason=when(error){
+                is IllegalArgumentException->INVALID
+                is java.io.IOException->FILE
+                else->OTHER
+            }
+            return reason.name+"\n"+listOfNotNull(error.toString(),(error as? BackupFileException)?.detail).joinToString("\n")
+        }
+    }
+}
+
 /** No live Room/DataStore users may exist when replace/recover runs. The restore process enforces this. */
 data class RestoreLayout(val database:File,val attachments:File,val preferences:File,val journal:File) {
     val targets get()=linkedMapOf(
@@ -17,7 +36,7 @@ object RestoreFiles {
         File(context.filesDir,"datastore/app.preferences_pb"),File(context.noBackupFilesDir,"restore-journal"))
     fun <T> locked(context:Context,block:()->T):T = RandomAccessFile(File(context.noBackupFilesDir,"restore.lock"),"rw").use{file->file.channel.lock().use{block()}}
     fun recoverOnStartup(context:Context)=locked(context) {
-        if(recover(layout(context)))File(context.noBackupFilesDir,"backup-result.txt").writeText("上次恢复中断，已还原原数据 / 復元が中断されたため、元のデータに戻しました")
+        if(recover(layout(context)))File(context.noBackupFilesDir,"backup-result.txt").writeText(RestoreFailure.INTERRUPTED.name)
         context.cacheDir.listFiles()?.filter{it.name.startsWith("backup-export-")||it.name.startsWith("backup-import-")}?.forEach{it.deleteRecursively()}
     }
     private fun move(source:File,target:File) {

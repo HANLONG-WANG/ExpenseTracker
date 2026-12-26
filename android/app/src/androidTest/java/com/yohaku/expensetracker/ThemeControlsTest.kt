@@ -142,7 +142,7 @@ class ThemeControlsTest {
         val folder=File(instrumentation.targetContext.filesDir,"verification/entry-summary$suffix").also{it.mkdirs()}
         val data=File(folder,"dimensions.csv").also{if (visualEnabled()) it.writeText("theme,language,component,width,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal=if(theme.value=="objects")23.dp else 25.dp).verticalScroll(rememberScrollState())){
-            EntrySummary("coffee","餐饮 / 咖啡",null,{clicks++})
+            EntrySummary("coffee","餐饮 / 咖啡",{clicks++})
         }}}
         for((t,l) in testLooks(this@ThemeControlsTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
@@ -337,6 +337,13 @@ class ThemeControlsTest {
                 YButton("取消 / 取り消す",{},Modifier.fillMaxWidth().testTag("outline-button"))
                 YButton("保存中 / 保存中",{clicks.value++},Modifier.testTag("disabled-button"),primary=true,enabled=false)
                 YActionRow{YButton("放弃修改",{});YButton("继续编辑",{})}
+                YTabs(listOf("spent" to "消费","budget" to "预算","future" to "未来"),"budget"){}
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    YToggleChip("当天",true,{})
+                    YToggleChip("前一天",false,{})
+                    YToggleChip("自定义",false,{},enabled=false)
+                }
+                YProgress(fraction=.9f)
             }
         }}
         for(t in testLooks(this@ThemeControlsTest).map { it.first }.distinct()){

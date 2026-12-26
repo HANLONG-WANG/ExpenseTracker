@@ -39,7 +39,10 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
         dao.clearEventTreat(e.bookId,e.id)
         change.treat?.let{writeTreat(it)}
     }
-    change.media?.let{writeMedia(e.bookId,e.id,it)}
+    change.media?.let{media->
+        writeMedia(e.bookId,e.id,media)
+        media.transferItems?.let{writeTransferItems(e,media,it)}
+    }
     dao.putSettlement(change.settlement)
     dao.clearPostings(e.bookId,e.id)
     dao.putPostings(change.postings)
@@ -92,7 +95,7 @@ suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):Ledger
 private suspend fun LedgerRepository.prepareEntryReview(bookId:String,input:EntryDraft):LedgerChangeReview=db.withTransaction {
     val book=dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
     val snapshot=snapshot(book).first()
-    val draft=snapshot.keepCardPurchase(input)
+    val draft=snapshot.keepCardPurchase(snapshot.transferMedia(input))
     val prepared=prepareEntryDraft(snapshot,draft)
     val change=withMedia(prepared,draft)
     val e=change.event;val replaced=change.replaced
@@ -131,6 +134,7 @@ suspend fun LedgerRepository.commitEntryReview(bookId:String,review:LedgerChange
     require(review.change.event.bookId==bookId)
     val book=dao.book(bookId) ?: error("账本不存在 / 帳簿がありません")
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction null
+    if(review.change.replaced!=null&&transferDocuments(review.change)!=review.change.media?.documents)return@withTransaction null
     val e=review.change.event
     if(review.change.cardRuleChecked&&db.financialDao().rules(bookId,e.accountId).cardRule(e.accountId,e.date,if(e.cardPaymentChoice in listOf("BONUS","DEFERRED"))"SINGLE"else"REVOLVING")?.id!=e.cardPaymentRuleId)return@withTransaction null
     review.statementTrial?.let{trial->

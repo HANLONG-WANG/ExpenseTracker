@@ -25,11 +25,17 @@ internal fun newRuleDraft(mode:FinanceMode,effective:String,zone:String):Financi
 /** Text remains editable until preview; invalid text is never converted to an unknown/zero. */
 @Serializable internal data class FinancialRuleDraft(val mode:FinanceMode,val values:Map<String,String> = emptyMap(),val deadlines:List<ChangeDeadline> = emptyList(),val defaultsVersion:Int?=null,val sources:Map<String,TechnicalSource> = emptyMap()) {
     operator fun get(key:String)=values[key].orEmpty()
-    fun with(key:String,value:String)=copy(values=values+(key to value), sources=when {
-        key !in technicalDefaults -> sources
-        value.isBlank() -> sources-key
-        else -> sources+(key to TechnicalSource.USER_EDITED)
-    })
+    fun with(key:String,value:String):FinancialRuleDraft {
+        if(key=="frequency"&&value=="MONTHLY"&&get("roundAt")=="EACH_DAY") {
+            return copy(values=values+mapOf(key to value,"roundAt" to "PERIOD_TOTAL"),
+                sources=sources+("roundAt" to TechnicalSource.SYSTEM_DEFAULT))
+        }
+        return copy(values=values+(key to value), sources=when {
+            key !in technicalDefaults -> sources
+            value.isBlank() -> sources-key
+            else -> sources+(key to TechnicalSource.USER_EDITED)
+        })
+    }
     /** Fields of a tiered monthly payment that [build] cannot do without. */
     fun missingPaymentTiers(currency:Currency):List<String> {
         if(get("paymentMethod")!=PaymentMethod.BALANCE_TIERS.name)return emptyList()

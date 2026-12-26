@@ -237,8 +237,8 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
     /** Foundation for transfers/borrowing/repayments. UI is implemented in subsequent phases. */
     suspend fun saveMovement(bookId:String,kind:EntryKind,fromId:String,toId:String,fromAmount:Money,toAmount:Money,date:String):String=db.withTransaction {
         require(kind in listOf(EntryKind.TRANSFER,EntryKind.REPAYMENT,EntryKind.BORROWING));require(fromId!=toId)
-        val from=dao.account(bookId,fromId) ?: error("付款账户不存在")
-        val to=dao.account(bookId,toId) ?: error("到账账户不存在")
+        val from=dao.account(bookId,fromId) ?: error("付款账户不存在 / 支払口座が見つかりません")
+        val to=dao.account(bookId,toId) ?: error("到账账户不存在 / 入金口座が見つかりません")
         if(kind==EntryKind.TRANSFER)require(from.active&&to.active)
         require(from.currency==fromAmount.currency.name && to.currency==toAmount.currency.name)
         require(fromAmount.minor>0 && toAmount.minor>0);LocalDate.parse(date)

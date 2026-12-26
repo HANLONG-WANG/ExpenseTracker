@@ -25,7 +25,7 @@ internal fun CommandStep.validateStatementEvidence() {
     val source=evidence?:return
     require(source.batch.isNotBlank()&&source.row.isNotBlank()&&source.sourceVersion.matches(Regex("[a-f0-9]{64}")))
     require(command=="entry.update" && input["targets"]?.jsonObject?.get("ids")?.jsonArray?.size==1) {
-        "每条原件证据只能对应一笔明确记录 / 原本の明細ごとに対象記録を1件指定してください"
+        "每条官方明细证据只能对应一笔明确的账本记录 / 公式明細の各行に帳簿の記録を1件ずつ指定してください"
     }
 }
 
@@ -120,14 +120,17 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
         val index=step.input["index"]?.jsonPrimitive?.intOrNull.takeIf{step.command=="statement.componentLink"}
         val component=index?.let{file.componentEvidence()[it]}
         val rowId=component?.row_id?:step.evidence?.row?:step.input["row"]?.jsonPrimitive?.contentOrNull
-        val row=rowId?.let{r->file.rows.single{it.row_id==r}}
         val projection=before.ledger.reviewStatements(beforeBatches,decisions)
         val owner=projection.single{it.batch.id==id}
+        val row=rowId?.let{r->
+            require(r !in owner.ignoredRows){"此行已忽略，请在流水核对中恢复此行或移除这一步 / この明細は除外済みです。明細照合で元に戻すか、この手順を外してください"}
+            owner.rows.single{it.row_id==r}
+        }
         val candidates=owner.result.differences.find{it.rowId==rowId}?.candidatePostingIds.orEmpty()
         val exact=owner.result.exact.find{it.rowId==rowId}?.postingId
         val manual=owner.decisions.find{it.saved.rowId==rowId}
         step.evidence?.let{ref->
-            require(owner.batch.fingerprint==ref.sourceVersion){"原件版本已变化 / 原本の版が変わりました"}
+            require(owner.batch.fingerprint==ref.sourceVersion){"官方明细已变化 / 公式明細が変わりました"}
             val entry=run.resolve(step.input.getValue("targets").jsonObject.getValue("ids").jsonArray.single())
             val posting=before.ledger.statementPosting(entry,file.account_id,requireNotNull(row),null)
             projection.requireAvailablePosting(id,ref.row,posting.id)
@@ -159,8 +162,8 @@ internal class CommandStatementReview(private val run:CommandRun,private val sou
                 }
                 (choice.first+terms?.let{" · ${it}期"}.orEmpty()) to (choice.second+terms?.let{" · ${it}回"}.orEmpty())
             }
-            index!=null->if(bill==null)"解除组成 ${index+1} 的关联" to "内訳 ${index+1} の関連を解除"
-                else "关联组成 ${index+1}" to "内訳 ${index+1} を関連付け"
+            index!=null->if(bill==null)"解除金额构成 ${index+1} 的关联" to "内訳 ${index+1} の関連を解除"
+                else "关联金额构成 ${index+1}" to "内訳 ${index+1} を関連付け"
             else->null
         }
         val requirements=effect.requirements.filter{it.kind==ConfirmationKind.USER_FACT}

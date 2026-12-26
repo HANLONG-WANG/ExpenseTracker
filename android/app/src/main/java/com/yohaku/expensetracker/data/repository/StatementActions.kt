@@ -21,7 +21,8 @@ internal sealed interface StatementAction {
     data class Method(override val rowId:String,val posting:String,val choice:String,val periods:Int?,val paymentMonth:String="",val fee:String=""):StatementAction
     data class Add(val seed:StatementSupplementSeed,val category:String,val baseAmount:String="",val method:String?=seed.row.payment?.method?.uppercase(),val periods:Int?=seed.row.payment?.installment_count,
         /** Null keeps the statement's own wording. [occurrence] is the waiting bill this row pays. */
-        val merchant:String?=null,val merchantId:String?=null,val occurrence:String?=null):StatementAction {
+        val merchant:String?=null,val merchantId:String?=null,val occurrence:String?=null,
+        val paymentMonth:String="",val fee:String="",val merchantEdited:Boolean=false,val categoryChosen:Boolean=false):StatementAction {
         override val rowId get()=seed.row.row_id
     }
     data class Move(val posting:String,val month:String,override val rowId:String?=null):StatementAction
@@ -38,13 +39,19 @@ internal fun BookSnapshot.statementCategorySuggestion(row:StatementRow,kind:Entr
         .firstNotNullOfOrNull{it.categoryId?.takeIf(::categoryEnabled)}
 
 internal data class StatementActionBasis(val state:FinancialReviewState,val batches:List<StatementBatchEntity>,
-    val decisions:List<StatementDecisionEntity>,val today:LocalDate)
+    val decisions:List<StatementDecisionEntity>,val today:LocalDate,val paymentDraft:EntryDraft?)
 internal data class StatementActionReview(val basis:StatementActionBasis,val batchId:String,val actions:List<StatementAction>,
     val token:String,val impact:StatementPeriodImpact,val periods:List<Pair<FinancialBillEntity?,FinancialBillEntity?>>,
     val affectedDeclarations:List<StatementNoActivityEntity>)
 
-internal suspend fun LedgerRepository.statementBasis(bookId:String)=StatementActionBasis(financialReviewState(bookId),
-    db.fileWorkflowDao().statements(bookId).first(),db.fileWorkflowDao().decisions(bookId).first(),LocalDate.now(clock))
+internal suspend fun LedgerRepository.statementBasis(bookId:String,actions:List<StatementAction> = emptyList()):StatementActionBasis {
+    // The normal financial snapshot omits drafts. Recheck the specific one this confirmation will consume.
+    val links=actions.filterIsInstance<StatementAction.Add>().mapNotNull{it.occurrence}
+    val paymentDraft=if(links.isEmpty())null else dao.storedDraft(bookId)?.let{json.decodeFromString<EntryDraft>(it.json)}
+        ?.takeIf{draft->links.any{draft.isOccurrencePaymentDraft(it)}}
+    return StatementActionBasis(financialReviewState(bookId),db.fileWorkflowDao().statements(bookId).first(),
+        db.fileWorkflowDao().decisions(bookId).first(),LocalDate.now(clock),paymentDraft)
+}
 
 internal fun StatementComponent.needsPeriodLink()=kind in setOf("installment","carryover","interest","fee","revolving")
 
@@ -70,10 +77,16 @@ internal fun BookSnapshot.statementMoveTarget(file:StatementFile,post:ReconcileP
 /** The month the user picked in this form, which this save must not replace with the original's. */
 private fun StatementAction.Form.chosenMonth()=prepared.event.cardBillingMonth?.takeIf{it!=prepared.before?.cardBillingMonth}
 
+internal class StatementActionFailure(val action:StatementAction,cause:Exception):IllegalArgumentException(cause.message,cause)
+
 private suspend fun LedgerRepository.applyStatementActions(basis:StatementActionBasis,batchId:String,actions:List<StatementAction>) {
     val s=basis.state.ledger
     val known=s.statementBillingLinks(s.reviewStatements(basis.batches,basis.decisions))
-    actions.forEach{applyStatementAction(s.book.id,batchId,it)}
+    for(action in actions){
+        try {applyStatementAction(s.book.id,batchId,action)}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){throw StatementActionFailure(action,e)}
+    }
     syncStatementBillingMonths(s.book.id,known,
         except=actions.filterIsInstance<StatementAction.Form>().filter{it.chosenMonth()!=null}.map{it.prepared.event.id}.toSet())
 }
@@ -116,7 +129,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 val original=review.decisions.find{it.saved.rowId==seed.row.row_id}
                 require(seed.kind==EntryKind.REPAYMENT && posting.eventId==live?.id && live?.revision==seed.reviewedEventRevision &&
                     (original?.takeIf{it.active}?.saved?.postingId==reviewed || review.result.exact.any{it.rowId==seed.row.row_id&&it.postingId==reviewed})){
-                    "原流水关联已变化，请重新核对 / 元明細の関連が変わりました。再照合してください"
+                    "明细行与账本记录的关联已变化，请重新核对 / 明細行と帳簿の記録の関連が変わりました。再照合してください"
                 }
                 require(change.postings.any{it.id==reviewed&&it.accountId==posting.accountId&&it.currency==posting.currency&&
                     it.date==posting.postedDate&&it.deltaMinor==s.storedPostings.single{p->p.id==reviewed}.deltaMinor}){
@@ -136,7 +149,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             val debt=AccountType.valueOf(s.accounts.single{it.id==seed.accountId}.type).debt
             val delta=if((seed.row.direction=="out")==debt)amount else -amount
             val match=posted.singleOrNull{it.deltaMinor==delta}
-            require(match!=null){"请保留原流水的账户、方向、入账日与金额 / 元明細の口座・方向・計上日・金額を確認してください"}
+            require(match!=null){"请保留明细行的账户、收支方向、入账日和金额 / 明細行の口座・入出金の区分・計上日・金額を変更しないでください"}
             val existing=action.existingPosting
             if(existing!=null){
                 require(s.storedPostings.any{it.id==existing&&it.eventId==change.event.id})
@@ -159,7 +172,7 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             require(review.result.exact.any{it.rowId==action.rowId && it.postingId==action.posting} ||
                 review.decisions.any{it.active && it.saved.rowId==action.rowId && it.saved.postingId==action.posting})
             val event=s.visibleById.getValue(s.storedPostings.single{it.id==action.posting}.eventId)
-            check(applySinglePurchaseBill(review.counted,requireNotNull(row),event)){"原件或账单已变化，请重新核对 / 原本または請求が変わりました。再確認してください"}
+            check(applySinglePurchaseBill(review.counted,requireNotNull(row),event)){"官方明细或账单已变化，请重新核对 / 公式明細または請求が変わりました。再確認してください"}
             bind(action.posting)
         }
         is StatementAction.Unlink->{
@@ -169,10 +182,10 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
         is StatementAction.Associate->acceptStatementDifference(previewStatementDifference(bookId,batchId,action.rowId,action.posting,action.note))
         is StatementAction.Move->{
             val post=if(row!=null)target(action.posting) else {
-                require(action.posting in review.result.ledgerOnly){"流水覆盖或关联已变化 / 明細の対象範囲・関連が変わりました"}
+                require(action.posting in review.result.ledgerOnly){"官方明细的覆盖范围或关联已变化 / 公式明細の対象範囲・関連が変わりました"}
                 s.reconciliationPostings().single{it.postingId==action.posting}
             }
-            require(s.statementMoveTarget(file,post,row)==action.month){"请核对原件账期与结账日 / 原本の請求月と締日を確認してください"}
+            require(s.statementMoveTarget(file,post,row)==action.month){"请核对官方明细中的账期与结账日 / 公式明細の請求月と締日を確認してください"}
             moveCardBillingMonth(bookId,post.eventId,action.month)
             if(review.decisions.any{it.active&&it.saved.rowId==action.rowId&&it.saved.postingId==action.posting})bind(action.posting)
         }
@@ -183,7 +196,8 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
             requireNotNull(row)
             val draft=s.statementSupplementDraft(seed)
             val d=draft.copy(categoryId=action.category,merchant=action.merchant?:row.summary,merchantId=action.merchantId,baseAmount=draft.baseAmount.ifBlank{action.baseAmount},
-                cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty())
+                cardPaymentChoice=action.method,cardPaymentPeriods=action.periods?.toString().orEmpty(),
+                cardPaymentMonth=action.paymentMonth,cardPaymentFee=action.fee)
             s.requireStatementSupplementFacts(seed,d)
             val change=save(d)
             applySinglePurchaseBill(review.counted,row,change.event)
@@ -203,13 +217,12 @@ internal suspend fun LedgerRepository.applyStatementAction(bookId:String,batchId
                 else->error("无法确定转账端 / 振替の対象側が不明です")
             }else {
                 require(e.kind in setOf("INCOME","EXPENSE","REFUND")){"请使用正式金融表单 / 金融専用フォームを使用してください"}
-                d.copy(amount=if(e.currency==post.currency)amount else d.amount,accountAmount=amount,
-                    baseAmount=if(s.book.currency==post.currency)amount else d.baseAmount)
+                d.withStatementAmount(post.currency,amount).copy(baseAmount=if(s.book.currency==post.currency)amount else d.baseAmount)
             }
             val change=save(changed)
             val written=change.postings.single{it.id==post.postingId}
             require(Money.parse(amount,Currency.valueOf(written.currency)).minor==kotlin.math.abs(written.deltaMinor)){
-                "原金额含转账费用，请核对各组成 / 振替手数料の内訳を確認してください"
+                "原金额含转账费用，请核对金额构成 / 振替手数料を含む金額の内訳を確認してください"
             }
             // Association is a separate fact. Refresh only the previously accepted link.
             if(review.decisions.any{it.active&&it.saved.rowId==row.row_id&&it.saved.postingId==post.postingId})bind(post.postingId)
@@ -281,7 +294,7 @@ internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batc
     try {
         db.withTransaction {
             val token=beginLocalReview(bookId,"batch:$batchId")
-            val basis=statementBasis(bookId)
+            val basis=statementBasis(bookId,actions)
             val batch=basis.batches.single{it.id==batchId}
             val file=FileProtocols.statement(batch.originalJson)
             val month=YearMonth.parse(file.closingMonth(basis.state.ledger.cardRules)?:file.to.take(7))
@@ -313,7 +326,7 @@ internal suspend fun LedgerRepository.previewStatementActions(bookId:String,batc
 internal suspend fun LedgerRepository.commitStatementActions(review:StatementActionReview):Boolean=db.withTransaction {
     val bookId=review.basis.state.ledger.book.id
     val scope="batch:${review.batchId}"
-    if(!isCurrentLocalReview(bookId,scope,review.token)||statementBasis(bookId)!=review.basis)return@withTransaction false
+    if(!isCurrentLocalReview(bookId,scope,review.token)||statementBasis(bookId,review.actions)!=review.basis)return@withTransaction false
     val applied=checkDeclarationWrite(review.basis.state.ledger,review.basis.state.finance,{it==review.affectedDeclarations}){
         withLocalReviewUndo(bookId,scope,review.batchId) {
             applyStatementActions(review.basis,review.batchId,review.actions)

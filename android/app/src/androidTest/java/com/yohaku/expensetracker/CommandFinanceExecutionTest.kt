@@ -406,6 +406,51 @@ class CommandFinanceExecutionTest {
         }
     }
 
+    @Test fun unknownDeferredFeeIsNotARuleDiscrepancy()=runBlocking<Unit> {
+        val (book,bank)=setup()
+        val card=card(book,"カード",0)
+        r.commitFinancialRule(r.previewFinancialRule(book,card,FinancialRuleVersion("",book,card,FinanceMode.SINGLE,"2026-11-01","Asia/Tokyo",BillingRule(30,true,1,10,bank))))
+        val category=r.saveCategory(book,"買物",EntryKind.EXPENSE,null)
+        r.saveEntry(book,EntryDraft(accountId=card,categoryId=category,amount="1100",date="2026-11-02",cardPaymentChoice="DEFERRED",cardPaymentMonth="2027-02"))
+        val bill=r.financialReviewState(book).finance.bills.single()
+        val pending=r.commandExports(book,RecordScope()).context.items.single{it.id==bill.id}.values
+        assertEquals(JsonNull,pending["totalMinor"])
+        assertEquals(JsonPrimitive(1100),pending["principalMinor"])
+        val proposal=receive(book,listOf(step("confirm","financialBill.confirm",
+            """{"billId":"${bill.id}","bill":{"date":"${bill.date}","totalMinor":1130,"principalMinor":1100,"feeMinor":30,"paymentAccountId":"$bank"}}""")))
+        val impact=commands.preview(proposal.planId).net.single{it.type=="bill" && it.key==bill.id}
+        assertEquals(JsonNull,impact.before.jsonObject.commandBillTotal())
+        assertEquals(JsonPrimitive(1130),impact.after.jsonObject.commandBillTotal())
+        val review=r.previewFinancialBillConfirmation(book,bill.id,KnownBillInput(bill.date,1130,1100,30,bank))
+        assertNull(review.totalDifferenceMinor)
+        assertTrue(r.commitFinancialBillConfirmation(review))
+        val command=receive(book,listOf(step("check","financialRule.validate","""{"billId":"${bill.id}"}""")))
+        assertThrows(IllegalArgumentException::class.java){runBlocking{commands.preview(command.planId)}}
+        val rule=requireNotNull(bill.ruleVersionId)
+        val legacy=FinancialRuleValidationEntity(book,r.id(),rule,bill.id,review.bill.revision,0,null,30,false,now.toEpochMilli())
+        db.financialDao().insertValidation(legacy)
+        val state=r.financialReviewState(book).finance
+        assertEquals("INCOMPLETE",state.ruleValidationStatus(rule))
+        assertEquals("DIFFERENT",state.copy(validations=listOf(legacy.copy(dateChanged=true))).ruleValidationStatus(rule))
+        val context=r.commandExports(book,RecordScope()).context.items
+        assertEquals(JsonPrimitive(true),context.single{it.id==bill.id}.values["predictedFeeUnknown"])
+        assertEquals(JsonPrimitive(1130),context.single{it.id==bill.id}.values["totalMinor"])
+        assertEquals(JsonNull,context.single{it.id==legacy.id}.values["totalDifferenceMinor"])
+        val correction=receive(book,listOf(step("correct","financialBill.confirm",
+            """{"billId":"${bill.id}","bill":{"date":"${bill.date}","totalMinor":1150,"principalMinor":1100,"feeMinor":50,"paymentAccountId":"$bank"}}""")))
+        val preview=commands.preview(correction.planId)
+        // The net projection keeps unchanged rows, including the original validation.
+        val historical=preview.net.single{it.type=="ruleValidation"&&it.key==legacy.id}
+        assertEquals(historical.before,historical.after)
+        assertEquals(JsonNull,historical.after.jsonObject["totalDifferenceMinor"])
+        assertEquals(JsonNull,historical.after.jsonObject["feeDifferenceMinor"])
+        commands.confirm(correction.planId,commandChecks(preview))
+        val corrected=r.commandExports(book,RecordScope()).context.items
+        assertEquals(JsonPrimitive(1150),corrected.single{it.id==bill.id}.values["totalMinor"])
+        assertEquals(JsonNull,corrected.single{it.id==legacy.id}.values["totalDifferenceMinor"])
+        assertEquals("UNVERIFIED",r.financialReviewState(book).finance.ruleValidationStatus(rule))
+    }
+
     @Test fun ruleValidationAndAppliedArrangementReconciliation()=runBlocking<Unit> {
         val (b,bank)=setup();val a=card(b,"分期卡",12000)
         val prefix=commandFinanceSteps(bank,a,card(b,"循环卡",10000)).filter{it.id in setOf("splitRule","split")}

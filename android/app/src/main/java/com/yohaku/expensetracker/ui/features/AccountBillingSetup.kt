@@ -92,7 +92,7 @@ internal fun BillingRule.with(rest:RestDay)=copy(shiftWeekend=rest!=RestDay.NONE
         blank("month",billing.paymentMonthOffset?.let{billingMonth(it)},word("扣款月","引落月"),"billing.paymentMonthOffset");blank("payment",billing.paymentDay?.let{billingDay(it)},word("扣款日","引落日"),"billing.paymentDay");words(word("扣款","引落"))
     }
     when(open) {
-        "month"->YSegments((0..2).map{it to billingMonth(it)}+listOfNotNull(billing.paymentMonthOffset?.takeIf{it>2}?.let{it to billingMonth(it)}),billing.paymentMonthOffset?:-1,{onChange{rule->rule.copy(paymentMonthOffset=it)};open=null},tag="billing-month")
+        "month"->YSegments((0..2).map{it to billingMonth(it)}+listOfNotNull(billing.paymentMonthOffset?.takeIf{it>2}?.let{it to billingMonth(it)}),billing.paymentMonthOffset?:-1,{onChange{rule->rule.copy(paymentMonthOffset=it)};open=null},tag="billing-month",onReselect={open=null})
         "closing","payment"->{
             val closing=open=="closing"
             DayOfMonthGrid(if(closing)billing.closingDay else billing.paymentDay,if(closing)"billing-closing-day"else "billing-payment-day"){day->
@@ -215,6 +215,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             }
         }
     }
+    val editMode=targets.returnToField{review=null}
     review?.let{r->
         FinancialFlow(word("核对新账户","新しい口座を確認"),1,{review=null},{review=null},actions={
             YButton(word("添加账户","口座を追加"),{submit()},Modifier.fillMaxWidth().testTag("account-save-button"),primary=true,enabled=!busy&&required.all{it.key in checks})
@@ -235,7 +236,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             for(draft in v.modes) {
                 val rule=draft.build(s.book.id,"",currency).copy(billing=v.base)
                 YText(financeLabel(rule.mode.name),14)
-                FinancialReadiness(rule.readiness())
+                FinancialReadiness(rule.readiness()){ {editMode("mode-${rule.mode.name}")} }
                 if(rule.mode!=FinanceMode.SINGLE) FinancialFullDetails(tag="new-card-"+rule.mode.name,title=word("计算条件","計算条件")){
                     FinancialRuleFacts(rule,s,currency=currency)
                 }
@@ -252,7 +253,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             YText(word("也用于","適用する支払方式"),14)
             val available=if(cards)listOf(FinanceMode.SINGLE,FinanceMode.INSTALLMENT,FinanceMode.REVOLVING)else listOf(FinanceMode.CREDIT_LINE)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                for(mode in available)YChip(financeLabel(mode.name),mode in selected,{modes=if(mode.name in modes)modes-mode.name else modes+mode.name},Modifier.testTag("billing-mode-${mode.name}"))
+                for(mode in available)YToggleChip(financeLabel(mode.name),mode in selected,{modes=if(mode.name in modes)modes-mode.name else modes+mode.name},Modifier.testTag("billing-mode-${mode.name}"))
             }
             for(mode in available)if(mode in selected && mode!=FinanceMode.SINGLE) {
                 YText(financeLabel(mode.name),14,targets.at("mode-${mode.name}"),bold=true)

@@ -10,6 +10,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
+import kotlinx.serialization.encodeToString
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.features.*
@@ -249,8 +251,11 @@ class TransferFlowTest {
             ui.waitUntil(10000){vm.entry.value?.toAmount=="9400"&&!vm.busy.value}
             toggle("from");toggle("to")
             date(text("预计到账日","入金予定日"),"2026-10-02",false,language);date(text("预计转出日","出金予定日"),"2026-09-30",true,language)
+            ui.entryAction("entry-save-button").assert(hasText(text("预览并保存为计划","予定を確認して保存"),substring=true))
             shot("$theme-$language-planned-state")
-            preview(language);confirm()
+            preview(language)
+            ui.onNodeWithTag("entry-review-confirm").assert(hasText(text("保存为计划","予定として保存")))
+            confirm()
             fun snapshot()=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val planned=snapshot();val eventId=planned.events.single().id
             assertEquals(100000L,planned.balance(planned.accounts.single{it.id==from}));assertEquals(0L,planned.balance(planned.accounts.single{it.id==to}))
@@ -272,6 +277,38 @@ class TransferFlowTest {
             assertEquals(eventId,confirmed.events.single().id);assertEquals(90000L,confirmed.balance(confirmed.accounts.single{it.id==from}));assertEquals(9300L,confirmed.balance(confirmed.accounts.single{it.id==to}))
             assertEquals(600L,confirmed.monthExpense("2026-10"));assertEquals(0L,confirmed.monthExpense("2026-09"));assertEquals(9400L,confirmed.transfers.single().expectedToMinor)
             assertTrue(confirmed.transfers.single().fromConfirmed);assertTrue(confirmed.transfers.single().toConfirmed);assertEquals(2,confirmed.postings.size);assertEquals(1,confirmed.events.size)
+        }
+    }
+
+    @Test fun incomingStatementKeepsArrivalAndRequiresPreview() {
+        for((theme,language) in testLooks(this@TransferFlowTest)) {
+            val seed=runBlocking {
+                val book=repo.createBook("转入 $theme $language",Currency.JPY,theme,language)
+                repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+                repo.saveAccount(book,"出金JPY",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-09-01")
+                val to=repo.saveAccount(book,"入金JPY",AccountType.BANK,Currency.JPY,Money(Currency.JPY,0),"2026-09-01")
+                val day="2026-10-12"
+                val row=StatementRow(repo.id(),day,"in",FileMoney("JPY","1500"),"入金")
+                val file=StatementFile("yohaku.statement",1,repo.id(),book,to,"JPY",day,day,"posted_date",true,"銀行",emptyList(),listOf(row))
+                val batch=repo.saveStatement(book,repo.previewStatement(book,FileProtocols.json.encodeToString(file)))
+                vm.preferences.select(book)
+                StatementSupplementSeed(book,to,row,EntryKind.TRANSFER,day,day,batchId=batch)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==seed.bookId}
+            ui.runOnIdle{vm.startStatementSupplement((vm.state.value as AppState.Ready).snapshot!!,seed)}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("transfer-form").fetchSemanticsNodes().isNotEmpty()}
+            choose(if(language=="ja")"出金口座" else "转出账户",0)
+            ui.onNodeWithTag("transfer-to-confirmed").assertDoesNotExist()
+            val draft=vm.entry.value!!
+            assertEquals("1500",draft.amount);assertTrue(draft.fromConfirmed&&draft.toConfirmed)
+            shot("$theme-$language-incoming-statement")
+            preview(language)
+            ui.onNodeWithTag("sheet-close").performClick()
+            target(ui.onNodeWithTag("unsaved-preview-continue")).performClick()
+            confirm()
+            val saved=runBlocking{repo.snapshot(repo.dao.book(seed.bookId)!!).first()}
+            assertEquals(seed.accountId,saved.transfers.single().toAccountId)
+            assertEquals(2,saved.postings.size)
         }
     }
 
@@ -301,7 +338,7 @@ class TransferFlowTest {
         }
     }
 
-    @Test fun accountHistoryUsesItsOwnNameAmountsDatesAndArrivalOrder(){
+    @Test fun accountHistoryShowsCounterpartyWithLocalAmountsDatesAndArrivalOrder(){
         for((theme,language) in testLooks(this@TransferFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
             lateinit var firstDraft:EntryDraft
@@ -328,13 +365,13 @@ class TransferFlowTest {
             account(from)
             ui.onNodeWithText(text("在途资金 · 尚未计入收款余额","送金中・入金残高に未反映")).assertExists()
             ui.revealOnPage("event-$first");ui.revealOnPage("event-$second")
-            ui.onNodeWithTag("event-$second").assert(hasText("来源银行")).assert(hasText("−¥2,000")).assert(hasText("10.05 · "+text("转账","振替")))
+            ui.onNodeWithTag("event-$second").assert(hasText("目标人民币")).assert(hasText("−¥2,000")).assert(hasText("10.05 · "+text("转账","振替")))
             assertTrue(ui.onNodeWithTag("event-$second").getUnclippedBoundsInRoot().top<ui.onNodeWithTag("event-$first").getUnclippedBoundsInRoot().top)
             pageShot("source-transit",true)
             account(to)
             ui.revealOnPage("event-$second");ui.revealOnPage("event-$first")
-            ui.onNodeWithTag("event-$first").assert(hasText("目标人民币")).assert(hasText("+CN¥500.00")).assert(hasText("10.10 · "+text("转账","振替"))).assert(hasText(text("在途","送金中")))
-            ui.onNodeWithTag("event-$second").assert(hasText("目标人民币")).assert(hasText("+CN¥100.00")).assert(hasText("10.06 · "+text("转账","振替")))
+            ui.onNodeWithTag("event-$first").assert(hasText("来源银行")).assert(hasText("+CN¥500.00")).assert(hasText("10.10 · "+text("转账","振替"))).assert(hasText(text("在途","送金中")))
+            ui.onNodeWithTag("event-$second").assert(hasText("来源银行")).assert(hasText("+CN¥100.00")).assert(hasText("10.06 · "+text("转账","振替")))
             assertTrue(ui.onNodeWithTag("event-$first").getUnclippedBoundsInRoot().top<ui.onNodeWithTag("event-$second").getUnclippedBoundsInRoot().top)
             ui.onNodeWithTag("event-$second").performScrollTo();pageShot("recipient-order")
             runBlocking{repo.commitEntryReview(book,repo.previewEntry(book,firstDraft.copy(id=first,toConfirmed=true)))}

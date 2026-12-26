@@ -79,10 +79,10 @@ internal fun commandSummaryChanged(effect:ObjectEffect):Boolean {
             }
             "balance"->row?.get("ledgerMinor")?:JsonNull
             "bill"->if(row==null)JsonNull else buildJsonObject {
-                val confirmed=row["confirmed"]?.jsonPrimitive?.booleanOrNull==true
+                val confirmed=row.commandBillConfirmed
                 put("confirmed",confirmed)
                 put("date",row[if(confirmed)"confirmedDate"else"predictedDate"]?:JsonNull)
-                put("total",row[if(confirmed)"confirmedTotalMinor"else"predictedTotalMinor"]?:JsonNull)
+                put("total",row.commandBillTotal())
             }
             else->raw
         }

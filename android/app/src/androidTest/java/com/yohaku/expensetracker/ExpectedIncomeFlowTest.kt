@@ -149,7 +149,7 @@ class ExpectedIncomeFlowTest {
             tapTag("sheet-close");tapTag("financial-drafts-open");tapTag("financial-draft-resume-EXPECTED")
             actualField.assertTextEquals("420")
             discardFinancialDraft(ui)
-            tapTag("future-tab-timeline");tapTag("future-occurrence-bill:$bill")
+            tapTag("future-tab-timeline");tapTag("cash-open-bill:$bill")
             ui.onNodeWithTag("finance-bill-$bill").assertExists()
             ui.onNodeWithTag("finance-tab-plans").assertIsSelected()
             assertNull(vm.error.value)

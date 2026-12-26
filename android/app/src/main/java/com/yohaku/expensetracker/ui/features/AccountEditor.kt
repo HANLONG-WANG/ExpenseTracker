@@ -44,23 +44,23 @@ import kotlinx.coroutines.flow.first
             .takeIf{runCatching{Money.parseSigned(opening,currency)}.isFailure})
     LaunchedEffect(original?.id,s) {if(original!=null)vm.execute{hasHistory=vm.repository.accountUsage(s.book.id,original.id).inUse}}
     YSheet(if(original==null)word("添加账户","口座を追加") else word("编辑账户","口座を編集"),onClose) {
-        Column(Modifier.fillMaxWidth().testTag("account-form")){
-        if(original==null)YSelect(word("账户类型","種類"),type,types.map{it to accountTypeName(it)},{type=it},modifier=Modifier.padding(bottom=16.dp),displayLabel=word("账户类型","口座の種類"))
-        else Box(Modifier.padding(bottom=16.dp)){RecordFacts(listOf(word("账户类型","口座の種類") to accountTypeName(type)))}
-        YField(word("账户名称","口座名"),name,{name=it},targets.at("name").padding(bottom=if(hasHistory)17.dp else 16.dp))
-        if(!hasHistory)YSelect(word("账户币种","通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it},modifier=Modifier.padding(bottom=16.dp),displayLabel=word("账户币种","口座通貨"),info=word("余额和入账都按这个币种记。","残高と計上はこの通貨で記録します。"))
-        else Box(Modifier.padding(bottom=17.dp)){AccountCurrencyFixed(currency.name)}
+        Column(Modifier.fillMaxWidth().testTag("account-form"),verticalArrangement=Arrangement.spacedBy(16.dp)){
+        if(original==null)YSelect(word("账户类型","種類"),type,types.map{it to accountTypeName(it)},{type=it},displayLabel=word("账户类型","口座の種類"))
+        else RecordFacts(listOf(word("账户类型","口座の種類") to accountTypeName(type)))
+        YField(word("账户名称","口座名"),name,{name=it},targets.at("name"))
+        if(!hasHistory)YSelect(word("账户币种","通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it},displayLabel=word("账户币种","口座通貨"),info=word("余额和入账都按这个币种记。","残高と計上はこの通貨で記録します。"))
+        else AccountCurrencyFixed(currency.name)
         if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("在首页提醒核对","ホームで照合を知らせる"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
         if(type==AccountType.CREDIT)YSelect(word("卡片默认付款方式","カードの既定支払方法"),cardDefault,cardPaymentDefaults.map{it to cardPaymentLabel(it)},{cardDefault=it},Modifier.testTag("account-default-card-payment"))
-        YField(if(type.debt)word("期初欠款","期首借入残高") else word("期初余额","期首残高"),opening,{opening=it},targets.at("opening").padding(bottom=16.dp),numeric=true,displayLabel=(if(type.debt)word("开始记账时的欠款","記録開始時の借入残高") else word("开始记账时的余额","記録開始時の残高"))+" · "+currency.name,info=word("填开始记账那天之前的金额，当天的收支另外记录。不算收入或支出。","記録開始日の前の金額を入力し、当日の入出金は別に記録します。収入・支出には含めません。"))
+        YField(if(type.debt)word("期初欠款","期首借入残高") else word("期初余额","期首残高"),opening,{opening=it},targets.at("opening"),numeric=true,displayLabel=(if(type.debt)word("开始记账时的欠款","記録開始時の借入残高") else word("开始记账时的余额","記録開始時の残高"))+" · "+currency.name,info=word("填开始记账那天之前的金额，当天的收支另外记录。不算收入或支出。","記録開始日の前の金額を入力し、当日の入出金は別に記録します。収入・支出には含めません。"))
         YDateFields(listOf(YDateField("date",word("从哪天开始记账","記録を始める日"),date)),owner,{owner=it},{_,v->date=v})
         if(original!=null){
             val proposed=opening.toBigDecimalOrNull()?.let{runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()}
-            if(proposed!=null&&proposed!=original.openingMinor)YText(word("保存后账户余额：","保存後の残高：")+Money(currency,Math.addExact(s.balance(original)-original.openingMinor,proposed)).display(),16,Modifier.padding(top=16.dp),number=true)
+            if(proposed!=null&&proposed!=original.openingMinor)YText(word("保存后账户余额：","保存後の残高：")+Money(currency,Math.addExact(s.balance(original)-original.openingMinor,proposed)).display(),16,number=true)
         }
         if(original==null && type.debt)key(type){AccountBillingSetup(s,vm,name,type,currency,opening,date,cardDefault.takeIf{type==AccountType.CREDIT},reminderChange,gaps,targets){id->
             vm.haptic(Haptic.Done);onClose();vm.entry.value?.takeIf{it.accountId==null}?.let{vm.changeEntry(s.book.id,it.copy(accountId=id))}
-        }}else Column(Modifier.padding(top=31.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        }}else Column(Modifier.padding(top=15.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         FormGapHint(gaps,targets)
         YButton(word("保存账户","口座を保存"),{
             if(saving)return@YButton

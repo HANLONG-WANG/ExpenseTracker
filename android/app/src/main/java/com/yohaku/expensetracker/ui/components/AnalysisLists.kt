@@ -32,7 +32,10 @@ internal data class AnalysisListItem(val id:String,val name:String,val money:Str
     }
     fun Modifier.open(item:AnalysisListItem)=testTag("analysis-category-${item.id}").then(if(onOpen!=null)Modifier.clickable(role=Role.Button){onOpen(item.id)}else Modifier)
     @Composable fun more() {
-        if(rest.isNotEmpty())YListRow(word("其余 ${rest.size} 类","ほか ${rest.size} カテゴリ"),Modifier.testTag("analysis-category-more"),value=restMoney(rest),onClick={all=true},arrow=false,trailing={YMark("down",Modifier.padding(horizontal=6.dp).size(14.dp),t.muted)})
+        if(items.size<=limit+1)return
+        val label=if(all)word("收起分类","カテゴリを折りたたむ")else word("其余 ${rest.size} 类","ほか ${rest.size} カテゴリ")
+        YListRow(label,Modifier.testTag("analysis-category-more").clickable(role=Role.Button){all=!all},
+            value=if(all)"" else restMoney(rest),trailing={YMark(if(all)"up" else "down",Modifier.padding(horizontal=6.dp).size(14.dp),t.muted)})
     }
     when(t.id) {
         "magazine"->Column(Modifier.fillMaxWidth().testTag("analysis-category-list")) {
@@ -87,12 +90,23 @@ internal data class AnalysisListItem(val id:String,val name:String,val money:Str
     @Composable fun note(item:AnalysisListItem)=YText("${item.percent} · ${item.count} "+word("笔","件"),if(t.id=="journal")13 else 12,color=t.muted,lineHeightMultiplier=1.4f)
     fun Modifier.open(item:AnalysisListItem)=testTag("analysis-merchant-${item.id}").then(if(onOpen!=null)Modifier.clickable(role=Role.Button){onOpen(item.id)}else Modifier)
     @Composable fun more(modifier:Modifier=Modifier) {
-        if(shown.size<items.size)Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){YLink(word("展开全部 ${items.size} 家","${items.size} 店をすべて表示"),{all=true},Modifier.testTag("analysis-merchant-more"))}
+        if(items.size>9)Box(modifier.fillMaxWidth(),contentAlignment=Alignment.Center){
+            YLink(if(all)word("收起商户","お店を折りたたむ")else word("展开全部 ${items.size} 家","${items.size} 店をすべて表示"),{all=!all},Modifier.testTag("analysis-merchant-more"))
+        }
     }
     when(t.id) {
         "magazine"->Column(Modifier.fillMaxWidth().testTag("analysis-merchant-list"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             val gap=if(narrow)12.dp else 18.dp
-            shown.chunked(2).forEachIndexed{line,row->Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(gap)) {
+            if(shown.size==1) {
+                val item=shown.single()
+                Column(Modifier.fillMaxWidth().open(item).padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)){YText(item.name,14,weight=FontWeight.Medium);note(item)}
+                        YText(item.money,21,number=true,lineHeightMultiplier=1.3f)
+                    }
+                    SpendMeter(item.share,index=0)
+                }
+            }else shown.chunked(2).forEachIndexed{line,row->Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(gap)) {
                 row.forEachIndexed{column,item->Column(Modifier.weight(1f).fillMaxHeight().open(item).padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                     SpendMeter(item.share,index=line*2+column)
                     YText(item.name,14,Modifier.padding(top=4.dp),weight=FontWeight.Medium,lineHeightMultiplier=1.45f,maxLines=2,overflow=TextOverflow.Ellipsis)

@@ -20,8 +20,15 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
 
-@Serializable internal data class KnownBillDraft(override val date:String,override val total:String="",override val principal:String="",override val fee:String="",val paymentAccountId:String?=null,override val calendarId:String=java.util.UUID.randomUUID().toString()):StatedPeriod {
+@Serializable internal data class KnownBillDraft(override val date:String,override val total:String="",override val principal:String="",override val fee:String="",val paymentAccountId:String?=null,override val calendarId:String=java.util.UUID.randomUUID().toString(),val monthlyDay:Int?=null):StatedPeriod {
     fun input(currency:Currency,split:PeriodSplit)=KnownBillInput(date,Money.parse(total,currency).minor,split.principal,split.fee,paymentAccountId)
+
+    // Keep the original day even when adding one period at a time across February.
+    fun repeatMonthly(count:Int):List<KnownBillDraft> {
+        val first=LocalDate.parse(date)
+        val day=monthlyDay?:first.dayOfMonth
+        return (1..count).map{copy(date=monthlyDate(first,it.toLong(),day).toString(),monthlyDay=day,calendarId=java.util.UUID.randomUUID().toString())}
+    }
 }
 
 @Composable internal fun ManualFinancialPlanEditor(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,onClose:()->Unit,contract:DebtContractEntity?=null,onSaved:((String,String?)->Unit)?=null,opening:Boolean=false) {
@@ -48,14 +55,17 @@ import java.time.LocalDate
     var bank by financialField<String?>("bank"){periods.first().paymentAccountId}
     var repeating by rememberSaveable{mutableStateOf(false)}
     var repeatTo by rememberSaveable{mutableStateOf("12")}
-    // Each added period starts as a copy of the one before it, a month later.
-    fun extend(count:Int)=edit{rows->rows+generateSequence(rows.last()){it.copy(date=LocalDate.parse(it.date).plusMonths(1).toString(),calendarId=java.util.UUID.randomUUID().toString())}
-        .drop(1).take(count)}
     var opened by rememberSaveable{mutableStateOf<String?>(null)}
     var activeDate by remember{mutableStateOf<YDateSelection?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.manualFinancialPlanReview.collectAsStateWithLifecycle()
     val r=review?.takeIf{it.plan.accountId==account.id&&it.plan.bookId==s.book.id}
+    var selectAmount by remember(r){mutableStateOf<String?>(null)}
+    fun extend(count:Int,select:Boolean=false)=edit{rows->
+        val added=rows.last().repeatMonthly(count)
+        selectAmount=if(select)added.single().calendarId else null
+        rows+added
+    }
     val formScroll=rememberScrollState();val reviewScroll=rememberScrollState()
     LaunchedEffect(r){if(r!=null)reviewScroll.scrollTo(0)}
     val t=LocalYohaku.current
@@ -106,17 +116,18 @@ import java.time.LocalDate
         YField(word("总本金","元金の合計"),principal,{principal=it},targets.at("principal").testTag("finance-plan-principal"),numeric=true,placeholder=word("未知","不明"))
         YSelect(word("付款账户","引落口座"),bank,listOf(null to word("未定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},
             {next->val old=bank;bank=next;edit{rows->rows.map{if(it.paymentAccountId==old)it.copy(paymentAccountId=next)else it}}},Modifier.testTag("finance-plan-bank"),columns=2)
-        Column(targets.at("periods"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 2.dp)) {
+        Column(verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 2.dp)) {
             periods.forEachIndexed{i,p->key(p.calendarId) {
                 val differs=p.paymentAccountId!=bank
-                PeriodAmountRow(i+1,p.date,p.total,{update(i){copy(total=it)}},"finance-known-period-$i","finance-known-$i-total",opened==p.calendarId,{opened=if(opened==p.calendarId)null else p.calendarId},
+                PeriodAmountRow(i+1,p,{update(i){copy(total=it)}},"finance-known-period-$i","finance-known-$i-total",opened==p.calendarId,{opened=if(opened==p.calendarId)null else p.calendarId},
+                    targets,activeDate,{activeDate=it},{date->update(i){copy(date=date,monthlyDay=null)}},selectOnCreation=selectAmount==p.calendarId,
                     note=if(differs)s.accounts.firstOrNull{it.id==p.paymentAccountId}?.name?:word("账户未定","口座未定")else "") {
-                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i",splits[i],currency,targets,principalRequired=complete==true)
+                    KnownBillDetails(s,p,{update(i,it)},"finance-known-$i",splits[i],currency,targets,principalRequired=complete==true)
                     if(periods.size>1)YLink(word("移除这一期","この回を削除"),{edit{rows->rows.filterIndexed{n,_->n!=i}}},Modifier.testTag("finance-known-$i-remove"),danger=true)
                 }
             }}
             Row(horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically) {
-                YLink(word("＋ 下一期","＋ 次の回"),{extend(1)},Modifier.testTag("finance-plan-add-period"),haptic=Haptic.Step)
+                YLink(word("＋ 下一期","＋ 次の回"),{extend(1,select=true)},Modifier.testTag("finance-plan-add-period"),haptic=Haptic.Step)
                 YLink(word("按月重复","毎月くり返す"),{repeating=!repeating},Modifier.testTag("finance-plan-repeat"))
             }
             if(repeating)Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
@@ -129,13 +140,13 @@ import java.time.LocalDate
     }
 }
 
-@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets) {
-    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},targets.at("periods").testTag("$tag-total"),numeric=true)
-    KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag,split,currency,targets)
+@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets,totalPlaceholder:String?=null) {
+    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},targets.at("total-${p.calendarId}").testTag("$tag-total"),numeric=true,placeholder=totalPlaceholder)
+    Box(targets.at("date-${p.calendarId}")){YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date,upcoming=true)),activeDate,onDateOwner,{_,v->onChange{copy(date=v,monthlyDay=null)}},group="bill-${p.calendarId}")}
+    KnownBillDetails(s,p,onChange,tag,split,currency,targets)
 }
 
-@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets,principalRequired:Boolean=false) {
-    YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date,upcoming=true)),activeDate,onDateOwner,{_,v->onChange{copy(date=v)}},group="bill-${p.calendarId}")
+@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets,principalRequired:Boolean=false) {
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
         YField(word("其中本金","うち元金"),p.principal,{onChange{copy(principal=it)}},targets.at("principal-${p.calendarId}").weight(1f).testTag("$tag-principal"),numeric=true,placeholder=splitPlaceholder(split.principal,currency,principalRequired))
         YField(word("其中息费","うち利息・手数料"),p.fee,{onChange{copy(fee=it)}},targets.at("fee-${p.calendarId}").weight(1f).testTag("$tag-fee"),numeric=true,placeholder=splitPlaceholder(split.fee,currency))

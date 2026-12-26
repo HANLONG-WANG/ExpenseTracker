@@ -91,8 +91,14 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
         Box(Modifier.fillMaxSize().background(backdrop).statusBarsPadding().navigationBarsPadding().imePadding().testTag("sheet-viewport").pointerInput(dismissible){detectTapGestures{if(dismissible&&it.y<sheetTop)close()}},contentAlignment=Alignment.BottomCenter) {
             Column(Modifier.onGloballyPositioned{sheetTop=it.positionInParent().y}.fillMaxWidth().heightIn(max=maximum).testTag("theme-sheet").clip(shape).background(background).drawBehind{
                 if(journal){
+                    // Keep the ruled margins clear of scrolling labels and multi-line input.
+                    val start=(left-4).dp.toPx();val end=size.width-(right-4).dp.toPx()
                     val step=30.dp.toPx();var y=size.height-step
-                    while(y>0){drawLine(Color(0xffe2d8c6),Offset(0f,y),Offset(size.width,y),1.dp.toPx());y-=step}
+                    while(y>0){
+                        drawLine(Color(0xffe2d8c6),Offset(0f,y),Offset(start,y),1.dp.toPx())
+                        drawLine(Color(0xffe2d8c6),Offset(end,y),Offset(size.width,y),1.dp.toPx())
+                        y-=step
+                    }
                     drawLine(Color(0x44b5695c),Offset(20.dp.toPx(),0f),Offset(20.dp.toPx(),size.height),1.dp.toPx())
                     repeat(3){i->drawRoundRect(Color(0xffa1aeaa),Offset(5.dp.toPx(),(73+i*103).dp.toPx()),androidx.compose.ui.geometry.Size(11.dp.toPx(),8.dp.toPx()),CornerRadius(4.dp.toPx()),style=Stroke(1.5.dp.toPx()))}
                 }
@@ -130,7 +136,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                         }
                         Column(Modifier.fillMaxWidth().padding(bottom=if(journal)27.dp else 30.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                             Column(Modifier.fillMaxWidth().testTag("sheet-body-content").padding(top=if(objects)14.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){CompositionLocalProvider(LocalSheetViewport provides viewport,LocalSheetFooter provides footer,LocalBringIntoViewSpec provides platformScroll){content()}}
-                            SheetEdge(danger)
+                            if(footer.content==null||journal||objects)SheetEdge(danger)
                         }
                     }
                 }

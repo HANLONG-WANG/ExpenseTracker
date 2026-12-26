@@ -39,7 +39,7 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** The one confirmation every change on a statement goes through: what changes, what it does, then the button that does it. */
-@Composable internal fun StatementChangeSheet(review:StatementActionReview,file:StatementFile,account:AccountEntity,opening:OpeningCheck?,stale:Boolean,busy:Boolean,
+@Composable internal fun StatementChangeSheet(review:StatementActionReview,file:StatementFile,account:AccountEntity,opening:OpeningCheck?,stale:Boolean,busy:Boolean,replaced:Int,
     onClose:()->Unit,onExclude:(StatementAction)->Unit,onConfirm:()->Unit,onMore:(()->Unit)?) {
     val t=LocalYohaku.current
     val book=review.basis.state.ledger
@@ -49,6 +49,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val single=review.actions.size==1 || review.actions.map{it.rowId}.let{it.first()!=null && it.distinct().size==1}
     YSheet(word("核对变更","変更内容を確認"),onClose) {
         if(stale)ReviewWarning(word("资料已变化，请重新核对下列金额","資料が変わりました。次の金額を再確認してください"))
+        if(replaced>0)ReviewWarning(word("确认后将移除所选明细中重叠的 $replaced 笔待补记","確定すると該当する $replaced 件の追加記録の選択を解除します"))
         if(single)review.actions.forEach{a->
             val row=file.rows.find{it.row_id==a.rowId}
             val linked=when(a) {
@@ -89,19 +90,26 @@ import com.yohaku.expensetracker.ui.theme.*
         is StatementAction.Associate->listOfNotNull(row?.date?.let(::md),post?.let{"⇄ "+postingFacts(file,it,book)})
         is StatementAction.Add->listOfNotNull(md(a.seed.occurredDate),(a.merchant?:row?.summary)?.takeIf{it!=row?.summary}?.let{word("商户 ","お店 ")+it},
             book.path(a.category),if(account.type=="CREDIT")cardPaymentLabel(a.method)else null,
+            if(a.method=="DEFERRED")word("付款月 ","支払月 ")+trendLabel(a.paymentMonth)else null,
+            if(a.fee.isNotBlank())word("手续费 ","手数料 ")+receiptCurrencyText(a.fee,account.currency)else null,
+            if(a.baseAmount.isNotBlank())word("折合 ","換算額 ")+receiptCurrencyText(a.baseAmount,book.book.currency)else null,
             word("入账 ","計上 ")+md(a.seed.postedDate),
-            a.occurrence?.let{id->book.occurrences.find{it.id==id}}?.let{word("支付固定支出「${it.name}」","固定費「${it.name}」の支払い")})
+            a.occurrence?.let{id->book.occurrences.find{it.id==id}}?.let{word("支付固定支出「${it.name}」","固定費「${it.name}」の支払い")+" · "+md(it.scheduledDate)})
         is StatementAction.Move->listOfNotNull(post?.let{md(file.postingDate(it))},post?.billingMonth?.let{billMonthName(it)+" → "+billMonthName(a.month)})
         is StatementAction.Amount->listOfNotNull(post?.let{receiptCurrencyText(it.amount.toPlainString(),it.currency)+" → "+receiptCurrencyText(requireNotNull(row).settlement.amount,it.currency)})
         else->listOfNotNull(row?.date?.let(::md),statementActionLabel(a,file))
     }.joinToString(" · ")
     Column(Modifier.fillMaxWidth().testTag("review-change-${a.rowId ?: post?.postingId}"),verticalArrangement=Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            YText(title,t.type.body+1,Modifier.weight(1f),bold=true)
-            row?.let{YText(receiptCurrencyText(it.settlement.amount,it.settlement.currency),t.type.body+1,number=true)}
+            FlowRow(Modifier.weight(1f),horizontalArrangement=Arrangement.SpaceBetween) {
+                YText(title,t.type.body+1,Modifier.padding(end=8.dp),bold=true)
+                row?.let{YText(receiptCurrencyText(it.settlement.amount,it.settlement.currency),t.type.body+1,number=true)}
+            }
             onExclude?.let{YIconButton("close",word("剔除 $title","$title を除外"),it,Modifier.testTag("review-exclude-${a.rowId}"),tint=t.muted)}
         }
         YText(detail,12,color=t.muted)
+        if(a is StatementAction.Add&&a.occurrence!=null&&review.basis.paymentDraft.isOccurrencePaymentDraft(a.occurrence))
+            ReviewWarning(word("确认后会清除这期付款草稿及其暂存附件","確定すると、この回の支払いの下書きと一時保存した添付ファイルを削除します"),Modifier.testTag("review-clear-payment-draft"))
         if(a is StatementAction.Component)ComponentChange(a,review,file,Currency.valueOf(account.currency))
     }
 }

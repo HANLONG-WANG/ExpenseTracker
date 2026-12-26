@@ -3,7 +3,7 @@ import {env} from 'cloudflare:workers';
 import {TYPES,STATUS,validateResult,commandResultReview,commandBatchRules,statementOutputRules,statementOutputSchema} from './protocol';
 import {zipManifest,zipStream} from './zip';
 import receiptSchema from './formats/receipt-items.v1.schema.json';
-export class HttpError extends Error{constructor(public status:number,message:string){super(message);}}
+export class HttpError extends Error{constructor(public status:number,message:string,public code?:string){super(message);}}
 export function assert(condition:unknown,message:string,status=400):asserts condition{if(!condition)throw new HttpError(status,message);}
 export const db=()=>{if(!env.DB)throw new HttpError(503,'数据存储尚未就绪');return env.DB;};
 export const bucket=()=>{if(!env.BUCKET)throw new HttpError(503,'文件存储尚未就绪');return env.BUCKET;};
@@ -18,7 +18,7 @@ export async function auth(req:Request,deviceAllowed=true){
  const owner=req.headers.get('oai-authenticated-user-id');assert(owner,'请先登录；手机请求需携带平台访问头和设备令牌',401);return {owner,device:false};
 }
 export async function jsonBody(req:Request,max=2_000_000){const reader=req.body?.getReader();assert(reader,'缺少请求内容');let size=0;const parts:Uint8Array[]=[];for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>max){await reader.cancel();throw new HttpError(413,'JSON 超出大小限制');}parts.push(r.value);}const bytes=new Uint8Array(size);let at=0;for(const p of parts){bytes.set(p,at);at+=p.length;}try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,''));}catch{throw new HttpError(400,'需要有效 UTF-8 JSON');}}
-export async function task(owner:string,id:string){const t:any=await sql('SELECT * FROM tasks WHERE id=? AND owner=?',id,owner).first();assert(t,'任务不存在',404);return t;}
+export async function task(owner:string,id:string){const t:any=await sql('SELECT * FROM tasks WHERE id=? AND owner=?',id,owner).first();if(!t)throw new HttpError(404,'任务不存在','TASK_NOT_FOUND');return t;}
 export async function log(owner:string,id:string,message:string){await sql('INSERT INTO events(id,taskId,owner,message,createdAt) VALUES(?,?,?,?,?)',crypto.randomUUID(),id,owner,message,now()).run();}
 export async function listTasks(owner:string){return all('SELECT t.*, (SELECT COUNT(*) FROM files f WHERE f.taskId=t.id AND f.role=\'input\') fileCount,(SELECT COUNT(*) FROM results r WHERE r.taskId=t.id) resultCount FROM tasks t WHERE owner=? ORDER BY updatedAt DESC LIMIT 500',owner);}
 export async function detail(owner:string,id:string){const t=await task(owner,id);const files=await all('SELECT id,taskId,role,name,mime,size,sha256,createdAt FROM files WHERE taskId=? AND owner=? ORDER BY createdAt',id,owner);const results=await all('SELECT * FROM results WHERE taskId=? AND owner=? ORDER BY version DESC',id,owner);const events=await all('SELECT * FROM events WHERE taskId=? AND owner=? ORDER BY createdAt DESC LIMIT 200',id,owner);return {...t,context:JSON.parse(t.context),files,results:results.map(r=>({...r,validation:JSON.parse(r.validation),stale:r.inputRevision!==t.inputRevision})),events};}

@@ -50,11 +50,11 @@ import com.yohaku.expensetracker.ui.theme.*
                     if(pending)YLink(remove,{if(!busy)onExclude(fact)},Modifier.testTag("command-exclude-"+fact.id))
                 }
                 if(open){
-                    val position=fact.component?.let{word("组成 ${it+1}","内訳 ${it+1}")}?:fact.rowNumber?.let{word("第 ${it} 行","${it} 行目")}
-                    YText(listOfNotNull(fact.originalPeriod?.let{billMonthName(it)}?:word("原件没有写账期","元の明細に請求月なし"),position,fact.sourceRef).joinToString(" · "),12,color=t.muted)
+                    val position=fact.component?.let{word("金额构成 ${it+1}","内訳 ${it+1}")}?:fact.rowNumber?.let{word("第 ${it} 行","${it} 行目")}
+                    YText(listOfNotNull(fact.originalPeriod?.let{billMonthName(it)}?:word("官方明细未注明账期","元の明細に請求月なし"),position,fact.sourceRef).joinToString(" · "),12,color=t.muted)
                     locations(fact)
                     YActionRow{
-                        YLink(word("查看明细","明細を見る"),{onSource(fact)},Modifier.testTag("command-fact-source-"+fact.id),arrow=true)
+                        YLink(word("查看官方明细","公式明細を見る"),{onSource(fact)},Modifier.testTag("command-fact-source-"+fact.id),arrow=true)
                         YLink(word("详情","詳細"),{onDetails(fact)},Modifier.testTag("command-fact-details-"+fact.id),arrow=true)
                     }
                 }

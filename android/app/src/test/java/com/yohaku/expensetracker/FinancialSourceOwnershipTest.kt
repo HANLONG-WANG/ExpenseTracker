@@ -37,13 +37,16 @@ class FinancialSourceOwnershipTest {
         val f=graph(listOf(plan,pool(5000))).copy(bills=listOf(bill(3000)))
         fun account(opening:Long)=account.copy(openingMinor=opening)
         fun goal(opening:Long,target:Long)=f.openingTargets(account(opening),plan,bill(3000),target)
-        assertEquals(OpeningTargets(7700,2700,2700),goal(8000,2700))
-        assertEquals(OpeningTargets(8500,3500,3500),goal(8000,3500))
+        assertEquals(listOf(OpeningTargets(8000,2700,2700,300),OpeningTargets(7700,2700,2700,0)),goal(8000,2700))
+        assertEquals(OpeningTargets(8500,3500,3500,0),goal(8000,3500).single())
         // The account was edited before opening this page.
-        assertEquals(OpeningTargets(7700,2700,2700),goal(7700,2700))
-        assertEquals(OpeningTargets(8500,3500,3500),goal(8500,3500))
-        // Opening debt outside every plan remains in the account.
-        assertEquals(OpeningTargets(9700,2700,2700),goal(10000,2700))
+        assertEquals(OpeningTargets(7700,2700,2700,0),goal(7700,2700).single())
+        assertEquals(listOf(OpeningTargets(8500,3500,3500,0),OpeningTargets(9000,3500,3500,500)),goal(8500,3500))
+        // The same account can mean either 1,000 unplanned after a prior edit or 730 before it.
+        val original=plan.copy(principalMinor=65038)
+        val graph=graph(listOf(original,pool(265483))).copy(bills=listOf(bill(65038)))
+        assertEquals(listOf(OpeningTargets(331251,64768,64768,1000),OpeningTargets(330981,64768,64768,730)),
+            graph.openingTargets(account(331251),original,bill(65038),64768))
     }
 
     @Test fun nextCloseUsesTheVersionInEffectOnThatClosingDay() {

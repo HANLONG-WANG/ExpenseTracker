@@ -40,8 +40,9 @@ internal class WidgetRenderer(private val context:Context) {
         val rv=RemoteViews(context.packageName,resource)
         val art=DesktopArtwork(context,theme)
         val ink=color(when(theme){"journal"->"#354d61";"objects"->"#634b3b";else->"#263d32"})
-        val muted=color(when(theme){"journal"->"#898679";"objects"->"#9c8976";else->"#788577"})
-        val warm=color(when(theme){"journal"->"#ae6657";"objects"->"#b56340";else->"#bc664f"})
+        val muted=color(when(theme){"journal"->"#646052";"objects"->"#805336";else->"#5e6458"})
+        val warm=color(when(theme){"journal"->"#934c3c";"objects"->"#863e22";else->"#973f2c"})
+        val labelInk=if(theme=="objects")color("#653f2c")else muted
         val inner=width-if(theme=="journal"&&wide)44f else 28f
         val mainWidth=if(wide)inner*(if(theme=="journal")1.15f/2 else 1.1f/2.1f)else inner
         fun text(view:Int,value:String,w:Float=inner,size:Float=11f,tint:Int=ink,number:Boolean=false) {
@@ -67,7 +68,7 @@ internal class WidgetRenderer(private val context:Context) {
         // 空白处与金额区总是同一个去处：可用时打开首页，不可用时重新选择账本。
         fun open(target:PendingIntent){for(view in listOf(R.id.widget_root,R.id.widget_balance))rv.setOnClickPendingIntent(view,target)}
         if(s==null||m==null) {
-            text(R.id.widget_header,context.getString(R.string.app_name),size=13f,tint=warm)
+            text(R.id.widget_header,word("余量","ヨハク"),size=13f,tint=warm)
             text(R.id.widget_caption,word("账本不可用","帳簿が利用できません"),mainWidth,12f)
             text(R.id.widget_amount,word("重新选择账本","帳簿を選び直す"),mainWidth,18f)
             open(WidgetConfigurationActivity.pendingIntent(context,id))
@@ -88,8 +89,8 @@ internal class WidgetRenderer(private val context:Context) {
             else->if(wide)s.book.name else "$days · ${s.book.name}"
         }
         if(headerEnd!=null)text(R.id.widget_header_end,headerEnd,inner/2,tint=muted)
-        text(R.id.widget_header,header,if(theme=="journal")mainWidth else if(headerEnd!=null)inner/2 else inner,if(theme=="journal")13f else 11f,if(theme=="journal")warm else if(theme=="objects")color("#8a6a4c")else muted)
-        text(R.id.widget_caption,caption,mainWidth,if(theme=="journal")12f else 11f,if(theme=="objects")color("#8a6a4c")else muted)
+        text(R.id.widget_header,header,if(theme=="journal")mainWidth else if(headerEnd!=null)inner/2 else inner,if(theme=="journal")13f else 11f,if(theme=="journal")warm else labelInk)
+        text(R.id.widget_caption,caption,mainWidth,if(theme=="journal")12f else 11f,labelInk)
         // 还有待付没填金额时，还能花和已超出都只是估计。
         val about=if(m.limitMinor!=null&&m.unknownCount>0)word("约 ","約 ")else ""
         text(R.id.widget_amount,about+money(m.amountMinor),mainWidth,if(wide)38f else 33f,if(over)if(theme=="objects")color("#8f3f2a")else warm else if(theme=="journal")color("#3b5b70")else if(theme=="objects"&&normal)warm else ink,true)
@@ -106,7 +107,6 @@ internal class WidgetRenderer(private val context:Context) {
             text(R.id.widget_daily,if(theme=="journal")if(normal)"$days · $secondLabel ${money(m.dailyMinor)}"else days else "$secondLabel  $secondValue",mainWidth,11f,muted)
         }else {
             val cellWidth=(if(wide)inner-mainWidth else inner)/2-12
-            val labelInk=if(theme=="objects")color("#8a6a4c")else muted
             text(R.id.widget_free_label,firstLabel,cellWidth,11f,labelInk)
             text(R.id.widget_free_value,firstValue,cellWidth,13f,ink,normal||over)
             text(R.id.widget_daily_label,secondLabel,cellWidth,11f,labelInk)
@@ -133,23 +133,27 @@ internal class WidgetRenderer(private val context:Context) {
                 if(templates.isNotEmpty()&&template==null&&!adder) {
                     child.setViewVisibility(R.id.widget_slot,View.INVISIBLE);rv.addView(R.id.widget_templates,child);continue
                 }
-                val name=template?.name?:if(adder)word("＋ 模板","＋ テンプレート")else word("在 app 里创建模板","アプリでテンプレートを作成")
+                val name=template?.name?:if(adder)word("＋ 模板","＋ 追加")else word("新建模板","テンプレートを作成")
                 val amount=template?.amountMinor?.let{Money(Currency.valueOf(template.currency),it).display()}.orEmpty()
                 val issue=template?.let{s.templateIssue(it)}
-                val textWidth=slotWidth-when(theme){"objects"->40;"journal"->20;else->6}
+                // Preserve the name before spending 24dp on the category illustration.
+                val showIcon=theme=="objects"&&template!=null&&issue==null&&art.fitsLabel(name,slotWidth-40,12f)
+                val textWidth=slotWidth-when(theme){"objects"->if(showIcon)40 else 16;"journal"->20;else->6}
                 fun slotText(view:Int,value:String,size:Float,tint:Int,number:Boolean=false) {
-                    child.setImageViewBitmap(view,if(template==null&&!adder&&view==R.id.widget_slot_name)art.paragraph(value,textWidth,size,tint)else art.text(value,textWidth,size,tint,number));child.setContentDescription(view,value)
+                    val empty=template==null&&!adder&&view==R.id.widget_slot_name
+                    val shown=if(empty&&theme=="journal"&&ja&&!art.fitsLabel(value,textWidth,size))"テンプレート\nを作成"else value
+                    child.setImageViewBitmap(view,if(empty)art.paragraph(shown,textWidth,size,tint)else art.text(value,textWidth,size,tint,number));child.setContentDescription(view,value)
                 }
                 slotText(R.id.widget_slot_name,name,if(theme=="journal")15f else 12f,if(issue!=null||adder)muted else ink)
-                slotText(R.id.widget_slot_amount,amount,11f,muted,true)
-                child.setViewVisibility(R.id.widget_slot_amount,if(amount.isEmpty())View.GONE else View.VISIBLE)
+                val subtitle=if(issue==null)amount else listOf(word("编辑","編集"),amount).filter{it.isNotEmpty()}.joinToString(" · ")
+                slotText(R.id.widget_slot_amount,subtitle,11f,if(issue!=null)warm else muted,number=amount.isNotEmpty())
+                child.setViewVisibility(R.id.widget_slot_amount,if(subtitle.isEmpty())View.GONE else View.VISIBLE)
                 if(theme=="magazine"&&index==0)child.setInt(R.id.widget_slot,"setBackgroundColor",android.graphics.Color.TRANSPARENT)
                 if(theme=="objects") {
-                    if(adder)child.setViewVisibility(R.id.widget_slot_icon,View.GONE)
+                    if(!showIcon)child.setViewVisibility(R.id.widget_slot_icon,View.GONE)
                     else child.setImageViewBitmap(R.id.widget_slot_icon,art.category(resolveCategoryIcon(template?.categoryId,s.categories),index))
                 }
                 if(theme=="journal"&&adder)child.setViewVisibility(R.id.widget_slot_check,View.INVISIBLE)
-                if(issue!=null)child.setFloat(R.id.widget_slot,"setAlpha",.45f)
                 val description=if(adder)word("添加记账模板","記録テンプレートを追加")else name+(if(amount.isEmpty())"" else " $amount")+(if(issue==null)"" else word("，需要编辑","、編集が必要です"))
                 child.setContentDescription(R.id.widget_slot,description)
                 child.setOnClickPendingIntent(R.id.widget_slot,action(template?.id?:"",index+1))

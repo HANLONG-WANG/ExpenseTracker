@@ -5,6 +5,12 @@ import com.yohaku.expensetracker.domain.finance.*
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
 
+internal fun FinancialRuleVersion.supportsMinimumPayment():Boolean {
+    val percent=revolving?.percentagePayment?:return false
+    return mode==FinanceMode.CREDIT_LINE&&percent.valid()&&revolving.tierBalanceDate!=null&&
+        billing?.paymentDay in percent.allowedPaymentDays&&unsupportedReason==null&&billing?.shiftWeekend!=null
+}
+
 /** Predict the next contractual minimum. Its interest/principal split needs independent evidence. */
 internal fun LedgerRepository.prepareMinimumPool(state:FinancialReviewState,input:FinancialPredictionInput,
     facts:FinancialPoolFacts,old:FinancialPlanEntity?,protected:List<PoolBillFact>):FinancialPredictionReview {
@@ -18,9 +24,7 @@ internal fun LedgerRepository.prepareMinimumPool(state:FinancialReviewState,inpu
     val payment=rule?.revolving
     val percent=payment?.percentagePayment
     val issues=facts.issues.toMutableList()
-    if(input.mode!=FinanceMode.CREDIT_LINE || percent==null || !percent.valid() ||
-        payment.tierBalanceDate==null || rule.billing?.paymentDay !in percent.allowedPaymentDays ||
-        rule.unsupportedReason!=null || rule.billing?.shiftWeekend==null)issues+="revolving.percentagePayment"
+    if(rule?.supportsMinimumPayment()!=true)issues+="revolving.percentagePayment"
     if(protected.any{it.bill.date !in dates})issues+="pool.retainedDates"
     if(pool.paymentChanges.isNotEmpty() || facts.arrangementFees.isNotEmpty() || input.terms.additionalFees.isNotEmpty())issues+="pool.mergeFeeConfirmation"
     val reductions=facts.payments.map { p->PrincipalChange(LocalDate.parse(p.date),

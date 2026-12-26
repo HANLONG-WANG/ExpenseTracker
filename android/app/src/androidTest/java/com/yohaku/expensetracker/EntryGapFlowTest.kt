@@ -102,6 +102,8 @@ class EntryGapFlowTest {
             change(f.book){it.copy(cardPaymentChoice="INSTALLMENT",cardPaymentPeriods="")}
             ui.runOnIdle{vm.navigate("entry")}
             stops("entry-issue",text("请填写分期次数","分割回数を入力してください"));shot("$theme-$language-entry-periods")
+            fun triggerTop(label:String)=ui.onNodeWithTag("select-trigger-$label").getUnclippedBoundsInRoot().top
+            assertEquals(triggerTop(text("付款账户","支払口座")),triggerTop(text("平台当前付款方式","現在の支払方法")))
             ui.onNodeWithTag("entry-save-template").performScrollTo().performClick();ui.waitForIdle()
             ui.onNodeWithTag("template-save").assertDoesNotExist();ui.onNodeWithTag("entry-issue").assertIsDisplayed()
             // A method the card has no terms for leads to the card's settings.
@@ -124,6 +126,11 @@ class EntryGapFlowTest {
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             ui.runOnIdle{val s=(vm.state.value as AppState.Ready).snapshot!!;vm.startRefund(s,s.eventById.getValue(f.purchase))}
             ui.waitUntil(10000){ui.onAllNodesWithTag("refund-amount").fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+            ui.onNodeWithTag("refund-edit-arrival").performScrollTo().performClick()
+            type("field-"+text("实际到账","実際の入金額")+" · JPY","950")
+            type("field-"+text("退款金额","返金額")+" · JPY","1000")
+            assertEquals("950",vm.entry.value!!.accountAmount)
+            shot("$theme-$language-refund-independent")
             change(f.book){it.copy(amount="",accountAmount="")}
             stops("refund-issue",text("请填写退款金额","返金額を入力してください"));shot("$theme-$language-refund")
             ui.runOnIdle{vm.discardEntry(f.book)}

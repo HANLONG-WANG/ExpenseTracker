@@ -3,6 +3,13 @@ package com.yohaku.expensetracker.ui.features.command
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
@@ -50,19 +57,20 @@ private val bankCommands=listOf("financialRepayment.","financialBorrowing.","fin
     val review=monthly?.month
     val title=when {
         row==null->pageName("command-preview")
-        review!=null->word("${billMonthName(review)}评语","${billMonthName(review)}の振り返り")
+        review!=null->word("${reviewMonthName(review)}评语","${reviewMonthName(review)}の振り返り")
         answer->word("回答","回答")
         row.status=="EXECUTED"&&undo||row.status=="UNDONE"->word("已撤销","取消済み")
         undo&&open->word("撤销这份方案","このプランを取り消す")
         row.status in listOf("EXECUTED","REJECTED")->commandStatus(row.status)
         else->pageName("command-preview")
     }
-    YPageHeader(title,action=if(row==null||answer)null else {{
-        YMenuButton(word("更多","その他"),buildList {
-            if(open&&!suggested)add(YMenuItem(word("重新试算","再試算"),"command-repreview",enabled=!busy){repreview()})
-            if(!undo)add(YMenuItem(word("另存原始方案文件","元のプランファイルを保存"),"command-export-original",enabled=!busy){saveCopy()})
-            if(open&&suggested&&!answer)add(YMenuItem(word("不采用建议","提案を採用しない"),"command-reject",danger=true,enabled=!busy){rejecting=true})
-        },Modifier.testTag("command-menu"))
+    val actions=buildList {
+        if(open&&!suggested)add(YMenuItem(word("重新试算","再試算"),"command-repreview",enabled=!busy){repreview()})
+        if(!undo)add(YMenuItem(word("另存原始方案文件","元のプランファイルを保存"),"command-export-original",enabled=!busy){saveCopy()})
+        if(open&&suggested&&!answer)add(YMenuItem(word("不采用建议","提案を採用しない"),"command-reject",danger=true,enabled=!busy){rejecting=true})
+    }
+    YPageHeader(title,action=if(row==null||answer||actions.isEmpty())null else {{
+        YMenuButton(word("更多","その他"),actions,Modifier.testTag("command-menu"))
     }})
     if(row==null){YProgress();return}
     if(row.status in listOf("EXECUTED","UNDONE")) {
@@ -72,7 +80,19 @@ private val bankCommands=listOf("financialRepayment.","financialBorrowing.","fin
     if(review!=null)MonthlyReviewNote(plan,monthly!!)
     else if(undo)YText(undoTitle(original),17)
     else plan?.let{Column(Modifier.testTag(if(answer)"command-answer"else"command-message"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        if(it.message.isNotBlank())YText(it.message,15,lineHeightMultiplier=1.7f)
+        if(answer){
+            if(it.message.isNotBlank())YText(it.message,15,lineHeightMultiplier=1.7f)
+        }else {
+            val message=it.message.trim()
+            val stop=message.indexOfFirst{c->c in "。！？!?\n"}
+            val first=if(stop<0)message else message.take(stop+1).trimEnd()
+            var expanded by rememberSaveable(planId){mutableStateOf(false)}
+            var clipped by remember(message){mutableStateOf(false)}
+            if(message.isNotEmpty())YText(if(expanded)message else first,15,lineHeightMultiplier=1.7f,
+                maxLines=if(expanded)Int.MAX_VALUE else 2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                onTextLayout={layout->if(!expanded)clipped=layout.hasVisualOverflow})
+            if(clipped || message!=first)YLink(if(expanded)word("收起","閉じる")else word("查看全文","全文を読む"),{expanded=!expanded},Modifier.testTag("command-message-toggle"))
+        }
         it.questions.forEach{q->YText("• $q",13)}
     }}
     if(answer)return
@@ -135,8 +155,8 @@ private val bankCommands=listOf("financialRepayment.","financialBorrowing.","fin
                     when {
                         model==null||blocked!=null||row.status=="FAILED"||model.conflicts.isNotEmpty()->YButton(word("重新试算","再試算"),{repreview()},Modifier.testTag("command-retry"),primary=true,enabled=!busy)
                         steps==0->YButton(word("恢复全部步骤","すべての手順を戻す"),{checks=emptySet();vm.execute{commands.restoreFactSelection(row.planId)}},Modifier.testTag("command-restore-steps"),primary=true,enabled=!busy)
-                        !model.executable->YButton(word("缺少资料，无法执行","情報不足のため実行できません"),{coroutine.launch{attention.bringIntoView()}},main,enabled=!busy)
-                        left.isNotEmpty()->YButton(word("还需确认 ${left.size} 项","あと ${left.size} 件の確認が必要"),{coroutine.launch{anchors.getValue(left.first().key).bringIntoView()}},main,enabled=!busy)
+                        !model.executable->ReviewJump(word("缺少资料，无法执行","情報不足のため実行できません"),{coroutine.launch{attention.bringIntoView()}},main,enabled=!busy)
+                        left.isNotEmpty()->ReviewJump(word("还需确认 ${left.size} 项","あと ${left.size} 件の確認が必要"),{coroutine.launch{anchors.getValue(left.first().key).bringIntoView()}},main,enabled=!busy)
                         undo->YButton(word("撤销整份方案","プラン全体を取り消す"),run,main,primary=true,danger=true,enabled=!busy)
                         else->YButton(word("执行 $steps 步","$steps 件を実行"),run,main,primary=true,enabled=!busy)
                     }
@@ -162,6 +182,22 @@ private class CheckState(val required:List<ConfirmationRequirement>,val checks:S
         val index=required.filter{r->model.batches.none{it.requirement==r}}.indexOf(requirement)
         if(saved!=null)YText(text,13,color=LocalYohaku.current.warm)
         else YToggle(text,requirement.key in checks,{onCheck(requirement.key,it)},Modifier.bringIntoViewRequester(anchors.getValue(requirement.key)).testTag("command-check-$index"),enabled=enabled)
+    }
+}
+
+/** A jump to the outstanding check, visually distinct from both rejecting and executing a plan. */
+@Composable private fun ReviewJump(label:String,onClick:()->Unit,modifier:Modifier,enabled:Boolean) {
+    val t=LocalYohaku.current
+    val surface=when(t.id){
+        "magazine"->Modifier.drawBehind{drawLine(t.accent,Offset(0f,size.height),Offset(size.width,size.height),2.dp.toPx())}
+        "journal"->Modifier.background(t.accent.copy(alpha=.12f)).drawBehind{drawLine(t.accent,Offset.Zero,Offset(0f,size.height),3.dp.toPx())}
+        else->Modifier.background(t.soft,RoundedCornerShape(16.dp))
+    }
+    val color=if(enabled)t.accent else t.muted
+    Row(modifier.then(surface).clickable(enabled=enabled,role=Role.Button,onClick=onClick).heightIn(min=46.dp).padding(horizontal=10.dp,vertical=8.dp),
+        horizontalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
+        YIcon("locate",Modifier.size(18.dp),color)
+        YText(label,if(t.id=="journal")14 else 13,color=color,bold=true,lineHeightMultiplier=1.35f)
     }
 }
 
@@ -195,7 +231,7 @@ private class CheckState(val required:List<ConfirmationRequirement>,val checks:S
         val shown=changed.filter{it.type in setOf("balance","budget","creditLimit","bill","activityBalance","budgetSetting")&&commandSummaryChanged(it)}
         shown.take(6).forEach{EffectSummary(it,s,model)}
         if(changed.isEmpty())YText(word("账本里的数字不变","帳簿の数値は変わりません"),13)
-        context.referenceRates.forEach{rate->YText(word("按 1 ${rate.base} = ${rate.rate} ${rate.quote} 估算 · ${rate.date}","1 ${rate.base} = ${rate.rate} ${rate.quote} で概算・${rate.date}"),12,color=LocalYohaku.current.muted)}
+        CommandEstimates(model.net,s,model)
         val rest=changed.size-minOf(shown.size,6)
         if(model.net.isNotEmpty())YLink(if(rest>0&&shown.isNotEmpty())word("另有 $rest 项","ほか $rest 件")else word("逐项核对","項目ごとに確認"),onDetails,Modifier.testTag("command-net-details"),arrow=true)
     }
@@ -219,7 +255,7 @@ private class CheckState(val required:List<ConfirmationRequirement>,val checks:S
     CommandSection(word("要注意什么","注意すること"),"command-risks",modifier,warning=true) {
         accepted.forEach{toggles.Row(it,model,numbered=accepted.size>1)}
         CommandRiskNotices(notices,s,model)
-        unknown.forEach{YText(commandIssue(it),13,color=LocalYohaku.current.warm)}
+        unknown.forEach{FinancialIssueRow(it,commandIssue(it),13)}
         if(permanent.isNotEmpty())Column(Modifier.testTag("command-permanent"),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             YText(word("这些步骤执行后不能撤销","実行後に取り消せない手順"),13,bold=true)
             permanent.forEach{(index,step)->YText(commandStepName(index+1,step.command)+"\n"+(if(LocalLanguage.current=="ja")step.undo.ja else step.undo.zh),12)}
@@ -234,7 +270,7 @@ private class CheckState(val required:List<ConfirmationRequirement>,val checks:S
     CommandSection(word("步骤 ${model.steps.size}","手順 ${model.steps.size}"),"command-steps") {
         Column(verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
             model.steps.forEachIndexed{index,step->key(step.stepId) {
-                var open by rememberSaveable(step.stepId){mutableStateOf(model.steps.size==1)}
+                var open by rememberSaveable(step.stepId){mutableStateOf(false)}
                 val targets=step.targets.distinct()
                 val note=if(targets.size==1)resolveName(targets.single(),s,model).takeIf{it!=unnamed}.orEmpty()else if(targets.isNotEmpty())word("${targets.size} 项","${targets.size} 件")else ""
                 val passing=step.risks.filterNot{it.copy(requiresConfirmation=false) in finalRisks||it.requiresConfirmation||it.detail in step.missing}

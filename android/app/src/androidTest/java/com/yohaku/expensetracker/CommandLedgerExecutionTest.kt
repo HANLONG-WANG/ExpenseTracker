@@ -507,12 +507,15 @@ class CommandLedgerExecutionTest {
         val purchase=r.saveEntry(book,EntryDraft(accountId=bank,categoryId=category,amount="5000",date="2026-11-02"))
         cycle(book,listOf(
             step("transfer","entry.create","""{"kind":"TRANSFER","account":"$bank","toAccount":"$cash","amount":{"currency":"JPY","minor":3000},"toAmount":{"currency":"JPY","minor":2900},"fromConfirmed":true,"toConfirmed":true,"feeAmount":{"currency":"JPY","minor":100},"feePosition":"INCLUDED_FROM"}"""),
-            step("refund","entry.create","""{"kind":"REFUND","originalEvent":"$purchase","amount":{"currency":"JPY","minor":1000}}"""),
+            step("refund","entry.create","""{"kind":"REFUND","originalEvent":"$purchase","amount":{"currency":"JPY","minor":1000},"accountAmount":{"currency":"JPY","minor":950}}"""),
             step("foreign","entry.create","""{"account":"$bank","category":"$category","amount":{"currency":"USD","minor":1000},"accountAmount":{"currency":"JPY","minor":1500}}"""),
             step("actual","entry.confirmActual","""{"targets":{"select":{"currency":"USD","kind":"EXPENSE"}},"set":{"accountAmount":{"currency":"JPY","minor":1550},"settlementConfirmed":true}}"""),
             step("edit","entry.update","""{"targets":{"ids":["$purchase"]},"set":{"amount":{"currency":"JPY","minor":5500},"note":"修改金额","date":"2026-11-01"}}"""))) {m,s->
             assertEquals(100L,s.expenseComponents.single().amountMinor);assertEquals(2900L,s.balance(s.accounts.single{it.id==cash}))
-            assertEquals(1000L,s.visibleEvents.single{it.kind=="REFUND"}.amountMinor);assertEquals(1550L,s.settlements.single{it.eventId==s.events.single{e->e.currency=="USD"}.id}.accountMinor)
+            val refund=s.visibleEvents.single{it.kind=="REFUND"}
+            assertEquals(1000L,refund.amountMinor);assertEquals(950L,refund.baseMinor)
+            assertEquals(950L,s.settlements.single{it.eventId==refund.id}.accountMinor)
+            assertEquals(1550L,s.settlements.single{it.eventId==s.events.single{e->e.currency=="USD"}.id}.accountMinor)
             assertEquals("修改金额",s.events.single{it.id==purchase}.note);assertTrue(m.net.any{it.type=="entryDetails"})
         }
     }

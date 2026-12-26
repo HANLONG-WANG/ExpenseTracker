@@ -3,6 +3,24 @@ package com.yohaku.expensetracker.data.command
 import com.yohaku.expensetracker.data.repository.*
 import kotlinx.serialization.json.*
 
+/** The stored total of a deferred purchase can be a principal-only placeholder.
+ * Keep the original fields for replay and undo. Hide only the unavailable prediction in display projections. */
+internal fun JsonObject.commandBillDisplayFacts():JsonObject {
+    if("predictedTotalMinor" !in this && "predictedFeeMinor" !in this)return this
+    val basis=when(val raw=this["basisJson"]){
+        is JsonObject->raw
+        is JsonPrimitive->raw.contentOrNull?.let{commandJson.parseToJsonElement(it) as? JsonObject}
+        else->null
+    }
+    if(basis?.get("additionalFeeUnknown")!=JsonPrimitive(true) && this["predictedFeeUnknown"]!=JsonPrimitive(true))return this
+    return JsonObject(mapValues{(key,value)->if(key=="predictedTotalMinor" || key=="predictedFeeMinor")JsonNull else value})
+}
+
+internal val JsonObject.commandBillConfirmed:Boolean get() =
+    this["confirmed"]?.jsonPrimitive?.booleanOrNull ?: (this["confirmedTotalMinor"]?.jsonPrimitive?.longOrNull!=null)
+internal fun JsonObject.commandBillTotal():JsonElement =
+    (if(commandBillConfirmed)this["confirmedTotalMinor"] else commandBillDisplayFacts()["predictedTotalMinor"])?:JsonNull
+
 /** Comparison projection only. Never pass this result to a domain write operation. Business
  * revisions, actual appliedAt/observedAt and source dates are deliberately retained. */
 internal fun commandFinanceFacts(value:JsonElement):JsonElement=when(value) {

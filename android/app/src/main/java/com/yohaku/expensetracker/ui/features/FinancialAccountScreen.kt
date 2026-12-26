@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -30,6 +32,7 @@ import kotlinx.serialization.encodeToString
     val tab=destination.path
     // Reached from the overview, so Back returns there instead of leaving the account.
     var fromOverview by rememberSaveable(account.id){mutableStateOf(false)}
+    var revealToDo by remember(account.id){mutableStateOf(false)}
     var pageReturn by rememberSaveable(s.book.id,account.id){mutableStateOf("manage")}
     var selectedPlan by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).planId)}
     var selectedPeriod by rememberSaveable(s.book.id,account.id){mutableStateOf(FinancialDestination.from(initialTab).periodId)}
@@ -175,12 +178,19 @@ import kotlinx.serialization.encodeToString
         FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?:ruleSourceDate?.let{FinancialRuleVersion("",s.book.id,account.id,mode,it,if(account.currency=="CNY")"Asia/Shanghai" else "Asia/Tokyo")},vm,{editMode=null;ruleSourceDate=null},onLimits={openRuleLimits(mode.name)});return@content}
     if(tab=="overview") {
         fun openTask(target:String){fromOverview=true;navigate(target)}
+        val toDo=remember{BringIntoViewRequester()}
+        LaunchedEffect(revealToDo){
+            if(revealToDo){withFrameNanos{};toDo.bringIntoView();revealToDo=false}
+        }
         FinancialAccountOverview(s,account,finance,vm,{month->statementMonth=month;openTask("statement")},{movementTarget=vm.repository.json.encodeToString<RepaymentAnchor>(it);movement="repay-anchor"},
             {openTask("plans")},onRecord,{navigate("manage/contracts",returnTo="overview")},onAll,onRisk,
-            {debtReason=it},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")})
+            {debtReason=it},{reconciliationPlan=it},{e->if(s.repayments.any{it.eventId==e.id}){movementTarget=e.id;movement="repay-edit"}else onRecord(e)},{navigate("manage/limits",returnTo="overview")},
+            onPeriod={bill->openTask("plans/${bill.planId}/${bill.id}");periodReturn="overview"},toDoModifier=Modifier.bringIntoViewRequester(toDo))
         FinancialDraftList(s,account,vm,{resumedDraft=vm.repository.json.encodeToString(it)},onOpen={navigate("manage/drafts",returnTo="overview")})
     }else if(tab=="statement") {
-        FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},onRepayDate={movementTarget=it;movement="repay-date"},onToDo={navigate("overview")})
+        FinancialStatements(s,account,finance,vm,statementMonth,{statementMonth=it},{navigate("plans")},{batchDate=it},
+            onPeriod={id->val bill=finance.bills.first{it.id==id};navigate("plans/${bill.planId}/$id");periodReturn="statement"},
+            onRepayDate={movementTarget=it;movement="repay-date"},onToDo={revealToDo=true;navigate("overview")},onRecord=onRecord)
     }else if(tab=="manage/limits") {
         if(limitRuleReturn!=null)YButton(word("返回计算规则","計算条件へ戻る"),{returnFromLimits()},Modifier.testTag("finance-return-rule"))
         CreditLimitSection(s,account,finance,vm,onRecord)
@@ -197,9 +207,10 @@ import kotlinx.serialization.encodeToString
                 }
                 if(rule==null)YText(word("未设置","未設定"),t.type.body,color=t.muted)
                 else {
-                    billingSummary(rule.billing)?.let{YText(it,t.type.body)}
-                    YText(word("${rule.effectiveFrom} 起","${rule.effectiveFrom} から"),t.type.label,color=t.muted,number=true)
-                    FinancialReadiness(rule.readiness())
+                    val summary=billingSummary(rule.billing)?:rule.loanMethod?.let{financeLabel(it.name)}
+                        ?:rule.revolving?.method?.let{financeLabel(it.name)}
+                    summary?.let{YText(it,t.type.body)}
+                    FinancialReadiness(rule.readiness()){ {ruleSourceDate=null;editMode=mode.name} }
                     finance.repeatedRuleDeviation(rule.id)?.let{deviation->
                         val label=when(deviation.amount){ComparedAmount.FEE->word("费用","手数料");ComparedAmount.PRINCIPAL->word("本金","元金");ComparedAmount.TOTAL->word("合计","合計")}
                         val amount=(if(deviation.minor>0)"+"else "")+Money(currency,deviation.minor).display()
@@ -211,13 +222,12 @@ import kotlinx.serialization.encodeToString
             }
         }
         UndoRuleStart(vm,s.book.id,account.id)
-        if(account.type==AccountType.LOAN.name)YLink(word("有规则说明页？让云端帮忙填写","条件の説明ページがあれば、クラウドで入力"),{vm.navigate("command-submit")},Modifier.testTag("finance-rule-cloud"),arrow=true)
+        if(account.type==AccountType.LOAN.name)YLink(word("上传还款规则，由云端填写","返済条件をアップロードしてクラウドで入力"),{vm.navigate("command-submit")},Modifier.testTag("finance-rule-cloud"),arrow=true)
         val versions=rules+finance.storedRules.filter{it.accountId==account.id&&it.mode==BILLING_BASE}
         if(versions.isNotEmpty()) {
             YDisclosure(word("历史版本","過去のバージョン"),history,{history=!history},summary=word("${versions.size} 个","${versions.size} 件"),toggleTag="finance-rule-history") {
             versions.sortedWith(compareBy<FinancialRuleEntity>{it.mode}.thenByDescending{it.version}).forEach{version->Panel {
-                YText(financeLabel(version.mode)+" · "+word("第${version.version}版","第${version.version}版"),LocalYohaku.current.type.body)
-                YText(word("${version.effectiveFrom} 起","${version.effectiveFrom} から"),LocalYohaku.current.type.label,number=true)
+                YText(financeLabel(version.mode)+" · "+word("${version.effectiveFrom} 起","${version.effectiveFrom} から"),LocalYohaku.current.type.body)
                 if(version.mode!=BILLING_BASE) {
                     FinancialReadiness(version.definition().readiness())
                     YText(financeLabel(finance.ruleValidationStatus(version.id)),LocalYohaku.current.type.label)
@@ -225,8 +235,9 @@ import kotlinx.serialization.encodeToString
                 YLink(if(historyVersion==version.id)word("收起","閉じる")else word("查看条件","条件を見る"),{historyVersion=if(historyVersion==version.id)null else version.id},Modifier.testTag("finance-rule-version-${version.id}"))
                 if(historyVersion==version.id) {
                     val definition=version.definition()
+                    RecordFacts(listOf(word("版本","バージョン") to version.version.toString(),word("时区","タイムゾーン") to definition.zoneId))
                     definition.billingBaseId?.let{id->YText(word("沿用账户的账单日设置","口座の締日設定を使用")+" · "+word("第${finance.storedRules.single{it.id==id}.version}版","第${finance.storedRules.single{it.id==id}.version}版"),LocalYohaku.current.type.label)}
-                    FinancialRuleFacts(definition,s,finance.bills)
+                    FinancialRuleFacts(definition,s,finance.bills,history=true)
                     BillingExample(definition.billing,definition.effectiveFrom)
                     val saved by produceState<String?>(null,version.id){value=vm.repository.db.commandDao().source("local-rule:${version.id}")?.planId}
                     saved?.let{id->YLink(word("撤销这次保存","この保存を取り消す"),{vm.execute{
@@ -344,7 +355,7 @@ import kotlinx.serialization.encodeToString
     poolTarget?.let{id->FinancialPoolEditor(s,account,finance,finance.plans.firstOrNull{it.id==id},vm,{poolTarget=null;batchDate=batchPoolReturn;batchPoolReturn=null;arrangementPlan=arrangementReturn;arrangementReturn=null;poolPaymentPlan=poolPaymentReturn;poolPaymentReturn=null},{bill->poolBillReturn=id;poolTarget=null;confirming=bill},onRule={poolTarget=null;navigate("rules",returnTo="plans");editMode=(if(account.type==AccountType.CREDIT.name)FinanceMode.REVOLVING else FinanceMode.CREDIT_LINE).name})}
     poolPaymentPlan?.let{id->finance.plans.firstOrNull{it.id==id&&it.active&&it.origin=="POOL"}?.let{plan->FinancialPoolPaymentEditor(s,account,finance,plan,vm,{poolPaymentPlan=null},{poolPaymentReturn=id;poolPaymentPlan=null;poolTarget=id},{bill->poolPaymentReturn=id;poolPaymentPlan=null;confirming=bill})}}
     reconciliationPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{plan->FinancialReconciliationEditor(s,account,finance,plan,vm,{reconciliationPlan=reconciliationParents.lastOrNull();reconciliationParents=reconciliationParents.dropLast(1)},{bill->reconciliationReturn=id;reconciliationPlan=null;confirming=bill},{parent->reconciliationParents=reconciliationParents+id;reconciliationPlan=parent})}}
-    arrangementPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialArrangementEditor(s,account,finance,it,vm,{arrangementPlan=null},{pool->arrangementReturn=id;arrangementPlan=null;poolTarget=pool},{bill->arrangementReturn=id;arrangementPlan=null;confirming=bill})}}
+    arrangementPlan?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialArrangementEditor(s,account,finance,it,vm,{arrangementPlan=null},{pool->arrangementReturn=id;arrangementPlan=null;poolTarget=pool},{bill->arrangementReturn=id;arrangementPlan=null;confirming=bill},{arrangementPlan=null;recalculate(it)})}}
     planHistory?.let{id->finance.plans.firstOrNull{it.id==id}?.let{FinancialPlanHistory(it,vm,{planHistory=null},{planId->planHistory=null;val source=tab;navigate("plans");selectedPlan=planId;if(source=="manage/history")planReturn=source})}}
     movement?.let{kind->
         if(kind in listOf("borrow","opening"))FinancialBorrowingEditor(s,account,vm,{movement=null},kind=="opening",finance.contracts.firstOrNull{it.id==movementTarget},onRules={movement=null;navigate("rules",returnTo="manage/contracts");editMode=FinanceMode.CREDIT_LINE.name})
@@ -380,13 +391,32 @@ import kotlinx.serialization.encodeToString
 
 @Composable internal fun FinancialBillFacts(bill:FinancialBillEntity,currency:Currency,showAmountStatus:Boolean=true) {
     val t=LocalYohaku.current
-    val unknown=word("未知","不明")
-    fun money(value:Long?)=value?.let{Money(currency,it).display()}
     YText(word("第${bill.number}期","第${bill.number}回")+" · "+bill.date,t.type.body,number=true)
     if(showAmountStatus)YText(if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测","予測"),t.type.label,color=t.accent)
+    FinancialBillAmounts(bill,currency)
+}
+
+@Composable internal fun FinancialBillAmounts(bill:FinancialBillEntity,currency:Currency) {
+    val unknown=word("未知","不明")
+    fun money(value:Long?)=value?.let{Money(currency,it).display()}
     RecordFacts(listOfNotNull(word("合计","合計") to (if(bill.hasUnknownPredictedFee())word("未知（手续费没填）","不明（手数料未入力）")else Money(currency,bill.totalMinor).display()),
         word("本金","元金") to (money(bill.principalMinor)?:unknown),word("息费","利息・手数料") to (money(bill.feeMinor)?:unknown),
-        bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来的预测","元の予測") to money(it)+bill.predictedDate?.let{d->" · "+d}.orEmpty()}))
+        bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来的预测","元の予測") to (if(bill.predictedFeeWasUnknown())unknown else money(it))+bill.predictedDate?.let{d->" · "+d}.orEmpty()}))
+}
+
+/** A deferred purchase with no reported fee has only a principal estimate, not a bill total. */
+internal fun FinancialBillEntity.confirmationDraft(currency:Currency):KnownBillDraft {
+    fun amount(value:Long?)=value?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()
+    val unknownFee=hasUnknownPredictedFee()
+    return KnownBillDraft(date,amount(totalMinor.takeUnless{unknownFee}),amount(principalMinor),amount(feeMinor.takeUnless{unknownFee}),paymentAccountId)
+}
+
+internal fun KnownBillDraft.withConfirmationTotal(currency:Currency):KnownBillDraft {
+    if(total.isNotBlank())return this
+    val principalMinor=principal.minorOrNull(currency)?:return this
+    val feeMinor=fee.minorOrNull(currency)?:return this
+    if(principalMinor>Long.MAX_VALUE-feeMinor)return this
+    return copy(total=Money(currency,principalMinor+feeMinor).decimal.toPlainString())
 }
 
 @Composable internal fun FinancialBillConfirmationEditor(s:BookSnapshot,accountId:String,bill:FinancialBillEntity,currency:Currency,vm:AppViewModel,onClose:()->Unit,initial:KnownBillDraft?=null) {
@@ -395,9 +425,10 @@ import kotlinx.serialization.encodeToString
 
 @Composable private fun FinancialBillConfirmationEditorContent(s:BookSnapshot,bill:FinancialBillEntity,currency:Currency,vm:AppViewModel,onClose:()->Unit,initial:KnownBillDraft?) {
     val draftSession=requireNotNull(LocalFinancialDraft.current)
-    fun amount(value:Long?)=value?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()
-    var encoded by financialField("encoded"){vm.repository.json.encodeToString(initial?:KnownBillDraft(bill.date,amount(bill.totalMinor),amount(bill.principalMinor),amount(bill.feeMinor),bill.paymentAccountId))}
+    var encoded by financialField("encoded"){vm.repository.json.encodeToString(initial?:bill.confirmationDraft(currency))}
     val draft=remember(encoded){vm.repository.json.decodeFromString<KnownBillDraft>(encoded)}
+    val targets=remember{FormTargets()}
+    val edit=targets.returnToField{vm.financialBillReview.value=null}
     var date by remember{mutableStateOf<YDateSelection?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val review by vm.financialBillReview.collectAsStateWithLifecycle()
@@ -423,17 +454,34 @@ import kotlinx.serialization.encodeToString
             val beforeOutstanding=s.billOutstanding(r.original)
             val afterOutstanding=s.billOutstanding(r.bill)
             val paid=beforeOutstanding.paidPrincipalMinor!=0L||beforeOutstanding.paidFeeMinor!=0L
-            fun change(before:Long,after:Long)=if(before==after)Money(currency,after).display()else Money(currency,before).display()+" → "+Money(currency,after).display()
+            @Composable fun change(before:Long?,after:Long?)=if(before==after)financialAmount(currency,after)else financialAmount(currency,before)+" → "+financialAmount(currency,after)
             YText(word("第${r.bill.number}期","第${r.bill.number}回")+" · "+if(r.original.date==r.bill.date)r.bill.date else r.original.date+" → "+r.bill.date,t.type.body,number=true)
-            YText(change(r.original.totalMinor,r.bill.totalMinor),t.type.section+4,Modifier.testTag("finance-bill-total"),number=true)
+            val total=change(r.original.totalMinor.takeUnless{r.original.hasUnknownPredictedFee()},r.bill.totalMinor)
+            YText(total,t.type.section+4,Modifier.testTag("finance-bill-total"),number=true)
             val unset=word("未定","未定")
             fun bank(id:String?)=s.accounts.firstOrNull{it.id==id}?.name?:unset
-            RecordFacts(listOfNotNull((word("扣掉已还后的待付","返済済みを引いた未払額") to change(beforeOutstanding.totalMinor,afterOutstanding.totalMinor)).takeIf{paid},
+            RecordFacts(listOfNotNull((word("扣掉已还后的待付","返済済みを引いた未払額") to change(beforeOutstanding.knownTotalMinor,afterOutstanding.knownTotalMinor)).takeIf{paid&&beforeOutstanding.knownTotalMinor!=afterOutstanding.knownTotalMinor},
                 (word("本金","元金") to financialAmount(currency,r.original.principalMinor)+" → "+financialAmount(currency,r.bill.principalMinor)).takeIf{r.original.principalMinor!=r.bill.principalMinor},
                 (word("息费","利息・手数料") to financialAmount(currency,r.original.feeMinor)+" → "+financialAmount(currency,r.bill.feeMinor)).takeIf{r.original.feeMinor!=r.bill.feeMinor},
                 (word("付款账户","引落口座") to bank(r.original.paymentAccountId)+" → "+bank(r.bill.paymentAccountId)).takeIf{r.original.paymentAccountId!=r.bill.paymentAccountId}))
             if(paid&&afterOutstanding.totalMinor<0)ReviewWarning(word("改后会多付 ${Money(currency,-afterOutstanding.totalMinor).display()}。已经付的钱不会撤销，请另外核对退款或抵扣。","変更後は ${Money(currency,-afterOutstanding.totalMinor).display()} の過払いになります。支払済みの分は取り消されないため、返金・充当を別途確認してください。"))
-            ConfirmationImpactFacts(r.kind,r.periods,r.issues-"plan.retainedBillExceedsPrincipal",r.retainedFacts,currency)
+            ConfirmationImpactFacts(r.kind,r.periods,r.issues-"plan.retainedBillExceedsPrincipal",r.retainedFacts,currency){code->
+                when(code) {
+                    "plan.confirmedPrincipal","plan.overduePrincipal"->if(r.bill.principalMinor==null)({edit("principal-${draft.calendarId}")})else null
+                    "plan.clearedExceedsBill"->{ {edit("principal-${draft.calendarId}")} }
+                    "plan.billBeforeSource","plan.paymentBeforeAccrualEnd","plan.billDateOrder"->{ {edit("date-${draft.calendarId}")} }
+                    else->null
+                }
+            }
+            FinancialFullDetails("finance-bill-basis",word("查看完整依据","根拠をすべて見る")) {
+                FinancialBillFacts(r.bill,currency)
+                RecordFacts(listOfNotNull(
+                    word("付款账户","引落口座") to bank(r.bill.paymentAccountId),
+                    (word("已还本金","返済元金") to financialAmount(currency,beforeOutstanding.paidPrincipalMinor)).takeIf{paid},
+                    (word("已付息费","支払済み利息・手数料") to financialAmount(currency,beforeOutstanding.paidFeeMinor)).takeIf{paid},
+                    (word("扣掉已还后的待付","返済済みを引いた未払額") to financialAmount(currency,afterOutstanding.knownTotalMinor)).takeIf{paid}
+                ))
+            }
             r.updates.filter{"plan.retainedBillExceedsPrincipal" in it.issues}.forEach{
                 RetainedIssue(s,r.before.finance,it.plan,it.amounts,vm,bill.date){date->vm.financialBillReview.value=null;openingDate=date}
             }
@@ -448,25 +496,27 @@ import kotlinx.serialization.encodeToString
     }
     YSheet(word("平台账单金额","返済先の請求額"),{vm.financialBillReview.value=null;onClose()},action={FinancialDraftMenu()}) {
         FinancialDraftNotice()
-        val targets=remember{FormTargets()}
-        val split=listOf(draft).splits(currency).single()
-        val gaps=periodGaps(listOf(draft),listOf(split),null,null,currency)
-        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual",split,currency,targets)
+        val input=draft.withConfirmationTotal(currency)
+        val split=listOf(input).splits(currency).single()
+        val gaps=periodGaps(listOf(input),listOf(split),null,null,currency)
+        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual",split,currency,targets,
+            totalPlaceholder=if(input.total.isNotBlank())splitPlaceholder(input.total.minorOrNull(currency),currency,required=true)
+                else if(split.principal!=null)word("填写本期金额或息费","今回の金額または利息・手数料を入力")else null)
         SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             FormGapHint(gaps,targets)
-            YButton(word("预览","確認する"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency,split))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
+            YButton(word("预览","確認する"),{vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency,split))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
         }}
     }
 }
 
-@Composable internal fun ConfirmationImpactFacts(kind:String,periods:List<ConfirmationPeriodImpact>,issues:List<String>,retained:List<ConfirmationRetainedFact>,currency:Currency) {
+@Composable internal fun ConfirmationImpactFacts(kind:String,periods:List<ConfirmationPeriodImpact>,issues:List<String>,retained:List<ConfirmationRetainedFact>,currency:Currency,actions:FinancialIssueActions={null}) {
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:"—"
-    YText(financialIssueName(kind),15)
+    FinancialIssueRow(kind,size=15,warning=kind.startsWith("plan."),onFix=actions(kind))
     if(kind=="rule.impact"){
-        RuleImpactRows(periods,issues,retained,currency)
+        RuleImpactRows(periods,issues,retained,currency,actions)
         return
     }
-    issues.filter{it!=kind}.forEach{YText(confirmationReason(it),12,color=LocalYohaku.current.warm)}
+    issues.filter{it!=kind}.forEach{FinancialIssueRow(it,confirmationReason(it),12,onFix=actions(it))}
     periods.forEach{p->
         RecordFacts(listOf((p.planName+" · "+(p.previousDate?.let{"$it → "}.orEmpty())+p.date+" · "+word("第${p.number}期","第${p.number}回")) to confirmationReason(p.reason),
             word("合计","合計") to (amount(p.previousMinor)+" → "+amount(p.nextMinor))))
@@ -478,5 +528,5 @@ import kotlinx.serialization.encodeToString
 
 @Composable internal fun confirmationReason(code:String):String {
     val issue=FinancialPlanImpactIssue.entries.firstOrNull{it.name==code}
-    return if(issue!=null)planImpactIssue(issue)else if(code.startsWith("CARD_"))attentionLabel(code)else financialIssueName(code)
+    return if(issue!=null)planImpactIssue(issue)else if(code.startsWith("CARD_"))attentionLabel(code)else financialIssueTitle(code)
 }

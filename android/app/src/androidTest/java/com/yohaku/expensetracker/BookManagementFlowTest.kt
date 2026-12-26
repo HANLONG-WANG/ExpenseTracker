@@ -93,7 +93,8 @@ class BookManagementFlowTest {
                 tap("book-menu-$b");tap("book-trash-$b");tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.books?.singleOrNull()?.deletedAt!=null}
                 tap("analysis-tab-trash")
-                tap("book-purge-$b")
+                ui.onNodeWithTag("book-purge-$b").assertDoesNotExist()
+                tap("book-menu-$b");shot("$theme-$language-purge-menu");tap("book-purge-$b")
                 assertNotNull(repo.dao.storedBook(b)) // Preview itself never deletes.
                 tap("confirm-book-operation")
                 ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.books?.isEmpty()==true&&!vm.busy.value}

@@ -22,7 +22,13 @@ class EntryGapsTest {
         val rule=FinancialRuleVersion(id="single",bookId="b",accountId="card",mode=FinanceMode.SINGLE,effectiveFrom="2026-10-01",zoneId="Asia/Tokyo",
             billing=BillingRule(closingDay=31,closingDayInCurrentBill=true,paymentMonthOffset=1,paymentDay=27,paymentAccountId="bank",shiftWeekend=true))
         val ready=s.copy(cardRules=listOf(FinancialRuleEntity("b","single","card","SINGLE",1,"2026-10-01",Json.encodeToString(rule),1)))
-        assertEquals(CardPaymentGap.MONTH,gap("DEFERRED",ready));assertNull(gap("DEFERRED",ready){copy(cardPaymentMonth="2026-12")})
+        assertEquals(CardPaymentGap.MONTH,gap("DEFERRED",ready))
+        assertEquals(CardPaymentGap.MONTH,gap("DEFERRED",ready){copy(cardPaymentMonth="2026-10")})
+        assertNull(gap("DEFERRED",ready){copy(cardPaymentMonth="2027-12")})
+        val sameMonth=rule.copy(billing=BillingRule(10,true,0,25,"bank"))
+        val earlyClose=ready.copy(cardRules=listOf(ready.cardRules.single().copy(json=Json.encodeToString(sameMonth))))
+        assertNull(gap("DEFERRED",earlyClose){copy(cardPaymentMonth="2026-10")})
+        assertEquals(CardPaymentGap.MONTH,gap("DEFERRED",earlyClose){copy(date="2026-10-11",cardPaymentMonth="2026-10")})
     }
     @Test fun treatAndFeeNameTheFirstMissingValue() {
         val treat=EntryDraft(activityId="a",treatEnabled=true)

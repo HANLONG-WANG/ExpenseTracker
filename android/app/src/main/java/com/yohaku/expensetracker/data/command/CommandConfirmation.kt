@@ -149,7 +149,15 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
         val planIds=plans.map{it.id}.toSet()
         for(bill in f.bills.filter{it.planId in planIds})add("bill",bill.id,JsonObject(row(encoded(bill),setOf("revision","confirmedAt"))+mapOf(
             "confirmed" to JsonPrimitive(bill.confirmed),"currency" to JsonPrimitive(plans.first{it.id==bill.planId}.currency))))
-        for(v in f.validations.filter{v->f.rules.any{it.id==v.ruleVersionId&&it.accountId in accounts}})add("ruleValidation",v.id,JsonObject(row(encoded(v))+("currency" to JsonPrimitive(s.accounts.first{a->f.rules.any{it.id==v.ruleVersionId&&it.accountId==a.id}}.currency))))
+        for(v in f.validations.filter{v->f.rules.any{it.id==v.ruleVersionId&&it.accountId in accounts}}) {
+            val currency=s.accounts.first{a->f.rules.any{it.id==v.ruleVersionId&&it.accountId==a.id}}.currency
+            val unknown=f.bills.any{it.id==v.billId && it.predictedFeeWasUnknown()}
+            add("ruleValidation",v.id,buildJsonObject{
+                row(encoded(v)).forEach{(key,value)->put(key,value)}
+                put("currency",currency)
+                if(unknown){put("totalDifferenceMinor",JsonNull);put("feeDifferenceMinor",JsonNull)}
+            })
+        }
         for(c in f.contracts.filter{it.accountId in accounts}) {
             add("contract",c.id,row(encoded(c)))
             add("contractBalance",c.id,buildJsonObject{put("name",c.name);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingMinor",s.contractRemaining(f,c))})
@@ -168,7 +176,8 @@ internal class CommandRun(val ledger:LedgerRepository,val bookId:String,val cont
             val steps=cash.steps.filter{it.item.accountId==a.id||unassigned(it.item)&&it.item.sourceId==a.id}.map{step->
                 val value=encoded(step).jsonObject
                 val item=buildJsonObject {
-                    value.getValue("item").jsonObject.filterKeys{it!="id"}.forEach{(k,v)->put(k,v)}
+                    // Keep local navigation targets out of the cash forecast and its change comparison.
+                    value.getValue("item").jsonObject.filterKeys{it!="id"&&it!="stalePlanIds"&&it!="ruleStartMode"}.forEach{(k,v)->put(k,v)}
                     put("accountCurrency",a.currency)
                     if(step.item.kind=="REQUEST")put("requestId",step.item.id.removePrefix("request:"))
                     if(step.item.kind=="BILL")put("billId",step.item.id.removePrefix("bill:"))

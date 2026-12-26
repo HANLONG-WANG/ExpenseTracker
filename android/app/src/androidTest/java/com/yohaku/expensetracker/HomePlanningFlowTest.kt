@@ -68,6 +68,12 @@ class HomePlanningFlowTest {
             val known=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertEquals(25000L,known.budgetProjection("2026-10").fundReserveMinor)
             assertEquals(184000L,known.balance(known.accounts.single()))
+            val missingAccount=if(language=="ja")"確保元の口座が未指定"else"预留未指定账户"
+            ui.waitUntil(10000){ui.onAllNodesWithText(missingAccount,substring=true).fetchSemanticsNodes().size==2}
+            known.reserves.forEach{reserve->
+                ui.onNodeWithTag("outlook-attention-reserve:${reserve.id}").assertHasClickAction()
+                    .assert(hasText(reserve.name,substring=true) and hasText(missingAccount,substring=true))
+            }
             shot("$theme-$language-known")
             val expense=runBlocking{repo.saveEntry(book,EntryDraft(accountId=account,categoryId=category,amount="100",originalCurrency=Currency.USD,accountAmount="15000",settlementConfirmed=false,date="2026-10-04"))}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.events?.any{it.id==expense}==true}
@@ -90,6 +96,7 @@ class HomePlanningFlowTest {
             ui.onNodeWithTag("cover-left").assertTextContains(if(language=="ja")"約"else"约",substring=true).assertTextContains("44,900",substring=true)
             ui.onNodeWithTag("cover-pending").assertTextContains(if(language=="ja")"30,000〜" else "30,000 起",substring=true)
             ui.onNodeWithTag("home-reserve").assert(hasAnyDescendant(hasText("未知安排",substring=true)))
+            ui.onNodeWithTag("home-open-recurring").assertDoesNotExist()
             shot("$theme-$language-unknown")
             val final=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertNull(final.budgetProjection("2026-10").availableMinor)

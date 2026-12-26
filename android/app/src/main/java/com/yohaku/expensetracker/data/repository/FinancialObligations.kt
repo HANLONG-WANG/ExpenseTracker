@@ -16,7 +16,12 @@ data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMi
     val settled:Boolean get()=!hasUnpaidObligation
 }
 fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?=null,feeUnknown:Boolean=bill.hasUnknownPredictedFee()):FinancialBillOutstanding {
-    val payments=appliedRepaymentAllocations(excludeEventId).filter{it.billId==bill.id}
+    return billOutstandingFrom(bill,appliedRepaymentAllocations(excludeEventId),billAdjustments,feeUnknown)
+}
+
+/** Archived plans use the payments and adjustments captured with that revision. */
+internal fun billOutstandingFrom(bill:FinancialBillEntity,applied:List<FinancialRepaymentAllocationEntity>,billAdjustments:List<FinancialBillAdjustmentEntity>,feeUnknown:Boolean=bill.hasUnknownPredictedFee()):FinancialBillOutstanding {
+    val payments=applied.filter{it.billId==bill.id}
     val principal=payments.fold(0L){sum,p->addExact(sum,p.principalMinor!!)}
     val fee=payments.fold(0L){sum,p->addExact(sum,addExact(p.interestMinor!!,p.feeMinor!!))}
     val adjustments=billAdjustments.filter{it.billId==bill.id}
@@ -83,7 +88,7 @@ private fun BookSnapshot.poolContractRepayments(f:FinancialGraph,pool:FinancialP
     val exclusive=poolHoldsAllDebt(f,pool.accountId,pool.mode,definition.openingMinor)
     val repaid=mutableMapOf<String,Long>()
     for(p in facts.payments.sortedWith(compareBy({it.date},{it.eventId}))) {
-        val declared=p.explicitMinor?:if(exclusive)p.unallocatedMinor else 0
+        val declared=p.explicitMinor?:if(exclusive&&p.eventId !in definition.unallocatedShares)p.unallocatedMinor else 0
         var left=p.allocations.filter{contractOf(it)==null}.fold(declared){n,a->addExact(n,a.principalMinor?:0)}
         for(slot in slots.filter{it.date<=p.date}) {
             val used=slot.take(left);left-=used
@@ -102,12 +107,6 @@ fun BookSnapshot.poolHoldsAllDebt(f:FinancialGraph,accountId:String,mode:String,
         contracts.none{c->c.accountId==accountId&&c.mode!=mode&&f.poolOf(c)==null}&&
         storedPostings.none{p->p.accountId==accountId&&p.deltaMinor>0&&visibleById[p.eventId]!=null&&
             poolMode(this,f,accountId,p.eventId)!=mode&&contracts.none{it.fundingEventId==p.eventId}}
-}
-/** Before the dedicated repayment table, a confirmed debt posting was the only clearing fact. */
-private fun BookSnapshot.legacyPrincipalPostings(accountId:String):List<PostingEntity> {
-    val dedicated=repayments.map{it.eventId}.toSet()
-    return postings.filter{it.accountId==accountId && it.deltaMinor<0 && it.eventId !in dedicated &&
-        visibleById[it.eventId]?.kind=="REPAYMENT"}
 }
 private fun FinancialGraph.contractForPlan(plan:FinancialPlanEntity):String? = contractPlans.firstOrNull{it.planId==plan.id}?.contractId
     ?:plan.sourceEventId?.let{source->contracts.firstOrNull{it.fundingEventId==source}?.id}
@@ -130,18 +129,17 @@ fun BookSnapshot.planRepaymentAllocations(plan:FinancialPlanEntity,finance:Finan
 /** Cleared principal that neither names a bill or contract nor was declared as the pool's, by payment.
  * A declaration holds while that payment itself is unchanged, whatever else makes the pool's forecast stale. */
 internal fun BookSnapshot.unallocatedPrincipalByPayment(finance:FinancialGraph,accountId:String):Map<String,Long> {
-    val declared=finance.plans.filter{it.active&&it.origin=="POOL"&&it.accountId==accountId}.mapNotNull(::poolInput)
-    val legacy=legacyPrincipalPostings(accountId).groupBy{it.eventId}
-    val dates=repayments.filter{it.clearingApplied&&it.debtAccountId==accountId&&visibleById[it.eventId]!=null}.associate{it.eventId to it.clearingDate}+
-        legacy.mapValues{(_,rows)->rows.maxOf{it.date}}
-    return dates.mapNotNull{(id,date)->
-        val principal=repayments.firstOrNull{it.eventId==id}?.principalMinor?:legacy[id].orEmpty().fold(0L){n,p->subtractExact(n,p.deltaMinor)}
-        val free=subtractExact(principal,repaymentAllocations.filter{it.eventId==id}.fold(0L){n,a->addExact(n,a.principalMinor!!)})
-        val share=declared.sumOf{pool->
-            val fact=pool.facts?.payments?.firstOrNull{it.eventId==id}
-            if(fact!=null&&fact.date==date&&fact.principalMinor==principal&&fact.unallocatedMinor==free)pool.unallocatedShares[id]?:0 else 0
+    val plan=finance.plans.firstOrNull{it.active&&it.origin=="POOL"&&it.accountId==accountId}
+    val pool=plan?.let(::poolInput)
+    val targets=plan?.let{PoolTargets(this,finance,accountId,it.mode)}
+    val saved=pool?.facts?.payments.orEmpty().associateBy{it.eventId}
+    return clearedPrincipalPayments(accountId).mapNotNull{payment->
+        val id=payment.event.id
+        val free=requireNotNull(payment.free)
+        val share=pool?.unallocatedShares?.get(id)?.takeIf{
+            targets!=null&&id in saved&&payment.poolFact(targets,it).acceptsShare(saved[id])
         }
-        (id to subtractExact(free,share)).takeIf{it.second!=0L}
+        (id to subtractExact(free,share?:0)).takeIf{it.second!=0L}
     }.toMap()
 }
 fun BookSnapshot.repaymentPrincipalNeedingAllocation(finance:FinancialGraph,accountId:String):Long =

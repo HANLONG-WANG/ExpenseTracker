@@ -3,11 +3,11 @@ package com.yohaku.expensetracker.data.command
 /** Display names shared by preview, history and domain failure messages. Never expose step IDs. */
 private val workflowLabels=mapOf(
     "book.monthlyPlan.save" to ("保存月度计划" to "月の計画を保存"),
-    "entryDraft.reclassify" to ("更换草稿的分类" to "下書きのカテゴリを変更"),"statement.exportOriginal" to ("导出流水原件" to "元明細を書き出す"),"command.exportResult" to ("另存本方案结果" to "このプランの結果を保存"),
+    "entryDraft.reclassify" to ("更换草稿的分类" to "下書きのカテゴリを変更"),"statement.exportOriginal" to ("导出官方明细" to "公式明細を書き出す"),"command.exportResult" to ("另存本方案结果" to "このプランの結果を保存"),
     "statement.confirmNoActivity" to ("确认这段时间没有交易" to "期間内の取引なしを確認"),
     "statement.openingDebt" to ("核对期初欠款关联" to "期首債務への関連を確認"),
     "statement.componentLink" to ("核对明细对应哪期账单" to "明細と請求の対応を確認"),
-    "statement.accept" to ("关联有差异的流水" to "差異のある明細を関連付け"),"statement.unlink" to ("解除流水关联" to "明細の関連を解除"),"statement.supplement" to ("从流水补记" to "明細から記録を補完"),"statement.confirmActual" to ("按流水确认实际金额" to "明細の実額で確定"),
+    "statement.accept" to ("关联有差异的明细行" to "差異のある明細行を関連付け"),"statement.unlink" to ("解除明细行关联" to "明細行の関連を解除"),"statement.supplement" to ("从明细行补记" to "明細行から記録を補完"),"statement.confirmActual" to ("按明细行确认实际金额" to "明細行の実額で確定"),
     "receipt.items.save" to ("回填或编辑商品明细" to "商品明細を補完・編集"),"csvBatch.undo" to ("将导入批次移入回收站" to "取込バッチをごみ箱へ移動"),"book.select" to ("切换当前账本" to "現在の帳簿を切替"),
     "preferences.scanAutoCapture" to ("小票自动拍摄" to "レシートの自動撮影"),"preferences.scanAutoProcess" to ("小票自动裁剪" to "レシートの自動切り抜き"),
     "preferences.analysis" to ("分析模块与置顶" to "分析項目と固定表示"),"preferences.reminders" to ("提醒设置" to "通知設定"),"preferences.automaticRates" to ("自动汇率" to "自動レート取得"),"preferences.location" to ("定位开关" to "位置情報の切替"),"preferences.photoStorage" to ("照片保存方式" to "写真の保存方法"),"preferences.haptics" to ("触感反馈" to "触覚フィードバック"),

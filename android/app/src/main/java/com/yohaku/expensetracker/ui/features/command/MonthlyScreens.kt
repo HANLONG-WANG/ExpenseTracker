@@ -50,21 +50,33 @@ import java.time.YearMonth
     YPageHeader(pageName("monthly-plan"),info=word("整个账本共用一份。每次提交月度评语时，会把当时的原文一起保存，之后再改不影响过去的评语。","帳簿全体でひとつの計画です。月の振り返りを依頼するたびに当時の原文を保存し、あとで編集しても過去の振り返りは変わりません。"))
     var text by rememberSaveable(s.book.id){mutableStateOf<String?>(null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(s.book.id){if(text==null)text=withContext(Dispatchers.IO){vm.repository.db.monthlyDao().plan(s.book.id)?.text.orEmpty()}}
+    var saved by remember(s.book.id){mutableStateOf<String?>(null)}
+    LaunchedEffect(s.book.id){
+        saved=withContext(Dispatchers.IO){vm.repository.db.monthlyDao().plan(s.book.id)?.text.orEmpty()}
+        if(text==null)text=saved
+    }
+    val changed=saved!=null && text!=saved
     val label=word("月度计划","月の計画")
     Column(Modifier.fillMaxWidth().testTag("monthly-plan"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        text?.let{value->YField(label,value,{text=it.take(20000)},Modifier.testTag("monthly-plan-text"),multiline=true,placeholder=word("这个月想把钱花在哪里？","今月は何にお金を使いたいですか？"))}
+        text?.let{value->YField(label,value,{text=it.take(20000)},Modifier.testTag("monthly-plan-text"),multiline=true,minLines=5,labelHidden=true,readOnly=s.book.archived,placeholder=word("这个月想把钱花在哪里？","今月は何にお金を使いたいですか？"))}
         if(s.book.archived)YText(word("账本已归档，不能修改","帳簿はアーカイブ済みのため変更できません"),13,color=LocalYohaku.current.warm)
-        YButton(word("保存","保存"),{val value=text?:return@YButton;vm.execute(onSuccess={vm.navigate("budget")}){vm.repository.saveMonthlyPlan(s.book.id,value);vm.haptic(Haptic.Done)}},Modifier.fillMaxWidth().testTag("monthly-plan-save"),primary=true,enabled=!busy&&text!=null&&!s.book.archived)
+        YButton(word("保存","保存"),{val value=text?:return@YButton;vm.execute(onSuccess={vm.navigate("budget")}){vm.repository.saveMonthlyPlan(s.book.id,value);vm.haptic(Haptic.Done)}},Modifier.fillMaxWidth().testTag("monthly-plan-save"),primary=changed,enabled=!busy&&changed&&!s.book.archived)
         YLink(word("月度评语","月の振り返り"),{vm.navigate("monthly-history")},arrow=true)
     }
+}
+
+/** Reviews always cover a calendar month, independently of card billing cycles. */
+@Composable internal fun reviewMonthName(month:String):String {
+    val value=YearMonth.parse(month)
+    val year=if(value.year==YearMonth.now().year)"" else word("${value.year} 年 ","${value.year}年")
+    return year+word("${value.monthValue} 月","${value.monthValue}月")
 }
 
 @Composable internal fun MonthlySubmitScreen(s:BookSnapshot,vm:AppViewModel) {
     val cloud=vm.cloud?:return
     val selected by vm.monthlyReviewMonth.collectAsStateWithLifecycle()
     val month=selected?:YearMonth.now(vm.repository.clock).minusMonths(1).toString()
-    val name=billMonthName(month)
+    val name=reviewMonthName(month)
     YPageHeader(word("${name}评语","${name}の振り返り"))
     var bundle by remember(s.book.id,month){mutableStateOf<MonthlyReviewBundle?>(null)}
     var submitted by remember(s.book.id,month){mutableStateOf<MonthlyReviewEntity?>(null)}
@@ -85,11 +97,15 @@ import java.time.YearMonth
         MonthlyUpload(ready)
     }
     val title=word("${name}评语","${name}の振り返り")
-    val request=word("请按所附月度汇总、月计划与账本结构，评估本月情况。评语写入 message，可选建议写入 steps，不得代替用户声明事实。请用中文回复。","添付の月次集計・計画・帳簿構成から今月を振り返ってください。コメントは message、任意の提案は steps に記載し、利用者の事実確認を代行しないでください。日本語で回答してください。")
+    val request=word("请按所附月度汇总、月度计划与账本结构，评估本月情况。评语写入 message，可选建议写入 steps，不得代替用户声明事实。请用中文回复。","添付の月次集計・計画・帳簿構成から今月を振り返ってください。コメントは message、任意の提案は steps に記載し、利用者の事実確認を代行しないでください。日本語で回答してください。")
+    val connected=cloudReady(vm)
+    var connecting by rememberSaveable(s.book.id,month){mutableStateOf(false)}
+    if(connecting)CloudConnectSheet(vm,cloud,{connecting=false},{connecting=false})
     PageDock("monthly-dock") {
         val sent=submitted
         if(sent!=null)YButton(word("查看进度","進捗を見る"),{sent.planId?.let(vm::openCommandPlan)?:vm.openCloudTask(sent.localId)},Modifier.fillMaxWidth().testTag("monthly-submit-progress"),primary=true)
-        else YButton(word("提交${name}评语","${name}の振り返りを依頼"),{vm.execute(onSuccess={vm.navigate("monthly-history")}){cloud.prepareCommandTask(s.book.id,emptyList(),title,request,CommandExportBundle(ready.context,null),ready);vm.haptic(Haptic.Done)}},Modifier.fillMaxWidth().testTag("monthly-submit-confirm"),primary=true,enabled=!busy)
+        else if(!connected)YButton(word("连接云端","クラウドに接続"),{connecting=true},Modifier.fillMaxWidth().testTag("monthly-connect"),primary=true,enabled=!busy)
+        else YButton(word("提交 ${name}评语","${name}の振り返りを依頼"),{vm.execute(onSuccess={vm.navigate("monthly-history")}){cloud.prepareCommandTask(s.book.id,emptyList(),title,request,CommandExportBundle(ready.context,null),ready);vm.haptic(Haptic.Done)}},Modifier.fillMaxWidth().testTag("monthly-submit-confirm"),primary=true,enabled=!busy)
     }
 }
 
@@ -120,9 +136,9 @@ import java.time.YearMonth
     var open by rememberSaveable{mutableStateOf("")}
     fun toggle(key:String){open=if(open==key)"" else key}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            YText(word("将上传","送信する内容"),17,Modifier.weight(1f))
-            YStatusTag(word("不含具体交易、图片和文件","個別の取引・画像・ファイルは含みません"),Modifier.testTag("monthly-no-records"))
+        FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            YText(word("将上传","送信内容"),17,Modifier.align(Alignment.CenterVertically).padding(end=10.dp))
+            YStatusTag(word("不含具体交易、图片和文件","個別の取引・画像・ファイルは含みません"),Modifier.align(Alignment.CenterVertically).testTag("monthly-no-records"))
         }
         val categories=word("分类与预算","カテゴリと予算")
         YDisclosure(categories,open=="categories",{toggle("categories")},Modifier.testTag("monthly-upload-categories"),summary=word("${s.categories.size+s.budgets.size} 项","${s.categories.size+s.budgets.size} 件"),toggleTag="monthly-toggle-categories",
@@ -138,8 +154,22 @@ import java.time.YearMonth
         YDisclosure(word("账户变化","口座の変動"),open=="accounts",{toggle("accounts")},Modifier.testTag("monthly-upload-accounts"),summary=word("${s.accounts.size} 个","${s.accounts.size} 件"),toggleTag="monthly-toggle-accounts",
             info=word("按各账户币种和已确认的入账日期计算。当月开立的账户，变化里包含期初资金。","各口座の通貨と確定した計上日で計算します。月中に開設した口座の変動には期首資金を含みます。")) {
             val absent=word("尚未开立","未開設")
-            YList {s.accounts.forEach{a->YListRow(a.name,value=monthlyAmount(a.currency,a.changeMinor?:0),
-                note=word("月初 ","月初 ")+(a.beforeMinor?.let{monthlyAmount(a.currency,it)}?:absent)+word(" → 月末 "," → 月末 ")+(a.afterMinor?.let{monthlyAmount(a.currency,it)}?:absent))}}
+            YList {s.accounts.forEach{a->
+                YListRow(a.name) {
+                    a.changeMinor?.let{change->
+                        val delta=(if(change>0)"+" else "")+monthlyAmount(a.currency,change)
+                        YText(word("本月变化 ","当月の変動 ")+delta,13,color=LocalYohaku.current.accent)
+                    }
+                    Row(Modifier.fillMaxWidth().testTag("monthly-balances-${a.id}"),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        listOf("月初" to a.beforeMinor,"月末" to a.afterMinor).forEach{(label,amount)->
+                            Column(Modifier.weight(1f)){
+                                YText(label,12,color=LocalYohaku.current.muted)
+                                YText(amount?.let{monthlyAmount(a.currency,it)}?:absent,15,number=amount!=null)
+                            }
+                        }
+                    }
+                }
+            }}
         }
         YDisclosure(word("账本结构（含当前余额）","帳簿の構成（現在の残高を含む）"),open=="structure",{toggle("structure")},Modifier.testTag("monthly-upload-structure"),summary=word("${bundle.context.items.size} 项","${bundle.context.items.size} 件"),toggleTag="monthly-toggle-structure",
             info=word("包含账户余额、分类、商户与地点、朋友、模板、预算、固定支出、计算规则与计划、额度、活动、偏好、CSV 导入概要和月度计划。不含连接配置、草稿和过去的评语。","口座残高、カテゴリ、お店と場所、友人、テンプレート、予算、固定費、計算条件と返済プラン、利用枠、シーン、設定、CSV取込の概要、月の計画を含みます。接続設定・下書き・過去の振り返りは含みません。")) {
@@ -189,7 +219,7 @@ private fun monthlyPreferenceName(key:String)=when(key){"scanAutoCapture"->"小�
     }
     Row(Modifier.fillMaxWidth().testTag("monthly-history-$month").then(if(submitted)Modifier.clickable(role=Role.Button,onClick=onOpen)else Modifier).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            YText(billMonthName(month),if(t.id=="journal")19 else 17,bold=t.id=="objects")
+            YText(reviewMonthName(month),if(t.id=="journal")19 else 17,bold=t.id=="objects")
             if(plan!=null&&plan.message.isNotBlank())YText(plan.message,14,maxLines=3,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,lineHeightMultiplier=1.6f)
             if(submitted)YText(status,12,color=t.muted)
         }

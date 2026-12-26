@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.BookSnapshot
@@ -29,21 +31,31 @@ class SetupPresentationTest {
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/home-page$suffix").also{it.mkdirs()}
+        var compact by mutableStateOf(false)
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
             val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
             val postings=if(populated.value)listOf(PostingEntity("fixture","posting","record","cash",-300,"JPY","2026-10-14")) else emptyList()
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01",budgetMinor=if(populated.value)52500 else null),if(populated.value)listOf(account) else emptyList(),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null,
                 recurrences=if(populated.value)listOf(RecurrenceEntity("fixture","rent","房租","cash","food","JPY",30000,30000,false,"MONTHLY","2026-10-05",null,active=false)) else emptyList())
-            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding())){
+            if(compact){
+                val config=android.content.res.Configuration(LocalConfiguration.current).apply{screenWidthDp=320;fontScale=1.3f}
+                CompositionLocalProvider(LocalConfiguration provides config,LocalDensity provides Density(LocalDensity.current.density,1.3f)){
+                    Column(Modifier.width(320.dp).safeDrawingPadding().padding(pageContentPadding())){
+                        HomeCover(com.yohaku.expensetracker.domain.model.Currency.JPY,
+                            com.yohaku.expensetracker.data.repository.BudgetHeadline(150000,20000,30000,0),0,
+                            java.time.LocalDate.of(2026,12,26),false,{}){}
+                    }
+                }
+            }else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding())){
                 HomeScreen(snapshot,{},{},{})
             }
         }}
         for((t,l) in testLooks(this@SetupPresentationTest))for(budget in listOf(true,false)){
-            ui.runOnIdle{theme.value=t;language.value=l;populated.value=budget}
+            ui.runOnIdle{theme.value=t;language.value=l;populated.value=budget;compact=false}
             val cover=if(budget)"home-cover" else "lead-cover"
             ui.onNodeWithTag(cover).performScrollTo()
-            ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","transaction-list","home-cash-note","home-shortcuts"))
+            ui.assertStacked("$t/$l/$budget",listOfNotNull(cover,if(budget)null else "home-set-budget","home-add-template","transaction-list","home-open-forecast","home-cash-note"))
             fun section(title:String)=ui.onNode(hasTestTag("section-title") and hasText(title)).getUnclippedBoundsInRoot()
             fun part(tag:String)=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             val recent=section(if(l=="zh")"最近记录" else "最近の記録");val cash=section(if(l=="zh")"账户现金" else "口座の現金")
@@ -55,6 +67,12 @@ class SetupPresentationTest {
             // A paused rule leaves nothing to pay, yet its page stays one tap away.
             val fixed=if(l=="zh")"固定支出" else "固定費"
             ui.onNodeWithTag("home-recurring").performScrollTo().assertIsDisplayed().assertTextContains(if(budget)fixed else "＋ $fixed")
+            if(budget&&l=="ja"){
+                ui.runOnIdle{compact=true}
+                ui.waitForIdle()
+                if(t=="objects")assertEquals(part("cover-spent").bottom.value,part("cover-pending").bottom.value,1f)
+                i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-ja-compact.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
+            }
         }
     }
     @Test fun booksPageKeepsItsOrderAndActionsReachable(){
@@ -109,8 +127,9 @@ class SetupPresentationTest {
         val folder=File(i.targetContext.filesDir,"verification/account-detail-body$suffix").also{it.mkdirs()}
         ui.setContent{YohakuTheme(theme.value,language.value){
             val account=AccountEntity("fixture","cash","现金","CASH","JPY",10000,"2026-10-01")
-            val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白","")) else emptyList()
-            val postings=if(populated.value)listOf(PostingEntity("fixture","posting","record","cash",-300,"JPY","2026-10-14")) else emptyList()
+            val events=if(populated.value)listOf(EventEntity("fixture","record","EXPENSE","cash","food",300,"JPY",300,"2026-10-14","喫茶と余白",""),
+                EventEntity("fixture","no-shop","EXPENSE","cash","food",460,"JPY",460,"2026-10-15","","")) else emptyList()
+            val postings=events.map{PostingEntity("fixture","posting-${it.id}",it.id,"cash",-it.amountMinor,"JPY",it.date)}
             val snapshot=BookSnapshot(BookEntity("fixture","生活","JPY","2026-10-01"),listOf(account),listOf(CategoryEntity("fixture","food","餐饮","EXPENSE")),events,postings,null)
             Box(Modifier.fillMaxSize().safeDrawingPadding()){AccountDetail(snapshot,account,{selected=it.id},menu={AccountMenu(account,null,{selected="edit"},{selected="manage"})})}
         }}
@@ -118,6 +137,7 @@ class SetupPresentationTest {
             ui.runOnIdle{theme.value=t;language.value=l;populated.value=hasRecords}
             ui.onNodeWithTag("lead-cover").performScrollTo()
             ui.assertStacked("$t/$l/$hasRecords",listOf("lead-cover","account-detail-transfer","section-heading"))
+            if(hasRecords)ui.onNodeWithTag("event-no-shop").assert(hasText("餐饮") and !hasText("现金"))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$hasRecords.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
             ui.openAccountMenu("account-detail-edit");ui.runOnIdle{assertEquals("edit",selected)}
             if(hasRecords){ui.onNodeWithText("喫茶と余白").performScrollTo().performClick();ui.runOnIdle{assertEquals("record",selected)}}
@@ -139,6 +159,7 @@ class SetupPresentationTest {
         for((t,l) in testLooks(this@SetupPresentationTest))for(m in listOf("funds","debt","empty")){
             ui.runOnIdle{theme.value=t;language.value=l;mode.value=m}
             ui.onNodeWithTag("accounts-overview").performScrollTo()
+            if(m=="funds")ui.onAllNodesWithText("¥10,000",useUnmergedTree=true).assertCountEquals(1)
             ui.assertStacked("$t/$l/$m",// Adding sits beside the title; an empty page offers it as its one button.
                 if(m=="empty")listOf("accounts-overview","accounts-add")else listOfNotNull("accounts-overview","accounts-add","funds-account-list",if(m=="debt")"debt-account-list" else null))
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l-$m.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
@@ -351,26 +372,18 @@ class SetupPresentationTest {
         val i=InstrumentationRegistry.getInstrumentation()
         val suffix=InstrumentationRegistry.getArguments().getString("captureSuffix")?.let{"-$it"}.orEmpty()
         val folder=File(i.targetContext.filesDir,"verification/fixed-currency$suffix").also{it.mkdirs()}
-        val data=File(folder,"dimensions.csv").also{it.writeText("theme,language,tag,top,height\n")}
         ui.setContent{YohakuTheme(theme.value,language.value){Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=if(theme.value=="objects")23.dp else 25.dp)){
             AccountCurrencyFixed("JPY")
         }}}
         for((t,l) in testLooks(this@SetupPresentationTest)){
             ui.runOnIdle{theme.value=t;language.value=l}
-            val block=ui.onNodeWithTag("account-currency-fixed").getUnclippedBoundsInRoot()
-            // The source's padding with labels of 12 to 13sp and a note of 11 to 12sp.
-            val tops=when(t){"journal"->listOf(0f,16f,44.5f,87.5f);"objects"->listOf(0f,18f,45f,88f);else->listOf(0f,16f,43f,78f)}
-            val heights=when(t){"journal"->listOf(127.3f,19.5f,34f,22.8f);"objects"->listOf(126.9f,18f,34f,20.9f);else->listOf(115.9f,18f,26f,20.9f)}
-            for((index,tag) in listOf("account-currency-fixed","fixed-currency-label","fixed-currency-code","fixed-currency-description").withIndex()){
-                val r=ui.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-                data.appendText("$t,$l,$tag,${(r.top-block.top).value},${(r.bottom-r.top).value}\n")
-                if(i.targetContext.resources.configuration.let{it.fontScale==1f&&it.screenWidthDp==390}){
-                    assertEquals("Currency position $t/$l/$tag",tops[index],(r.top-block.top).value,1f)
-                    assertEquals("Currency height $t/$l/$tag",heights[index],(r.bottom-r.top).value,1f)
-                }
-            }
+            val label=if(l=="ja")"口座通貨" else "账户币种"
+            ui.onNodeWithTag("account-currency-fixed").assertIsDisplayed()
+            val name=ui.onNodeWithText(label).getUnclippedBoundsInRoot()
+            val currency=ui.onNodeWithText("JPY").getUnclippedBoundsInRoot()
+            assertTrue("$t/$l read-only currency stays beside its label",name.right<=currency.left&&name.top<currency.bottom&&currency.top<name.bottom)
+            ui.onNodeWithTag("info-$label").assertHasClickAction()
             i.uiAutomation.takeScreenshot().let{bitmap->File(folder,"$t-$l.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}
-            ui.onNodeWithTag("fixed-currency-description").performScrollTo().assertIsDisplayed()
         }
     }
     @Test fun reviewAccountCardKeepsItsHeightAndRemainsEditable(){

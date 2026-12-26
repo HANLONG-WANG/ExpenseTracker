@@ -258,11 +258,11 @@ class DraftEditingFlowTest {
         tap("餐饮")
         tap("咖啡")
         ui.onNodeWithTag("field-金额 · JPY").performTextInput("777")
-        // The entry covers the page, so it is left before another book can be chosen.
-        ui.onNodeWithText("×").performClick();ui.onNodeWithTag("entry-leave-keep").performClick()
-        ui.waitUntil(10000){vm.entry.value==null&&vm.route.value=="home"}
-        ui.onNodeWithTag("header-book").performScrollTo().performClick()
+        ui.onNodeWithTag("entry-book").performClick()
+        ui.onNodeWithTag("book-choice-$a").assertIsSelected()
+        captureScreen("books","entry-switch")
         ui.onNodeWithTag("book-choice-$b").performScrollTo().performClick()
+        ui.onNodeWithTag("entry-leave-keep").performClick()
         ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b && vm.entry.value==null}
         assertEquals("777",snapshot(a).draft!!.amount)
         assertNull(snapshot(b).draft)
@@ -540,6 +540,7 @@ class DraftEditingFlowTest {
         val root=runBlocking{
             val child=repo.dao.category(a,category)!!
             repo.saveCategory(a,child.name,EntryKind.EXPENSE,child.parentId,child.id,true)
+            for(name in listOf("交通","旅行","日用品","医疗"))repo.saveCategory(a,name,EntryKind.EXPENSE,null,favorite=true)
             child.parentId!!
         }
         for(theme in testLooks(this@DraftEditingFlowTest).map { it.first }.distinct()){

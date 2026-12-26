@@ -79,6 +79,11 @@ class CardRecurrenceForecastTest {
             val t=snapshot.cashTimeline(f,today,through);val attention=snapshot.financialAttention(f,today.toString(),t,emptySet()).single()
             assertEquals(reason,attention.reason);assertEquals("CARD_RECURRENCE",attention.kind)
             assertEquals(card.id,attention.accountId);assertEquals(card.id,attention.sourceId)
+            if(reason=="CARD_RULE_STARTS_LATER") {
+                assertEquals("2026-12-01",attention.scheduledDate)
+                assertEquals("SINGLE",attention.ruleStartMode)
+                assertEquals(attention.ruleStartMode,t.steps.single().item.ruleStartMode)
+            }
             assertNull(t.steps.single().item.accountDeltaMinor)
         }
         check(s,graph(),"CARD_SINGLE_RULE_INCOMPLETE")

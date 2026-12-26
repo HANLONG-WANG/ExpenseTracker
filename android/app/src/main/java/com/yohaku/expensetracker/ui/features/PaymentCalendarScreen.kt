@@ -52,7 +52,7 @@ private fun BookSnapshot.payablePart(item:CashTimelineItem):CashTimelineItem? {
     val expanded=rememberSaveable(s.book.id,monthText){mutableStateOf(emptyList<String>())}
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,month.atEndOfMonth(),attempt)
-    YPageHeader(pageName("calendar"),info=word("≈ 是预计，实际扣款以平台账单为准。逾期未付的列在本月。已付的还款按实际扣款日列出；其他记过的收支，到了当天就不再列出。","≈ は予測で、実際の引落しは明細で確定します。期日を過ぎた未払いは今月に表示します。支払済みの返済は実際の引落日に表示し、そのほかの記録済みの収支は当日から表示しません。"),
+    YPageHeader(pageName("calendar"),info=word("≈ 表示预计，实际扣款以平台账单为准。逾期未付的列在本月，已还的按实际扣款日列出，其他已记收支从当天起隐藏。","≈ は見込みで、実際の引落しは明細で確定します。期日超過分は今月に、返済済みの分は引落日に表示し、その他の記録済みの収支は当日から非表示にします。"),
         action={YLink(word("资金够不够","資金は足りる？"),onForecast,Modifier.testTag("calendar-open-forecast"),arrow=true)})
     MonthChooser(month.toString(),{monthText=it},"payment-calendar-prev","payment-calendar-next","payment-calendar-month",previousEnabled=month>current)
     when(val value=read) {
@@ -64,8 +64,11 @@ private fun BookSnapshot.payablePart(item:CashTimelineItem):CashTimelineItem? {
             val total=s.payableTotal(rows)
             if(total.count>0) {
                 val sums=total.amounts.entries.map{(currency,n)->outlookAmount(currency,n,total.estimated)}.joinToString(" + ")
-                YText(word("待付 ","未払い ")+sums.ifEmpty{word("金额未知","金額不明")}+" · "+word("${total.count} 笔","${total.count} 件")+
-                    if(total.unknown>0&&total.amounts.isNotEmpty())" · "+word("${total.unknown} 笔金额未知","金額不明 ${total.unknown} 件")else "",t.type.section,Modifier.testTag("payment-calendar-total"),number=true)
+                FlowRow(Modifier.testTag("payment-calendar-total").semantics(mergeDescendants=true){},horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    YText(word("待付 ","未払い ")+sums.ifEmpty{word("金额未知","金額不明")},t.type.section,number=true)
+                    YText(word("${total.count} 笔","${total.count} 件"),t.type.section,number=true)
+                    if(total.unknown>0&&total.amounts.isNotEmpty())YText(word("${total.unknown} 笔金额未知","金額不明 ${total.unknown} 件"),t.type.section,color=t.warm)
+                }
             }
             if(rows.isEmpty())YEmpty(word("本月没有已知安排","この月の既知の予定はありません"),inline=true)
             val (late,coming)=rows.partition{s.isOverdue(it,asOf)}
@@ -77,14 +80,14 @@ private fun BookSnapshot.payablePart(item:CashTimelineItem):CashTimelineItem? {
 }
 
 private val forecastRanges=listOf(30,60,90)
-@Composable internal fun FinancialForecastScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onRisk:(String)->Unit,onAttention:(FinancialAttention)->Unit,onItem:(CashTimelineItem)->Unit) {
+@Composable internal fun FinancialForecastScreen(s:BookSnapshot,vm:AppViewModel,onRecord:(EventEntity)->Unit,onRisk:(String,String)->Unit,onAttention:(FinancialAttention)->Unit,onItem:(CashTimelineItem)->Unit,showBudget:Boolean=false) {
     val today by vm.today.collectAsStateWithLifecycle()
     var days by rememberSaveable(s.book.id){mutableIntStateOf(90)}
     var custom by rememberSaveable(s.book.id){mutableStateOf(today.plusDays(90).toString())}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val through=if(days>0)today.plusDays(days.toLong()).toString()else maxOf(custom,today.toString())
     YPageHeader(pageName("forecast"))
-    AnalysisFutureView(s,AnalysisFilter(today.toString(),through),vm,{vm.navigate("recurring")},{vm.navigate("life/$it")},onRecord,onRisk,onItem,onAttention) {
+    AnalysisFutureView(s,AnalysisFilter(today.toString(),through),vm,{vm.navigate("recurring")},{vm.navigate("life/$it")},onRecord,onRisk,onItem,onAttention,showBudget) {
         YSegments(forecastRanges.map{it to word("$it 天","$it 日")}+(0 to word("自选","指定")),days,{if(it==0)custom=through;days=it},tag="forecast-range")
         if(days==0)YDateFields(listOf(YDateField("through",word("看到哪天","いつまで"),custom,upcoming=true)),owner,{owner=it},{_,v->custom=v})
     }

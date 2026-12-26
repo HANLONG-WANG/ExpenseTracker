@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.relocation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -84,7 +85,9 @@ import kotlinx.coroutines.flow.collect
                             YText(word("这份文件已于 $day 导入过，重复行会默认跳过。","このファイルは $day に取り込み済みです。重複する行は既定でスキップします。"),t.type.body+1,Modifier.testTag("csv-repeated"),color=t.warm)}
                         CsvTable(document)
                         var adjust by rememberSaveable{mutableStateOf(false)}
-                        YDisclosure(word("看起来不对？","表示がおかしい？"),adjust,{adjust=!adjust},toggleTag="csv-reading"){CsvReading(state,model)}
+                        val reading=if(state.readingAdjusted)listOf(document.encoding,csvDelimiters().first{it.first==document.delimiter}.second,
+                            if(document.header)word("有表头","見出しあり")else word("无表头","見出しなし")).joinToString(" · ")else ""
+                        YDisclosure(word("看起来不对？","表示がおかしい？"),adjust,{adjust=!adjust},summary=reading,toggleTag="csv-reading"){CsvReading(state,model)}
                     }
                     1->{
                         if(state.remembered)YText(word("已沿用上次的对应","前回の対応を使っています"),t.type.label,color=t.muted)
@@ -168,10 +171,12 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
     }
 }
 
+@Composable private fun csvDelimiters()=listOf("," to word("逗号","カンマ"),"\t" to word("制表符","タブ"),";" to word("分号","セミコロン"))
+
 @Composable private fun CsvReading(state:CsvUiState,model:CsvImportViewModel) {
     YSelect(word("编码","文字コード"),state.settings.encoding,listOf("AUTO" to word("自动","自動")+state.document?.let{if(state.settings.encoding=="AUTO")" · ${it.encoding}"else ""}.orEmpty(),"UTF-8" to "UTF-8","Shift_JIS" to "Shift_JIS","GBK" to "GBK","UTF-16LE" to "UTF-16LE","UTF-16BE" to "UTF-16BE"),{model.decode(encoding=it,delimiter=null)})
     state.document?.let{document->
-        YSelect(word("分隔符","区切り文字"),document.delimiter,listOf("," to word("逗号","カンマ"),"\t" to word("制表符","タブ"),";" to word("分号","セミコロン")),{model.decode(delimiter=it)})
+        YSelect(word("分隔符","区切り文字"),document.delimiter,csvDelimiters(),{model.decode(delimiter=it)})
         YToggle(word("第一行是表头","1行目は見出し"),document.header,{model.decode(header=it)})
     }
 }
@@ -264,10 +269,10 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
     val duplicates=preview.rows.filter{it.duplicate}
     val shown=filter?:if(preview.blocked.isNotEmpty())CsvFilter.ISSUES else if(duplicates.isNotEmpty())CsvFilter.DUPLICATES else CsvFilter.ALL
     var page by remember(shown){mutableIntStateOf(0)}
-    FlowRow(Modifier.fillMaxWidth().testTag("csv-filters"),horizontalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-        YChip(word("问题 ${preview.blocked.size}","要対応 ${preview.blocked.size}"),shown==CsvFilter.ISSUES,{onFilter(CsvFilter.ISSUES)},Modifier.testTag("csv-filter-issues"))
-        YChip(word("重复 ${duplicates.size}","重複 ${duplicates.size}"),shown==CsvFilter.DUPLICATES,{onFilter(CsvFilter.DUPLICATES)},Modifier.testTag("csv-filter-duplicates"))
-        YChip(word("全部 ${preview.rows.size}","すべて ${preview.rows.size}"),shown==CsvFilter.ALL,{onFilter(CsvFilter.ALL)},Modifier.testTag("csv-filter-all"))
+    FlowRow(Modifier.fillMaxWidth().testTag("csv-filters").selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
+        YRadioChip(word("问题 ${preview.blocked.size}","要対応 ${preview.blocked.size}"),shown==CsvFilter.ISSUES,{onFilter(CsvFilter.ISSUES)},Modifier.testTag("csv-filter-issues"))
+        YRadioChip(word("重复 ${duplicates.size}","重複 ${duplicates.size}"),shown==CsvFilter.DUPLICATES,{onFilter(CsvFilter.DUPLICATES)},Modifier.testTag("csv-filter-duplicates"))
+        YRadioChip(word("全部 ${preview.rows.size}","すべて ${preview.rows.size}"),shown==CsvFilter.ALL,{onFilter(CsvFilter.ALL)},Modifier.testTag("csv-filter-all"))
         YInfo(word("重复","重複"),word("和已有记录的日期、金额、商户、备注都相同，默认跳过。文件内部相同的行会各自导入。","既存の記録と日付・金額・お店・メモが同じ行は既定でスキップします。ファイル内の同じ行はそれぞれ取り込みます。"))
     }
     val rows=when(shown){CsvFilter.ISSUES->preview.blocked;CsvFilter.DUPLICATES->duplicates;CsvFilter.ALL->preview.rows}
@@ -305,7 +310,7 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
             if(row.duplicate)YStatusTag(word("疑似重复","重複候補"),warning=true)
             if(byRule)YStatusTag(word("类型设为跳过","区分でスキップ"))
             Spacer(Modifier.weight(1f))
-            if(!byRule){YChip(word("跳过","スキップ"),row.skipped,{onSkip(!row.skipped)},Modifier.testTag("csv-skip-${row.source.row}"))
+            if(!byRule){YToggleChip(word("跳过","スキップ"),row.skipped,{onSkip(!row.skipped)},Modifier.testTag("csv-skip-${row.source.row}"))
             YIconButton("edit",word("修改日期和金额","日付・金額を修正"),onEdit,Modifier.testTag("csv-edit-${row.source.row}"))}
         }
     }

@@ -64,7 +64,7 @@ class BackupService(private val context:Context,private val repository:LedgerRep
             try{check(DocumentsContract.deleteDocument(context.contentResolver,uri))}
             catch(cleanup:Exception){
                 val reason=e.message?:e.javaClass.simpleName
-                throw java.io.IOException("导出失败且无法删除目标，请手动删除未完成文件：${reason.substringBefore(" / ")} / 書き出し失敗。未完了ファイルを手動で削除してください：${reason.substringAfter(" / ",reason)}",e).also{it.addSuppressed(cleanup)}
+                throw BackupFileException("请手动删除未写完的文件 / 書き込み途中のファイルを手動で削除してください",reason,e).also{it.addSuppressed(cleanup)}
             }
             throw e
         }

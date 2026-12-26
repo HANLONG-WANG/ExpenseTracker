@@ -182,7 +182,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     if(old?.kind==EntryKind.REPAYMENT.name && originalPayment==null){
         val priorClearing=s.postings.filter{it.eventId==old.id && it.accountId!=source.id && it.deltaMinor<0}
         require(priorClearing.isEmpty() || applied && priorClearing.all{it.accountId==debt.id}){
-            "原付款已有本金分录，请保留债务账户并核对付款组成 / 元の支払には元金の仕訳があります。債務口座と返済内訳を確認してください"
+            "原付款已计入本金，请保留原债务账户并核对金额构成 / 元の支払は元金に反映済みです。債務口座はそのままで、金額の内訳を確認してください"
         }
     }
     require(originalPayment==null||originalPayment.debtAccountId==debt.id){"请在原债务账户补证 / 元の債務口座で根拠を追記してください"}
@@ -197,7 +197,7 @@ private fun LedgerRepository.singleRepaymentChange(state:FinancialReviewState,ta
     input.linkedTransferEventId?.let{id->require(s.transfers.any{it.eventId==id&&it.toAccountId==source.id&&s.visibleEvents.any{e->e.id==id}}){"请选择转入付款账户的本账本换汇记录 / 支払口座への振替・両替記録を選択してください"}}
     if(applied) {
         require(input.received!=null&&input.principal!=null&&input.interest!=null&&input.fee!=null&&input.clearingDate!=null){"确认还款需填写实收、本金、利息、费用和日期，已知为零请明确填写0 / 返済確定には受取額・元金・利息・手数料・日付を入力し、ゼロは0を明示してください"}
-        require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"付款组成与平台实收合计不符 / 返済内訳と返済先の受取額が一致しません"}
+        require(addExact(input.principal.minor,addExact(input.interest.minor,input.fee.minor))==input.received.minor){"金额构成合计与平台实收不符 / 金額の内訳の合計と返済先の受取額が一致しません"}
     }
     input.sourceFee?.let{requireMoney(it,source.currency);require(it.minor<=input.paid.minor){"付款端费用不能超过实付金额 / 出金側の手数料は実際の支払額以内にしてください"}}
     val periodCredit=state.periodCredit(input,LocalDate.now(clock))

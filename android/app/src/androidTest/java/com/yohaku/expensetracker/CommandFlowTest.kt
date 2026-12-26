@@ -203,6 +203,11 @@ class CommandFlowTest {
             }
             tap("sheet-close")
         }
+        ui.revealOnPage("statement-details-toggle");tap("statement-details-toggle")
+        ui.revealOnPage("statement-sources");tap("statement-sources")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("statement-thumbnail-${sourceIds.first()}",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        shot("$theme-$language-original-list",sheet=true)
+        tap("sheet-close")
         openPage(monthly.rows.single().locations!!.single(),first.name)
         val second=File(root,"supplement.pdf")
         val pdf=android.graphics.pdf.PdfDocument()
@@ -283,11 +288,12 @@ class CommandFlowTest {
             val ids=runBlocking {
                 val b=r.createBook("cloud",Currency.JPY,theme,language).also{r.updateBook(r.dao.book(it)!!.copy(initialized=true))}
                 r.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
-                fun waiting(title:String,status:String):CloudTaskEntity {
-                    val remote=cloudJson.encodeToString(CloudTask(r.id(),"general",status,1,emptyList(),emptyList(),emptyList()))
-                    return CloudTaskEntity(r.id(),b,"general",title,null,null,"https://example.test",r.id(),"{}",stage="SUBMITTED",remoteStatus=status,remoteJson=remote,createdAt=r.clock.millis(),updatedAt=r.clock.millis())
+                fun waiting(title:String,status:String,reason:String?=null,site:String="https://example.test"):CloudTaskEntity {
+                    val events=reason?.let{listOf(CloudEvent(message=it))}.orEmpty()
+                    val remote=cloudJson.encodeToString(CloudTask(r.id(),"general",status,1,emptyList(),emptyList(),events))
+                    return CloudTaskEntity(r.id(),b,"general",title,null,null,site,r.id(),"{}",stage="SUBMITTED",remoteStatus=status,remoteJson=remote,createdAt=r.clock.millis(),updatedAt=r.clock.millis())
                 }
-                val tasks=listOf(waiting(short,"needs_info"),waiting(long,"needs_info"),waiting(solid,"needs_info"),waiting("$short-november","analyzing"))
+                val tasks=listOf(waiting(short,"needs_info"),waiting(long,"needs_info",if(ja)"11月の明細を追加してください"else"请补充 11 月明细"),waiting(solid,"needs_info",site="https://files.example.test"),waiting("$short-november","analyzing"))
                 tasks.forEach{db.cloudDao().insertTask(it)}
                 vm.preferences.select(b);b to tasks.map{it.localId}
             }
@@ -301,6 +307,9 @@ class CommandFlowTest {
                 return found.single()
             }
             fun lines(tag:String,text:String)=layout(tag,text).let{shown->(0 until shown.lineCount).map{shown.layoutInput.text.text.substring(shown.getLineStart(it),shown.getLineEnd(it)).filter{ch->ch!='\u200b'&&ch!='\u2060'}}}
+            ui.onNodeWithTag("statement-cloud-start").assertIsDisplayed()
+            ui.onNodeWithTag("cloud-stopped-${ids.second[1]}",useUnmergedTree=true).assertTextContains(if(ja)"11月の明細"else"11 月明细",substring=true)
+            ui.onNodeWithTag("cloud-stopped-${ids.second[2]}",useUnmergedTree=true).assertTextContains("files.example.test",substring=true)
             shot("$theme-$language-cloud-desk")
             for((tag,label,words) in listOf(Triple("statement-cloud-start",if(ja)"公式明細を送る"else"上传官方明细",if(ja)"明細 送る"else"上传 明细"),
                 Triple("command-new",if(ja)"クラウドに記帳を頼む"else"让云端帮我记账",if(ja)"記帳 頼む"else"云端 记账"),
@@ -346,18 +355,30 @@ class CommandFlowTest {
             ui.onNodeWithTag("budget-monthly-history").performScrollTo();shot("$theme-$language-budget-monthly-links")
             tap("budget-monthly-plan")
             ui.waitUntil(15000){ui.onAllNodesWithTag("monthly-plan-text").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("monthly-plan-save").assertIsNotEnabled()
+            shot("$theme-$language-monthly-plan-empty")
             ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("monthly-plan-text"))).performScrollTo().performTextReplacement(original)
             androidx.test.espresso.Espresso.closeSoftKeyboard();ui.waitForIdle()
             ui.onNodeWithTag("monthly-plan").performScrollTo();shot("$theme-$language-monthly-plan")
             tap("monthly-plan-save");ui.waitUntil(15000){vm.route.value=="budget"&&!vm.busy.value}
             assertEquals(original,runBlocking{db.monthlyDao().plan(book)!!.text})
+            val connection=credentials.connection.value
+            credentials.connection.value=null
             tap("budget-monthly-history");tap("monthly-ask-2026-10")
+            tap("monthly-connect")
+            ui.onNodeWithTag("cloud-config-paste").assertIsDisplayed()
+            tap("sheet-close")
+            credentials.connection.value=connection
+            assertEquals("2026-10",vm.monthlyReviewMonth.value)
             ui.waitUntil(15000){ui.onAllNodes(hasTestTag("monthly-submit-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             // The notification route must select the same book/month and show the same prefilled page.
             val reminder=com.yohaku.expensetracker.domain.reminders.ReminderItem(book,"monthly-review:2026-10","MONTHLY_REVIEW","2026-11-01","JPY",null,"月评 / 振り返り",targetMonth="2026-10")
             ui.runOnIdle{vm.navigate("home");vm.openReminderBook(book,commandJson.encodeToString(reminder))}
             ui.waitUntil(15000){!vm.busy.value&&vm.route.value=="monthly-submit"&&ui.onAllNodes(hasTestTag("monthly-submit-confirm") and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
             assertEquals("2026-10",vm.monthlyReviewMonth.value)
+            tap("monthly-toggle-accounts")
+            ui.onNodeWithText("月末").performScrollTo().assertIsDisplayed()
+            shot("$theme-$language-monthly-balances")
             tap("monthly-toggle-categories")
             ui.onAllNodesWithText(if(ja)"食事 / 昼食" else "餐饮 / 午餐",substring=true).onFirst().performScrollTo().assertIsDisplayed()
             ui.onNodeWithTag("monthly-submit").performScrollTo();shot("$theme-$language-monthly-submit")
@@ -505,6 +526,7 @@ class CommandFlowTest {
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
             tap("command-undo-${row.planId}")
             ui.waitUntil(20000){!vm.busy.value&&vm.commandPlanId.value!=row.planId&&ui.onAllNodesWithTag("command-step-restore_objects").fetchSemanticsNodes().isNotEmpty()}
+            openSteps("restore_objects")
             ui.onNodeWithTag("command-category-restoration").performScrollTo()
             ui.onNodeWithText(if(language=="ja")"20 件のカテゴリを元に戻します"else"20 笔记录将恢复分类").assertIsDisplayed()
             val inSummary=hasAnyAncestor(hasTestTag("command-category-restoration"))
@@ -587,6 +609,7 @@ class CommandFlowTest {
             }
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==row.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(row.planId)}
+            tap("command-step-merchant-toggle")
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-merchant-impact").fetchSemanticsNodes().isNotEmpty()}
             alignCommandStep("command-step-merchant")
             ui.onNodeWithText("駅前珈琲 → 駅前カフェ").assertExists()
@@ -636,6 +659,9 @@ class CommandFlowTest {
             shot("$theme-$language-cloud-rule-new-version-diff")
             ui.onNode(hasText("2026-12-10 · ¥6,000 → 2026-12-10 · ¥7,000") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertExists()
             ui.onNode(hasTestTag("finance-comparison-changes-only") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertDoesNotExist()
+            ui.onNodeWithTag("command-payment-through")
+                .assert(hasAnyDescendant(hasText(if(language=="ja")"2026-12-10 までの支払累計"else "截至 2026-12-10 的累计扣款")))
+                .assert(hasAnyDescendant(hasText(if(language=="ja")"増える ¥1,000"else "多付 ¥1,000")))
             alignCommandStep("command-finance-comparison")
             ui.onNode(hasTestTag("finance-comparison-row-2026-12-10") and hasAnyAncestor(hasTestTag("command-step-payment"))).assertIsDisplayed()
             shot("$theme-$language-cloud-comparison-changed-dates")
@@ -793,12 +819,14 @@ class CommandFlowTest {
             ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==plan.bookId&&!vm.busy.value}
             ui.runOnIdle{vm.openCommandPlan(plan.planId)}
             ui.waitUntil(15000){ui.onAllNodesWithTag("command-step-empty").fetchSemanticsNodes().isNotEmpty()}
+            openSteps("empty")
             alignCommandSection("command-declaration-summary")
             shot("$theme-$language-no-activity-replace")
             assertChecksLeft(language,1)
             tap("command-check-0");shot("$theme-$language-no-activity-check")
             tap("command-confirm");tap("command-undo-"+plan.planId)
             ui.waitUntil(20000){!vm.busy.value&&ui.onAllNodesWithTag("command-step-restore_objects").fetchSemanticsNodes().isNotEmpty()}
+            openSteps("restore_objects")
             alignCommandSection("command-declaration-summary")
             shot("$theme-$language-no-activity-undo")
             tap("command-confirm")

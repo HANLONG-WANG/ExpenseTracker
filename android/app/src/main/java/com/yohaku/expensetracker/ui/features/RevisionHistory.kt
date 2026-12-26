@@ -54,7 +54,12 @@ private sealed interface HistoryRead{
                 val b=change.before;val a=change.after
                 val date=Instant.ofEpochMilli(change.timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
                 val fields=mutableListOf<Pair<String,String>>()
-                fun field(label:String,before:String,after:String){fields+=label to (before.ifBlank{"—"}+" → "+after.ifBlank{"—"})}
+                val info=mutableMapOf<String,String>()
+                val removed=word("已移除","削除済み")
+                val updated=word("已更新","更新済み")
+                fun field(label:String,before:String,after:String){
+                    fields+=label to if(before==after)updated else before.ifBlank{"—"}+" → "+after.ifBlank{"—"}
+                }
                 if(b.kind!=a.kind)field(word("类型","種類"),entryKindName(EntryKind.valueOf(b.kind)),entryKindName(EntryKind.valueOf(a.kind)))
                 if(b.amountMinor!=a.amountMinor||b.currency!=a.currency)field(word("金额","金額"),Money(Currency.valueOf(b.currency),b.amountMinor).display(),Money(Currency.valueOf(a.currency),a.amountMinor).display())
                 // A base amount that merely mirrors a book-currency amount is already shown by the amount row.
@@ -70,7 +75,10 @@ private sealed interface HistoryRead{
                 val oldAttachments=change.beforeDetails?.attachmentIds.orEmpty();val newAttachments=change.afterDetails?.attachmentIds.orEmpty()
                 if(oldAttachments!=newAttachments) {
                     if(oldAttachments.toSet()==newAttachments.toSet())fields+=word("附件","添付") to word("调整了顺序","順序を変更")
-                    else field(word("附件","添付"),oldAttachments.size.toString(),newAttachments.size.toString())
+                    else if(oldAttachments.size==newAttachments.size) {
+                        val count=(newAttachments-oldAttachments.toSet()).size
+                        fields+=word("附件","添付") to word("替换 $count 个","$count 件を差し替え")
+                    }else field(word("附件","添付"),oldAttachments.size.toString(),newAttachments.size.toString())
                 }
                 if(change.beforeDetails?.receiptRevision!=change.afterDetails?.receiptRevision)fields+=word("小票图片","レシート画像") to word("有增减或调整","追加・変更あり")
                 if(b.cardBillingMonth!=a.cardBillingMonth)field(word("实际归属账期","実際の請求締め月"),b.cardBillingMonth.orEmpty(),a.cardBillingMonth.orEmpty())
@@ -82,8 +90,10 @@ private sealed interface HistoryRead{
                 if(b.cardPaymentPeriods!=a.cardPaymentPeriods)field(word("分期次数","分割回数"),b.cardPaymentPeriods?.toString().orEmpty(),a.cardPaymentPeriods?.toString().orEmpty())
                 if(b.cardPaymentRuleId!=a.cardPaymentRuleId) {
                     val finance by vm.financialState.collectAsStateWithLifecycle()
-                    fun rule(id:String?)=finance?.rules?.firstOrNull{it.id==id}?.let{"v${it.version} · ${it.effectiveFrom}"}.orEmpty()
-                    field(word("自动循环还款依据版本","自動リボの条件の版"),rule(b.cardPaymentRuleId),rule(a.cardPaymentRuleId))
+                    @Composable fun rule(id:String?)=finance?.rules?.firstOrNull{it.id==id}?.let{
+                        financeLabel(it.mode)+word(" · ${it.effectiveFrom} 起"," · ${it.effectiveFrom} から")
+                    }.orEmpty()
+                    field(word("付款规则","支払条件"),rule(b.cardPaymentRuleId),rule(a.cardPaymentRuleId))
                 }
                 val bs=change.beforeDetails?.settlement;val ds=change.afterDetails?.settlement
                 if(bs!=null&&ds!=null) {
@@ -93,28 +103,43 @@ private sealed interface HistoryRead{
                     if(bs.settlementDate!=ds.settlementDate&&(bs.settlementDate!=b.date||ds.settlementDate!=a.date))field(word("入账日期","計上日"),bs.settlementDate,ds.settlementDate)
                 }
                 if(bs?.referenceRatesJson!=ds?.referenceRatesJson) {
-                    fun summary(value:String?)=value?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it).joinToString("; "){r->"1 ${r.base.name} = ${r.rate} ${r.quote.name} · ${r.date}"}}.orEmpty()
-                    val old=summary(bs?.referenceRatesJson);val new=summary(ds?.referenceRatesJson)
-                    if(old==new)fields+=word("参考汇率","参考レート") to word("重新获取，数值不变","再取得・同じ値")else field(word("参考汇率","参考レート"),old,new)
+                    val label=word("参考汇率","参考レート")
+                    val fetched=word("获取于","取得日時")
+                    fun rates(value:String?)=value?.let{vm.repository.json.decodeFromString<List<ReferenceRateSnapshot>>(it)}.orEmpty()
+                    fun summary(rates:List<ReferenceRateSnapshot>)=rates.joinToString("\n"){"1 ${it.base.name} = ${it.rate} ${it.quote.name} · ${it.date}"}
+                    fun sources(side:String,rates:List<ReferenceRateSnapshot>)=rates.map{r->
+                        val time=Instant.parse(r.fetchedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        "$side · ${r.base.name}/${r.quote.name} · Frankfurter (${r.provider}) · $fetched $time"
+                    }
+                    val before=rates(bs?.referenceRatesJson);val after=rates(ds?.referenceRatesJson)
+                    if(before!=after) {
+                        info[label]=(sources(word("修改前","変更前"),before)+sources(word("修改后","変更後"),after)).joinToString("\n")
+                        val old=summary(before);val new=summary(after)
+                        if(old==new)fields+=label to word("重新获取，数值不变","再取得・同じ値")else field(label,old,new)
+                    }
                 }
                 val bt=change.beforeDetails?.transfer;val dt=change.afterDetails?.transfer
-                if(bt!=null&&dt!=null) {
-                    if(bt.toMinor!=dt.toMinor||bt.toCurrency!=dt.toCurrency)field(word("到账净额","入金純額"),Money(Currency.valueOf(bt.toCurrency),bt.toMinor).display(),Money(Currency.valueOf(dt.toCurrency),dt.toMinor).display())
-                    if(bt.toAccountId!=dt.toAccountId)field(word("转入账户","入金口座"),s.accounts.find{it.id==bt.toAccountId}?.name.orEmpty(),s.accounts.find{it.id==dt.toAccountId}?.name.orEmpty())
-                    if(bt.toConfirmed!=dt.toConfirmed)field(word("到账状态","入金の状態"),if(bt.toConfirmed)word("已到账","入金済")else word("待到账","未入金"),if(dt.toConfirmed)word("已到账","入金済")else word("待到账","未入金"))
-                    if(bt.toDate!=dt.toDate)field(word("到账日期","入金日"),bt.toDate,dt.toDate)
+                if(dt!=null) {
+                    fun arrival(t:TransferEntity)=Money(Currency.valueOf(t.toCurrency),t.toMinor).display()
+                    fun account(t:TransferEntity)=s.accounts.find{it.id==t.toAccountId}?.name.orEmpty()
+                    val arrived=word("已到账","入金済");val pending=word("待到账","未入金")
+                    fun status(t:TransferEntity)=if(t.toConfirmed)arrived else pending
+                    if(bt==null||bt.toMinor!=dt.toMinor||bt.toCurrency!=dt.toCurrency)field(word("到账净额","入金純額"),bt?.let(::arrival).orEmpty(),arrival(dt))
+                    if(bt?.toAccountId!=dt.toAccountId)field(word("转入账户","入金口座"),bt?.let(::account).orEmpty(),account(dt))
+                    if(bt?.toConfirmed!=dt.toConfirmed)field(word("到账状态","入金の状態"),bt?.let(::status).orEmpty(),status(dt))
+                    if(bt?.toDate!=dt.toDate)field(word("到账日期","入金日"),bt?.toDate.orEmpty(),dt.toDate)
                 }
                 val old=change.beforeDetails
                 val new=change.afterDetails
-                fun activity(id:String?)=s.activities.firstOrNull{it.id==id}?.name?:id.orEmpty()
+                fun activity(id:String?)=id?.let{key->s.activities.firstOrNull{it.id==key}?.name?:removed}.orEmpty()
                 if(old?.activityId!=new?.activityId)field(word("所属活动","シーン"),activity(old?.activityId),activity(new?.activityId))
                 fun baseMoney(n:Long)=Money(Currency.valueOf(s.book.currency),n).display()
                 fun uses(details:LedgerDetails?)=details?.reserveUses.orEmpty().sortedBy{it.reserveId}.joinToString("、"){use->
-                    (s.reserves.firstOrNull{it.id==use.reserveId}?.name?:use.reserveId)+" · "+baseMoney(use.amountMinor)
+                    (s.reserves.firstOrNull{it.id==use.reserveId}?.name?:removed)+" · "+baseMoney(use.amountMinor)
                 }
                 if(uses(old)!=uses(new))field(word("使用预留","使用した取り置き"),uses(old),uses(new))
                 val self=word("自己","自分")
-                fun friend(id:String?)=s.friends.firstOrNull{it.id==id}?.name?:id?:self
+                fun friend(id:String?)=s.friends.firstOrNull{it.id==id}?.name?:if(id==null)self else removed
                 val modes=mapOf("EQUAL" to word("均分","均等"),"AMOUNTS" to word("指定金额","金額指定"),"PERCENT" to word("指定比例","割合指定"))
                 val tailLabel=word("尾差归属","端数の受取人")
                 fun participant(key:String)=if(key=="ME")self else friend(key)
@@ -133,7 +158,7 @@ private sealed interface HistoryRead{
                 val beforeFees=change.beforeDetails?.components.orEmpty();val afterFees=change.afterDetails?.components.orEmpty()
                 val unknown=word("未知","不明")
                 val charged=word("已扣收","引落済み");val pending=word("未扣收","未引落")
-                fun feeSummary(values:List<ExpenseComponentEntity>)=values.joinToString("; "){Money(Currency.valueOf(it.originalCurrency),it.originalMinor).display()+" · "+it.date+" · "+(s.accounts.firstOrNull{a->a.id==it.accountId}?.name?:it.accountId)+" "+Money(Currency.valueOf(it.currency),it.amountMinor).display()+" / "+baseMoney(it.baseMinor)+" · "+(if(it.confirmed)charged else pending)}
+                fun feeSummary(values:List<ExpenseComponentEntity>)=values.joinToString("; "){Money(Currency.valueOf(it.originalCurrency),it.originalMinor).display()+" · "+it.date+" · "+(s.accounts.firstOrNull{a->a.id==it.accountId}?.name?:removed)+" "+Money(Currency.valueOf(it.currency),it.amountMinor).display()+" / "+baseMoney(it.baseMinor)+" · "+(if(it.confirmed)charged else pending)}
                 for(position in (beforeFees+afterFees).map{it.position}.distinct()) {
                     val before=beforeFees.filter{it.position==position};val after=afterFees.filter{it.position==position}
                     if(before!=after)field(financialFeePositionName(position),feeSummary(before),feeSummary(after))
@@ -151,11 +176,22 @@ private sealed interface HistoryRead{
                     if(br?.feeMinor!=dr.feeMinor)field(word("平台费用","返済先手数料"),repaid(br?.feeMinor),repaid(dr.feeMinor))
                     if(br?.clearingDate!=dr.clearingDate)field(word("还款确认日","返済確定日"),br?.clearingDate?:unknown,dr.clearingDate?:unknown)
                     if(br?.paymentType!=dr.paymentType)field(word("还款类型","返済種別"),br?.let{repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(it.paymentType))}.orEmpty(),repaymentTypeLabel(com.yohaku.expensetracker.domain.finance.RepaymentType.valueOf(dr.paymentType)))
-                    @Composable fun allocationSummary(rows:List<FinancialRepaymentAllocationEntity>)=rows.map{row->
-                        val target=listOfNotNull(row.billId,row.contractId).joinToString(" · "){id->s.contracts.firstOrNull{it.id==id}?.name?:id.take(8)}
-                        target+" · "+repaymentComposition(repaid(row.principalMinor),repaid(row.interestMinor),repaid(row.feeMinor))+
-                            row.finalBillFeeMinor?.let{word(" · 结清累计息费 ","・完済時の利息・手数料累計 ")+repaid(it)}.orEmpty()
-                    }.joinToString("\n")
+                    @Composable fun allocationSummary(rows:List<FinancialRepaymentAllocationEntity>):String {
+                        val finance by vm.financialState.collectAsStateWithLifecycle()
+                        return rows.map{row->
+                            val bill=row.billId?.let{id->
+                                finance?.bills?.firstOrNull{it.id==id}?.let{bill->
+                                    val plan=finance?.plans?.firstOrNull{it.id==bill.planId}
+                                    listOfNotNull(plan?.let{billDisplayName(it.name,it.origin)},bill.confirmedDate?:bill.predictedDate,
+                                        word("第 ${bill.number} 期","第 ${bill.number} 回")).joinToString(" · ")
+                                }?:word("原账单","元の請求")
+                            }
+                            val contract=row.contractId?.let{id->s.contracts.firstOrNull{it.id==id}?.name?:removed}
+                            val target=listOfNotNull(bill,contract).joinToString(" · ")
+                            target+" · "+repaymentComposition(repaid(row.principalMinor),repaid(row.interestMinor),repaid(row.feeMinor))+
+                                row.finalBillFeeMinor?.let{word(" · 结清累计息费 ","・完済時の利息・手数料累計 ")+repaid(it)}.orEmpty()
+                        }.joinToString("\n")
+                    }
                     if(change.beforeDetails?.repaymentAllocations!=change.afterDetails?.repaymentAllocations)field(word("还款分配","返済の充当"),allocationSummary(change.beforeDetails?.repaymentAllocations.orEmpty()),allocationSummary(change.afterDetails?.repaymentAllocations.orEmpty()))
                 }
                 val bc=change.beforeDetails?.contract;val dc=change.afterDetails?.contract
@@ -166,7 +202,7 @@ private sealed interface HistoryRead{
                     if(bc.receivedMinor!=dc.receivedMinor)field(word("实际到账","実入金額"),bc.receivedMinor?.let{Money(Currency.valueOf(s.accounts.first{a->a.id==bc.fundingAccountId}.currency),it).display()}?:unknown,dc.receivedMinor?.let{Money(Currency.valueOf(s.accounts.first{a->a.id==dc.fundingAccountId}.currency),it).display()}?:unknown)
                 }
                 // The labels say what changed; the values open on demand.
-                YDisclosure(date,shown==change.version,{shown=if(shown==change.version)null else change.version},Modifier.testTag("revision-${change.version}"),summary=fields.joinToString(word("、","・")){it.first},toggleTag="revision-toggle-${change.version}"){RecordFacts(fields,audit=true)}
+                YDisclosure(date,shown==change.version,{shown=if(shown==change.version)null else change.version},Modifier.testTag("revision-${change.version}"),summary=fields.joinToString(word("、","・")){it.first},toggleTag="revision-toggle-${change.version}"){RecordFacts(fields,audit=true,info=info)}
             }
             }
         }

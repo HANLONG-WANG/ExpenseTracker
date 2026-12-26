@@ -22,18 +22,18 @@ internal fun CountedStatement.singlePurchaseBill(row:StatementRow,account:Accoun
     val amount=if(shares.isEmpty() && singleHeader)minor(info?.total)
         else amounts.singleOrNull()
     val missing=buildList {
-        if(file.issues.isNotEmpty())add("原件疑点待核" to "原本の疑問点を要確認")
+        if(file.issues.isNotEmpty())add("官方明细疑点待核" to "公式明細の疑問点を要確認")
         val uncertainAmount=parts.any{it.kind!="purchase"} || amount==null || amount<=0
         if(info?.payment_date==null && uncertainAmount){
-            add("原件没写清这笔在哪天扣款、本期扣多少。" to "明細では、この利用分の引落日と今回の引落額が分かりません。")
+            add("官方明细没写清这笔在哪天扣款、本期扣多少。" to "公式明細では、この利用分の引落日と今回の引落額が分かりません。")
         }else {
             if(info?.status!="confirmed")add("账单还没写明是否已确定。" to "請求が確定したか不明です。")
-            if(info?.payment_date==null)add("原件没写哪天扣款。" to "引落日の記載がありません。")
+            if(info?.payment_date==null)add("官方明细没写哪天扣款。" to "引落日の記載がありません。")
             if(info?.scope !in setOf("whole_period","single_installment"))add("看不出这是整期账单还是其中一笔。" to "期間全体の請求か、今回分だけかが不明です。")
-            if(uncertainAmount)add("原件没写这笔本期要扣多少。" to "この利用分の今回の引落額が不明です。")
+            if(uncertainAmount)add("官方明细没写这笔本期要扣多少。" to "この利用分の今回の引落額が不明です。")
         }
-        if(methods.isNotEmpty()&&methods!=listOf("single"))add("请核实原件的付款方式" to "原本の支払方法を確認してください")
-        if(methods.isEmpty())add("原件没写付款方式，暂按一次付计算，请核实" to "原本に支払方法の記載がないため一括払いとして計算しています。ご確認ください")
+        if(methods.isNotEmpty()&&methods!=listOf("single"))add("请核实官方明细的付款方式" to "公式明細の支払方法を確認してください")
+        if(methods.isEmpty())add("官方明细没写付款方式，暂按一次付计算，请核实" to "公式明細に支払方法の記載がないため一括払いとして計算しています。ご確認ください")
         if(info?.amount_basis=="remaining")add("需核实扣除还款前的应付金额" to "返済反映前の請求額を要確認")
         if(singleHeader && shares.isNotEmpty() && amount!=minor(info?.total))
             add("本行金额与单期合计不符" to "明細額とこの回の請求総額が不一致")

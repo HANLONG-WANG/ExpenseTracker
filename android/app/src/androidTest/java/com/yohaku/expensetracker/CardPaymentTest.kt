@@ -124,6 +124,10 @@ class CardPaymentTest {
             assertEquals(1020L,review.impact.following.after.minor)
             assertEquals(3,review.periods.count{it.second!=null});assertTrue(r.commitStatementActions(review))
             val state=r.financialReviewState(v.book)
+            val scope="batch:"+source.file_id
+            val token=requireNotNull(db.fileWorkflowDao().localUndoToken(v.book,scope).first())
+            val dates=r.localReviewEdits(v.book,scope,token).getValue(ReviewEdit.BILL)
+            assertTrue(dates.containsAll(state.finance.bills.filter{it.active}.map{it.date}))
             val bill=state.finance.bills.single{it.active&&it.number==1}
             val link=r.previewStatementActions(v.book,source.file_id,listOf(StatementAction.Component(0,bill.id,null,"20")))
             assertTrue(r.commitStatementActions(link));assertFalse(r.commitStatementActions(link))

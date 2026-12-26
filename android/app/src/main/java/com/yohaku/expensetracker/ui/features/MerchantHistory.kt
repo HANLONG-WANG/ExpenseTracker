@@ -164,9 +164,9 @@ private fun historyTime(timestamp:Long)=Instant.ofEpochMilli(timestamp).atZone(Z
     when {
         loading->YText(word("正在读取…","読み込み中…"),12)
         error!=null->Row(verticalAlignment=Alignment.CenterVertically) {
-            YText(word("读取失败","読み込めません"),14,Modifier.testTag("merchant-history-error"),color=LocalYohaku.current.warm)
-            YInfo(word("读取失败","読み込めません"),bilingual(error.orEmpty()))
-            Spacer(Modifier.weight(1f))
+            val reason=errorReason(error.orEmpty(),LocalLanguage.current)?:word("读取失败","読み込めません")
+            YText(reason,14,Modifier.weight(1f).testTag("merchant-history-error"),color=LocalYohaku.current.warm)
+            errorDetails(error.orEmpty())?.let{YInfo(word("技术详情","技術情報"),it)}
             YLink(word("重试","再試行"),{retry++},Modifier.testTag("merchant-history-retry"))
         }
         rows.isEmpty()->MerchantHistoryPaper(modifier=Modifier.testTag("merchant-history-empty")){

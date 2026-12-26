@@ -64,6 +64,7 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
     val targets=remember{FormTargets()}
     val formScroll=rememberScrollState();val previewScroll=rememberScrollState();val applyScroll=rememberScrollState()
     LaunchedEffect(review,applying){if(applying)applyScroll.scrollTo(0)else if(review!=null)previewScroll.scrollTo(0)}
+    val editIssue=targets.returnToField{review=null}
     val r=review
     val byTier=method==PaymentMethod.BALANCE_TIERS.name
     val feeMinor=fee.minorOrNull(c)
@@ -147,7 +148,15 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
             val past=definition.pool!!.paymentChanges
             if(past.isNotEmpty())FinancialFullDetails("pool-payment-past",word("以前的调整","これまでの変更"),word("${past.size} 次","${past.size} 回")) {past.forEach{PoolPaymentSettingFacts(it.setting,c)}}
         }else if(!applying) {
-            PoolPaymentChangeComparison(r,c,s)
+            PoolPaymentChangeComparison(r,c,s){code->
+                when(code){
+                    "arrangement.refreshOriginal"->onReviewPool
+                    "pool.paymentChangeDate"->{ {editIssue("from")} }
+                    "pool.mergeFeeDate","pool.mergeFeeConfirmation","arrangement.changeFee"->{ {editIssue("fee")} }
+                    "revolving.tiers","revolving.payment","prediction.cannotSettle"->{ {editIssue(if(byTier)"tier" else "amount")} }
+                    else->null
+                }
+            }
         }else {
             YText(plan.name,t.type.section)
             RecordFacts(listOf(word("新的每月还款","新しい毎月の返済") to poolPaymentLabel(r.input.setting,c),word("从哪次还款开始","適用する最初の返済") to r.input.setting.fromPaymentDate,word("办理手续费","変更手数料") to financialAmount(c,r.input.feeMinor),word("账户余额","口座残高") to word("不变","変化なし")))
@@ -170,6 +179,11 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
                 if(rows.size>1)YIconButton("trash",if(i==rows.lastIndex)word("删除最后一档","最後の区分を削除")else word("删除第${i+1}档","第${i+1}区分を削除"),{onChange(rows.filterIndexed{k,_->k!=i}.mapIndexed{k,row->if(k==rows.lastIndex-1)"" to row.second else row})},Modifier.testTag("$tag-tier-remove-$i"))
             }
         }
+        val bounds=rows.dropLast(1).mapNotNull{it.first.toBigDecimalOrNull()}
+        if(bounds.any{it.signum()<=0}||bounds.zipWithNext().any{(a,b)->a>=b})
+            YText(word("余额上限须大于 0，且逐档递增","残高上限は正の数で小さい順に入力します"),t.type.label,color=t.warm)
+        if(rows.any{it.second.toBigDecimalOrNull()?.signum()==0})
+            YText(word("$valueLabel 须大于 0","${valueLabel}は0より大きい値にします"),t.type.label,color=t.warm)
         YLink(word("＋ 添加一档","＋ 区分を追加"),{onChange(rows.dropLast(1)+listOf("" to "","" to rows.last().second))},Modifier.testTag("$tag-add-tier"))
     }
 }
@@ -195,10 +209,10 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
     }
 }
 
-@Composable private fun PoolPaymentChangeComparison(r:PoolPaymentChangeReview,c:Currency,s:BookSnapshot) {
+@Composable private fun PoolPaymentChangeComparison(r:PoolPaymentChangeReview,c:Currency,s:BookSnapshot,actions:FinancialIssueActions) {
     val t=LocalYohaku.current
     when(val result=r.calculation) {
-        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能比较","まだ比較できません"))
+        is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("还不能比较","まだ比較できません"),actions)
         is Calculation.Unsupported->FinancialCalculationResult(result,c,compact=true)
         is Calculation.CannotSettle->FinancialCalculationResult(result,c,compact=true)
         is Calculation.Ready->Unit
@@ -227,11 +241,13 @@ internal fun currentPoolPayment(f:FinancialGraph,plan:FinancialPlanEntity,from:S
 
 @Composable internal fun PoolPaymentChangeHistory(change:PoolPaymentChange,c:Currency,s:BookSnapshot,zone:ZoneId) {
     ThemeAuditPanel(word("每月还款额变更","毎月の返済額の変更"),Modifier.testTag("pool-payment-history")) {
-        PoolPaymentSettingFacts(change.setting,c)
-        RecordFacts(listOfNotNull(word("从哪天起","適用開始日") to change.effectiveDate,
-            word("办理手续费","変更手数料") to Money(c,change.feeMinor).display()+change.feeDate?.let{" · $it"}.orEmpty()+if(change.feeIncludedInRetained)word("（账单已包含）","（請求に含む）")else "",
-            (word("期限外变更","期限後の変更") to word("平台已接受","返済先が受理済み")).takeIf{change.exceptionAccepted}))
-        FinancialTime(Instant.parse(change.appliedAt),zone,"pool-payment-${change.id}")
-        change.comparison?.let{PoolPaymentComparisonFacts(it,c,s)}
+        Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            PoolPaymentSettingFacts(change.setting,c)
+            RecordFacts(listOfNotNull(word("变更生效日","変更の適用日") to change.effectiveDate,
+                word("办理手续费","変更手数料") to Money(c,change.feeMinor).display()+change.feeDate?.let{" · $it"}.orEmpty()+if(change.feeIncludedInRetained)word("（账单已包含）","（請求に含む）")else "",
+                (word("期限外变更","期限後の変更") to word("平台已接受","返済先が受理済み")).takeIf{change.exceptionAccepted}))
+            FinancialTime(Instant.parse(change.appliedAt),zone,"pool-payment-${change.id}",label=word("办理时间","手続き日時"))
+            change.comparison?.let{PoolPaymentComparisonFacts(it,c,s)}
+        }
     }
 }

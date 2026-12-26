@@ -15,20 +15,25 @@ import java.time.LocalDate
 
 /**
  * Save actions docked as the sheet footer, so the form scrolls above them and its viewport ends at the dock.
- * While the keyboard is up the dock gives its room back and the actions sit at the end of the form instead.
+ * [aboveKeyboard] keeps transfer and refund actions in the footer during input.
  * [date] is written on the button of a new record, so a default date is never saved unnoticed.
  */
-@Composable internal fun EntrySaveArea(editing:Boolean,busy:Boolean,canSave:Boolean,onSave:()->Unit,onCancel:()->Unit,saveLabel:String?=null,amount:String?=null,date:String?=null){
+@Composable internal fun EntrySaveArea(editing:Boolean,busy:Boolean,canSave:Boolean,onSave:()->Unit,onCancel:()->Unit,saveLabel:String?=null,amount:String?=null,date:String?=null,afterSaveLabel:String?=null,aboveKeyboard:Boolean=false){
     val label=(saveLabel?:if(editing)word("保存修改","変更を保存") else date?.let{entrySaveLabel(it)}?:word("保存记录","記録を保存"))+amount?.let{"  $it"}.orEmpty()
-    val actions=@Composable{EntrySaveActions(editing,busy,canSave,onSave,onCancel,label)}
-    SheetDock(actions)
+    val actions=@Composable{
+        Column(horizontalAlignment=androidx.compose.ui.Alignment.CenterHorizontally) {
+            EntrySaveActions(editing,busy,canSave,onSave,onCancel,label)
+            afterSaveLabel?.let{YText(it,LocalYohaku.current.type.body,Modifier.padding(top=5.dp).testTag("entry-save-effect"),color=LocalYohaku.current.muted)}
+        }
+    }
+    SheetDock(aboveKeyboard,actions)
 }
 
 /** Main actions of a long sheet, docked below its scrolled body. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun SheetDock(actions:@Composable ()->Unit) {
+@Composable internal fun SheetDock(aboveKeyboard:Boolean=false,actions:@Composable ()->Unit) {
     val footer=LocalSheetFooter.current
-    if(footer==null||WindowInsets.isImeVisible){Box(Modifier.padding(vertical=12.dp)){actions()};return}
+    if(footer==null||!aboveKeyboard&&WindowInsets.isImeVisible){Box(Modifier.padding(vertical=12.dp)){actions()};return}
     val latest by rememberUpdatedState(actions)
     DisposableEffect(footer){footer.content={ActionDock("entry-save-dock"){latest()}};onDispose{footer.content=null}}
 }

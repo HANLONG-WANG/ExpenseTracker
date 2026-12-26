@@ -61,7 +61,7 @@ private fun cardBilling(rules:List<FinancialRuleEntity>,accountId:String,start:L
 
 internal enum class StatementPeriodStatus { SKIPPED, PENDING, MISSING, COMPLETE }
 internal enum class StatementGapReason { NO_FILE, PARTIAL, ISSUES }
-internal data class StatementGap(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason)
+internal data class StatementGap(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason,val batchId:String?=null)
 internal data class StatementTodos(val rows:List<StatementRowKey>,val components:List<DeclarationComponent>,
     val postings:List<DeclarationPosting>,val issues:List<StatementIssue>) {
     val independent=components.filterNot{c->c.source.row_id?.let{StatementRowKey(c.batchId,it)} in rows}
@@ -82,7 +82,7 @@ internal val StatementDuePeriod.availableFrom get()=end.plusDays(STATEMENT_DUE_D
 internal val StatementDuePeriod.unfinished get()=closed && status in setOf(StatementPeriodStatus.MISSING,StatementPeriodStatus.PENDING)
 internal val StatementDuePeriod.unchecked get()=closed && status==StatementPeriodStatus.MISSING && skip==null && batches.isEmpty() && history.isEmpty()
 
-private data class Coverage(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason?)
+private data class Coverage(val from:LocalDate,val to:LocalDate,val reason:StatementGapReason?,val batchId:String?=null)
 
 /** Boundaries, not individual days. Reliable coverage wins even if another document has an issue there. */
 private fun statementGaps(start:LocalDate,end:LocalDate,coverage:List<Coverage>):List<StatementGap> {
@@ -101,9 +101,10 @@ private fun statementGaps(start:LocalDate,end:LocalDate,coverage:List<Coverage>)
             else -> StatementGapReason.NO_FILE
         }
         val to=until.minusDays(1)
+        val batchId=sources.mapNotNull{it.batchId}.distinct().singleOrNull()
         val last=gaps.lastOrNull()
-        if(last?.reason==reason && last.to.plusDays(1)==from)gaps[gaps.lastIndex]=last.copy(to=to)
-        else gaps+=StatementGap(from,to,reason)
+        if(last?.reason==reason && last.batchId==batchId && last.to.plusDays(1)==from)gaps[gaps.lastIndex]=last.copy(to=to)
+        else gaps+=StatementGap(from,to,reason,batchId)
     }
     return gaps
 }
@@ -150,12 +151,12 @@ internal fun StatementEvidence.statementPeriods(today:LocalDate,skips:List<State
                     !file.complete -> StatementGapReason.PARTIAL
                     else -> null
                 }
-                Coverage(LocalDate.parse(file.from),LocalDate.parse(file.to),reason)
+                Coverage(LocalDate.parse(file.from),LocalDate.parse(file.to),reason,p.batch.id)
             }
             val coverage=originals+declarations.filter{it.valid}.map{Coverage(LocalDate.parse(it.row.from),LocalDate.parse(it.row.to),null)}
             // A dated standalone component can refer to an earlier cycle than its enclosing file.
             val independent=facts.components.filter{it.source.row_id==null}
-            val componentWindows=independent.map{Coverage(LocalDate.parse(it.dates.start),LocalDate.parse(it.dates.endInclusive),StatementGapReason.PARTIAL)}
+            val componentWindows=independent.map{Coverage(LocalDate.parse(it.dates.start),LocalDate.parse(it.dates.endInclusive),StatementGapReason.PARTIAL,it.batchId)}
             val gaps=statementGaps(cycle.start,cycle.end,coverage+componentWindows)
             val componentBatchIds=independent.map{it.batchId}.toSet()
             val sources=(windows+accountFiles.filter{it.batch.id in componentBatchIds}).distinctBy{it.batch.id}

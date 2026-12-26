@@ -60,7 +60,7 @@ internal class CloudBlockedException(message:String):IllegalStateException(messa
 private val commandGeneratedNames=setOf("yohaku-command-protocol-v1.md","yohaku-capabilities-v1.json","yohaku-command-plan-v1.schema.json","yohaku-ledger-context-v1.json","yohaku-records-v1.json","yohaku-monthly-review-v1.json")
 
 internal fun cloudRetryable(error:Exception):Boolean = when(error) {
-    is CloudHttpException -> error.status == 429 || error.status >= 500
+    is CloudHttpException -> error.status == 429 || error.status >= 500 || error.uncertainTaskLookup
     is IOException -> true
     else -> false
 }
@@ -69,7 +69,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
     private val store:CloudCredentials=CloudConnectionStore(context),
     private val apiFactory:(CloudConnectionConfig)->CloudApi={ CloudApi(it.baseUrl,it) },
     private val scheduleTransfer:(String)->Unit={CloudTransferWorker.enqueue(context,it)},
-    private val scheduleAcknowledgements:()->Unit={CloudAckWorker.enqueue(context)},
+    private val scheduleAcknowledgements:(retryNow:Boolean)->Unit={CloudAckWorker.enqueue(context,it)},
     private val commandReferenceSnapshot:(suspend (CommandPlan)->List<com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot>)?=null,
     private val commandPreferences:AppPreferences=AppPreferences(context)) {
     private val rateService by lazy { ReferenceRates(commandPreferences,clock=ledger.clock) }
@@ -89,7 +89,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             currencies.flatMap{from->currencies.filter{it!=from}.map{to->from to to}}
                 .mapNotNull{(from,to)->rateService.lookup(from,to).rate}
         }
-    },enqueueAcks={scheduleAcknowledgements()},preferences=commandPreferences,sourceRoot=File(context.filesDir,"cloud"),applicationContext=context.applicationContext) }
+    },enqueueAcks={scheduleAcknowledgements(false)},preferences=commandPreferences,sourceRoot=File(context.filesDir,"cloud"),applicationContext=context.applicationContext) }
     private val db=ledger.db
     private val dao=db.cloudDao()
     private val locks=ConcurrentHashMap<String,Mutex>()
@@ -146,6 +146,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         }
         dao.updateTask(task.copy(stage=stage,remoteStatus=remote.status,inputRevision=remote.inputRevision,
             remoteJson=cloudJson.encodeToString(remote),lastError=task.lastError.takeIf { stage.startsWith("TRANSFER_ERROR:") },updatedAt=now()))
+        if(task.missing && dao.pendingAcks().any{it.localId==localId})scheduleAcknowledgements(false)
     }
     internal suspend fun recordFailure(localId:String, error:Exception, block:Boolean=true) {
         if(error is CloudHttpException && error.status==401)store.markNeedsReconnect()
@@ -328,11 +329,15 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val remote=authenticated(api(task)) { it.task(taskId) }; remember(localId,remote); return remote
     }
     suspend fun refresh(localId:String) { taskOperation(localId) { refreshUnlocked(localId) } }
-    /** [waitingOnly] asks only about tasks the cloud still has to answer; finished ones can be many and would hold up the new result. */
-    suspend fun refreshActive(bookId:String,waitingOnly:Boolean=false) {
+    /** A full refresh on page entry also checks interrupted and missing tasks. */
+    internal suspend fun refreshActive(bookId:String,poll:CloudPoll?=null) = withContext(Dispatchers.IO) {
         val origin=connection.value?.origin
-        dao.active(bookId).filter{it.origin==origin && (!waitingOnly || it.awaitingCloud)}.forEach { try { refresh(it.localId) } catch(e:CancellationException) { throw e }
-            catch(_:Exception) { /* refresh has persisted the per-task error. */ } }
+        for(task in dao.active(bookId)) {
+            if(task.origin!=origin)continue
+            if(poll!=null && cloudTaskView(task,emptyList(),emptyList(),emptyList()).poll!=poll)continue
+            try { refresh(task.localId) } catch(e:CancellationException) { throw e }
+            catch(_:Exception) { /* refresh has persisted the per-task error. */ }
+        }
     }
     private suspend fun registerSubmitted(localId:String,remote:CloudTask) = db.withTransaction {
         val task=row(localId); val transfers=dao.transfers(localId)
@@ -344,7 +349,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
     }
     internal suspend fun advance(localId:String) = taskOperation(localId,true) {
         var task=row(localId)
-        task=task.copy(attempts=task.attempts+1,updatedAt=now()); dao.updateTask(task)
+        task=task.copy(attempts=task.attempts+1,lastError=null,updatedAt=now()); dao.updateTask(task)
         val api=api(task)
         if(task.stage!=task.resumeStage()) { task=task.copy(stage=task.resumeStage(),lastError=null,updatedAt=now()); dao.updateTask(task) }
         if(task.taskId==null) {
@@ -463,7 +468,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             val batchId=ledger.saveStatement(task.bookId,preview,acceptOverlap,statementOutput(task),reuseIdentical=true,targetBatchId=task.statementTarget()?.batchId)
             recordImport(task,claim,batchId); batchId
         }
-        scheduleAcknowledgements(); saved
+        scheduleAcknowledgements(false); saved
     }
     /** Download only the original identified in the saved import, using the task's bound origin and checksum. */
     suspend fun fetchStatementSource(source:StatementSource):File=locked(source.localId) {
@@ -482,12 +487,12 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             ledger.saveReceiptItems(task.bookId,preview,acceptStale,acceptReplacement)
             recordImport(task,claim,checkNotNull(task.bundleId))
         }
-        scheduleAcknowledgements()
+        scheduleAcknowledgements(false)
     }
     suspend fun recordGeneralSaved(claim:CloudClaim,savedName:String) = locked(claim.localId) {
         require(savedName.isNotBlank()) { "保存名称不能为空 / 保存名を入力してください" }
         db.withTransaction { val task=validateClaim(claim,"general"); recordImport(task,claim,savedName) }
-        scheduleAcknowledgements()
+        scheduleAcknowledgements(false)
     }
     /** Caller reports an actual failed save attempt; cancelling a preview must not call this. */
     suspend fun reportFailed(claim:CloudClaim) = locked(claim.localId) {
@@ -495,7 +500,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             validateClaim(claim,claim.type)
             dao.insertAck(CloudAckEntity(claim.localId,claim.resultId,"failed",claim.taskId,now()))
         }
-        scheduleAcknowledgements()
+        scheduleAcknowledgements(false)
     }
     /** Only for a task the site never had, or no longer has. What it already brought into the book keeps its task and files. */
     suspend fun discard(localId:String) = locked(localId) {
@@ -530,14 +535,16 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             }
         }
         dao.unfinished().filter { it.origin==config.baseUrl }.forEach { enqueue(it.localId) }
-        if(dao.pendingAcks().isNotEmpty())scheduleAcknowledgements()
+        if(dao.pendingAcks().isNotEmpty())scheduleAcknowledgements(false)
     }
+    fun retryAcknowledgements() = scheduleAcknowledgements(true)
     internal suspend fun sendPendingAcks():Boolean {
         var retry=false
         for(ack in dao.pendingAcks()) {
             try {
                 locked(ack.localId) {
                     val task=row(ack.localId)
+                    if(task.missing)return@locked
                     authenticated(api(task)) { it.ack(ack.taskId,ack.resultId,ack.status) }
                     db.withTransaction {
                         dao.updateAck(ack.copy(sentAt=now(),lastError=null))

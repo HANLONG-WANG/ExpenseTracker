@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,31 +34,31 @@ import kotlinx.serialization.json.*
 
 @Composable private fun ruleLineName(line:RuleLine,rule:FinancialRuleVersion):String=when(line) {
     RuleLine.BILLING_DAYS->word("账单日和扣款日","締日と引落日")
-    RuleLine.PAYMENT_ACCOUNT->financialIssueName("billing.paymentAccount")
+    RuleLine.PAYMENT_ACCOUNT->financialFieldLabel("billing.paymentAccount")
     RuleLine.BONUS->word("奖金月付款","ボーナス払い")
     RuleLine.PERIODS->word("可以分","選べる回数")
     RuleLine.FEE->word("总手续费","総手数料")
     RuleLine.LOAN_METHOD->word("怎么还","返済方式")
-    RuleLine.RATE->financialIssueName("interest.annualRate")
-    RuleLine.PAYMENT_METHOD->financialIssueName("revolving.method")
+    RuleLine.RATE->financialFieldLabel("interest.annualRate")
+    RuleLine.PAYMENT_METHOD->financialFieldLabel("revolving.method")
     RuleLine.PAYMENT->word("每月还款额","毎月の返済額")
     RuleLine.PERCENTAGE->word("每月按余额的比例还","毎月の返済割合")
     RuleLine.UNSUPPORTED->word("App 算不了的特殊算法","アプリで計算できない特殊条件")
     RuleLine.CLOSING_DAY_PURCHASES->word("账单日当天的消费","締日当日の利用")
     RuleLine.REST_DAYS->word("扣款日遇到休息日","引落日が休日の場合")
     RuleLine.BILLING_BASE->word("沿用账户的账单日设置","口座の締日設定を使用")
-    RuleLine.FREQUENCY->financialIssueName("interest.frequency")
-    RuleLine.BALANCE->financialIssueName("interest.balanceBasis")
+    RuleLine.FREQUENCY->financialFieldLabel("interest.frequency")
+    RuleLine.BALANCE->financialFieldLabel("interest.balanceBasis")
     RuleLine.START_DAY->word("开始那天","開始日")
     RuleLine.END_DAY->word("截止那天","終了日")
-    RuleLine.YEAR_DAYS->financialIssueName("interest.yearDays")
-    RuleLine.FIRST_CHARGE->financialIssueName("interest.firstCharge")
-    RuleLine.ROUND_AT->financialIssueName("interest.rounding")
+    RuleLine.YEAR_DAYS->financialFieldLabel("interest.yearDays")
+    RuleLine.FIRST_CHARGE->financialFieldLabel("interest.firstCharge")
+    RuleLine.ROUND_AT->financialFieldLabel("interest.rounding")
     RuleLine.ROUNDING->word("零头怎么处理","端数の扱い")
     RuleLine.PRINCIPAL_REMAINDER->word("除不尽的本金","割り切れない元金")
     RuleLine.FEE_REMAINDER->word("除不尽的手续费","割り切れない手数料")
-    RuleLine.TIER_FEES->financialIssueName("revolving.tierPaymentIncludesFees")
-    RuleLine.TIER_BALANCE->financialIssueName("revolving.tierBalanceDate")
+    RuleLine.TIER_FEES->financialFieldLabel("revolving.tierPaymentIncludesFees")
+    RuleLine.TIER_BALANCE->financialFieldLabel("revolving.tierBalanceDate")
     RuleLine.ALLOCATION->word("还款先抵什么","返済額の充当順")
     RuleLine.AUTOMATIC->word("消费自动转循环还款","利用分を自動でリボに")
     RuleLine.DEADLINES->word("改付款方式的截止时间","支払方法の変更締切")
@@ -174,8 +175,12 @@ import kotlinx.serialization.json.*
     if(tableRows.isNotEmpty())FinancialComparisonTable(tableRows)
     val unassigned=word("付款账户未定","引落口座未定")
     FinancialFullDetails(title=word("两边的逐期明细","両方の各回の明細")) {
-        ArrangementRows(word("现在","変更前"),value.original,currency,value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete},"before",accountName={it?.let(accountName)?:unassigned})
-        ArrangementRows(word("改后","変更後"),value.proposed,currency,value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete},"after",accountName={it?.let(accountName)?:unassigned})
+        val before=value.originalUnscheduledPrincipalMinor.takeIf{value.originalComplete}
+        val after=value.proposedRemainingPrincipalMinor.takeIf{value.proposedComplete}
+        val columns=ArrangementColumns(value.original+value.proposed,arrangementAmounts(value.original.sortedBy{it.date},before)+
+            arrangementAmounts(value.proposed.sortedBy{it.date},after),rememberScrollState())
+        ArrangementRows(word("现在","変更前"),value.original,currency,before,"before",accountName={it?.let(accountName)?:unassigned},common=columns)
+        ArrangementRows(word("改后","変更後"),value.proposed,currency,after,"after",accountName={it?.let(accountName)?:unassigned},common=columns)
     }
 }
 
@@ -236,8 +241,9 @@ import kotlinx.serialization.json.*
 }
 
 
-@Composable internal fun FinancialTime(value:java.time.Instant,zone:java.time.ZoneId,semanticId:String,record:Boolean=false) {
-    YText((if(record)word("记录时间：","記録日時：")else "")+FinancialDisplayFacts.time(value,zone,com.yohaku.expensetracker.ui.theme.LocalLanguage.current),11,
+@Composable internal fun FinancialTime(value:java.time.Instant,zone:java.time.ZoneId,semanticId:String,record:Boolean=false,label:String?=null) {
+    val title=label?:if(record)word("记录时间","記録日時")else null
+    YText(title?.let{"$it · "}.orEmpty()+FinancialDisplayFacts.time(value,zone,LocalLanguage.current),LocalYohaku.current.type.label,
         Modifier.testTag("finance-time-$semanticId"))
 }
 

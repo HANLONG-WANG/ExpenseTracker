@@ -159,6 +159,17 @@ class StatementDueTest {
         assertEquals(listOf("card 2026-10-01..2026-10-31","card 2026-09-20..2026-09-30"),due("2026-11-13",snapshot(listOf(card),emptyList())))
     }
 
+    @Test fun gapsKeepTheirOwnSourceOnlyWhereUnambiguous() {
+        val first=file(bank,"2026-10-01","2026-10-12",complete=false)
+        val second=file(bank,"2026-10-09","2026-10-20",complete=false)
+        val period=evidence(snapshot(listOf(bank)),listOf(first,second)).statementPeriods(d("2026-11-03"),emptyList()).first()
+        assertEquals(listOf(
+            StatementGap(d("2026-10-01"),d("2026-10-08"),StatementGapReason.PARTIAL,first.file_id),
+            StatementGap(d("2026-10-09"),d("2026-10-12"),StatementGapReason.PARTIAL),
+            StatementGap(d("2026-10-13"),d("2026-10-20"),StatementGapReason.PARTIAL,second.file_id),
+            StatementGap(d("2026-10-21"),d("2026-10-31"),StatementGapReason.NO_FILE)),period.gaps)
+    }
+
     @Test fun onlyFullyCoveredOrSkippedPeriodsDisappearFromReminders() {
         val s=snapshot(listOf(bank))
         val october=file(bank,"2026-10-01","2026-10-31")

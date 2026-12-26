@@ -17,6 +17,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
+import java.time.YearMonth
 
 /** Says beside a field of the record forms why saving stopped there; each save attempt brings it into view. */
 @Composable internal fun MissingNote(text:String,tag:String,attempt:Int) {
@@ -28,14 +29,27 @@ import java.time.LocalDate
 
 /** What a card payment method still needs before the record can be saved. */
 internal enum class CardPaymentGap { PERIODS,MONTH,BONUS_RULE,SINGLE_RULE }
+private fun BookSnapshot.singleRule(d:EntryDraft)=d.accountId?.let{id->cardRules.cardRule(id,d.date,FinanceMode.SINGLE.name)}
+    ?.let{Json.decodeFromString<FinancialRuleVersion>(it.json)}
+
+internal fun BookSnapshot.firstDeferredMonth(d:EntryDraft):YearMonth? {
+    val billing=singleRule(d)?.billing?.takeIf{it.issues().isEmpty()}?:return null
+    return billingDates(LocalDate.parse(d.date),billing).paymentMonth
+}
+
+internal fun EntryDraft.selectedPaymentMonth(first:YearMonth):YearMonth? =
+    cardPaymentMonth.takeIf{it.isNotBlank()}?.let{runCatching{YearMonth.parse(it)}.getOrNull()}?.takeIf{it>=first}
+
 internal fun BookSnapshot.cardPaymentGap(d:EntryDraft):CardPaymentGap? {
-    val account=accounts.firstOrNull{it.id==d.accountId&&it.type==AccountType.CREDIT.name}?:return null
+    if(accounts.none{it.id==d.accountId&&it.type==AccountType.CREDIT.name})return null
     if(d.kind !in listOf(EntryKind.EXPENSE,EntryKind.TRANSFER))return null
-    fun single()=cardRules.cardRule(account.id,d.date,FinanceMode.SINGLE.name)?.let{Json.decodeFromString<FinancialRuleVersion>(it.json)}
     return when(d.cardPaymentChoice) {
         CardPaymentChoice.INSTALLMENT.name->CardPaymentGap.PERIODS.takeIf{(d.cardPaymentPeriods.toIntOrNull()?:0)<=0}
-        CardPaymentChoice.BONUS.name->CardPaymentGap.BONUS_RULE.takeIf{single()?.bonusPayments?.takeIf{bonusPaymentIssues(it).isEmpty()}?.let{bonusPaymentDate(LocalDate.parse(d.date),it)}==null}
-        CardPaymentChoice.DEFERRED.name->if(single()?.billing?.issues()?.isEmpty()!=true)CardPaymentGap.SINGLE_RULE else CardPaymentGap.MONTH.takeIf{d.cardPaymentMonth.isBlank()}
+        CardPaymentChoice.BONUS.name->CardPaymentGap.BONUS_RULE.takeIf{singleRule(d)?.bonusPayments?.takeIf{bonusPaymentIssues(it).isEmpty()}?.let{bonusPaymentDate(LocalDate.parse(d.date),it)}==null}
+        CardPaymentChoice.DEFERRED.name->{
+            val first=firstDeferredMonth(d)?:return CardPaymentGap.SINGLE_RULE
+            CardPaymentGap.MONTH.takeIf{d.selectedPaymentMonth(first)==null}
+        }
         else->null
     }
 }

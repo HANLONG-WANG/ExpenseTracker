@@ -46,6 +46,7 @@ import java.time.ZoneId
     val value=review
     val t=LocalYohaku.current
     val targets=remember{FormTargets()}
+    val editIssue=targets.returnToField{review=null}
     val feeMinor=fee.minorOrNull(c)
     val amountMinor=amount.minorOrNull(c)
     val dates=pool?.let{vm.repository.json.decodeFromString<FinancialPredictionInput>(it.termsJson!!).terms.paymentDates.filter{date->date>=effective}}.orEmpty()
@@ -100,10 +101,10 @@ import java.time.ZoneId
                 YField(word("一共转多少","変更する合計額"),amount,{amount=it},Modifier.testTag("batch-revolving-amount"),numeric=true,
                     info=word("按消费日先后转，最后一笔可以只转一部分。没转的本金和原来的费用仍在原付款日扣。","利用日の古い順に変更し、最後の1件は一部だけ変更できます。残りの元金と元の手数料は元の支払日に引き落とします。"))
             }
-            YDateFields(listOf(YDateField("effective",word("从哪天起","変更適用日"),effective)),owner,{owner=it},{_,v->effective=v})
+            Box(targets.at("effective")){YDateFields(listOf(YDateField("effective",word("从哪天起","変更適用日"),effective)),owner,{owner=it},{_,v->effective=v})}
             Column(targets.at("fee"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                FeeField(word("办理手续费","変更手数料"),fee,{fee=it;if((it.minorOrNull(c)?:0)==0L){feeDate=null;included=false}},Modifier.testTag("batch-revolving-fee"))
-                if((feeMinor?:0)>0) {
+                FeeField(word("办理手续费","変更手数料"),fee,{fee=it;if(it.minorOrNull(c)==0L){feeDate=null;included=false}},Modifier.testTag("batch-revolving-fee"),placeholder=word("必填","必須"))
+                if(feeMinor!=0L) {
                     YSelect(word("手续费付款日","手数料の支払日"),feeDate,listOf(null to word("请选择","選択してください"))+dates.map{it as String? to it},{feeDate=it;included=false},Modifier.testTag("batch-revolving-fee-date"))
                     if(feeDate!=null&&f.bills.any{it.planId==pool.id&&it.active&&it.confirmed&&it.date==feeDate})
                         YSegments(listOf(false to word("还没包含","まだ含まない"),true to word("已包含手续费","手数料を含む")),included,{included=it},Modifier.testTag("batch-revolving-fee-included"),"batch-revolving-fee-included")
@@ -113,7 +114,21 @@ import java.time.ZoneId
         }else if(!applying) {
             when(val result=value.calculation) {
                 is Calculation.Ready->PoolPaymentComparisonFacts(value.comparison!!,c,s)
-                is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields))
+                is Calculation.Incomplete->{
+                    val source=value.reviews.last().original
+                    val sourceFix=forecastIssueActions(value.before,source.id,vm,{null}){review=null}
+                    val poolFix=forecastIssueActions(value.before,pool.id,vm,{null}){review=null}
+                    FinancialReadiness(RuleReadiness.Incomplete(result.fields)){code->
+                        when(code){
+                            "pool.mergeFeeDate","pool.mergeFeeConfirmation","arrangement.changeFee"->{ {editIssue("fee")} }
+                            "arrangement.effectiveBeforeOriginal","arrangement.reviewEffectiveDate","plan.accrualBeforeAgreement"->{ {editIssue("effective")} }
+                            "arrangement.partialAmount","arrangement.partialSingle","arrangement.noEligiblePrincipal","arrangement.poolSelection"->{ {editIssue("amount")} }
+                            "arrangement.refreshOriginal"->sourceFix(code)
+                            "arrangement.refreshPool","arrangement.poolChanged","arrangement.poolChoice","pool.mergeHorizon"->{ {review=null;onPool(pool.id)} }
+                            else->poolFix(code)
+                        }
+                    }
+                }
                 is Calculation.Unsupported->FinancialCalculationResult(result,c,compact=true)
                 is Calculation.CannotSettle->FinancialCalculationResult(result,c,compact=true)
             }

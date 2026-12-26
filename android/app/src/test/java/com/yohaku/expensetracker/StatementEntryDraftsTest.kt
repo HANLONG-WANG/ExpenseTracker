@@ -33,6 +33,23 @@ class StatementEntryDraftsTest {
         }
     }
 
+    @Test fun choosingOutgoingAccountPreservesTheConfirmedIncomingStatementSide() {
+        val s=BookSnapshot(book,listOf(bank,bank.copy(id="cash"),bank.copy(id="yuan",currency="CNY")),emptyList(),emptyList(),emptyList(),null)
+        val seed=StatementSupplementSeed("b","bank",row("1000","in"),EntryKind.TRANSFER,date,date,batchId="statement")
+        val initial=s.statementSupplementDraft(seed).copy(statementOrigin=StatementEntryOrigin("statement","row","bank",seed.kind,date,date))
+        assertFalse(initial.canSwitchEntryKind())
+        val same=s.withTransferAccounts(initial,"cash","bank")
+        assertTrue(same.fromConfirmed&&same.toConfirmed)
+        assertEquals("1000",same.amount)
+        s.requireStatementSupplementFacts(seed,same)
+        val foreign=s.withTransferAccounts(same,"yuan","bank")
+        assertFalse(foreign.fromConfirmed);assertTrue(foreign.amount.isEmpty())
+        s.requireStatementSupplementFacts(seed,foreign)
+        val fee=s.withTransferAccounts(foreign.copy(feeAmount="30",feePosition=TransferFeePosition.DEDUCTED_TO),"cash","bank")
+        assertEquals("1030",fee.amount)
+        s.requireStatementSupplementFacts(seed,fee)
+    }
+
     @Test fun borrowingSupplementSeparatesContractMoneyAndActualBankPosting() {
         val seed=StatementSupplementSeed("b","bank",row("1000","in").copy(original=FileMoney("CNY","50")),
             EntryKind.BORROWING,"2026-11-01",date,batchId="import")

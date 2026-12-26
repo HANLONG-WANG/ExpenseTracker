@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features
 import com.yohaku.expensetracker.ui.haptics.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
@@ -23,9 +24,9 @@ internal data class LedgerFilter(val id:String,val label:String,val onRemove:()-
 
 /** One type at a time, always readable without opening anything. */
 @Composable internal fun LedgerTypeChips(type:String,onSelect:(String)->Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("ledger-types"),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("ledger-types").selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         listOf("ALL" to word("全部","すべて"),"EXPENSE" to word("支出","支出"),"INCOME" to word("收入","収入"),"TRANSFER" to word("转账","振替"),"REFUND" to word("退款","返金")).forEach{(id,label)->
-            YChip(label,type==id,{onSelect(id)},Modifier.testTag("ledger-type-$id"))
+            YRadioChip(label,type==id,{onSelect(id)},Modifier.testTag("ledger-type-$id"))
         }
     }
 }
@@ -50,7 +51,7 @@ internal data class LedgerFilter(val id:String,val label:String,val onRemove:()-
     FlowRow(Modifier.fillMaxWidth().testTag("ledger-filter-chips"),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(2.dp),itemVerticalAlignment=Alignment.CenterVertically) {
         filters.forEach{f->
             val remove=word("移除筛选 ${f.label}","絞り込み ${f.label} を解除")
-            YChip(f.label+"  ×",true,f.onRemove,Modifier.testTag("ledger-filter-${f.id}").semantics{contentDescription=remove})
+            YActionChip(f.label+"  ×",true,f.onRemove,Modifier.testTag("ledger-filter-${f.id}").semantics{contentDescription=remove})
         }
         if(onClear!=null&&filters.size>1)YLink(word("清除筛选","絞り込みを解除"),onClear,Modifier.testTag("ledger-clear-filters"),arrow=false,haptic=Haptic.Select)
     }

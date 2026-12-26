@@ -24,26 +24,37 @@ import com.yohaku.expensetracker.ui.theme.*
         return
     }
     val originalAccount=d.id?.let{s.eventById[it]?.accountId}
-    val accounts=s.accounts.filter{it.active||it.id==originalAccount}
+    val accounts=s.accounts.filter{it.active||it.id==originalAccount||it.id==d.statementOrigin?.accountId}
     val account=accounts.find{it.id==d.accountId}
     val refundCurrency=Currency.valueOf(original.currency)
-    // One currency on both sides is one amount, unless an earlier save recorded them apart.
-    fun apart(value:EntryDraft)=account?.currency!=original.currency||runCatching{Money.parse(value.amount,refundCurrency)!=Money.parse(value.accountAmount,refundCurrency)}.getOrDefault(value.amount!=value.accountAmount)
+    val fromStatement=d.statementOrigin!=null
+    // Once opened, the two fields stay independent even while editing through an equal value.
+    var separate by rememberSaveable(d.mediaSession,account?.currency) {
+        val equal=d.amount.toBigDecimalOrNull()?.stripTrailingZeros()==d.accountAmount.toBigDecimalOrNull()?.stripTrailingZeros()
+        mutableStateOf(account?.currency!=original.currency||!equal)
+    }
     var issue by remember(d.amount,d.accountId,d.accountAmount,d.baseAmount){mutableStateOf<String?>(null)}
     var attempt by remember{mutableIntStateOf(0)}
     @Composable fun missing(field:String,text:String){if(issue==field)MissingNote(text,"refund-issue",attempt)}
     val amountFocus=remember{FocusRequester()};val accountAmountFocus=remember{FocusRequester()};val baseFocus=remember{FocusRequester()}
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         RefundSource(s,original)
-        YField(word("退款金额","返金額")+" · "+original.currency,d.amount,{value->onChange(d.copy(amount=value,accountAmount=if(apart(d))d.accountAmount else value))},Modifier.focusRequester(amountFocus).testTag("refund-amount"),numeric=true)
+        YField(word("退款金额","返金額")+" · "+original.currency,d.amount,{value->onChange(d.copy(amount=value,accountAmount=if(separate||fromStatement)d.accountAmount else value))},Modifier.focusRequester(amountFocus).testTag("refund-amount"),numeric=true)
         missing("amount",word("请填写退款金额","返金額を入力してください"))
-        YSelect(word("到账账户","入金口座"),account?.id,accounts.map{it.id as String? to it.name},{id->
-            val next=s.accounts.first{it.id==id}
-            onChange(d.copy(accountId=id,accountAmount=if(next.currency==account?.currency)d.accountAmount else if(next.currency==original.currency)d.amount else "",baseAmount=if(next.currency==account?.currency)d.baseAmount else ""))
-        },columns=2)
-        missing("account",word("请选择到账账户","入金口座を選択してください"))
-        if(apart(d))YField((if(d.settlementConfirmed)word("实际到账","実際の入金額")else word("预计到账","入金見込額"))+" · "+(account?.currency?:"—"),d.accountAmount,{onChange(d.copy(accountAmount=it))},Modifier.focusRequester(accountAmountFocus).testTag("refund-account-amount"),numeric=true)
-        missing("accountAmount",word("请填写到账金额","入金額を入力してください"))
+        if(fromStatement) {
+            RecordFacts(listOf(word("到账账户","入金口座") to account?.name.orEmpty(),
+                word("实际到账","実際の入金額") to account?.let{Money.parse(d.accountAmount,Currency.valueOf(it.currency)).display()}.orEmpty(),
+                word("到账日","入金日") to d.settlementDate))
+        }else {
+            YSelect(word("到账账户","入金口座"),account?.id,accounts.map{it.id as String? to it.name},{id->
+                val next=s.accounts.first{it.id==id}
+                onChange(d.copy(accountId=id,accountAmount=if(next.currency==account?.currency)d.accountAmount else if(next.currency==original.currency)d.amount else "",baseAmount=if(next.currency==account?.currency)d.baseAmount else ""))
+            },columns=2)
+            missing("account",word("请选择到账账户","入金口座を選択してください"))
+            if(separate)YField((if(d.settlementConfirmed)word("实际到账","実際の入金額")else word("预计到账","入金見込額"))+" · "+(account?.currency?:"—"),d.accountAmount,{onChange(d.copy(accountAmount=it))},Modifier.focusRequester(accountAmountFocus).testTag("refund-account-amount"),numeric=true)
+            else YLink(word("单独填写到账金额","入金額を別に入力"),{separate=true},Modifier.testTag("refund-edit-arrival"))
+            missing("accountAmount",word("请填写到账金额","入金額を入力してください"))
+        }
         val base=Currency.valueOf(s.book.currency)
         val exact=when(s.book.currency) {
             account?.currency->d.accountAmount
@@ -58,12 +69,14 @@ import com.yohaku.expensetracker.ui.theme.*
                 info=mapOf(label to word("退款冲减原消费月的支出，沿用原分类与活动，不增加到账月的预算。","返金は元の購入月の支出から控除し、カテゴリとシーンを引き継ぎます。入金月の予算は増えません。")))}
         }
         missing("baseAmount",word("请填写冲减金额","控除額を入力してください"))
-        YToggle(word("已到账","入金済み"),d.settlementConfirmed,{onChange(d.copy(settlementConfirmed=it))},Modifier.testTag("refund-confirmed"),info=word("还没到账的退款不会提前冲减支出。","未入金の返金は支出から控除しません。"))
-        var owner by remember{mutableStateOf<YDateSelection?>(null)}
-        YDateFields(listOf(YDateField("date",word("退款日期","返金日"),d.date),
-            YDateField("settlementDate",if(d.settlementConfirmed)word("到账日","入金日")else word("预计到账日","入金予定日"),d.settlementDate,upcoming=!d.settlementConfirmed)),owner,{owner=it},{key,date->
-            onChange(if(key=="date")d.copy(date=date)else d.copy(settlementDate=date,rateDate=date))
-        })
+        if(!fromStatement) {
+            YToggle(word("已到账","入金済み"),d.settlementConfirmed,{onChange(d.copy(settlementConfirmed=it))},Modifier.testTag("refund-confirmed"),info=word("还没到账的退款不会提前冲减支出。","未入金の返金は支出から控除しません。"))
+            var owner by remember{mutableStateOf<YDateSelection?>(null)}
+            YDateFields(listOf(YDateField("date",word("退款日期","返金日"),d.date),
+                YDateField("settlementDate",if(d.settlementConfirmed)word("到账日","入金日")else word("预计到账日","入金予定日"),d.settlementDate,upcoming=!d.settlementConfirmed)),owner,{owner=it},{key,date->
+                onChange(if(key=="date")d.copy(date=date)else d.copy(settlementDate=date,rateDate=date))
+            })
+        }else RecordFacts(listOf(word("退款日期","返金日") to d.date))
         mediaContent()
         EntryNotes(d.id,d.note,{onChange(d.copy(note=it))},photo=photoOption)
         val resultHaptic=LocalResultHaptic.current
@@ -80,7 +93,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 attempt++;when(issue){"amount"->amountFocus;"accountAmount"->accountAmountFocus;"baseAmount"->baseFocus;else->null}?.requestFocus()
                 resultHaptic(Haptic.Error)
             }
-        },onCancel,word("预览并保存","確認して保存"),runCatching{Money.parse(d.amount,refundCurrency)}.getOrNull()?.takeIf{it.minor>0}?.display())
+        },onCancel,word("预览并保存","確認して保存"),runCatching{Money.parse(d.amount,refundCurrency)}.getOrNull()?.takeIf{it.minor>0}?.display(),aboveKeyboard=true)
     }
 }
 
@@ -100,6 +113,13 @@ import com.yohaku.expensetracker.ui.theme.*
         loss.shares.takeIf{it.isNotEmpty()}?.let{all->word("朋友份额","友達の分") to all.joinToString(" · "){(friend,money)->s.friends.first{it.id==friend}.name+" "+money.display()}},
         loss.reserves.takeIf{it.isNotEmpty()}?.let{all->word("预留的使用","確保の使用") to all.joinToString(" · "){(reserve,money)->s.reserves.first{it.id==reserve}.name+" "+money.display()}},
         loss.activities.takeIf{it.isNotEmpty()}?.let{all->word("所属活动","シーン") to all.joinToString(" · "){id->s.activities.first{it.id==id}.name}})
+    if(review.change.replaced!=null)review.change.media?.let{media->
+        val kept=listOfNotNull(
+            media.attachments.size.takeIf{it>0}?.let{word("附件 $it 个","添付 $it 件")},
+            media.receiptImages.size.takeIf{it>0}?.let{word("小票图片 $it 张","レシート画像 $it 枚")},
+            media.transferItems?.let{word("商品明细 ${it.items.size} 条","商品明細 ${it.items.size} 件")})
+        if(kept.isNotEmpty())RecordFacts(listOf(word("转账保留","振替に引き継ぐもの") to kept.joinToString(" · ")),audit=true)
+    }
     if(facts.isNotEmpty())ThemeAuditPanel(word("改为转账后会删去","振替に変えると削除されるもの"),Modifier.testTag("conversion-loss")){RecordFacts(facts,audit=true)}
     YText(word("保存后不能再改回支出或收入。","保存後は支出・収入に戻せません。")+if(review.change.replaced==null)"" else word("从回收站恢复被合并的那笔不会撤销合并，只会重复入账。","まとめた記録をごみ箱から戻しても元には戻らず、二重の記録になります。"),13,Modifier.testTag("conversion-irreversible"),color=warm)
 }
@@ -133,7 +153,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 else review.change.settlement.expectedMoney().takeIf{it.currency.name!=review.change.settlement.accountCurrency||it.minor!=review.change.settlement.accountMinor}?.let{listOf(word("原预计入账","元の計上見込み") to it.display())}.orEmpty())+
                 listOf(word("入账日期","計上日") to review.change.settlement.settlementDate),audit=true)
         }
-        if(review.originalNetBefore!=null&&review.originalNetAfter!=null)RecordFacts(listOf(word("原消费剩余净支出","元の購入の純支出残額") to
+        if(review.originalNetBefore!=null&&review.originalNetAfter!=null&&review.originalNetBefore!=review.originalNetAfter)RecordFacts(listOf(word("原消费剩余净支出","元の購入の純支出残額") to
             (Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetBefore).display()+" → "+Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetAfter).display())),audit=true)
         review.change.treat?.let{change->
             ThemeSection(word("这次互请的份额","今回のごちそうの取り分"))
@@ -144,7 +164,12 @@ import com.yohaku.expensetracker.ui.theme.*
         DeclarationImpact(review.affectedDeclarations,review.snapshot)
         review.statementTrial?.let{ReviewImpactPanel(it.impact)}
         review.impacts.forEach{impact->EntryImpactPreview(review.snapshot,e,impact,java.time.YearMonth.now().toString())}
-        YButton(if(review.change.merchantConflict!=null)word("使用我的商户并保存","入力したお店で保存")else word("确认并保存","確認して保存"),onConfirm,Modifier.testTag("entry-review-confirm"),primary=true,enabled=!busy)
+        val confirmLabel=when {
+            review.change.merchantConflict!=null->word("使用我的商户并保存","入力したお店で保存")
+            review.change.transfer?.let{!it.fromConfirmed&&!it.toConfirmed}==true->word("保存为计划","予定として保存")
+            else->word("确认并保存","確認して保存")
+        }
+        YButton(confirmLabel,onConfirm,Modifier.testTag("entry-review-confirm"),primary=true,enabled=!busy)
         YLink(word("返回修改","戻って修正"),onBack,Modifier.testTag("entry-review-back"))
     }
 }

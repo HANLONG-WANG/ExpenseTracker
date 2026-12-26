@@ -46,7 +46,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             amount(s.accounts.firstOrNull{it.id==contract?.separateFeeAccountId}?.currency?:account.currency,contract?.separateFeeMinor),amount(s.book.currency,contract?.separateFeeBaseMinor),original?.note.orEmpty(),eventId?.let{id->s.storedPostings.firstOrNull{it.id==id+":received"}?.date?.takeIf{it!=original?.date}}).let{draft->
             if(statementSeed==null)draft else {
                 val seed=statementSeed.borrowingSeed(account.currency)
-                draft.copy(name=seed.name,note=seed.name,date=seed.date,receivedDate=seed.receivedDate,
+                draft.copy(name=seed.name,date=seed.date,receivedDate=seed.receivedDate,
                     funds=seed.funds,received=seed.received,principal=seed.principal)
             }
         }
@@ -57,6 +57,11 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val currency=s.accounts.firstOrNull{it.id==d.funds}?.currency?:account.currency
     val today=LocalDate.now(vm.repository.clock).toString()
     val candidate=graph?.poolBillingCandidate(account,FinanceMode.CREDIT_LINE,maxOf(today,d.date),ruleDate=d.date)
+    var editingRules by rememberSaveable{mutableStateOf(false)}
+    if(editingRules) {
+        PoolRuleEditor(s,account,requireNotNull(graph),FinanceMode.CREDIT_LINE,d.date,vm){editingRules=false}
+        return
+    }
     val hasPool=graph?.plans.orEmpty().any{it.accountId==account.id && it.active && it.origin=="POOL"}
     val members=graph?.plans.orEmpty().filter{it.accountId==account.id && it.active && it.mode==FinanceMode.CREDIT_LINE.name}
     var createPool by financialField("createPool"){false}
@@ -73,9 +78,31 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     val r=review?.takeIf{it.borrowingInput?.accountId==account.id&&it.before.ledger.book.id==s.book.id}
     val t=LocalYohaku.current
     val targets=remember{FormTargets()}
+    val editIssue=targets.returnToField{vm.financialLedgerReview.value=null}
+    val fixes:FinancialIssueActions={code->
+        when {
+            code in setOf("plan.clearingBeforeSource","plan.billBeforeSource","plan.accrualBeforeAgreement","pool.sourceBeforeStart")->{ {editIssue("date")} }
+            code in setOf("plan.clearedExceedsSource","CONTRACT_PRINCIPAL","SOURCE_CHANGED")->{ {editIssue("principal")} }
+            else->null
+        }
+    }
+    // Existing plans have their own editors, even when this borrowing also creates a pool.
+    val firstPoolFixes:FinancialIssueActions={code->
+        when {
+            code.substringBefore('.') in setOf("rule","revolving","billing","interest")||code=="prediction.cannotSettle"||code=="pool.paymentAccount"->{
+                {vm.financialLedgerReview.value=null;if(onRules!=null)onRules()else editingRules=true}
+            }
+            code=="pool.opening"||code=="prediction.openingPrincipal"->{ {editIssue("poolOpening")} }
+            code in setOf("pool.retainedDates","plan.paymentBeforeAccrualEnd","plan.billDateOrder","prediction.dates")->{ {editIssue("firstPayment")} }
+            else->fixes(code)
+        }
+    }
     val account0=Currency.valueOf(account.currency)
     val autoName=word("借款 ","借入 ")+md(d.date)
-    val poolReady=candidate?.rule?.revolving!=null&&firstPayment!=null&&candidate.bank!=null
+    val rule=candidate?.rule
+    val minimumOnly=rule?.revolving?.percentagePayment!=null&&rule.revolving.interest.issues().isNotEmpty()
+    val ruleReady=rule?.revolving!=null&&if(minimumOnly)rule.supportsMinimumPayment() else rule.readiness()==RuleReadiness.Complete
+    val poolReady=ruleReady&&firstPayment!=null&&candidate?.bank!=null
     val withPool=createPool&&poolReady&&!hasPool&&!opening&&d.mode==FinanceMode.CREDIT_LINE.name
     val principalMinor=d.principal.minorOrNull(account0)
     val receivedMinor=d.received.minorOrNull(Currency.valueOf(currency))
@@ -116,12 +143,12 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 val rows=monthlyCandidates(12,start,payment,seed.end?.coerceIn(start,payment)?:payment,rule,FinanceMode.CREDIT_LINE)
                 FinancialPredictionInput(account.id,account.name,FinanceMode.CREDIT_LINE,FinancialScheduleTerms(account.openingDate,rows.map{it.first},rows.map{it.second},firstPeriodNumber=seed.number),
                     paymentAccountId=seed.bank,pool=FinancialPoolInput(requireNotNull(money(account.currency,poolOpening)).minor,PoolSourceDate.TRANSACTION,adoptExisting=adopt,
-                    minimumPaymentOnly=rule.revolving?.percentagePayment!=null && rule.revolving.interest.issues().isNotEmpty()))
+                    minimumPaymentOnly=minimumOnly))
             }else null)
         }},Modifier.testTag("finance-borrow-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
             }
         }) {
-        if(r!=null){FinancialLedgerReviewContent(r,vm,onClose);return@FinancialFlow}
+        if(r!=null){FinancialLedgerReviewContent(r,vm,onClose,fixes,firstPoolFixes);return@FinancialFlow}
         FinancialDraftNotice()
         statementSeed?.let{StatementFundingSource(s,it)}
         PlanNameField(d.name,{update{copy(name=it)}},"finance-borrow-name",autoName,word("合同名称","契約名"))
@@ -139,7 +166,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             }
             YSelect(word("到账账户","入金口座"),d.funds,listOf(null to word("请选择","選択してください"))+funds.map{it.id as String? to (it.name+" · "+it.currency)},{update{copy(funds=it,received=if(s.accounts.firstOrNull{a->a.id==it}?.currency==currency)received else "",separatePayer=null,separate="",separateBase="")}},targets.at("funds").testTag("finance-borrow-funds"),columns=2)
         }
-        YDateFields(listOfNotNull(YDateField("date",word("借入日期","借入日"),d.date),YDateField("receipt",word("到账日","入金日"),d.receivedDate?:d.date).takeIf{!opening&&(statementSeed!=null||d.receivedDate!=null)}),dateOwner,{dateOwner=it},{i,v->update{if(i=="date")copy(date=v)else copy(receivedDate=v)}})
+        Box(targets.at("date")){YDateFields(listOfNotNull(YDateField("date",word("借入日期","借入日"),d.date),YDateField("receipt",word("到账日","入金日"),d.receivedDate?:d.date).takeIf{!opening&&(statementSeed!=null||d.receivedDate!=null)}),dateOwner,{dateOwner=it},{i,v->update{if(i=="date")copy(date=v)else copy(receivedDate=v)}})}
         if(!opening) {
             fun shown(value:String,unit:String)=value.minorOrNull(Currency.valueOf(unit))?.let{Money(Currency.valueOf(unit),it).display()}
             YDisclosure(word("费用与备注","手数料とメモ"),fees,{fees=!fees},toggleTag="finance-borrow-more",summary=listOfNotNull(word("预扣 ","天引き ")+(shown(d.withheld,account.currency)?:word("未知","不明")),shown(d.separate,feeCurrency)?.let{word("另付 ","別払い ")+it}).joinToString(" · ")) {
@@ -158,15 +185,15 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
             if(poolReady){
                 YToggle(word("同时建立每月还款计划","毎月の返済プランも作る"),createPool,{createPool=it},Modifier.testTag("borrow-create-pool"))
                 if(createPool){
-                    YField(word("期初循环欠款（本金）","期首の循環残高（元金）"),poolOpening,{poolOpening=it},Modifier.testTag("borrow-pool-opening"),numeric=true,labelAccessory={YLink(word("没有","なし"),{poolOpening="0"})})
-                    YDateFields(listOf(YDateField("first",word("第一次扣款（以平台为准）","初回の引落（返済先を優先）"),requireNotNull(firstPayment),upcoming=true)),dateOwner,{dateOwner=it},{_,v->firstDate=v},group="borrow-pool-date")
+                    YField(word("期初循环欠款（本金）","期首の循環残高（元金）"),poolOpening,{poolOpening=it},targets.at("poolOpening").testTag("borrow-pool-opening"),numeric=true,labelAccessory={YLink(word("没有","なし"),{poolOpening="0"})})
+                    Box(targets.at("firstPayment")){YDateFields(listOf(YDateField("first",word("第一次扣款（以平台为准）","初回の引落（返済先を優先）"),requireNotNull(firstPayment),upcoming=true)),dateOwner,{dateOwner=it},{_,v->firstDate=v},group="borrow-pool-date")}
                     if(members.isNotEmpty())YToggle(word("合并已有的 ${members.size} 个循环计划","既存の循環プラン ${members.size} 件を統合"),adopt,{adopt=it},Modifier.testTag("borrow-pool-adopt"))
                 }
             }else {
-                val missing=listOfNotNull(word("还款规则","返済条件").takeIf{candidate?.rule?.revolving==null},word("首期付款日","初回返済日").takeIf{firstPayment==null},word("付款账户","引落口座").takeIf{candidate?.bank==null}).joinToString("、")
+                val missing=listOfNotNull(word("还款规则","返済条件").takeIf{!ruleReady},word("首期付款日","初回返済日").takeIf{firstPayment==null},word("付款账户","引落口座").takeIf{candidate?.bank==null}).joinToString("、")
                 Row(Modifier.testTag("borrow-pool-missing"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     YText(word("每月还款计划：缺","毎月の返済プランに不足：")+missing,t.type.body,Modifier.weight(1f),color=t.muted)
-                    onRules?.let{YLink(word("去补齐","条件を補う"),it,Modifier.testTag("borrow-pool-rules"),arrow=true)}
+                    YLink(word("去补齐","条件を補う"),onRules?:{editingRules=true},Modifier.testTag("borrow-pool-rules"),arrow=true)
                 }
             }
         }
@@ -175,7 +202,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 
 @Composable internal fun repaymentTypeLabel(type:RepaymentType)=when(type){RepaymentType.NORMAL->word("正常还款","通常返済");RepaymentType.PARTIAL->word("部分还款","一部返済");RepaymentType.EARLY->word("提前还款","繰上返済");RepaymentType.SETTLEMENT->word("结清","完済")}
 
-@Composable internal fun FinancialLedgerReviewContent(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,afterTargets:@Composable ()->Unit={}) {
+@Composable internal fun FinancialLedgerReviewContent(r:FinancialLedgerReview,vm:AppViewModel,onClose:()->Unit,actions:FinancialIssueActions={null},firstPoolActions:FinancialIssueActions={null},afterTargets:@Composable ()->Unit={}) {
     val refreshed by vm.financialReviewRefreshed.collectAsStateWithLifecycle()
     val draftSession=LocalFinancialDraft.current
     val seed=draftSession?.context?.statement
@@ -192,17 +219,17 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
     draftSession?.statementTrial?.takeIf{(it.actions.singleOrNull() as? StatementAction.Form)?.financial===r}?.let{ReviewImpactPanel(it.impact)}
     DeclarationImpact(if(seed!=null)draftSession.statementTrial?.affectedDeclarations.orEmpty() else r.affectedDeclarations,r.before.ledger)
     if(refreshed)FinanceRefreshed()
-    r.borrowingInput?.let{BorrowingReview(r,it,vm)}
+    r.borrowingInput?.let{BorrowingReview(r,it,vm,firstPoolActions)}
     val input=r.repaymentInput
     if(input==null) {
         LedgerBalanceChanges(r)
-        FinancialLedgerPlanImpacts(r)
+        FinancialLedgerPlanImpacts(r,vm,actions)
         LedgerLimitChanges(r)
         FinancialFullDetails(title=word("全部资料","すべての情報")){r.contract?.let{FinancialBorrowingFacts(r.after,it)}}
-    }else RepaymentReview(r,input,vm,afterTargets)
+    }else RepaymentReview(r,input,vm,actions,afterTargets)
 }
 
-@Composable private fun BorrowingReview(r:FinancialLedgerReview,input:FinancialBorrowingInput,vm:AppViewModel) {
+@Composable private fun BorrowingReview(r:FinancialLedgerReview,input:FinancialBorrowingInput,vm:AppViewModel,actions:FinancialIssueActions) {
     val t=LocalYohaku.current
     val unknown=word("未知","不明")
     Column(Modifier.testTag("finance-borrow-review"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -236,7 +263,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                         if(rate!=null)YText(Money(currency,n).display()+" × "+rate.movePointRight(2).stripTrailingZeros().toPlainString()+"% = "+
                             java.text.DecimalFormat("#,##0.####",java.text.DecimalFormatSymbols(java.util.Locale.JAPAN)).format(Money(currency,n).decimal.multiply(rate))+" → "+amount,t.type.label,color=t.muted,number=true)
                     }
-                    (pool.calculation as? Calculation.Incomplete)?.let{FinancialReadiness(RuleReadiness.Incomplete(it.fields))}
+                    (r.firstPool?.calculation as? Calculation.Incomplete)?.let{FinancialReadiness(RuleReadiness.Incomplete(it.fields),actions=actions)}
                 }else YText(word("只记到账，不建立还款计划","入金だけを記録し、返済プランは作りません"),t.type.body)
             }
         }
@@ -244,7 +271,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
 }
 
 /** Three layers: what happens, what to watch out for, then everything it was derived from. */
-@Composable private fun RepaymentReview(r:FinancialLedgerReview,input:FinancialRepaymentInput,vm:AppViewModel,afterTargets:@Composable ()->Unit) {
+@Composable private fun RepaymentReview(r:FinancialLedgerReview,input:FinancialRepaymentInput,vm:AppViewModel,actions:FinancialIssueActions,afterTargets:@Composable ()->Unit) {
     val t=LocalYohaku.current
     val currency=Currency.valueOf(r.after.accounts.first{it.id==input.debtAccountId}.currency)
     val unknown=word("未知","不明")
@@ -350,7 +377,7 @@ private fun money(currency:String,value:String)=value.takeIf{it.isNotBlank()}?.l
                 word("本金 / 息费","元金 / 利息・手数料") to value(earlier.principalMinor)+" / "+value(earlier.interestMinor!!+earlier.feeMinor!!)))
         }
     }
-    if(r.planImpacts.isNotEmpty())FinancialFullDetails("finance-plan-impacts",word("计划变化","プランの変化"),r.planImpacts.joinToString("、"){it.original.name}){FinancialLedgerPlanImpacts(r)}
+    if(r.planImpacts.isNotEmpty())FinancialFullDetails("finance-plan-impacts",word("计划变化","プランの変化"),r.planImpacts.joinToString("、"){it.original.name}){FinancialLedgerPlanImpacts(r,vm,actions)}
     if(r.limitImpacts.isNotEmpty())FinancialFullDetails("finance-limit-impacts",word("额度变化","利用枠の変化")){LedgerLimitChanges(r)}
     FinancialFullDetails(title=word("全部资料","すべての情報")) {
         Column(Modifier.testTag("finance-repay-review-summary"),verticalArrangement=Arrangement.spacedBy(10.dp)) {

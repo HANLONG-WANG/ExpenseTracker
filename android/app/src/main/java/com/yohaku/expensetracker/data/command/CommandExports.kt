@@ -66,9 +66,11 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             input.pool?.let{pool->put("pool",buildJsonObject{put("openingMinor",pool.openingMinor);put("sourceDate",pool.sourceDate.name);put("unallocatedShares",encoded(pool.unallocatedShares));put("adoptExisting",pool.adoptExisting);put("paymentChanges",encoded(pool.paymentChanges));put("adoptedFees",encoded(pool.adoptedFees))})}}
     }}
     val billRowsById=billRows.associateBy{it.bill.id}
+    val unknownForecastFees=f.bills.filter{it.predictedFeeWasUnknown()}.mapTo(mutableSetOf()){it.id}
     f.bills.forEach{b->add(b.id,"financial_bill","${b.number}"){val plan=f.plans.first{it.id==b.planId}
+        if(b.id in unknownForecastFees)put("predictedFeeUnknown",true)
         s.originalMonth(f,plan,b)?.toString()?.let{period->put("originalPeriod",period);put("requestId",requestId(bookId,plan.accountId,period,plan.currency))}
-        put("revision",b.revision);put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor);put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
+        put("revision",b.revision);put("planId",b.planId);put("number",b.number);put("date",b.date);put("principalMinor",b.principalMinor);put("feeMinor",b.feeMinor);put("totalMinor",b.totalMinor.takeUnless{!b.confirmed && b.id in unknownForecastFees});put("paymentAccountId",b.paymentAccountId);put("ruleId",b.ruleVersionId);put("confirmed",b.confirmed);put("active",b.active)
         billRowsById[b.id]?.let{row->
             val suggestion=repaymentSuggestion(row,plan.id in stale)
             put("outstandingPrincipalMinor",row.outstanding.principalMinor);put("outstandingFeeMinor",row.outstanding.feeMinor)
@@ -90,7 +92,12 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             put("coveredNeedMinor",detail.funding?.minor);put("outsideMinor",detail.outsideMinor)
         }
     }
-    f.validations.forEach{v->add(v.id,"rule_validation","规则核验 / 条件の検証"){put("ruleId",v.ruleVersionId);put("billId",v.billId);put("billRevision",v.billRevision);put("principalDifferenceMinor",v.principalDifferenceMinor);put("feeDifferenceMinor",v.feeDifferenceMinor);put("totalDifferenceMinor",v.totalDifferenceMinor);put("dateChanged",v.dateChanged);put("checkedAt",v.checkedAt)}}
+    f.validations.forEach{v->add(v.id,"rule_validation","规则核验 / 条件の検証"){
+        val unknownFee=v.billId in unknownForecastFees
+        put("ruleId",v.ruleVersionId);put("billId",v.billId);put("billRevision",v.billRevision);put("principalDifferenceMinor",v.principalDifferenceMinor)
+        put("feeDifferenceMinor",v.feeDifferenceMinor.takeUnless{unknownFee});put("totalDifferenceMinor",v.totalDifferenceMinor.takeUnless{unknownFee})
+        put("dateChanged",v.dateChanged);put("checkedAt",v.checkedAt)
+    }}
     f.contracts.forEach{c->add(c.id,"debt_contract",c.name){put("accountId",c.accountId);put("mode",c.mode);put("currency",c.currency);put("principalMinor",c.principalMinor);put("remainingPrincipalMinor",s.contractRemaining(f,c));put("date",c.date);put("fundingEventId",c.fundingEventId);put("fundingAccountId",c.fundingAccountId);put("receivedMinor",c.receivedMinor);c.fundingEventId?.let{id->s.storedPostingsByEvent[id]?.firstOrNull{it.id==id+":received"}?.let{put("receivedDate",it.date)}};put("withheldFeeMinor",c.withheldFeeMinor);put("separateFeeMinor",c.separateFeeMinor);put("separateFeeAccountId",c.separateFeeAccountId)}}
     f.arrangements.forEach{a->add(a.id,"financial_arrangement","已办理安排 / 手続き済みの予定"){put("originalPlanId",a.originalPlanId);put("targetPlanId",a.targetPlanId);put("effectiveDate",a.effectiveDate);put("appliedAt",a.appliedAt);put("principalMinor",a.principalMinor);put("changeFeeMinor",a.changeFeeMinor);put("feeTreatment",a.feeTreatment);put("undoGroupId",json.decodeFromString<FinancialArrangementInput>(a.inputJson).undoGroupId)}}
     f.contractPlans.forEach{link->add(link.planId,"contract_plan","合同计划关联 / 契約とプランの関連"){put("planId",link.planId);put("contractId",link.contractId)}}

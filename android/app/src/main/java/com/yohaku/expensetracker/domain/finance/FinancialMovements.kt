@@ -46,7 +46,7 @@ internal fun FinancialRepaymentInput.unexplainedPayment(debtCurrency:String):Mon
     val converted=explainedInSource
     if(converted!=null)require(debtExplained!=null && paid.currency.name!=debtCurrency &&
         converted.currency==paid.currency && converted.minor>=0 && !paymentEvidence.isNullOrBlank()) {
-        "请提供实收或已知组成，以及付款币种折合凭据 / 受取額または判明した内訳と支払通貨での換算根拠を入力してください"
+        "请提供实收或已知的金额构成，以及折合付款币种的依据 / 受取額または判明した金額の内訳と、支払通貨への換算根拠を入力してください"
     }
     val payerFee=effectiveSourceFee(debtCurrency)?:return null
     val explained=if(paid.currency.name==debtCurrency)debtExplained else converted?.minor

@@ -187,7 +187,7 @@ class FinancialRuleModesFlowTest {
                 tapTag("select-trigger-"+text("付款账户","引落口座"));ui.onNodeWithText("支払口座 · JPY").performScrollTo().performClick()
             }
             if(mode==FinanceMode.INSTALLMENT) {
-                tapTag("finance-periods-3");ui.onNodeWithTag("finance-periods-3").assertIsSelected();choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
+                tapTag("finance-periods-3");ui.onNodeWithTag("finance-periods-3").assertIsOn();choice("feeMethod",InstallmentFeeMethod.TOTAL_AMOUNT.ordinal+1);fill("totalFee","30")
             }
             if(mode==FinanceMode.FIXED_LOAN)choice("loanMethod",LoanMethod.valueOf(case).ordinal+1)
             val interest=mode in listOf(FinanceMode.REVOLVING,FinanceMode.CREDIT_LINE)||mode==FinanceMode.FIXED_LOAN&&case!="MANUAL"
@@ -340,7 +340,17 @@ class FinancialRuleModesFlowTest {
             shot("$theme-$language-tier-gaps-jump","finance-flow")
             input("finance-field-roundUnit","1000")
             choice(text("月还取整","月額の端数処理"),1)
-            tapTag("finance-days-10")
+            val custom=ui.onNodeWithTag("finance-days-add")
+            custom.assertContentDescriptionEquals(text("自定义扣款日","返済日を指定"))
+            tapTag("finance-days-add")
+            custom.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,text("已展开","展開中")))
+            input("finance-days-other","32")
+            ui.onNodeWithTag("finance-days-other-add").assertIsNotEnabled()
+            ui.onNodeWithTag("finance-days-range").performScrollTo().assertTextContains("31",substring=true)
+            shot("$theme-$language-day-range","finance-flow")
+            input("finance-days-other","10")
+            tapTag("finance-days-other-add")
+            ui.onNodeWithTag("finance-days-10").assertIsOn()
             gaps(text("依据","根拠"))
             choice(text("依据","根拠"),1)
             ui.onNodeWithTag("form-gaps").assertDoesNotExist()

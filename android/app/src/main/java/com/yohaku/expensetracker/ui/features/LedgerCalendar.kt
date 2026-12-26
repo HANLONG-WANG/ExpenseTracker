@@ -80,7 +80,7 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
             tabs.forEach{(value,label)->
                 val on=value==calendar
                 Row(Modifier.testTag("ledger-view-"+label.second.lowercase()).selectable(selected=on,role=Role.Tab){if(value!=calendar)haptics.perform(Haptic.TabSwitch);onChange(value)}
-                    .then(if(on)Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height-1.dp.toPx()),Offset(size.width,size.height-1.dp.toPx()),2.dp.toPx())} else Modifier).padding(bottom=9.dp),verticalAlignment=Alignment.Bottom){
+                    .then(if(on)Modifier.drawBehind{drawLine(t.ink,Offset(0f,size.height-1.dp.toPx()),Offset(size.width,size.height-1.dp.toPx()),2.dp.toPx())} else Modifier).heightIn(min=44.dp).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
                     YText(label.first,12,color=if(on)t.ink else t.muted,lineHeightMultiplier=17f/12,cssLineBox=true)
                 }
             }
@@ -156,6 +156,7 @@ private data class CalendarDay(val date:LocalDate,val spent:Long,val level:Int,v
 /** The day's amount from most to least exact; a cell shows the first one that fits at a readable size. */
 internal fun compactAmounts(currency:Currency,minor:Long,japanese:Boolean):List<String> {
     val major=Money(currency,minor).decimal.abs()
+    if(minor!=0L&&major<java.math.BigDecimal.ONE)return listOf(if(minor<0)">−1" else "<1")
     val whole=major.setScale(0,RoundingMode.HALF_UP).toBigInteger()
     fun unit(power:Int,scale:Int)=major.movePointLeft(power).setScale(scale,RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()+if(power==4)"万" else if(japanese)"億" else "亿"
     val texts=when {
@@ -309,9 +310,15 @@ private const val CELL_MIN=11
                     else Modifier.background(if(selected)Color(0xffd9b78f) else t.line,shape).padding(bottom=if(selected)4.dp else 2.dp).background(fill,shape))
                 .then(if(selected)Modifier.border(2.dp,t.accent,shape) else Modifier).then(click)){
                 val number=day.date.dayOfMonth.toString()
-                if(today)YText(number,11,Modifier.padding(start=5.dp,top=5.dp).background(t.accent,RoundedCornerShape(8.dp)).padding(horizontal=5.dp),color=Color.White,lineHeightMultiplier=1.4f,cssLineBox=true)
-                else YText(number,11,Modifier.padding(start=6.dp,top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
-                if(!future&&day.level>0)Row(Modifier.align(Alignment.TopEnd).padding(end=5.dp,top=7.dp),horizontalArrangement=Arrangement.spacedBy(1.5.dp)){repeat(day.level){Box(Modifier.size(5.dp).background(Color(0xffc8925a),CircleShape))}}
+                val inset=if(LocalDensity.current.fontScale>1.15f)3.dp else 5.dp
+                Row(Modifier.fillMaxWidth().padding(start=inset,end=inset,top=5.dp),verticalAlignment=Alignment.CenterVertically) {
+                    val pill=if(today)Modifier.background(t.accent,RoundedCornerShape(8.dp)).padding(horizontal=3.dp) else Modifier
+                    YText(number,11,pill,color=if(today)Color.White else t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
+                    Spacer(Modifier.weight(1f))
+                    if(!future&&day.level>0)Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                        repeat(day.level){Box(Modifier.size(4.dp).background(Color(0xffa9683d),CircleShape))}
+                    }
+                }
                 if(amount!=null)CellAmount(amount,if(day.over)t.accent else t.ink,12,Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=2.dp,end=2.dp,bottom=6.dp),TextAlign.Center,FontWeight.Medium)
             }
         }

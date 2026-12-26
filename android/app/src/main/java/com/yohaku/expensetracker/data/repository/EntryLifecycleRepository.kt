@@ -52,8 +52,16 @@ suspend fun LedgerRepository.previewEntryLifecycle(bookId:String,eventId:String?
     val fileIds=s.attachments.filter{it.eventId in ids}.map{it.fileId}+s.receiptImages.filter{image->s.receipts.any{it.id==image.receiptId&&it.eventId in ids}}.map{it.fileId}
     val editingDraft=draft?.let{json.decodeFromString<EntryDraft>(it.json)}?.takeIf{it.id in ids}
     val stagedFiles=s.stagedMedia.filter{it.sessionId==editingDraft?.mediaSession}.map{it.fileId}
+    val affectedFiles=(fileIds+stagedFiles).toSet()
+    val fileCount=if(operation==EntryLifecycleOperation.PURGE||operation==EntryLifecycleOperation.EMPTY) {
+        val keptReceipts=s.receipts.filter{it.eventId !in ids}.map{it.id}.toSet()
+        val keptFiles=s.attachments.filter{it.eventId !in ids}.map{it.fileId}+
+            s.receiptImages.filter{it.receiptId in keptReceipts}.map{it.fileId}+
+            s.stagedMedia.filter{it.sessionId!=editingDraft?.mediaSession}.map{it.fileId}
+        (affectedFiles-keptFiles.toSet()).size
+    }else affectedFiles.size
     val drafts=(if(draft?.let{json.decodeFromString<EntryDraft>(it.json).id in ids}==true)1 else 0)+financialDrafts.count{json.decodeFromString<FinancialDraftContext>(it.contextJson).targetId in ids}
-    EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,(fileIds+stagedFiles).distinct().size,
+    EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,fileCount,
         s.reviewStatements(batches,decisions).count{p->p.result.exact.any{it.postingId in postingIds}||p.decisions.any{it.saved.postingId in postingIds}},state.finance.plans.count{it.sourceEventId in ids||state.finance.repaymentAllocations.any{a->a.eventId in ids&&state.finance.bills.any{b->b.id==a.billId&&b.planId==it.id}}},drafts)
 }
 private fun LedgerRepository.validateEntryRestoration(s:BookSnapshot,event:EventEntity,restoring:Set<String> = setOf(event.id)) {

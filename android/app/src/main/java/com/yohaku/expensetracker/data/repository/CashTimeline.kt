@@ -13,7 +13,8 @@ import java.lang.Math.subtractExact
     val accountId:String?,val currency:String,val amountMinor:Long?,val incoming:Boolean,
     val accountDeltaMinor:Long?,val estimated:Boolean=false,val issue:String?=null,val scheduledDate:String=date,val referenceRate:ReferenceRateSnapshot?=null,
     val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,
-    val requestCoverage:String?=null,val requestAmountSource:String?=null,val pendingRequestDetails:Boolean=false,val periodBillIds:List<String> = emptyList(),val planOrigin:String?=null,val recurrenceId:String?=null)
+    val requestCoverage:String?=null,val requestAmountSource:String?=null,val pendingRequestDetails:Boolean=false,val periodBillIds:List<String> = emptyList(),val planOrigin:String?=null,val recurrenceId:String?=null,
+    val stalePlanIds:List<String> = emptyList(),val ruleStartMode:String?=null)
 @kotlinx.serialization.Serializable data class CashTimelineStep(val item:CashTimelineItem,val baselineAfterMinor:Long?,val includingIncomeAfterMinor:Long?,val baselineEstimated:Boolean=false,val includingEstimated:Boolean=false)
 @kotlinx.serialization.Serializable data class CashAccountOpening(val account:AccountEntity,val actualMinor:Long)
 @kotlinx.serialization.Serializable data class CashTimeline(val asOf:String,val through:String,val openings:List<CashAccountOpening>,val steps:List<CashTimelineStep>)
@@ -134,7 +135,8 @@ internal fun BookSnapshot.repaymentTimelineItems(billRows:List<FinancialStatemen
             else->rate?.convert(Money(Currency.valueOf(plan.currency),remaining))?.minor?.let{Math.negateExact(it)}
         }
         items.add(CashTimelineItem("bill:${b.id}","BILL",plan.accountId,b.date,plan.name,row.cashAccountId,plan.currency,remaining,false,
-            delta,!covered&&(!b.confirmed||rate!=null||row.cashIssue=="PENDING_CLEARING_AMOUNT"),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor,planOrigin=plan.origin))
+            delta,!covered&&(!b.confirmed||rate!=null||row.cashIssue=="PENDING_CLEARING_AMOUNT"),issue,referenceRate=rate,lowerBoundMinor=row.lowerBoundMinor,paidTowardEstimateMinor=row.paidTowardEstimateMinor,planOrigin=plan.origin,
+            stalePlanIds=if(issue=="STALE_PLAN")listOf(plan.id)else emptyList()))
     }
     // An explicitly period-only debit offsets the group once, without assigning any individual bill.
     val periodPayments=repayments.filter{it.periodCreditMinor!=null && it.requestId==null && it.eventId in live && requests.none{q->q.request.coverage=="period" && q.request.accountId==it.debtAccountId && q.request.paymentDate==it.periodPaymentDate && q.request.paymentAccountId==live[it.eventId]?.accountId}}
@@ -143,10 +145,12 @@ internal fun BookSnapshot.repaymentTimelineItems(billRows:List<FinancialStatemen
         val bills=items.filter{it.kind=="BILL" && it.sourceId==key.first && it.accountId==key.second && it.scheduledDate==key.third}
         if(bills.isEmpty())continue
         val first=bills.first()
+        val stale=bills.flatMap{it.stalePlanIds}.distinct()
         val due=bills.map{it.amountMinor}.knownTotal()?.let{(it-payments.sumOf{p->p.periodCreditMinor!!}).coerceAtLeast(0)}
         items.removeAll(bills.toSet())
         items+=first.copy(id="period:${key.first}:${key.second}:${key.third}",kind="BILL_GROUP",planOrigin=null,name=accounts.first{it.id==key.first}.name,
             amountMinor=due,accountDeltaMinor=due?.let(Math::negateExact),estimated=bills.any{it.estimated},paidTowardEstimateMinor=null,
+            issue=if(stale.isNotEmpty())"STALE_PLAN"else first.issue,stalePlanIds=stale,
             periodBillIds=bills.map{it.id.removePrefix("bill:")})
     }
     return items

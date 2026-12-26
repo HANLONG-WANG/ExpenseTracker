@@ -37,13 +37,14 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
     var resumed by mutableStateOf(stored!=null);private set
     private var currentBasis by mutableStateOf(basis)
     val changed get()=originalBasis!=currentBasis
-    var saving by mutableStateOf(false);private set
+    private var latestWrite:Job?=null
     var failure by mutableStateOf<String?>(null);private set
-    private var generation=0
+    @Volatile private var generation=0
+    @Volatile private var savedGeneration=-1
     @Volatile var consumed=false;private set
     var hasInput by mutableStateOf(stored!=null);private set
     /** Whether the user has already been told that closing keeps the input. */
-    internal var announced=stored!=null
+    private var announced=stored!=null
     private val originalBasis=stored?.basis?:basis
     val key=bookId+"/"+context.slot()
     fun resume(basis:String,onClose:()->Unit){resumed=true;announced=true;currentBasis=basis;close=onClose}
@@ -51,16 +52,41 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
     fun updateBasis(basis:String){currentBasis=basis}
     private val writes=Mutex()
     private fun payload()=vm.repository.json.encodeToString(defaults+fields.toMap())
-    private suspend fun store(payload:String)=vm.repository.storeFinancialDraft(context,bookId,payload,originalBasis)
+    private suspend fun store(payload:String,version:Int=generation) {
+        vm.repository.storeFinancialDraft(context,bookId,payload,originalBasis)
+        savedGeneration=version
+    }
+    fun announceOnClose() {
+        if(!hasInput||consumed||announced)return
+        val pending=latestWrite
+        vm.viewModelScope.launch {
+            pending?.join()
+            if(!consumed&&!announced&&savedGeneration==generation) {
+                announced=true
+                vm.desktopNotice(bookId,"已存为草稿","下書きに保存しました",NoticeTone.SUCCESS)
+            }
+        }
+    }
     suspend fun flush()=writes.withLock{if(hasInput&&!consumed)store(payload())}
+    private var initializing=false
+    /** Derived defaults are part of the form, but only persist them once there is user input. */
+    fun initialize(fill:()->Unit) {
+        initializing=true
+        try{fill()}finally{initializing=false}
+    }
     fun changed() {
+        if(initializing&&!hasInput)return
         hasInput=true
-        val version=++generation;val snapshot=payload();saving=true;failure=null
-        vm.viewModelScope.launch(Dispatchers.IO) {
-            try{writes.withLock{if(!consumed&&version==generation)store(snapshot)}}
+        val version=++generation;val snapshot=payload();failure=null
+        latestWrite=vm.viewModelScope.launch(Dispatchers.IO) {
+            try{writes.withLock{if(!consumed&&version==generation)store(snapshot,version)}}
             catch(e:CancellationException){throw e}
-            catch(e:Exception){withContext(Dispatchers.Main){failure=e.message?:"草稿保存失败 / 下書き保存失敗";vm.error.value=failure}}
-            finally{withContext(Dispatchers.Main){if(version==generation)saving=false}}
+            catch(e:Exception){withContext(Dispatchers.Main){
+                if(version==generation&&savedGeneration!=version){
+                    failure=e.message?:"草稿保存失败 / 下書き保存失敗"
+                    vm.error.value=failure
+                }
+            }}
         }
     }
     suspend fun commit(action:suspend()->String?):String?=writes.withLock {
@@ -146,7 +172,15 @@ private sealed interface DraftRowsRead {
             val a=s.accounts.firstOrNull{it.id==context.accountId}
             val f=finance?.takeIf{it.book.id==s.book.id}
             val limits=limitGraph?.takeIf{it.book.id==s.book.id}
-            if(a!=null&&(f==null||limits==null)){waiting();return}
+            if(a!=null&&(f==null||limits==null)){
+                val failure=(if(f==null)vm.financialReadFailure else vm.creditLimitReadFailure).collectAsStateWithLifecycle().value
+                if(failure==null)waiting()
+                else shell{
+                    if(f==null)ReadFailure(word("财务资料读取失败","お金の情報を読み込めません"),failure,vm::retryRead)
+                    else CreditLimitPending(vm)
+                }
+                return
+            }
             val basis=listOf(s.book.currency,a?.currency,a?.openingDate,a?.openingMinor,s.events.firstOrNull{it.id==context.targetId}?.revision,s.contracts.firstOrNull{it.id==context.contractId},f?.plans?.firstOrNull{it.id==context.targetId}?.revision,f?.bills?.firstOrNull{it.id==context.billId}?.revision,f?.rules?.filter{it.accountId==a?.id&&it.mode==context.mode}?.maxByOrNull{it.version}?.id,s.expectedIncomes.firstOrNull{it.id==context.targetId},limits?.configs?.filter{it.accountId==a?.id}?.maxByOrNull{it.version}?.id,limits?.groups?.firstOrNull{it.id==context.targetId}?.revision).joinToString("|")
             val session=remember(s.book.id,context,attempt){
                 val key=s.book.id+"/"+context.slot()
@@ -156,10 +190,7 @@ private sealed interface DraftRowsRead {
             SideEffect{session.updateBasis(basis);session.close=onClose;session.restart={attempt++}}
             val activity=LocalActivity.current
             DisposableEffect(session){onDispose{
-                if(session.hasInput&&!session.consumed&&!session.announced&&activity?.isChangingConfigurations!=true) {
-                    session.announced=true
-                    vm.desktopNotice(s.book.id,"已存为草稿","下書きに保存しました",NoticeTone.SUCCESS)
-                }
+                if(activity?.isChangingConfigurations!=true)session.announceOnClose()
             }}
             CompositionLocalProvider(LocalFinancialDraft provides session,LocalFlowMenu provides {FinancialDraftMenu()}){content()}
         }
@@ -278,7 +309,10 @@ private sealed interface DraftRowsRead {
     val event=s.visibleEvents.firstOrNull{it.id==context.targetId}
     val limits by vm.creditLimitState.collectAsStateWithLifecycle()
     val l=limits?.takeIf{it.book.id==s.book.id}
-    if(context.kind.startsWith("LIMIT_")&&l==null){YSheet(financialDraftLabel(context.kind),onClose){YProgress();YButton(word("重新读取","再読込"),vm::retryRead)};return}
+    if(context.kind.startsWith("LIMIT_")&&l==null){
+        YSheet(financialDraftLabel(context.kind),onClose){CreditLimitPending(vm)}
+        return
+    }
     val obs=l?.observations?.find{it.id==context.targetId}
     val config=l?.currentConfig(a.id,java.time.LocalDate.now(vm.repository.clock).toString())
     val late=if(context.mode=="late" && l!=null && config!=null)pendingLimitMovements(s,f,l,config).find{it.id==context.targetId}else null

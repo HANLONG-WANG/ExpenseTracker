@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -14,6 +15,8 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.EntryDraft
 import com.yohaku.expensetracker.domain.model.EntryKind
 import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.haptics.Haptic
+import com.yohaku.expensetracker.ui.haptics.LocalHaptics
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.LocalDate
 import java.time.YearMonth
@@ -45,10 +48,37 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
     if(d.id!=null&&d.cardPaymentChoice=="ACCOUNT_RULE")YToggle(word("用现在的卡片设置重新计算","現在のカード設定で計算し直す"),d.cardPaymentRecheck,{onChange(d.copy(cardPaymentRecheck=it))},Modifier.testTag("card-payment-recheck"))
     if(d.cardPaymentChoice=="INSTALLMENT")YField(word("分期次数","分割回数"),d.cardPaymentPeriods,{onChange(d.copy(cardPaymentPeriods=it))},Modifier.testTag("card-payment-periods"),numeric=true)
     if(d.cardPaymentChoice=="DEFERRED") {
-        val purchase=YearMonth.from(LocalDate.parse(d.date))
-        val months=((1L..12L).map{purchase.plusMonths(it).toString()}+listOfNotNull(d.cardPaymentMonth.takeIf{it.isNotBlank()})).distinct().sorted()
-        YSelect(word("付款月","支払月"),d.cardPaymentMonth,listOf("" to word("选择","選択"))+months.map{it to trendLabel(it)},{onChange(d.copy(cardPaymentMonth=it))},Modifier.testTag("card-payment-month"),columns=2)
+        DeferredMonthField(s,d,Modifier.testTag("card-payment-month")){onChange(d.copy(cardPaymentMonth=it))}
         FeeField(word("手续费","手数料"),d.cardPaymentFee,{onChange(d.copy(cardPaymentFee=it))})
+    }
+}
+
+@Composable internal fun DeferredMonthField(s:BookSnapshot,d:EntryDraft,modifier:Modifier=Modifier,onMonth:(String)->Unit) {
+    val first=remember(s.cardRules,d.accountId,d.date){s.firstDeferredMonth(d)}?:YearMonth.from(LocalDate.parse(d.date))
+    val selected=d.selectedPaymentMonth(first)
+    val label=word("付款月","支払月")
+    var open by remember(first){mutableStateOf(false)}
+    Column(modifier.fillMaxWidth()) {
+        YSelectTrigger(label,open,{open=!open}){
+            YText(selected?.let{trendLabel(it.toString())}?:word("选择","選択"),LocalYohaku.current.type.body,Modifier.weight(1f))
+        }
+        if(open){
+            var year by remember{mutableIntStateOf((selected?:first).year)}
+            val haptics=LocalHaptics.current
+            fun shift(by:Int){haptics.perform(Haptic.Step);year+=by}
+            val menu=remember{BringIntoViewRequester()}
+            LaunchedEffect(year){withFrameNanos{};menu.bringIntoView()}
+            Column(Modifier.bringIntoViewRequester(menu)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                    YIconButton("previous",word("上一年","前年"),{shift(-1)},Modifier.testTag("payment-year-previous"),enabled=year>first.year)
+                    MonthTitle("${year}年")
+                    YIconButton("next",word("下一年","翌年"),{shift(1)},Modifier.testTag("payment-year-next"))
+                }
+                val start=if(year==first.year)first.monthValue else 1
+                val options=(start..12).map{YearMonth.of(year,it) to "${it}月"}
+                ThemedSelectMenu(label,selected,options,{month->open=false;onMonth(month.toString())},columns=2)
+            }
+        }
     }
 }
 /** Account and payment method share one row; whichever is open owns the menu below both. */
@@ -59,9 +89,18 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
     val payment=cardPaymentField();val shown=word("付款方式","支払方法");val options=cardPaymentOptions()
     @Composable fun RowScope.value(text:String)=YText(text,LocalYohaku.current.type.body,Modifier.weight(1f),lineHeightMultiplier=1.4f,cssLineBox=true,maxLines=2,overflow=TextOverflow.Ellipsis)
     Column {
-        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f).testTag("select-field-$label")){YSelectTrigger(label,open=="account",{open=if(open=="account")null else "account"}){value(accounts.firstOrNull{it.first==d.accountId}?.second.orEmpty())}}
-            Column(Modifier.weight(1f).testTag("card-payment-choice")){YSelectTrigger(payment,open=="payment",{open=if(open=="payment")null else "payment"},shown,cardPaymentInfo()){value(options.first{it.first==d.cardPaymentChoice}.second)}}
+        val gap=Arrangement.spacedBy(12.dp)
+        Row(Modifier.padding(bottom=selectLabelGap()),horizontalArrangement=gap,verticalAlignment=Alignment.CenterVertically) {
+            FieldLabel(label,Modifier.weight(1f))
+            FieldLabel(shown,Modifier.weight(1f),info=cardPaymentInfo())
+        }
+        Row(horizontalArrangement=gap) {
+            Box(Modifier.weight(1f).testTag("select-field-$label")) {
+                SelectValue(label,open=="account",{open=if(open=="account")null else "account"}){value(accounts.firstOrNull{it.first==d.accountId}?.second.orEmpty())}
+            }
+            Box(Modifier.weight(1f).testTag("card-payment-choice")) {
+                SelectValue(payment,open=="payment",{open=if(open=="payment")null else "payment"}){value(options.first{it.first==d.cardPaymentChoice}.second)}
+            }
         }
         when(open) {
             "account"->ThemedSelectMenu(label,d.accountId,accounts,{open=null;onChange(s.withEntryAccount(d,it))},Modifier.bringIntoViewRequester(menu),columns=2)

@@ -15,10 +15,11 @@ import com.yohaku.expensetracker.ui.theme.*
     val over=pace.actualOverMinor?.takeIf{it>0}
     val projected=pace.projectedMinor;val limit=pace.limitMinor
     val rough=if(pace.lowConfidence)word("估算较粗","大まかな見込み")else ""
+    val monthEnd=projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)+if(rough.isEmpty())""else "\n$rough"}.orEmpty()
     @Composable fun card(label:String,amount:String,note:String,warning:Boolean,isText:Boolean=false)=FutureSummaryCard("forecast-budget",label,amount,note,warning,modifier,isText=isText,onClick=onClick)
     when {
-        limit==null->card(word("预算","予算"),word("还没设月预算","月予算が未設定"),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),false,true)
-        over!=null->card(word("预算 · 已超","予算・超過"),money(over),projected?.let{word("预计月底共花 ","月末の支出見込み ")+money(it)}.orEmpty(),true)
+        limit==null->card(word("预算","予算"),word("还没设月预算","月予算が未設定"),monthEnd,false,true)
+        over!=null->card(word("预算 · 已超","予算・超過"),money(over),monthEnd,true)
         projected==null->card(word("预算","予算"),word("无法判断","判定できません"),word("有金额待补","未入力の金額があります"),true,true)
         projected>limit->card(word("预算 · 月底可能超","予算・超過見込み"),"≈ "+money(projected-limit),rough,true)
         else->card(word("预算 · 月底还剩","予算・残り見込み"),"≈ "+money(limit-projected),rough,false)
@@ -26,15 +27,15 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** How the figure above was reached. */
-@Composable internal fun BudgetForecastBasis(pace:BudgetPace,currency:Currency) {
-    var open by rememberSaveable(pace.sampleStart){mutableStateOf(false)}
+@Composable internal fun BudgetForecastBasis(pace:BudgetPace,currency:Currency,initiallyOpen:Boolean=false) {
+    var open by rememberSaveable(pace.sampleStart,initiallyOpen){mutableStateOf(initiallyOpen)}
     val unknown=word("未知","不明")
     fun amount(n:Long?)=n?.let{Money(currency,it).display()}?:unknown
     YDisclosure(word("预算怎么算的","予算の見込みの計算"),open,{open=!open},toggleTag="forecast-budget-details",
-        info=word("只按本月到今天的日常消费推算；活动、固定支出和费用按已知安排计入，不重复推算。","今月これまでの日常支出だけで推計します。シーン・固定費・手数料は既知の予定として加え、重ねて推計しません。")) {
+        info=word("按本月至今的日常消费推算。固定支出、费用、活动预留和已记的未来支出按已知安排计入。","今月これまでの日常支出で推計します。固定費・手数料・シーンの確保分・記録済みの支出予定は別に加えます。")) {
         RecordFacts(listOfNotNull(pace.limitMinor?.let{word("月预算","月予算") to amount(it)},word("已花","支出") to amount(pace.actualSpentMinor),
             word("剩余 ${pace.remainingDays} 天日常","残り ${pace.remainingDays} 日の日常支出") to "≈ "+amount(pace.futureDailyMinor),
-            word("已知固定支出、费用与预留","既知の固定費・手数料・確保") to amount(pace.knownFutureMinor),
+            word("已知待付与预留","支出予定と確保分") to amount(pace.knownFutureMinor),
             word("预计月底共花","月末の支出見込み") to amount(pace.projectedMinor),
             word("推算依据","推計の期間") to shortPeriod(pace.sampleStart,pace.asOf)+word(" · ${pace.sampleDays} 天","・${pace.sampleDays} 日")))
         if(pace.lowConfidence)YText(word("天数太少，估算较粗。","日数が少ないため大まかな見込みです。"),LocalYohaku.current.type.label,Modifier.testTag("forecast-budget-low-confidence"),color=LocalYohaku.current.warm)

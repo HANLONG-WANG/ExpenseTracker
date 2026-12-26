@@ -45,17 +45,17 @@ internal val paperTab=GenericShape{size,_->
                         }
                     }
                     "journal"->{
-                        val color=if(current)t.accent else if(done)Color(0xff7a8b76) else t.muted
+                        val color=if(current)t.accent else if(done)Color(0xff52684f) else t.muted
                         Column(marker.rotate(-1f).clip(paperTab).background(if(current)Color(0xffdde5dc) else if(done)Color(0xffe5e8da) else Color(0xffe9e4d3)).then(if(current)Modifier.drawBehind{drawLine(t.warm,Offset(0f,size.height-1.dp.toPx()),Offset(size.width,size.height-1.dp.toPx()),2.dp.toPx())} else Modifier).padding(start=6.dp,end=6.dp,top=11.dp,bottom=if(current)13.dp else 11.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
                             ProgressText("0${i+1}",17,25f,color,true)
                             ProgressText(label,if(narrow)11 else 12,if(narrow)16f else 17f,color)
                         }
                     }
                     else->{
-                        val color=if(current)Color(0xfffff9ea) else if(done)Color(0xff81916b) else t.muted
+                        val color=if(current)Color(0xfffff9ea) else if(done)Color(0xff536643) else t.muted
                         Column(marker.drawBehind{
                             drawRoundRect(if(current)Color(0x2b8e603b) else Color(0x25ccb491),topLeft=Offset(0f,(if(current)3 else 2).dp.toPx()),cornerRadius=CornerRadius(9.dp.toPx()))
-                        }.background(if(current)Color(0xffb88058) else if(done)Color(0xffe4e8d5) else Color(0xffeee4d1),RoundedCornerShape(9.dp)).padding(vertical=12.dp,horizontal=5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+                        }.background(if(current)t.primaryFill else if(done)Color(0xffe4e8d5) else Color(0xffeee4d1),RoundedCornerShape(9.dp)).padding(vertical=12.dp,horizontal=5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
                             ProgressText("0${i+1}",17,25f,color,true)
                             ProgressText(label,11,16f,color)
                         }

@@ -18,8 +18,8 @@ internal fun ComposeTestRule.settleKeyboard() {
 }
 
 /**
- * An entry save/cancel action: docked in the sheet footer, outside the scrolled form, except while the keyboard
- * is up, when it ends the form and has to be scrolled to.
+ * Transfer and refund actions remain docked above the keyboard. Other forms can put the actions
+ * inside the scroller while typing.
  */
 internal fun ComposeTestRule.entryAction(tag:String):SemanticsNodeInteraction {
     waitUntil(10000){onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}

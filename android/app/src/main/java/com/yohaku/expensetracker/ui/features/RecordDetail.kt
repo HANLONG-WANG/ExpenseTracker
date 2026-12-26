@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
@@ -58,17 +60,29 @@ import kotlinx.coroutines.flow.first
     s.reserveUses.filter{it.eventId==e.id}.forEach{u->YText(word("使用预留：","使用した確保：")+s.reserves.first{it.id==u.reserveId}.name+" · "+Money(Currency.valueOf(s.book.currency),u.amountMinor).display(),13)}
     RecordMediaPanel(s,e,vm)
     RevisionHistory(s,e,vm)
-    YActionRow {
-        if(e.merchant.isNotBlank()||s.eventMerchants.any{it.eventId==e.id})YLink(word("商户操作历史","お店の操作履歴"),onMerchantHistory,Modifier.testTag("record-merchant-history"))
-        YLink(word("移至回收站","ごみ箱に移動"),onDelete,Modifier.testTag("record-trash-preview"),danger=true)
+    val theme=LocalYohaku.current.id
+    Box(Modifier.padding(bottom=if(theme=="objects")16.dp else 12.dp)) {
+        YActionRow {
+            if(e.merchant.isNotBlank()||s.eventMerchants.any{it.eventId==e.id})YLink(word("商户操作历史","お店の操作履歴"),onMerchantHistory,Modifier.testTag("record-merchant-history"))
+            YLink(word("移至回收站","ごみ箱に移動"),onDelete,Modifier.testTag("record-trash-preview"),danger=true)
+        }
     }
     val pending=e.kind in listOf(EntryKind.EXPENSE.name,EntryKind.INCOME.name,EntryKind.REFUND.name)&&settlement?.confirmed==false
     val refundable=expense&&refunds.sumOf{it.amountMinor}<e.amountMinor
     SheetDock {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(refundable)YButton(word("退款","返金"),onRefund,Modifier.fillMaxHeight().testTag("record-refund-button"),inline=true)
-            YButton(word("编辑","編集"),onEdit,(if(pending)Modifier else Modifier.weight(1f)).fillMaxHeight().testTag("record-edit-button"),primary=!pending,inline=pending)
-            if(pending)YButton(word("确认入账金额","計上額を確認"),onConfirm,Modifier.weight(1f).fillMaxHeight().testTag("record-confirm-button"),primary=true)
+        val gap=when(theme){"objects"->12.dp;"journal"->10.dp;else->8.dp}
+        val split=pending&&refundable&&(LocalConfiguration.current.screenWidthDp<=360||LocalDensity.current.fontScale>1.1f)
+        @Composable fun confirm(modifier:Modifier) {
+            YButton(word("确认入账金额","計上額を確認"),onConfirm,modifier.testTag("record-confirm-button"),primary=true)
+        }
+        Column(verticalArrangement=Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(gap)) {
+                val secondary=(if(split)Modifier.weight(1f)else Modifier.widthIn(min=80.dp)).heightIn(min=44.dp).fillMaxHeight()
+                if(refundable)YButton(word("退款","返金"),onRefund,secondary.testTag("record-refund-button"),inline=true)
+                YButton(word("编辑","編集"),onEdit,(if(pending)secondary else Modifier.weight(1f).fillMaxHeight()).testTag("record-edit-button"),primary=!pending,inline=pending)
+                if(pending&&!split)confirm(Modifier.weight(1f).fillMaxHeight())
+            }
+            if(split)confirm(Modifier.fillMaxWidth())
         }
     }
 }
@@ -80,6 +94,8 @@ import kotlinx.coroutines.flow.first
     val base=Money(Currency.valueOf(s.book.currency),e.baseMinor)
     val state=if(settlement.confirmed)"" else word("（预计）","（見込み）")
     val facts=listOfNotNull(
+        if(!foreign&&e.kind==EntryKind.REFUND.name&&e.amountMinor!=account.minor)
+            word("退款金额","返金額") to Money(account.currency,e.amountMinor).display() else null,
         if(foreign)word("换算","換算") to Money(Currency.valueOf(e.currency),e.amountMinor).display()+" → "+account.display()+state
         else if(!settlement.confirmed)word("入账金额","計上額") to account.display()+state else null,
         if(settlement.settlementDate!=e.date||!settlement.confirmed||e.kind==EntryKind.REFUND.name)(if(settlement.confirmed)word("入账日期","計上日")else word("预计入账日期","計上予定日")) to settlement.settlementDate else null,
@@ -90,7 +106,7 @@ import kotlinx.coroutines.flow.first
     YDisclosure(word("换算明细","換算の明細"),open,{open=!open},Modifier.testTag("record-conversion"),toggleTag="record-conversion-toggle") {
         val expected=settlement.expectedMoney()
         RecordFacts(listOfNotNull(
-            word("来源","出典") to ((when(settlement.rateSource){"manual"->word("手动填写","手入力");"statement"->word("核对流水","照合明細");else->settlement.rateSource})+" · "+settlement.rateDate),
+            word("来源","出典") to ((when(settlement.rateSource){"manual"->word("手动填写","手入力");"statement"->word("官方明细","公式明細");else->settlement.rateSource})+" · "+settlement.rateDate),
             if(expected!=account)word("原预计入账","元の計上見込み") to expected.display()else null),audit=true)
         StoredReferenceRates(settlement.referenceRatesJson)
     }

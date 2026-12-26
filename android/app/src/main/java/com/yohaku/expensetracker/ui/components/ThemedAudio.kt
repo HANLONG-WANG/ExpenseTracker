@@ -49,7 +49,7 @@ import com.yohaku.expensetracker.ui.theme.*
             val playFrame=when(t.id) {
                 "magazine"->Modifier.border(1.dp,t.ink)
                 "journal"->Modifier.border(1.dp,t.accent,RoundedCornerShape(19.dp,16.dp,19.dp,16.dp))
-                else->Modifier.drawBehind{drawRoundRect(Color(0x309d673d),topLeft=Offset(0f,3.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))}.background(Color(0xffb77b53),RoundedCornerShape(14.dp))
+                else->Modifier.drawBehind{drawRoundRect(Color(0x309d673d),topLeft=Offset(0f,3.dp.toPx()),cornerRadius=androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))}.background(t.primaryFill,RoundedCornerShape(14.dp))
             }
             Box(Modifier.size(46.dp).testTag("media-audio-play").then(playFrame).semantics(mergeDescendants=true){text=AnnotatedString(playLabel)}.clickable(enabled=ready,role=Role.Button,onClick={haptics.perform(Haptic.Media);onPlay()}),contentAlignment=Alignment.Center) {
                 Canvas(Modifier.size(20.dp)) {
@@ -97,6 +97,6 @@ private fun audioTime(milliseconds:Int):String="%02d:%02d".format(milliseconds/6
         drawRoundRect(t.accent,Offset(0f,y),androidx.compose.ui.geometry.Size(size.width*fraction,thickness),androidx.compose.ui.geometry.CornerRadius(radius))
         val x=(size.width*fraction).coerceIn(5.dp.toPx(),size.width-5.dp.toPx())
         if(t.id=="magazine")drawRect(t.accent,Offset(x-4.dp.toPx(),size.height/2-5.dp.toPx()),androidx.compose.ui.geometry.Size(8.dp.toPx(),10.dp.toPx()))
-        else drawCircle(if(t.id=="objects")Color(0xffb77b53)else t.accent,5.dp.toPx(),Offset(x,size.height/2))
+        else drawCircle(if(t.id=="objects")t.primaryFill else t.accent,5.dp.toPx(),Offset(x,size.height/2))
     }
 }

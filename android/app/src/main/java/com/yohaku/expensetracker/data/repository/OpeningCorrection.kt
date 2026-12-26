@@ -6,32 +6,41 @@ import com.yohaku.expensetracker.domain.finance.Calculation
 import com.yohaku.expensetracker.domain.model.*
 import java.time.LocalDate
 
-/** The principal each of the three records should hold once [target] is the verified share of this bill. */
-internal data class OpeningTargets(val accountMinor:Long,val planMinor:Long,val billMinor:Long)
+/** A complete correction preview, including the opening debt left outside all plans. */
+internal data class OpeningTargets(val accountMinor:Long,val planMinor:Long,val billMinor:Long,val unplannedMinor:Long?)
 
-/** The account may already hold the corrected opening debt, so the share outside this plan comes from
- * the other opening plans. Opening debt that no plan covers yet stays in the account. */
-internal fun FinancialGraph.openingTargets(account:AccountEntity,plan:FinancialPlanEntity,bill:FinancialBillEntity,target:Long):OpeningTargets {
+/** Keeping a verified account and moving it with the plan can both be valid. In that case the
+ * user must choose how much opening debt remains outside all plans. */
+internal fun FinancialGraph.openingTargets(account:AccountEntity,plan:FinancialPlanEntity,bill:FinancialBillEntity,target:Long):List<OpeningTargets> {
     val current=requireNotNull(plan.principalMinor)
     val rest=bills.filter{it.planId==plan.id&&it.active&&it.id!=bill.id}
     val next=if(rest.isEmpty())target else Math.addExact(target,rest.map{it.principalMinor}.knownTotal()?:Math.subtractExact(current,bill.principalMinor?:0))
-    val moved=Math.addExact(account.openingMinor,Math.subtractExact(next,current))
-    val others=allocatedOpeningPrincipal(account.id,plan.id)?:return OpeningTargets(moved,next,target)
+    val others=allocatedOpeningPrincipal(account.id,plan.id)
+        ?:return if(next==current)listOf(OpeningTargets(account.openingMinor,next,target,null)) else emptyList()
     val planned=Math.addExact(others,next)
-    val unplanned=account.openingMinor>Math.addExact(others,current)
-    return OpeningTargets(if(account.openingMinor!=planned&&unplanned)moved else planned,next,target)
+    val previous=Math.addExact(others,current)
+    return buildList {
+        if(account.openingMinor>=planned)add(OpeningTargets(account.openingMinor,next,target,account.openingMinor-planned))
+        if(next!=current&&account.openingMinor>=previous){
+            val unplanned=account.openingMinor-previous
+            add(OpeningTargets(Math.addExact(planned,unplanned),next,target,unplanned))
+        }
+        // A pre-existing shortfall cannot be carried forward as negative unplanned debt.
+        if(isEmpty())add(OpeningTargets(planned,next,target,0))
+    }
 }
 
 internal class OpeningCorrectionBlocked(val issues:List<String>,val amounts:Map<String,Long>):Exception()
 
 /** Writes the account, plan and bill together. Each write is checked against the principal available
  * at that moment, so a decrease starts from the bill and an increase from the account. */
-internal suspend fun LedgerRepository.commitOpeningCorrection(account:AccountEntity,plan:FinancialPlanEntity,bill:FinancialBillEntity,target:Long)=db.withTransaction {
+internal suspend fun LedgerRepository.commitOpeningCorrection(account:AccountEntity,plan:FinancialPlanEntity,bill:FinancialBillEntity,goal:OpeningTargets)=db.withTransaction {
+    val target=goal.billMinor
     require(target>0){"本金必须大于零 / 元金は0より大きくしてください"}
     val book=account.bookId
     val before=financialReviewState(book)
-    require(before.ledger.accounts.any{it==account}&&before.finance.plans.any{it==plan}&&before.finance.bills.any{it==bill}){"资料已变化，请重新核对 / 資料が変わりました。再確認してください"}
-    val goal=before.finance.openingTargets(account,plan,bill,target)
+    require(before.ledger.accounts.any{it==account}&&before.finance.plans.any{it==plan}&&before.finance.bills.any{it==bill}&&
+        goal in before.finance.openingTargets(account,plan,bill,target)){"资料已变化，请重新核对 / 資料が変わりました。再確認してください"}
     suspend fun saveOpening(){
         val pools=before.finance.plans.filter{it.active&&it.origin=="POOL"&&it.accountId==account.id}
             .filterNot{json.decodeFromString<FinancialPredictionInput>(requireNotNull(it.termsJson)).poolOpeningChanged(account)}

@@ -27,7 +27,7 @@ private fun List<Long?>.knownTotal():Long? = fold(0L as Long?){total,amount->
 
 /** One fixed cost: every month that lacks the same fact is one thing to fill in, so only the first is shown. */
 data class RecurringRow(val payments:List<ImportantPayment>) {
-    val payment get()=payments.first()
+    val payment get()=payments.minBy{it.item.scheduledDate}
     val count get()=payments.size
     val items get()=payments.map{it.item}
 }
@@ -121,10 +121,15 @@ internal fun BookSnapshot.calendarRows(timeline:CashTimeline,month:String):List<
     return (calendar+payments.map{OutlookRow.Single(it)}).sortedBy{when(it){is OutlookRow.Single->it.item.scheduledDate;is OutlookRow.Group->it.key.scheduledDate}}
 }
 
-/** Still to be paid or received after its day; a recorded movement waiting to post, like a refund or a transfer on its way, is not late. */
+/** Only a payment with an actual due date can be overdue. An unscheduled card purchase still carries its purchase date. */
+internal fun CashTimelineItem.overdueAsOf(asOf:String)=scheduledDate<asOf&&needsFunding&&when(kind) {
+    "REQUEST","BILL","BILL_GROUP","RECURRENCE"->true
+    "CARD_RECURRENCE"->accountId!=null
+    else->false
+}
 internal fun BookSnapshot.isOverdue(row:OutlookRow,asOf:String)=when(row) {
-    is OutlookRow.Single->row.item.needsFunding&&row.item.scheduledDate<asOf&&pendingPostingKind(row.item,asOf)==null
-    is OutlookRow.Group->row.funding.isNotEmpty()&&row.key.scheduledDate<asOf
+    is OutlookRow.Single->row.item.overdueAsOf(asOf)
+    is OutlookRow.Group->row.funding.any{it.overdueAsOf(asOf)}
 }
 
 data class FinancialDeadline(val accountId:String,val accountName:String,val currency:String,val planName:String,

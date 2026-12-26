@@ -55,21 +55,19 @@ import com.yohaku.expensetracker.ui.haptics.*
     val busy by vm.busy.collectAsStateWithLifecycle()
     val ready=cloudReady(vm)
     var open by rememberSaveable(s.book.id){mutableStateOf(false)}
-    var title by rememberSaveable(s.book.id){mutableStateOf("")}
     var note by rememberSaveable(s.book.id){mutableStateOf("")}
-    val defaultTitle=word("${java.time.LocalDate.now()} 小票整理 · ${selected.size} 组","${java.time.LocalDate.now()} レシート整理・${selected.size} 組")
+    val defaultTitle=word("${java.time.LocalDate.now(vm.repository.clock)} 小票整理 · ${selected.size} 组","${java.time.LocalDate.now(vm.repository.clock)} レシート整理・${selected.size} 組")
     PageDock("receipt-cloud-handoff") {
         if(ready)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
             val all=selected.size==pending.size
             YLink(if(all)word("取消全选","選択解除")else word("全选","全選択"),{onSelect(if(all)emptyList()else pending)},Modifier.testTag("receipt-select-all"),arrow=false)
-            YButton(word("交给云端整理","クラウドで整理")+if(selected.isEmpty())"" else "（${selected.size}）",{title=defaultTitle;open=true},Modifier.weight(1f).testTag("receipt-cloud-upload"),primary=true,enabled=!busy&&selected.isNotEmpty())
+            YButton(if(selected.isEmpty())word("先选择小票","レシートを選択")else word("上传 ${selected.size} 组小票","レシート ${selected.size} 組を送信"),{open=true},Modifier.weight(1f).testTag("receipt-cloud-upload"),primary=true,enabled=!busy&&selected.isNotEmpty())
         }else YButton(word("连接云端","クラウドに接続"),{vm.navigate("cloud")},Modifier.fillMaxWidth().testTag("receipt-cloud-connect"),primary=true)
     }
     if(open)YSheet(word("交给云端整理","クラウドで整理"),{if(!busy)open=false}) {
         YText(word("${selected.size} 组小票的图片会上传到你的云端。","レシート ${selected.size} 組の画像をあなたのクラウドへ送信します。"),LocalYohaku.current.type.body,Modifier.testTag("receipt-cloud-scope"))
-        YField(word("任务名称","タスク名"),title,{title=it.take(150)},Modifier.testTag("receipt-cloud-title"),placeholder=defaultTitle)
         YField(word("补充说明（可选）","補足（任意）"),note,{note=it},Modifier.testTag("receipt-cloud-note"),multiline=true)
-        YButton(word("上传","送信"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;note="";onQueued()}){cloud.prepareReceiptTask(s.book.id,selected.toSet(),title.ifBlank{defaultTitle}.take(150),note)}},Modifier.testTag("receipt-cloud-confirm"),primary=true,enabled=!busy)
+        YButton(word("上传","送信"),{vm.execute(onSuccess={vm.haptic(Haptic.Done);open=false;note="";onQueued()}){cloud.prepareReceiptTask(s.book.id,selected.toSet(),defaultTitle,note)}},Modifier.testTag("receipt-cloud-confirm"),primary=true,enabled=!busy)
     }
 }
 

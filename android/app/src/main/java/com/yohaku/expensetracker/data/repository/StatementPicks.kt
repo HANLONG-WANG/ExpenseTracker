@@ -15,16 +15,25 @@ private fun StatementFile.identical(row:StatementRow,post:ReconcilePosting)=post
 
 /** Open rows of [batchId] with exactly one identical free record, where that record is identical to no other open row of any original. */
 internal fun List<StatementReviewProjection>.identicalPairs(batchId:String,postings:List<ReconcilePosting>):List<StatementAction.Associate> {
+    val account=firstOrNull{it.batch.id==batchId}?.batch?.accountId?:return emptyList()
     val taken=flatMap{p->p.result.exact.map{it.postingId}+p.decisions.map{it.saved.postingId}}.toSet()
-    val free=postings.filter{it.postingId !in taken}
-    val open=flatMap{p->
+    val free=postings.filter{it.accountId==account&&it.postingId !in taken}
+    val posted=free.groupBy{it.postedDate}
+    val occurred=free.groupBy{it.occurredDate}
+    val uses=mutableMapOf<String,Int>()
+    val pairs=mutableListOf<StatementAction.Associate>()
+    for(p in this){
+        if(p.batch.accountId!=account)continue
         val reserved=p.batch.links().reservedOpeningRows(p.file)+p.result.exact.map{it.rowId}+p.decisions.map{it.saved.rowId}
-        p.rows.filter{it.row_id !in reserved}.map{p to it}
+        val dates=if(p.file.date_basis=="posted_date")posted else occurred
+        for(row in p.rows){
+            if(row.row_id in reserved)continue
+            val matches=dates[row.date].orEmpty().filter{p.file.identical(row,it)}
+            for(post in matches)uses[post.postingId]=(uses[post.postingId]?:0)+1
+            if(p.batch.id==batchId&&matches.size==1)pairs+=StatementAction.Associate(row.row_id,matches.single().postingId)
+        }
     }
-    return open.filter{(p,_)->p.batch.id==batchId}.mapNotNull{(p,row)->
-        val post=free.filter{p.file.identical(row,it)}.singleOrNull()?:return@mapNotNull null
-        StatementAction.Associate(row.row_id,post.postingId).takeIf{open.count{(other,r)->other.file.identical(r,post)}==1}
-    }
+    return pairs.filter{uses[it.posting]==1}
 }
 
 /** Unlinked purchases before the opening day that can be marked as part of the opening balance. A row with a record of its own is left alone,

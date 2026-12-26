@@ -38,7 +38,8 @@ import java.time.*
     onRepay:(RepaymentAnchor)->Unit,
     onPlan:()->Unit,onRecord:(EventEntity)->Unit,onMovements:()->Unit,onAll:()->Unit,
     onRisk:(String)->Unit,onDebtReason:(String)->Unit,
-    onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit,onLimits:()->Unit
+    onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit,onLimits:()->Unit,
+    onPeriod:(FinancialBillEntity)->Unit,toDoModifier:Modifier
 ) {
     val date by vm.today.collectAsStateWithLifecycle()
     val today=date.toString()
@@ -70,7 +71,7 @@ import java.time.*
             }
         }
     }
-    AccountToDo(s,a,f,summary,vm,today,onDebtReason,onReconcile,onPayment)
+    AccountToDo(s,a,f,summary,vm,today,onDebtReason,onReconcile,onPayment,toDoModifier)
     if(requests.isNotEmpty())Column(Modifier.fillMaxWidth().testTag("finance-overview-next"),verticalArrangement=Arrangement.spacedBy(12.dp)){
         ThemeSection(word("下次扣款","次回の引落"))
         requests.groupBy{it.accountId}.forEach{(id,items)->NextDebitPanel(s,c,items,requireNotNull(due),today,timeline,id,onStatement,onRisk,onDebtReason)}
@@ -94,13 +95,13 @@ import java.time.*
         }}
         if(waiting.size>3&&!all)YLink(word("全部 ${waiting.size} 条","全 ${waiting.size} 件"),{all=true},Modifier.testTag("finance-pending-all"))
     }
-    if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan)
+    if(a.type==AccountType.LOAN.name)FinancialLoanSchedule(summary,c,stale,onPlan,onPeriod)
     FinancialLoanDirectory(s,a,f,onPlan,onMovements)
 }
 
 /** Everything about this account that waits for the user, right under its balance. */
 @Composable private fun AccountToDo(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,summary:FinancialAccountSummary,vm:AppViewModel,today:String,
-    onDebtReason:(String)->Unit,onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit) {
+    onDebtReason:(String)->Unit,onReconcile:(String)->Unit,onPayment:(EventEntity)->Unit,modifier:Modifier) {
     val c=Currency.valueOf(a.currency)
     val groups=s.debtAttentionItems(a,f,summary,today).filterNot{it.reason=="RECONCILIATION_REMAINDER"}.groupBy{it.reason}
     val waits by vm.preferences.statementWaits.collectAsStateWithLifecycle(emptyList())
@@ -111,7 +112,7 @@ import java.time.*
     if(groups.isEmpty()&&remainders.isEmpty()&&legacy==0)return
     val deferred=groups.keys.filter{code->waits.any{it.hides(s.book.id,a.id,code,today)}}.toSet()
     ThemeSection(word("待处理","要対応"))
-    Column(Modifier.testTag("finance-todo")) {
+    Column(modifier.testTag("finance-todo")) {
         @Composable fun row(reason:String) {
             val wait=waits.firstOrNull{it.hides(s.book.id,a.id,reason,today)}
             FinancialCompactRow(attentionLabel(reason),groups.getValue(reason).size.toString(),wait?.let{word("等出账至 ${md(it.until)}","${md(it.until)} まで明細待ち")}.orEmpty(),"finance-attention-$reason"){onDebtReason(reason)}
@@ -172,15 +173,17 @@ import java.time.*
     }
 }
 
-@Composable internal fun FinancialStatements(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,month:String,onMonth:(String)->Unit,onPlan:()->Unit,onBatchRevolving:(String)->Unit={},onPeriod:(String)->Unit,onRepayDate:(String)->Unit,onToDo:()->Unit) {
+@Composable internal fun FinancialStatements(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,month:String,onMonth:(String)->Unit,onPlan:()->Unit,onBatchRevolving:(String)->Unit={},onPeriod:(String)->Unit,onRepayDate:(String)->Unit,onToDo:()->Unit,onRecord:(EventEntity)->Unit) {
     val t=LocalYohaku.current
     val today by vm.today.collectAsStateWithLifecycle();val c=Currency.valueOf(a.currency)
     val stale=f.plans.filter{vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
     val summary=s.financialAccountSummary(f,a.id,today.toString(),stale)
     val receipts=f.currentRequests().filter{it.accountId==a.id}
-    var picking by remember{mutableStateOf(false)}
+    val canPick=summary.rows.isNotEmpty()||receipts.isNotEmpty()
+    var picking by remember(canPick){mutableStateOf(false)}
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-        MonthSteps(month,onMonth,"finance-statement-previous","finance-statement-next","finance-statement-month"){picking=true}
+        MonthSteps(month,onMonth,"finance-statement-previous","finance-statement-next","finance-statement-month",
+            pickLabel=word("选择扣款月份","引落月を選ぶ"),onPick=if(canPick)({picking=true})else null)
     }
     if(picking)YSheet(word("有账单的月份","請求のある月"),{picking=false}){
         val totals=summary.rows.groupBy{it.bill.date.take(7)}
@@ -197,11 +200,10 @@ import java.time.*
     val dates=(byDate.keys+debitsByDate.keys).sorted()
     val nearest=debitsByDate.keys.minOrNull()
     fun payers(bills:List<FinancialStatementRow>,unknown:String)=bills.map{r->s.accounts.firstOrNull{it.id==r.bill.paymentAccountId}?.name?:unknown}.distinct().joinToString(" / ")
-    @Composable fun state(totals:FinancialStatementTotals)=when {
-        totals.predicted==0->word("平台已确认","返済先が確定")
-        totals.confirmed==0->word("预测","予測")
-        else->word("含 ${totals.predicted} 项预测","予測 ${totals.predicted} 件を含む")
-    }
+    @Composable fun state(totals:FinancialStatementTotals)=listOfNotNull(
+        word("平台已确认 ${totals.confirmed} 笔","返済先で確定 ${totals.confirmed} 件").takeIf{totals.confirmed>0},
+        word("预测 ${totals.predicted} 笔","予測 ${totals.predicted} 件").takeIf{totals.predicted>0}
+    ).joinToString(" · ")
     @Composable fun facts(date:String,shown:String) {
         val bills=byDate[date].orEmpty()
         val totals=bills.statementTotals()
@@ -251,7 +253,15 @@ import java.time.*
         }
         billRows(date)
     }
-    if(summary.unplanned.isNotEmpty())YLink(word("${summary.unplanned.size} 笔消费未排期","支払日未定の利用 ${summary.unplanned.size} 件"),onToDo,Modifier.testTag("statement-unplanned"),arrow=true)
+    if(summary.unplanned.isNotEmpty()) {
+        // Future purchases and accounts without a balance may not need attention yet.
+        val pending=s.debtAttentionItems(a,f,summary,today.toString()).mapNotNull{it.event?.id}.toSet()
+        val (actionable,other)=summary.unplanned.partition{it.id in pending}
+        if(actionable.isNotEmpty())YLink(word("${actionable.size} 笔未排期","支払日未定 ${actionable.size} 件"),onToDo,Modifier.testTag("statement-unplanned"),arrow=true)
+        if(other.isNotEmpty())FinancialFullDetails("statement-unscheduled-records",word("未排期记录","支払日未定の記録"),other.size.toString()){
+            other.forEach{e->FinancialCompactRow(e.merchant.ifBlank{e.date},s.accountMoney(e).display(),if(e.merchant.isBlank())"" else e.date,"statement-unscheduled-${e.id}"){onRecord(e)}}
+        }
+    }
     var period by remember(month){mutableStateOf<String?>(null)}
     val originalPeriods=(rows.mapNotNull{s.originalMonth(f,it.plan,it.bill)?.toString()}+receipts.filter{it.paymentDate.startsWith(month)}.map{it.originalPeriod}).distinct().ifEmpty{listOf(month)}
     period?.let{FinancialRequestSheet(s,f,vm,a,it,null,{period=null},{bill->period=null;onPeriod(bill)})}
@@ -259,7 +269,7 @@ import java.time.*
     var converting by rememberSaveable(month){mutableStateOf(false)}
     YActionRow {
         originalPeriods.forEach{original->YButton(word("核对 $original 账期","$original 請求期間を照合"),{period=original},Modifier.testTag("finance-period-"+original))}
-        StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单组成","支払月の請求内訳を照合"),month=month,paymentDate=byDate.keys.singleOrNull()))
+        StatementEvidenceLink(vm,StatementImportSeed(s.book.id,a.id,word("核对本月账单的金额构成","支払月の請求額の内訳を照合"),month=month,paymentDate=byDate.keys.singleOrNull()))
         if(convertible.size==1)YButton(word("转为循环还款","リボに変更"),{onBatchRevolving(convertible.single())},Modifier.testTag("statement-batch-revolving-${convertible.single()}"))
         else if(convertible.size>1)YButton(word("转为循环还款","リボに変更"),{converting=true},Modifier.testTag("statement-more"))
     }

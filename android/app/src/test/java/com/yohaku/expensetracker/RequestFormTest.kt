@@ -2,6 +2,7 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.ui.features.asShown
+import com.yohaku.expensetracker.ui.features.reviseScope
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -10,6 +11,15 @@ class RequestFormTest {
     private val form=FinancialRequestInput("request","card","2026-10","JPY",0,"2026-11-05","bank","manual",null,"confirmed","remaining",
         "2026-10-15T12:00:00+09:00","period",emptyList(),listOf(paid),confirmBillIds=listOf("bill"),reflectedKnown=true)
 
+    @Test fun repeatingTheSameChoiceKeepsPaymentsButChangingScopeNeedsAnotherCheck() {
+        val selection=form.copy(coverage="selected",billIds=listOf("bill"))
+        assertEquals(selection,selection.reviseScope(basis="remaining").reviseScope(coverage="selected"))
+        for(revised in listOf(selection.reviseScope(coverage="period"),selection.reviseScope(billIds=listOf("other")),
+            selection.reviseScope(basis="gross").reviseScope(basis="remaining"),selection.reviseScope(asOf=null))) {
+            assertTrue(revised.reflected.isEmpty())
+            assertFalse(revised.reflectedKnown)
+        }
+    }
     @Test fun hiddenBillConfirmationWaitsUntilTheAmountIsFinalAgain() {
         assertEquals(emptyList<String>(),form.copy(status="provisional").asShown(1000,emptySet(),setOf("bank")).confirmBillIds)
         assertEquals(listOf("bill"),form.asShown(1000,setOf("bill"),setOf("bank")).confirmBillIds)

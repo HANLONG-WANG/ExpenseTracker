@@ -166,12 +166,12 @@ internal suspend fun LedgerRepository.requireOpenFinancialStatementRow(seed:Stat
     val files=db.fileWorkflowDao()
     val projection=s.reviewStatements(files.statements(seed.bookId).first(),files.decisions(seed.bookId).first())
         .firstOrNull{it.batch.id==seed.batchId}
-    require(projection!=null&&projection.file.account_id==seed.accountId&&seed.row in projection.file.rows){"原流水已变化，请返回核对 / 元明細が変わりました。照合画面で確認してください"}
+    require(projection!=null&&projection.file.account_id==seed.accountId&&seed.row in projection.file.rows){"官方明细已变化，请返回核对 / 公式明細が変わりました。照合画面で確認してください"}
     projection.batch.requireOpenRow(projection.file,seed.row.row_id)
-    require(!projection.file.periodComponent(seed.row)){"请将账单组成关联到具体期次 / 請求内訳を対象回に関連付けてください"}
+    require(!projection.file.periodComponent(seed.row)){"请将这项金额构成关联到对应的账单 / この内訳を該当する請求に関連付けてください"}
     require(seed.postedDate==(seed.row.posted_date?:seed.row.date.takeIf{projection.file.date_basis=="posted_date"}?:seed.postedDate) &&
         seed.occurredDate==(seed.row.occurred_date?:seed.row.date.takeIf{projection.file.date_basis=="occurred_date"}?:seed.occurredDate)){
-        "请保留原流水日期 / 元明細の日付を維持してください"
+        "请保留明细行的日期 / 明細行の日付を変更しないでください"
     }
     require(projection.result.exact.none{it.rowId==seed.row.row_id}&&projection.decisions.none{it.active&&it.saved.rowId==seed.row.row_id}){
         "这行已关联记账，请返回查看 / この明細には対応する記録があります。照合画面で確認してください"
@@ -186,8 +186,8 @@ suspend fun LedgerRepository.previewStatementDifference(bookId:String,batchId:St
     val batches=db.fileWorkflowDao().statements(bookId).first()
     val decisions=db.fileWorkflowDao().decisions(bookId).first()
     val projections=s.reviewStatements(batches,decisions)
-    val projection=projections.firstOrNull{it.batch.id==batchId}?:error("核对资料不存在 / 照合資料がありません")
-    val row=projection.file.rows.firstOrNull{it.row_id==rowId}?:error("流水行不存在 / 明細行がありません")
+    val projection=projections.firstOrNull{it.batch.id==batchId}?:error("官方明细不存在 / 公式明細がありません")
+    val row=projection.file.rows.firstOrNull{it.row_id==rowId}?:error("明细行不存在 / 明細行がありません")
     projection.batch.requireOpenRow(projection.file,rowId)
     val posting=s.reconciliationPostings().firstOrNull{it.postingId==postingId}?:error("资金端已变化 / 資金側の記録が変わりました")
     require(posting.accountId==projection.file.account_id&&posting.direction==row.direction&&posting.currency==row.settlement.currency){"账户、方向或币种不一致 / 口座・方向・通貨が一致しません"}
@@ -198,8 +198,8 @@ internal fun List<StatementReviewProjection>.requireAvailablePosting(batchId:Str
     val projections=this
     val occupied=projections.flatMap{p->p.result.exact.filterNot{p.batch.id==batchId&&it.rowId==rowId}.map{it.postingId}+
         p.decisions.filter{it.active&&!(p.batch.id==batchId&&it.saved.rowId==rowId)}.map{it.saved.postingId}}
-    require(postingId !in occupied){"资金端已被其他流水占用 / 資金側の記録は別の明細で使用中です"}
-    require(projections.none{p->p.decisions.any{it.saved.postingId==postingId&&(p.batch.id!=batchId||it.saved.rowId!=rowId)}}){"请先解除其他流水保留的旧关联 / 別明細に残る旧関連を先に解除してください"}
+    require(postingId !in occupied){"这笔账本记录的收支已关联其他明细行 / この入出金は別の明細行に関連付け済みです"}
+    require(projections.none{p->p.decisions.any{it.saved.postingId==postingId&&(p.batch.id!=batchId||it.saved.rowId!=rowId)}}){"请先解除其他明细行保留的旧关联 / 別の明細行に残る以前の関連を先に解除してください"}
 }
 
 internal suspend fun LedgerRepository.bindStatementPosting(s:BookSnapshot,batchId:String,row:StatementRow,postingId:String,note:String="") {
@@ -224,7 +224,7 @@ suspend fun LedgerRepository.clearStatementDecision(bookId:String,batchId:String
 suspend fun LedgerRepository.deleteStatement(bookId:String,batchId:String)=db.withTransaction {
     val batch=requireNotNull(db.fileWorkflowDao().statement(bookId,batchId))
     require(db.financialDao().graph(bookId).first()?.requests.orEmpty().none{it.sourceBatchId==batchId}){
-        "本期扣款信息用到了这份原件，不能删除 / 引落情報がこの原本を参照しているため削除できません"
+        "本期扣款信息用到了这份官方明细，不能删除 / 引落情報がこの公式明細を参照しているため削除できません"
     }
     revokeDeclarationsForSource(batch,deleting=true)
     db.fileWorkflowDao().clearLocalUndo(bookId,"batch:$batchId")

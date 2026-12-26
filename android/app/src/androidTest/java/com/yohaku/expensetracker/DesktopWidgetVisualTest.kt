@@ -172,6 +172,7 @@ class DesktopWidgetVisualTest {
                 val slots=view.findViewById<ViewGroup>(R.id.widget_templates)
                 assertEquals(4,slots.childCount)
                 assertTrue(slots.getChildAt(0).contentDescription.toString().contains("午饭，需要编辑"))
+                assertEquals("编辑",slots.getChildAt(0).findViewById<View>(R.id.widget_slot_amount).contentDescription.toString())
                 val coffee=slots.getChildAt(1).contentDescription.toString()
                 assertTrue(coffee.contains("咖啡"));assertTrue(coffee.contains("¥480"))
                 assertTrue(view.findViewById<View>(R.id.widget_balance).hasOnClickListeners())

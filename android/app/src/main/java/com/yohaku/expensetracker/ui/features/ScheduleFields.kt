@@ -11,10 +11,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -63,6 +68,16 @@ internal fun String.periodCount():Int? = toIntOrNull()?.takeIf{it in 1..1200}
     fun at(id:String)=Modifier.bringIntoViewRequester(of(id))
     suspend fun show(id:String)=of(id).bringIntoView()
 }
+
+/** Open the form and its disclosures before requesting the field from the new layout. */
+@Composable internal fun FormTargets.returnToField(open:(String)->Unit):(String)->Unit {
+    val scope=rememberCoroutineScope()
+    return {target->
+        open(target)
+        scope.launch{withFrameNanos{};withFrameNanos{};show(target)}
+    }
+}
+
 /** Something left to fill in; a [problem] is filled in already but does not add up, and says so in full. */
 internal data class FormGap(val target:String,val label:String,val problem:Boolean=false)
 
@@ -70,15 +85,13 @@ internal data class FormGap(val target:String,val label:String,val problem:Boole
  * [open] unfolds the section that field sits in, when it has one. */
 @Composable internal fun FormGapHint(gaps:List<FormGap>,targets:FormTargets,open:(String)->Unit={}) {
     if(gaps.isEmpty())return
-    val scope=rememberCoroutineScope()
+    val show=targets.returnToField(open)
     val names=gaps.filterNot{it.problem}.map{it.label}.distinct()
     val listed=(names.take(3).joinToString("、")+if(names.size>3)word(" 等"," など")else "").takeIf{names.isNotEmpty()}?.let{word("还差：","未入力：")+it}
     val shownText=(listOfNotNull(listed)+gaps.filter{it.problem}.map{it.label}.distinct().take(2)).joinToString(" · ")
     val t=LocalYohaku.current
     Box(Modifier.testTag("form-gaps").clickable(role=Role.Button){
-        val target=gaps.first().target
-        open(target)
-        scope.launch{withFrameNanos{};withFrameNanos{};targets.show(target)}
+        show(gaps.first().target)
     }.padding(vertical=4.dp)) {
         WholeWords(shownText){shown,quiet,onLayout->YText(shown,t.type.body,quiet,color=t.warm,onTextLayout=onLayout)}
     }
@@ -131,9 +144,9 @@ internal fun splitDifference(total:Long?,split:PeriodSplit):Long? =
     total?.let{(split.principal?:0)+(split.fee?:0)-it}?.takeIf{it>0||it<0&&split.principal!=null&&split.fee!=null}
 
 /** The period a gap sits in, for opening it before going to the field. */
-internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWith("fee-"))substringAfter("-")else null
+internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWith("fee-")||startsWith("date-"))substringAfter("-")else null
 
-/** Everything that keeps typed periods from being recorded. Amounts are at "periods", breakdowns at "principal-<calendarId>" and
+/** Everything that keeps typed periods from being recorded. Amounts are at "total-<calendarId>", breakdowns at "principal-<calendarId>" and
  * "fee-<calendarId>" inside their period. A period on its own goes without its number. */
 @Composable internal fun periodGaps(periods:List<StatedPeriod>,splits:List<PeriodSplit>,planned:Long?,complete:Boolean?,currency:Currency):List<FormGap> {
     val gaps=mutableListOf<FormGap>()
@@ -142,9 +155,11 @@ internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWit
     val single=periods.size==1
     val names=periods.indices.map{if(single)""else word("第${it+1}期","第${it+1}回の")}
     val unpriced=periods.indices.filter{totals[it]==null}
-    if(!single&&unpriced.size==periods.size)gaps+=FormGap("periods",word("每期金额","各回の金額"))
-    else unpriced.forEach{gaps+=FormGap("periods",if(single)word("本期金额","今回の金額")else names[it]+word("金额","金額"))}
-    if(periods.zipWithNext().any{(a,b)->a.date>=b.date})gaps+=FormGap("periods",word("付款日要按先后排列","支払日を日付順にしてください"),problem=true)
+    if(!single&&unpriced.size==periods.size)gaps+=FormGap("total-${periods.first().calendarId}",word("每期金额","各回の金額"))
+    else unpriced.forEach{gaps+=FormGap("total-${periods[it].calendarId}",if(single)word("本期金额","今回の金額")else names[it]+word("金额","金額"))}
+    periods.zipWithNext().firstOrNull{(a,b)->a.date>=b.date}?.second?.let{
+        gaps+=FormGap("date-${it.calendarId}",word("付款日要按先后排列","支払日を日付順にしてください"),problem=true)
+    }
     // Only a plan with nothing after it has to account for all the principal.
     val unsplit=periods.indices.filter{splits[it].principal==null&&(complete==true||periods[it].principal.isNotBlank())}
     if(!single&&unsplit.size==periods.size)gaps+=FormGap("principal-${periods.first().calendarId}",word("每期本金","各回の元金"))
@@ -197,18 +212,21 @@ internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWit
 }
 
 /** One line for a generated schedule; opened only to change single dates. */
-@Composable internal fun ScheduleDisclosure(dates:List<String>,tag:String,generateTag:String,onRegenerate:()->Unit,problem:String?=null,content:@Composable ColumnScope.()->Unit) {
+@Composable internal fun ScheduleDisclosure(dates:List<String>,tag:String,generateTag:String,onRegenerate:()->Unit,problem:String?=null,expanded:MutableState<Boolean> = rememberSaveable{mutableStateOf(false)},content:@Composable ColumnScope.()->Unit) {
     if(problem!=null)YText(problem,LocalYohaku.current.type.body,Modifier.testTag("$tag-problem"),color=LocalYohaku.current.warm)
     if(dates.isEmpty())return
-    var open by rememberSaveable{mutableStateOf(false)}
-    YDisclosure(word("付款日程","支払日程"),open,{open=!open},summary=scheduleLabel(dates),toggleTag=tag) {
+    YDisclosure(word("付款日程","支払日程"),expanded.value,{expanded.value=!expanded.value},summary=scheduleLabel(dates),toggleTag=tag) {
         YLink(word("重新按月排期","月ごとに並べ直す"),onRegenerate,Modifier.testTag(generateTag))
         content()
     }
 }
 
 /** One period of a typed schedule: date and amount in line, everything else behind the date. */
-@Composable internal fun PeriodAmountRow(number:Int,date:String,total:String,onTotal:(String)->Unit,tag:String,totalTag:String,open:Boolean,onToggle:()->Unit,note:String="",details:@Composable ColumnScope.()->Unit) {
+@Composable internal fun PeriodAmountRow(
+    number:Int,row:StatedPeriod,onTotal:(String)->Unit,tag:String,totalTag:String,open:Boolean,onToggle:()->Unit,
+    targets:FormTargets,calendar:YDateSelection?,onCalendar:(YDateSelection?)->Unit,onDate:(String)->Unit,
+    note:String="",selectOnCreation:Boolean=false,details:@Composable ColumnScope.()->Unit
+) {
     val t=LocalYohaku.current
     val surface=when(t.id) {
         "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(),3.dp.toPx())))}.padding(vertical=6.dp)
@@ -217,21 +235,47 @@ internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWit
     }
     val period=word("第${number}期","第${number}回")
     val state=if(open)word("已展开","展開中")else word("已收起","折りたたみ")
-    Column(Modifier.fillMaxWidth().testTag(tag).then(surface),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    val owner=YDateSelection("period-${row.calendarId}","date")
+    val field=YDateField("date",word("付款日","支払日"),row.date,upcoming=true)
+    val editing=owner==calendar
+    Column(Modifier.fillMaxWidth().testTag(tag).then(surface),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.weight(1f).heightIn(min=48.dp).testTag("$tag-toggle").semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onToggle),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f)) {
-                    YText(period,t.type.label,color=t.muted)
-                    YText(date,t.type.body,number=true)
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().heightIn(min=if(open)36.dp else 48.dp).testTag("$tag-toggle")
+                    .semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onToggle),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        YText(period,t.type.label,color=t.muted)
+                        if(!open)YText(row.date,t.type.body,number=true)
+                    }
+                    OpenMark(open)
                 }
-                OpenMark(open)
+                if(open) {
+                    val focus=LocalFocusManager.current
+                    val keyboard=LocalSoftwareKeyboardController.current
+                    val calendarState=if(editing)word("已展开","展開中")else word("已收起","折りたたみ")
+                    Row(targets.at("date-${row.calendarId}").testTag("date-field-0").fillMaxWidth().heightIn(min=44.dp)
+                        .semantics{contentDescription=field.label;stateDescription=calendarState}
+                        .clickable(role=Role.Button){focus.clearFocus();keyboard?.hide();onCalendar(if(editing)null else owner)},
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                        YText(row.date,t.type.body,Modifier.weight(1f),number=true,color=t.accent)
+                        YIcon(if(t.id=="objects")"calendar" else "life",Modifier.size(17.dp),t.accent)
+                    }
+                }
             }
             Column(Modifier.weight(1f)) {
-                YField(period+word("金额","の金額"),total,onTotal,Modifier.testTag(totalTag),numeric=true,labelHidden=true,placeholder=word("金额","金額"))
-                if(note.isNotEmpty())YText(note,t.type.label,color=t.muted)
+                val focus=if(selectOnCreation)remember{FocusRequester()}else null
+                if(focus!=null)LaunchedEffect(focus){focus.requestFocus()}
+                YField(period+word("金额","の金額"),row.total,onTotal,targets.at("total-${row.calendarId}").testTag(totalTag).then(if(focus!=null)Modifier.focusRequester(focus)else Modifier),
+                    numeric=true,labelHidden=true,placeholder=word("金额","金額"),selectOnCreation=selectOnCreation)
             }
         }
-        if(open)details()
+        if(note.isNotEmpty())YText(note,t.type.label,Modifier.align(Alignment.End),color=t.muted)
+        if(open) {
+            val current by rememberUpdatedState(calendar)
+            DisposableEffect(owner){onDispose{if(current==owner)onCalendar(null)}}
+            if(editing)FieldCalendar(field,{_,v->onDate(v)}){onCalendar(null)}
+            details()
+        }
     }
 }
 

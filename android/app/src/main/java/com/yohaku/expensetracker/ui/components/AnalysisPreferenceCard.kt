@@ -31,7 +31,7 @@ import com.yohaku.expensetracker.ui.theme.*
         Row(verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).testTag("analysis-module-$id").toggleable(chosen,role=Role.Checkbox,onValueChange={haptics.perform(if(it)Haptic.ToggleOn else Haptic.ToggleOff);onChoose(it)}).heightIn(min=54.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)) {
                 val checkShape=if(journal)RoundedCornerShape(2.dp,1.dp,3.dp,1.dp) else RoundedCornerShape(if(objects)6.dp else 0.dp)
-                Box(Modifier.size(19.dp).then(if(journal)Modifier.rotate(-4f) else Modifier).background(if(chosen&&!journal)if(objects)Color(0xffb67551) else t.ink else t.surface,checkShape).border(1.dp,if(objects)Color(0xffc8ae86) else if(journal)t.accent else t.ink,checkShape),contentAlignment=Alignment.Center) {
+                Box(Modifier.size(19.dp).then(if(journal)Modifier.rotate(-4f) else Modifier).background(if(chosen&&!journal)t.primaryFill else t.surface,checkShape).border(1.dp,if(objects)Color(0xff967450) else if(journal)t.accent else t.ink,checkShape),contentAlignment=Alignment.Center) {
                     if(chosen)YMark("check",Modifier.size(if(journal)21.dp else 14.dp),if(journal)t.warm else t.surface)
                 }
                 YText(title,if(journal)17 else 14,Modifier.weight(1f),color=if(chosen)t.ink else t.muted,lineHeightMultiplier=1.35f)

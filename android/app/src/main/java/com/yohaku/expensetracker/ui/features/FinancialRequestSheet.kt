@@ -119,9 +119,9 @@ import java.time.YearMonth
             SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 // Beside the button it blocks, so the reason is never out of sight.
                 if(changedSourceTime){
-                    YText(word("时点和原件不同","日時が原本と異なります"),t.type.body,color=t.warm)
+                    YText(word("时点和官方明细不同","日時が公式明細と異なります"),t.type.body,color=t.warm)
                     Row(horizontalArrangement=Arrangement.spacedBy(18.dp)) {
-                        YLink(word("恢复","元に戻す"),{v=v.copy(asOf=printedAsOf)},Modifier.testTag("request-time-restore"))
+                        YLink(word("恢复","元に戻す"),{v=v.reviseScope(asOf=printedAsOf)},Modifier.testTag("request-time-restore"))
                         YLink(word("改用手动金额","手入力の金額に切り替える"),{v=v.detached()},Modifier.testTag("request-time-manual"))
                     }
                 }
@@ -147,8 +147,8 @@ import java.time.YearMonth
                     PeriodDifferenceParts(difference,currency)
                 }
             }
-            RequestTodo(s,v,detail,composition,source,opening,amount,busy,{preview(v.copy(basis="gross",reflected=emptyList(),reflectedKnown=false))},
-                {target->if(v.basis=="unknown")v=v.copy(basis="remaining",reflected=emptyList());explain=target;editing=true},
+            RequestTodo(s,v,detail,composition,source,opening,amount,busy,{preview(v.reviseScope(basis="gross"))},
+                {target->if(v.basis=="unknown"&&target=="time")v=v.reviseScope(basis="remaining");explain=target;editing=true},
                 {correctingOpening=true},{process(it)},{target->onClose();vm.openStatementConversion(target)},{batch->onClose();vm.openStatementBatch(batch)},
                 {row->if(onBill!=null)onBill(row.bill.id)else{onClose();vm.openAccountPage(account.id,"rules","plans/${row.plan.id}/${row.bill.id}")}})
             RequestBankPanel(s,f,vm,v,detail,current,today,amount)
@@ -165,7 +165,7 @@ import java.time.YearMonth
                     FinancialCompactRow(md(e.date)+" · "+bank.name,paid,if(applied==paid)"" else word("其中算到本期 ","うち今回分 ")+applied,"request-payment-${e.id}"){recorded=e.id}
                 }
             }
-            FinancialFullDetails("request-composition",word("组成","内訳"),word("${composition.bills.size} 项账单","請求 ${composition.bills.size} 件")) {
+            FinancialFullDetails("request-composition",word("金额构成","金額の内訳"),word("${composition.bills.size} 项账单","請求 ${composition.bills.size} 件")) {
                 composition.bills.forEach{r->
                     val b=r.bill
                     val purchase=s.visibleById[r.plan.sourceEventId]?.date
@@ -175,11 +175,15 @@ import java.time.YearMonth
                         Column(Modifier.testTag("request-bill-details")) {
                             RecordFacts(listOf(word("本金","元金") to amount(b.principalMinor),word("息费","利息・手数料") to amount(b.feeMinor)))
                         }
-                        detail.rowBills.filterValues{it==b.id}.keys.forEach{row->YText(source?.file?.rows?.find{it.row_id==row}?.summary?:row,t.type.label)}
+                        detail.source?.file?.let{file->
+                            file.rows.filter{detail.rowBills[it.row_id]==b.id}.forEach{row->
+                                YText(rowRef(file,row)+" · "+row.summary,t.type.label)
+                            }
+                        }
                         if(onBill!=null)YLink(word("打开这期账单","この回の請求を開く"),{onBill(b.id)},arrow=true)
                     }
                 }
-                RecordFacts(detail.adjustments.map{a->word("调整","調整")+" · "+a.key to signedMoney(currency,a.minor)}+
+                RecordFacts(detail.adjustments.map{a->detail.adjustmentLabel(a) to signedMoney(currency,a.minor)}+
                     composition.refunds.groupBy{it.eventId}.map{(event,parts)->word("退款","返金")+" · "+s.visibleById[event]?.date?.let{md(it)}.orEmpty() to signedMoney(currency,parts.sumOf{it.minor})})
             }
             val waiting=if(source==null)emptyList()else pending.mapNotNull{key->
@@ -193,7 +197,7 @@ import java.time.YearMonth
                     else->null
                 }
             }
-            if(composition.evidence.isNotEmpty()||source!=null)FinancialFullDetails("request-evidence",word("原件与依据","原本と根拠"),
+            if(composition.evidence.isNotEmpty()||source!=null)FinancialFullDetails("request-evidence",word("官方明细与依据","公式明細と根拠"),
                 listOfNotNull(word("${composition.evidence.size} 条已关联","関連済み ${composition.evidence.size} 件").takeIf{composition.evidence.isNotEmpty()},word("${waiting.size} 项没核","未照合 ${waiting.size} 件").takeIf{waiting.isNotEmpty()}).joinToString(" · ")) {
                 source?.let{ExpandableSource(it.file.source)}
                 composition.evidence.forEach{e->
@@ -223,11 +227,33 @@ import java.time.YearMonth
     }
 }
 
+/** The adjustment key is for deduplication. Identify the evidence by its printed row or component. */
+@Composable private fun RequestDetail.adjustmentLabel(adjustment:PeriodAdjustment):String {
+    val file=requireNotNull(source).file
+    val row=file.rows.firstOrNull{it.row_id==adjustment.sourceRow}
+    if(row!=null)return rowRef(file,row)+" · "+row.summary
+    val part=file.componentEvidence()[adjustment.index]
+    return listOfNotNull(componentLabel(part.kind),part.original_date?.let(::md)?:part.original_period,
+        word("金额构成第 ${adjustment.index+1} 项","金額の内訳 ${adjustment.index+1}")).joinToString(" · ")
+}
+
 /** Typed amounts replace the original as the basis, so nothing that relied on the file stays selected. */
 private fun FinancialRequestInput.detached()=copy(sourceBatchId=null,status="unspecified",confirmBillIds=emptyList(),adjustmentIndices=emptyList(),
     dateSource=if(dateSource=="platform")"manual" else dateSource)
 
 private fun BookSnapshot.payingAccounts()=accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}
+/** “None deducted” is an explicit answer, valid only for the same amount basis, bills and time. */
+internal fun FinancialRequestInput.reviseScope(
+    basis:String=this.basis,coverage:String=this.coverage,asOf:String?=this.asOf,
+    billIds:List<String> = if(coverage==this.coverage)this.billIds else emptyList()
+):FinancialRequestInput {
+    val changedBills=coverage!=this.coverage||billIds!=this.billIds
+    if(!changedBills&&basis==this.basis&&asOf==this.asOf)return this
+    return copy(basis=basis,coverage=coverage,asOf=asOf,billIds=billIds,reflected=emptyList(),reflectedKnown=false,
+        confirmBillIds=if(changedBills)emptyList()else confirmBillIds,
+        adjustmentIndices=if(coverage!=this.coverage)emptyList()else adjustmentIndices)
+}
+
 /** What the form shows is what gets saved: a choice whose field is hidden waits there for its field to return, but never goes along. */
 internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<String>,payers:Set<String>):FinancialRequestInput {
     val amount=if(sourceBatchId==null)typedMinor else amountMinor
@@ -243,6 +269,8 @@ internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<Stri
     val t=LocalYohaku.current
     val info=source?.file?.statement_info
     var supplementing by remember{mutableStateOf(false)}
+    val missingDate=v.paymentDate.isBlank()||source!=null&&info?.payment_date==null&&v.dateSource=="schedule"
+    val unconfirmedAmount=source!=null&&v.amountMinor!=null&&v.status!="confirmed"
     val asksBasis=v.amountMinor!=null&&v.basis=="unknown"
     val asksRemaining=v.amountMinor!=null&&v.basis=="remaining"&&(v.asOf==null||!v.reflectedKnown)
     val incomplete=!detail.detailsVerified&&source!=null&&(info?.components_complete!=true||!source.file.complete)
@@ -251,8 +279,11 @@ internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<Stri
     val unchecked=!detail.detailsVerified&&source!=null&&pending.isEmpty()&&unconfirmed==null&&!incomplete
     val openingOpen=opening!=null&&composition.bills.any{it.plan.origin=="OPENING"}&&(opening.expected==null||opening.expected!=opening.bill?.principalMinor)
     if(openingOpen)OpeningCheckPanel(requireNotNull(opening),onOpening)
-    if(!asksBasis&&!asksRemaining&&!incomplete&&unconfirmed==null&&pending.isEmpty()&&!unchecked&&composition.unknown.isEmpty())return
+    if(!missingDate&&!unconfirmedAmount&&!asksBasis&&!asksRemaining&&!incomplete&&unconfirmed==null&&pending.isEmpty()&&!unchecked&&composition.unknown.isEmpty())return
     ThemeAuditPanel(word("还要做","残りの作業"),Modifier.testTag("request-todo")) {
+        if(missingDate)YLink(if(v.paymentDate.isBlank())word("填写扣款日","引落日を入力")else word("官方明细未列扣款日，核对预计日期","公式明細に引落日の記載なし・予定日を確認"),
+            {onExplain("date")},Modifier.testTag("request-check-date"),arrow=true)
+        if(unconfirmedAmount)YText(word("平台尚未确定本期金额","返済先の今回の金額は未確定です"),t.type.body,Modifier.testTag("request-pending-total"),color=t.warm)
         if(asksBasis)Column(Modifier.testTag("request-explain"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             YText(word("平台写的 ${amount(v.amountMinor)} 是？","返済先の ${amount(v.amountMinor)} はどちらですか？"),t.type.body+1,number=true)
             YActionRow {
@@ -266,15 +297,15 @@ internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<Stri
             val parts=source.components.size
             val counts=if(rows>0||parts==0)word("只有 $rows 行","$rows 行のみ")else word("只有 $parts 项","$parts 件のみ")
             val reopen=source.decisions.any{it.active}
-            YLink(word("原件没列全明细（$counts），去补充","原本の明細が不足（$counts）・補足する"),{if(reopen)supplementing=true else onSupplement(source.evidenceTarget(""))},Modifier.testTag("request-supplement"),arrow=true)
-            if(supplementing)YSheet(word("补充这份原件？","この原本を補足しますか？"),{supplementing=false}) {
+            YLink(word("官方明细未列全（$counts），去补充","公式明細が不足（$counts）・補足する"),{if(reopen)supplementing=true else onSupplement(source.evidenceTarget(""))},Modifier.testTag("request-supplement"),arrow=true)
+            if(supplementing)YSheet(word("补充这份官方明细？","この公式明細を補足しますか？"),{supplementing=false}) {
                 SupplementNotice()
                 YButton(word("去补充","補足する"),{supplementing=false;onSupplement(source.evidenceTarget(""))},Modifier.testTag("request-supplement-confirm"),primary=true)
             }
         }
         if(pending.isNotEmpty())YLink(word("${pending.size} 项没核，去核对","未照合 ${pending.size} 件・照合する"),{onProcess(pending.first())},Modifier.testTag("request-process"),arrow=true)
         unconfirmed?.let{row->YLink(word("${md(row.bill.date)} 的账单还没确认","${md(row.bill.date)} の請求が未確定"),{onBill(row)},Modifier.testTag("request-unconfirmed"),arrow=true)}
-        if(unchecked)YLink(word("组成还没核对，看原件","内訳が未照合・原本を見る"),{onOriginal(source!!.batch.id)},arrow=true)
+        if(unchecked)YLink(word("金额构成待核对，查看官方明细","金額の内訳が未照合・公式明細を見る"),{onOriginal(source!!.batch.id)},arrow=true)
         composition.unknown.forEach{issue->YText(reviewIssue(issue),t.type.body,color=t.warm)}
     }
 }
@@ -333,33 +364,36 @@ internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<Stri
     val remaining=known&&v.basis=="remaining"
     if(known)Column(targets.at("basis").testTag("request-basis"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         YText(word("这个金额是","この金額は"),t.type.label,color=t.muted)
-        YRadioRow(requestTerm("gross"),v.basis=="gross",{onChange(v.copy(basis="gross",reflected=emptyList()))},Modifier.testTag("request-form-gross"),note=word("结账时算出的，没扣之后的还款","締日に計算された額・その後の返済は引いていない"))
-        YRadioRow(requestTerm("remaining"),v.basis=="remaining",{onChange(v.copy(basis="remaining",reflected=emptyList()))},Modifier.testTag("request-form-remaining"),note=word("已经扣掉还过的部分","返済済みの分を引いた額"))
+        YRadioRow(requestTerm("gross"),v.basis=="gross",{onChange(v.reviseScope(basis="gross"))},Modifier.testTag("request-form-gross"),note=word("结账时算出的，没扣之后的还款","締日に計算された額・その後の返済は引いていない"))
+        YRadioRow(requestTerm("remaining"),v.basis=="remaining",{onChange(v.reviseScope(basis="remaining"))},Modifier.testTag("request-form-remaining"),note=word("已经扣掉还过的部分","返済済みの分を引いた額"))
     }
     val ids=composition.bills.filter{v.coverage=="period"||it.bill.id in v.billIds}.map{it.bill.id}.toSet()
     val timed=remaining||v.asOf!=null
     if(timed)Column(targets.at("time")) {
-        RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.copy(asOf=asOf,reflectedKnown=false,reflected=emptyList()))}
+        RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.reviseScope(asOf=asOf))}
     }
     if(remaining)Column(targets.at("payments"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         // A payment made after that moment cannot be part of the amount.
         val until=v.asOf?.let{OffsetDateTime.parse(it).toLocalDate().toString()}
         val paid=s.allocatedPayments(ids).orEmpty().filter{p->until==null||s.visibleById.getValue(p.eventId).date<=until}
         paid.forEach{p->YToggle(word("已扣掉 ${s.visibleById[p.eventId]?.date?.let{md(it)}.orEmpty()} 的还款 ${amount(p.minor)}","${s.visibleById[p.eventId]?.date?.let{md(it)}.orEmpty()} の返済 ${amount(p.minor)} を差し引き済み"),
-            p in v.reflected,{onChange(v.copy(reflectedKnown=true,reflected=if(it)v.reflected+p else v.reflected-p))},Modifier.testTag("request-reflected-${p.eventId}"))}
+            p in v.reflected,{on->
+                val checked=if(on)v.reflected+p else v.reflected-p
+                onChange(v.copy(reflectedKnown=checked.isNotEmpty(),reflected=checked))
+            },Modifier.testTag("request-reflected-${p.eventId}"))}
         if(!v.reflectedKnown||v.reflected.isEmpty())YToggle(if(paid.isEmpty())word("那时还没有还过款","その時点で返済はなかった")else word("以上都没扣掉","上の返済はどれも差し引かれていない"),v.reflectedKnown,{onChange(v.copy(reflectedKnown=it,reflected=emptyList()))},Modifier.testTag("request-reflected-none"))
     }
     val adjustments=if(v.coverage=="unknown")emptyList()else detail.adjustmentOptions.distinctBy{it.key}
     Column(targets.at("contents")){FinancialFullDetails("request-contents",word("这个金额包含什么","この金額に含まれるもの"),requestTerm(v.coverage),state=contents) {
-        YSelect(word("包含哪些账单","含まれる請求"),v.coverage,listOf("unknown","period","selected").map{it to requestTerm(it)},{onChange(v.copy(coverage=it,billIds=emptyList(),reflected=emptyList(),confirmBillIds=emptyList(),adjustmentIndices=emptyList()))},Modifier.testTag("request-coverage"))
+        YSelect(word("包含哪些账单","含まれる請求"),v.coverage,listOf("unknown","period","selected").map{it to requestTerm(it)},{onChange(v.reviseScope(coverage=it))},Modifier.testTag("request-coverage"))
         if(v.coverage=="selected")composition.bills.forEach{r->YToggle(r.plan.name+word(" 第${r.bill.number}期"," 第${r.bill.number}回"),r.bill.id in v.billIds,{on->
-            onChange(v.copy(billIds=if(on)v.billIds+r.bill.id else v.billIds-r.bill.id,reflected=emptyList(),confirmBillIds=emptyList()))
+            onChange(v.reviseScope(billIds=if(on)v.billIds+r.bill.id else v.billIds-r.bill.id))
         })}
         adjustments.forEach{a->
-            YToggle(word("还包含账单外的调整 · ","請求外の調整も含む · ")+a.key+" · "+signedMoney(currency,a.minor),a.index in v.adjustmentIndices,
+            YToggle(word("还包含账单外的调整 · ","請求外の調整も含む · ")+detail.adjustmentLabel(a)+" · "+signedMoney(currency,a.minor),a.index in v.adjustmentIndices,
                 {onChange(v.copy(adjustmentIndices=if(it)v.adjustmentIndices+a.index else v.adjustmentIndices-a.index))})
         }
-        if(!timed)RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.copy(asOf=asOf,reflectedKnown=false,reflected=emptyList()))}
+        if(!timed)RequestAsOfField(v.asOf,vm.repository.clock,calendar,{calendar=it}){asOf->onChange(v.reviseScope(asOf=asOf))}
     }}
     val confirming=confirmable.count{it.bill.id in v.confirmBillIds}
     if(confirmable.isNotEmpty())FinancialFullDetails("request-confirm-bills",word("同时确认账单","請求も同時に確定"),if(confirming==0)"" else word("$confirming 张","$confirming 件"),
@@ -410,4 +444,4 @@ internal fun FinancialRequestInput.asShown(typedMinor:Long?,confirmable:Set<Stri
     if(v.confirmBillIds.isNotEmpty())ReviewWarning(word("会同时确认 ${v.confirmBillIds.size} 张账单，之后不再随规则重算","請求 ${v.confirmBillIds.size} 件も確定し、以降は条件変更で再計算されません"),Modifier.testTag("request-review-bills"))
 }
 
-@Composable internal fun SupplementNotice()=YText(word("补充后会重新整理这份原件，已做的关联若失效需要重新确认","補足すると原本が更新され、無効になった関連は再確認が必要です"),LocalYohaku.current.type.body)
+@Composable internal fun SupplementNotice()=YText(word("补充后会重新整理这份官方明细，已做的关联若失效需要重新确认","補足すると公式明細が更新され、無効になった関連は再確認が必要です"),LocalYohaku.current.type.body)

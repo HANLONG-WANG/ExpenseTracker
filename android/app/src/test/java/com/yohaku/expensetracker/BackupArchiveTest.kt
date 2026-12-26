@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.backup.*
+import com.yohaku.expensetracker.ui.features.BackupUiState
 import org.junit.Test
 import org.junit.Assert.*
 import java.io.ByteArrayInputStream
@@ -13,6 +14,16 @@ import java.util.zip.ZipOutputStream
 class BackupArchiveTest {
     private fun manifest(entries:List<BackupEntry>)=BackupManifest(format="yohaku.backup",formatVersion=1,versionName="0.5.0",versionCode=5,schemaVersion=29,createdAt="2026-10-26T10:00:00Z",books=listOf(BackupBook("book","日常",1)),attachmentCount=0,attachmentBytes=0,entries=entries)
     private fun rejected(action:()->Unit){try{action();fail("Expected rejection")}catch(_:IllegalArgumentException){}}
+    @Test fun incompleteExportBlocksReplacementUntilSuccessfulRetryOrExplicitSkip() {
+        val review=BackupUiState(review=File("preview") to manifest(emptyList()))
+        val cancelled=review.beforeExport()
+        val failed=cancelled.copy(error="ENOSPC")
+        assertTrue(review.canRestore)
+        assertFalse(cancelled.canRestore)
+        assertFalse(failed.canRestore)
+        assertTrue(failed.skipExport().canRestore)
+        assertTrue(failed.beforeExport().exported("copy.yohaku" to 1000L).canRestore)
+    }
     @Test fun validatesRequiredManifestAndRejectsFutureSchema() {
         val entries=listOf(BackupEntry("database/yohaku.db",1,"a".repeat(64)),BackupEntry("preferences.json",2,"b".repeat(64)))
         val m=manifest(entries)

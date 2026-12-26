@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawBehind
@@ -22,6 +23,6 @@ import com.yohaku.expensetracker.ui.theme.*
 
 /** Children of a category as filters over the records below them; [items] are id, name and amount. */
 @Composable internal fun AnalysisChildFilter(items:List<Triple<String?,String,String>>,current:String?,onSelect:(String?)->Unit) =
-    FlowRow(Modifier.fillMaxWidth().testTag("analysis-children"),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        items.forEach{(id,name,money)->YChip(listOf(name,money).filter{it.isNotEmpty()}.joinToString(" "),id==current,{onSelect(id)},Modifier.testTag("analysis-child-${id?:"ALL"}"))}
+    FlowRow(Modifier.fillMaxWidth().testTag("analysis-children").selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        items.forEach{(id,name,money)->YRadioChip(listOf(name,money).filter{it.isNotEmpty()}.joinToString(" "),id==current,{onSelect(id)},Modifier.testTag("analysis-child-${id?:"ALL"}"))}
     }

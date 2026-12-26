@@ -330,7 +330,8 @@ class ReferenceRateFlowTest {
             ui.onNodeWithTag("rate-nearest-day").assertTextEquals(text("最近可用 10/09","直近の公表日 10/09"))
             ui.onNodeWithContentDescription("1 USD = 150 JPY").performScrollTo();shot("$theme-$language-settings-query")
             offline=true;tapTag("rate-refresh-USD-JPY")
-            ui.waitUntil(10000){requests.size==3&&ui.onAllNodesWithText(text("更新失败，显示的是 10/09 的汇率","更新できません。10/09 のレートを表示中")).fetchSemanticsNodes().isNotEmpty()}
+            ui.waitUntil(10000){requests.size==3&&ui.onAllNodesWithText(text("更新失败，网络不可用","更新できません。ネットワークに接続できません")).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("rate-nearest-day").assertTextEquals(text("最近可用 10/09","直近の公表日 10/09"))
             ui.onNodeWithContentDescription("1 USD = 150 JPY").assertExists();shot("$theme-$language-settings-offline")
             ui.onNodeWithTag("rates-automatic").performScrollTo().flip();ui.waitUntil(10000){runBlocking{rates.store.automaticReferenceRatesEnabled()}}
             ui.runOnIdle{vm.back()};tapTag("settings-reference-rates")

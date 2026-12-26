@@ -43,7 +43,7 @@ import java.time.YearMonth
                 EntryLifecycleOperation.TRASH->listOfNotNull(
                     refunds.takeIf{it>0}?.let{word("连同 $it 笔退款一起移入","返金 $it 件も一緒に移動します")},
                     word("转出与到账两端一起移除","出金と入金の両側をまとめて移動します").takeIf{value.event?.kind==EntryKind.TRANSFER.name},
-                    value.statementCount.takeIf{it>0}?.let{word("$it 份流水的核对关联会失效，恢复后需重新确认","明細 $it 件との照合が無効になり、復元後に再確認が必要です")},
+                    value.statementCount.takeIf{it>0}?.let{word("$it 份官方明细的核对关联会失效，恢复后需重新确认","公式明細 $it 件との照合が無効になり、復元後に再確認が必要です")},
                     word("未还款的扣款预测一并移除","未返済の引落予測も一緒に外れます").takeIf{cards},
                     value.fileCount.takeIf{it>0}?.let{word("$it 个附件或小票随记录保留","添付・レシート $it 件は記録と一緒に残ります")},
                     word("放弃正在编辑的草稿","編集中の下書きを破棄します").takeIf{value.draftCount>0})
@@ -102,5 +102,5 @@ import java.time.YearMonth
 @Composable private fun lifecycleScope(operation:EntryLifecycleOperation)=when(operation) {
     EntryLifecycleOperation.RESTORE->word("恢复的是原来那条记录，不会新增一笔。余额、预算和未完成的安排会重新计算。","元の記録をそのまま復元し、新しい記録は作りません。残高・予算・未完了の予定は計算し直します。")
     EntryLifecycleOperation.TRASH->word("独立记录的还款，以及已确认、已到期或已还款的账单不受影响。","別に記録した返済と、確定・期限超過・返済済みの請求には影響しません。")
-    else->word("其他记录仍在使用的文件，以及独立还款、合同、已确认账单和流水原件都会保留。","他の記録が使うファイル、独立した返済・契約・確定済みの請求・明細の原本は残ります。")
+    else->word("其他记录仍在使用的文件，以及独立还款、合同、已确认账单和官方明细都会保留。","他の記録が使うファイル、独立した返済・契約・確定済みの請求・公式明細は残ります。")
 }

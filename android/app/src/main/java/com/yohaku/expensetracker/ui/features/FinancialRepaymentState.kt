@@ -77,6 +77,9 @@ internal fun suggestionBasis(scope:RepaymentScope,payerCurrency:String?,old:Even
             (receivedMinor-principalMinor-feeMinor).takeIf{it>=0} else null
         return copy(interest=remainder?.plain(currency).orEmpty(),interestDerived=remainder!=null)
     }
+    /** An explicit bill or contract outside this payoff must never be exchanged for a pool balance. */
+    fun targetsPool(pool:PoolSettlement?,onlyPool:Boolean):Boolean =
+        pool!=null&&!periodOnly&&if(rows.isEmpty())onlyPool else rows.all{it.contractId==null&&pool.includes(it.billId)}
     /** Interest stays blank until the platform's figure is typed; the pool's own forecast is no evidence of it. */
     fun settled(pool:PoolSettlement,currency:Currency):RepaymentDraft {
         fun minor(value:String)=runCatching{Money.parse(value,currency).minor}.getOrNull()
@@ -110,8 +113,10 @@ internal data class RepaymentEdit(val draft:RepaymentDraft,val reconfirm:Boolean
 internal fun RepaymentDraft.edit(currency:Currency,recorded:Boolean,follow:Boolean,follows:(RepaymentDraft)->Boolean,
     settlement:(String)->PoolSettlement?,change:(RepaymentDraft)->RepaymentDraft):RepaymentEdit {
     var next=change(this).withReceiptInterest(currency).withSingleAllocation()
-    if(next.settlePool)next=settlement(next.date)?.let{next.settled(it,currency)}?:next.copy(settlePool=false)
-    if(follow && follows(next))next=next.followReceipt(currency)
+    val dateChanged=next.settlePool&&next.clearingDate!=clearingDate
+    if(next.settlePool)next=settlement(next.clearingDate)?.let{next.settled(it,currency)}
+        ?:next.copy(settlePool=false,principal="",rows=emptyList())
+    if((follow||dateChanged) && follows(next))next=next.followReceipt(currency)
     if(explainedInSource.isNotBlank() && !next.manualReceipt &&
         listOf(next.principal,next.interest,next.fee)!=listOf(principal,interest,fee))next=next.copy(explainedInSource="")
     fun number(value:String)=value.toBigDecimalOrNull()?.stripTrailingZeros()

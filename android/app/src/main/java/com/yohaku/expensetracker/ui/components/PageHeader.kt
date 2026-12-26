@@ -22,7 +22,7 @@ val LocalPageBack=compositionLocalOf<(()->Unit)?>{null}
  * The page's name as its only heading. Each page calls it once, first. A detail view inside a page passes its own [onBack].
  * [action] is one short link or icon button. A link that would squeeze the title out of its line goes below it, at the right.
  */
-@Composable fun YPageHeader(title:String,modifier:Modifier=Modifier,onBack:(()->Unit)?=LocalPageBack.current,info:String?=null,action:(@Composable ()->Unit)?=null) {
+@Composable fun YPageHeader(title:String,modifier:Modifier=Modifier,onBack:(()->Unit)?=LocalPageBack.current,info:String?=null,titleModifier:Modifier=Modifier,action:(@Composable ()->Unit)?=null) {
     val t=LocalYohaku.current
     val spacing=if(t.id=="magazine")4.dp else 10.dp
     val journal=t.id=="journal"
@@ -31,7 +31,7 @@ val LocalPageBack=compositionLocalOf<(()->Unit)?>{null}
         TitleWithAction(Modifier.fillMaxWidth(),spacing,0.dp,action,staysBeside=48.dp,under={if(journal)HeaderMark(false)}) {
             Row(Modifier.heightIn(min=52.dp).padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(spacing)) {
                 onBack?.let{YBackButton(it,Modifier.testTag("page-back"))}
-                Row(Modifier.weight(1f,fill=false),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.weight(1f,fill=false).then(titleModifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                     // A strip of washi tape marks the journal's title, like a highlighted diary heading.
                     val tape=if(journal)Modifier.drawBehind{
                         withTransform({rotate(-1.2f,Offset.Zero)}){drawRect(Color(0x8fcdd8c8),Offset(-6.dp.toPx(),size.height*.58f),Size(size.width+14.dp.toPx(),size.height*.3f))}

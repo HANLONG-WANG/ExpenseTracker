@@ -34,7 +34,7 @@ data class MonthlyReviewEntity(val bookId:String,val month:String,val localId:St
 suspend fun LedgerRepository.saveMonthlyPlan(bookId:String,text:String)=db.withTransaction {
     val book=requireNotNull(dao.book(bookId)){"账本不存在 / 帳簿がありません"}
     require(book.initialized&&!book.archived){"请先完成设置或取消归档 / 設定を完了するかアーカイブを解除してください"}
-    require(text.length<=20000){"月计划不能超过20000字 / 月の計画は20000文字以内です"}
+    require(text.length<=20000){"月度计划不能超过20000字 / 月の計画は20000文字以内です"}
     db.monthlyDao().savePlan(MonthlyPlanEntity(bookId,text))
 }
 
@@ -51,7 +51,7 @@ fun BookSnapshot.monthlySummary(month:String,plan:String):MonthlySummary {
     val events=visibleEvents.filter{it.date.startsWith(month)&&it.kind in setOf("INCOME","EXPENSE")}
     val categories=events.groupBy{it.kind to it.categoryId}.map{(key,rows)->MonthlyCategory(key.second,key.second?.let{path(it)}?:"未分类 / 未分類",key.first,rows.sumOf{if(it.kind=="EXPENSE")netExpense(it)else it.baseMinor})}.toMutableList()
     val fees=visibleComponents().filter{it.date.startsWith(month)}.sumOf{it.baseMinor}
-    if(fees!=0L)categories+=MonthlyCategory(null,"手续费等支出组成 / 手数料などの支出内訳","COMPONENT",fees)
+    if(fees!=0L)categories+=MonthlyCategory(null,"手续费等支出 / 手数料などの支出","COMPONENT",fees)
     val budgetIds=listOf<String?>(null)+this.categories.filter{budgetLimit(month,it.id)!=null}.map{it.id}.sorted()
     val budgets=budgetIds.map{id->val b=budgetProjection(month,id);MonthlyBudget(id,id?.let{path(it)}?:"月预算 / 月予算",b.limitMinor,b.spentMinor,b.remainingMinor)}
     val accounts=this.accounts.sortedBy{it.id}.map{a->

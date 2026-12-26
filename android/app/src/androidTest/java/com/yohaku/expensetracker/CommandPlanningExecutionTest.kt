@@ -77,10 +77,11 @@ class CommandPlanningExecutionTest {
             step("participant","activityParticipant.add","""{"activity":${ref("activity","activity")},"friend":${ref("friend","friend")}}"""),
             step("reserve","activityReserve.save","""{"activity":${ref("activity","activity")},"name":"旅馆","date":"2026-11-02","amount":{"currency":"JPY","minor":12000}}"""),
             step("release","activityReserve.release","""{"reserve":${ref("reserve","reserve")},"amount":{"currency":"JPY","minor":2000}}"""),
-            step("treat","activityTreat.save","""{"activity":${ref("activity","activity")},"payer":${ref("friend","friend")},"name":"晚餐","date":"2026-11-02","total":{"currency":"JPY","minor":6000},"base":{"currency":"JPY","minor":6000},"shares":[{"friend":null},{"friend":${ref("friend","friend")}}]}"""),
+            step("treat","activityTreat.save","""{"activity":${ref("activity","activity")},"payer":${ref("friend","friend")},"name":"晚餐","date":"2026-11-02","total":{"currency":"JPY","minor":6001},"base":{"currency":"JPY","minor":6001},"mode":"PERCENT","tail":null,"shares":[{"friend":null,"percent":"50"},{"friend":${ref("friend","friend")},"percent":"50"}]}"""),
             step("hideTreat","activityTreat.lifecycle","""{"treat":${ref("treat","treat")},"operation":"TRASH"}"""),
             step("restoreTreat","activityTreat.lifecycle","""{"treat":${ref("treat","treat")},"operation":"RESTORE"}"""),
             step("leave","activityParticipant.remove","""{"activity":${ref("activity","activity")},"friend":${ref("friend","friend")}}"""),
+            step("rename","activityTreat.save","""{"treat":${ref("treat","treat")},"activity":${ref("activity","activity")},"payer":${ref("friend","friend")},"name":"晚餐会","date":"2026-11-02","total":{"currency":"JPY","minor":6001},"base":{"currency":"JPY","minor":6001},"mode":"PERCENT","shares":[{"friend":null,"percent":"50"},{"friend":${ref("friend","friend")},"percent":"50"}]}"""),
             step("end","activity.end","""{"activity":${ref("activity","activity")}}"""),
             step("trash","activity.lifecycle","""{"activity":${ref("activity","activity")},"operation":"TRASH"}"""),
             step("restore","activity.lifecycle","""{"activity":${ref("activity","activity")},"operation":"RESTORE"}"""))) {m,s->
@@ -89,7 +90,7 @@ class CommandPlanningExecutionTest {
             assertEquals(JsonPrimitive(true),mode.after.jsonObject["activityMode"])
             val a=s.activities.single();assertTrue(a.ended);assertNull(a.deletedAt);assertNull(s.features!!.activeActivityId)
             assertEquals(2000L,s.reserves.single().releasedMinor);assertEquals(0L,s.activityHeld(a.id));assertFalse(s.reserves.single().active)
-            assertEquals(3000L,s.friendBalances(a.id).single().theyGive);assertTrue(s.events.isEmpty())
+            assertEquals(3001L,s.friendBalances(a.id).single().theyGive);assertTrue(s.events.isEmpty())
             assertTrue(s.participants.isEmpty());assertEquals(JsonNull,m.steps.single{it.stepId=="leave"}.objects.single{it.type=="activityParticipant"}.after)
             assertNull(r.commandExports(b,RecordScope()).records)
             val selected=r.commandExports(b,RecordScope(mode="dates",from="2026-11-01",through="2026-11-05")).records!!

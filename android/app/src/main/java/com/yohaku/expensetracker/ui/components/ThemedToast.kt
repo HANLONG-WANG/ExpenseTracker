@@ -38,7 +38,7 @@ enum class NoticeTone { SUCCESS, ATTENTION }
         else->RoundedCornerShape(0.dp)
     }
     val background=if(journal)Color(0xfffff8e4) else if(objects)Color(0xfffff7e5) else t.ink
-    val color=if(journal)t.accent else if(objects)Color(0xff997248) else t.surface
+    val color=if(journal)t.accent else if(objects)Color(0xff80552f) else t.surface
     Box(modifier.then(if(journal)Modifier.rotate(-1f) else Modifier).testTag("theme-toast").semantics(mergeDescendants=onUndo==null){liveRegion=LiveRegionMode.Polite}){
         if(journal||objects)Box(Modifier.matchParentSize().offset(x=if(journal)3.dp else 0.dp,y=4.dp).background(if(journal)Color(0x20927850) else Color(0x25b48e60),shape))
         val edge=when(t.id){
@@ -51,7 +51,7 @@ enum class NoticeTone { SUCCESS, ATTENTION }
             else->Modifier.drawBehind{drawRect(if(attention)t.warm else Color(0xffbac9ac),Offset.Zero,Size(3.dp.toPx(),size.height))}
         }
         Row(Modifier.background(background,shape).then(edge).padding(start=if(journal||objects)21.dp else 23.dp,end=if(journal||objects)21.dp else 20.dp,top=if(journal||objects)14.dp else 13.dp,bottom=if(journal||objects)14.dp else 13.dp),verticalAlignment=Alignment.CenterVertically){
-            if(objects)Box(Modifier.size(20.dp).background(if(attention)Color(0xffefd3ad) else Color(0xffdde5cb),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(mark,13,color=if(attention)t.warm else Color(0xff8b9b71),lineHeightMultiplier=1f)}
+            if(objects)Box(Modifier.size(20.dp).background(if(attention)Color(0xffefd3ad) else Color(0xffdde5cb),RoundedCornerShape(7.dp)),contentAlignment=Alignment.Center){YText(mark,13,color=if(attention)t.warm else Color(0xff536643),lineHeightMultiplier=1f)}
             else YText(if(journal)"$mark " else mark,if(journal)17 else 13,color=if(journal)t.warm else color,lineHeightMultiplier=if(journal)25f/17 else 1.5f)
             if(!journal)Spacer(Modifier.width(9.dp))
             YText(message,if(journal)14 else 12,Modifier.weight(1f,fill=false),color=color,lineHeightMultiplier=1.45f)

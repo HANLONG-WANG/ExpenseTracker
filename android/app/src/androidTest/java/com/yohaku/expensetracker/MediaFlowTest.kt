@@ -383,7 +383,9 @@ class MediaFlowTest {
         ui.runOnIdle{vm.editEntry(saved,event)};ui.waitUntil{!vm.busy.value}
         runBlocking{prefs.setScanAutoProcess(false)} // Explicit processing must still open review.
         ui.runOnIdle{vm.setMediaImportOption(vm.entry.value!!.mediaSession,true)}
-        receiptAction("media-receipt-process-${ids[1]}").performClick()
+        receiptAction("media-receipt-${ids[0]}").performClick()
+        ui.onNodeWithTag("media-image-next").performScrollTo().performClick()
+        ui.onNodeWithTag("media-receipt-process-${ids[1]}").assertIsDisplayed().performClick()
         waitScan("scan-result");assertTrue(vm.busy.value)
         ui.activityRule.scenario.recreate();waitScan("scan-result")
         val unblock=blockMediaStorage(book)
@@ -457,10 +459,10 @@ class MediaFlowTest {
         for(step in listOf("capture","process","draft"))ui.press("command-step-$step-toggle")
         ui.onNodeWithTag("command-step-capture").assert(hasAnyDescendant(hasText("小票自动拍摄",substring=true)))
         ui.onNodeWithTag("command-step-process").assert(hasAnyDescendant(hasText("小票自动裁剪",substring=true)))
-        ui.onNodeWithTag("command-draft-field-media").assert(hasAnyDescendant(hasText("拍照",substring=true)))
+        ui.onNodeWithTag("command-draft-field-media").assert(hasAnyDescendant(hasText("拍小票",substring=true)))
         runBlocking{commands.confirm(row.planId,commandChecks(commands.confirmation(commands.plan(row.planId))!!))}
         ui.waitUntil(10000){ui.onAllNodesWithTag("command-followup-open-draft").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag("command-followup-camera-guide").assertTextContains("拍照",substring=true)
+        ui.onNodeWithTag("command-followup-camera-guide").assertTextContains("拍小票",substring=true)
         ui.onNodeWithTag("command-followup-open-draft").performScrollTo().performClick()
         ui.waitUntil(10000){vm.entry.value!=null&&!vm.busy.value&&vm.route.value=="entry"}
         val session=vm.entry.value!!.mediaSession
@@ -485,16 +487,20 @@ class MediaFlowTest {
             val book=startMediaDraft(theme,language);val draft=vm.entry.value!!;val bytes=syntheticReceipt()
             val ids=runBlocking{(1..3).map{repo.importMedia(book,draft.mediaSession,"receipt-$it.jpg","image/jpeg",true,true){bytes.inputStream()}.id}}
             ui.runOnIdle{vm.changeEntry(book,vm.entry.value!!.copy(receiptFileIds=ids))};ui.waitUntil{!vm.busy.value}
-            receiptAction("media-receipt-process-${ids[0]}").assertIsDisplayed()
-                .assertTextContains(if(language=="ja")"切り抜き"else"裁剪",substring=true)
-            ui.onNodeWithTag("media-receipt-next-${ids[0]}").assertIsEnabled()
+            receiptAction("media-receipt-next-${ids[0]}").assertIsEnabled()
             ui.onNodeWithTag("media-receipt-remove-${ids[0]}").assertIsDisplayed()
-            if(visualEnabled()) {
+            fun capture(name:String) {
+                if(!visualEnabled())return
                 ui.waitForIdle();android.os.SystemClock.sleep(350)
                 val bitmap=instrumentation.uiAutomation.takeScreenshot()
                 val folder=File(instrumentation.targetContext.filesDir,"verification/receipt-media").apply{mkdirs()}
-                File(folder,"$theme-$language-actions${InstrumentationRegistry.getArguments().getString("captureSuffix", "")}.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
+                File(folder,"$theme-$language-$name${InstrumentationRegistry.getArguments().getString("captureSuffix", "")}.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
             }
+            capture("actions")
+            ui.onNodeWithTag("media-receipt-${ids[0]}").performClick()
+            ui.onNodeWithTag("media-receipt-process-${ids[0]}").assertIsDisplayed()
+                .assertTextContains(if(language=="ja")"切り抜き"else"裁剪",substring=true)
+            capture("crop")
             ui.runOnIdle{vm.leaveEntry(book,false,"home")};ui.waitUntil{vm.entry.value==null&&!vm.busy.value}
         }
     }

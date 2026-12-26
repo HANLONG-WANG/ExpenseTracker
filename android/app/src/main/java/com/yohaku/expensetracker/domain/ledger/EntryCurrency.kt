@@ -2,11 +2,12 @@ package com.yohaku.expensetracker.domain.ledger
 
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.domain.model.EntryDraft
+import com.yohaku.expensetracker.domain.model.EntryKind
 
 /** The price the user pays or receives is the primary amount; account and book amounts follow from it. */
 fun EntryDraft.priceCurrency(accountCurrency:Currency)=originalCurrency?:accountCurrency
-/** What reaches the account: the price itself unless the account uses another currency. */
-fun EntryDraft.settlementText(accountCurrency:Currency)=if(priceCurrency(accountCurrency)==accountCurrency)amount else accountAmount
+/** Refunds can settle for less than the refunded amount even in one currency. */
+fun EntryDraft.settlementText(accountCurrency:Currency)=if(kind!=EntryKind.REFUND&&priceCurrency(accountCurrency)==accountCurrency)amount else accountAmount
 /**
  * The one rule for book amounts: an amount already in the book currency is exact and is never converted.
  * The account amount comes first, then the price; null means a third currency really needs a conversion.

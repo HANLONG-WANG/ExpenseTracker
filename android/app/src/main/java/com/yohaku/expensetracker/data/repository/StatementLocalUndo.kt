@@ -6,10 +6,48 @@ import com.yohaku.expensetracker.data.db.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import com.yohaku.expensetracker.data.files.FileProtocols
 import java.time.LocalDate
 
 @Serializable private data class LocalReviewUndo(val journal:UndoRecord,val batchId:String?,
     val beforeLinks:String?,val afterLinks:String?)
+
+internal enum class ReviewEdit { ADD, EDIT, LINK, UNLINK, BILL, REQUEST, RULE, PLAN, PAYMENT, DRAFT, OPENING, IGNORE, RESTORE, COMPONENT }
+
+/** Read the same saved changes that undo will restore, including changes that only touched the statement. */
+internal suspend fun LedgerRepository.localReviewEdits(bookId:String,scope:String,token:String):Map<ReviewEdit,List<String>> {
+    val files=db.fileWorkflowDao()
+    val saved=files.localUndo(bookId,scope)
+    require(saved!=null&&saved.token==token){"已有新的核对操作 / 新しい照合操作があります"}
+    val undo=readCommandDocument<LocalReviewUndo>(saved.payload)
+    val batch=undo.batchId?.let{files.statement(bookId,it)}
+    val rows=batch?.let{FileProtocols.statement(it.originalJson).rows.associate{row->row.row_id to row.summary}}.orEmpty()
+    val edits=mutableMapOf<ReviewEdit,MutableList<String>>()
+    fun add(kind:ReviewEdit,name:String?=null){edits.getOrPut(kind){mutableListOf()}.add(name.orEmpty())}
+    for(change in undo.journal.rows){
+        fun value(field:String)=change.after[field]?.jsonPrimitive?.contentOrNull
+        when(change.table){
+            "events"->add(if(change.before==null)ReviewEdit.ADD else ReviewEdit.EDIT,value("merchant")?.ifBlank{value("date")})
+            "statement_decisions"->add(if(change.removed)ReviewEdit.UNLINK else ReviewEdit.LINK,rows[value("rowId")])
+            "financial_bills"->add(ReviewEdit.BILL,value("confirmedDate")?:value("predictedDate"))
+            "financial_requests"->add(ReviewEdit.REQUEST,value("paymentDate"))
+            "financial_rules"->add(ReviewEdit.RULE)
+            "financial_plans"->add(ReviewEdit.PLAN,value("name"))
+            "occurrences"->add(ReviewEdit.PAYMENT,value("name"))
+            "drafts"->add(ReviewEdit.DRAFT)
+        }
+    }
+    if(batch!=null&&undo.beforeLinks!=undo.afterLinks){
+        val before=batch.copy(componentLinksJson=undo.beforeLinks).links()
+        val after=batch.copy(componentLinksJson=undo.afterLinks).links()
+        (after.ignoredRows-before.ignoredRows).forEach{add(ReviewEdit.IGNORE,rows[it])}
+        (before.ignoredRows-after.ignoredRows).forEach{add(ReviewEdit.RESTORE,rows[it])}
+        for(id in before.openingRows.keys+after.openingRows.keys)if(before.openingRows[id]!=after.openingRows[id])add(ReviewEdit.OPENING,rows[id])
+        for(id in before.components.keys+after.components.keys)if(before.components[id]!=after.components[id])add(ReviewEdit.COMPONENT)
+    }
+    return edits
+}
 
 private fun LedgerRepository.undoContext():ExecutionContext {
     val today=LocalDate.now(clock)

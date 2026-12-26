@@ -1,7 +1,9 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.ui.haptics.Haptic
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -62,7 +64,7 @@ private sealed interface PlanHistoryRead {
                                 YText(proof.pool.name,16)
                                 RecordFacts(listOf(word("并入本金","統合元金") to Money(currency,proof.arrangement.principalMinor).display(),word("办理费","変更手数料") to Money(currency,proof.arrangement.changeFeeMinor).display(),word("费用付款日","手数料期日") to (change.mergeFeeDate?:word("无费用","手数料なし"))))
                                 YText(word("生效日：","適用日：")+proof.arrangement.effectiveDate,11)
-                                FinancialTime(Instant.parse(proof.arrangement.appliedAt),ZoneId.of(archivedOperationZone(proof.pool,proof.arrangement.effectiveDate)?:OffsetDateTime.parse(proof.arrangement.appliedAt).offset.id),"merge-${proof.arrangement.id}")
+                                FinancialTime(Instant.parse(proof.arrangement.appliedAt),ZoneId.of(archivedOperationZone(proof.pool,proof.arrangement.effectiveDate)?:OffsetDateTime.parse(proof.arrangement.appliedAt).offset.id),"merge-${proof.arrangement.id}",label=word("办理时间","手続き日時"))
                                 ArrangementRows(word("当时的共同付款","当時の共通支払"),comparison.proposed,currency,comparison.proposedRemainingPrincipalMinor.takeIf{comparison.proposedComplete})
                             }
                         }
@@ -71,22 +73,44 @@ private sealed interface PlanHistoryRead {
                             val snapshot=(appState as? AppState.Ready)?.snapshot?.takeIf{it.book.id==plan.bookId}
                             if(snapshot!=null)PoolPaymentChangeHistory(change,currency,snapshot,ZoneId.of(archivedOperationZone(a.plan,change.effectiveDate)?:OffsetDateTime.parse(change.appliedAt).offset.id))
                         }
-                        val external=input?.pool?.facts?.retained.orEmpty().map{it.bill}.filter{b->a.bills.none{it.id==b.id}}
-                        (a.bills+external).sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number}).forEach{bill->
-                            if(bill.planId!=a.plan.id)YText(word("保留的原账单","そのまま残した請求"),t.type.label)
-                            FinancialBillFacts(bill,currency)
-                            if(!bill.active)YText(word("这一版不再使用","この版では対象外"),t.type.label,color=LocalYohaku.current.muted)
-                            a.facts?.let{facts->
-                                val rows=facts.repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.filter{it.billId==bill.id}
-                                val paid=rows.fold(0L){sum,p->Math.addExact(sum,Math.addExact(p.principalMinor!!,Math.addExact(p.interestMinor!!,p.feeMinor!!)))}
-                                val moved=facts.billAdjustments.filter{it.billId==bill.id}.fold(0L){sum,a->Math.addExact(sum,Math.addExact(a.principalMinor,a.feeMinor))}
-                                Column(Modifier.testTag("finance-plan-history-outstanding-${r.version}-${bill.id}")) {
-                                    RecordFacts(listOf(word("当时待付","当時の未払額") to Money(currency,Math.subtractExact(Math.subtractExact(bill.totalMinor,paid),moved)).display()))
-                                }
-                            }
-                            if(bill.planId==a.plan.id)input?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it,input,currency)}
-                        }
+                        ArchivedPeriods(a,input,currency,r.version)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun ArchivedPeriods(archive:FinancialPlanArchive,input:FinancialPredictionInput?,currency:Currency,version:Int) {
+    val external=input?.pool?.facts?.retained.orEmpty().map{it.bill}.filter{bill->archive.bills.none{it.id==bill.id}}
+    val bills=(archive.bills+external).sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number})
+    if(bills.isEmpty())return
+    val facts=archive.facts
+    val applied=facts?.repayments.orEmpty().filter{it.repayment.clearingApplied}.flatMap{it.allocations}
+    val t=LocalYohaku.current
+    var opened by rememberSaveable(archive.plan.id,version){mutableStateOf<String?>(null)}
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            YText(word("付款日","支払日"),t.type.label,Modifier.weight(1f),color=t.muted)
+            YText(if(facts==null)word("账单合计","請求合計")else word("当时待付","当時の未払額"),t.type.label,color=t.muted)
+        }
+        bills.forEach{bill->
+            val amount=if(facts==null)bill.totalMinor.takeUnless{bill.hasUnknownPredictedFee()}
+                else billOutstandingFrom(bill,applied,facts.billAdjustments).knownTotalMinor
+            val difference=if(bill.confirmed)bill.comparablePredictedTotal()?.let{bill.totalMinor-it}else null
+            val status=listOfNotNull(
+                word("这一版不再使用","この版では対象外").takeUnless{bill.active},
+                word("保留的原账单","そのまま残した請求").takeIf{bill.planId!=archive.plan.id},
+                if(bill.confirmed)word("平台已确认","返済先が確定")else word("预测","予測"),
+                difference?.takeIf{it!=0L}?.let{changeWords(it,currency,word("比预测少","予測より少ない"),word("比预测多","予測より多い"))}
+            ).joinToString(" · ")
+            val key="$version-${bill.id}"
+            Column(Modifier.testTag("finance-plan-history-outstanding-$key")) {
+                FinancialPeriodRow(bill.number,bill.date,financialAmount(currency,amount),status,"finance-history-period-$key",
+                    {opened=if(opened==bill.id)null else bill.id},expanded=opened==bill.id)
+                if(opened==bill.id)Column(Modifier.testTag("finance-history-period-details-$key").padding(bottom=12.dp)) {
+                    FinancialBillAmounts(bill,currency)
+                    if(bill.planId==archive.plan.id)input?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it,input,currency)}
                 }
             }
         }

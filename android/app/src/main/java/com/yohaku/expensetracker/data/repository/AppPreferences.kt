@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.preferencesDataStore
 import com.yohaku.expensetracker.domain.model.SetupDraft
+import com.yohaku.expensetracker.domain.reminders.ReminderPreferences
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,9 +35,11 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
     val scanZoom2x = storage.data.map { it[scanZoom2xKey] ?: false }.distinctUntilChanged()
     suspend fun setScanZoom2x(value: Boolean) { storage.edit { it[scanZoom2xKey] = value } }
     private val lastBackupExportKey=longPreferencesKey("last_backup_export")
-    /** When this device last wrote a complete backup; null until it has. */
+    /** Newest successfully exported snapshot. A cloud retry can finish writing an older snapshot later. */
     val lastBackupExport=storage.data.map{it[lastBackupExportKey]?.let(java.time.Instant::ofEpochMilli)}.distinctUntilChanged()
-    suspend fun recordBackupExport(at:java.time.Instant){storage.edit{it[lastBackupExportKey]=at.toEpochMilli()}}
+    suspend fun recordBackupExport(at:java.time.Instant){storage.edit{
+        it[lastBackupExportKey]=maxOf(it[lastBackupExportKey]?:Long.MIN_VALUE,at.toEpochMilli())
+    }}
     private val rateCache = stringPreferencesKey("reference_rates_v2_ecb")
     private val automaticRates = booleanPreferencesKey("automatic_reference_rates")
     override val automaticReferenceRates=storage.data.map{it[automaticRates]?:true}
@@ -49,10 +52,12 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
     private val reminderPlanKey = stringPreferencesKey("reminder_plan_v1")
     val reminderRateChanges=storage.data.map{it[rateCache]}.distinctUntilChanged()
     val reminderSettings=storage.data.map{it[reminderSettingsKey]?.let{raw->json.decodeFromString<Map<String,com.yohaku.expensetracker.domain.reminders.ReminderPreferences>>(raw)}?:emptyMap()}.distinctUntilChanged()
-    suspend fun saveReminderSettings(bookId:String,value:com.yohaku.expensetracker.domain.reminders.ReminderPreferences) {
-        value.validate()
+    suspend fun saveReminderSettings(bookId:String,value:ReminderPreferences)=updateReminderSettings(bookId){value}
+    suspend fun updateReminderSettings(bookId:String,change:(ReminderPreferences)->ReminderPreferences) {
         storage.edit { prefs ->
-            val old=prefs[reminderSettingsKey]?.let{json.decodeFromString<Map<String,com.yohaku.expensetracker.domain.reminders.ReminderPreferences>>(it)}?:emptyMap()
+            val old=prefs[reminderSettingsKey]?.let{json.decodeFromString<Map<String,ReminderPreferences>>(it)}?:emptyMap()
+            val value=change(old[bookId]?:ReminderPreferences())
+            value.validate()
             prefs[reminderSettingsKey]=json.encodeToString(old+(bookId to value))
         }
     }

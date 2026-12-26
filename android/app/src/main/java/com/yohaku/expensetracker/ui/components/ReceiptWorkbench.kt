@@ -61,7 +61,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 }
                 YText("›",19,Modifier.clearAndSetSemantics{},color=t.muted)
             }
-            YText(status,11,Modifier.testTag("receipt-status-$id").then(if(objects)Modifier.background(if(sorted)Color(0xffe3e7d6)else Color(0xffefdfc1),RoundedCornerShape(6.dp))else Modifier.border(1.dp,if(journal)if(sorted)t.accent else t.warm else t.line)).padding(horizontal=8.dp,vertical=4.dp),color=if(objects)if(sorted)Color(0xff6b7654)else Color(0xff94683a)else if(sorted)t.accent else t.warm)
+            YText(status,11,Modifier.testTag("receipt-status-$id").then(if(objects)Modifier.background(if(sorted)Color(0xffe3e7d6)else Color(0xffefdfc1),RoundedCornerShape(6.dp))else Modifier.border(1.dp,if(journal)if(sorted)t.accent else t.warm else t.line)).padding(horizontal=8.dp,vertical=4.dp),color=if(objects)if(sorted)Color(0xff536643)else Color(0xff80552f)else if(sorted)t.accent else t.warm)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(5.dp),horizontalArrangement=Arrangement.spacedBy(17.dp),content=images)
         }
     }

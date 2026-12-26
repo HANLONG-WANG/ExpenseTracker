@@ -50,10 +50,19 @@ internal data class ResultFigure(val label:String,val value:String,val warning:B
     else->(if(minor>0)more else less)+" "+Money(currency,kotlin.math.abs(minor)).display()
 }
 
+@Composable internal fun cumulativePaymentChange(reduction:Long?,currency:Currency)=
+    changeWords(reduction?.let{Math.negateExact(it)},currency,word("少付","減る"),word("多付","増える"))
+
+/** Both schedules are summed through firstDueDate. Earlier debits may precede the new terms. */
+@Composable internal fun FinancialArrangementComparison.cumulativePaymentFigure(currency:Currency):ResultFigure {
+    val label=firstDueDate?.let{word("截至 $it 的累计扣款","$it までの支払累計")}?:word("累计扣款差额","支払累計の差額")
+    return ResultFigure(label,cumulativePaymentChange(currentReductionMinor,currency),warning=currentReductionMinor?.let{it<0}==true)
+}
+
 @Composable internal fun ArrangementFigures(c:FinancialArrangementComparison,currency:Currency,feeInfo:String?=null) {
     val last=c.proposed.maxOfOrNull{it.date}?.takeIf{c.proposedComplete&&c.proposedRemainingPrincipalMinor==0L}
     ResultFigures(listOf(
-        ResultFigure(word("下次扣款","次回の引落"),changeWords(c.currentReductionMinor?.let{Math.negateExact(it)},currency,word("少付","減る"),word("多付","増える")),warning=c.currentReductionMinor?.let{it<0}==true),
+        c.cumulativePaymentFigure(currency),
         ResultFigure(word("总费用","手数料の総額"),changeWords(c.totalExtraFeeMinor,currency,word("少","減る"),word("多","増える")),warning=c.totalExtraFeeMinor?.let{it>0}!=false,info=if(c.totalExtraFeeMinor==null)feeInfo?:word("还有本金没排进日程，或有一期的费用未知，所以算不出总差额。","日程に入っていない元金、または手数料が不明の回があるため、総額の差を計算できません。")else null),
         ResultFigure(word("预计还完","完済予定"),last?.let{"${it.take(4)}/${it.substring(5,7).toInt()}"}?:word("未知","不明"),warning=last==null)),"comparison-figures")
 }
@@ -62,10 +71,20 @@ internal data class ResultFigure(val label:String,val value:String,val warning:B
 @Composable internal fun FundingComparison(value:FinancialArrangementComparison,s:BookSnapshot) {
     if(value.funding.isEmpty())return
     val t=LocalYohaku.current
-    ThemeSection(word("付款账户还差多少","引落口座の不足額"),info=word("算到 ${value.fundingThrough}。同一天没有设定先后时，先算扣款再算入账。","${value.fundingThrough} まで。同じ日の順序が未設定のときは引落を先に計算します。"))
+    val partial=value.fundingUnassigned||value.originalUnscheduledPrincipalMinor>0||value.proposedRemainingPrincipalMinor!=0L||!value.originalComplete||!value.proposedComplete
+    ThemeSection(word("付款账户还差多少","引落口座の不足額"),info=word("同一天没有设定先后时，先算扣款再算入账。","同じ日の順序が未設定のときは引落を先に計算します。"))
+    val through=value.fundingThrough?.let{word("截至 $it 的最大缺口","$it までの最大不足額")}
+    val limit=word("仅含已知付款，整体资金是否足够仍未知","判明分のみ。全体で足りるかは不明です").takeIf{partial}
+    val rates=word("外币按参考汇率估算","外貨は参考レートによる概算").takeIf{value.fundingRates.isNotEmpty()}
+    YText(listOfNotNull(through,rates,limit).joinToString("\n"),t.type.body,color=if(partial)t.warm else t.muted)
     value.funding.forEach{fund->Column(Modifier.fillMaxWidth().testTag("arrangement-funding-${fund.accountId}"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         val currency=Currency.valueOf(fund.currency)
-        val enough=word("够","足りる");val unknown=word("未知","不明")
+        val enough=when {
+            fund.referenceEstimated->word("估算够","概算で足りる")
+            partial->word("已知部分够","判明分は足りる")
+            else->word("够","足りる")
+        }
+        val unknown=word("未知","不明")
         fun gap(n:Long?)=when(n){null->unknown;0L->enough;else->(if(fund.referenceEstimated)"≈ " else "")+Money(currency,n).display()}
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Bottom) {
             YText(s.accounts.first{it.id==fund.accountId}.name,t.type.body+1,Modifier.weight(1.3f))

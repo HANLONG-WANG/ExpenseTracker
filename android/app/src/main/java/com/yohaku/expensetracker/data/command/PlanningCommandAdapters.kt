@@ -165,8 +165,8 @@ internal class TreatAdapter(private val lifecycle:Boolean=false):LedgerAdapter()
     override val capability=planningCapability(if(lifecycle)"activityTreat.lifecycle"else"activityTreat.save",if(lifecycle)patchSchema(descriptorSchema(TreatLifecycleCommand.serializer().descriptor),mapOf("treat" to referenceSchema("treat"),"operation" to enumSchema("TRASH","RESTORE")))else patchSchema(descriptorSchema(TreatSaveCommand.serializer().descriptor),mapOf(
         "activity" to referenceSchema("activity"),"payer" to referenceSchema("friend"),"treat" to nullableSchema(referenceSchema("treat")),"tail" to nullableSchema(referenceSchema("friend")),
         "shares" to arraySchema(patchSchema(descriptorSchema(EntryShare.serializer().descriptor),mapOf("friend" to nullableSchema(referenceSchema("friend"))))))),if(lifecycle)emptyMap()else mapOf("treat" to "treat"),
-        if(lifecycle)"treat/operation required; TRASH/RESTORE only; original allocations retained."else"Full replacement; treat omitted/null creates; mode=EQUAL. shares identify friends, null friend is ME; PERCENT includes ME and sums decimal percents to 100; AMOUNTS sums minor to total. tail omitted selects the last selected friend in activity participant order, tail:null selects ME. base required.",
-        if(lifecycle)"Activity mode enabled; existing other-paid treat in this book; TRASH requires live record, RESTORE requires soft-deleted record. Own-paid treats use entry.lifecycle."else"Activity mode enabled; valid activity/date, positive total and book-currency base (equal amounts when currencies match); selected friends belong to activity, payer among selected, ME share positive. Ended activity allows facts only within its dates. Existing other-paid treat must stay in the same activity. Existing treat must be live; trashed treats are restored only via activityTreat.lifecycle RESTORE (restore the activity first if it was deleted).",
+        if(lifecycle)"treat/operation required; TRASH/RESTORE only; original allocations retained."else"Full replacement; treat omitted/null creates; mode=EQUAL. shares identify friends, null friend is ME; PERCENT includes ME and sums decimal percents to 100; AMOUNTS sums minor to total. PERCENT tail:null selects ME; a friend reference selects that friend. Omitted tail keeps the recorded recipient when editing unchanged percentages and members; otherwise use the last selected friend in the phone split order (activity order for new treats, saved rounding order first on edits). Include any explicit weights.__tail from the export to retain it when changing the split. base required.",
+        if(lifecycle)"Activity mode enabled; existing other-paid treat in this book; TRASH requires live record, RESTORE requires soft-deleted record. Own-paid treats use entry.lifecycle."else"Activity mode enabled; valid activity/date, positive total and book-currency base (equal amounts when currencies match); new participants must belong to the activity; edits may retain friends already on this treat even after removal from the activity; payer among selected, ME share positive. Ended activity allows facts only within its dates. Existing other-paid treat must stay in the same activity. Existing treat must be live; trashed treats are restored only via activityTreat.lifecycle RESTORE (restore the activity first if it was deleted).",
         if(lifecycle)"Trash/restore an other-paid treat while preserving its allocations; no money posting or permanent deletion."else"Record/edit an other-paid treat and its complete split using the phone apportioning rules. No money posting; own-paid treats use entry.update instead.",
         if(lifecycle)"""{"treat":"treat-id","operation":"TRASH"}"""else"""{"activity":"activity-id","payer":"friend-id","name":"晚餐","date":"2026-11-02","total":{"currency":"JPY","minor":6000},"base":{"currency":"JPY","minor":6000},"shares":[{"friend":null},{"friend":"friend-id"}]}""")
     override fun validate(input:JsonObject){if(lifecycle){val v=commandJson.decodeFromJsonElement<TreatLifecycleCommand>(input);require(v.operation in listOf("TRASH","RESTORE")){permanentAlternative("activityTreat.purge")}}else {val v=commandJson.decodeFromJsonElement<TreatSaveCommand>(input);require(v.shares.isNotEmpty())}}
@@ -175,10 +175,28 @@ internal class TreatAdapter(private val lifecycle:Boolean=false):LedgerAdapter()
         if(lifecycle){val v=commandJson.decodeFromJsonElement<TreatLifecycleCommand>(step.input);if(v.operation=="TRASH")r.removeOtherTreat(run.bookId,run.resolve(v.treat))else r.restoreOtherTreat(run.bookId,run.resolve(v.treat))}
         else {
             val v=commandJson.decodeFromJsonElement<TreatSaveCommand>(step.input);val id=v.treat?.let(run::resolve)
-            val keys=v.shares.map{it.friend?.let(run::resolve)?:"ME"};require(keys.distinct().size==keys.size)
-            require(v.mode==TreatSplitMode.EQUAL||"ME" in keys)
-            val weights=buildMap<String,String>{v.shares.zip(keys).forEach{(share,key)->when(v.mode){TreatSplitMode.PERCENT->put(key,requireNotNull(share.percent));TreatSplitMode.AMOUNTS->put(key,Money(v.total.currency,requireNotNull(share.minor)).decimal.toPlainString());else->Unit}};if("tail" in step.input)put("__tail",v.tail?.let(run::resolve)?:"ME")}
-            val review=r.previewOtherTreat(run.bookId,OtherTreatInput(run.resolve(v.activity),run.resolve(v.payer),v.total,v.base,v.date,v.name,keys.filter{it!="ME"},v.mode,weights,id))
+            val participants=v.shares.map{it.friend?.let(run::resolve)?:"ME"};require(participants.distinct().size==participants.size)
+            require(v.mode==TreatSplitMode.EQUAL||"ME" in participants)
+            val weights=buildMap<String,String>{
+                v.shares.zip(participants).forEach{(share,key)->when(v.mode){
+                    TreatSplitMode.PERCENT->put(key,requireNotNull(share.percent))
+                    TreatSplitMode.AMOUNTS->put(key,Money(v.total.currency,requireNotNull(share.minor)).decimal.toPlainString())
+                    else->Unit
+                }}
+                if("tail" in step.input)put("__tail",v.tail?.let(run::resolve)?:"ME")
+                else if(id!=null && v.mode==TreatSplitMode.PERCENT) {
+                    // Replacing the description must not move a saved odd unit to another participant.
+                    val old=before.ledger.treats.find{it.id==id && it.mode==v.mode.name}
+                    if(old!=null){
+                        val saved=commandJson.decodeFromString<Map<String,String>>(old.weightsJson)
+                        val split=saved-"__tail"
+                        if(split.keys==this.keys && split.all{(key,value)->value.toBigDecimal().compareTo(getValue(key).toBigDecimal())==0}){
+                            putAll(saved)
+                        }
+                    }
+                }
+            }
+            val review=r.previewOtherTreat(run.bookId,OtherTreatInput(run.resolve(v.activity),run.resolve(v.payer),v.total,v.base,v.date,v.name,participants.filter{it!="ME"},v.mode,weights,id))
             check(r.commitOtherTreat(review));run.output(step.id,"treat",review.change.treat.id,id==null)
         }
         return planningEffect(step,run,before)

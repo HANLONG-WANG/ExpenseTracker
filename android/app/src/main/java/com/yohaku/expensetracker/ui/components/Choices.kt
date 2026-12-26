@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -22,7 +23,7 @@ import com.yohaku.expensetracker.ui.theme.*
 
 /** An icon that acts: 40dp of touch room, [label] is spoken only. */
 @Composable fun YIconButton(icon:String,label:String,onClick:()->Unit,modifier:Modifier=Modifier,tint:Color=LocalYohaku.current.accent,enabled:Boolean=true) {
-    Box(modifier.size(40.dp).alpha(if(enabled)1f else .4f).semantics{contentDescription=label}.clickable(enabled=enabled,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center){YIcon(icon,Modifier.size(19.dp),tint)}
+    Box(modifier.size(40.dp).alpha(if(enabled)1f else .55f).semantics{contentDescription=label}.clickable(enabled=enabled,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center){YIcon(icon,Modifier.size(19.dp),tint)}
 }
 
 /** One of a few exclusive choices. [note] is a consequence that has to stay visible; anything longer goes to [info]. */
@@ -31,12 +32,12 @@ import com.yohaku.expensetracker.ui.theme.*
     val t=LocalYohaku.current
     val objects=t.id=="objects";val journal=t.id=="journal"
     val shape=RoundedCornerShape(14.dp)
-    val frame=if(objects)Modifier.background(if(selected)Color(0xfff6e2c6)else Color(0xfffff9ed),shape).border(1.dp,if(selected)Color(0xffb97550)else Color(0xffe5d0b0),shape).padding(horizontal=14.dp,vertical=13.dp)
+    val frame=if(objects)Modifier.background(if(selected)Color(0xfff6e2c6)else Color(0xfffff9ed),shape).border(1.dp,if(selected)t.primaryFill else Color(0xffe5d0b0),shape).padding(horizontal=14.dp,vertical=13.dp)
         else Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=if(journal)paperDash()else null)}.padding(vertical=14.dp)
-    Row(modifier.fillMaxWidth().alpha(if(enabled)1f else .5f).selectable(selected,enabled=enabled,role=Role.RadioButton,onClick={if(!selected)haptics.perform(Haptic.Select);onSelect()}).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)) {
-        RadioMark(selected)
+    Row(modifier.fillMaxWidth().selectable(selected,enabled=enabled,role=Role.RadioButton,onClick={if(!selected){haptics.perform(Haptic.Select);onSelect()}}).then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)) {
+        Box(Modifier.alpha(if(enabled)1f else .5f)){RadioMark(selected)}
         Column(Modifier.weight(1f)) {
-            YText(label,t.type.body+1,color=if(selected)t.accent else t.ink,lineHeightMultiplier=1.45f)
+            YText(label,t.type.body+1,color=if(!enabled)t.muted else if(selected)t.accent else t.ink,lineHeightMultiplier=1.45f)
             if(note.isNotEmpty())YText(note,t.type.label,Modifier.padding(top=3.dp),color=t.muted,lineHeightMultiplier=1.5f)
         }
         info?.let{YInfo(label,it)}
@@ -56,7 +57,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 drawPath(tick,t.warm,style=Stroke(2.4.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
             }
         })
-        "objects"->Box(Modifier.size(20.dp).background(if(selected)Color(0xffb37b50)else Color(0xfff2e7d4),CircleShape).border(1.dp,Color(0xffcbb28e),CircleShape).drawBehind {
+        "objects"->Box(Modifier.size(20.dp).background(if(selected)t.primaryFill else Color(0xfff2e7d4),CircleShape).border(1.dp,if(selected)t.accent else Color(0xff98754f),CircleShape).drawBehind {
             if(selected){drawCircle(Color(0xfffff9ed),radius=size.minDimension/2-3.dp.toPx(),style=Stroke(1.5.dp.toPx()));for(x in listOf(-2.5f,2.5f))drawCircle(Color(0xfffff9ed),radius=1.3.dp.toPx(),center=center.copy(x=center.x+x.dp.toPx()))}
         })
         else->Canvas(Modifier.size(16.dp)) {
@@ -69,7 +70,7 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 /** Two to four short words where exactly one applies, small enough to sit at the end of a row. Words stay whole; what does not fit goes to a second line. */
-@Composable fun <T> YSegments(options:List<Pair<T,String>>,selected:T,onSelect:(T)->Unit,modifier:Modifier=Modifier,tag:String="segment") {
+@Composable fun <T> YSegments(options:List<Pair<T,String>>,selected:T,onSelect:(T)->Unit,modifier:Modifier=Modifier,tag:String="segment",onReselect:()->Unit={}) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val frame=if(objects)Modifier.background(Color(0xffecdfc7),RoundedCornerShape(13.dp)).padding(3.dp)else Modifier
@@ -87,25 +88,55 @@ import com.yohaku.expensetracker.ui.theme.*
                 !objects&&!journal&&on->Modifier.drawBehind{drawLine(t.ink,Offset(9.dp.toPx(),size.height-6.dp.toPx()),Offset(size.width-9.dp.toPx(),size.height-6.dp.toPx()),2.dp.toPx())}
                 else->Modifier
             }
-            Box(Modifier.testTag("$tag-$index").selectable(on,role=Role.RadioButton,onClick={if(!on)haptics.perform(Haptic.Select);onSelect(id)}).then(mark).heightIn(min=if(objects)34.dp else 40.dp).padding(horizontal=if(journal)13.dp else if(objects)12.dp else 9.dp),contentAlignment=Alignment.Center){
+            Box(Modifier.testTag("$tag-$index").selectable(on,role=Role.RadioButton,onClick={if(on)onReselect() else {haptics.perform(Haptic.Select);onSelect(id)}}).then(mark).heightIn(min=if(objects)34.dp else 40.dp).padding(horizontal=if(journal)13.dp else if(objects)12.dp else 9.dp),contentAlignment=Alignment.Center){
                 YText(label,t.type.body,color=if(on)t.accent else t.muted,weight=if(on&&!journal)FontWeight.Medium else FontWeight.Normal,lineHeightMultiplier=1.45f)
             }
         }
     }
 }
 
-/** A choice that combines with its neighbours (days, filters). */
-@Composable fun YChip(label:String,selected:Boolean,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true) {
+@Composable internal fun YToggleChip(label:String,selected:Boolean,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,avatar:Boolean=false) {
     val haptics=LocalHaptics.current
+    Chip(label,selected,modifier,enabled,Modifier.toggleable(selected,enabled=enabled,role=Role.Checkbox){haptics.perform(Haptic.Select);onClick()},avatar)
+}
+
+@Composable internal fun YRadioChip(label:String,selected:Boolean,onSelect:()->Unit,modifier:Modifier=Modifier,avatar:Boolean=false) {
+    val haptics=LocalHaptics.current
+    Chip(label,selected,modifier,true,Modifier.selectable(selected,role=Role.RadioButton){
+        if(!selected){haptics.perform(Haptic.Select);onSelect()}
+    },avatar)
+}
+
+@Composable internal fun YActionChip(label:String,highlighted:Boolean,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true) {
+    val haptics=LocalHaptics.current
+    Chip(label,highlighted,modifier,enabled,Modifier.clickable(enabled=enabled,role=Role.Button){haptics.perform(Haptic.Select);onClick()})
+}
+
+@Composable internal fun YExpandChip(label:String,open:Boolean,onToggle:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true) {
+    val state=if(open)word("已展开","展開中") else word("已收起","折りたたみ")
+    YActionChip(label,open,onToggle,modifier.semantics{stateDescription=state},enabled)
+}
+
+@Composable private fun Chip(label:String,selected:Boolean,modifier:Modifier,enabled:Boolean,interaction:Modifier,avatar:Boolean=false) {
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     val shape=if(objects)RoundedCornerShape(50)else if(journal)RoundedCornerShape(2.dp,5.dp,2.dp,4.dp)else RoundedCornerShape(0.dp)
-    val frame=when(t.id) {
+    val frame=if(!enabled)Modifier.background(if(selected&&!journal)t.muted else t.soft,shape).border(1.dp,t.line,shape) else when(t.id) {
         "journal"->Modifier.rotate(if(selected)-1.5f else 0f).background(if(selected)Color(0xffdde5dc)else Color.Transparent,shape).drawBehind{drawRect(if(selected)t.accent else t.line,style=Stroke(1.dp.toPx(),pathEffect=if(selected)null else paperDash()))}
-        "objects"->Modifier.background(if(selected)Color(0xffb97550)else Color(0xfff6ead6),shape).border(1.dp,if(selected)Color(0xffa66846)else Color(0xffe5d0b0),shape)
+        "objects"->Modifier.background(if(selected)t.primaryFill else Color(0xfff6ead6),shape).border(1.dp,if(selected)t.accent else Color(0xffe5d0b0),shape)
         else->Modifier.background(if(selected)t.ink else Color.Transparent).border(1.dp,if(selected)t.ink else t.line)
     }
-    Box(modifier.minimumInteractiveComponentSize().alpha(if(enabled)1f else .45f).semantics{this.selected=selected}.clickable(enabled=enabled,role=Role.Checkbox){haptics.perform(Haptic.Select);onClick()}.then(frame).heightIn(min=34.dp).padding(horizontal=if(objects)14.dp else 12.dp,vertical=6.dp),contentAlignment=Alignment.Center) {
-        YText(if(journal&&selected)"✓ $label"else label,t.type.body,color=if(selected&&!journal)t.surface else if(selected)t.accent else t.ink,lineHeightMultiplier=1.4f)
+    Row(modifier.minimumInteractiveComponentSize().then(interaction).then(frame).heightIn(min=34.dp).padding(horizontal=if(objects)14.dp else 12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally)) {
+        if(avatar) {
+            val badge=when(t.id) {
+                "journal"->Modifier.rotate(-5f).background(Color(0xfff6e5b6)).border(1.dp,t.warm)
+                "objects"->Modifier.background(Color(0xffd2d7bd),RoundedCornerShape(8.dp,8.dp,11.dp,8.dp))
+                else->Modifier.background(if(selected)t.surface else t.ink,CircleShape)
+            }
+            Box(Modifier.clearAndSetSemantics{}.sizeIn(minWidth=23.dp,minHeight=23.dp).then(badge),contentAlignment=Alignment.Center) {
+                YText(label.substring(Character.offsetByCodePoints(label,label.length,-1)),13,color=if(t.id=="magazine"&&!selected)t.surface else t.ink,lineHeightMultiplier=1.2f)
+            }
+        }
+        YText(if(journal&&selected)"✓ $label"else label,t.type.body,color=if(selected&&!journal)t.surface else if(!enabled)t.muted else if(selected)t.accent else t.ink,lineHeightMultiplier=1.4f)
     }
 }
 @Composable private fun Modifier.minimumInteractiveComponentSize()=defaultMinSize(minWidth=40.dp,minHeight=40.dp).wrapContentHeight()
@@ -140,8 +171,8 @@ data class YMenuItem(val label:String,val tag:String,val danger:Boolean=false,va
                         items.forEachIndexed{index,item->
                             val row=if(objects)Modifier.padding(vertical=2.dp).background(if(item.danger)Color(0xfffbe9dc)else Color(0xfff6ead6),RoundedCornerShape(10.dp)).padding(horizontal=12.dp)
                                 else Modifier.drawBehind{if(index>0)drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=if(journal)paperDash()else null)}
-                            Box(Modifier.fillMaxWidth().testTag(item.tag).alpha(if(item.enabled)1f else .45f).clickable(enabled=item.enabled,role=Role.Button){open=false;item.onClick()}.then(row).heightIn(min=46.dp),contentAlignment=Alignment.CenterStart){
-                                YText(item.label,t.type.body+1,color=if(item.danger)t.danger else t.ink,lineHeightMultiplier=1.4f)
+                            Box(Modifier.fillMaxWidth().testTag(item.tag).clickable(enabled=item.enabled,role=Role.Button){open=false;item.onClick()}.then(row).heightIn(min=46.dp),contentAlignment=Alignment.CenterStart){
+                                YText(item.label,t.type.body+1,color=if(!item.enabled)t.muted else if(item.danger)t.danger else t.ink,lineHeightMultiplier=1.4f)
                             }
                         }
                     }
@@ -161,8 +192,8 @@ private class MenuPosition(private val margin:Int):PopupPositionProvider {
 /** Work in progress: a running ink rule, pencil hatching, beads on a tray. Null [fraction] means the length is unknown. */
 @Composable fun YProgress(modifier:Modifier=Modifier,fraction:Float?=null) {
     val t=LocalYohaku.current
-    val moving by rememberInfiniteTransition(label="progress").animateFloat(0f,1f,infiniteRepeatable(tween(1600,easing=LinearEasing)),label="progress")
-    val phase=if(fraction==null)moving else 0f
+    val phase=if(fraction==null)rememberInfiniteTransition(label="progress").animateFloat(
+        0f,1f,infiniteRepeatable(tween(1600,easing=LinearEasing)),label="progress").value else 0f
     val done=fraction?.coerceIn(0f,1f)
     Canvas(modifier.fillMaxWidth().height(if(t.id=="magazine")6.dp else 18.dp).testTag("progress").semantics{progressBarRangeInfo=done?.let{ProgressBarRangeInfo(it,0f..1f)}?:ProgressBarRangeInfo.Indeterminate}) {
         when(t.id) {
@@ -178,9 +209,11 @@ private class MenuPosition(private val margin:Int):PopupPositionProvider {
                 drawRoundRect(Color(0xffe3cda6),Offset(0f,size.height/2-1.dp.toPx()),Size(size.width,2.dp.toPx()),CornerRadius(1.dp.toPx()))
                 val lead=(phase*count).toInt()
                 repeat(count){i->
-                    val on=done?.let{i<count*it-.001f}?:(i==lead)
-                    drawCircle(Color(0x30906344),r,Offset(r+i*gap,size.height/2+1.5.dp.toPx()))
-                    drawCircle(if(on)Color(0xffb97550)else Color(0xfff1e0ba),r,Offset(r+i*gap,size.height/2))
+                    val fill=done?.let{(count*it-i).coerceIn(0f,1f)}?:if(i==lead)1f else 0f
+                    val bead=Offset(r+i*gap,size.height/2)
+                    drawCircle(Color(0x30906344),r,bead.copy(y=bead.y+1.5.dp.toPx()))
+                    if(fill<1f)drawCircle(Color(0xfff1e0ba),r,bead)
+                    if(fill>0f)clipRect(right=bead.x-r+2*r*fill){drawCircle(t.primaryFill,r,bead)}
                 }
             }
             else->{

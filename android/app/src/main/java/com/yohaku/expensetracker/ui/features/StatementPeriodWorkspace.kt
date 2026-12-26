@@ -112,9 +112,9 @@ internal class StatementPicker(val label:String,val selected:String,val options:
     if(requestBatch!=null && account!=null){
         val graph by vm.financialState.collectAsStateWithLifecycle()
         val source=evidence.reviews.find{it.batch.id==requestBatch}
-        var month by rememberSaveable(requestBatch){mutableStateOf(source?.file?.closingMonth(s.cardRules)?:period?.cardRequest?.originalPeriod)}
+        var month by rememberSaveable(requestBatch){mutableStateOf(source?.file?.closingMonth(s.cardRules)?:period?.cardRequest?.takeIf{it.sourceBatchId==requestBatch}?.originalPeriod)}
         if(month==null)YSheet(word("选择账期","照合期間を選択"),{requestBatch=null}){
-            periods.forEach{p->YRadioRow(periodTitle(p.start,p.end,LocalDate.now(vm.repository.clock).year),p==period,{
+            periods.forEach{p->YRadioRow(periodTitle(p.start,p.end,LocalDate.now(vm.repository.clock).year),false,{
                 month=statementCycles(account,s.cardRules).first{it.start==p.start}.closingMonth.toString()
             },Modifier.testTag("statement-request-period-${p.end}"))}
         }else graph?.let{FinancialRequestSheet(s,it,vm,account,requireNotNull(month),requestBatch,{requestBatch=null})}

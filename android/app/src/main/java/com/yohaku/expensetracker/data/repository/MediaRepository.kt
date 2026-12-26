@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.ReceiptItemsRecord
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -133,7 +134,8 @@ suspend fun LedgerRepository.importUri(context:Context,bookId:String,session:Str
     val source=mediaSource(context,uri)
     return importMediaResult(bookId,session,source.name,source.mime,receipt,preserveOriginal,replaceReceiptId,source.open)
 }
-data class PreparedMedia(val session:String,val attachments:List<String>,val receiptImages:List<String>)
+data class PreparedMedia(val session:String,val attachments:List<String>,val receiptImages:List<String>,
+    val documents:List<ReceiptItemDocumentEntity> = emptyList(),val transferItems:ReceiptItemsRecord?=null)
 internal suspend fun LedgerRepository.withMedia(change:PreparedLedgerChange,draft:EntryDraft):PreparedLedgerChange {
     if(!draft.mediaInitialized)return change
     val bookId=change.event.bookId
@@ -145,14 +147,16 @@ internal suspend fun LedgerRepository.withMedia(change:PreparedLedgerChange,draf
     val oldImages=owners.mapNotNull{dao.receipt(bookId,it)}.flatMap{dao.receiptImages(bookId,it.id,it.revision)}.map{it.fileId}.toSet()
     draft.attachmentIds.forEach{id->require(id in staged||id in existing);require(dao.file(bookId,id)!=null)}
     draft.receiptFileIds.forEach{id->require(id in staged||id in oldImages);require(dao.file(bookId,id)?.mime?.startsWith("image/")==true)}
-    return change.copy(media=PreparedMedia(draft.mediaSession,draft.attachmentIds,draft.receiptFileIds))
+    val documents=transferDocuments(change)
+    return change.copy(media=PreparedMedia(draft.mediaSession,draft.attachmentIds,draft.receiptFileIds,
+        documents,documents.combinedItems(draft.receiptFileIds)))
 }
 internal suspend fun LedgerRepository.writeMedia(bookId:String,eventId:String,media:PreparedMedia) {
     dao.clearAttachments(bookId,eventId)
     dao.putAttachments(media.attachments.map{AttachmentLinkEntity(bookId,eventId+":attachment:"+it,eventId,it)})
     val old=dao.receipt(bookId,eventId)
     val prior=old?.let{dao.receiptImages(bookId,it.id,it.revision).map{image->image.fileId}}.orEmpty()
-    if(prior!=media.receiptImages) {
+    if(prior!=media.receiptImages||old==null&&media.transferItems!=null) {
         val receipt=ReceiptEntity(bookId,old?.id?:id(),eventId,(old?.revision?:0)+1)
         dao.putReceipt(receipt)
         dao.putReceiptImages(media.receiptImages.mapIndexed{index,fileId->ReceiptImageEntity(bookId,receipt.id,receipt.revision,index,fileId)})

@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -25,12 +24,12 @@ internal fun Density.paperDash()=PathEffect.dashPathEffect(floatArrayOf(3.dp.toP
  * The pointer target reaches 13dp past the mark on every side. In a row that is tappable as a whole, put it at the end,
  * at least 14dp from the arrow or switch: right after the label it can land mid-row and swallow the row's own tap.
  */
-@Composable fun YInfo(topic:String,text:String,modifier:Modifier=Modifier) {
+@Composable fun YInfo(topic:String,text:String,modifier:Modifier=Modifier,secondary:Boolean=false) {
     var open by remember{mutableStateOf(false)}
     val label=word("${topic}说明","${topic}の説明")
     // Compose widens the pointer target to 48dp; the layout keeps the size of a text line.
     Box(modifier.size(22.dp).testTag("info-$topic").semantics{contentDescription=label}.clickable(role=Role.Button){open=true},contentAlignment=Alignment.Center) {
-        InfoMark()
+        InfoMark(secondary)
         if(open) {
             val density=LocalDensity.current
             val position=remember(density){with(density){InfoPosition(2.dp.roundToPx(),8.dp.roundToPx())}}
@@ -50,19 +49,21 @@ private class InfoPosition(private val gap:Int,private val margin:Int):PopupPosi
 }
 
 /** Editorial italic i in a hairline ring; a question circled by hand; a coat button. */
-@Composable private fun InfoMark() {
+@Composable private fun InfoMark(secondary:Boolean) {
     val t=LocalYohaku.current
     when(t.id) {
         "journal"->Box(Modifier.size(18.dp).rotate(4f).drawBehind{
             val w=size.width;val h=size.height
             val ring=Path().apply{moveTo(w*.62f,h*.06f);cubicTo(w*.2f,-h*.06f,-w*.08f,h*.34f,w*.06f,h*.66f);cubicTo(w*.22f,h*1.08f,w*.86f,h*1.06f,w*.96f,h*.56f);cubicTo(w*1.02f,h*.24f,w*.78f,h*.02f,w*.44f,h*.1f)}
             drawPath(ring,t.warm,style=Stroke(1.2.dp.toPx(),cap=StrokeCap.Round))
-        },contentAlignment=Alignment.Center){YText("?",13,Modifier.clearAndSetSemantics{},color=t.warm,lineHeightMultiplier=1f)}
-        "objects"->Box(Modifier.size(17.dp).drawBehind{
+        },contentAlignment=Alignment.Center){YIcon("question",Modifier.size(18.dp),t.warm,stroke=1.9f)}
+        "objects"->if(secondary)Box(Modifier.size(15.dp).border(1.dp,t.accent,CircleShape),contentAlignment=Alignment.Center){
+            YIcon("info-round",Modifier.size(15.dp),t.accent,stroke=2.4f)
+        }else Box(Modifier.size(17.dp).drawBehind{
             drawCircle(Color(0x40906344),center=center.copy(y=center.y+1.5.dp.toPx()))
-            drawCircle(Color(0xffb97550));drawCircle(Color(0xffd9a27c),radius=size.minDimension/2-2.5.dp.toPx(),style=Stroke(1.dp.toPx()))
-        },contentAlignment=Alignment.Center){YText("i",11,Modifier.clearAndSetSemantics{},color=Color(0xfffff6e3),bold=true,lineHeightMultiplier=1f)}
-        else->Box(Modifier.size(16.dp).border(1.dp,t.accent,CircleShape),contentAlignment=Alignment.Center){YText("i",11,Modifier.clearAndSetSemantics{},color=t.accent,fontStyle=FontStyle.Italic,lineHeightMultiplier=1f)}
+            drawCircle(t.primaryFill);drawCircle(Color(0xffd9a27c),radius=size.minDimension/2-2.5.dp.toPx(),style=Stroke(1.dp.toPx()))
+        },contentAlignment=Alignment.Center){YIcon("info-round",Modifier.size(17.dp),Color(0xfffff6e3),stroke=2.5f)}
+        else->Box(Modifier.size(16.dp).border(1.dp,t.accent,CircleShape),contentAlignment=Alignment.Center){YIcon("info-italic",Modifier.size(16.dp),t.accent,stroke=2f)}
     }
 }
 

@@ -38,13 +38,6 @@ import com.yohaku.expensetracker.ui.theme.*
             action=if(!canChangePlan)null else {{YButton(word("重新计算","再計算"),{onCalculate(plan.id)},Modifier.testTag("finance-recalculate-${plan.id}"),primary=true,enabled=!busy)}})
         if(plan.active) {
             FinancialPlanProgressView(s.financialPlanProgress(finance,plan,java.time.LocalDate.now(vm.repository.clock).toString(),stale),plan)
-            ThemeSection(word("全部期次","全回の予定"))
-            finance.bills.filter{it.planId==plan.id&&it.active}.sortedBy{it.number}.forEach{bill->
-                val outstanding=s.billOutstanding(bill)
-                FinancialPeriodRow(bill.number,bill.date,if(bill.hasUnknownPredictedFee())word("合计未知","合計不明")else Money(Currency.valueOf(plan.currency),if(outstanding.settled)bill.totalMinor else outstanding.totalMinor).display(),
-                    if(outstanding.settled)word("已付清","支払済み")else if(bill.confirmed)word("平台已确认","返済先が確定")else if(stale)word("待重算","再計算待ち")else word("预测","予測"),
-                    "finance-plan-period-${bill.id}",{onPeriod(bill.id)})
-            }
         }
         ThemeSection(word("计划操作","プランの操作"))
         if(canChangePlan)FinancialDirectoryRow("compare",word("更改付款方式","支払方法を変更"),"finance-compare-plan-${plan.id}"){onCompare(plan.id)}
@@ -54,14 +47,27 @@ import com.yohaku.expensetracker.ui.theme.*
         if(changes.isNotEmpty())FinancialFullDetails("plan-changes",word("变更记录","変更の記録"),word("${changes.size} 次","${changes.size} 件")) {
             changes.forEach{a->
                 val original=finance.plans.first{it.id==a.originalPlanId};val target=finance.plans.first{it.id==a.targetPlanId}
-                Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    YText(a.effectiveDate+" · "+financeLabel(original.mode)+" → "+financeLabel(target.mode),t.type.body,number=true)
+                val title=a.effectiveDate+" · "+financeLabel(original.mode)+" → "+financeLabel(target.mode)
+                val links:@Composable ()->Unit={
                     YActionRow {
                         YLink(word("原计划","元のプラン"),{onHistory(original.id)},arrow=true)
                         YLink(if(target.origin=="POOL_MEMBER")word("并入记录","統合の記録")else word("新计划","新しいプラン"),{onHistory(target.id)},Modifier.testTag("finance-arrangement-history-${a.id}"),arrow=true)
                         if(target !in outdated&&(target.origin!="POOL_RETAINED"||finance.reconciliationPool(target)!=null))YLink(word("重新核对","再確認"),{onReconcile(target.id)},Modifier.testTag("finance-reconcile-${target.id}"),arrow=true)
                     }
                 }
+                if(changes.size==1) {
+                    YText(title,t.type.body,number=true)
+                    links()
+                }else FinancialFullDetails("plan-change-${a.id}",title){links()}
+            }
+        }
+        if(plan.active) {
+            ThemeSection(word("全部账单","すべての請求"))
+            finance.bills.filter{it.planId==plan.id&&it.active}.sortedBy{it.number}.forEach{bill->
+                val outstanding=s.billOutstanding(bill)
+                FinancialPeriodRow(bill.number,bill.date,if(bill.hasUnknownPredictedFee())word("合计未知","合計不明")else Money(Currency.valueOf(plan.currency),if(outstanding.settled)bill.totalMinor else outstanding.totalMinor).display(),
+                    if(outstanding.settled)word("已付清","支払済み")else if(bill.confirmed)word("平台已确认","返済先が確定")else if(stale)word("待重算","再計算待ち")else word("预测","予測"),
+                    "finance-plan-period-${bill.id}",{onPeriod(bill.id)})
             }
         }
     }
@@ -90,7 +96,8 @@ import com.yohaku.expensetracker.ui.theme.*
             YText(s.accounts.firstOrNull{it.id==bill.paymentAccountId}?.name?:word("付款账户未确定","引落口座未定"),t.type.body,color=if(bill.paymentAccountId==null)t.warm else t.ink)
         }
         vm.repository.predictionIssue(s,finance,plan)?.takeUnless{it=="arrangement.parentReview"}?.let{ReviewWarning(confirmationReason(it),Modifier.testTag("period-stale-${bill.id}"))}
-        if(bill.confirmed&&bill.principalMinor==null)ReviewWarning(financialIssueName("plan.confirmedPrincipal"))
+        val missingPrincipal=bill.principalMinor==null&&(bill.confirmed||bill.date<today.toString()&&!bill.hasUnknownPredictedFee())
+        if(missingPrincipal)FinancialIssueRow("plan.confirmedPrincipal")
         summary.rows.firstOrNull{it.bill.id==bill.id}?.let{row->FinancialBillPayment(s,row,onPay,onPayment,"period",docked=true,onRecalculate=onRecalculate.takeIf{stale&&plan.active&&plan.termsJson!=null})}
         summary.currentRemainders(finance,bill.id).forEach{r->
             YLink(word("核对这笔","この予定を確認")+" · "+financialAmount(currency,r.principalMinor),{onReconcile(r.planId)},arrow=true)
@@ -101,15 +108,15 @@ import com.yohaku.expensetracker.ui.theme.*
                     .takeIf{plan.active&&(plan.origin=="POOL"||plan.origin!="POOL_RETAINED"&&finance.arrangements.none{it.originalPlanId==plan.id})},
                 YMenuItem(word("历史版本","過去の版"),"finance-plan-history-${plan.id}",enabled=!busy,onClick=onHistory)),Modifier.testTag("plan-more"))
         }) {
-            YButton(if(bill.confirmed)word("修改金额","金額を修正")else word("确认平台金额","返済先の金額を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
+            YButton(if(missingPrincipal)word("补填本金","元金を入力")else if(bill.confirmed)word("修改金额","金額を修正")else word("确认平台金额","返済先の金額を確定"),{onConfirm(bill.id)},Modifier.testTag("finance-confirm-bill-${bill.id}"),enabled=!busy)
             YLink(word("整个计划","プラン全体"),onPlan,Modifier.testTag("finance-period-plan-${plan.id}"),arrow=true)
         }
-        FinancialFullDetails("period-amounts-${bill.id}",word("金额组成","金額の内訳"),word("本金 ","元金 ")+amount(bill.principalMinor)+" · "+word("利息费用 ","利息・手数料 ")+amount(bill.feeMinor)) {
+        FinancialFullDetails("period-amounts-${bill.id}",word("金额构成","金額の内訳"),word("本金 ","元金 ")+amount(bill.principalMinor)+" · "+word("利息费用 ","利息・手数料 ")+amount(bill.feeMinor)) {
             val principal=if(current!=null&&basis!=null)periodPrincipal(bill,current,basis,historical)else null
             val paidOff=if(principal?.balanceOnDue==true)word("到期时的剩余本金","支払日時点の残り元金")else word("付完后的本金","支払後の元金")
             RecordFacts(listOfNotNull(word("本金","元金") to amount(bill.principalMinor),word("利息费用","利息・手数料") to amount(bill.feeMinor),
                 word("合计","合計") to (if(bill.hasUnknownPredictedFee())unknown else amount(bill.totalMinor)),
-                bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来预测","元の予測") to amount(it)+(bill.predictedDate?.takeIf{it!=bill.date}?.let{" · $it"}?:"")},
+                bill.predictedTotalMinor?.takeIf{bill.confirmed}?.let{word("原来预测","元の予測") to (if(basis?.additionalFeeUnknown==true)unknown else amount(it))+(bill.predictedDate?.takeIf{it!=bill.date}?.let{" · $it"}?:"")},
                 (word("已还本金","返済元金") to amount(outstanding.paidPrincipalMinor)).takeIf{outstanding.paidPrincipalMinor!=0L},
                 (word("已付息费","支払済みの利息・手数料") to amount(outstanding.paidFeeMinor)).takeIf{outstanding.paidFeeMinor!=0L},
                 paidOff to (basis?.let{(if(stale||manualReview)word("原预测 ","元の予測 ")else "≈ ")+amount(it.remainingPrincipalMinor)}?:word("未推算","未計算")),principal?.earlierFact(currency)),
@@ -119,7 +126,10 @@ import com.yohaku.expensetracker.ui.theme.*
             if(bill.confirmed||historical)current?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it,current,currency)}
         }
         val validate:@Composable ()->Unit={
-            if(bill.confirmed&&bill.ruleVersionId!=null&&bill.predictedTotalMinor!=null)YButton(word("检查规则是否算对","計算条件が合っているか確認"),{vm.execute{val result=vm.repository.validateFinancialRule(s.book.id,bill.id);vm.haptic(if(result.dateChanged||result.totalDifferenceMinor!=0L||result.principalDifferenceMinor!=0L||result.feeDifferenceMinor!=0L)Haptic.Warning else Haptic.Done)}},Modifier.testTag("finance-validate-bill-${bill.id}"),enabled=!busy)
+            if(bill.confirmed&&bill.ruleVersionId!=null&&bill.predictedTotalMinor!=null) {
+                if(bill.comparablePredictedTotal()==null)YText(word("原预测的手续费未知，无法核对账单合计","元の予測の手数料が不明なため、請求合計を照合できません"),t.type.body,color=t.warm)
+                else YButton(word("检查规则是否算对","計算条件が合っているか確認"),{vm.execute{val result=vm.repository.validateFinancialRule(s.book.id,bill.id);vm.haptic(if(result.dateChanged||result.totalDifferenceMinor!=0L||result.principalDifferenceMinor!=0L||result.feeDifferenceMinor!=0L)Haptic.Warning else Haptic.Done)}},Modifier.testTag("finance-validate-bill-${bill.id}"),enabled=!busy)
+            }
         }
         if(current!=null&&basis!=null)FinancialPredictionBasis(bill,current,finance,currency,vm,s,historical=historical){validate()}else validate()
         val poolSources=if(plan.origin=="POOL")poolInput(plan)?.facts?.sources.orEmpty().filter{it.principalMinor>0&&it.date<=bill.date}.mapNotNull{it.eventId}else emptyList()

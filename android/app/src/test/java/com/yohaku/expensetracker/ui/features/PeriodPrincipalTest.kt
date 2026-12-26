@@ -1,12 +1,37 @@
 package com.yohaku.expensetracker.ui.features
 
 import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.data.db.FinancialBillEntity
+import com.yohaku.expensetracker.domain.finance.FinancialCalculationBasis
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PeriodPrincipalTest {
     private fun period(total:String,principal:String="",fee:String="")=KnownBillDraft("2026-11-05",total,principal,fee)
     private fun List<KnownBillDraft>.split(planned:Long?,complete:Boolean?)=splits(Currency.JPY,planned,complete).map{it.principal}
+
+    @Test fun deferredPrincipalAloneCannotConfirmAZeroFee() {
+        val basis=FinancialCalculationBasis(emptyList(),0,emptyList(),additionalFeeUnknown=true)
+        val bill=FinancialBillEntity("book","bill","plan",1,"bank","rule","2026-11-05",1100,null,1100,
+            Json.encodeToString(basis),null,null,null,null,null)
+        val currency=Currency.JPY
+        val draft=bill.confirmationDraft(currency)
+        assertEquals("1100",draft.principal)
+        assertEquals("",draft.withConfirmationTotal(currency).total)
+        assertEquals(null,listOf(draft).splits(currency).single().fee)
+        assertEquals("1100",draft.copy(fee="0").withConfirmationTotal(currency).total)
+        assertEquals("1130",draft.copy(fee="30").withConfirmationTotal(currency).total)
+        assertEquals(30L,listOf(draft.copy(total="1130")).splits(currency).single().fee)
+    }
+
+    @Test fun monthlyCopiesRecoverTheOriginalDayAfterFebruary() {
+        val january=KnownBillDraft("2027-01-31","520",paymentAccountId="bank")
+        val batch=january.repeatMonthly(3)
+        assertEquals(listOf("2027-02-28","2027-03-31","2027-04-30"),batch.map{it.date})
+        assertEquals("2027-03-31",batch.first().repeatMonthly(1).single().date)
+    }
 
     @Test fun principalIsFilledInOnlyWhereTheOtherAmountsSettleIt() {
         // The amount less its interest, unless a principal was typed.

@@ -61,7 +61,7 @@ internal class NoActivityAdapter:LedgerAdapter() {
         val old=facts.previous
         require(old==null || scope.through==null || old.to<=scope.through){outside}
         val saved=run.ledger.confirmNoActivity(run.bookId,v.account,v.from,v.to,facts)
-        require(saved is StatementDeclarationResult.Saved){"区间内有分录、原件明细或疑点，请在手机核对 / 期間内の計上・原本明細・不明点を端末で照合してください"}
+        require(saved is StatementDeclarationResult.Saved){"区间内有分录、官方明细或疑点，请在手机核对 / 期間内の計上・公式明細・不明点を端末で照合してください"}
         val condition=buildJsonObject {
             put("interval",step.input);put("accountName",account.name);put("type",account.type);put("openingDate",account.openingDate)
             put("sources",encoded(facts.sourceTimes))

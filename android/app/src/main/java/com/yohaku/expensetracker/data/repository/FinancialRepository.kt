@@ -135,7 +135,7 @@ internal fun validateKnownBill(input:KnownBillInput) {
     LocalDate.parse(input.date)
     require(input.totalMinor>=0&&input.principalMinor?.let{it>=0}!=false&&input.feeMinor?.let{it>=0}!=false){"金额不能为负 / 金額は0以上にしてください"}
     if(input.principalMinor!=null&&input.feeMinor!=null)require(Math.addExact(input.principalMinor,input.feeMinor)==input.totalMinor){"本金与费用合计不符 / 元金と手数料の合計が一致しません"}
-    require(input.principalMinor?.let{it<=input.totalMinor}!=false&&input.feeMinor?.let{it<=input.totalMinor}!=false){"金额组成超过总额 / 内訳が合計を超えています"}
+    require(input.principalMinor?.let{it<=input.totalMinor}!=false&&input.feeMinor?.let{it<=input.totalMinor}!=false){"金额构成中的单项超过总额 / 金額の内訳に合計を超える項目があります"}
 }
 
 suspend fun LedgerRepository.previewManualFinancialPlan(bookId:String,input:ManualFinancialPlanInput):ManualFinancialPlanReview=db.withTransaction {
@@ -202,7 +202,7 @@ class BillConfirmationReview internal constructor(
             add(ConfirmationRetainedFact(change.id,"confirmation.poolPayment",change.effectiveDate,update.plan.name,change.setting.paymentMinor,update.plan.currency))
         }
     }.sortedWith(compareBy<ConfirmationRetainedFact>{it.date}.thenBy{it.id})
-    val totalDifferenceMinor:Long? get()=bill.predictedTotalMinor?.let{Math.subtractExact(bill.confirmedTotalMinor!!,it)}
+    val totalDifferenceMinor:Long? get()=bill.comparablePredictedTotal()?.let{Math.subtractExact(bill.confirmedTotalMinor!!,it)}
     val dateChanged:Boolean? get()=bill.predictedDate?.let{it!=bill.confirmedDate}
 }
 
@@ -253,22 +253,33 @@ suspend fun LedgerRepository.commitFinancialBillConfirmation(review:BillConfirma
     true
 }
 
+/** The stored forecast can be a principal-only estimate, even after the actual bill was confirmed. */
+internal fun FinancialBillEntity.comparablePredictedTotal()=predictedTotalMinor?.takeUnless{predictedFeeWasUnknown()}
+
 suspend fun LedgerRepository.validateFinancialRule(bookId:String,billId:String):FinancialRuleValidationEntity=db.withTransaction {
     val bill=db.financialDao().bill(bookId,billId)?:error("账单不存在 / 請求がありません")
     require(bill.confirmed&&bill.ruleVersionId!=null&&bill.predictedDate!=null&&bill.predictedTotalMinor!=null){"需要同一期的预测与确认账单 / 同じ回の予測と確定請求が必要です"}
+    val predicted=requireNotNull(bill.comparablePredictedTotal()){"原预测的手续费未知，无法核对账单合计 / 元の予測の手数料が不明なため、請求合計を照合できません"}
     val validation=FinancialRuleValidationEntity(bookId,id(),bill.ruleVersionId,bill.id,bill.revision,
         if(bill.confirmedPrincipalMinor!=null&&bill.predictedPrincipalMinor!=null)Math.subtractExact(bill.confirmedPrincipalMinor,bill.predictedPrincipalMinor)else null,
         if(bill.confirmedFeeMinor!=null&&bill.predictedFeeMinor!=null)Math.subtractExact(bill.confirmedFeeMinor,bill.predictedFeeMinor)else null,
-        Math.subtractExact(bill.confirmedTotalMinor!!,bill.predictedTotalMinor),bill.confirmedDate!=bill.predictedDate,clock.millis())
+        Math.subtractExact(bill.confirmedTotalMinor!!,predicted),bill.confirmedDate!=bill.predictedDate,clock.millis())
     db.financialDao().insertValidation(validation);validation
 }
 
 /** A later discrepancy or a changed bill invalidates an earlier passing comparison. */
 fun FinancialGraph.ruleValidationStatus(ruleId:String):String {
-    val checks=validations.filter{it.ruleVersionId==ruleId&&bills.any{b->b.id==it.billId&&b.revision==it.billRevision}}
-    if(checks.isEmpty())return "UNVERIFIED"
-    if(checks.any{it.dateChanged||it.totalDifferenceMinor!=0L||it.principalDifferenceMinor?.let{n->n!=0L}==true||it.feeDifferenceMinor?.let{n->n!=0L}==true})return "DIFFERENT"
-    return if(checks.all{it.principalDifferenceMinor==0L&&it.feeDifferenceMinor==0L})"VERIFIED" else "INCOMPLETE"
+    var status="UNVERIFIED"
+    for(check in validations.filter{it.ruleVersionId==ruleId}){
+        val bill=bills.firstOrNull{it.id==check.billId&&it.revision==check.billRevision}?:continue
+        if(check.dateChanged||check.principalDifferenceMinor?.let{it!=0L}==true)return "DIFFERENT"
+        // Older validation rows may have compared the actual total with just the predicted principal.
+        if(bill.comparablePredictedTotal()==null){status="INCOMPLETE";continue}
+        if(check.totalDifferenceMinor!=0L||check.feeDifferenceMinor?.let{it!=0L}==true)return "DIFFERENT"
+        if(check.principalDifferenceMinor==null||check.feeDifferenceMinor==null)status="INCOMPLETE"
+        else if(status=="UNVERIFIED")status="VERIFIED"
+    }
+    return status
 }
 
 internal enum class ComparedAmount { FEE, PRINCIPAL, TOTAL }
@@ -280,12 +291,9 @@ internal fun FinancialGraph.repeatedRuleDeviation(ruleId:String):RuleDeviation? 
     if(rule.technicalSources.none{it.source==TechnicalSource.SYSTEM_DEFAULT})return null
     fun difference(b:FinancialBillEntity,amount:ComparedAmount):Long? {
         val (actual,predicted)=when(amount){
-            ComparedAmount.FEE->b.confirmedFeeMinor to b.predictedFeeMinor
+            ComparedAmount.FEE->b.confirmedFeeMinor to b.predictedFeeMinor?.takeUnless{b.predictedFeeWasUnknown()}
             ComparedAmount.PRINCIPAL->b.confirmedPrincipalMinor to b.predictedPrincipalMinor
-            ComparedAmount.TOTAL->{
-                if(b.basisJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialCalculationBasis>(it).additionalFeeUnknown}==true)return null
-                b.confirmedTotalMinor to b.predictedTotalMinor
-            }
+            ComparedAmount.TOTAL->b.confirmedTotalMinor to b.comparablePredictedTotal()
         }
         return if(actual==null||predicted==null)null else actual-predicted
     }

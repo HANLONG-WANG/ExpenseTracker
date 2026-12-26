@@ -15,6 +15,7 @@ import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.finance.*
 import com.yohaku.expensetracker.domain.model.*
+import com.yohaku.expensetracker.ui.components.NoticeTone
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.YohakuTheme
 import kotlinx.serialization.encodeToString
@@ -30,6 +31,76 @@ import org.junit.runner.RunWith
 class FinancialDraftEditorsTest {
     @get:Rule(order=-2) val testPreferences=TestAppPreferencesRule()
     @get:Rule val ui=createComposeRule()
+    @Test fun poolDefaultsAreNotInputAndPartialAmountsSurviveSelection() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val db=Room.inMemoryDatabaseBuilder(instrumentation.targetContext,YohakuDatabase::class.java).build()
+        val repo=LedgerRepository(db,java.time.Clock.fixed(java.time.Instant.parse("2026-10-15T00:00:00Z"),java.time.ZoneId.of("Asia/Tokyo")))
+        val vm=AppViewModel(repo,testPreferences.preferences,testReferenceRates(testPreferences.preferences,repo.clock))
+        try {
+            fun yuan(n:Long)=Money(Currency.CNY,n)
+            val (s,f,payment)=runBlocking {
+                val b=repo.createBook("循环",Currency.CNY,startDate="2026-10-01")
+                val bank=repo.saveAccount(b,"银行",AccountType.BANK,Currency.CNY,yuan(0),"2026-10-01")
+                val loan=repo.saveAccount(b,"借入",AccountType.LOAN,Currency.CNY,yuan(0),"2026-10-01")
+                repo.commitFinancialLedger(repo.previewBorrowing(b,FinancialBorrowingInput(loan,"借入",FinanceMode.CREDIT_LINE,yuan(157752),"2026-10-08",bank,yuan(157752))))
+                val rule=FinancialRuleVersion("",b,loan,FinanceMode.CREDIT_LINE,"2026-10-01","Asia/Tokyo",BillingRule(31,true,1,5,bank),
+                    revolving=RevolvingRule(InterestRule("0",ChargeFrequency.DAILY,BalanceBasis.EVENT_BALANCE,true,true,365,ChargeRounding.PERIOD_TOTAL,"DOWN",FirstCharge.NORMAL),
+                        PaymentMethod.TOTAL_PAYMENT,20000,allocation=AllocationOrder.FEES_FIRST,automatic=true),limitRecovery=LimitRecovery.PAYMENT_DATE)
+                repo.commitFinancialRule(repo.previewFinancialRule(b,loan,rule))
+                val pay=FinancialRepaymentInput(bank,loan,yuan(1000),"2026-10-11",yuan(1000),yuan(1000),yuan(0),yuan(0),platformConfirmed=true,clearingDate="2026-10-11")
+                val id=requireNotNull(repo.commitFinancialLedger(repo.previewRepayment(b,pay)))
+                vm.preferences.select(b)
+                Triple(repo.snapshot(repo.dao.book(b)!!).first(),db.financialDao().graph(b).first()!!,id)
+            }
+            val loan=s.accounts.single{it.type==AccountType.LOAN.name}
+            val slot=FinancialDraftContext("POOL",loan.id).slot()
+            var look by mutableStateOf("magazine" to "zh")
+            var open by mutableStateOf(true)
+            ui.setContent{YohakuTheme(look.first,look.second){if(open)FinancialPoolEditor(s,loan,f,null,vm,{open=false})}}
+            fun waitForForm()=ui.waitUntil(10000){ui.onAllNodesWithTag("pool-opening").fetchSemanticsNodes().isNotEmpty()}
+            fun tap(tag:String) {
+                finishFinancialInputBeforeTap(ui,tag)
+                ui.onNodeWithTag(tag).performScrollTo().performClick()
+            }
+            waitForForm()
+            ui.onNodeWithTag("financial-draft-menu").assertDoesNotExist()
+            ui.onNodeWithTag("finance-flow-close").performClick()
+            ui.waitForIdle()
+            assertNull(runBlocking{db.financialDao().draft(s.book.id,slot)})
+            ui.runOnIdle{open=true}
+            waitForForm()
+            tap("pool-opening-none")
+            tap("pool-source-transaction")
+            ui.onNodeWithTag("pool-share-$payment-0").assertIsSelected()
+            tap("pool-share-$payment-1")
+            val field=ui.onNodeWithTag("field-属于循环的金额")
+            field.performScrollTo().performTextReplacement("0")
+            ui.onNodeWithTag("pool-preview").assertIsNotEnabled()
+            field.assertTextEquals("0").performTextInput(".50")
+            tap("pool-share-$payment-1")
+            field.assertTextEquals("0.50")
+            tap("pool-share-$payment-2")
+            tap("pool-share-$payment-1")
+            ui.onNodeWithTag("pool-preview").assertIsEnabled()
+            ui.onNodeWithTag("finance-flow-close").performClick()
+            ui.waitUntil(10000){vm.notice.value?.tone==NoticeTone.SUCCESS}
+            assertNotNull(runBlocking{db.financialDao().draft(s.book.id,slot)})
+            ui.runOnIdle{open=true}
+            waitForForm()
+            field.assertTextEquals("0.50")
+            for(pair in testLooks(this)) {
+                ui.runOnIdle{look=pair}
+                ui.onNodeWithTag("record-fact-2").performScrollTo()
+                ui.onNodeWithText(yuan(157752).display()).assertIsDisplayed()
+                if(visualEnabled()) {
+                    instrumentation.uiAutomation.waitForIdle(350,5000)
+                    val dir=java.io.File(instrumentation.targetContext.filesDir,"verification/pool").apply{mkdirs()}
+                    java.io.File(dir,"${pair.first}-${pair.second}-partial.png").outputStream().use{instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+                }
+            }
+        }finally{vm.viewModelScope.cancel();db.close()}
+    }
+
     @Test fun everyFinancialEditorRestoresItsOwnUnfinishedInputAndDiscardDoesNotChangeFormalFacts() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
@@ -57,7 +128,7 @@ class FinancialDraftEditorsTest {
                     "MANUAL"->ManualFinancialPlanEditor(s,loan,vm,close,s.contracts.single())
                     "PREDICTION"->FinancialPredictionEditor(s,loan,f,null,vm,close,s.contracts.single())
                     "POOL"->FinancialPoolEditor(s,a,f,null,vm,close)
-                    "ARRANGEMENT"->FinancialArrangementEditor(s,a,f,plan,vm,close,{},{})
+                    "ARRANGEMENT"->FinancialArrangementEditor(s,a,f,plan,vm,close,{},{},{})
                     "BORROW"->FinancialBorrowingEditor(s,loan,vm,close)
                     "RESTORE"->FinancialRepaymentEditor(s,a,f,vm,close,resume=resume)
                     "REPAY"->FinancialRepaymentEditor(s,a,f,vm,close)
@@ -87,6 +158,12 @@ class FinancialDraftEditorsTest {
                 ui.waitUntil(10000){ui.onAllNodesWithTag("field-$label").fetchSemanticsNodes().isNotEmpty()}
                 field.assertTextEquals("1234.")
                 if(kind=="PREDICTION")ui.onNodeWithTag("prediction-current-arrangement").assertIsNotSelected()
+                if(kind=="BORROW") {
+                    ui.onNodeWithTag("borrow-pool-rules").performScrollTo().performClick()
+                    ui.waitUntil(10000){ui.onAllNodesWithTag("finance-rule-preview").fetchSemanticsNodes().isNotEmpty()}
+                    ui.onNodeWithTag("finance-flow-close").performClick()
+                    field.assertTextEquals("1234.")
+                }
                 if(kind=="REPAY") {
                     ui.onNodeWithTag("repay-basis-1").assertIsSelected()
                     ui.onNodeWithTag("field-返済先の実受取額 · JPY").assertTextEquals("1200")

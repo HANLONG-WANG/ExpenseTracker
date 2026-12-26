@@ -28,7 +28,7 @@ import java.time.*
                 original.bills.forEach{bill->YText(bill.date+" · "+Money(currency,bill.totalMinor).display(),t.type.label,number=true)}
                 if(original.bills.isEmpty())YText(word("当时没有待付","当時の未払いはありません"),t.type.label,color=t.muted)
             }
-            ordered.transfers.forEach{row->FinancialTime(Instant.parse(row.appliedAt),ZoneId.of(row.zoneId),"batch-${row.id}",record=true)}
+            ordered.transfers.forEach{row->FinancialTime(Instant.parse(row.appliedAt),ZoneId.of(row.zoneId),"batch-${row.id}",label=word("办理时间","手続き日時"))}
         }
     }
 }

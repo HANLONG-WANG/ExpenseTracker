@@ -141,7 +141,7 @@ internal class InteractiveAdapter(private val action:String):CommandAdapter {
             draft.merchantId?.let{id->require(s.merchants.any{it.id==id&&it.active})}
             encoded(draft).jsonObject
         }else if(action=="STATEMENT_EXPORT") {
-            val batch=run.ledger.db.fileWorkflowDao().statement(run.bookId,commandJson.decodeFromJsonElement<StatementExportInput>(step.input).batch)?:error("流水批次不存在 / 明細バッチがありません")
+            val batch=run.ledger.db.fileWorkflowDao().statement(run.bookId,commandJson.decodeFromJsonElement<StatementExportInput>(step.input).batch)?:error("官方明细不存在 / 公式明細がありません")
             buildJsonObject{put("content",batch.originalJson);put("name","yohaku-statement.json");put("mime","application/json")}
         }else if(action=="RESULT_EXPORT") {
             val plan=requireNotNull(run.ledger.db.commandDao().plan(run.planId))

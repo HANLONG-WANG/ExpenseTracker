@@ -28,15 +28,19 @@ import java.time.LocalDate
 internal class ReferenceRateState(private val service:ReferenceRates,private val from:Currency,private val to:Currency,private val date:String,private val scope:CoroutineScope,private val onFailure:()->Unit) {
     var result by mutableStateOf<ReferenceRateResult?>(null);private set
     var loading by mutableStateOf(false);private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Exception?>(null);private set
     suspend fun load(force:Boolean) {
         loading=true;error=null
-        try{result=service.lookup(from,to,LocalDate.parse(date),force);if(force&&result?.failure!=null&&result?.failure!="AUTO_DISABLED")onFailure()}catch(e:IOException){error=e.message;if(force)onFailure()}
+        try{result=service.lookup(from,to,LocalDate.parse(date),force);if(force&&result?.failure!=null&&result?.failure!="AUTO_DISABLED")onFailure()}catch(e:IOException){error=e;if(force)onFailure()}
         finally{loading=false}
     }
     fun refresh(){scope.launch{load(true)}}
-    fun use(apply:(ReferenceRateSnapshot)->Unit) {
-        try{apply(requireNotNull(result?.rate));error=null}catch(e:IllegalArgumentException){error=e.message;onFailure()}catch(e:IllegalStateException){error=e.message;onFailure()}catch(e:ArithmeticException){error=e.message;onFailure()}
+    fun use(automatic:Boolean=false,apply:(ReferenceRateSnapshot)->Unit) {
+        error=try{apply(requireNotNull(result?.rate));null}
+        catch(e:IllegalArgumentException){e}
+        catch(e:IllegalStateException){e}
+        catch(e:ArithmeticException){e}
+        if(!automatic&&error!=null)onFailure()
     }
 }
 @Composable internal fun rememberReferenceRate(service:ReferenceRates,from:Currency,to:Currency,date:String,autoKey:Any?=null,onAuto:((ReferenceRateSnapshot)->Unit)?=null):ReferenceRateState {
@@ -45,18 +49,33 @@ internal class ReferenceRateState(private val service:ReferenceRates,private val
     val resultHaptic=LocalResultHaptic.current
     val state=remember(service,from,to,date){ReferenceRateState(service,from,to,date,scope){resultHaptic(Haptic.Error)}}
     LaunchedEffect(state,automatic){state.load(false)}
-    LaunchedEffect(state,state.result,autoKey,automatic){state.result?.takeIf{automatic&&it.automatic}?.rate?.let{onAuto?.invoke(it)}}
+    LaunchedEffect(state,state.result,autoKey,automatic){
+        if(onAuto!=null&&automatic&&state.result?.automatic==true&&state.result?.rate!=null)state.use(automatic=true,apply=onAuto)
+    }
     return state
 }
 /** What went wrong in one line; the technical reason stays behind the mark. */
 @Composable private fun ReferenceRateProblems(state:ReferenceRateState) {
     val warm=LocalYohaku.current.warm
     state.result?.failure?.takeIf{it!="AUTO_DISABLED"}?.let{failure->Row(verticalAlignment=Alignment.CenterVertically) {
-        val shown=state.result?.rate?.date?.let(::rateDay)
-        YText(if(shown!=null)word("更新失败，显示的是 $shown 的汇率","更新できません。$shown のレートを表示中")else word("更新失败","更新できません"),12,Modifier.weight(1f,false).testTag("rate-failure"),color=warm,lineHeightMultiplier=1.4f)
-        YInfo(word("更新失败","更新エラー"),when{failure.startsWith("HTTP_")->word("汇率服务返回 ","レートサービスの応答：")+failure.replace('_',' ');failure=="INVALID_RESPONSE"->word("汇率服务返回的资料无效。","レートサービスの応答が無効です。");else->word("网络不可用。","ネットワーク未接続です。")})
+        val cause=when {
+            failure.startsWith("HTTP_")->word("汇率服务暂不可用","レートサービスが利用できません")
+            failure=="INVALID_RESPONSE"->word("汇率数据无效","レートのデータが無効です")
+            else->word("网络不可用","ネットワークに接続できません")
+        }
+        YText(word("更新失败，","更新できません。")+cause,12,Modifier.weight(1f,false).testTag("rate-failure"),color=warm,lineHeightMultiplier=1.4f)
+        if(failure.startsWith("HTTP_"))YInfo(word("技术详情","技術情報"),failure.replace('_',' '))
     }}
-    state.error?.let{YText(bilingual(it),12,color=warm)}
+    state.error?.let{error->
+        val message=error.message?:error.javaClass.simpleName
+        val reason=if(error is IOException)word("汇率更新失败","レートを更新できません")
+            else errorReason(message,LocalLanguage.current)?:word("无法按此汇率换算","このレートでは換算できません")
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            YText(reason,12,Modifier.weight(1f,false),color=warm)
+            val detail=if(error is IOException)message else errorDetails(message)
+            detail?.let{YInfo(word("技术详情","技術情報"),it)}
+        }
+    }
 }
 internal fun rateDay(date:String)=date.drop(5).replace('-','/')
 @Composable private fun referenceRateInfo(provider:String?)=word("参考汇率来自 Frankfurter${provider?.let{"（$it）"}.orEmpty()}，只用于估算；刷新不会改动已确认的金额。","参考レートは Frankfurter${provider?.let{"（$it）"}.orEmpty()} の見積もり用です。更新しても確認済みの金額は変わりません。")

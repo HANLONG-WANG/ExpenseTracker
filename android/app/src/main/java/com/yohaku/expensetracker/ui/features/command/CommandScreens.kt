@@ -61,7 +61,7 @@ private fun planDay(at:Long):String {
 @Composable internal fun undoObjectType(table:String)=when(table) {
     "financial_requests"->word("本期扣款信息的修改","引落情報の変更")
     "statement_no_activity"->word("无交易确认","取引なしの確認")
-    "statement_batches"->word("流水明细","取引明細")
+    "statement_batches"->word("官方明细","公式明細")
     "balance_observations"->word("实际余额记录","実際の残高の記録")
     "receipt_item_documents"->word("商品明细","商品明細");"analysis_preferences"->word("分析设置","分析項目");"attachment_links"->word("记录附件关系","記録の添付関係");"receipts"->word("小票归属","レシートの帰属");"receipt_images"->word("小票图片关系","レシート画像の関連");
     "activities"->word("活动","シーン");"activity_reserves"->word("预留","確保");"recurrences"->word("固定支出","固定費");"occurrences"->word("固定支出期次","固定費の予定");"expected_incomes"->word("预计收入","収入予定");"treats"->word("请客记录","ごちそう記録");"activity_budgets"->word("活动分类预算","シーンのカテゴリ予算");"activity_participants"->word("活动参与关系","シーンの参加関係");"book_features"->word("活动模式设置","シーンモード設定");"treat_allocations"->word("请客份额","ごちそうの取り分");"reserve_uses"->word("预留使用关系","確保の使用関係");"draft_media"->word("草稿暂存附件关系","下書きの添付関係");
@@ -95,5 +95,5 @@ private fun planDay(at:Long):String {
 @Composable internal fun commandIssue(text:String)=when(text){"previousStep.incomplete"->word("前一步缺资料，这一步还没有试算","前のステップの情報不足により、まだ試算できません");else->when {
     text.startsWith("limit.")->limitLabel(text)
     text in setOf("REVOLVING_OCCURRENCE_UNCOVERED","PAYMENT_ACCOUNT_INACTIVE","INCOME_RECEIPT_CHANGED","REFERENCE_CONVERSION","FEE_PENDING","PRINCIPAL_SPLIT_PENDING","AWAITING_ACTUAL_REQUEST","PREVIOUS_ESTIMATE","STALE_PLAN","PENDING_POSTING","DEBT_PAYMENT_UNSCHEDULED","PAYMENT_ACCOUNT_REQUIRED","RESERVE_ACCOUNT_REQUIRED","UNKNOWN_CONVERSION","PENDING_CLEARING_AMOUNT","PENDING_CLEARING")->cashIssue(text)
-    else->financialIssueName(text)
+    else->financialIssueTitle(text)
 }}

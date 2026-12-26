@@ -3,6 +3,10 @@ package com.yohaku.expensetracker.ui.features.command
 import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.BookSnapshot
+import com.yohaku.expensetracker.data.repository.budgetPace
+import com.yohaku.expensetracker.domain.currency.ReferenceRateSnapshot
+import com.yohaku.expensetracker.domain.model.Currency
+import java.time.LocalDate
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,6 +26,41 @@ class CommandMoneyFactsTest {
         val value=facts.getValue(path)
         assertEquals(path,currency,value.second)
         assertEquals(path,text,commandMoneyDisplay(value))
+    }
+
+    @Test fun onlyChangedConvertedAmountsShowTheirOwnRate() {
+        val quote="""{"base":"USD","quote":"JPY","rate":"150","date":"2026-11-01","fetchedAt":"2026-11-02"}"""
+        val detail=j("""{"settlement":{"expectedAccountCurrency":"JPY","expectedAccountMinor":300,"referenceRatesJson":[$quote]}}""")
+        val entry=ObjectEffect("entryDetails","entry",JsonNull,detail)
+        val projected=j("""{"periods":[{"item":{"name":"家賃","sourceId":"rent","accountDeltaMinor":-1500,"referenceRate":$quote}}]}""")
+        val forecast=ObjectEffect("cashForecast","bank",projected,JsonObject(projected.jsonObject+("firstGapMinor" to JsonPrimitive(100))))
+        val estimate=commandEstimates(listOf(entry,forecast),"CNY").single()
+        assertEquals("¥300",estimate.amount.display())
+        assertEquals("150",estimate.rate.rate)
+    }
+
+    @Test fun budgetOnlyConversionKeepsTheQuoteForTheFixedPayment() {
+        val quote=ReferenceRateSnapshot(Currency.USD,Currency.JPY,"150","2026-11-01","2026-11-02")
+        val payment=OccurrenceEntity("book","rent","rule","2026-11-08","家賃","funds","c","USD",1000,null,false)
+        val book=snapshot.copy(book=snapshot.book.copy(currency="JPY"),occurrences=listOf(payment))
+        val pace=book.budgetPace(LocalDate.parse("2026-11-02"),referenceRates=listOf(quote))
+        val effect=ObjectEffect("budgetForecast","2026-11",buildJsonObject{put("pace",encoded(pace))},
+            buildJsonObject{put("pace",encoded(pace.copy(actualSpentMinor=1000)))})
+        val estimate=commandEstimates(listOf(effect),"JPY").single()
+        assertEquals("¥1,500",estimate.amount.display())
+        assertEquals(quote,estimate.rate)
+    }
+
+    @Test fun deferredBillKeepsKnownPrincipalAndActualTotalButNoForecastTotal() {
+        val pending=j("""{"currency":"JPY","confirmed":false,"predictedPrincipalMinor":1100,"predictedFeeMinor":null,"predictedTotalMinor":1100,"basisJson":{"additionalFeeUnknown":true}}""").jsonObject
+        val confirmed=JsonObject(pending+mapOf("confirmed" to JsonPrimitive(true),"confirmedTotalMinor" to JsonPrimitive(1130)))
+        assertEquals(JsonNull,pending.commandBillTotal())
+        assertEquals(JsonPrimitive(1130),confirmed.commandBillTotal())
+        assertTrue(commandSummaryChanged(ObjectEffect("bill","id",pending,JsonObject(pending-"basisJson"))))
+        val facts=flatten(confirmed)
+        assertEquals(JsonNull,facts.getValue("predictedTotalMinor").first)
+        assertMoney(facts,"predictedPrincipalMinor","JPY","¥1,100")
+        assertMoney(facts,"confirmedTotalMinor","JPY","¥1,130")
     }
 
     @Test fun summaryUsesEachSideCurrency() {

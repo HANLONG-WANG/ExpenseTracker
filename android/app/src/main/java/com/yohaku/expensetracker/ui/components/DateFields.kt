@@ -69,7 +69,7 @@ data class YDateSelection(val group:String,val field:String)
     }
 }
 
-@Composable private fun FieldCalendar(field:YDateField,onDate:(String,String)->Unit,onClose:()->Unit) {
+@Composable internal fun FieldCalendar(field:YDateField,onDate:(String,String)->Unit,onClose:()->Unit) {
     val owner=field.id
     val raw=field.value
     val selected=LocalDate.parse(raw.substringBefore("T"))
@@ -106,7 +106,7 @@ data class YDateSelection(val group:String,val field:String)
     Column(modifier.semantics{stateDescription=state}.clickable(role=Role.Button,onClick=onClick),verticalArrangement=Arrangement.spacedBy(if(journal)6.dp else if(objects)9.dp else 10.dp)) {
         FieldLabel(label,inkMark=true)
         val shape=RoundedCornerShape(if(objects)13.dp else 0.dp)
-        val frame=if(objects)Modifier.background(Color(0xfff7efdf),shape).border(if(open)2.dp else 1.dp,if(open)Color(0xffb97550) else Color(0xffe7d7bc),shape) else Modifier.drawBehind{
+        val frame=if(objects)Modifier.background(Color(0xfff7efdf),shape).border(if(open)2.dp else 1.dp,if(open)t.primaryFill else Color(0xffe7d7bc),shape) else Modifier.drawBehind{
             if(open)drawRect(if(journal)Color(0x55dce2d2) else t.soft)
             val stroke=if(open)2.dp.toPx() else 1.dp.toPx()
             drawLine(if(journal)if(open)t.warm else t.accent else if(open)t.accent else t.ink,Offset(0f,this.size.height-stroke/2),Offset(this.size.width,this.size.height-stroke/2),stroke)
@@ -116,7 +116,7 @@ data class YDateSelection(val group:String,val field:String)
                 YText(value,size,Modifier.weight(1f),lineHeightMultiplier=line/size,cssLineBox=true)
             }
             Box(Modifier.align(Alignment.TopEnd).offset(x=(-5).dp,y=9.dp).size(28.dp,29.dp).testTag("date-icon-"+label).then(if(objects)Modifier.background(Color(0xffe4cbaa),RoundedCornerShape(8.dp)) else Modifier),contentAlignment=Alignment.Center){
-                YIcon(if(objects)"calendar"else "life",Modifier.size(17.dp),if(objects)Color(0xffb08b5c) else t.ink)
+                YIcon(if(objects)"calendar"else "life",Modifier.size(17.dp),if(objects)t.muted else t.ink)
             }
             if(objects)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-13).dp,y=(-6).dp).size(13.dp,3.dp).background(Color(0xffe5d4ba),RoundedCornerShape(5.dp)))
         }

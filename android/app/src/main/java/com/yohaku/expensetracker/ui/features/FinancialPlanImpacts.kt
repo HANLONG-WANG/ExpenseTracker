@@ -11,7 +11,7 @@ import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable internal fun FinancialLedgerPlanImpacts(r:FinancialLedgerReview) {
+@Composable internal fun FinancialLedgerPlanImpacts(r:FinancialLedgerReview,vm:AppViewModel,local:FinancialIssueActions) {
     if(r.planImpacts.isEmpty())return
     if(r.repaymentInput==null)ThemeSection(word("对还款计划的影响","返済プランへの影響"))
     r.planImpacts.forEach{impact->FinancialReviewSection(impact.original.name,Modifier.testTag("finance-plan-impact-${impact.original.id}")) {
@@ -28,9 +28,10 @@ import com.yohaku.expensetracker.ui.theme.*
         RecordFacts(listOfNotNull(word("待付合计","未払合計") to (amount(total(before,r.before.ledger))+" → "+amount(total(after,r.after))),
             (word("待付利息费用","未払いの利息・手数料") to (amount(fees(before,r.before.ledger))+" → "+amount(fees(after,r.after)))).takeIf{fees(before,r.before.ledger)!=fees(after,r.after)}))
         if(impact.updatesPrediction)YText(word("预测同时更新","予測も同時に更新"),LocalYohaku.current.type.label,color=LocalYohaku.current.accent)
-        impact.issue?.let{YText(planImpactIssue(it),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)}
+        val actions=forecastIssueActions(r.before,impact.original.id,vm,local){vm.financialLedgerReview.value=null}
+        impact.issue?.let{FinancialIssueRow(it.name,planImpactIssue(it),warning=false,onFix=actions(it.name))}
         when(val result=impact.forecast?.calculation) {
-            is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("此计划暂不能自动重算","この予定は自動再計算できません"))
+            is Calculation.Incomplete->FinancialReadiness(RuleReadiness.Incomplete(result.fields),word("此计划暂不能自动重算","この予定は自動再計算できません"),actions)
             is Calculation.Unsupported->FinancialCalculationResult(result,currency,compact=true)
             is Calculation.CannotSettle->FinancialCalculationResult(result,currency,compact=true)
             else->Unit
@@ -50,14 +51,45 @@ import com.yohaku.expensetracker.ui.theme.*
 }
 
 @Composable internal fun planImpactIssue(issue:FinancialPlanImpactIssue)=when(issue) {
-    FinancialPlanImpactIssue.POOL_OPENING_CHANGED->word("账户的期初日期或金额变了，请重新计算循环还款计划","口座の期首日または金額が変わりました。リボ・循環返済プランを再計算してください")
-    FinancialPlanImpactIssue.RETAINED_POOL->word("这份账单已归入循环还款计划，金额不变，由循环计划更新预测","この請求はリボ・循環返済プランに集約済みです。金額はそのままで、予測は循環プランで更新します")
-    FinancialPlanImpactIssue.RETAINED_ARRANGEMENT->word("这是更改付款方式后保留的部分，按原账单核对","支払方法の変更後に残した分です。元の請求で確認します")
-    FinancialPlanImpactIssue.MANUAL->word("各期金额由你手动填写，不会自动重算","各回の金額は手入力のため、自動では再計算しません")
-    FinancialPlanImpactIssue.SOURCE_CHANGED->word("原消费或借入有修改，请重新计算这份计划","元の利用・借入が変わりました。このプランを再計算してください")
-    FinancialPlanImpactIssue.SOURCE_REMOVED->word("原消费或借入已在回收站，这份计划仍保留","元の利用・借入はごみ箱にあります。このプランは残っています")
-    FinancialPlanImpactIssue.ACCOUNT_INACTIVE->word("计划所在账户已停用","プランの口座が停止中です")
-    FinancialPlanImpactIssue.PAYMENT_ACCOUNT->word("付款账户已停用，请换一个付款账户","引落口座が停止中です。別の口座を選んでください")
-    FinancialPlanImpactIssue.OPENING_PRINCIPAL->word("期初欠款或其他计划占用的本金变了，请核对这份计划的本金","期首残債または他のプランの元金が変わりました。このプランの元金を確認してください")
-    FinancialPlanImpactIssue.CONTRACT_PRINCIPAL->word("合同本金和计划本金不一致，请核对","契約元金とプランの元金が一致しません。確認してください")
+    FinancialPlanImpactIssue.POOL_OPENING_CHANGED->word("期初日期或金额已变","期首日・金額が変更済み")
+    FinancialPlanImpactIssue.RETAINED_POOL->word("已归入循环计划，金额不变","リボに統合済み・金額変更なし")
+    FinancialPlanImpactIssue.RETAINED_ARRANGEMENT->word("仍按原账单核对","元の請求で照合")
+    FinancialPlanImpactIssue.MANUAL->word("手动计划不自动重算","手動プランは自動再計算なし")
+    FinancialPlanImpactIssue.SOURCE_CHANGED->financialIssueTitle("plan.sourceChanged")
+    FinancialPlanImpactIssue.SOURCE_REMOVED->word("原记录在回收站，计划保留","元の記録はごみ箱・プランは維持")
+    FinancialPlanImpactIssue.ACCOUNT_INACTIVE->word("计划所在账户已停用","プランの口座が停止中")
+    FinancialPlanImpactIssue.PAYMENT_ACCOUNT->financialIssueTitle("pool.paymentAccount")
+    FinancialPlanImpactIssue.OPENING_PRINCIPAL->word("可用期初本金已变","利用可能な期首元金が変更済み")
+    FinancialPlanImpactIssue.CONTRACT_PRINCIPAL->word("合同与计划本金不符","契約とプランの元金が不一致")
+}
+
+/** A forecast may include an unsaved payment or reconciliation. Only edit the saved plan,
+ * bill or rule, and return to the draft so the parent must preview its changes again. */
+@Composable internal fun forecastIssueActions(
+    before:FinancialReviewState,planId:String,vm:AppViewModel,local:FinancialIssueActions,onReturn:()->Unit
+):FinancialIssueActions {
+    val s=before.ledger
+    val f=before.finance
+    val plan=f.plans.firstOrNull{it.id==planId&&it.active}?:return local
+    val account=s.accounts.first{it.id==plan.accountId}
+    val input=remember(plan.termsJson){plan.termsJson?.let{vm.repository.json.decodeFromString<FinancialPredictionInput>(it)}}
+    val unknown=f.bills.firstOrNull{it.planId==plan.id&&it.active&&it.principalMinor==null}
+    var editor by rememberSaveable(planId){mutableStateOf<String?>(null)}
+    val close={editor=null;onReturn()}
+    when(editor){
+        "bill"->if(unknown!=null)FinancialBillConfirmationEditor(s,account.id,unknown,Currency.valueOf(account.currency),vm,close)
+        "rule"->if(input!=null)PoolRuleEditor(s,account,f,input.mode,input.terms.agreementDate,vm,close)
+        "plan"->if(plan.origin=="POOL")FinancialPoolEditor(s,account,f,plan,vm,close)
+            else FinancialPredictionEditor(s,account,f,plan,vm,close)
+    }
+    return {code->
+        local(code)?:when {
+            code=="plan.confirmedPrincipal"||code=="plan.overduePrincipal"->unknown?.let{ {editor="bill"} }
+            input==null->null
+            code.substringBefore('.') in setOf("rule","interest","revolving","installment","loan","billing")||code=="prediction.cannotSettle"->{ {editor="rule"} }
+            code in setOf("arrangement.refreshOriginal","PAYMENT_ACCOUNT","POOL_OPENING_CHANGED","OPENING_PRINCIPAL","CONTRACT_PRINCIPAL","SOURCE_CHANGED")||
+                code.startsWith("pool.")||code.startsWith("plan.")||code.startsWith("prediction.")->{ {editor="plan"} }
+            else->null
+        }
+    }
 }

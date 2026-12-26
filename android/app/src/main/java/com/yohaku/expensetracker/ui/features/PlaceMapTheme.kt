@@ -14,11 +14,11 @@ private class MapPaper(val bg:String,val landuse:String,val park:String,val wood
 private fun paper(themeId:String)=when(themeId) {
     // Printed city plate: near-monochrome greens, hairline casings, icons pushed back.
     "journal"->MapPaper("#f1e8d5","#ece2cc","#e0e2c6","#d9dcbc","#cfdad8","#b4c6c9","#e8dcc3","#d4cbb5","#faf5e7","#fbf1d8","#d4cbb5","#c4b393",
-        "#bdb29a","#898679","#354d61","#898679","#f1e8d5","#3b5b70",.7f)
+        "#bdb29a","#898679","#354d61","#666355","#f1e8d5","#3b5b70",.7f)
     "objects"->MapPaper("#faf1e5","#f6ead8","#dcebcf","#cfe4c1","#c9e2ec","#b2d5e3","#f3dcc6","#e9cfb3","#fffcf5","#ffe9c2","#e9d8be","#e2bf90",
-        "#d8c4ad","#9c8976","#634b3b","#9c8976","#fffcf5","#ae6246",1f)
+        "#d8c4ad","#9c8976","#634b3b","#765e4b","#fffcf5","#90502e",1f)
     else->MapPaper("#f7f7ef","#f0f0e6","#e3e9da","#dce4d2","#d6ded8","#c2cec6","#ebebe1","#d2dacc","#fffef8","#fffef8","#d6dccf","#b4beb0",
-        "#c8cfc3","#9aa595","#263d32","#788577","#f7f7ef","#355b43",.5f)
+        "#c8cfc3","#9aa595","#263d32","#5b6b5c","#f7f7ef","#355b43",.5f)
 }
 
 private val majorRoad=Regex("motorway|trunk|primary|secondary|link")

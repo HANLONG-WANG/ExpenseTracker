@@ -33,14 +33,35 @@ import com.yohaku.expensetracker.ui.theme.*
     val journal=t.id=="journal";val objects=t.id=="objects"
     val body:@Composable ColumnScope.()->Unit={
         pair()
-        if(rate!=null)Row(Modifier.fillMaxWidth().testTag("rate-board-value").clearAndSetSemantics{contentDescription="1 ${from.name} = $rate ${to.name}"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(objects)Coin(from,Color(0xffd9a441))else YText("1 ${from.name} =",if(journal)17 else 14,color=t.muted,number=true,lineHeightMultiplier=1.3f)
-            if(objects)YText("=",18,color=t.muted,lineHeightMultiplier=1.2f)
-            BasicText(rate,Modifier.weight(1f).then(if(journal)Modifier.drawBehind{
-                drawOval(t.warm.copy(alpha=.7f),Offset(-8.dp.toPx(),0f),Size(size.width+12.dp.toPx(),size.height),style=Stroke(1.4.dp.toPx()))
-            }else Modifier),maxLines=1,style=TextStyle(color=if(journal||objects)t.accent else t.ink,fontFamily=t.number,fontSize=t.type.number.sp,letterSpacing=(-1).sp,fontWeight=if(objects)FontWeight.Medium else FontWeight.Normal),
-                autoSize=TextAutoSize.StepBased(minFontSize=18.sp,maxFontSize=t.type.number.sp,stepSize=1.sp))
-            if(objects)Coin(to,Color(0xffa9b18a))else YText(to.name,if(journal)17 else 14,color=t.muted,number=true,lineHeightMultiplier=1.3f)
+        if(rate!=null) {
+            val row=Modifier.fillMaxWidth().testTag("rate-board-value").clearAndSetSemantics{contentDescription="1 ${from.name} = $rate ${to.name}"}
+            @Composable fun number(modifier:Modifier) {
+                BasicText(rate,modifier,maxLines=1,
+                    style=TextStyle(color=if(journal||objects)t.accent else t.ink,fontFamily=t.number,fontSize=t.type.number.sp,letterSpacing=(-1).sp,fontWeight=if(objects)FontWeight.Medium else FontWeight.Normal),
+                    autoSize=TextAutoSize.StepBased(minFontSize=18.sp,maxFontSize=t.type.number.sp,stepSize=1.sp))
+            }
+            when(t.id) {
+                "objects"->Row(row,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Coin(from,Color(0xffd9a441))
+                    Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically) {
+                        YText("1 =",18,color=t.ink,number=true,lineHeightMultiplier=1.2f)
+                        number(Modifier.weight(1f,fill=false))
+                    }
+                    Coin(to,Color(0xffa9b18a))
+                }
+                "journal"->Row(row,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    YText("1 ${from.name} =",17,color=t.muted,number=true,lineHeightMultiplier=1.3f)
+                    number(Modifier.weight(1f,fill=false).drawBehind{
+                        drawOval(t.warm.copy(alpha=.8f),style=Stroke(1.4.dp.toPx()))
+                    }.padding(horizontal=11.dp,vertical=3.dp))
+                    YText(to.name,17,color=t.muted,number=true,lineHeightMultiplier=1.3f)
+                }
+                else->Row(row,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    YText("1 ${from.name} =",14,Modifier.alignByBaseline(),color=t.muted,number=true,lineHeightMultiplier=1.3f)
+                    number(Modifier.weight(1f,fill=false).alignByBaseline())
+                    YText(to.name,14,Modifier.alignByBaseline(),color=t.muted,number=true,lineHeightMultiplier=1.3f)
+                }
+            }
         }
         foot()
     }

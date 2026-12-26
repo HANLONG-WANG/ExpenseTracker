@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.ui.features
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +27,13 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
     c.affectedRecords+c.linkedRefunds to word(" 笔记录"," 件の記録"),c.templates to word(" 个模板"," 件のテンプレート"),c.recurrenceRules to word(" 条固定支出"," 件の固定費"),c.drafts to word(" 份草稿"," 件の下書き")
 ).filter{it.first>0}.joinToString(word("、","、")){"${it.first}${it.second}"}
 @Composable internal fun MerchantProblem(error:Throwable?) {
-    error?.message?.let{YText(bilingual(it),LocalYohaku.current.type.label,Modifier.testTag("merchant-problem"),color=LocalYohaku.current.warm)}
+    if(error==null)return
+    val message=error.message?:error.javaClass.simpleName
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        val reason=errorReason(message,LocalLanguage.current)?:word("无法处理商户资料","お店の情報を処理できません")
+        YText(reason,LocalYohaku.current.type.label,Modifier.weight(1f,false).testTag("merchant-problem"),color=LocalYohaku.current.warm)
+        errorDetails(message)?.let{YInfo(word("技术详情","技術情報"),it)}
+    }
 }
 
 @Composable internal fun MerchantEditor(s:BookSnapshot,old:MerchantEntity?,initialName:String,vm:AppViewModel,onDismiss:()->Unit,onMerged:(String)->Unit) {

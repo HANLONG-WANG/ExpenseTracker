@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
 data class ActivityInput(val name:String,val start:String,val end:String,val budget:Money?,val categoryBudgets:Map<String,Money> = emptyMap(),val excludeMonthly:Boolean=false,val ended:Boolean=false,val id:String?=null)
-data class ActivityReview(val snapshot:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>)
+data class ActivityReview(val snapshot:BookSnapshot,val after:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>)
 data class ReserveInput(val activityId:String,val name:String,val date:String,val amount:Money,val accountId:String?=null,val accountAmount:Money?=null,val occurrenceId:String?=null,val id:String?=null)
 data class ReserveReview(val snapshot:BookSnapshot,val reserve:ActivityReserveEntity,val months:List<Pair<BudgetProjection,BudgetProjection>>)
 
@@ -33,10 +33,12 @@ internal fun BookSnapshot.prepareActivity(input:ActivityInput,resolvedId:String)
     val withdrawn=occurrences.filter{activity.ended&&it.activityId==activity.id&&it.status=="PENDING"&&it.scheduledDate !in activity.startDate..activity.endDate}.map{it.copy(status="WITHDRAWN")}
     val withdrawals=withdrawn.associateBy{it.id}
     val next=copy(occurrences=occurrences.map{withdrawals[it.id]?:it},activities=activities.filter{it.id!=activity.id}+activity,
+        activityBudgets=activityBudgets.filter{it.activityId!=activity.id}+budgets,
+        features=if(activity.ended&&features?.activeActivityId==activity.id)features.copy(activeActivityId=null) else features,
         reserves=reserves.map{if(input.ended&&it.activityId==activity.id)it.copy(active=false)else it})
     val months=(visibleEvents.filter{e->eventActivities.any{it.eventId==e.id&&it.activityId==activity.id}}.map{it.date.take(7)}+
         reserves.filter{it.activityId==activity.id}.map{it.date.take(7)}+occurrences.filter{it.activityId==activity.id}.map{it.scheduledDate.take(7)}).distinct().sorted()
-    return ActivityReview(this,activity,budgets,withdrawn,months.map{budgetProjection(it) to next.budgetProjection(it)})
+    return ActivityReview(this,next,activity,budgets,withdrawn,months.map{budgetProjection(it) to next.budgetProjection(it)})
 }
 suspend fun LedgerRepository.commitActivity(review:ActivityReview):Boolean=db.withTransaction {
     val book=dao.book(review.activity.bookId)!!

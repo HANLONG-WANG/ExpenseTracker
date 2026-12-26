@@ -74,6 +74,7 @@ await test('task list and detail use JSON text with parsed detail context',async
  const d=value(await tool('get_analysis_task',{taskId:t.id}));assert.equal(d.inputRevision,1);assert.equal(d.files.length,1);assert.equal(typeof d.context,'object');
 });
 await test('cross-owner task and file access rejected',async()=>{
+ await assert.rejects(svc.detail('bob',t.id),e=>e.status===404&&e.code==='TASK_NOT_FOUND'&&e.message==='任务不存在');
  for(const [name,args] of [['get_analysis_task',{taskId:t.id}],['read_analysis_file',{fileId:f.fileId}]]){const r=await tool(name,args,{owner:'bob'});assert.equal(r.body.result.isError,true);}
 });
 await test('byte chunks reassemble UTF8 and whole-file SHA256',async()=>{

@@ -28,6 +28,18 @@ class FinancialRepaymentStateTest {
     private val bill=FinancialBillEntity("b","bill",plan.id,1,null,null,null,null,null,null,null,"2026-11-05",1000,0,1000,0)
     private fun row(principal:Long?=1000,fee:Long?=0,pendingPrincipal:Long?=0,pendingFee:Long?=0,pending:Long?=0,cash:Long?=1000)=FinancialStatementRow(plan,bill,
         FinancialBillOutstanding(bill,principal,fee,1000,0,0,0),pendingPrincipal,pendingFee,pending,cash,0)
+    @Test fun settlementKeepsTargetsOutsideTheRevolvingPool() {
+        val revolving=row().copy(plan=plan.copy(mode="REVOLVING",origin="POOL"),bill=bill.copy(id="pool"))
+        val settlement=PoolSettlement(8000,listOf(revolving to repaymentSuggestion(revolving,false)))
+        val draft=RepaymentDraft(date=bill.date,clearingDate=bill.date)
+        val installment=AllocationDraft(billId=bill.id)
+        val pool=AllocationDraft(billId="pool")
+        assertFalse(draft.targetsPool(settlement,onlyPool=false))
+        assertFalse(draft.copy(rows=listOf(installment)).targetsPool(settlement,onlyPool=false))
+        assertFalse(draft.copy(rows=listOf(installment,pool)).targetsPool(settlement,onlyPool=false))
+        assertTrue(draft.copy(rows=listOf(pool)).targetsPool(settlement,onlyPool=false))
+    }
+
     @Test fun suggestionsUseKnownUnpaidAmountsAndTreatUnlistedChargesAsInterest() {
         assertEquals(RepaymentSuggestion(1000,1000,0,0),repaymentSuggestion(row(),false))
         assertEquals(RepaymentSuggestion(1100,1000,100,0),repaymentSuggestion(row(fee=100,cash=1100),false))

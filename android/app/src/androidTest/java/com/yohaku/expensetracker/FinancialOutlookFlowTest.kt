@@ -131,7 +131,11 @@ class FinancialOutlookFlowTest {
                 ui.waitForIdle()
             }
             tapTag("sheet-close")
-            ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
+            ui.runOnIdle{vm.navigate("accounts")}
+            shown("cash-risk-open-$bank")
+            shown("accounts-forecast").performScrollTo()
+            shot("$theme-$language-accounts-risk-links")
+            tapTag("accounts-calendar")
             tapTag("payment-calendar-next");ui.onNodeWithTag("payment-calendar-month").assertTextEquals("2026年11月")
             shown("outlook-item-bill:$bill").performScrollTo();shot("$theme-$language-calendar")
             tapTag("outlook-item-bill:$bill")
@@ -142,9 +146,16 @@ class FinancialOutlookFlowTest {
             tapTag("calendar-open-forecast")
             ui.waitUntil(10000){vm.route.value=="forecast"&&ui.onAllNodesWithTag("cash-risk-$bank").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("cash-risk-$bank").performScrollTo();shot("$theme-$language-forecast")
+            tapTag("cash-account-picker");tapTag("cash-account-$other")
+            ui.onNodeWithTag("cash-open-bill:$bill").assertDoesNotExist()
+            tapTag("cash-account-picker");tapTag("cash-account-all")
+            shown("cash-open-bill:$bill").assertHasClickAction()
             val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             assertTrue(snapshot.events.isEmpty());assertEquals(100L,snapshot.balance(snapshot.accounts.first{it.id==bank}));assertEquals(600L,snapshot.expectedIncomes.single().amountMinor)
-            tapTag("cash-risk-open-$bank");tapTag("risk-transfer-$bank")
+            tapTag("forecast-range-0")
+            tapTag("cash-risk-open-$bank")
+            shown(hasText("2026/11/24",substring=true)).assertExists()
+            tapTag("risk-transfer-$bank")
             ui.waitUntil(10000){vm.entry.value?.toAccountId==bank}
             textField(text("转出金额","出金額")+" · JPY").performScrollTo().performTextReplacement("400")
             ui.entryAction("entry-save-button").performClick()
@@ -183,11 +194,11 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){ui.onAllNodes(gap).fetchSemanticsNodes().isNotEmpty()}
             ui.onNode(gap).performScrollTo();shot("$theme-$language-home-first-gap")
             ui.runOnIdle{vm.navigate("forecast")}
-            ui.waitUntil(10000){ui.onAllNodesWithText(text("11/24 起余额未知","11/24 以降の残高は不明")).fetchSemanticsNodes().isNotEmpty()}
-            val riskCard=ui.onNodeWithTag("cash-risk-$bank").performScrollTo()
-            riskCard.assert(hasAnyDescendant(hasText(text("10/25 前补 ¥120","10/25 までに ¥120"))))
+            val riskCard=shown("cash-risk-open-$bank").performScrollTo()
+            riskCard.assert(hasText("10/25",substring=true) and hasText("¥120") and hasText(text("11/24 起余额未知","11/24 以降の残高は不明"),substring=true))
             // Nothing past the unknown date is presented as the largest gap.
-            ui.onNode(hasTestTag("risk-maximum") and hasAnyAncestor(hasTestTag("cash-risk-$bank"))).assertDoesNotExist()
+            riskCard.assert(!hasText(text("最多差","最大不足"),substring=true))
+            if(visualEnabled())ui.waitUntil(10000){vm.notice.value==null}
             shot("$theme-$language-first-gap-then-unknown")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
             tapTag("outlook-item-bill:$overdue")
@@ -201,8 +212,12 @@ class FinancialOutlookFlowTest {
             textField(text("其中本金","うち元金")).performScrollTo().performTextReplacement("")
             textField(text("其中息费","うち利息・手数料")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
-            shown(hasText(text("已确认账单没填本金，后面的余额算不出来","確定した請求の元金が未入力のため、以降の残高を計算できません"))).performScrollTo()
+            shown(hasText(text("本期本金未知","当期元金が不明"))).performScrollTo()
             shot("$theme-$language-confirm-total-only")
+            tapTag("finance-fix-plan.confirmedPrincipal")
+            textField(text("其中本金","うち元金")).assertIsDisplayed()
+            textField(text("本期金额","今回の金額")).assertTextContains("630",substring=true)
+            tapTag("finance-bill-preview")
             tapTag("finance-bill-confirm");tapTag("finance-debit-unpaid")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
             ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-item-bill:$deferred").fetchSemanticsNodes().isNotEmpty()}
@@ -404,6 +419,17 @@ class FinancialOutlookFlowTest {
             runBlocking{repo.saveAccount(book,"ゆうちょ 更新",AccountType.BANK,Currency.JPY,Money(Currency.JPY,50000),"2026-10-01",bank)}
             ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.accounts?.any{it.id==bank&&it.name=="ゆうちょ 更新"}==true}
             ui.onNodeWithTag("finance-statement-month").assert(hasText("2026年11月"))
+            // No recorded purchase exists. The pending purchase itself must open the applicable rule's preview.
+            runBlocking{repo.commitFinancialRule(repo.previewFinancialRule(book,accountId,FinancialRuleVersion("",book,accountId,FinanceMode.SINGLE,
+                "2026-12-01","Asia/Tokyo",BillingRule(15,true,1,10,bank))))}
+            ui.runOnIdle{vm.navigate("forecast")}
+            tapTag("outlook-attention-${missing.first().id}")
+            shown("debt-rule-start-confirm").assertExists()
+            ui.onNodeWithText("2026-12-01 → 2026-11-05",substring=true).assertExists()
+            shot("$theme-$language-recurring-rule-start")
+            tapTag("debt-rule-start-confirm")
+            ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("outlook-attention-${missing.first().id}").fetchSemanticsNodes().isEmpty()}
+            assertTrue(runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.isEmpty()})
             assertNull(vm.error.value)
             ui.runOnIdle{vm.navigate("home")}
         }
@@ -434,6 +460,10 @@ class FinancialOutlookFlowTest {
             check(if(language=="ja")"予算・残り見込み"else"预算 · 月底还剩","≈ ¥100","normal")
             runBlocking{repo.updateBook(repo.dao.book(b)!!.copy(budgetMinor=300))}
             check(if(language=="ja")"予算・超過見込み"else"预算 · 月底可能超","≈ ¥100","projected")
+            ui.runOnIdle{vm.navigate("home")}
+            shown("home-budget-risk").assert(hasText("¥100",substring=true))
+            tapTag("home-budget-risk")
+            shown("forecast-budget-low-confidence")
             runBlocking{repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,amount="300",date="2026-10-25"))}
             check(if(language=="ja")"予算・超過"else"预算 · 已超","¥100","actual")
             // The note is the month's projected total, not the amount over.

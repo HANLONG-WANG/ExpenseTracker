@@ -25,7 +25,9 @@ internal data class CategoryShortcut(val id:String,val name:String,val path:Stri
 /** Favourites first, then recent ones, as icon tiles: a ruled index, stamped notes, buttons on a tray. */
 @Composable internal fun CategoryShortcuts(title:String,choices:List<CategoryShortcut>,onChoose:(String)->Unit) {
     val t=LocalYohaku.current;val haptics=LocalHaptics.current
-    val columns=4
+    val columns=if(LocalConfiguration.current.screenWidthDp<=360)3 else 4
+    // Spread shortcuts over the minimum number of rows without stranding one tile on its own.
+    val rowCount=(choices.size+columns-1)/columns
     Column(Modifier.fillMaxWidth().padding(bottom=7.dp).testTag("category-shortcuts"),verticalArrangement=Arrangement.spacedBy(10.dp)){
         YText(title,t.type.label,color=if(t.id=="journal")t.warm else t.muted)
         val tray=when(t.id){
@@ -34,7 +36,11 @@ internal data class CategoryShortcut(val id:String,val name:String,val path:Stri
             else->Modifier.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())}
         }
         Column(Modifier.fillMaxWidth().then(tray),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 8.dp)) {
-            choices.chunked(columns).forEachIndexed{rowIndex,row->
+            repeat(rowCount){rowIndex->
+                val base=choices.size/rowCount
+                val extra=choices.size%rowCount
+                val start=rowIndex*base+minOf(rowIndex,extra)
+                val row=choices.subList(start,start+base+if(rowIndex<extra)1 else 0)
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(if(t.id=="magazine")0.dp else 8.dp)) {
                     row.forEachIndexed{index,c->
                         val frame=when(t.id){
@@ -47,7 +53,7 @@ internal data class CategoryShortcut(val id:String,val name:String,val path:Stri
                             YText(c.name,t.type.label+if(t.id=="journal")1 else 0,Modifier.clearAndSetSemantics{},textAlign=TextAlign.Center,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeightMultiplier=1.3f)
                         }
                     }
-                    repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+                    if(rowCount==1)repeat(columns-row.size){Spacer(Modifier.weight(1f))}
                 }
             }
         }

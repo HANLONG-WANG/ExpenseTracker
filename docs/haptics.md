@@ -69,7 +69,7 @@
 | `YSelect` / `ThemedSelectMenu` 菜单项、时/分选择 | `Select` |
 | `ThemedCalendar` 日期格、快捷日期、直接输入的日期 | `Select`；上一月/下一月 `Step`；输入无效日期 `Error`；“完成”（仅含时间的字段）不震 |
 | `YToggle` 及 `HistoricalOpeningToggle`、`toggleable` | 新值为真 `ToggleOn`，为假 `ToggleOff` |
-| `YRadioRow`、`YSegments`、`YChip`、`ThemeCard`/`ThemeThumbnails` | `Select`（主题用被选主题的波形） |
+| `YRadioRow`、`YSegments`、`YRadioChip`、`YToggleChip`、`YActionChip`、`YExpandChip`、`ThemeCard`/`ThemeThumbnails` | `Select`（主题用被选主题的波形） |
 | `EntryChoiceRow`（候选记录、另一端记录） | `Select` |
 | `RadiusSlider` 半径滑杆 | 每跨一档 `Step` |
 | `YTabs`、`CategoryKindTabs`、`LedgerViewTabs`、`ReceiptInboxTabs`、`FinancialTaskTabs` | `TabSwitch`（选中项改变时） |

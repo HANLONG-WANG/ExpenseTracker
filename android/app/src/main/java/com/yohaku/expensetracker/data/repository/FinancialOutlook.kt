@@ -5,7 +5,8 @@ import com.yohaku.expensetracker.domain.model.*
 
 data class CashAccountRisk(val opening:CashAccountOpening,val nextDate:String?,val nextNeedMinor:Long?,val currentGapMinor:Long?,
     val maximumGapMinor:Long?,val includingIncomeGapMinor:Long?,val firstRiskDate:String?,val firstRiskItemId:String?,val incompleteDate:String?,
-    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean,val firstGapLowerBoundMinor:Long?=null,val nextNeedEstimated:Boolean=false) {
+    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean,val firstGapLowerBoundMinor:Long?=null,val nextNeedEstimated:Boolean=false,
+    val maximumGapDate:String?=null) {
     /** A shortage, a debit larger than the balance, or a balance that cannot be worked out. */
     val needsAttention get()=firstRiskDate!=null||(currentGapMinor?:0)>0||incompleteDate!=null
 }
@@ -44,11 +45,15 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         }
         if(row===first)break
     }
-    CashAccountRisk(opening,next,need,need?.let{if(idle)0L else Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
+    val maximum=gap(false)
+    val maximumDate=maximum?.takeIf{it>0}?.let{amount->
+        if(opening.actualMinor == -amount)asOf else rows.first{it.baselineAfterMinor == -amount}.item.date
+    }
+    CashAccountRisk(opening,next,need,need?.let{if(idle)0L else Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},maximum,gap(true),
         if(negative)asOf else first?.item?.date,if(opening.actualMinor<0)null else firstDay?.singleOrNull()?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
         (if(negative)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
-        opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})
+        opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated},maximumDate)
 }.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate==null},{it.firstRiskDate},{it.incompleteDate},{it.opening.account.name}))
 
 /**
@@ -64,7 +69,7 @@ fun CashTimeline.undeterminedItems():List<CashTimelineItem> {
 data class UnknownBalance(val accountId:String,val date:String)
 /** [count] is how many records, plans or bills one row stands for; [unknown] is what the missing fact does to the balances. */
 data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null,
-    val recurrenceId:String?=null,val count:Int=1,val unknown:List<UnknownBalance> = emptyList())
+    val recurrenceId:String?=null,val count:Int=1,val unknown:List<UnknownBalance> = emptyList(),val ruleStartMode:String?=null)
 
 /** A balance or plan that is already wrong comes before a forecast that cannot be worked out, a date to check last. */
 private fun FinancialAttention.rank()=when(reason) {
@@ -93,10 +98,12 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         (item.accountId==null||item.accountDeltaMinor==null)&&
             !(item.kind=="BILL"&&(item.paidTowardEstimateMinor!=null||item.issue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")))
     }.forEach{item->
-        val stale=if(item.issue=="STALE_PLAN")f.bills.firstOrNull{"bill:${it.id}"==item.id}?.planId else null
-        if(stale!=null&&stale in blocked)return@forEach
-        if(stale!=null)add(FinancialAttention("stale:$stale","STALE_PLAN",item.sourceId,stale,"STALE_PLAN",item.scheduledDate,item.name))
-        else add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name,item.recurrenceId))
+        if(item.issue=="STALE_PLAN") {
+            for(stale in item.stalePlanIds)if(stale !in blocked) {
+                val plan=f.plans.first{it.id==stale}
+                add(FinancialAttention("stale:$stale","STALE_PLAN",item.sourceId,stale,"STALE_PLAN",item.scheduledDate,plan.name))
+            }
+        }else add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name,item.recurrenceId,ruleStartMode=item.ruleStartMode))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {
         val bill=f.bills.firstOrNull{it.id==row.billId}?:continue
@@ -108,13 +115,13 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
 fun List<FinancialAttention>.bySeverity()=sortedBy{it.rank()}
 
 /** Several of one kind on one account become one row, opening the earliest. */
-fun List<FinancialAttention>.merged():List<FinancialAttention> = groupBy{if(it.accountId==null)it.id else "${it.accountId}/${it.kind}/${it.reason}"}.values.map{rows->
+fun List<FinancialAttention>.merged():List<FinancialAttention> = groupBy{if(it.accountId==null)it.id else "${it.accountId}/${it.kind}/${it.reason}/${it.ruleStartMode}"}.values.map{rows->
     // The same fixed cost in three months is still one thing to fix.
-    if(rows.size==1)rows.single()else rows.first().copy(count=rows.distinctBy{it.recurrenceId?:it.id}.size,unknown=rows.flatMap{it.unknown})
+    if(rows.size==1)rows.single()else rows.minBy{it.scheduledDate.orEmpty()}.copy(count=rows.distinctBy{it.recurrenceId?:it.id}.size,unknown=rows.flatMap{it.unknown})
 }
 
 /** This attention row already explains why [item] has no usable amount. */
-private fun FinancialAttention.covers(item:CashTimelineItem)=id==item.id||reason=="STALE_PLAN"&&accountId==item.sourceId&&scheduledDate==item.scheduledDate
+private fun FinancialAttention.covers(item:CashTimelineItem)=id==item.id||reason=="STALE_PLAN"&&sourceId in item.stalePlanIds
 
 /** The first item an account's balance cannot get past belongs to one row, which then also tells from when. */
 private fun List<FinancialAttention>.explainingUnknowns(timeline:CashTimeline):List<FinancialAttention> {

@@ -25,19 +25,25 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
     val large=primary&&!compact
     val journal=t.id=="journal";val objects=t.id=="objects"
     // A correction is drawn in red pencil: the journal never fills a dangerous button like its ink-stamped ones.
-    val filled=primary&&!(journal&&danger)
+    val filled=enabled&&primary&&!(journal&&danger)
     val shape=when(t.id){
         "journal"->if(primary)RoundedCornerShape(3.dp,6.dp,2.dp,5.dp) else RoundedCornerShape(2.dp,3.dp,1.dp,5.dp)
         "objects"->if(danger)RoundedCornerShape(50) else if(primary)RoundedCornerShape(14.dp,14.dp,20.dp,14.dp) else RoundedCornerShape(12.dp)
         else->RoundedCornerShape(0.dp)
     }
-    val background=if(filled)if(danger)t.danger else if(objects)Color(0xffb67551) else if(journal)t.accent else t.ink else if(objects)if(danger)Color(0xfffbe9dc) else Color(0xfffff9eb) else if(journal&&danger&&primary)Color(0xfffbeee4) else Color.Transparent
-    val border=if(danger)t.danger else if(objects)if(primary)Color(0xffab6847) else Color(0xffdcc4a0) else if(journal)t.accent else t.ink
-    val textColor=if(filled)if(objects)Color(0xfffff6e3) else t.surface else if(danger)t.danger else t.accent
+    val background=when {
+        !enabled->t.soft
+        filled->if(danger)t.danger else t.primaryFill
+        objects->if(danger)Color(0xfffbe9dc) else Color(0xfffff9eb)
+        journal&&danger&&primary->Color(0xfffbeee4)
+        else->Color.Transparent
+    }
+    val border=if(!enabled)t.line else if(danger)t.danger else if(objects)if(primary)t.accent else Color(0xffdcc4a0) else if(journal)t.accent else t.ink
+    val textColor=if(!enabled)t.muted else if(filled)if(objects)Color(0xfffff6e3) else t.surface else if(danger)t.danger else t.accent
     val padding=if(large)if(objects)15 else if(journal)12 else 16 else 12
     val fontSize=if(large)if(objects)14 else if(journal)16 else 13 else if(objects)12 else if(journal)13 else 12
-    Box(modifier.then(if(primary)LocalActionRow.current?:Modifier.fillMaxWidth() else Modifier).then(if(journal&&!filled)Modifier.rotate(-.3f) else Modifier).alpha(if(enabled)1f else .5f).clickable(enabled=enabled,role=Role.Button,onClick={haptic?.let{haptics.perform(it)};onClick()}),propagateMinConstraints=true){
-        if(filled&&(journal||objects)||objects&&!primary)Box(Modifier.matchParentSize().offset(x=if(journal)2.dp else 0.dp,y=if(primary)if(journal)3.dp else 4.dp else 2.dp).background(if(danger)t.danger.copy(alpha=if(primary).28f else .14f) else if(journal)Color(0x233b5b70) else if(primary)Color(0x378b5437) else Color(0x15c6ab80),shape))
+    Box(modifier.then(if(primary)LocalActionRow.current?:Modifier.fillMaxWidth() else Modifier).then(if(journal&&!filled)Modifier.rotate(-.3f) else Modifier).clickable(enabled=enabled,role=Role.Button,onClick={haptic?.let{haptics.perform(it)};onClick()}),propagateMinConstraints=true){
+        if(filled&&(journal||objects)||enabled&&objects&&!primary)Box(Modifier.matchParentSize().offset(x=if(journal)2.dp else 0.dp,y=if(primary)if(journal)3.dp else 4.dp else 2.dp).background(if(danger)t.danger.copy(alpha=if(primary).28f else .14f) else if(journal)Color(0x233b5b70) else if(primary)Color(0x378b5437) else Color(0x15c6ab80),shape))
         val line=if(journal&&!filled)Modifier.drawBehind{
             val path=androidx.compose.ui.graphics.Path().apply{
                 when(val outline=shape.createOutline(size,layoutDirection,this@drawBehind)){
@@ -63,7 +69,9 @@ import com.yohaku.expensetracker.ui.theme.LocalYohaku
     val t=LocalYohaku.current
     val color=if(danger)t.danger else t.accent
     val size=if(t.id=="journal")14 else 12
-    val link=modifier.defaultMinSize(minHeight=40.dp).clickable(role=Role.Button,onClick={haptic?.let{haptics.perform(it)};onClick()}).padding(vertical=8.dp)
+    val trailing=LocalListTrailing.current
+    val target=if(trailing)modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)else modifier.defaultMinSize(minHeight=40.dp)
+    val link=target.clickable(role=Role.Button,onClick={haptic?.let{haptics.perform(it)};onClick()}).padding(vertical=8.dp,horizontal=if(trailing)12.dp else 0.dp)
     val mark=if(!danger)Modifier else when(t.id) {
         "journal"->Modifier.drawBehind{ // struck under twice in red pencil
             drawLine(color,Offset(0f,this.size.height),Offset(this.size.width,this.size.height-1.5.dp.toPx()),1.2.dp.toPx())

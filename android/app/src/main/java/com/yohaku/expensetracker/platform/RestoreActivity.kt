@@ -55,8 +55,7 @@ class RestoreActivity:ComponentActivity() {
                     }
                 }catch(e:Exception){
                     android.util.Log.e("YohakuBackup","Restore failed",e)
-                    val reason=e.message?:e.javaClass.simpleName
-                    result="恢复失败：${reason.substringBefore(" / ")} / 復元に失敗しました：${reason.substringAfter(" / ",reason)}"
+                    result=RestoreFailure.result(e)
                 }
                 File(noBackupFilesDir,"backup-result.txt").writeText(result)
                 withContext(Dispatchers.Main) {

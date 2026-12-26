@@ -127,6 +127,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     Column(Modifier.fillMaxWidth().then(frame),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             YText(range,15,Modifier.weight(1f),number=true)
+            YIcon(when(reason){StatementGapReason.NO_FILE->"file";StatementGapReason.PARTIAL->"list";StatementGapReason.ISSUES->"search"},Modifier.size(16.dp),t.warm)
             YStatusTag(when(reason){StatementGapReason.NO_FILE->word("无明细","明細なし");StatementGapReason.PARTIAL->word("不完整","一部のみ");StatementGapReason.ISSUES->word("有疑点","要確認")},warning=true)
         }
         YActionRow {
@@ -147,8 +148,9 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
     val needsInfo=p.cloudTask?.phase==CloudPhase.NEEDS_INFO && p.status==StatementPeriodStatus.MISSING && p.todos.empty
     val complete=p.closed && p.status==StatementPeriodStatus.COMPLETE
     val uploadLabel=statementUploadLabel(account.type)
-    fun send()=onImport(StatementImportSeed(facts.bookId,account.id,"",from=from,to=to,paymentDate=p.paymentDate?.toString(),
-        batchId=p.batches.maxByOrNull{it.batch.createdAt}?.batch?.id))
+    fun send(gap:StatementGap?=null)=onImport(StatementImportSeed(facts.bookId,account.id,"",
+        from=gap?.from?.toString()?:from,to=gap?.to?.toString()?:to,paymentDate=p.paymentDate?.toString(),
+        batchId=if(gap!=null)gap.batchId else p.batches.singleOrNull()?.batch?.id))
     @Composable fun upload(primary:Boolean,modifier:Modifier=Modifier)=YButton(uploadLabel,{send()},modifier.testTag("statement-due-import-$id"),primary=primary)
     ThemeAuditPanel(periodTitle(p.start,p.end,year),Modifier.testTag("statement-due-$id"),showRule=false) {
         Column(verticalArrangement=Arrangement.spacedBy(11.dp)) {
@@ -231,7 +233,7 @@ internal fun periodTitle(from:LocalDate,to:LocalDate,year:Int?=null):String {
                 gaps.forEachIndexed{index,gap->
                     GapBar(shortRange(gap.from,gap.to,year),gap.reason,index==0 && lead=="import" && p.cloudTask==null,
                         if(index==0)"statement-due-import-$id" else "statement-gap-import-${gap.from}","no-activity-gap-${account.id}-${gap.from}",
-                        facts.conflicts.any{it.periodDate in gap.from.toString()..gap.to.toString()},{send()}){onReview(gap.from.toString(),gap.to.toString())}
+                        facts.conflicts.any{it.periodDate in gap.from.toString()..gap.to.toString()},{send(gap)}){onReview(gap.from.toString(),gap.to.toString())}
                 }
                 for((batch,issues) in facts.issues.groupBy{it.batchId}) {
                     val file=p.batches.first{it.batch.id==batch}.file

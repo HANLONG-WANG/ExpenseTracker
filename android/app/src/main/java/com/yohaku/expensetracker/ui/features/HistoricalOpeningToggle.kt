@@ -11,10 +11,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.components.*
@@ -46,15 +44,9 @@ import com.yohaku.expensetracker.ui.theme.*
         YInfo(label,info)
         when(t.id){
             "journal"->Box(Modifier.size(25.dp).rotate(-3f).background(Color(0xfffff7e2),RoundedCornerShape(1.dp)).border(1.dp,t.accent,RoundedCornerShape(1.dp))){
-                if(value)androidx.compose.material3.Text("✓",Modifier.offset(x=3.dp,y=(-3).dp).rotate(-9f).wrapContentHeight(Alignment.Top,unbounded=true),color=t.warm,fontFamily=t.body,fontSize=with(LocalDensity.current){30.dp.toSp()},fontStyle=FontStyle.Italic,lineHeight=with(LocalDensity.current){43.dp.toSp()})
+                if(value)YIcon("check",Modifier.align(Alignment.Center).size(25.dp).rotate(-9f),t.warm,stroke=2.3f)
             }
-            "objects"->Box(Modifier.size(39.dp,23.dp).clip(RoundedCornerShape(9.dp)).background(if(value)Color(0xffb8825f) else Color(0xffd9c8ad)).drawBehind{
-                drawRect(Brush.verticalGradient(listOf(Color(0x30a98c65),Color.Transparent),endY=4.dp.toPx()))
-            }){
-                val knob=Modifier.offset(x=if(value)19.dp else 3.dp,y=3.dp).size(17.dp)
-                Box(knob.offset(y=2.dp).background(Color(0x279e805c),RoundedCornerShape(6.dp)))
-                Box(knob.background(Color(0xfffff8e6),RoundedCornerShape(6.dp)))
-            }
+            "objects"->ObjectToggleMark(value)
             else->Box(Modifier.size(36.dp,20.dp).background(if(value)t.soft else t.bg).border(1.dp,t.ink)){
                 Box(Modifier.offset(x=if(value)20.dp else 4.dp,y=4.dp).size(12.dp).background(if(value)t.ink else t.muted))
             }
