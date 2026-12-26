@@ -52,6 +52,8 @@ class LeadCoverTest {
         assertEquals(listOf("支払","カレンダー"),parts("支払カレンダー",Locale.JAPANESE))
         assertEquals("月の",parts("月の振り返り履歴",Locale.JAPANESE).first())
         assertTrue(parts("未来资金与预算风险",Locale.CHINESE).containsAll(listOf("资金","预算","风险")))
+        assertEquals("¥600\u00a0多い",parts("残高より ¥600 多い",Locale.JAPANESE).joinToString("").substringAfter(' '))
+        assertEquals("12/29\u00a016:30\u00a0前",parts("变更截止 12/29 16:30 前",Locale.CHINESE).joinToString("").substringAfter(' '))
         // Slightly narrower than the title's single line, so only the first word has to leave カレンダー's line.
         val theme=mutableStateOf("magazine");val width=mutableStateOf(Dp.Unspecified)
         ui.setContent{YohakuTheme(theme.value,"ja"){

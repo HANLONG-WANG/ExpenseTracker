@@ -69,10 +69,10 @@ internal fun breakBetweenWords(text:String,locale:Locale):String=buildString {
                 before.isLetterOrDigit()&&next.isLetterOrDigit()->append(if(word.length<=2&&word.all{it in 'ぁ'..'ん'})WORD_JOINER else BREAK_HERE)
             }
         }
-        // "→ 確認" keeps its arrow.
-        val mark=start>0&&text[start-1].category in listOf(CharCategory.MATH_SYMBOL,CharCategory.OTHER_SYMBOL)
+        // "→ 確認" keeps its arrow, "¥600 多い" and "16:30 前" the word that completes the figure.
+        val held=start>0&&(text[start-1].isDigit()||text[start-1].category in listOf(CharCategory.MATH_SYMBOL,CharCategory.OTHER_SYMBOL))
         // The parts of statement_2026_12.csv count as one word, but may part after each underscore.
-        append(if(word.isBlank()&&!mark)word else word.split("(?<=_)".toRegex()).joinToString(BREAK_HERE.toString()){keepTogether(it)})
+        append(if(word.isBlank()&&!held)word else word.split("(?<=_)".toRegex()).joinToString(BREAK_HERE.toString()){keepTogether(it)})
         start=end;end=words.next()
     }
 }

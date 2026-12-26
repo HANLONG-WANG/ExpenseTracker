@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
@@ -56,7 +55,7 @@ private class Todo(val mark:String,val icon:String,val text:String,val tag:Strin
     }
     val deadlines=ready.deadlines.map{row->
         val d=row.deadline;val expired=now>d.instant();val name="${row.accountName} · ${financeLabel(d.changeType.name)}"
-        Todo(word("期限","期限"),"bell",if(expired)word("$name 变更期限已过","$name の変更締切を経過")else word("$name 变更截止 ${monthDay(d.date)} ","$name の変更締切 ${monthDay(d.date)} ")+deadlineTime(d),"home-deadline-${d.billId}-${d.changeType.name}",expired){onDeadline(row.accountId,row.billDate.take(7))}
+        Todo(word("期限","期限"),"bell",if(expired)word("$name 变更期限已过","${name}の変更締切を経過")else word("$name 变更截止 ${monthDay(d.date)} ","${name}の変更締切 ${monthDay(d.date)} ")+deadlineTime(d),"home-deadline-${d.billId}-${d.changeType.name}",expired){onDeadline(row.accountId,row.billDate.take(7))}
     }
     val unknown=ready.risks.filter{it.firstRiskDate==null&&it.currentGapMinor?.let{n->n>0}!=true&&it.incompleteDate!=null&&!ready.repeatsItem(it)}.map{risk->
         val a=risk.opening.account;val day=monthDay(risk.incompleteDate!!)
@@ -88,7 +87,7 @@ private class Todo(val mark:String,val icon:String,val text:String,val tag:Strin
     val t=LocalYohaku.current
     val color=if(todo.warning)t.warm else t.ink
     @Composable fun RowScope.content() {
-        YText(todo.text,t.type.body+if(t.id=="journal")0 else 1,Modifier.weight(1f),color=color,lineHeightMultiplier=1.45f,maxLines=2,overflow=TextOverflow.Ellipsis)
+        WholeWords(todo.text,Modifier.weight(1f)){shown,quiet,onLayout->YText(shown,t.type.body+if(t.id=="journal")0 else 1,quiet,color=color,lineHeightMultiplier=1.45f,onTextLayout=onLayout)}
         YIcon("arrow",Modifier.size(15.dp),color)
     }
     val base=Modifier.fillMaxWidth().testTag(todo.tag).clickable(role=Role.Button,onClick=todo.onClick)
