@@ -121,11 +121,24 @@ class FinancialManualArrangementFlowTest {
             ui.onNodeWithTag("arrangement-cell-after-$firstDate-0-remaining").assertIsDisplayed()
             shot("$theme-$language-manual-partial-table-end")
             tapTag("finance-flow-back");tapTag("arrangement-manual-complete-0")
-            for(i in 0..1) {
-                if(ui.onAllNodesWithTag("arrangement-manual-principal-$i").fetchSemanticsNodes().isEmpty())tapTag("arrangement-period-$i-toggle")
-                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-principal-$i"))).performScrollTo().performTextReplacement("500")
-                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-fee-$i"))).performScrollTo().performTextReplacement("20")
+            // Nothing after these periods: each one has to say how much of it is principal.
+            ui.onNodeWithTag("arrangement-preview").assertIsNotEnabled()
+            ui.onNodeWithTag("form-gaps").assertTextContains(text("每期本金","各回の元金"),substring=true)
+            if(ui.onAllNodesWithTag("arrangement-manual-principal-0").fetchSemanticsNodes().isNotEmpty())tapTag("arrangement-period-0-toggle")
+            tapTag("form-gaps");ui.onNodeWithTag("arrangement-manual-principal-0").assertIsDisplayed()
+            shot("$theme-$language-manual-principal-gap")
+            fun period(part:String,i:Int,amount:String) {
+                if(ui.onAllNodesWithTag("arrangement-manual-$part-$i").fetchSemanticsNodes().isEmpty())tapTag("arrangement-period-$i-toggle")
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("arrangement-manual-$part-$i"))).performScrollTo().performTextReplacement(amount)
             }
+            period("principal",0,"500");period("fee",0,"20")
+            // ¥1,000 moves over, so a second period of ¥450 leaves ¥50 out before anything is sent for review.
+            period("principal",1,"450")
+            ui.onNodeWithTag("form-gaps").assertTextContains("¥50",substring=true);ui.onNodeWithTag("arrangement-preview").assertIsNotEnabled()
+            shot("$theme-$language-manual-principal-short")
+            // Amount and interest settle the principal by themselves.
+            period("principal",1,"");period("fee",1,"20")
+            ui.onNodeWithTag("arrangement-preview").assertIsEnabled()
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
                 tapTag("field-"+text("其中利息费用","うち利息・手数料"),"arrangement-manual-fee-1")
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
@@ -137,7 +150,7 @@ class FinancialManualArrangementFlowTest {
             ui.waitUntil(10000){!vm.busy.value&&vm.financialArrangementReview.value?.calculation is Calculation.Ready}
             ui.onAllNodesWithTag("shared-calendar").assertCountEquals(0)
             val review=vm.financialArrangementReview.value!!
-            assertEquals(listOf(620L,520L),review.bills.map{it.totalMinor});assertEquals(140L,review.comparison!!.totalExtraFeeMinor)
+            assertEquals(listOf(620L,520L),review.bills.map{it.totalMinor});assertEquals(listOf(500L,500L),review.bills.map{it.principalMinor});assertEquals(140L,review.comparison!!.totalExtraFeeMinor)
             ui.onNodeWithTag("comparison-figures").performScrollTo();shot("$theme-$language-manual-review")
             // A plan already settled with the platform is saved from the same page; its time is on the form.
             tapTag("finance-flow-back")

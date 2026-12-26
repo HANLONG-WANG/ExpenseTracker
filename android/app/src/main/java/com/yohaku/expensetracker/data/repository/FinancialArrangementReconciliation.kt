@@ -100,6 +100,10 @@ suspend fun LedgerRepository.previewArrangementReconciliation(bookId:String,inpu
     prepareArrangementReconciliation(financialReviewState(bookId),input)
 }
 
+/** The principal the new plan's bills still divide: what moved over, less later refunds and the repayments made to it since. */
+internal fun reconciledTargetPrincipal(principalMinor:Long,laterRefundMinor:Long,targetFacts:FinancialPredictionFacts):Long =
+    subtractExact(subtractExact(principalMinor,laterRefundMinor),targetFacts.repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.sumOf{it.principalMinor!!})
+
 private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialReviewState,input:ArrangementReconciliationInput):ArrangementReconciliationReview {
     val before=state.ledger;val f=state.finance
     val target=requireNotNull(f.plans.firstOrNull{it.id==input.planId})
@@ -215,7 +219,7 @@ private fun LedgerRepository.prepareArrangementReconciliation(state:FinancialRev
     next=next.copy(plans=next.plans.map{when(it.id){old.id->sourcePlan;plan.id->plan;else->it}})
     val targetFacts=predictionFacts(s,next,plan.id,plan.sourceEventId,LocalDate.now(clock).toString())
     if(destinationPool==null&&targetFacts.repayments.any{it.repayment.clearingApplied&&it.repayment.clearingDate!!<effective})return failed("arrangement.reviewEarlierClearing")
-    val remaining=if(destinationPool!=null)plan.principalMinor!! else subtractExact(plan.principalMinor!!,targetFacts.repayments.filter{it.repayment.clearingApplied}.flatMap{it.allocations}.sumOf{it.principalMinor!!})
+    val remaining=if(destinationPool!=null)plan.principalMinor!! else reconciledTargetPrincipal(plan.principalMinor!!,0,targetFacts)
     if(remaining<0||destinationPool==null&&retainedTarget.mapNotNull{s.billOutstanding(it).principalMinor}.sum()>remaining)return failed("arrangement.reviewPrincipalCap")
     val outgoing=next.arrangements.any{it.originalPlanId==plan.id}
     val datesValid=definition?.terms?.let{t->t.paymentDates.none{it<effective}&&t.accrualWindows.all{it.start<=it.end}}?:true

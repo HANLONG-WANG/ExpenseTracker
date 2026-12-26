@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.*
 
-@Serializable private data class ArrangementDateDraft(override val date:String,override val start:String,override val end:String,val total:String="",val principal:String="",val fee:String="",val calendarId:String=java.util.UUID.randomUUID().toString(),override val typed:Set<String> = emptySet()):DatedPeriod
+@Serializable private data class ArrangementDateDraft(override val date:String,override val start:String,override val end:String,override val total:String="",override val principal:String="",override val fee:String="",override val calendarId:String=java.util.UUID.randomUUID().toString(),override val typed:Set<String> = emptySet()):DatedPeriod,StatedPeriod
 @Serializable private data class PoolTransferDraft(val billId:String,val principal:String="",val cancelFee:String="")
 @Serializable private data class ClearingMoveDraft(val allocationId:String,val destination:String?=null,val principal:String="0",val interest:String="0",val fee:String="0")
 
@@ -135,17 +135,26 @@ import java.time.*
     val mergeBills=finance.bills.filter{bill->merging&&bill.active&&bill.date==mergeFeeDate&&(bill.planId==destinationPool.id||destinationInput?.pool?.facts?.retained?.any{r->r.bill.id==bill.id}==true)}
     val unassigned=laterClearings.filter{source->clearingMoves.none{it.allocationId==source.id}}
     val unbilledMinor=unbilled.minorOrNull(currency)
+    // Later repayments are split exactly as they were made, whichever period each part goes to.
+    val missplit=laterClearings.any{source->val parts=clearingMoves.filter{it.allocationId==source.id}
+        fun differs(own:Long?,part:(ClearingMoveDraft)->String)=parts.map{part(it).minorOrNull(currency)}.let{n->n.all{it!=null}&&n.sumOf{it!!}!=own}
+        parts.isNotEmpty()&&(differs(source.principalMinor){it.principal}||differs(source.interestMinor){it.interest}||differs(source.feeMinor){it.fee})}
+    // The principal the typed periods divide, by the same calculation the review uses.
+    val transferred=(if(!byAmounts)null else if(old.origin=="POOL")poolParts.map{it.principal.minorOrNull(currency)}.takeIf{parts->parts.all{it!=null}}?.sumOf{it!!}?.plus(unbilledMinor?:0)
+        else if(unassigned.isNotEmpty()||clearingMoves.any{it.destination==null||it.principal.minorOrNull(currency)==null})null
+        else clearingMoves.filter{it.destination=="ORIGINAL"}.sumOf{it.principal.minorOrNull(currency)!!}.let{kept->remember(s,finance,old,effective,kept){arrangementAvailablePrincipal(s,finance,old,effective,kept)}})?.takeIf{it>0}
+    val principals=periods.principals(currency,transferred,manualComplete)
     val more=rememberSaveable{mutableStateOf(false)}
     val gaps=buildList {
         if(old.origin=="POOL"&&poolParts.isEmpty()&&(unbilledMinor?:0)==0L)add(FormGap("transfer",word("转出多少","移す額")))
         poolParts.forEach{part->if(part.principal.minorOrNull(currency)==null)add(FormGap("transfer",word("转出金额","移す額")))
-            if(feesRemain&&treatment==OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name&&part.cancelFee.minorOrNull(currency)==null)add(FormGap("transfer",word("取消的费用","取り消す手数料")))}
+            if(treatment==OriginalFeeTreatment.CANCELLED_BY_PLATFORM.name&&part.cancelFee.minorOrNull(currency)==null)add(FormGap("transfer",word("取消的费用","取り消す手数料")))}
         if(merging){if(mergeRows.isEmpty())add(FormGap("merge",word("循环计划的付款日","循環プランの支払日")))}
         else if(periodCount()==null)add(FormGap("count",word("期数","回数")))
         else if(selected==FinanceMode.SINGLE&&singleDateBasis=="DEFERRED"&&runCatching{YearMonth.parse(singleMonth)}.isFailure)add(FormGap("date",word("付款月份","支払月")))
         if(!merging&&!manual&&selected!=FinanceMode.SINGLE&&(firstPeriod.toIntOrNull()?:0)<=0)add(FormGap("first",word("从第几期开始计费","計算を始める回")))
         if(byAmounts){
-            periods.withIndex().filter{it.value.total.minorOrNull(currency)==null}.let{blank->if(blank.isNotEmpty())add(FormGap("periods",if(blank.size==periods.size)word("每期金额","各回の金額")else blank.map{(i,_)->word("第${i+1}期金额","第${i+1}回の金額")}.joinToString("、")))}
+            addAll(periodGaps(periods,principals,transferred,manualComplete,currency))
             if(manualComplete==null&&periods.isNotEmpty())add(FormGap("periods",word("后面还有没有","以降の有無")))
         }
         if(feeMinor==null)add(FormGap("fee",word("变更费用","変更手数料")))
@@ -154,6 +163,7 @@ import java.time.*
         if(limitDirection.isNotEmpty()&&loanLimitDelta.minorOrNull(currency)==null)add(FormGap("limit",if(limitDirection=="RELEASE")word("释放多少额度","空く枠の額")else word("多占用多少额度","増える枠の額")))
         if(unassigned.isNotEmpty()||clearingMoves.any{it.destination==null})add(FormGap("clearing",word("还款算在哪期","返済をどの回に充てるか")))
         if(clearingMoves.any{m->listOf(m.principal,m.interest,m.fee).any{it.minorOrNull(currency)==null}})add(FormGap("clearing",word("拆开的还款金额","分けた返済の金額")))
+        else if(missplit)add(FormGap("clearing",word("拆开的还款与原来的金额不符","分けた返済が元の金額と一致しません"),problem=true))
     }
     fun input():FinancialArrangementInput {
         val paymentRows=if(merging)mergeRows else periods
@@ -163,7 +173,7 @@ import java.time.*
             firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toInt()),if(merging)destinationInput?.paymentAccountId else bank,resolved,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
             mergePoolId=destinationPool?.id,mergeFeeDate=mergeFeeDate.takeIf{merging&&(feeMinor?:0)>0},mergeFeeIncludedInRetained=merging&&(feeMinor?:0)>0&&mergeIncluded,
             loanLimitDeltaMinor=loanLimitDelta.takeIf{limitDirection.isNotEmpty()&&it.isNotBlank()}?.let{val n=Money.parse(it,currency).minor;if(limitDirection=="RELEASE")Math.negateExact(n)else n},
-            manualPeriods=if(byAmounts)periods.map{r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,r.principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=byAmounts&&manualComplete==true,
+            manualPeriods=if(byAmounts)periods.mapIndexed{i,r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,principals[i],r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=byAmounts&&manualComplete==true,
             poolSelection=if(old.origin=="POOL")PoolArrangementSelection(poolParts.map{part->PoolBillTransfer(part.billId,Money.parse(part.principal,currency).minor,if(resolved==OriginalFeeTreatment.CANCELLED_BY_PLATFORM)part.cancelFee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}else null)},unbilled.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}?:0)else null)
     }
     fun preview() {
@@ -185,7 +195,7 @@ import java.time.*
             val late=review?.deadlines?.any{Instant.parse(appliedInstant)>it.instant()}==true
             when {
                 review==null->{
-                    FormGapHint(gaps,targets){if(it=="first")more.value=true}
+                    FormGapHint(gaps,targets){if(it=="first")more.value=true;if(it.startsWith("principal-"))openPeriod=it.removePrefix("principal-")}
                     YButton(if(byAmounts)word("核对","確認する")else word("比较现在和改后","現在と変更後を比較"),{if(dropped.isEmpty())preview()else dropping=true},Modifier.testTag("arrangement-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
                 }
                 !applying&&!byAmounts->YButton(word("已在平台办理，记录结果","返済先で手続き済み・結果を記録"),{applying=true;exception=false},Modifier.testTag("arrangement-record-applied"),primary=true,enabled=!busy&&review.calculation is Calculation.Ready)
@@ -266,7 +276,7 @@ import java.time.*
                     PeriodAmountRow(i+1,row.date,row.total,{changeRow{copy(total=it)}},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
                         YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow{copy(date=v,typed=typed+"date")}},group="period-${row.calendarId}")
-                        YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},Modifier.testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=word("未知","不明"))
+                        YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},targets.at("principal-${row.calendarId}").testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=principalPlaceholder(principals[i],manualComplete,currency))
                         FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},Modifier.testTag("arrangement-manual-fee-$i"))
                     }
                 }}

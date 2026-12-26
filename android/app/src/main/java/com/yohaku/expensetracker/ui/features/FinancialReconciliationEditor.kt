@@ -129,6 +129,20 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
     val openingMismatch=physical.contractPrincipalMinor!=null&&physical.grossMinor!=physical.contractPrincipalMinor
     val ownOpening=source.sourceEventId==null&&f.arrangements.none{it.targetPlanId==source.id}
     val sameOpen=rememberSaveable{mutableStateOf(false)};val moreOpen=rememberSaveable{mutableStateOf(false)}
+    // What the new plan's bills have to add up to, by the same calculation the review uses.
+    val remaining=if(destinationPool!=null)null else remember(s,f,target.id,effective,principal,refundJson,moveJson) {
+        val transferred=principal.minorOrNull(c);val amounts=moves.map{listOf(it.principal,it.interest,it.fee).map{n->n.minorOrNull(c)}}
+        val later=refunds.filter{it.date>effective}.map{fact->shares.first{it.id==fact.eventId}.target.minorOrNull(c)}
+        if(transferred==null||amounts.any{null in it}||null in later)null else {
+            val cleared=s.repayments.associate{it.eventId to it.clearingDate}
+            val placed=moves.mapIndexed{i,m->clearings.first{it.id==m.id}.copy(id="${m.id}-$i",billId=m.billId,principalMinor=amounts[i][0],interestMinor=amounts[i][1],feeMinor=amounts[i][2])}
+                .filterNot{it.billId==null&&cleared[it.eventId].orEmpty()<=effective}
+            val rows=s.repaymentAllocations.filter{row->clearings.none{it.id==row.id}}+placed
+            reconciledTargetPrincipal(transferred,later.sumOf{it!!},predictionFacts(s.copy(repaymentAllocations=rows),f.copy(repaymentAllocations=rows),target.id,target.sourceEventId,LocalDate.now(vm.repository.clock).toString()))
+        }
+    }?.takeIf{it>=0}
+    val finished=target.termsJson==null&&complete
+    val keptTarget=bills.filter{row->row.id !in sourceBillIds&&(row.keep||mandatoryBill(allBills.first{it.id==row.id},zero))}
     val gaps=buildList {
         if(principal.minorOrNull(c)==null)add(FormGap("principal",word("转入的本金","移した元金")))
         if(ownOpening&&opening.minorOrNull(c)==null)add(FormGap("opening",word("建账前的本金","記帳前の元金")))
@@ -142,6 +156,19 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
                 if(b.feeMinor!=null&&row.fee.minorOrNull(c)==null)add(FormGap("bill-${b.id}",word("${owner}第${b.number}期还剩息费","${owner} 第${b.number}回の残りの利息・手数料")))
             }}
         if(moves.any{m->listOf(m.principal,m.interest,m.fee).any{it.minorOrNull(c)==null}})add(FormGap("moves",word("拆开的还款金额","分けた返済の金額")))
+        else if(clearings.any{source->moves.filter{it.id==source.id}.let{parts->parts.isNotEmpty()&&(parts.sumOf{it.principal.minorOrNull(c)!!}!=source.principalMinor||
+            parts.sumOf{it.interest.minorOrNull(c)!!}!=source.interestMinor||parts.sumOf{it.fee.minorOrNull(c)!!}!=source.feeMinor)}})
+            add(FormGap("moves",word("拆开的还款与原来的金额不符","分けた返済が元の金額と一致しません"),problem=true))
+        if(destinationPool==null) {
+            val unknown=keptTarget.map{row->allBills.first{it.id==row.id}}.firstOrNull{finished&&it.principalMinor==null}
+            val owed=keptTarget.map{it.principal.minorOrNull(c)}
+            if(unknown!=null)add(FormGap("bill-${unknown.id}",word("新计划第${unknown.number}期的本金还未知，先到账单里补上，或选“后面还有”","新しいプラン第${unknown.number}回の元金が不明です。請求で補うか「以降もあり」を選んでください"),problem=true))
+            else if(remaining!=null)principalDifference(owed,remaining,finished)?.let{off->
+                // A period left out of the check is the usual reason the sum falls short.
+                val left=targetBills.firstOrNull{b->off<0&&keptTarget.none{it.id==b.id}}
+                val gap=principalGap((left?.id?:keptTarget.lastOrNull()?.id)?.let{"bill-$it"}?:"principal",off,remaining,finished,c)
+                add(if(left==null)gap else gap.copy(label=word("新计划第${left.number}期还没核对，","新しいプラン第${left.number}回が未確認：")+gap.label))}
+        }
     }
     FinancialFlow(word("重新核对","再確認"),step=if(review!=null)1 else 0,
         onClose=onClose,onBack={review=null},scrollState=if(review==null)formScroll else previewScroll,actions={

@@ -20,7 +20,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.time.LocalDate
 
-@Serializable internal data class KnownBillDraft(val date:String,val total:String="",val principal:String="",val fee:String="",val paymentAccountId:String?=null,val calendarId:String=java.util.UUID.randomUUID().toString()) {
+@Serializable internal data class KnownBillDraft(override val date:String,override val total:String="",override val principal:String="",override val fee:String="",val paymentAccountId:String?=null,override val calendarId:String=java.util.UUID.randomUUID().toString()):StatedPeriod {
     fun input(currency:Currency)=KnownBillInput(date,Money.parse(total,currency).minor,principal.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},paymentAccountId)
 }
 
@@ -63,27 +63,21 @@ import java.time.LocalDate
     val event=s.visibleEvents.firstOrNull{it.id==sourceEvent&&origin=="EVENT"}
     val modeName=financeLabel(mode)
     val autoName=(event?.let{it.merchant.ifBlank{it.note}}?.ifBlank{null}?:account.name)+" "+modeName
-    val filled=periods.map{it.total.minorOrNull(currency)}
-    val principals=periods.map{it.principal.minorOrNull(currency)}
     val planned=principal.minorOrNull(currency)
-    val ordered=periods.zipWithNext().all{(a,b)->a.date<b.date}
-    val split=principals.sumOf{it?:0}
+    val divided=planned?.takeIf{it>0}
+    val principals=periods.principals(currency,divided,complete)
     val gaps=buildList {
         if(origin=="EVENT"&&event==null)add(FormGap("source",word("为哪笔钱做计划","どの金額のプランか")))
-        filled.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期金额","第${it+1}回の金額")))}
-        if(!ordered)add(FormGap("periods",word("按先后排列的付款日","日付順の支払日")))
         if((planned?:0)<=0&&(complete==true||principal.isNotBlank()))add(FormGap("principal",word("总本金","元金の合計")))
-        if(complete==true)principals.indexOfFirst{it==null}.takeIf{it>=0}?.let{add(FormGap("periods",word("第${it+1}期本金","第${it+1}回の元金")))}
-        if(complete==true&&planned!=null&&principals.all{it!=null}&&split!=planned)add(FormGap("periods",word("与总本金一致的各期本金","合計と一致する各回の元金")))
-        if(complete!=true&&planned!=null&&planned>0&&split>planned)add(FormGap("periods",word("不超过总本金的各期本金","元金の合計以内の各回の元金")))
+        addAll(periodGaps(periods,principals,divided,complete,currency))
     }
     FinancialFlow(word("录入已知的还款计划","決まっている返済予定を入力"),step=if(r!=null)1 else 0,
         onClose={vm.manualFinancialPlanReview.value=null;onClose()},onBack={vm.manualFinancialPlanReview.value=null},
         scrollState=if(r!=null)reviewScroll else formScroll,actions={
             if(r!=null)ManualFinancialPlanReviewActions(r,vm){id->if(onSaved!=null)onSaved(id,contractId)else onClose()}else {
-        FormGapHint(gaps,targets)
+        FormGapHint(gaps,targets){if(it.startsWith("principal-"))opened=it.removePrefix("principal-")}
         YButton(word("预览","確認する"),{
-            val input=ManualFinancialPlanInput(account.id,name.ifBlank{autoName},FinanceMode.valueOf(mode),periods.map{it.input(currency)},planned,complete==true,origin=="OPENING",if(origin=="EVENT")sourceEvent else null)
+            val input=ManualFinancialPlanInput(account.id,name.ifBlank{autoName},FinanceMode.valueOf(mode),periods.mapIndexed{i,p->p.input(currency).copy(principalMinor=principals[i])},planned,complete==true,origin=="OPENING",if(origin=="EVENT")sourceEvent else null)
             vm.execute {
                 vm.financialReviewRefreshed.value=false
                 vm.manualFinancialPlanReview.value=vm.repository.previewManualFinancialPlan(s.book.id,input)
@@ -117,7 +111,7 @@ import java.time.LocalDate
                 val differs=p.paymentAccountId!=bank
                 PeriodAmountRow(i+1,p.date,p.total,{update(i){copy(total=it)}},"finance-known-period-$i","finance-known-$i-total",opened==p.calendarId,{opened=if(opened==p.calendarId)null else p.calendarId},
                     note=if(differs)s.accounts.firstOrNull{it.id==p.paymentAccountId}?.name?:word("账户未定","口座未定")else "") {
-                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i")
+                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i",targets.at("principal-${p.calendarId}"),principalPlaceholder(principals[i],complete,currency))
                     if(periods.size>1)YLink(word("移除这一期","この回を削除"),{edit{rows->rows.filterIndexed{n,_->n!=i}}},Modifier.testTag("finance-known-$i-remove"),danger=true)
                 }
             }}
@@ -140,10 +134,10 @@ import java.time.LocalDate
     KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag)
 }
 
-@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String) {
+@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,principal:Modifier=Modifier,placeholder:String?=word("未知","不明")) {
     YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date,upcoming=true)),activeDate,onDateOwner,{_,v->onChange{copy(date=v)}},group="bill-${p.calendarId}")
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
-        YField(word("其中本金","うち元金"),p.principal,{onChange{copy(principal=it)}},Modifier.weight(1f).testTag("$tag-principal"),numeric=true,placeholder=word("未知","不明"))
+        YField(word("其中本金","うち元金"),p.principal,{onChange{copy(principal=it)}},principal.weight(1f).testTag("$tag-principal"),numeric=true,placeholder=placeholder)
         YField(word("其中息费","うち利息・手数料"),p.fee,{onChange{copy(fee=it)}},Modifier.weight(1f).testTag("$tag-fee"),numeric=true,placeholder=word("未知","不明"))
     }
     YSelect(word("付款账户","引落口座"),p.paymentAccountId,listOf(null to word("未定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{onChange{copy(paymentAccountId=it)}},Modifier.testTag("$tag-bank"),columns=2)

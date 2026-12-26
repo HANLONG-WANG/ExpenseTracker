@@ -43,6 +43,27 @@ class FinancialArrangementReview internal constructor(
     val clearingChanges:List<ArrangementClearingChange> = emptyList(),val mergedPool:FinancialPredictionReview?=null,val mergeSeed:FinancialPredictionReview?=null
 )
 
+private fun arrangementGross(s:BookSnapshot,f:FinancialGraph,old:FinancialPlanEntity):Long? =
+    f.currentArrangements.firstOrNull{it.targetPlanId==old.id}?.principalMinor?:old.sourceEventId?.let{id->s.visibleEvents.firstOrNull{it.id==id}?.let{s.accountMoney(it).minor}}?:old.principalMinor
+
+private fun ledgerAtEffective(s:BookSnapshot,facts:FinancialPredictionFacts,effective:String):BookSnapshot {
+    val before=facts.repayments.filter{it.repayment.clearingDate?.let{d->d<=effective}==true}.map{it.eventId}.toSet()
+    return s.copy(repaymentAllocations=s.repaymentAllocations.filter{row->facts.repayments.none{it.eventId==row.eventId}||row.eventId in before})
+}
+
+private fun remainingAt(gross:Long,facts:FinancialPredictionFacts,effective:String)=
+    Math.subtractExact(gross,facts.principalFacts().filter{it.date<=effective}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)})
+
+/** The principal that can leave a plan on [effective]: what is unpaid by then, less the periods due earlier and
+ * [keptMinor] of later repayments that stay on the original bills. Null while the plan's own principal is not known. */
+internal fun arrangementAvailablePrincipal(s:BookSnapshot,f:FinancialGraph,old:FinancialPlanEntity,effective:String,keptMinor:Long,
+    facts:FinancialPredictionFacts=predictionFacts(s,f,old.id,old.sourceEventId,effective)):Long? {
+    val gross=arrangementGross(s,f,old)?:return null
+    val at=ledgerAtEffective(s,facts,effective)
+    val earlier=f.bills.filter{it.planId==old.id&&it.active&&it.date<effective}.map{at.billOutstanding(it).principalMinor?:return null}
+    return Math.subtractExact(remainingAt(gross,facts,effective),earlier.fold(keptMinor,Math::addExact))
+}
+
 internal fun arrangementLaterAllocations(s:BookSnapshot,f:FinancialGraph,old:FinancialPlanEntity,effective:String):List<FinancialRepaymentAllocationEntity> {
     if(old.origin=="POOL") {
         val ids=f.plans.filter{it.accountId==old.accountId&&it.mode==old.mode&&(it.active||it.origin=="POOL_RETAINED")}.map{it.id}.toSet()
@@ -139,16 +160,14 @@ internal fun LedgerRepository.prepareFinancialArrangement(state:FinancialReviewS
         if(moves.any{it.period?.let{p->p !in 1..input.terms.paymentDates.size}==true||it.period==null&&it.poolBillId==null&&row.billId==null||listOf(it.principalMinor,it.interestMinor,it.feeMinor).any{n->n<0}||Math.addExact(it.principalMinor,Math.addExact(it.interestMinor,it.feeMinor))==0L})return incomplete("arrangement.clearingSplit")
         if(moves.sumOf{it.principalMinor}!=row.principalMinor||moves.sumOf{it.interestMinor}!=row.interestMinor||moves.sumOf{it.feeMinor}!=row.feeMinor)return incomplete("arrangement.clearingSplit")
     }
-    val prePayments=facts.repayments.filter{it.repayment.clearingDate!!<=effective}.map{it.eventId}.toSet()
-    val atEffective=s.copy(repaymentAllocations=s.repaymentAllocations.filter{row->facts.repayments.none{it.eventId==row.eventId}||row.eventId in prePayments})
-    val gross=incoming?.principalMinor?:old.sourceEventId?.let{id->s.visibleEvents.firstOrNull{it.id==id}?.let{s.accountMoney(it).minor}}?:old.principalMinor?:return incomplete("arrangement.sourcePrincipal")
-    val remaining=Math.subtractExact(gross,facts.principalFacts().filter{it.date<=effective}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)})
+    val atEffective=ledgerAtEffective(s,facts,effective)
+    val gross=arrangementGross(s,f,old)?:return incomplete("arrangement.sourcePrincipal")
+    val remaining=remainingAt(gross,facts,effective)
     val retained=existing.filter{it.date<input.terms.agreementDate}
     if(existing.any{s.billOutstanding(it).principalMinor==null||s.billOutstanding(it).feeMinor==null})return incomplete("arrangement.originalBreakdown")
     if(existing.any{s.billOutstanding(it).totalMinor<0||s.billOutstanding(it).principalMinor!!<0||s.billOutstanding(it).feeMinor!!<0})return incomplete("arrangement.originalBreakdown")
     val kept=input.clearingMoves.filter{it.period==null&&it.poolBillId==null}.groupBy{move->later.first{it.id==move.allocationId}.billId}
-    val reserved=Math.addExact(retained.fold(0L){sum,b->Math.addExact(sum,atEffective.billOutstanding(b).principalMinor!!)},kept.values.flatten().sumOf{it.principalMinor})
-    val available=Math.subtractExact(remaining,reserved)
+    val available=requireNotNull(arrangementAvailablePrincipal(s,f,old,effective,kept.values.flatten().sumOf{it.principalMinor},facts))
     val principal=input.transferPrincipalMinor?:available
     if(input.transferPrincipalMinor!=null) {
         if(old.mode!="SINGLE"||input.mergePoolId==null||existing.size!=1||existing.single().date<maxOf(effective,LocalDate.now(clock).toString())||facts.repayments.isNotEmpty())return incomplete("arrangement.partialSingle")
