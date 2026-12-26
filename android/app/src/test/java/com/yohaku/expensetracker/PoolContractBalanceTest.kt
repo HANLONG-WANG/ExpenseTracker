@@ -48,7 +48,7 @@ class PoolContractBalanceTest {
         assertEquals(0L,paid.contractRemaining(graph(paid,Json.decodeFromString(f.plans.single().termsJson!!)),first))
         assertEquals(0L,paid.contractRemaining(saved(paid,mapOf("payoff" to 186062L)),first))
         // New allocations are still bounded by what names this contract.
-        assertEquals(157752L,paid.contractUnallocated(first))
+        assertEquals(157752L,paid.contractUnallocated(graph(paid,Json.decodeFromString(f.plans.single().termsJson!!)),first))
     }
 
     @Test fun partialRepaymentsClearTheOpeningThenOlderBorrowingsAndRespectNamedTargets() {
@@ -63,6 +63,22 @@ class PoolContractBalanceTest {
         val input=Json.decodeFromString<FinancialPredictionInput>(f.plans.single().termsJson!!)
         assertEquals(157752L,mixed.contractRemaining(graph(mixed,input.copy(pool=input.pool!!.copy(unallocatedShares=emptyMap()))),first))
         assertEquals(8000L,mixed.contractRemaining(graph(mixed,input),fixed))
+    }
+
+    @Test fun aRepaidPlanInsideThePoolCountsOnceForItsOwnContract() {
+        val second=contract("second",50000,"2026-12-10")
+        val kept=FinancialPlanEntity("b","kept",loan.id,"元の予定","CREDIT_LINE","POOL_RETAINED",second.id,"JPY",50000,true,0)
+        val keptBill=FinancialBillEntity("b","kept-bill",kept.id,1,null,null,"2026-12-15",20000,0,20000,null,null,null,null,null,null)
+        fun remaining(rows:List<FinancialRepaymentAllocationEntity>):List<Long> {
+            val s=ledger(first,second).repay("paid","2026-12-15",20000,0,rows)
+            val input=FinancialPredictionInput(loan.id,"月々の返済",FinanceMode.CREDIT_LINE,terms,planId="pool",pool=FinancialPoolInput(28310,PoolSourceDate.TRANSACTION,emptyMap()))
+            val f=graph(s,input).let{it.copy(plans=it.plans+kept,bills=it.bills+keptBill)}
+            return listOf(s.contractRemaining(f,first),s.contractRemaining(f,second))
+        }
+        assertEquals(listOf(157752L,30000L),remaining(listOf(share("paid",keptBill.id,second.id,20000,0))))
+        assertEquals(listOf(157752L,30000L),remaining(listOf(share("paid",keptBill.id,null,20000,0))))
+        // The pool's own bills belong to no contract and still clear the opening first.
+        assertEquals(listOf(157752L,50000L),remaining(listOf(share("paid",bill.id,null,20000,0))))
     }
 
     @Test fun onlyPrincipalChangesMakeAPoolForecastStale() {

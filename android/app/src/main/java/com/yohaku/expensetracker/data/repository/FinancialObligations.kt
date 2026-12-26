@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.data.repository
 
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.domain.model.Money
 import java.lang.Math.addExact
 import java.lang.Math.subtractExact
 
@@ -29,13 +31,21 @@ fun BookSnapshot.billOutstanding(bill:FinancialBillEntity,excludeEventId:String?
     return FinancialBillOutstanding(bill,remainingPrincipal,remainingFee,total,principal,fee,payments.sumOf{it.feeMinor!!},feeUnknown&&finalFee==null)
 }
 /** Upper bound for new allocations that name this contract. For the balance to show, use [contractRemaining]. */
-internal fun BookSnapshot.contractUnallocated(contract:DebtContractEntity,excludeEventId:String?=null):Long =
-    appliedRepaymentAllocations(excludeEventId).filter{it.contractId==contract.id}.fold(contract.principalMinor){left,p->subtractExact(left,p.principalMinor!!)}
+internal fun BookSnapshot.contractUnallocated(f:FinancialGraph,contract:DebtContractEntity,excludeEventId:String?=null):Long {
+    val contractOf=f.allocationContracts()
+    return appliedRepaymentAllocations(excludeEventId).filter{contractOf(it)==contract.id}.fold(contract.principalMinor){left,p->subtractExact(left,p.principalMinor!!)}
+}
 
 /** Principal still owed on a contract. Repayments of a common pool usually name no contract,
  * so their principal clears the pool's opening and borrowings oldest first. */
 fun BookSnapshot.contractRemaining(f:FinancialGraph,contract:DebtContractEntity):Long =
-    subtractExact(contractUnallocated(contract),f.poolOf(contract)?.let{poolContractRepayments(f,it)[contract.id]}?:0)
+    subtractExact(contractUnallocated(f,contract),f.poolOf(contract)?.let{poolContractRepayments(f,it)[contract.id]}?:0)
+
+/** What would remain on [contract] once [planId] is linked to it: repayments already made on that plan's bills count from then on. */
+fun BookSnapshot.contractRemainingLinked(f:FinancialGraph,contract:DebtContractEntity,planId:String):Long =
+    contractRemaining(f.copy(contractPlans=f.contractPlans.filter{it.planId!=planId}+FinancialContractPlanEntity(contract.bookId,planId,contract.id)),contract)
+internal fun contractLinkExcess(currency:String,minor:Long):String = Money(Currency.valueOf(currency),minor).display().let{
+    "这份计划已还的本金比合同多 $it，请先核对还款或合同本金 / このプランの返済済み元金が契約より $it 多くなっています。返済または契約元金を先に確認してください"}
 
 /** The account pool this contract's principal currently belongs to, directly or through a recorded merge. */
 fun FinancialGraph.poolOf(contract:DebtContractEntity):FinancialPlanEntity? =
@@ -68,12 +78,13 @@ private fun BookSnapshot.poolContractRepayments(f:FinancialGraph,pool:FinancialP
         if(contract==null)-row.principalMinor else target(contract,-row.principalMinor)
     }
     for(slot in slots)freed-=if(slot.contractId==null)slot.take(freed)else 0
-    facts.payments.forEach{p->p.allocations.forEach{a->a.contractId?.let{target(it,a.principalMinor?:0)}}}
+    val contractOf=f.allocationContracts()
+    facts.payments.forEach{p->p.allocations.forEach{a->contractOf(a)?.let{target(it,a.principalMinor?:0)}}}
     val exclusive=poolHoldsAllDebt(f,pool.accountId,pool.mode,definition.openingMinor)
     val repaid=mutableMapOf<String,Long>()
     for(p in facts.payments.sortedWith(compareBy({it.date},{it.eventId}))) {
         val declared=p.explicitMinor?:if(exclusive)p.unallocatedMinor else 0
-        var left=p.allocations.filter{it.contractId==null}.fold(declared){n,a->addExact(n,a.principalMinor?:0)}
+        var left=p.allocations.filter{contractOf(it)==null}.fold(declared){n,a->addExact(n,a.principalMinor?:0)}
         for(slot in slots.filter{it.date<=p.date}) {
             val used=slot.take(left);left-=used
             if(used>0)slot.contractId?.let{repaid[it]=addExact(repaid[it]?:0,used)}
@@ -98,13 +109,21 @@ private fun BookSnapshot.legacyPrincipalPostings(accountId:String):List<PostingE
     return postings.filter{it.accountId==accountId && it.deltaMinor<0 && it.eventId !in dedicated &&
         visibleById[it.eventId]?.kind=="REPAYMENT"}
 }
-fun FinancialGraph.contractForBill(bill:FinancialBillEntity):String? = contractPlans.firstOrNull{it.planId==bill.planId}?.contractId
-    ?:plans.firstOrNull{it.id==bill.planId}?.sourceEventId?.let{source->contracts.firstOrNull{it.fundingEventId==source}?.id}
+private fun FinancialGraph.contractForPlan(plan:FinancialPlanEntity):String? = contractPlans.firstOrNull{it.planId==plan.id}?.contractId
+    ?:plan.sourceEventId?.let{source->contracts.firstOrNull{it.fundingEventId==source}?.id}
+fun FinancialGraph.contractForBill(bill:FinancialBillEntity):String? = plans.firstOrNull{it.id==bill.planId}?.let(::contractForPlan)
+
+/** The contract an allocation repays: the one it names, else the one its bill's plan belongs to now. A plan may be linked
+ * after it was repaid, so anything that adds repayments up by contract asks here instead of reading contractId. */
+internal fun FinancialGraph.allocationContracts():(FinancialRepaymentAllocationEntity)->String? {
+    val byPlan=plans.associate{it.id to contractForPlan(it)}
+    val byBill=bills.associate{it.id to byPlan[it.planId]}
+    return {it.contractId?:byBill[it.billId]}
+}
 
 fun BookSnapshot.planRepaymentAllocations(plan:FinancialPlanEntity,finance:FinancialGraph):List<FinancialRepaymentAllocationEntity> {
     val billIds=finance.bills.filter{it.planId==plan.id}.map{it.id}.toSet()
-    val contractId=finance.contractPlans.firstOrNull{it.planId==plan.id}?.contractId
-        ?:plan.sourceEventId?.let{id->contracts.firstOrNull{it.fundingEventId==id}?.id}
+    val contractId=finance.contractForPlan(plan)
     return appliedRepaymentAllocations().filter{it.billId in billIds||it.billId==null&&contractId!=null&&it.contractId==contractId}
 }
 

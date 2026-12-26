@@ -77,9 +77,10 @@ internal fun BookSnapshot.validateRepaymentAllocationCapacity(f:FinancialGraph,e
         require(rows.none{it.finalBillFeeMinor!=null})
         require(addExact(principal,fee)<=addExact(outstanding.totalMinor,addExact(movedPrincipal,movedFee))&&outstanding.principalMinor?.let{principal<=addExact(it,movedPrincipal)}!=false&&outstanding.feeMinor?.let{fee<=addExact(it,movedFee)}!=false){"这一期累计分配超过剩余待付，请先调整还款关联 / この回の合計充当額が残額を超えています。返済の関連付けを先に調整してください"}
     }
-    allocations.filter{it.contractId!=null}.groupBy{it.contractId}.forEach{(id,values)->
+    val contractOf=f.allocationContracts()
+    allocations.filter{contractOf(it)!=null}.groupBy(contractOf).forEach{(id,values)->
         val contract=f.contracts.first{it.id==id}
-        require(values.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}<=contractUnallocated(contract,eventId)){"合同分配超过剩余本金，请先调整还款关联 / 契約への充当額が残元金を超えています。返済の関連付けを先に調整してください"}
+        require(values.fold(0L){sum,a->addExact(sum,a.principalMinor!!)}<=contractUnallocated(f,contract,eventId)){"合同分配超过剩余本金，请先调整还款关联 / 契約への充当額が残元金を超えています。返済の関連付けを先に調整してください"}
     }
     allocations.filter{row->row.contractId!=null&&row.billId!=null&&f.bills.any{b->b.id==row.billId&&f.plans.any{p->p.id==b.planId&&p.origin=="POOL"&&f.contracts.first{it.id==row.contractId}.mode!=p.mode}}}.groupBy{row->f.bills.first{it.id==row.billId}.planId to row.contractId!!}.forEach{(key,rows)->
         val (poolId,contractId)=key
