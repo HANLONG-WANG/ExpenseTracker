@@ -195,7 +195,7 @@ import java.time.*
             val late=review?.deadlines?.any{Instant.parse(appliedInstant)>it.instant()}==true
             when {
                 review==null->{
-                    FormGapHint(gaps,targets){if(it=="first")more.value=true;if(it.startsWith("principal-"))openPeriod=it.removePrefix("principal-")}
+                    FormGapHint(gaps,targets){if(it=="first")more.value=true;it.gapPeriod()?.let{id->openPeriod=id}}
                     YButton(if(byAmounts)word("核对","確認する")else word("比较现在和改后","現在と変更後を比較"),{if(dropped.isEmpty())preview()else dropping=true},Modifier.testTag("arrangement-preview"),primary=true,enabled=!busy&&gaps.isEmpty())
                 }
                 !applying&&!byAmounts->YButton(word("已在平台办理，记录结果","返済先で手続き済み・結果を記録"),{applying=true;exception=false},Modifier.testTag("arrangement-record-applied"),primary=true,enabled=!busy&&review.calculation is Calculation.Ready)
@@ -277,7 +277,7 @@ import java.time.*
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
                         YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow{copy(date=v,typed=typed+"date")}},group="period-${row.calendarId}")
                         YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},targets.at("principal-${row.calendarId}").testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=splitPlaceholder(splits[i].principal,currency,manualComplete==true))
-                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},Modifier.testTag("arrangement-manual-fee-$i"),placeholder=splitPlaceholder(splits[i].fee,currency))
+                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},targets.at("fee-${row.calendarId}").testTag("arrangement-manual-fee-$i"),placeholder=splitPlaceholder(splits[i].fee,currency))
                     }
                 }}
                 ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")

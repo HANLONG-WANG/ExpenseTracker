@@ -449,12 +449,8 @@ import kotlinx.serialization.encodeToString
         FinancialDraftNotice()
         val targets=remember{FormTargets()}
         val split=listOf(draft).splits(currency).single()
-        val gaps=buildList {
-            if(draft.total.minorOrNull(currency)==null)add(FormGap("total",word("本期金额","今回の金額")))
-            if(draft.principal.isNotBlank()&&split.principal==null)add(FormGap("total",word("其中本金","うち元金")))
-            if(draft.fee.isNotBlank()&&split.fee==null)add(FormGap("total",word("其中息费","うち利息・手数料")))
-        }
-        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual",split,currency,targets.at("total"))
+        val gaps=periodGaps(listOf(draft),listOf(split),null,null,currency)
+        KnownBillFields(s,draft,{encoded=vm.repository.json.edited(encoded,it)},date,{date=it},"finance-actual",split,currency,targets)
         SheetDock{Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             FormGapHint(gaps,targets)
             YButton(word("预览","確認する"),{val input=draft;vm.execute{vm.financialReviewRefreshed.value=false;vm.financialBillReview.value=vm.repository.previewFinancialBillConfirmation(s.book.id,bill.id,input.input(currency,split))}},Modifier.fillMaxWidth().testTag("finance-bill-preview"),primary=true,enabled=!busy&&gaps.isEmpty())

@@ -75,7 +75,7 @@ import java.time.LocalDate
         onClose={vm.manualFinancialPlanReview.value=null;onClose()},onBack={vm.manualFinancialPlanReview.value=null},
         scrollState=if(r!=null)reviewScroll else formScroll,actions={
             if(r!=null)ManualFinancialPlanReviewActions(r,vm){id->if(onSaved!=null)onSaved(id,contractId)else onClose()}else {
-        FormGapHint(gaps,targets){if(it.startsWith("principal-"))opened=it.removePrefix("principal-")}
+        FormGapHint(gaps,targets){it.gapPeriod()?.let{id->opened=id}}
         YButton(word("预览","確認する"),{
             val input=ManualFinancialPlanInput(account.id,name.ifBlank{autoName},FinanceMode.valueOf(mode),periods.mapIndexed{i,p->p.input(currency,splits[i])},planned,complete==true,origin=="OPENING",if(origin=="EVENT")sourceEvent else null)
             vm.execute {
@@ -111,7 +111,7 @@ import java.time.LocalDate
                 val differs=p.paymentAccountId!=bank
                 PeriodAmountRow(i+1,p.date,p.total,{update(i){copy(total=it)}},"finance-known-period-$i","finance-known-$i-total",opened==p.calendarId,{opened=if(opened==p.calendarId)null else p.calendarId},
                     note=if(differs)s.accounts.firstOrNull{it.id==p.paymentAccountId}?.name?:word("账户未定","口座未定")else "") {
-                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i",splits[i],currency,targets.at("principal-${p.calendarId}"),principalRequired=complete==true)
+                    KnownBillDetails(s,p,{update(i,it)},activeDate,{activeDate=it},"finance-known-$i",splits[i],currency,targets,principalRequired=complete==true)
                     if(periods.size>1)YLink(word("移除这一期","この回を削除"),{edit{rows->rows.filterIndexed{n,_->n!=i}}},Modifier.testTag("finance-known-$i-remove"),danger=true)
                 }
             }}
@@ -129,16 +129,16 @@ import java.time.LocalDate
     }
 }
 
-@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,total:Modifier=Modifier) {
-    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},total.testTag("$tag-total"),numeric=true)
-    KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag,split,currency)
+@Composable internal fun KnownBillFields(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets) {
+    YField(word("本期金额","今回の金額"),p.total,{onChange{copy(total=it)}},targets.at("periods").testTag("$tag-total"),numeric=true)
+    KnownBillDetails(s,p,onChange,activeDate,onDateOwner,tag,split,currency,targets)
 }
 
-@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,principal:Modifier=Modifier,principalRequired:Boolean=false) {
+@Composable private fun KnownBillDetails(s:BookSnapshot,p:KnownBillDraft,onChange:(KnownBillDraft.()->KnownBillDraft)->Unit,activeDate:YDateSelection?,onDateOwner:(YDateSelection?)->Unit,tag:String,split:PeriodSplit,currency:Currency,targets:FormTargets,principalRequired:Boolean=false) {
     YDateFields(listOf(YDateField("date",word("付款日","支払日"),p.date,upcoming=true)),activeDate,onDateOwner,{_,v->onChange{copy(date=v)}},group="bill-${p.calendarId}")
     Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom) {
-        YField(word("其中本金","うち元金"),p.principal,{onChange{copy(principal=it)}},principal.weight(1f).testTag("$tag-principal"),numeric=true,placeholder=splitPlaceholder(split.principal,currency,principalRequired))
-        YField(word("其中息费","うち利息・手数料"),p.fee,{onChange{copy(fee=it)}},Modifier.weight(1f).testTag("$tag-fee"),numeric=true,placeholder=splitPlaceholder(split.fee,currency))
+        YField(word("其中本金","うち元金"),p.principal,{onChange{copy(principal=it)}},targets.at("principal-${p.calendarId}").weight(1f).testTag("$tag-principal"),numeric=true,placeholder=splitPlaceholder(split.principal,currency,principalRequired))
+        YField(word("其中息费","うち利息・手数料"),p.fee,{onChange{copy(fee=it)}},targets.at("fee-${p.calendarId}").weight(1f).testTag("$tag-fee"),numeric=true,placeholder=splitPlaceholder(split.fee,currency))
     }
     YSelect(word("付款账户","引落口座"),p.paymentAccountId,listOf(null to word("未定","未定"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{onChange{copy(paymentAccountId=it)}},Modifier.testTag("$tag-bank"),columns=2)
 }

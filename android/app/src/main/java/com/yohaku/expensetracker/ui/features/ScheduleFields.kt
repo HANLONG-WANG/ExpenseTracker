@@ -126,25 +126,40 @@ internal fun principalDifference(principals:List<Long?>,planned:Long?,complete:B
         else word("本金合计多出 $off（最多 $right）","元金の合計が $off 超過（上限 $right）"),problem=true)
 }
 
-/** Everything that keeps typed periods from being recorded. A gap on "principal-<calendarId>" sits inside that period. */
+/** How far a period's typed breakdown is from its amount; null while it can still be right. */
+internal fun splitDifference(total:Long?,split:PeriodSplit):Long? =
+    total?.let{(split.principal?:0)+(split.fee?:0)-it}?.takeIf{it>0||it<0&&split.principal!=null&&split.fee!=null}
+
+/** The period a gap sits in, for opening it before going to the field. */
+internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWith("fee-"))substringAfter("-")else null
+
+/** Everything that keeps typed periods from being recorded. Amounts are at "periods", breakdowns at "principal-<calendarId>" and
+ * "fee-<calendarId>" inside their period. A period on its own goes without its number. */
 @Composable internal fun periodGaps(periods:List<StatedPeriod>,splits:List<PeriodSplit>,planned:Long?,complete:Boolean?,currency:Currency):List<FormGap> {
     val gaps=mutableListOf<FormGap>()
-    val totals=periods.map{it.total.minorOrNull(currency)};val principals=splits.map{it.principal}
+    val totals=periods.map{it.total.minorOrNull(currency)}
+    if(periods.isEmpty())return gaps
+    val single=periods.size==1
+    val names=periods.indices.map{if(single)""else word("第${it+1}期","第${it+1}回の")}
     val unpriced=periods.indices.filter{totals[it]==null}
-    if(unpriced.size>1&&unpriced.size==periods.size)gaps+=FormGap("periods",word("每期金额","各回の金額"))
-    else unpriced.forEach{gaps+=FormGap("periods",word("第${it+1}期金额","第${it+1}回の金額"))}
+    if(!single&&unpriced.size==periods.size)gaps+=FormGap("periods",word("每期金额","各回の金額"))
+    else unpriced.forEach{gaps+=FormGap("periods",if(single)word("本期金额","今回の金額")else names[it]+word("金额","金額"))}
     if(periods.zipWithNext().any{(a,b)->a.date>=b.date})gaps+=FormGap("periods",word("付款日要按先后排列","支払日を日付順にしてください"),problem=true)
     // Only a plan with nothing after it has to account for all the principal.
-    val unsplit=periods.indices.filter{principals[it]==null&&(complete==true||periods[it].principal.isNotBlank())}
-    if(unsplit.size>1&&unsplit.size==periods.size)gaps+=FormGap("principal-${periods.first().calendarId}",word("每期本金","各回の元金"))
-    else unsplit.forEach{gaps+=FormGap("principal-${periods[it].calendarId}",word("第${it+1}期本金","第${it+1}回の元金"))}
+    val unsplit=periods.indices.filter{splits[it].principal==null&&(complete==true||periods[it].principal.isNotBlank())}
+    if(!single&&unsplit.size==periods.size)gaps+=FormGap("principal-${periods.first().calendarId}",word("每期本金","各回の元金"))
+    else unsplit.forEach{gaps+=FormGap("principal-${periods[it].calendarId}",names[it]+word("本金","元金"))}
     periods.forEachIndexed{i,p->
-        val total=totals[i];val (principal,fee)=splits[i]
-        if(p.fee.isNotBlank()&&fee==null)gaps+=FormGap("principal-${p.calendarId}",word("第${i+1}期息费","第${i+1}回の利息・手数料"))
-        else if(total!=null&&(if(principal!=null&&fee!=null)principal+fee!=total else maxOf(principal?:0,fee?:0)>total))
-            gaps+=FormGap("principal-${p.calendarId}",word("第${i+1}期的本金加息费不等于这期金额","第${i+1}回の元金と手数料の合計が金額と一致しません"),problem=true)
+        val split=splits[i]
+        if(p.fee.isNotBlank()&&split.fee==null)gaps+=FormGap("fee-${p.calendarId}",names[i]+word("息费","利息・手数料"))
+        else splitDifference(totals[i],split)?.let{off->
+            val amount=Money(currency,kotlin.math.abs(off)).display()
+            val part=if(split.fee==null)word("本金","元金")else if(split.principal==null)word("息费","利息・手数料")else word("本金加息费","元金と利息・手数料の合計")
+            val inPrincipal=(split.principal?:0)>totals[i]!!
+            gaps+=FormGap((if(inPrincipal)"principal-"else"fee-")+p.calendarId,names[i]+part+if(off>0)word("多出 $amount","が $amount 超過")else word("还差 $amount","が $amount 不足"),problem=true)
+        }
     }
-    principalDifference(principals,planned,complete)?.let{gaps+=principalGap("principal-${periods.last().calendarId}",it,planned!!,complete,currency)}
+    principalDifference(splits.map{it.principal},planned,complete)?.let{gaps+=principalGap("principal-${periods.last().calendarId}",it,planned!!,complete,currency)}
     return gaps
 }
 

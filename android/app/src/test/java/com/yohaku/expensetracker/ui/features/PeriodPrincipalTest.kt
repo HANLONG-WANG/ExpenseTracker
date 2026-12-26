@@ -35,4 +35,13 @@ class PeriodPrincipalTest {
         assertEquals(null,principalDifference(listOf(2000L,3000L),6000,false))
         assertEquals(null,principalDifference(listOf(2000L),null,true))
     }
+
+    @Test fun aBreakdownIsWrongOnceItCannotMakeUpTheAmount() {
+        fun difference(row:KnownBillDraft)=splitDifference(row.total.toLong(),listOf(row).splits(Currency.JPY).single())
+        assertEquals(100L,difference(period("3100","3200")))
+        assertEquals(-20L,difference(period("3100","3000","80")))
+        assertEquals(100L,difference(period("3100",fee="3200")))
+        assertEquals(null,difference(period("3100","3000")))
+        assertEquals(null,difference(period("3100")))
+    }
 }
