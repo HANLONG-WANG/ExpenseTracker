@@ -42,7 +42,8 @@ import com.yohaku.expensetracker.ui.theme.*
             val pace=value.pace
             val overBudget=pace.actualOverMinor?.let{it>0}==true
             // A fixed cost without an amount says itself what it does to the budget.
-            fun blocksBudget(p:ImportantPayment)=!overBudget&&pace.limitMinor!=null&&pace.projectedMinor==null&&p.outstandingMinor==null&&p.item.scheduledDate.take(7)==today.toString().take(7)
+            val unpriced=if(overBudget||pace.limitMinor==null||pace.projectedMinor!=null)emptySet()else s.budgetPending(today.toString().take(7)).filter{it.baseMinor==null}.map{it.recurrenceId}.toSet()
+            fun blocksBudget(p:ImportantPayment)=p.outstandingMinor==null&&p.item.recurrenceId in unpriced
             val budgetRisk=overBudget||pace.projectedOverMinor?.let{it>0}==true||pace.limitMinor!=null&&pace.projectedMinor==null&&recurring.none{blocksBudget(it.payment)}
             val attention=(unrecorded.map{(id,rows)->FinancialAttention(id,"STATEMENT",rows.period.accountId,id,"STATEMENT_ROWS_UNRECORDED",count=rows.count)}+
                 value.attentionItems.besides(payments.flatMap{it.payments}+value.payments.filter{it.item.recurrenceId!=null}).merged()).bySeverity()
