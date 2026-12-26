@@ -366,7 +366,9 @@ internal fun refreshClearingMoves(saved:List<ReconciliationMoveDraft>,current:Li
                 if(r.input.bills.any{it.principalMinor==null||it.feeMinor==null})ReviewWarning(word("有账单的本金或息费仍未知，合计可能不准","元金または利息・手数料が不明な請求があり、合計は正確でない可能性があります"),Modifier.testTag("reconciliation-unknown"))
                 if(r.original.termsJson==null&&r.input.manualComplete!=true)ReviewWarning(word("后面还有没列出的期次，总费用和还清日期还不知道","未記載の回があるため、総費用と完済日はまだ分かりません"))
                 if(loan&&record.input.loanLimitDeltaMinor==null)ReviewWarning(word("占用额度变了多少还不知道，额度暂不调整","利用枠の増減が不明のため、枠は調整しません"))
-                forecasts.forEach{(shared,forecast)->ReconciliationForecast(shared,forecast,poolSource,c)}
+                // A typed plan with nothing after it has no later periods to work out.
+                val listed=r.original.termsJson==null&&r.input.manualComplete==true
+                forecasts.filterNot{(shared,forecast)->listed&&!shared&&forecast==null}.forEach{(shared,forecast)->ReconciliationForecast(shared,forecast,poolSource,c)}
                 val previous=r.original.reconciliation()?.input
                 FinancialReviewSection(word("改了什么","変更点")) {
                     FinancialFieldChanges(FinancialDisplayFacts.reconciliation(previous?.let{vm.repository.json.encodeToJsonElement(ArrangementReconciliationInput.serializer(),it).jsonObject},

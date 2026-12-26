@@ -143,7 +143,7 @@ import java.time.*
     val transferred=(if(!byAmounts)null else if(old.origin=="POOL")poolParts.map{it.principal.minorOrNull(currency)}.takeIf{parts->parts.all{it!=null}}?.sumOf{it!!}?.plus(unbilledMinor?:0)
         else if(unassigned.isNotEmpty()||clearingMoves.any{it.destination==null||it.principal.minorOrNull(currency)==null})null
         else clearingMoves.filter{it.destination=="ORIGINAL"}.sumOf{it.principal.minorOrNull(currency)!!}.let{kept->remember(s,finance,old,effective,kept){arrangementAvailablePrincipal(s,finance,old,effective,kept)}})?.takeIf{it>0}
-    val principals=periods.principals(currency,transferred,manualComplete)
+    val splits=periods.splits(currency,transferred,manualComplete)
     val more=rememberSaveable{mutableStateOf(false)}
     val gaps=buildList {
         if(old.origin=="POOL"&&poolParts.isEmpty()&&(unbilledMinor?:0)==0L)add(FormGap("transfer",word("转出多少","移す額")))
@@ -154,7 +154,7 @@ import java.time.*
         else if(selected==FinanceMode.SINGLE&&singleDateBasis=="DEFERRED"&&runCatching{YearMonth.parse(singleMonth)}.isFailure)add(FormGap("date",word("付款月份","支払月")))
         if(!merging&&!manual&&selected!=FinanceMode.SINGLE&&(firstPeriod.toIntOrNull()?:0)<=0)add(FormGap("first",word("从第几期开始计费","計算を始める回")))
         if(byAmounts){
-            addAll(periodGaps(periods,principals,transferred,manualComplete,currency))
+            addAll(periodGaps(periods,splits,transferred,manualComplete,currency))
             if(manualComplete==null&&periods.isNotEmpty())add(FormGap("periods",word("后面还有没有","以降の有無")))
         }
         if(feeMinor==null)add(FormGap("fee",word("变更费用","変更手数料")))
@@ -173,7 +173,7 @@ import java.time.*
             firstPeriodNumber=if(merging)destinationInput!!.terms.firstPeriodNumber else if(selected==FinanceMode.SINGLE||manual)1 else firstPeriod.toInt()),if(merging)destinationInput?.paymentAccountId else bank,resolved,fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},clearingMoves=moves,
             mergePoolId=destinationPool?.id,mergeFeeDate=mergeFeeDate.takeIf{merging&&(feeMinor?:0)>0},mergeFeeIncludedInRetained=merging&&(feeMinor?:0)>0&&mergeIncluded,
             loanLimitDeltaMinor=loanLimitDelta.takeIf{limitDirection.isNotEmpty()&&it.isNotBlank()}?.let{val n=Money.parse(it,currency).minor;if(limitDirection=="RELEASE")Math.negateExact(n)else n},
-            manualPeriods=if(byAmounts)periods.mapIndexed{i,r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,principals[i],r.fee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor},bank)}else null,manualComplete=byAmounts&&manualComplete==true,
+            manualPeriods=if(byAmounts)periods.mapIndexed{i,r->KnownBillInput(r.date,Money.parse(r.total,currency).minor,splits[i].principal,splits[i].fee,bank)}else null,manualComplete=byAmounts&&manualComplete==true,
             poolSelection=if(old.origin=="POOL")PoolArrangementSelection(poolParts.map{part->PoolBillTransfer(part.billId,Money.parse(part.principal,currency).minor,if(resolved==OriginalFeeTreatment.CANCELLED_BY_PLATFORM)part.cancelFee.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}else null)},unbilled.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency).minor}?:0)else null)
     }
     fun preview() {
@@ -276,8 +276,8 @@ import java.time.*
                     PeriodAmountRow(i+1,row.date,row.total,{changeRow{copy(total=it)}},"arrangement-period-$i","arrangement-manual-total-$i",openPeriod==row.calendarId,{openPeriod=if(openPeriod==row.calendarId)null else row.calendarId},
                         note=if(i==0&&(feeMinor?:0)>0)word("+ 变更费 ","+ 変更手数料 ")+Money(currency,feeMinor!!).display()else "") {
                         YDateFields(listOf(YDateField("date",word("付款日","支払日"),row.date,upcoming=true)),owner,{owner=it},{_,v->changeRow{copy(date=v,typed=typed+"date")}},group="period-${row.calendarId}")
-                        YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},targets.at("principal-${row.calendarId}").testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=principalPlaceholder(principals[i],manualComplete,currency))
-                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},Modifier.testTag("arrangement-manual-fee-$i"))
+                        YField(word("其中本金","うち元金"),row.principal,{changeRow{copy(principal=it)}},targets.at("principal-${row.calendarId}").testTag("arrangement-manual-principal-$i"),numeric=true,placeholder=splitPlaceholder(splits[i].principal,currency,manualComplete==true))
+                        FeeField(word("其中利息费用","うち利息・手数料"),row.fee,{changeRow{copy(fee=it)}},Modifier.testTag("arrangement-manual-fee-$i"),placeholder=splitPlaceholder(splits[i].fee,currency))
                     }
                 }}
                 ScheduleEnd(manualComplete,{manualComplete=it},"arrangement-manual-complete")

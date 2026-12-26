@@ -717,7 +717,7 @@ UI14/UI21 小票与流水提示精简（2026-11-17）：`ReceiptTotalLines` 去�
 
 付款安排、计划、规则与未来扣款整改（2026-12-24，UI 审查第 4 块，待视觉验收）：上文关于资金风险卡、付款日历、计划详情、各计划编辑器、规则编辑器、重核、整期凭据和金融草稿入口的描述以本条为准。行为见 [Android README](../android/README.md#付款安排计划规则与未来扣款整改2026-12-24)。
 
-- 共用：`ScheduleFields`（排期合并、缺项与金额不平的提示 `form-gaps`、逐期本金推定与核对 `principals`／`periodGaps`、名称、费用、逐期行）、`ComparisonResult`（比较页结果）、`FinancialFullDetails`（折叠依据；折叠区里有必填项时由调用方传 `state`，缺项提示才能展开它）。预测里逾期未还的本金由 `overduePrincipal`／`principalLeft` 从计算结果得出，预览、每期依据、单期页、历史版本和循环计划共用，界面不另判日期。
+- 共用：`ScheduleFields`（排期合并、缺项与金额不平的提示 `form-gaps`、逐期本金与息费的推定和核对 `splits`／`periodGaps`、名称、费用、逐期行）、`ComparisonResult`（比较页结果）、`FinancialFullDetails`（折叠依据；折叠区里有必填项时由调用方传 `state`，缺项提示才能展开它）。预测里逾期未还的本金由 `overduePrincipal`／`principalLeft` 从计算结果得出，预览、每期依据、单期页、历史版本和循环计划共用，界面不另判日期。
 - 未来资金：`AnalysisPlanningViews`（三页，`future-tab-timeline/income/held`）、`CashTimelineView`、`CashRiskViews`（风险卡、待核资料、处理弹层）、`PaymentCalendarScreen`（从本月起，当月待付合计在最上方，逾期单列）、`FinancialBudgetScenario`。付款行、预测行和固定支出行的日期列都用 `dateColumnWidth`（`ColumnWidth.kt`）定宽：默认沿用设计宽度，大字号时按该列可能出现的最宽日期加宽，日期不拆行，各行仍对齐。
 - 计划：`FinancialPlanList`、`FinancialPlanPages`（过期提示在最上方）、`FinancialPlanProgressView`、`FinancialPlanHistory`、`FinancialBatchHistory`。
 - 编辑器：`FinancialArrangementEditor`、`FinancialPoolEditor`、`FinancialPoolPaymentEditor`、`BatchRevolvingEditor`、`FinancialPredictionEditor`、`ManualFinancialPlanEditor`、`FinancialLedgerEditor`（借入）、`FinancialRuleEditor`、`FinancialReconciliationEditor`、`ExpectedIncomeEditor`。

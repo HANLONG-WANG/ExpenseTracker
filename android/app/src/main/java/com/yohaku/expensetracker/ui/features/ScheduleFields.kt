@@ -93,9 +93,17 @@ internal interface StatedPeriod {
     val calendarId:String
 }
 
-/** The principal of every period. What was typed stands; otherwise the amount less its interest. When nothing follows these
- * periods, [planned] settles more: amounts that add up to it are all principal, and one open period takes what the others leave. */
-internal fun List<StatedPeriod>.principals(currency:Currency,planned:Long?,complete:Boolean?):List<Long?> {
+/** What a period's amount consists of, typed or settled by the other amounts; null is really unknown. */
+internal data class PeriodSplit(val principal:Long?,val fee:Long?)
+
+/** The breakdown of every period. What was typed stands. Principal and interest make up the amount, so either one settles the other. */
+internal fun List<StatedPeriod>.splits(currency:Currency,planned:Long?=null,complete:Boolean?=null):List<PeriodSplit> =
+    zip(principals(currency,planned,complete)){p,principal->PeriodSplit(principal,if(p.fee.isNotBlank())p.fee.minorOrNull(currency)
+        else principal?.let{p.total.minorOrNull(currency)?.minus(it)}?.takeIf{it>=0})}
+
+/** When nothing follows these periods, [planned] settles more principals: amounts that add up to it are all principal,
+ * and one open period takes what the others leave. */
+private fun List<StatedPeriod>.principals(currency:Currency,planned:Long?,complete:Boolean?):List<Long?> {
     val totals=map{it.total.minorOrNull(currency)}
     val known=mapIndexed{i,p->if(p.principal.isNotBlank())p.principal.minorOrNull(currency)
         else p.fee.minorOrNull(currency)?.let{fee->totals[i]?.minus(fee)}?.takeIf{it>=0}}
@@ -119,9 +127,9 @@ internal fun principalDifference(principals:List<Long?>,planned:Long?,complete:B
 }
 
 /** Everything that keeps typed periods from being recorded. A gap on "principal-<calendarId>" sits inside that period. */
-@Composable internal fun periodGaps(periods:List<StatedPeriod>,principals:List<Long?>,planned:Long?,complete:Boolean?,currency:Currency):List<FormGap> {
+@Composable internal fun periodGaps(periods:List<StatedPeriod>,splits:List<PeriodSplit>,planned:Long?,complete:Boolean?,currency:Currency):List<FormGap> {
     val gaps=mutableListOf<FormGap>()
-    val totals=periods.map{it.total.minorOrNull(currency)};val fees=periods.map{it.fee.minorOrNull(currency)}
+    val totals=periods.map{it.total.minorOrNull(currency)};val principals=splits.map{it.principal}
     val unpriced=periods.indices.filter{totals[it]==null}
     if(unpriced.size>1&&unpriced.size==periods.size)gaps+=FormGap("periods",word("每期金额","各回の金額"))
     else unpriced.forEach{gaps+=FormGap("periods",word("第${it+1}期金额","第${it+1}回の金額"))}
@@ -131,7 +139,7 @@ internal fun principalDifference(principals:List<Long?>,planned:Long?,complete:B
     if(unsplit.size>1&&unsplit.size==periods.size)gaps+=FormGap("principal-${periods.first().calendarId}",word("每期本金","各回の元金"))
     else unsplit.forEach{gaps+=FormGap("principal-${periods[it].calendarId}",word("第${it+1}期本金","第${it+1}回の元金"))}
     periods.forEachIndexed{i,p->
-        val total=totals[i];val principal=principals[i];val fee=fees[i]
+        val total=totals[i];val (principal,fee)=splits[i]
         if(p.fee.isNotBlank()&&fee==null)gaps+=FormGap("principal-${p.calendarId}",word("第${i+1}期息费","第${i+1}回の利息・手数料"))
         else if(total!=null&&(if(principal!=null&&fee!=null)principal+fee!=total else maxOf(principal?:0,fee?:0)>total))
             gaps+=FormGap("principal-${p.calendarId}",word("第${i+1}期的本金加息费不等于这期金额","第${i+1}回の元金と手数料の合計が金額と一致しません"),problem=true)
@@ -140,13 +148,13 @@ internal fun principalDifference(principals:List<Long?>,planned:Long?,complete:B
     return gaps
 }
 
-/** The empty principal field shows the amount that will be used, or that it may stay unknown. */
-@Composable internal fun principalPlaceholder(principal:Long?,complete:Boolean?,currency:Currency):String? =
-    principal?.let{word("自动 ","自動 ")+Money(currency,it).display()}?:if(complete==true)null else word("未知","不明")
+/** An empty breakdown field shows the amount that will be used, or that it may stay unknown. */
+@Composable internal fun splitPlaceholder(minor:Long?,currency:Currency,required:Boolean=false):String? =
+    minor?.let{word("自动 ","自動 ")+Money(currency,it).display()}?:if(required)null else word("未知","不明")
 
 /** An amount that may be unknown, known, or known to be nothing. */
-@Composable internal fun FeeField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,info:String?=null) {
-    YField(label,value,onChange,modifier,numeric=true,placeholder=word("未知","不明"),info=info,
+@Composable internal fun FeeField(label:String,value:String,onChange:(String)->Unit,modifier:Modifier=Modifier,info:String?=null,placeholder:String?=word("未知","不明")) {
+    YField(label,value,onChange,modifier,numeric=true,placeholder=placeholder,info=info,
         labelAccessory={YLink(word("没有","なし"),{onChange("0")},Modifier.testTag("fee-none-$label"))})
 }
 

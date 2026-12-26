@@ -6,7 +6,7 @@ import org.junit.Test
 
 class PeriodPrincipalTest {
     private fun period(total:String,principal:String="",fee:String="")=KnownBillDraft("2026-11-05",total,principal,fee)
-    private fun List<KnownBillDraft>.split(planned:Long?,complete:Boolean?)=principals(Currency.JPY,planned,complete)
+    private fun List<KnownBillDraft>.split(planned:Long?,complete:Boolean?)=splits(Currency.JPY,planned,complete).map{it.principal}
 
     @Test fun principalIsFilledInOnlyWhereTheOtherAmountsSettleIt() {
         // The amount less its interest, unless a principal was typed.
@@ -18,6 +18,14 @@ class PeriodPrincipalTest {
         // One open period takes what the others leave, as long as its amount can hold it.
         assertEquals(listOf(500L,500L),listOf(period("520","500"),period("520")).split(1000,true))
         assertEquals(listOf(400L,null),listOf(period("520","400"),period("520")).split(1000,true))
+    }
+
+    @Test fun interestIsWhatThePrincipalLeavesOfTheAmount() {
+        fun fees(rows:List<KnownBillDraft>,planned:Long?,complete:Boolean?)=rows.splits(Currency.JPY,planned,complete).map{it.fee}
+        assertEquals(listOf(0L,0L,0L),fees(List(3){period("2000")},6000,true))
+        assertEquals(listOf(20L,30L),fees(listOf(period("520","500"),period("520","500","30")),null,null))
+        // Without a principal the interest stays unknown, and a principal above the amount settles nothing.
+        assertEquals(listOf(null,null),fees(listOf(period("2000"),period("520","600")),6000,false))
     }
 
     @Test fun theDifferenceIsReportedOnceItCannotBeRight() {
