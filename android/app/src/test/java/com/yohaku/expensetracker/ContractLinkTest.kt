@@ -2,6 +2,8 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.finance.*
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,5 +42,31 @@ class ContractLinkTest {
     @Test fun anAllocationThatNamesItsContractStaysThere() {
         val s=repaid(other.id,fixed,other);val f=graph(s,link)
         assertEquals(800L,s.contractRemaining(f,fixed));assertEquals(0L,s.contractRemaining(f,other))
+    }
+
+    @Test fun linkingAContractKeepsTheForecastUnlessTheirPrincipalsDisagree() {
+        fun ledger(vararg contracts:DebtContractEntity)=BookSnapshot(book,listOf(loan),emptyList(),emptyList(),emptyList(),null,contracts=contracts.toList())
+        val input=FinancialPredictionInput(loan.id,"返済",FinanceMode.FIXED_LOAN,FinancialScheduleTerms("2026-11-01",listOf("2026-12-10")),openingPrincipalMinor=800,planId=plan.id)
+        fun saved(s:BookSnapshot,vararg links:FinancialContractPlanEntity)=graph(s,*links).let{f->
+            plan.copy(termsJson=Json.encodeToString(input.copy(facts=predictionFacts(s,f,plan.id,null,"2026-11-02"))))}
+        fun issue(s:BookSnapshot,p:FinancialPlanEntity,vararg links:FinancialContractPlanEntity)=
+            predictionEvidenceIssue(s,graph(s,*links).copy(plans=listOf(p)),p,true)
+        val s=ledger(fixed);val forecast=saved(s)
+        assertNull(issue(s,forecast));assertNull(issue(s,forecast,link))
+        assertEquals("plan.factsChanged",issue(ledger(fixed.copy(principalMinor=700)),forecast,link))
+        // Once the forecast was worked out with the contract, a changed contract principal still counts.
+        val linked=saved(s,link)
+        assertNull(issue(s,linked,link))
+        assertEquals("plan.factsChanged",issue(ledger(fixed.copy(principalMinor=700)),linked,link))
+        assertNull(issue(ledger(fixed.copy(name="改名",receivedMinor=790,revision=2)),linked,link))
+        // A repayment that names only the contract joins the plan with it, and that does move the principal.
+        val paid=repaid(fixed.id,fixed).let{it.copy(repaymentAllocations=listOf(allocation("paid",null,fixed.id)))}
+        assertNull(issue(paid,saved(paid)));assertEquals("plan.factsChanged",issue(paid,saved(paid),link))
+    }
+
+    @Test fun aReviewedArrangementKeepsItsProofWhenTheSameDebtGetsAContract() {
+        val saved=ReconciliationSourceProof(null,true,800,"2026-11-01",1600)
+        assertEquals(saved,saved.copy(contractPrincipalMinor=800,contractMode="FIXED_LOAN").withoutJoinedContract(saved))
+        assertNotEquals(saved,saved.copy(contractPrincipalMinor=700,contractMode="FIXED_LOAN").withoutJoinedContract(saved))
     }
 }

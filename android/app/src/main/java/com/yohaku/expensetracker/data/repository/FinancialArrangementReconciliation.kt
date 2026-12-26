@@ -20,7 +20,11 @@ import java.lang.Math.subtractExact
     val bills:List<ReconciledBillObligation>,val refunds:List<ReconciledRefundShare>,val clearingMoves:List<ReconciledClearingMove> = emptyList(),
     @SchemaRange(minimum=0) val openingSourceMinor:Long?=null,val manualComplete:Boolean?=null,val note:String="",val loanLimitDeltaMinor:Long?=null,val poolSourceDate:PoolSourceDate?=null,val poolUnallocatedShares:Map<String,Long>?=null)
 @Serializable data class ReconciliationSourceProof(val sourceId:String?,val exists:Boolean,val grossMinor:Long?,val date:String,val openingMinor:Long,
-    val contractPrincipalMinor:Long?=null,val contractMode:String?=null)
+    val contractPrincipalMinor:Long?=null,val contractMode:String?=null) {
+    /** A contract linked after [saved] was reviewed changes nothing while it states the same principal. */
+    internal fun withoutJoinedContract(saved:ReconciliationSourceProof)=
+        if(saved.contractMode==null&&contractPrincipalMinor==grossMinor)copy(contractPrincipalMinor=null,contractMode=null)else this
+}
 @Serializable data class ScopedArrangementRefund(val fact:PredictionRefundFact,val targetMinor:Long,val bills:List<ReconciledRefundBill>)
 @Serializable data class ArrangementReconciliation(val id:String,val arrangementId:String,val recordedAt:String,val input:ArrangementReconciliationInput,
     val source:ReconciliationSourceProof,val parentReviewId:String?,val baseline:FinancialArrangementBaseline,val refunds:List<ScopedArrangementRefund>,
@@ -79,7 +83,7 @@ internal fun physicalArrangementRefunds(s:BookSnapshot,f:FinancialGraph,a:Financ
 
 internal fun reconciliationIssue(s:BookSnapshot,f:FinancialGraph,plan:FinancialPlanEntity,r:ArrangementReconciliation):String? {
     val a=f.currentArrangements.first{it.id==r.arrangementId}
-    if(reconciliationSourceProof(s,f,a)!=r.source)return "arrangement.sourceChanged"
+    if(reconciliationSourceProof(s,f,a).withoutJoinedContract(r.source)!=r.source)return "arrangement.sourceChanged"
     if(physicalArrangementRefunds(s,f,a)!=r.physicalRefunds)return "arrangement.baselineChanged"
     if(r.verifiedBills.any{bill->!bill.sameObligation(f.bills.firstOrNull{it.id==bill.id})})return "arrangement.baselineChanged"
     r.baseline.pool?.let{proof->

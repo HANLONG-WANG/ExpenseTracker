@@ -101,7 +101,8 @@ private fun BookSnapshot.comparableScope(f:FinancialGraph,plan:FinancialPlanEnti
             plan.principalMinor>account.openingMinor-others)return false
     }
     val current=predictionFacts(this,f,plan.id,input.sourceEventId,facts.asOf)
-    return current.contract?.id==facts.contract?.id&&current.billAdjustments==facts.billAdjustments&&
+    // A contract linked since then owns the same debt; it does not make the old amounts another debt's.
+    return (facts.contract==null||current.contract?.id==facts.contract.id)&&current.billAdjustments==facts.billAdjustments&&
         current.repayments.none{r->r.allocations.any{it.billId==null&&it.principalMinor==null}}
 }
 

@@ -70,6 +70,7 @@ internal fun predictionEvidenceIssue(s:BookSnapshot,finance:FinancialGraph,plan:
     val input=plan.termsJson?.let{kotlinx.serialization.json.Json.decodeFromString<FinancialPredictionInput>(it)}?:return null
     val savedFacts=input.facts?:return "plan.missingBasis"
     val current=predictionFacts(s,finance,plan.id,input.sourceEventId,savedFacts.asOf)
+        .withoutJoinedContract(savedFacts,plan.principalMinor.takeIf{!arranged&&input.sourceEventId==null})
     // A forecast bill can become retained by falling due or by receiving only interest.
     // Its amounts are still the generated projection, so the principal timeline has not moved.
     val adjusted=finance.billAdjustments.map{it.billId}.toSet()

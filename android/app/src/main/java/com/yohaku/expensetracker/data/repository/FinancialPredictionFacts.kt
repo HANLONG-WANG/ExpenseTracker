@@ -34,7 +34,8 @@ import kotlinx.serialization.Serializable
     internal fun forecastBasis():FinancialPredictionFacts {
         val unsplit=retainedBills.filter{it.principalMinor==null||it.feeMinor==null}.map{it.id}.toSet()
         fun FinancialRepaymentAllocationEntity.chargeMatters()=billId in unsplit||finalBillFeeMinor!=null
-        return copy(contract=contract?.copy(name="",revision=0),refunds=refunds.map{it.copy(revision=0)},
+        return copy(contract=contract?.copy(id="",name="",fundingAccountId=null,receivedMinor=null,withheldFeeMinor=null,withheldFeeBaseMinor=null,
+            separateFeeMinor=null,separateFeeAccountId=null,separateFeeBaseMinor=null,createdAt=0,revision=0),refunds=refunds.map{it.copy(revision=0)},
             repayments=repayments.filter{it.repayment.clearingApplied}.mapNotNull{p->
                 val rows=p.allocations.filter{it.principalMinor!=0L||it.chargeMatters()}.map{row->
                     if(row.chargeMatters())row.copy(id="",creditedMinor=null,creditedCurrency=null,creditEvidence=null)
@@ -44,6 +45,10 @@ import kotlinx.serialization.Serializable
                     repayment=FinancialRepaymentEntity(p.repayment.bookId,p.eventId,p.repayment.debtAccountId,null,null,null,null,null,p.repayment.clearingDate,false,"",null,"",null,null))
             })
     }
+    /** Linking a contract later gives a forecast nothing new to work from, unless that contract states another principal
+     * than the opening debt it was made for. [openingMinor] is null where the source or arrangement already fixes the principal. */
+    internal fun withoutJoinedContract(saved:FinancialPredictionFacts,openingMinor:Long?):FinancialPredictionFacts =
+        if(saved.contract==null&&(openingMinor==null||contract?.principalMinor==openingMinor))copy(contract=null)else this
     fun principalFacts():List<SchedulePrincipalFact> = repayments.filter{it.repayment.clearingApplied}.flatMap{payment->
         payment.allocations.map{a->SchedulePrincipalFact(payment.eventId,payment.repayment.clearingDate!!,a.principalMinor!!,
             a.billId?.let{id->retainedBills.first{it.id==id}.number})}
