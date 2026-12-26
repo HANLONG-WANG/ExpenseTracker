@@ -28,6 +28,8 @@ import com.yohaku.expensetracker.ui.theme.*
     val today by vm.today.collectAsStateWithLifecycle()
     var attempt by remember{mutableIntStateOf(0)}
     val read by rememberFinancialOutlook(s,vm,today.plusDays(90),attempt)
+    val statements=statementPeriodBook(vm,today)
+    val unrecorded=remember(statements){statements?.let{it.evidence.unrecordedRows(it.reminders)}.orEmpty().associateBy{"unrecorded:"+it.period.accountId}}
     YPageHeader(pageName("reminders"),action={YIconButton("bell",word("提醒设置","通知の設定"),{vm.navigate("notification-settings")},Modifier.testTag("important-settings"))})
     when(val value=read) {
         FinancialOutlookRead.Loading->YProgress()
@@ -35,18 +37,24 @@ import com.yohaku.expensetracker.ui.theme.*
         is FinancialOutlookRead.Ready->{
             YText(word("未来 90 天","今後 90 日"),LocalYohaku.current.type.body,color=LocalYohaku.current.muted)
             val payments=value.payments.filter{it.item.needsFunding}.billGroups()
-            val recurring=value.payments.filter{it.item.kind in listOf("RECURRENCE","CARD_RECURRENCE")}
-            val risks=value.risks.filter{it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
+            val recurring=value.payments.recurringRows()
+            val risks=value.risks.filter{(it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null)&&!value.repeatsItem(it)}
             val pace=value.pace
-            val budgetRisk=pace.actualOverMinor?.let{it>0}==true||pace.projectedOverMinor?.let{it>0}==true||pace.limitMinor!=null&&pace.projectedMinor==null
-            if(payments.isEmpty()&&recurring.isEmpty()&&value.deadlines.isEmpty()&&risks.isEmpty()&&!budgetRisk&&value.attention.isEmpty())
+            val overBudget=pace.actualOverMinor?.let{it>0}==true
+            // A fixed cost without an amount says itself what it does to the budget.
+            fun blocksBudget(p:ImportantPayment)=!overBudget&&pace.limitMinor!=null&&pace.projectedMinor==null&&p.outstandingMinor==null&&p.item.scheduledDate.take(7)==today.toString().take(7)
+            val budgetRisk=overBudget||pace.projectedOverMinor?.let{it>0}==true||pace.limitMinor!=null&&pace.projectedMinor==null&&recurring.none{blocksBudget(it.payment)}
+            val attention=(unrecorded.map{(id,rows)->FinancialAttention(id,"STATEMENT",rows.period.accountId,id,"STATEMENT_ROWS_UNRECORDED",count=rows.count)}+
+                value.attentionItems.besides(payments.flatMap{it.payments}+value.payments.filter{it.item.recurrenceId!=null}).merged()).bySeverity()
+            if(statements!=null&&payments.isEmpty()&&recurring.isEmpty()&&value.deadlines.isEmpty()&&risks.isEmpty()&&!budgetRisk&&attention.isEmpty())
                 Box(Modifier.testTag("important-empty")){YEmpty(word("目前没有未完成事项","未完了の予定はありません"))}
-            @Composable fun paymentRows(rows:List<ImportantPayment>) {
-                rows.forEach{payment->
-                    val item=payment.item
-                    ImportantEvent(item.scheduledDate,item.name,s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定"),
-                        payment.outstandingMinor?.let{outlookAmount(item.currency,it,item.estimated)},item.issue?.takeIf{it!="UNKNOWN_AMOUNT"}?.let{cashIssue(it)}.orEmpty(),
-                        "important-payment-${item.id}",{onItem(item)},overdue=item.scheduledDate<value.timeline.asOf,last=payment===rows.last())
+            @Composable fun recurringEvents() {
+                recurring.forEach{row->
+                    val payment=row.payment;val item=payment.item
+                    val issue=item.issue?.takeIf{it!="UNKNOWN_AMOUNT"}?.let{cashIssue(it)}
+                    ImportantEvent(item.scheduledDate,item.name+if(row.count>1)word(" · ${row.count} 期"," · ${row.count} 回")else "",s.accounts.firstOrNull{it.id==item.accountId}?.name?:word("付款账户未定","引落口座未定"),
+                        payment.outstandingMinor?.let{outlookAmount(item.currency,it,item.estimated)},listOfNotNull(issue,word("本月预算因此无法判断","今月の予算を判定できません").takeIf{blocksBudget(payment)}).joinToString(" · "),
+                        "important-payment-${item.id}",{onItem(item)},overdue=item.scheduledDate<value.timeline.asOf,last=row===recurring.last())
                 }
             }
             if(payments.isNotEmpty()) {
@@ -61,7 +69,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     val name=s.accounts.first{it.id==item.sourceId}.name+
                         if(group.count>1)word(" · ${group.count}笔"," · ${group.count}件")else""
                     ImportantEvent(item.scheduledDate,name,bank,group.outstandingMinor?.let{outlookAmount(item.currency,it,group.hasUnconfirmed)},
-                        (listOf(detail)+group.issues.map{issue->cashIssue(issue)}).joinToString(" · "),
+                        (listOf(detail)+group.issues.filterNot{it=="STALE_PLAN"}.map{issue->cashIssue(issue)}).joinToString(" · "),
                         "important-payment-bill:${group.key.stableKey}",{if(group.count==1)onItem(item) else onDebit(group.payments.map{it.item})},
                         overdue=item.scheduledDate<value.timeline.asOf,last=group===payments.last())
                 }
@@ -76,15 +84,14 @@ import com.yohaku.expensetracker.ui.theme.*
                         "important-deadline-${d.billId}-${d.changeType.name}",{onDeadline(row.accountId,row.billDate.take(7))},overdue=expired,last=row===value.deadlines.last())
                 }
             }
-            if(recurring.isNotEmpty()) {ThemeSection(word("待确认的固定支出","未確認の固定費"));paymentRows(recurring)}
+            if(recurring.isNotEmpty()) {ThemeSection(word("待确认的固定支出","未確認の固定費"));recurringEvents()}
             if(budgetRisk) {
                 ThemeSection(word("预算风险","予算リスク"))
-                val actual=pace.actualOverMinor?.let{it>0}==true
+                val actual=overBudget
                 val incomplete=!actual&&pace.projectedMinor==null
-                val missing=if(incomplete)recurring.firstOrNull{it.outstandingMinor==null&&it.item.scheduledDate.take(7)==today.toString().take(7)} else null
                 ImportantEvent(null,if(actual)word("本月预算已超出","今月の予算を超過")else if(incomplete)word("本月预算无法判断","今月の予算を判定できません")else word("按现在的花法会超预算","このペースで予算超過の見込み"),
-                    if(missing!=null)word("补上固定支出的金额","固定費の金額を入力")else if(incomplete)word("有金额待补","未入力の金額があります")else "",
-                    if(incomplete)null else outlookAmount(s.book.currency,if(actual)pace.actualOverMinor else pace.projectedOverMinor,!actual),"","important-budget",{if(missing!=null)onItem(missing.item)else onForecast()},last=true,warning=!incomplete,showMissing=false)
+                    if(incomplete)word("有金额待补","未入力の金額があります")else "",
+                    if(incomplete)null else outlookAmount(s.book.currency,if(actual)pace.actualOverMinor else pace.projectedOverMinor,!actual),"","important-budget",onForecast,last=true,warning=!incomplete,showMissing=false)
             }
             if(risks.isNotEmpty()) {
                 ThemeSection(word("资金","資金"),word("未来资金","今後の資金"),onForecast,linkTag="important-forecast")
@@ -93,7 +100,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     CashRiskCard(risk,Modifier.testTag("important-risk-$id").clickable(role=Role.Button){onRisk(id)})
                 }
             }
-            FinancialAttentionList(s,value,onAttention)
+            FinancialAttentionList(s,value,{item->unrecorded[item.id]?.let{vm.openStatementPeriod(it.period.target())}?:onAttention(item)},items=attention)
         }
     }
 }

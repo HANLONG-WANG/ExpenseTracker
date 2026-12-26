@@ -18,13 +18,15 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 
 @Composable internal fun DebtReasonSheet(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,reason:String,onClose:()->Unit,
-    onRecord:(EventEntity)->Unit,onRule:(String,String)->Unit,onPlan:(String?)->Unit,onBill:(String)->Unit) {
+    onRecord:(EventEntity)->Unit,onRule:(String,String)->Unit,onPlan:(String?)->Unit,onBill:(String)->Unit,onContracts:()->Unit,onAccount:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val items=remember(s,a,f,today,reason){
         val stale=f.plans.filter{it.accountId==a.id&&vm.repository.financialPredictionStale(s,f,it)}.map{it.id}.toSet()
         s.debtAttentionItems(a,f,s.financialAccountSummary(f,a.id,today.toString(),stale),today.toString()).filter{it.reason==reason}
     }
+    if(reason=="RECORD_BEFORE_OPENING"){RecordsBeforeOpeningSheet(s,a,onClose,onRecord,onAccount);return}
+    if(reason=="OPENING_PLANS_EXCEED"){OpeningPlansSheet(s,a,f,vm,onClose,{onPlan(it)},onAccount);return}
     var startReview by remember(a.id,reason){mutableStateOf<FinancialRuleStartReview?>(null)}
     val reviews=balanceReviewProjections()
     val sheetScroll=rememberScrollState()
@@ -36,11 +38,11 @@ import com.yohaku.expensetracker.ui.theme.*
         if(start!=null)RuleStartReview(a,start,vm,onSaved=onClose,onBack={startReview=null})
         else {
             if(items.isEmpty())YEmpty(word("已经处理完了","対応は完了しています"),inline=true)
-            for(item in items)ThemeAuditPanel(null,Modifier.testTag("debt-item-${item.event?.id?:item.bill?.id?:item.planId?:reason}")) {
+            for(item in items)ThemeAuditPanel(null,Modifier.testTag("debt-item-${item.event?.id?:item.bill?.id?:item.planId?:item.contract?.id?:reason}")) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f)) {
-                        YText(item.event?.let{it.merchant.ifBlank{it.note.ifBlank{word("无名称","名称なし")}}}?:item.planId?.let{id->f.plans.first{it.id==id}.name}?:attentionLabel(reason),t.type.body+1)
-                        (item.event?.date?:item.bill?.date)?.let{YText(md(it),t.type.label,color=t.muted)}
+                        YText(item.event?.let{it.merchant.ifBlank{it.note.ifBlank{word("无名称","名称なし")}}}?:item.planId?.let{id->f.plans.first{it.id==id}.name}?:item.contract?.name?:attentionLabel(reason),t.type.body+1)
+                        (item.event?.date?:item.bill?.date?:item.contract?.date)?.let{YText(md(it),t.type.label,color=t.muted)}
                     }
                     (item.principal?:item.bill?.totalMinor)?.let{YText(financialAmount(Currency.valueOf(a.currency),it),t.type.body+2,number=true)}
                 }
@@ -66,6 +68,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     item.event?.let{e->YLink(word("打开原记录","元の記録を開く"),{onRecord(e)},Modifier.testTag("finance-unplanned-${e.id}"))}
                     when {
                         item.bill!=null->YButton(word("设置付款账户","引落口座を設定"),{onBill(item.bill.id)})
+                        item.contract!=null->YButton(word("打开合同","契約を開く"),onContracts,Modifier.testTag("debt-contract-${item.contract.id}"))
                         item.planId!=null->YButton(word("打开计划","プランを開く"),{onPlan(item.planId)})
                         reason=="UNASSIGNED_OPENING"->YButton(word("填写期初账单","期首の請求を入力"),{onPlan(null)})
                         item.event!=null&&reason !in setOf("UNSCHEDULED_BORROWING","CARD_RULE_STARTS_LATER")->YButton(word("补全计算规则","計算条件を補完"),{onRule(item.mode?:"REVOLVING",item.event.date)},Modifier.testTag("debt-rule-${item.event.id}"))
@@ -78,7 +81,45 @@ import com.yohaku.expensetracker.ui.theme.*
                     vm.execute{startReview=vm.repository.previewRuleStart(s.book.id,a.id,com.yohaku.expensetracker.domain.finance.FinanceMode.valueOf(mode),date)}
                 },Modifier.testTag("debt-rule-start-$mode"),enabled=!busy,primary=true)
             }
-            if(items.isNotEmpty()&&reason !in setOf("BILL_PAYMENT_ACCOUNT","CARD_RULE_STARTS_LATER"))WaitForStatement(s,a,f,vm,reason,items,onClose)
+            if(items.isNotEmpty()&&reason !in setOf("BILL_PAYMENT_ACCOUNT","CARD_RULE_STARTS_LATER","SETTLED_WITH_REMAINDER"))WaitForStatement(s,a,f,vm,reason,items,onClose)
+        }
+    }
+}
+
+/** Either the record is already inside the opening amount, or the account opened earlier than it says: both fixes start here. */
+@Composable internal fun RecordsBeforeOpeningSheet(s:BookSnapshot,a:AccountEntity,onClose:()->Unit,onRecord:(EventEntity)->Unit,onAccount:()->Unit) {
+    val items=remember(s,a){s.recordsBeforeOpening(a)}
+    val c=Currency.valueOf(a.currency)
+    val debt=com.yohaku.expensetracker.domain.model.AccountType.valueOf(a.type).debt
+    YSheet(word("早于期初日的记录","期首日より前の記録"),onClose) {
+        if(items.isEmpty()){YEmpty(word("已经处理完了","対応は完了しています"),inline=true);return@YSheet}
+        RecordFacts(listOf(word("账户","口座") to a.name,word("期初日","期首日") to a.openingDate,(if(debt)word("期初欠款","期首残債")else word("期初余额","期首残高")) to Money(c,a.openingMinor).display()),
+            info=mapOf(word("期初日","期首日") to word("期初里算过的，打开记录选“期初余额已包含这笔”；没算过的，把期初日改早。","期首に含まれる記録は、開いて「期首残高に含まれる」を選びます。含まれていなければ期首日を早めます。")))
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
+            items.forEach{(e,delta)->FinancialCompactRow(e.merchant.ifBlank{e.note.ifBlank{entryKindName(com.yohaku.expensetracker.domain.model.EntryKind.valueOf(e.kind))}},signedMoney(c,delta),md(e.date),"early-record-${e.id}"){onRecord(e)}}
+        }
+        YButton(word("修改期初日","期首日を変更"),onAccount,Modifier.testTag("early-edit-account"))
+    }
+}
+
+/** The account's opening debt beside what its plans took from it; either side can be the wrong one. */
+@Composable private fun OpeningPlansSheet(s:BookSnapshot,a:AccountEntity,f:FinancialGraph,vm:AppViewModel,onClose:()->Unit,onPlan:(String)->Unit,onAccount:()->Unit) {
+    val c=Currency.valueOf(a.currency)
+    val plans=f.openingAllocations(a.id)
+    val total=plans.map{it.second}.knownTotal()
+    // One opening plan with one bill can be corrected here, account and plan together.
+    val check=plans.singleOrNull()?.first?.takeIf{it.origin=="OPENING"}?.let{plan->f.bills.singleOrNull{it.active&&it.planId==plan.id}}?.let{openingCheck(a,null,f,it.date)}?.takeIf{it.bill!=null&&it.plan!=null}
+    var correcting by rememberSaveable(a.id){mutableStateOf(false)}
+    if(correcting&&check!=null){OpeningCorrectionSheet(s,f,check,vm){correcting=false};return}
+    YSheet(attentionLabel("OPENING_PLANS_EXCEED"),onClose) {
+        if(total==null||total<=a.openingMinor){YEmpty(word("已经处理完了","対応は完了しています"),inline=true);return@YSheet}
+        RecordFacts(listOf(word("账户期初欠款","口座の期首残債") to Money(c,a.openingMinor).display(),word("期初计划合计","期首プランの合計") to Money(c,total).display(),word("多出","超過") to Money(c,total-a.openingMinor).display()))
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
+            plans.forEach{(plan,minor)->FinancialCompactRow(plan.name,financialAmount(c,minor),financeLabel(plan.mode),"opening-plan-${plan.id}"){onPlan(plan.id)}}
+        }
+        YActionRow {
+            if(check!=null)YButton(word("修改期初本金","期首元金を修正"),{correcting=true},Modifier.testTag("opening-plans-correct"),primary=true)
+            YButton(word("修改账户期初","口座の期首を変更"),onAccount,Modifier.testTag("opening-plans-account"))
         }
     }
 }

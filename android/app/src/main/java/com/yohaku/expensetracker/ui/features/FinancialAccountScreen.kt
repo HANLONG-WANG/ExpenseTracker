@@ -21,7 +21,7 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.serialization.encodeToString
 
-@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={},onAll:()->Unit={},onRisk:(String)->Unit={},menu:(@Composable ()->Unit)?=null) {
+@Composable internal fun FinancialAccountScreen(s:BookSnapshot,account:AccountEntity,vm:AppViewModel,initialTab:String="overview",onRecord:(EventEntity)->Unit={},initialMonth:String?=null,requestId:Long=0,modifier:Modifier=Modifier,onBack:()->Unit={vm.back()},head:@Composable ()->Unit={},onAll:()->Unit={},onRisk:(String)->Unit={},onAccount:()->Unit={},menu:(@Composable ()->Unit)?=null) {
     val graph by vm.financialState.collectAsStateWithLifecycle()
     val readFailure by vm.financialReadFailure.collectAsStateWithLifecycle()
     val finance=graph?.takeIf{it.book.id==s.book.id}
@@ -362,7 +362,8 @@ import kotlinx.serialization.encodeToString
         onRecord={e->debtReason=null;if(e.kind in listOf("EXPENSE","TRANSFER")&&s.draft==null)vm.editEntry(s,e)else onRecord(e)},
         onRule={mode,date->debtReason=null;ruleSourceDate=date;navigate("rules",returnTo="overview");editMode=mode},
         onPlan={id->debtReason=null;if(id==null){openingBill=true;manual=true} else navigate("plans/$id",returnTo="overview")},
-        onBill={id->debtReason=null;val b=finance.bills.first{it.id==id};navigate("plans/${b.planId}/$id");periodReturn="overview"})}
+        onBill={id->debtReason=null;val b=finance.bills.first{it.id==id};navigate("plans/${b.planId}/$id");periodReturn="overview"},
+        onContracts={debtReason=null;navigate("manage/contracts",returnTo="overview")},onAccount={debtReason=null;onAccount()})}
     if(addArrangement)FinancialAddArrangement({addArrangement=false;if(createContract!=null){contractLink=createContract;createContract=null}},{addArrangement=false;manual=true},{addArrangement=false;prediction=""},{addArrangement=false;poolTarget=finance.plans.firstOrNull{it.accountId==account.id&&it.active&&it.origin=="POOL"}?.id?:""},contract=createContract!=null)
     contractLink?.let{id->finance.contracts.firstOrNull{it.id==id}?.let{c->
         FinancialContractPlanPicker(s,finance,c,vm,createdPlan,{contractLink=null},{createContract=c.id;contractLink=null;addArrangement=true},

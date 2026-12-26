@@ -11,7 +11,13 @@ import java.time.LocalDate
 
 internal sealed interface FinancialOutlookRead {
     data object Loading:FinancialOutlookRead
-    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attention:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,StatementSourceTotal> = emptyMap()):FinancialOutlookRead
+    data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attentionItems:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,StatementSourceTotal> = emptyMap()):FinancialOutlookRead {
+        /** One row per account and problem; the important-items page first leaves out what its payments already say. */
+        val attention=attentionItems.merged()
+        private val explained=timeline.explainedUnknowns(attentionItems)
+        /** A balance that only turns unknown through a listed item is not a second problem. */
+        fun repeatsItem(risk:CashAccountRisk)=risk.firstRiskDate==null&&risk.currentGapMinor?.let{it>0}!=true&&risk.opening.account.id in explained
+    }
     data class Failure(val message:String):FinancialOutlookRead
 }
 

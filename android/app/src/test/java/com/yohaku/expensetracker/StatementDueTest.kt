@@ -97,6 +97,28 @@ class StatementDueTest {
         assertNull(check(source,graph.copy(bills=listOf(bill,bill.copy(id=id())))).bill)
     }
 
+    @Test fun rowsMissingFromTheLedgerAreCountedOncePerAccountAndOnlyWhileRemindersAskForThem() {
+        val today=d("2026-11-02")
+        fun row(day:String,minor:Int,name:String)=StatementRow(id(),day,"out",FileMoney("JPY","$minor"),name)
+        val missing=row("2026-10-09",650,"薬局");val candidate=row("2026-10-08",520,"喫茶")
+        val purchase=EventEntity(book.id,id(),"EXPENSE",bank.id,null,500,"JPY",500,"2026-10-08","喫茶","")
+        val post=PostingEntity(book.id,id(),purchase.id,bank.id,-500,"JPY",purchase.date)
+        val s=snapshot(listOf(bank)).copy(events=listOf(purchase),postings=listOf(post),storedPostings=listOf(post))
+        fun rows(e:StatementEvidence,skips:List<StatementReviewSkipEntity> =emptyList())=e.unrecordedRows(e.homeStatementPeriods(today,skips))
+        val first=file(bank,"2026-10-01","2026-10-31").copy(rows=listOf(missing,candidate))
+        val overlap=file(bank,"2026-10-05","2026-10-31").copy(rows=listOf(missing.copy(row_id=id())))
+        val found=rows(evidence(s,listOf(first,overlap))).single()
+        assertEquals(bank.id,found.period.accountId);assertEquals(d("2026-10-31"),found.period.end);assertEquals(1,found.count)
+        // A row with a possible record is a match to decide; one before the opening day belongs to the opening amount.
+        assertTrue(rows(evidence(s,listOf(first.copy(rows=listOf(candidate))))).isEmpty())
+        assertTrue(rows(evidence(s,listOf(file(bank,"2026-09-01","2026-09-30").copy(rows=listOf(row("2026-09-05",300,"書店")))))).isEmpty())
+        assertTrue(rows(evidence(s,listOf(first)),listOf(StatementReviewSkipEntity(book.id,bank.id,"2026-10-31",0))).isEmpty())
+        assertTrue(rows(evidence(s.copy(accounts=listOf(bank.copy(statementReminderEnabled=false))),listOf(first))).isEmpty())
+        val ignored=StatementBatchEntity(book.id,first.file_id,bank.id,first.file_id,FileProtocols.json.encodeToString(first),0L,
+            StatementLinks(ignoredRows=setOf(missing.row_id)).stored())
+        assertTrue(rows(StatementEvidence(s,s.reviewStatements(listOf(ignored),emptyList()),null,emptyList())).isEmpty())
+    }
+
     @Test fun periodDifferenceNamesWhatEachSideLacks() {
         val purchases=listOf(Triple("駅前書店","2026-10-02",300L),Triple("文具","2026-10-05",400L),Triple("喫茶","2026-10-08",500L)).map{(name,day,minor)->
             EventEntity(book.id,id(),"EXPENSE",card.id,null,minor,"JPY",minor,day,name,"")}

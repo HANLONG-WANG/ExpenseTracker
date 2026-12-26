@@ -6,7 +6,7 @@
   "hostedProbe": "Deployment succeeded with MCP enabled; Work event subscription not yet established.",
   "hashAlgorithm": "SHA-256",
   "files": {
-    "README.txt": "31392ae00c7cde6b15aaca778d7d3c140ebbe39bf62a6db8c46cad56d8ccc564",
+    "README.txt": "9a77f7c42b7ba2c4ff08b5e86f2b155b001d310846a6c2f81124ca327df810fb",
     "contract-test.mjs": "299be2c5c6216d6ad61adb8f50bd45437f911178a96892a6a0e60e0ef65fa5c5",
     "fixtures/command-plan.ledger.valid.json": "7bf7563bd1513f9be3dc86668e433617b090b0bcae94b93b2948cc5d45a1c8bb",
     "fixtures/import-identifiers.valid.json": "7b9e69458988ada3f85dbb2a91ebb5d17e782f9a1ffb0fa8282eae81b7589558",
@@ -21,7 +21,7 @@
     "fixtures/statement.zero.json": "a54690250b8dbcdd366d89d3d3efa4219d83edda67bbf5d16feb9c933432337b",
     "mcp-implementation-handoff.docx": "ea2081541bad3b65e5e5c1f9d4ce7fea18acd14e2172b3171414ecbfa2b3f8f6",
     "reference/.openai/hosting.json": "e46e03ef676799898a5ba20331f787e1a73fd3acaef27e95d43772fea397afd4",
-    "reference/README.md": "a1ea561dba2bc12922d00b29ab91c243c25ef85fbd648d8e4678e8a9f1e58778",
+    "reference/README.md": "b167eb271fe2ba2670752447169d7a06f7cd517490a84d153a4d10830e63fa37",
     "reference/app/command-plan-preview.tsx": "55ef35a80901ff7f4ec4a516bbd5391f5709eee47a650e8b97e592011bfc4f11",
     "reference/app/mcp/route.ts": "293aef88ee5dfa76f5839f6aa630264f6705cbc743cb40175bdb50cbc1375dba",
     "reference/app/statement-preview.tsx": "5dad4748a406dd4c4a38d3dd57d84cbfa75687d87de7dcfde8cb9120b2c48eb5",

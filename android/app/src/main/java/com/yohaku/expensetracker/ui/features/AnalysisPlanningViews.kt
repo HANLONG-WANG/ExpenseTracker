@@ -71,7 +71,7 @@ import java.time.LocalDate
     when {
         risk!=null->{
             val a=risk.opening.account
-            FutureSummaryCard("future-conclusion",word("资金","資金")+" · "+(if(risk.opening.actualMinor<0)word("现在就差","現在不足")else monthDay(risk.firstRiskDate!!)+word(" 差"," 不足")),outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),
+            FutureSummaryCard("future-conclusion",word("资金","資金")+" · "+(if(risk.opening.actualMinor<0)word("余额为负","残高がマイナス")else monthDay(risk.firstRiskDate!!)+word(" 差"," 不足")),outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated),
                 listOf(a.name,missing).filter{it.isNotEmpty()}.joinToString(" · "),true,modifier){onRisk(a.id)}
         }
         open.isNotEmpty()->FutureSummaryCard("future-conclusion",word("资金 · 到 $through","資金・$through まで"),word("无法判断","判断できません"),missing,true,modifier,isText=true)

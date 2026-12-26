@@ -49,7 +49,8 @@ suspend fun LedgerRepository.commandExports(bookId:String,scope:RecordScope,pref
             put("attention",encoded(s.debtAttentionItems(a,f,summary,asOf).groupingBy{it.reason}.eachCount()))
             val next=summary.next
             put("nextDebitDate",summary.nextDate);put("nextRequestIds",encoded(summary.nextRequests.map{it.request.requestId}));put("nextDebitBillIds",encoded(next.map{it.bill.id}))
-        }}}
+        }else s.recordsBeforeOpening(a).size.takeIf{it>0}?.let{put("attention",encoded(mapOf("RECORD_BEFORE_OPENING" to it)))}
+    }}
     s.categories.forEach{c->add(c.id,"category",s.path(c.id)){put("kind",c.kind);put("parentId",c.parentId);put("active",c.active);put("favorite",c.favorite);put("icon",c.icon)}}
     s.merchants.forEach{m->add(m.id,"merchant",m.name){put("note",m.note);put("active",m.active)}}
     s.merchantLocations.forEach{p->add(p.id,"place",p.name){put("merchantId",p.merchantId);put("latitude",p.latitude);put("longitude",p.longitude);put("radiusMeters",p.radiusMeters)}}

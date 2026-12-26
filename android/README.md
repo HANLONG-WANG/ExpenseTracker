@@ -1121,3 +1121,30 @@ Room v50 的 basisJson 随基准记录核实依据。默认设备验证 CreditLi
 选择免息费结清的期次可批量把本次息费设为零。平台实际收取不同金额时逐期修改并启用按实付息费结清。仅平台确认、一次付或分期、剩余本金全部付清且无其他待确认付款时生效。Room 54→55 新增可空 finalBillFeeMinor，保留原始账单和以前的实付息费，备份、撤销与云端办理共用。历史分配没有此声明，维持原行为。要删除或改动已计入该期结清的前序本金、息费，须先撤销该期结清。单独修改备注仍可保存。
 
 回归用 FinancialRepaymentStateTest、CommandFinanceExecutionTest#earlyDeferredFeeAndWaiverUseActualChargesAndUndoTogether、DatabaseUpgradeTest#version49UndoRestoresOriginalAllocationAndDetectsNewEvidence、BackupRoundTripTest。S24 基准使用 looks=all visual=true 检查 FinancialRepaymentFlowTest#earlyPaymentCombinesNextDebitAndWaivedInstallmentsAcrossLooks 和 CommandFlowTest#repaymentPreviewShowsCashClearingAndTargetsBeforeCompleteFactsAcrossLooks。
+
+## 账户健康检查（2026-12-26）
+
+判断在 `AccountHealth.kt`、`FinancialOutlook.kt`、`UnscheduledDebt.kt`，由 `rememberFinancialOutlook` 每份账本快照计算一次，界面只显示结果。重要事项、首页待办、账户页“待处理”和云端上下文的 `attention` 共用。
+
+| 检查 | 显示在 | 点开去哪 |
+|---|---|---|
+| 余额为负 | 资金风险卡 | 账户的资金弹层 |
+| 过期未付的账单 | 待还款，标“已过期” | 本次扣款核实 |
+| 到期未确认的固定支出 | 待确认的固定支出，标“已过期” | 固定支出页当月，可确认、关联或跳过 |
+| 明细里有、账本没记 `STATEMENT_ROWS_UNRECORDED` | 需要先核对的资料 | 含这些行的账期 |
+| 期初计划比账户期初多 `OPENING_PLANS_EXCEED` | 需要先核对的资料 | 两边金额，可改期初本金、计划或账户期初 |
+| 账上已还清仍有剩余 `SETTLED_WITH_REMAINDER` | 需要先核对的资料 | 列出计划和合同，逐条打开 |
+| 记录早于期初日 `RECORD_BEFORE_OPENING` | 需要先核对的资料 | 记录清单，可开记录或改期初日 |
+| 固定支出缺金额 | 待确认的固定支出，每条规则一行 | 未到日期的打开规则编辑，已到日期的去确认付款 |
+
+不提示的情况：
+
+- 已归档且没有后续收支的账户不报负余额。
+- 明细行有候选记录、早于期初日、已忽略、账期已跳过，或该账户关闭了核对提醒。只看已截止两天以上的账期；多份原件里的同一行只算一次。
+- 期初计划本金未知。
+- 还有未入账的消费或待清算还款；有还款没选算在哪期；计划待重算（各有自己的提醒）；剩余的是平台已确认的金额；退款等贷记足以解释剩余本金。
+- 期初为 0 的账户、入账日不早于期初日的记录、已含在期初的记录。
+
+早于期初日的消费不再另报“规则生效日较晚”。期初金额对不上时，这些计划不再另报“待重算”。缺金额的固定支出不再重复显示为“余额未知”和“本月预算无法判断”，影响写在它自己那一行。
+
+回归用 `AccountHealthTest`、`StatementDueTest#rowsMissingFromTheLedgerAreCountedOncePerAccountAndOnlyWhileRemindersAskForThem`；直达用 `FinancialOutlookFlowTest#accountProblemsOpenWhereTheyAreFixedInEveryThemeAndLanguage`（`looks=all visual=true` 出图）。

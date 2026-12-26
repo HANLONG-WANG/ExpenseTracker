@@ -13,7 +13,7 @@ internal fun BookSnapshot.cardRecurrenceForecast(o:OccurrenceEntity,finance:Fina
     val recurrence=recurrences.first{it.id==o.recurrenceId}
     val rules=finance?.rules.orEmpty()
     fun item(number:Int,date:String,amount:Long?,payer:String?,delta:Long?,issue:String?,rate:ReferenceRateSnapshot?=null)=
-        CashTimelineItem("cardOccurrence:${o.id}:$number","CARD_RECURRENCE",card.id,date,"${card.name} · ${o.name}",payer,card.currency,amount,false,delta,true,issue,referenceRate=rate)
+        CashTimelineItem("cardOccurrence:${o.id}:$number","CARD_RECURRENCE",card.id,date,"${card.name} · ${o.name}",payer,card.currency,amount,false,delta,true,issue,referenceRate=rate,recurrenceId=o.recurrenceId)
     fun failed(issue:String,date:String=o.scheduledDate,payer:String?=null)=listOf(item(1,date,null,payer,null,issue).copy(currency=o.currency,amountMinor=o.amountMinor))
     if(!card.active)return failed("CARD_ACCOUNT_INACTIVE")
     val choice=recurrence.cardPaymentChoice?.let{CardPaymentChoice.valueOf(it)}?:return failed("CARD_PAYMENT_CHOICE_REQUIRED")

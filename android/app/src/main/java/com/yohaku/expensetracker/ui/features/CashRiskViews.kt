@@ -35,6 +35,10 @@ import java.time.*
     "UNSCHEDULED_PURCHASE"->word("消费还没排进账期","利用分の支払予定がない")
     "UNSCHEDULED_BORROWING"->word("借入还没有还款计划","借入の返済予定がない")
     "UNALLOCATED_CLEARING"->word("有还款没选算在哪期","充当先の回が未選択の返済がある")
+    "RECORD_BEFORE_OPENING"->word("记录早于期初日，可能和期初重复","期首日より前の記録が期首残高と重複の可能性")
+    "OPENING_PLANS_EXCEED"->word("期初计划比账户期初多","期首プランが口座の期首残高より多い")
+    "SETTLED_WITH_REMAINDER"->word("账上已还清，计划或合同还有剩余","帳簿では完済、プランか契約に残りがある")
+    "STATEMENT_ROWS_UNRECORDED"->word("明细里有、账本没记","明細にあるが帳簿に未記録")
     "CLEARING_AFTER_DUE"->word("还款晚于到期日，请核对日期","返済日が期日より後です。日付を確認")
     else->cashIssue(reason)
 }
@@ -64,7 +68,7 @@ import java.time.*
     val first=risk.firstRiskDate
     if(first!=null) {
         val amount=outlookAmount(currency,risk.firstGapMinor,risk.firstGapEstimated)
-        YText(if(risk.opening.actualMinor<0)word("现在就差 $amount","現在 $amount 不足")else word("${monthDay(first)} 前补 $amount","${monthDay(first)} までに $amount"),size,Modifier.testTag("risk-conclusion"),color=t.warm,lineHeightMultiplier=1.35f)
+        YText(if(risk.opening.actualMinor<0)word("余额为负，差 $amount","残高がマイナス・$amount 不足")else word("${monthDay(first)} 前补 $amount","${monthDay(first)} までに $amount"),size,Modifier.testTag("risk-conclusion"),color=t.warm,lineHeightMultiplier=1.35f)
         val most=risk.maximumGapMinor
         if(most!=null&&most!=risk.firstGapMinor)YText(word("之后最多差 ","その後の最大不足 ")+outlookAmount(currency,most,risk.estimated),t.type.body,Modifier.testTag("risk-maximum"))
     } else if(risk.currentGapMinor?.let{it>0}==true)
@@ -110,16 +114,23 @@ import java.time.*
     }
 }
 
-@Composable internal fun FinancialAttentionList(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onAttention:(FinancialAttention)->Unit,limit:Int=Int.MAX_VALUE,onAll:(()->Unit)?=null) {
-    if(ready.attention.isEmpty())return
-    val shown=ready.attention.take(limit);val total=ready.attention.size
+@Composable internal fun FinancialAttentionList(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onAttention:(FinancialAttention)->Unit,limit:Int=Int.MAX_VALUE,items:List<FinancialAttention> =ready.attention,onAll:(()->Unit)?=null) {
+    if(items.isEmpty())return
+    val shown=items.take(limit);val total=items.size
     ThemeSection(word("需要先核对的资料","先に確認する情報"),if(total>shown.size&&onAll!=null)word("全部 $total 项","全 $total 件")else "",onAll.takeIf{total>shown.size},afterFrame=true,linkTag="outlook-attention-all")
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
         shown.forEach{item->
-            AttentionRow(listOfNotNull(s.accounts.firstOrNull{it.id==item.accountId}?.name,item.scheduledDate?.let{monthDay(it)},
-                if(item.kind=="DEBT_ATTENTION")word("${item.name} 项","${item.name} 件")else item.name).joinToString(" · "),attentionLabel(item.reason),attentionAction(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===shown.last())
+            AttentionRow(attentionSubject(s,item),attentionLabel(item.reason),attentionAction(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===shown.last())
         }
     }
+}
+
+/** Which account, and what in it. A fixed cost paid by card already carries the card's name. */
+@Composable internal fun attentionSubject(s:BookSnapshot,item:FinancialAttention):String {
+    val account=s.accounts.firstOrNull{it.id==item.accountId}?.name
+    val name=item.name
+    return listOfNotNull(account.takeUnless{account!=null&&name?.startsWith("$account · ")==true},item.scheduledDate?.let{monthDay(it)},
+        if(name==null)word("${item.count} 项","${item.count} 件").takeIf{item.count>1||item.kind !in setOf("RECORD","EXPECTED_INCOME")}else if(item.count>1)word("$name 等 ${item.count} 项","$name ほか ${item.count-1} 件")else name).joinToString(" · ")
 }
 
 /** One full-width row per item keeps a stack of checks aligned instead of ragged outline buttons. */
@@ -184,7 +195,7 @@ import java.time.*
     when(read) {
         FinancialOutlookRead.Loading->YProgress()
         is FinancialOutlookRead.Failure->ReadFailure(word("资金资料读取失败","資金情報を読み込めません"),read.message,onRetry)
-        is FinancialOutlookRead.Ready->{FundsStatus(read);CashRiskCards(s,read,onRisk,2);FinancialAttentionList(s,read,onAttention,3,onImportant)}
+        is FinancialOutlookRead.Ready->{FundsStatus(read);CashRiskCards(s,read,onRisk,2);FinancialAttentionList(s,read,onAttention,3,onAll=onImportant)}
     }
     Column(Modifier.fillMaxWidth()) {
         FinancialDirectoryRow("",word("付款日历","支払カレンダー"),"accounts-calendar",onCalendar)

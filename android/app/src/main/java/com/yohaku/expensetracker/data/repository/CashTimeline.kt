@@ -13,7 +13,7 @@ import java.lang.Math.subtractExact
     val accountId:String?,val currency:String,val amountMinor:Long?,val incoming:Boolean,
     val accountDeltaMinor:Long?,val estimated:Boolean=false,val issue:String?=null,val scheduledDate:String=date,val referenceRate:ReferenceRateSnapshot?=null,
     val lowerBoundMinor:Long?=null,val paidTowardEstimateMinor:Long?=null,
-    val requestCoverage:String?=null,val requestAmountSource:String?=null,val pendingRequestDetails:Boolean=false,val periodBillIds:List<String> = emptyList(),val planOrigin:String?=null)
+    val requestCoverage:String?=null,val requestAmountSource:String?=null,val pendingRequestDetails:Boolean=false,val periodBillIds:List<String> = emptyList(),val planOrigin:String?=null,val recurrenceId:String?=null)
 @kotlinx.serialization.Serializable data class CashTimelineStep(val item:CashTimelineItem,val baselineAfterMinor:Long?,val includingIncomeAfterMinor:Long?,val baselineEstimated:Boolean=false,val includingEstimated:Boolean=false)
 @kotlinx.serialization.Serializable data class CashAccountOpening(val account:AccountEntity,val actualMinor:Long)
 @kotlinx.serialization.Serializable data class CashTimeline(val asOf:String,val through:String,val openings:List<CashAccountOpening>,val steps:List<CashTimelineStep>)
@@ -40,7 +40,7 @@ fun BookSnapshot.cashTimeline(finance:FinancialGraph?,asOf:LocalDate,through:Loc
         val forecast=if(a.type==AccountType.CREDIT.name)cardRecurrenceForecast(o,finance,asOf,referenceRates)
         else listOf(CashTimelineItem("occurrence:${o.id}","RECURRENCE",o.id,o.scheduledDate,o.name,o.accountId,o.currency,o.amountMinor,false,
             o.amountMinor?.takeIf{a.id in fundIds&&a.active&&a.currency==o.currency}?.let{Math.negateExact(it)},o.estimated,
-            when{a.id !in fundIds->"DEBT_PAYMENT_UNSCHEDULED";!a.active->"PAYMENT_ACCOUNT_INACTIVE";o.amountMinor==null->"UNKNOWN_AMOUNT";a.currency!=o.currency->"UNKNOWN_CONVERSION";else->null}))
+            when{a.id !in fundIds->"DEBT_PAYMENT_UNSCHEDULED";!a.active->"PAYMENT_ACCOUNT_INACTIVE";o.amountMinor==null->"UNKNOWN_AMOUNT";a.currency!=o.currency->"UNKNOWN_CONVERSION";else->null},recurrenceId=o.recurrenceId))
         occurrenceDebits[o.id]=forecast.filter{it.date<=end}
         forecast.forEach(::add)
     }

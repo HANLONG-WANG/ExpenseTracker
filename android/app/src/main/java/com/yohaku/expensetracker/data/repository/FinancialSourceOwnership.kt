@@ -4,12 +4,17 @@ import com.yohaku.expensetracker.data.db.*
 
 /** Count original opening allocations once; conversions move debt, they do not free its source. */
 internal fun FinancialGraph.allocatedOpeningPrincipal(accountId:String,exceptPlanId:String?=null):Long? {
+    return openingAllocations(accountId).filter{it.first.id!=exceptPlanId}.map{it.second}.knownTotal()
+}
+
+/** The plans holding opening debt and how much each one holds. */
+internal fun FinancialGraph.openingAllocations(accountId:String):List<Pair<FinancialPlanEntity,Long?>> {
     val pools=plans.filter{it.accountId==accountId&&it.origin=="POOL"&&it.active}
     val pooledModes=pools.map{it.mode}.toSet()
-    val roots=plans.filter{it.accountId==accountId&&it.id!=exceptPlanId&&it.origin=="OPENING"&&
-        it.mode !in pooledModes&&(it.active||arrangements.any{a->a.originalPlanId==it.id})}
     // A pool's opening amount already includes adopted opening plans of the same mode.
-    return (roots.map{it.principalMinor}+pools.filter{it.id!=exceptPlanId}.map{requireNotNull(poolInput(it)).openingMinor}).knownTotal()
+    return plans.filter{it.accountId==accountId&&it.origin=="OPENING"&&it.mode !in pooledModes&&
+        (it.active||arrangements.any{a->a.originalPlanId==it.id})}.map{it to it.principalMinor}+
+        pools.map{it to requireNotNull(poolInput(it)).openingMinor}
 }
 
 internal fun FinancialGraph.requireOpeningPrincipal(account:AccountEntity,principal:Long?,knownPrincipal:Long=0,exceptPlanId:String?=null) {

@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.finance.*
@@ -17,6 +18,7 @@ import com.yohaku.expensetracker.ui.features.*
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -284,6 +286,62 @@ class FinancialOutlookFlowTest {
             paidMember.performScrollTo().assertTextContains(text("已付，欠款未减","支払済み・残債未反映"),substring=true)
             ui.onNodeWithTag("bank-day-2026-10-30").assertDoesNotExist()
             shot("$theme-$language-bank-mixed-clearing")
+            assertNull(vm.error.value)
+        }
+    }
+
+    @Test fun accountProblemsOpenWhereTheyAreFixedInEveryThemeAndLanguage() {
+        for((theme,language) in testLooks(this@FinancialOutlookFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val ids=runBlocking {
+                val b=repo.createBook("口座点検 $theme $language",Currency.JPY,theme,language,startDate="2026-09-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                fun yen(minor:Long)=Money(Currency.JPY,minor)
+                val bank=repo.saveAccount(b,"ゆうちょ",AccountType.BANK,Currency.JPY,yen(50000),"2026-10-01",statementReminderEnabled=false)
+                val listed=repo.saveAccount(b,"三井住友",AccountType.BANK,Currency.JPY,yen(50000),"2026-09-01")
+                val card=repo.saveAccount(b,"JCB",AccountType.CREDIT,Currency.JPY,yen(800),"2026-10-01",statementReminderEnabled=false)
+                val category=repo.saveCategory(b,"生活",EntryKind.EXPENSE,null)
+                val early=repo.saveEntry(b,EntryDraft(accountId=bank,categoryId=category,date="2026-09-20",amount="300",merchant="書店"))
+                repo.commitManualFinancialPlan(repo.previewManualFinancialPlan(b,ManualFinancialPlanInput(card,"期首の請求",FinanceMode.SINGLE,
+                    listOf(KnownBillInput("2026-11-27",800,800,0,bank)),800,complete=true,opening=true)))
+                repo.saveAccount(b,"JCB",AccountType.CREDIT,Currency.JPY,yen(700),"2026-10-01",card)
+                val rule=repo.saveRecurrence(b,RecurrenceInput("電気",bank,category,null,null,true,RecurrenceFrequency.MONTHLY,"2026-11-24"))
+                val file=StatementFile("yohaku.statement",1,repo.id(),b,listed,"JPY","2026-09-01","2026-09-30","occurred_date",true,"通帳",emptyList(),
+                    listOf(StatementRow(repo.id(),"2026-09-10","out",FileMoney("JPY","420"),"薬局")))
+                repo.saveStatement(b,repo.previewStatement(b,FileProtocols.json.encodeToString(file)))
+                vm.preferences.select(b);listOf(b,bank,listed,card,early,rule)
+            }
+            val (book,bank,listed,card,early)=ids
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            fun open(tag:String) {
+                ui.runOnIdle{vm.navigate("reminders")}
+                ui.waitUntil(10000){ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()}
+                tapTag(tag)
+            }
+            // The statement row opens the period holding it, the early record itself, and the opening both ways to correct it.
+            ui.runOnIdle{vm.navigate("reminders")}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("outlook-attention-unrecorded:$listed").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("outlook-attention-unrecorded:$listed").performScrollTo();shot("$theme-$language-health-list")
+            open("outlook-attention-unrecorded:$listed")
+            ui.waitUntil(10000){vm.route.value=="statements"}
+            assertEquals(listed,vm.statementPeriod.value?.accountId);assertEquals("2026-09-30",vm.statementPeriod.value?.to)
+            open("outlook-attention-early:$bank")
+            ui.onNodeWithTag("early-edit-account").assertExists();shot("$theme-$language-health-early")
+            tapTag("early-record-$early")
+            ui.waitUntil(10000){vm.route.value=="detail"}
+            open("outlook-attention-debt:$card:OPENING_PLANS_EXCEED")
+            ui.onNodeWithTag("opening-plans-correct").assertExists();shot("$theme-$language-health-opening")
+            tapTag("opening-plans-account")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isNotEmpty()}
+            tapTag("sheet-close")
+            // Every month without an amount are one row, listed nowhere else, and it opens the rule itself.
+            ui.runOnIdle{vm.navigate("reminders")}
+            val cost=hasText("電気",substring=true) and hasClickAction()
+            ui.waitUntil(10000){ui.onAllNodes(cost).fetchSemanticsNodes().isNotEmpty()}
+            ui.onAllNodes(cost).assertCountEquals(1)
+            ui.onNode(cost).performScrollTo();shot("$theme-$language-health-amount");ui.onNode(cost).performClick()
+            ui.waitUntil(10000){vm.route.value=="recurring"&&ui.onAllNodesWithText(text("编辑固定支出","固定費を編集")).fetchSemanticsNodes().isNotEmpty()}
+            tapTag("sheet-close")
             assertNull(vm.error.value)
         }
     }

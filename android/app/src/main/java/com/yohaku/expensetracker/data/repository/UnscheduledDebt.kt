@@ -14,12 +14,15 @@ import java.time.YearMonth
     fun hides(book:String,account:String?,code:String,date:String)=bookId==book&&accountId==account&&reason==code&&date<until
 }
 internal data class DebtAttentionItem(val reason:String,val event:EventEntity?=null,val mode:String?=null,val planId:String?=null,
-    val bill:FinancialBillEntity?=null,val principal:Long?=null)
+    val bill:FinancialBillEntity?=null,val principal:Long?=null,val contract:DebtContractEntity?=null)
 
 internal fun BookSnapshot.debtAttentionItems(a:AccountEntity,f:FinancialGraph,summary:FinancialAccountSummary,asOf:String):List<DebtAttentionItem> = buildList {
     for(row in summary.rows)if(row.cashIssue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")&&
         row.rollingMinor!=0L&&row.outstanding.hasUnpaidObligation)
         add(DebtAttentionItem("BILL_PAYMENT_ACCOUNT",planId=row.plan.id,bill=row.bill))
+    val early=recordsBeforeOpening(a).map{it.event}
+    early.forEach{add(DebtAttentionItem("RECORD_BEFORE_OPENING",it))}
+    addAll(settledRemainders(a,f,summary,asOf))
     val credits=pendingCredits()
     val pendingPrincipal=repayments.filter{it.debtAccountId==a.id&&!it.clearingApplied&&
         visibleById[it.eventId]?.date?.let{date->date<=asOf}==true&&(it.receivedMinor!=null||visibleById[it.eventId]?.currency==a.currency||it.explainedInSourceMinor!=null)&&repaymentAllocations.filter{row->row.eventId==it.eventId}.all{row->credits[row.id]!=null&&row.componentTotal()!=null}}
@@ -40,9 +43,12 @@ internal fun BookSnapshot.debtAttentionItems(a:AccountEntity,f:FinancialGraph,su
             mode in setOf("SINGLE","INSTALLMENT")->cardEntrySchedule(e,accounts,f.rules).issue?:"UNSCHEDULED_PURCHASE"
             else->"UNSCHEDULED_PURCHASE"
         }
+        // An earlier rule would not help a purchase the opening amount already holds.
+        if(code=="CARD_RULE_STARTS_LATER"&&e in early)continue
         add(DebtAttentionItem(code,e,mode,principal=financialSourcePrincipal(e.id,a.id)?.minor))
     }
     if((summary.unassignedOpeningMinor?:0)>0)add(DebtAttentionItem("UNASSIGNED_OPENING",principal=summary.unassignedOpeningMinor))
+    if((summary.unassignedOpeningMinor?:0)<0)add(DebtAttentionItem("OPENING_PLANS_EXCEED",principal=Math.negateExact(summary.unassignedOpeningMinor!!)))
     summary.currentRemainders(f).forEach{add(DebtAttentionItem("RECONCILIATION_REMAINDER",planId=it.planId,principal=it.principalMinor))}
 }
 

@@ -19,6 +19,8 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         if(values.any{it==null})return null
         return Math.negateExact(minOf(0L,opening.actualMinor,values.filterNotNull().minOrNull()?:opening.actualMinor))
     }
+    // An archived account that nothing touches any more has no shortage to cover.
+    val negative=opening.actualMinor<0&&(opening.account.active||rows.isNotEmpty())
     // Dates carry no bank execution time. Measure each day's complete debit phase before credits.
     val debitDays=rows.filterNot{it.item.incoming}.groupBy{it.item.date}
     val firstDay=debitDays.values.firstOrNull{day->day.last().baselineAfterMinor?.let{it<0}==true}
@@ -39,9 +41,9 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         if(row===first)break
     }
     CashAccountRisk(opening,next,need,need?.let{Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
-        if(opening.actualMinor<0)asOf else first?.item?.date,if(opening.actualMinor<0)null else firstDay?.singleOrNull()?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
+        if(negative)asOf else first?.item?.date,if(opening.actualMinor<0)null else firstDay?.singleOrNull()?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
-        (if(opening.actualMinor<0)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
+        (if(negative)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
         opening.actualMinor>=0&&first?.baselineEstimated==true,upper?.takeIf{it<0}?.let{Math.negateExact(it)},due.any{it.item.estimated})
 }.sortedWith(compareBy<CashAccountRisk>({it.firstRiskDate==null},{it.firstRiskDate},{it.incompleteDate},{it.opening.account.name}))
 
@@ -54,14 +56,31 @@ fun CashTimeline.undeterminedItems():List<CashTimelineItem> {
     return steps.map{it.item}.filter{it.kind!="EXPECTED_INCOME"&&(it.accountDeltaMinor==null||it.accountDeltaMinor!=0L&&it.accountId !in funds)}
 }
 
-data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null)
+/** [count] is how many records, plans or bills one row stands for. */
+data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null,
+    val recurrenceId:String?=null,val count:Int=1)
+
+/** A balance or plan that is already wrong comes before a forecast that cannot be worked out, a date to check last. */
+private fun FinancialAttention.rank()=when(reason) {
+    "RECORD_BEFORE_OPENING","OPENING_PLANS_EXCEED","SETTLED_WITH_REMAINDER","STATEMENT_ROWS_UNRECORDED","UNALLOCATED_CLEARING"->0
+    "CLEARING_AFTER_DUE"->2
+    else->1
+}
 fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTimeline,stalePlanIds:Set<String>):List<FinancialAttention> = buildList {
+    val blocked=mutableSetOf<String>()
     for(a in accounts.filter{AccountType.valueOf(it.type).debt}) {
         val summary=financialAccountSummary(f,a.id,asOf,stalePlanIds)
         debtAttentionItems(a,f,summary,asOf).groupBy{it.reason}.forEach{(reason,rows)->
-            add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,name=rows.size.toString()))
+            add(FinancialAttention("debt:${a.id}:$reason","DEBT_ATTENTION",a.id,a.id,reason,count=rows.size))
+            // These plans cannot be recalculated before the opening amounts agree.
+            if(reason=="OPENING_PLANS_EXCEED")f.openingAllocations(a.id).mapTo(blocked){it.first.id}
         }
-        if(repaymentPrincipalNeedingAllocation(f,a.id)>0)add(FinancialAttention("unallocated:${a.id}","ACCOUNT",a.id,a.id,"UNALLOCATED_CLEARING"))
+        val unallocated=unallocatedPrincipalByPayment(f,a.id).filterValues{it>0}
+        if(repaymentPrincipalNeedingAllocation(f,a.id)>0)add(FinancialAttention("unallocated:${a.id}","RECORD",a.id,unallocated.keys.maxBy{visibleById.getValue(it).date},"UNALLOCATED_CLEARING",count=unallocated.size))
+    }
+    for(a in accounts.filterNot{AccountType.valueOf(it.type).debt}) {
+        val early=recordsBeforeOpening(a).size
+        if(early>0)add(FinancialAttention("early:${a.id}","RECORD_BEFORE_OPENING",a.id,a.id,"RECORD_BEFORE_OPENING",count=early))
     }
     expectedIncomes.filter{expectedIncomeNeedsReview(it)}.forEach{add(FinancialAttention("income-review:${it.id}","EXPECTED_INCOME",it.accountId,it.id,"INCOME_RECEIPT_CHANGED"))}
     timeline.steps.map{it.item}.filter{item->
@@ -69,12 +88,29 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
             !(item.kind=="BILL"&&(item.paidTowardEstimateMinor!=null||item.issue in setOf("PAYMENT_ACCOUNT_REQUIRED","PAYMENT_ACCOUNT_INACTIVE")))
     }.forEach{item->
         val stale=if(item.issue=="STALE_PLAN")f.bills.firstOrNull{"bill:${it.id}"==item.id}?.planId else null
+        if(stale!=null&&stale in blocked)return@forEach
         if(stale!=null)add(FinancialAttention("stale:$stale","STALE_PLAN",item.sourceId,stale,"STALE_PLAN",item.scheduledDate,item.name))
-        else add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name))
+        else add(FinancialAttention(item.id,item.kind,if(item.kind in setOf("REQUEST","CARD_RECURRENCE","BILL"))item.sourceId else item.accountId,item.sourceId,item.issue?:"UNKNOWN_AMOUNT",item.scheduledDate,item.name,item.recurrenceId))
     }
     for(row in appliedRepaymentAllocations().filter{it.billId!=null}) {
         val bill=f.bills.firstOrNull{it.id==row.billId}?:continue
         val payment=repayments.first{it.eventId==row.eventId}
         if(payment.clearingDate!!>asOf&&payment.clearingDate>bill.date)add(FinancialAttention("late:${row.id}","RECORD",payment.debtAccountId,payment.eventId,"CLEARING_AFTER_DUE"))
     }
-}.distinctBy{it.id}
+}.distinctBy{it.id}.bySeverity()
+
+fun List<FinancialAttention>.bySeverity()=sortedBy{it.rank()}
+
+/** Several of one kind on one account become one row, opening the earliest. */
+fun List<FinancialAttention>.merged():List<FinancialAttention> = groupBy{if(it.accountId==null)it.id else "${it.accountId}/${it.kind}/${it.reason}"}.values.map{rows->
+    // The same fixed cost in three months is still one thing to fix.
+    if(rows.size==1)rows.single()else rows.first().copy(count=rows.distinctBy{it.recurrenceId?:it.id}.size)
+}
+
+/** This attention row already explains why [item] has no usable amount. */
+private fun FinancialAttention.covers(item:CashTimelineItem)=id==item.id||reason=="STALE_PLAN"&&accountId==item.sourceId&&scheduledDate==item.scheduledDate
+
+/** Accounts whose balance only becomes unknown through a row in [attention]; naming the account as well would repeat it. */
+fun CashTimeline.explainedUnknowns(attention:List<FinancialAttention>):Set<String> = openings.map{it.account.id}.filter{id->
+    steps.firstOrNull{it.item.accountId==id&&it.baselineAfterMinor==null}?.item?.let{item->attention.any{it.covers(item)}}==true
+}.toSet()

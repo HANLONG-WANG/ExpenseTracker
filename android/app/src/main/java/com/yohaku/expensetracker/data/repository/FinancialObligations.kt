@@ -5,7 +5,7 @@ import java.lang.Math.addExact
 import java.lang.Math.subtractExact
 
 fun BookSnapshot.appliedRepaymentAllocations(excludeEventId:String?=null):List<FinancialRepaymentAllocationEntity> {
-    val ids=repayments.filter{it.clearingApplied&&it.eventId!=excludeEventId&&visibleEvents.any{e->e.id==it.eventId}}.map{it.eventId}.toSet()
+    val ids=repayments.filter{it.clearingApplied&&it.eventId!=excludeEventId&&it.eventId in visibleById}.map{it.eventId}.toSet()
     return repaymentAllocations.filter{it.eventId in ids}
 }
 data class FinancialBillOutstanding(val bill:FinancialBillEntity,val principalMinor:Long?,val feeMinor:Long?,val totalMinor:Long,val paidPrincipalMinor:Long,val paidFeeMinor:Long,val paidPlatformFeeMinor:Long,val feeUnknown:Boolean=bill.hasUnknownPredictedFee()) {

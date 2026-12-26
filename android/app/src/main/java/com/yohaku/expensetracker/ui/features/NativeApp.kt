@@ -99,6 +99,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var repaymentReturn by rememberSaveable{mutableStateOf<String?>(null)}
     var mixedItems by rememberSaveable{mutableStateOf<String?>(null)}
     var riskAccountId by rememberSaveable{mutableStateOf<String?>(null)}
+    var earlyAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeTarget by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeArriving by rememberSaveable{mutableStateOf(false)}
@@ -204,6 +205,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 if(members.all{it.kind in setOf("BILL","REQUEST","BILL_GROUP")})openRepayment(group.key.sourceId,members.debitAnchor())
                 else {mixedItems=vm.repository.json.encodeToString(members);sheet="payment-members"}
             }
+            /** A cost still to come lacks its amount in the rule itself; one whose day has come is confirmed with the amount paid. */
+            fun openRecurring(item:CashTimelineItem) {
+                if(item.issue=="UNKNOWN_AMOUNT"&&item.scheduledDate>today.toString())vm.openRecurrence.value=item.recurrenceId
+                recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")
+            }
             fun openTimelineItem(item:CashTimelineItem) {
                 // A forecast whose evidence changed needs recalculating; recording a payment here would invent one.
                 if(item.issue=="STALE_PLAN"&&item.scheduledDate>=today.toString()) {
@@ -224,11 +230,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 sheet=null
                 when(item.kind) {
                     "CARD_RECURRENCE"->when(item.issue) {
-                        "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
+                        "REVOLVING_OCCURRENCE_UNCOVERED","CARD_PAYMENT_CHOICE_REQUIRED","CARD_INSTALLMENT_PERIODS_UNSUPPORTED","UNKNOWN_AMOUNT"->openRecurring(item)
                         "CARD_RULE_STARTS_LATER","CARD_AUTOMATIC_RULE_INCOMPLETE","CARD_SINGLE_RULE_INCOMPLETE","CARD_BONUS_RULE_INCOMPLETE","CARD_INSTALLMENT_RULE_INCOMPLETE","CARD_PAYMENT_ACCOUNT_REQUIRED","CARD_PAYMENT_ACCOUNT_INACTIVE"->{openFinancial(item.sourceId,target="rules")}
                         else->openFinancial(item.sourceId)
                     }
-                    "RECURRENCE"->{recurringInitialMonth=item.scheduledDate.take(7);vm.navigate("recurring")}
+                    "RECURRENCE"->openRecurring(item)
                     "RESERVE"->vm.navigate("life/"+item.sourceId)
                     "ACTUAL","TRANSFER","RECORD"->snapshot.visibleEvents.firstOrNull{it.id==item.sourceId}?.let{openRecord(it)}
                     "OPENING"->{vm.openAccountPage(item.sourceId,"account-detail")}
@@ -238,8 +244,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             fun openAttention(item:com.yohaku.expensetracker.data.repository.FinancialAttention) {
                 if(item.kind=="DEBT_ATTENTION")openFinancial(item.sourceId,target="attention/"+item.reason)
                 else if(item.kind=="STALE_PLAN")openFinancial(requireNotNull(item.accountId),target="recalculate/"+item.sourceId)
-                else if(item.kind=="ACCOUNT")openFinancial(item.sourceId)
-                else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason))
+                else if(item.kind=="RECORD_BEFORE_OPENING"){earlyAccountId=item.sourceId;sheet="records-before-opening"}
+                else openTimelineItem(com.yohaku.expensetracker.data.repository.CashTimelineItem(item.id,item.kind,item.sourceId,item.scheduledDate?:today.toString(),item.name.orEmpty(),item.accountId,book.currency,null,false,null,issue=item.reason,recurrenceId=item.recurrenceId.takeIf{item.count==1}))
             }
             fun openCalendar(){financialPages.removeState("calendar/"+book.id);vm.navigate("calendar")}
             fun openRisk(id:String){riskAccountId=id;sheet="cash-risk"}
@@ -355,6 +361,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 else if(baseRoute=="rules"&&detailAccount!=null) financialPages.SaveableStateProvider(book.id+"/"+detailAccount.id) {
                     FinancialAccountScreen(snapshot,detailAccount,vm,requireNotNull(accountPage).tab,{openRecord(it)},accountPage?.month,
                         requestId=requireNotNull(accountPage).requestId,modifier=Modifier.weight(1f),onBack={vm.back()},head=head,onAll={vm.navigate("account-records")},onRisk={openRisk(it)},
+                        onAccount={editAccountId=detailAccount.id;sheet="account"},
                         menu={AccountMenu(detailAccount,vm,{editAccountId=detailAccount.id;sheet="account"},{managedAccountId=detailAccount.id})})
                 }
                 else if(baseRoute=="csv-import")CsvImportScreen(snapshot,vm,Modifier.weight(1f)){csvWizard=it}
@@ -463,6 +470,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         FinancialCompactRow(i.name,outlookAmount(i.currency,i.amountMinor),i.scheduledDate,"payment-member-${i.id}"){openTimelineItem(i)}
                     }
                 }
+                "records-before-opening"->snapshot.accounts.firstOrNull{it.id==earlyAccountId}?.let{a->RecordsBeforeOpeningSheet(snapshot,a,{sheet=null},{sheet=null;openRecord(it)}){editAccountId=a.id;sheet="account"}}
                 "cash-risk"->riskAccountId?.let{id->FinancialRiskActions(snapshot,vm,id,{sheet=null},{openTimelineItem(it)},{openGroup(it)},{sheet=null;vm.navigate("forecast")},{incomeAccount=it;incomeTarget=null;incomeArriving=false;sheet="outlook-income"},{from,to->sheet=null;requestEntry(EntryKind.TRANSFER,from,toAccountId=to)},{sheet=null;requestEntry(EntryKind.INCOME,it)})}
                 "outlook-income"->{
                     val old=snapshot.expectedIncomes.firstOrNull{it.id==incomeTarget}

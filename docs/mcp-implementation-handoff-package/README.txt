@@ -63,7 +63,7 @@ Android 命令补充（2026-11-15）：流水确认/差异接受通过 postingId
 
 单期实际账单仍通过 financialBill.confirm 提交。手机区分原值确认、修正后续预测和待补本金拆分，保留其他真实失效及付款历史。nextDebitDate 与 nextDebitBillIds 取任务 asOfDate 当天及之后仍需备款的最早日期及其账单，逾期义务保留原日并计入今日备款。首次不足按同日扣款合计、入账前的余额计算。cashForecast 的估值、原币下界、首次不足和首个未知日按任务所附协议解释。 参考服务传递任务附件及原方案，由手机试运行并显示逐项影响。
 
-账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。负债账户上下文的 attention 给出各原因的笔数。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
+账户与规则办理遵循任务携带的能力清单。account.save 的 defaultCardPayment 省略时，旧卡沿用原值，新卡采用 SINGLE。financialRule.addVersion 在手机预览中列出可重算期次、受保护事实、阻断原因和可回填消费，确认后一起写入和撤销。账户上下文的 attention 给出各原因的笔数；非负债账户只在有问题时带该字段。RECORD_BEFORE_OPENING 是早于期初日又改变余额的记录（任何账户），OPENING_PLANS_EXCEED 是期初计划本金合计超过账户期初欠款，SETTLED_WITH_REMAINDER 是账上已还清而计划或合同仍有剩余；这三项先核对原始资料再提方案，不要只为消除提示而改数字。银行入账借入使用专用 financialBorrowing.save，可分别给借入日和实际到账日 receivedDate。
 
 还款补证（阶段 2b）。financialRepayment.save / confirm 使用原 eventId 补录 paymentEvidence，跨币种的实收或已解释组成可按实际换算凭据提供 explainedInSource。试运行和范围导出包含原付款币种的待查差额。实扣 50,120、本金 50,000、息费已知为零、实收待核时，可保留 120 待查。确认清偿仍需手机 USER_FACT。参考 Web/MCP 通过 general 任务转交本机随附的能力、schema 与所选 records，不自行换算或记账。
 
