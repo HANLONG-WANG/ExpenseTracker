@@ -71,7 +71,6 @@ private sealed interface PlanHistoryRead {
                             val snapshot=(appState as? AppState.Ready)?.snapshot?.takeIf{it.book.id==plan.bookId}
                             if(snapshot!=null)PoolPaymentChangeHistory(change,currency,snapshot,ZoneId.of(archivedOperationZone(a.plan,change.effectiveDate)?:OffsetDateTime.parse(change.appliedAt).offset.id))
                         }
-                        val projections=input?.projections.orEmpty()
                         val external=input?.pool?.facts?.retained.orEmpty().map{it.bill}.filter{b->a.bills.none{it.id==b.id}}
                         (a.bills+external).sortedWith(compareBy<FinancialBillEntity>{it.date}.thenBy{it.number}).forEach{bill->
                             if(bill.planId!=a.plan.id)YText(word("保留的原账单","そのまま残した請求"),t.type.label)
@@ -85,7 +84,7 @@ private sealed interface PlanHistoryRead {
                                     RecordFacts(listOf(word("当时待付","当時の未払額") to Money(currency,Math.subtractExact(Math.subtractExact(bill.totalMinor,paid),moved)).display()))
                                 }
                             }
-                            if(bill.planId==a.plan.id)projections.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it.basis,currency)}
+                            if(bill.planId==a.plan.id)input?.projections?.firstOrNull{it.number==bill.number}?.let{FinancialProjectionFacts(it,input,currency)}
                         }
                     }
                 }

@@ -80,6 +80,7 @@ class ReconciledScheduleTest {
         assertEquals(listOf(100000L,85000L,75000L),plan.value.map{it.basis.remainingPrincipalMinor})
         assertEquals(listOf(1479L,1528L,1395L),plan.value.map{it.period.feeMinor})
         assertEquals(listOf(0L,10000L,10000L),plan.value.map{it.basis.assumedPrincipalMinor})
+        assertEquals(SchedulePrincipalLeft(overdueMinor=15000,otherMinor=60000),plan.value.principalLeft())
         assertEquals(listOf(100000L,95000L,85000L),plan.value.last().basis.segments.map{it.balanceMinor})
         assertEquals(listOf(4L,22L,4L),plan.value.last().basis.segments.map{it.days})
     }
@@ -90,12 +91,17 @@ class ReconciledScheduleTest {
         val before=reconciledSchedule(10000,FinanceMode.INSTALLMENT,terms,listOf(EffectiveFinancialRule(1,rule)),known,facts,LocalDate.parse("2026-05-01")) as Calculation.Ready
         assertEquals(1333L,before.value.first().basis.assumedPrincipalMinor)
         assertEquals(0L,before.value.last().basis.remainingPrincipalMinor)
+        assertEquals(SchedulePrincipalLeft(0,0),before.value.principalLeft())
         val overdue=reconciledSchedule(10000,FinanceMode.INSTALLMENT,terms,listOf(EffectiveFinancialRule(1,rule)),known,facts,LocalDate.parse("2026-06-01")) as Calculation.Ready
         assertEquals(listOf(8000L,4667L,1333L),overdue.value.map{it.basis.remainingPrincipalMinor})
         assertEquals(listOf(67L,67L,67L),overdue.value.map{it.period.feeMinor})
+        assertEquals(SchedulePrincipalLeft(overdueMinor=1333,otherMinor=0),overdue.value.principalLeft())
         val contractOnly=reconciledSchedule(10000,FinanceMode.INSTALLMENT,terms,listOf(EffectiveFinancialRule(1,rule)),known,listOf(SchedulePrincipalFact("early","2026-04-10",5000)),LocalDate.parse("2026-06-01")) as Calculation.Ready
         assertEquals(listOf(3333L,1667L,0L),contractOnly.value.map{it.period.principalMinor})
         assertEquals(3333L,contractOnly.value.last().basis.remainingPrincipalMinor)
+        // A period paid after its last due date is neither overdue nor left over.
+        val late=reconciledSchedule(10000,FinanceMode.INSTALLMENT,terms,listOf(EffectiveFinancialRule(1,rule)),known,terms.paymentDates.indices.map{SchedulePrincipalFact("late$it","2026-08-05",listOf(3333L,3333L,3334L)[it],it+1)},LocalDate.parse("2026-08-10")) as Calculation.Ready
+        assertEquals(SchedulePrincipalLeft(0,0),late.value.principalLeft())
     }
     @Test fun aFixedDailyLoanUsesRealEarlyClearingAndStillChargesInterestBeforeFullSettlement() {
         val rule=revolving.copy(mode=FinanceMode.FIXED_LOAN,loanMethod=LoanMethod.EQUAL_PRINCIPAL,loanInterest=daily.copy(includeStart=false),loanPrincipalRemainder=RemainderPlacement.LAST,allocation=AllocationOrder.FEES_FIRST)

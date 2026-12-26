@@ -166,3 +166,20 @@ fun reconciledSchedule(
 
 private fun previousPaymentDate(terms:FinancialScheduleTerms,retained:List<ConfirmedSchedulePeriod>,index:Int)=
     retained.firstOrNull{it.number==index}?.date?:LocalDate.parse(terms.paymentDates[index-1])
+
+/** Principal an overdue period still owes. The calculation expects a payment for every period to come, but never for one already past. */
+internal fun FinancialCalculationBasis.overduePrincipal(number:Int,principalMinor:Long):Long {
+    val assumed=assumedPrincipalMinor?:return 0
+    val paid=principalFacts.filter{it.periodNumber==number}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}
+    return Math.subtractExact(Math.subtractExact(principalMinor,paid),assumed)
+}
+
+internal data class SchedulePrincipalLeft(val overdueMinor:Long,val otherMinor:Long)
+/** Splits what the schedule leaves into overdue principal and principal no listed period covers.
+ * The last balance is taken on its payment date, so payments recorded after it still have to come off. */
+internal fun List<PredictedSchedulePeriod>.principalLeft():SchedulePrincipalLeft? {
+    val last=lastOrNull()?:return null
+    val overdue=fold(0L){sum,p->Math.addExact(sum,p.basis.overduePrincipal(p.period.number,p.period.principalMinor))}
+    val paidLater=last.basis.principalFacts.filter{LocalDate.parse(it.date)>last.period.date}.fold(0L){sum,p->Math.addExact(sum,p.principalMinor)}
+    return SchedulePrincipalLeft(overdue,Math.subtractExact(Math.subtractExact(last.basis.remainingPrincipalMinor,overdue),paidLater))
+}

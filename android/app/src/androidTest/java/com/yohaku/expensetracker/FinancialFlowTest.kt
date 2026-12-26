@@ -522,6 +522,40 @@ class FinancialFlowTest {
         }
     }
 
+    @Test fun anOverduePredictionShowsTheUnpaidPrincipalInsteadOfALeftover() {
+        for((theme,language) in testLooks(this@FinancialFlowTest)) {
+            fun text(zh:String,ja:String)=if(language=="ja")ja else zh
+            val (book,card)=runBlocking {
+                val b=repo.createBook("延滞 $theme $language",Currency.JPY,theme,language,startDate="2026-08-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val bank=repo.saveAccount(b,"支払口座",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-08-01")
+                val a=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,5000),"2026-08-01")
+                repo.commitFinancialRule(repo.previewFinancialRule(b,a,FinancialRuleVersion("",b,a,FinanceMode.SINGLE,"2026-08-01","Asia/Tokyo",billing=BillingRule(25,true,1,10,bank))))
+                vm.preferences.select(b);b to a
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+            ui.runOnIdle{vm.navigate("accounts")}
+            tapTag("account-$card");tapTag("finance-tab-plans");tapTag("finance-add-arrangement");tapTag("finance-add-prediction")
+            tapTag("select-trigger-"+text("为哪笔钱做计划","どの金額のプランか"))
+            ui.onNodeWithText(text("建账前已有的欠款","記帳前からの残債")).performScrollTo().performClick()
+            textField(text("还剩多少本金","残りの元金")).performScrollTo().performTextReplacement("5000")
+            tapTag("prediction-current-arrangement")
+            tapTag("prediction-preview")
+            ui.waitUntil(10000){vm.financialPredictionReview.value!=null&&!vm.busy.value}
+            // 2026-09-10 has passed without a payment, so nothing is left beyond the overdue amount itself.
+            ui.onNodeWithTag("prediction-overdue").assertTextEquals("¥5,000")
+            ui.onNodeWithTag("prediction-remaining").assertDoesNotExist()
+            shot("$theme-$language-prediction-overdue")
+            val bill=vm.financialPredictionReview.value!!.bills.single()
+            tapTag("finance-review-full-details");tapTag("prediction-basis-${bill.id}")
+            ui.onNodeWithTag("prediction-review-period-1").assert(hasAnyDescendant(hasText(text("逾期未付，不算已还","延滞中・返済済みに含めない"))))
+            ui.onNodeWithTag("prediction-basis-detail-${bill.id}").assert(hasAnyDescendant(hasText(text("到期时的剩余本金","支払日時点の残り元金"))))
+            ui.onNodeWithTag("prediction-basis-detail-${bill.id}").performScrollTo()
+            shot("$theme-$language-prediction-overdue-basis")
+            tapTag("finance-flow-close")
+        }
+    }
+
     @Test fun predictionFromPurchaseCreatesBillsAndConfirmsRulesInEveryThemeAndLanguage() {
         for((theme,language) in testLooks(this@FinancialFlowTest)) {
             fun text(zh:String,ja:String)=if(language=="ja")ja else zh
