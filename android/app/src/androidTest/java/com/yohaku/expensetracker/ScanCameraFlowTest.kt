@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.widget.ImageView
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -106,6 +107,13 @@ class ScanCameraFlowTest {
             ui.onNodeWithTag("scan-auto-progress").assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f))
             ui.onNodeWithTag("scan-hint").assertDoesNotExist()
             shot("$t-$l-progress")
+            ui.onNodeWithTag("scan-viewfinder").performTouchInput { click(percentOffset(.56f, .38f)) }
+            ui.onNodeWithTag("scan-focus").assertIsDisplayed()
+            ui.onNodeWithTag("scan-auto-progress").assertDoesNotExist()
+            shot("$t-$l-focus")
+            ui.runOnIdle { source.focusRequests.last().second() }
+            ui.mainClock.advanceTimeBy(1000)
+            ui.onNodeWithTag("scan-focus").assertDoesNotExist()
             runBlocking { prefs.setScanAutoCapture(false) }
             toggle("scan-auto-capture").assertIsOff()
         }
@@ -293,7 +301,7 @@ class ScanCameraFlowTest {
         assertEquals(0, captures)
     }
 
-    @Test fun automaticCaptureUsesProductionGateAndCannotRepeat() {
+    @Test fun automaticCaptureWaitsForLatestFocusThenRestartsAndCannotRepeat() {
         runBlocking { prefs.setScanAutoCapture(true) }
         var captures = 0
         ui.setContent {
@@ -306,6 +314,29 @@ class ScanCameraFlowTest {
         val source = sources.single()
         ui.runOnIdle { source.emit(ScanHint.NONE) }
         ui.runOnIdle { source.emit(ScanHint.NONE, timestamp = source.lastTimestamp + 400) }
+        ui.onNodeWithTag("scan-auto-progress").assertIsDisplayed()
+        ui.onNodeWithTag("scan-zoom-1x").performTouchInput { click() }
+        assertTrue(source.focusRequests.isEmpty())
+        val preview = ui.onNodeWithTag("scan-viewfinder")
+        preview.performTouchInput { click(center) }
+        preview.performTouchInput { click(percentOffset(.7f, .35f)) }
+        ui.onNodeWithTag("scan-auto-progress").assertDoesNotExist()
+        ui.onNodeWithTag("scan-shutter").assertIsEnabled()
+        ui.runOnIdle {
+            assertEquals(2, source.focusRequests.size)
+            val point = source.focusRequests.last().first
+            assertEquals(source.view.width * .7f, point.x, 1f)
+            assertEquals(source.view.height * .35f, point.y, 1f)
+            source.focusRequests.first().second()
+            source.emit(ScanHint.NONE, source.lastTimestamp + 400)
+            source.emit(ScanHint.NONE, source.lastTimestamp + 400)
+        }
+        ui.onNodeWithTag("scan-auto-progress").assertDoesNotExist()
+        ui.runOnIdle {
+            source.focusRequests.last().second()
+            source.emit(ScanHint.NONE)
+            source.emit(ScanHint.NONE, source.lastTimestamp + 400)
+        }
         ui.onNodeWithTag("scan-auto-progress").assertIsDisplayed()
         ui.runOnIdle { source.emit(ScanHint.NONE, timestamp = source.lastTimestamp + 400) }
         ui.waitUntil { captures == 1 }
@@ -346,6 +377,7 @@ internal class StaticReceiptSource(
     private var captureCallback: ((Result<Unit>) -> Unit)? = null
     var lastTimestamp = 0L
     val zoomRatios = mutableListOf<Float>()
+    val focusRequests = mutableListOf<Pair<Offset, () -> Unit>>()
     override fun start(owner: LifecycleOwner, listener: ScanCameraListener) {
         this.listener = listener
         view.doOnLayout {
@@ -396,6 +428,9 @@ internal class StaticReceiptSource(
         captureCallback?.invoke(Result.success(Unit)); captureCallback = null
     }
     override fun torch(enabled: Boolean) = Unit
+    override fun focusAt(x: Float, y: Float, onFinished: () -> Unit) {
+        focusRequests.add(Offset(x, y) to onFinished)
+    }
     override fun setZoomRatio(ratio: Float, onApplied: () -> Unit) {
         zoomRatios.add(ratio)
         onApplied()

@@ -83,6 +83,7 @@
 
 - `ScanCameraScreen.kt`：权限首次申请、拒绝重试/永久拒绝跳系统设置、全屏页面、生命周期和主题令牌；取景框、提示、快门分成独立 composable，专属三主题构图由 `ScanDesign.kt` 等呈现组件提供。无后置相机/相机绑定或连接故障有独立说明和重试；普通未检测到继续显示既有取景提示。
 - `ScanCameraSource.kt`：CameraX Preview + RGBA_8888 ImageAnalysis（KEEP_ONLY_LATEST、4:3、请求 960×720）+ ImageCapture（MAXIMIZE_QUALITY、4:3、最高可用分辨率，允许高分辨率模式），共享 PreviewView ViewPort。实际流尺寸由 CameraX 根据设备组合能力协商。裁剪 RGBA、转正 BGR、`ImageProxyTransformFactory` + `CoordinateTransform` + FILL_CENTER 映射和像素中心 +0.5 沿用真机验证方法。
+- 点击取景画面时，`focusAt` 将预览内的像素坐标交给 `PreviewView.meteringPointFactory`，由 CameraX 在当前倍率下对焦和测光。杂志用四角框、手账用朱红笔圈、小物用带底影的圆角框短暂标记触点。自动拍摄从最后一次对焦请求结束后的新帧重新计时，轮廓分析和手动快门保持可用。
 - 预览开始出帧后读取 `cameraInfo.zoomState`，最大倍率达到 2× 时显示取景框底部的两档选择。通过 `cameraControl.setZoomRatio` 让三路画面使用同一倍率，原有 ViewPort 坐标变换继续适用。切换时卸下分析器、在同一分析线程重置轮廓平滑器、淡出旧轮廓并中断自动快门计时。倍率 future 成功后，用 `PreviewView.meteringPointFactory` 创建中心测光点并发起对焦，恢复分析。按请求代次检查在途结果，旧帧不会回到界面。
 - `ScanOutlineTracker.kt` 在显示层按 128 个对应点追踪，每个新目标从当前显示位置出发，在固定 110ms 内按二次减速曲线到达（不用指数追踪，避免越接近越慢的渐近尾巴）。出现和消失各淡变 150ms，点数改变时先淡出再淡入。到达目标且淡变结束后停止请求动画帧。
 - `ScanCapturePolicy.kt`：纯 JVM 的平滑、提示、自动拍摄判定。`ScanFrameProcessor` 在一个专属分析线程创建、使用和关闭原有 `ReceiptScanner`。
@@ -183,7 +184,7 @@ ScanFlowRequest(target = "draft-id", photo = capturedFile, source = ScanPhotoSou
 
 - `ScannerNumericsTest`：percentile/round/PCG64、PIL 双轴顺序与缩放、网格外延/align_corners、坐标组合/端线剪裁、五点三次轮廓/自交约束。`ScanOrientationTest`：近水平/近竖直主轴、±45° 精确边界与两侧、宽短默认轮廓及编辑显示方向。`ScanFrameFailuresTest`：偶发异常恢复、日志节流和持续异常上报。`ScanCapturePolicyTest`：稳定/运动/开关/断帧/不重复触发、提示和自适应平滑。`ScanOutlineTrackerTest`：中途转向、任意位移固定时长内到位及轮廓淡变。`ScanContourEditorTest`：控制点约束、出画阈值、序列化与坐标往返、过期清理及输出交接。
 - `ReceiptScannerTest`：五张合成图完整 process、分开 detect/render、编辑 render 不运行 EdgeSAM、preview 指标及 CPU EP、无候选/几何不足输入、坏图片与错误帧参数仍抛错、全部 8 种 EXIF 方向；裁出宽于高的中段，检查预览/输出/编辑角度、宽高和红色上标记/蓝色下标记位置。与 Python JPEG90 金标准按 `compare_device.py` 的 identity/phase/ECC 纯平移候选（每轴 ≤8px）比较，去除 10px 边界后取最低 MAE；mask IoU ≥0.995、尺寸相同、MAE ≤8/255、角差 ≤0.1°、几何最大差 ≤3、端线可见性相同。
-- `ScanCameraFlowTest`：真实引擎对合成静态帧做 preview；三主题取景截图包含选中的 2× 与轮廓，假相机记录倍率请求；验证支持与不支持 2× 的入口、切换中断自动拍摄、倍率恢复、轮廓/提示、偏好持久化、手动与自动出口、权限状态、无相机、返回释放及晚到照片清理；连续喂入无票、只露一角、几何不足、损坏帧、完整小票，检查不中断、不弹错误页并恢复轮廓。权限为注入状态，不验证真实 CameraX/系统权限/传感器。
+- `ScanCameraFlowTest`：真实引擎对合成静态帧做 preview；三主题取景截图包含选中的 2× 与轮廓，假相机记录倍率与对焦请求，检查触点位置、倍率按钮不触发点按对焦、连续点按后自动拍摄重新计时；验证支持与不支持 2× 的入口、切换中断自动拍摄、倍率恢复、轮廓/提示、偏好持久化、手动与自动出口、权限状态、无相机、返回释放及晚到照片清理；连续喂入无票、只露一角、几何不足、损坏帧、完整小票，检查不中断、不弹错误页并恢复轮廓。权限为注入状态，不验证真实 CameraX/系统权限/传感器。
 - `ScanReviewFlowTest`：已有图片使用、相机重拍、原图直出、拖动后重新处理、精确恢复自动结果、无票直接调整、取消清理、`ActivityScenario.recreate()` 后保留编辑轮廓；另有几何不足直接调整、手动拟合不足保留草稿、解码失败仍显示处理错误，以及处理中/失败呈现。测试用与触摸相同的 `MoveScanHandle` 驱动控制点，放大镜截图保持拖动状态。`ScanFlowTestActivity` 仅存在于 debug。
 - `MediaFlowTest`：表单/记录拍照入库、两种保存方式、取消与临时文件清理、已有图片原位置替换及旧修订保留、重建并切账本仍落到原目标、云端 `RECEIPT_CAMERA` 续办。重建测试不等同于真实杀进程测试。
 - `PhotoStorageTest` / `BackupRoundTripTest`：旧备份默认与偏好往返；`CommandScanPreferencesTest` / `CommandCapabilitiesTest` / `CommandWorkflowExecutionTest`：两个扫描偏好的默认、原子写入、撤销/冲突/恢复和能力产物一致性。

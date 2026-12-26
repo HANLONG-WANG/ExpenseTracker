@@ -11,7 +11,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -140,6 +144,11 @@ private fun Context.activity(): Activity = when (this) {
     }
 }
 
+private class FocusTap(val point: Offset) {
+    // Only frames acquired after this request finishes can start a new automatic capture.
+    var finishedAt = Long.MAX_VALUE
+}
+
 @Composable private fun ColumnScope.ScanCameraContent(
     preferences: AppPreferences, initialZoom2x: Boolean, sourceFactory: (Context) -> ScanCameraSource,
     motionFactory: (Context, () -> Unit) -> ScanMotionSource,
@@ -164,6 +173,7 @@ private fun Context.activity(): Activity = when (this) {
     var captureError by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var active by remember { mutableStateOf(false) }
+    var focusTap by remember { mutableStateOf<FocusTap?>(null) }
     val gate = remember { AutoCaptureGate() }
     val source = remember { sourceFactory(context) }
     val session = remember { ScanCaptureSession(context.cacheDir, source) }
@@ -177,9 +187,17 @@ private fun Context.activity(): Activity = when (this) {
     }
     fun applyZoom(use2x: Boolean) {
         ready = false
+        focusTap = null
         zoom2x = use2x
         clearTracking()
         source.setZoomRatio(if (use2x) 2f else 1f) { ready = true }
+    }
+    fun focus(point: Offset) {
+        val tap = FocusTap(point)
+        focusTap = tap
+        gate.interrupt()
+        progress = 0f
+        source.focusAt(point.x, point.y) { tap.finishedAt = SystemClock.elapsedRealtime() }
     }
     fun shoot() {
         val process = latestAutoProcess ?: return
@@ -199,7 +217,7 @@ private fun Context.activity(): Activity = when (this) {
     DisposableEffect(source, owner) {
         var activeSince = SystemClock.elapsedRealtime()
         fun resume() { active = true; activeSince = SystemClock.elapsedRealtime(); motion.start() }
-        fun pause() { active = false; motion.close(); clearTracking(); source.torch(false); torch = false }
+        fun pause() { active = false; focusTap = null; motion.close(); clearTracking(); source.torch(false); torch = false }
         if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume()
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) resume()
@@ -214,12 +232,14 @@ private fun Context.activity(): Activity = when (this) {
             }
             override fun idle() {
                 ready = false
+                focusTap = null
                 clearTracking()
             }
             override fun frame(frame: ScanCameraFrame) {
                 if (!ready || !active || busy || frame.timestampMs < activeSince) return
                 cameraFrame = frame
-                val decision = gate.update(frame.timestampMs, latestAutoCapture, frame.hint == ScanHint.NONE, motion.isStill(SystemClock.elapsedRealtime()))
+                val eligible = frame.hint == ScanHint.NONE && frame.timestampMs >= (focusTap?.finishedAt ?: 0L)
+                val decision = gate.update(frame.timestampMs, latestAutoCapture, eligible, motion.isStill(SystemClock.elapsedRealtime()))
                 progress = decision.progress
                 if (decision.capture) shootLatest()
             }
@@ -235,6 +255,18 @@ private fun Context.activity(): Activity = when (this) {
                 Box(Modifier.width(width).height(width * 4f / 3f).clipToBounds().testTag("scan-viewfinder")) {
                     AndroidView(factory = { source.view }, modifier = Modifier.fillMaxSize())
                     ScanContourOverlay(cameraFrame, Modifier.fillMaxSize())
+                    if (ready && active && !busy) {
+                        val label = word("取景框", "ファインダー")
+                        val focusLabel = word("中心重新对焦", "中央にピントを合わせ直す")
+                        Box(Modifier.matchParentSize().semantics {
+                            contentDescription = label
+                            onClick(focusLabel) {
+                                focus(Offset(source.view.width / 2f, source.view.height / 2f))
+                                true
+                            }
+                        }.pointerInput(source) { detectTapGestures(onTap = ::focus) })
+                        focusTap?.let { tap -> key(tap) { ScanFocusMark(tap.point) } }
+                    }
                     if (supports2x) ScanZoomSwitch(zoom2x, ready && active && !busy,
                         Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp)) { use2x ->
                         if (use2x != zoom2x) {
@@ -285,6 +317,44 @@ private fun Context.activity(): Activity = when (this) {
             }
             ScanShutter(ready && active && !busy && autoProcess != null, busy, { shoot() })
             Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable private fun ScanFocusMark(point: Offset) {
+    val t = LocalYohaku.current
+    val opacity = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        delay(650)
+        opacity.animateTo(0f, tween(200))
+    }
+    if (opacity.value == 0f) return
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = opacity.value }.testTag("scan-focus")) {
+        val radius = 25.dp.toPx()
+        val origin = point - Offset(radius, radius)
+        val bounds = Size(radius * 2, radius * 2)
+        when (t.id) {
+            "journal" -> {
+                drawCircle(t.surface, radius, point, style = Stroke(4.dp.toPx()))
+                drawCircle(t.warm, radius, point, style = Stroke(2.dp.toPx()))
+                drawArc(t.warm, 135f, 150f, false, origin + Offset(3.dp.toPx(), 2.dp.toPx()), bounds, style = Stroke(1.dp.toPx()))
+            }
+            "objects" -> {
+                val corner = CornerRadius(14.dp.toPx())
+                drawRoundRect(t.ink, origin + Offset(0f, 2.dp.toPx()), bounds, corner, style = Stroke(6.dp.toPx()))
+                drawRoundRect(t.surface, origin, bounds, corner, style = Stroke(6.dp.toPx()))
+                drawRoundRect(t.accent, origin, bounds, corner, style = Stroke(3.dp.toPx()))
+            }
+            else -> {
+                val corners = Path()
+                for (dx in listOf(-radius, radius)) for (dy in listOf(-radius, radius)) {
+                    corners.moveTo(point.x + dx / 2, point.y + dy)
+                    corners.lineTo(point.x + dx, point.y + dy)
+                    corners.lineTo(point.x + dx, point.y + dy / 2)
+                }
+                drawPath(corners, t.surface, style = Stroke(4.dp.toPx()))
+                drawPath(corners, t.ink, style = Stroke(2.dp.toPx()))
+            }
         }
     }
 }

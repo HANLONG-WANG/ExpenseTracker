@@ -10,7 +10,14 @@ gradle任务请不要并行（并行会导致系统内存爆满死机）
 
 对任何功能做出修改后，请检查云端工作台（云端办理）相关内容，并做出所需的任何连带改动。
 
+## 版本管理
+
+- 每次构建供实际安装使用的新版 APK，必须递增 `versionCode`。
+- `versionName` 根据功能变化和修复内容递增。
+
 ## 测试
+
+本机启动 Android 模拟器时使用 `-gpu host`。自动选择或软件渲染可能在启动时触发 SIGSEGV。可先运行 `/home/hubery-fedora/Tools/Android/Sdk/emulator/emulator -avd ExpenseTracker_API_36 -gpu host -no-audio -no-window`，再连接已启动的模拟器。
 
 日常改动只跑单元测试，以及默认参数的仪器测试中与改动相关的数据/逻辑和流程部分。UI 改动用 `looks=all` + `visual=true` 跑相关测试并查看截图。完整外观矩阵、系统和性能专项只在发版前或大改后按前提条件运行；Gradle 任务仍须串行。
 

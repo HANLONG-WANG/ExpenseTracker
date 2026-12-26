@@ -1,6 +1,6 @@
-# 余量 Android · 1.0.1
+# 余量 Android · 1.1.0
 
-原生 Kotlin / Compose 本地记账应用。当前版本 1.0.1/code7 更新原件关联、期初核对、逐笔清单和还款草稿。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
+原生 Kotlin / Compose 本地记账应用。当前版本 1.1.0/code8 支持点按小票取景画面重新对焦，并调整了小物主题首页的付款卡片间距和对齐。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
 
 ## 分析、预算、活动、商户、固定支出、模板与汇率整改（2026-12-23）
 
@@ -95,16 +95,16 @@ UI 审查第 3 块。下文较早章节与本节不一致时以本节为准。
 
 ## 安装包
 
-- [正式APK 1.0.1](artifacts/yohaku-release-1.0.1.apk) · [SHA-256](artifacts/yohaku-release-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
-- [开发APK 1.0.1](artifacts/yohaku-dev-1.0.1.apk) · [SHA-256](artifacts/yohaku-dev-1.0.1.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
-- Android 10+（minSdk29）、target/compile SDK37、versionCode7、Room v55。三主题、中日文按账本保存。
+- [正式APK 1.1.0](artifacts/yohaku-release-1.1.0.apk) · [SHA-256](artifacts/yohaku-release-1.1.0.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
+- [开发APK 1.1.0](artifacts/yohaku-dev-1.1.0.apk) · [SHA-256](artifacts/yohaku-dev-1.1.0.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
+- Android 10+（minSdk29）、target/compile SDK37、versionCode 8、Room v55。三主题、中日文按账本保存。
 - 开发包可覆盖原开发版本。正式包独立安装，与开发包并存，不自动转移开发包资料。覆盖升级不要先卸载；卸载或清除应用存储会删除账本与内部附件。提供手动本地完整备份/恢复，系统云备份仍关闭。
 - 当前仅专用API36模拟器验证，用户实机未连接。精简实机检查、密钥位置和完整安装升级说明见[发行说明](RELEASE.md)。
 
 ```sh
 adb devices
-adb -s <serial> install -r artifacts/yohaku-dev-1.0.1.apk
-adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
+adb -s <serial> install -r artifacts/yohaku-dev-1.1.0.apk
+adb -s <serial> install -r artifacts/yohaku-release-1.1.0.apk
 ```
 
 历史交付：[E 0.5.0 正式包](artifacts/yohaku-release-0.5.0.apk)、[E 0.5.0 开发包](artifacts/yohaku-dev-0.5.0.apk)、[D 0.4.0](artifacts/yohaku-phase-d-0.4.0.apk)、[C 0.3.0](artifacts/yohaku-phase-c-0.3.0.apk)、[B 0.2.0](artifacts/yohaku-phase-b-0.2.0.apk)、[A 0.1.0](artifacts/yohaku-phase-a-0.1.0.apk)。这些历史包不包含阶段E的真实通知/定位和完整资料管理。
@@ -224,6 +224,8 @@ adb shell am instrument -w -e class com.yohaku.expensetracker.DesktopWidgetVisua
 表单的两个添加入口每次弹出应用选择窗口（GET_CONTENT + OPENABLE + 多选 + chooser），立即复制临时 URI。小票另有“拍小票”：`LocalReceiptCamera` 在 `MainActivity` 级打开 `ScanFlow` 应用内扫描相机，权限申请、拒绝与无相机状态由相机页处理，一次一张。默认拍照后进入确认/调整页，输出交给现有小票导入，成功后才清理扫描临时目录，失败保留照片并可重试。待处理账本、草稿媒体会话或记录 ID、已有图片路径、待入库输出路径及表单保存选项存于 saved state；拍照/确认/入库失败后进程被回收，恢复后仍入库原目标。Activity 重建期间复用 ViewModel 中的入库任务，不重复导入。应用状态在回到前台重新订阅时保留上次结果（仅首次读取和手动重试显示启动页），记账弹层与滚动位置保持不变。云端上传的文件选择器不变。
 
 相机页“自动拍摄”默认关，“自动裁剪”默认开，偏好跨账本共享并进入完整备份。关闭自动裁剪后原图直出、跳过确认页，仍按“原样保存（不压缩）”开关优化或保留字节；处理后的图片也按同一开关作为新照片入库。表单里点小票缩略图打开预览，顶部“裁剪”针对当前图片，始终打开已有图片确认/调整（即使自动裁剪关闭），确认后在同一媒体会话的原位置替换为新文件。已保存图片字节不改写，编辑保存按既有规则产生新小票修订；取消或入库失败保留旧图，旧文件沿用暂存/引用清理。扫描/处理与导入期间禁用其他媒体变更。云端 `preferences.scanAutoCapture` / `preferences.scanAutoProcess` 使用必填 `enabled`，支持原值比较、原子效果凭据、撤销及恢复；`entry.prepareDraft(media=RECEIPT_CAMERA)` 续办在表单点“拍小票”打开此流程。扫描相关测试与截图命令见下方 [小票扫描验证](#小票扫描验证)。
+
+点按取景画面可在该处重新对焦和测光，触点会短暂显示对焦标记。连续点按以最后一次为准。自动拍摄会清零进度，等本次对焦结束后重新判断稳定时间，期间仍可手动拍照。
 
 支持 2× 的后置相机在取景框底部显示 1× / 2×，首次默认 1×。CameraX 通过 `setZoomRatio` 同步缩放预览、识别和照片，切换后重新对中心点对焦，自动拍摄重新计时。倍率取决于本机镜头能力，因此只保存在本机，完整备份和云端命令均不携带。实时轮廓在两次识别之间逐帧移向新位置，出现和消失时淡入淡出，收敛后停止刷新轮廓。
 
@@ -375,7 +377,7 @@ adb shell settings put system font_scale 1.0
 
 `captureSuffix` 是原样追加的字符串（建议带 `-`），相机/确认页追加到**目录名**，图片条追加到**文件名**，不能按同一规则找图：
 
-- `files/verification/receipt-camera{captureSuffix}/{theme}-{language}-{state}.png`：取景、提示、进度及权限/无相机状态。
+- `files/verification/receipt-camera{captureSuffix}/{theme}-{language}-{state}.png`：取景、点击对焦（`focus`）、提示、进度及权限/无相机状态。
 - `files/verification/receipt-review{captureSuffix}/{theme}-{language}-{state}.png`：结果、调整/放大镜、未检测到、处理中、处理失败。
 - `files/verification/receipt-media/{theme}-{language}-actions{captureSuffix}.png`：处理、删除、排序入口。
 

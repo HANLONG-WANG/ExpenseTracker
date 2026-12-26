@@ -150,15 +150,16 @@ internal fun homeShortages(risks:List<CashAccountRisk>):List<HomeShortage> {
             val groups=read.timeline.upcomingPaymentGroups{it.kind=="RECURRENCE"&&it.sourceId in unpriced||
                 it.kind in setOf("RECURRENCE","CARD_RECURRENCE")&&it.scheduledDate<=today.toString()}
             if(groups.isEmpty())YEmpty(word("90 天内没有已知付款","90日以内の支払い予定はありません"),inline=true)
-            Column(Modifier.fillMaxWidth()) {
+            val homeCard=LocalYohaku.current.id=="objects"
+            Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(homeCard)8.dp else 0.dp)) {
                 groups.forEach{g->
                     val item=g.funding.singleOrNull()
                     val total=read.originalTotals[g.key.sourceId to g.key.scheduledDate]
                     val stale=g.funding.firstOrNull{it.issue=="STALE_PLAN"}
                     if(stale!=null || item==null || item.kind=="BILL_GROUP" || item.kind=="BILL" && total!=null)
-                        PaymentGroupRow(g,s,{if(stale!=null)onItem(stale)else onGroup(g)},last=g===groups.last(),sourceTotal=total,
+                        PaymentGroupRow(g,s,{if(stale!=null)onItem(stale)else onGroup(g)},last=g===groups.last(),sourceTotal=total,homeCard=homeCard,
                             onRepay=if(stale!=null&&g.key.scheduledDate<=read.timeline.asOf)({onGroup(g)})else null)
-                    else ScheduledCashRow(item,s,{onItem(item)},g===groups.last(),title=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.displayName() else item.displayName())
+                    else ScheduledCashRow(item,s,{onItem(item)},g===groups.last(),homeCard=homeCard,title=if(item.kind=="BILL")s.accounts.first{it.id==item.sourceId}.name+" · "+item.displayName() else item.displayName())
                 }
             }
         }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
@@ -34,12 +35,12 @@ import java.time.*
 @Composable internal fun outlookNarrow()=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()}<=360.dp||LocalDensity.current.fontScale>1.1f
 
 /** One cash row per theme: magazine rule, journal dashed line, objects paper card. */
-@Composable private fun outlookRowFrame(last:Boolean):Modifier {
+@Composable private fun outlookRowFrame(last:Boolean,homeCard:Boolean):Modifier {
     val t=LocalYohaku.current
     return when(t.id) {
         "magazine"->Modifier.drawBehind{if(!last)drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=17.dp)
         "journal"->Modifier.drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(),3.dp.toPx())))}.padding(vertical=17.dp)
-        else->Modifier.shadow(2.dp,RoundedCornerShape(14.dp)).background(Color(0xfffff8e8),RoundedCornerShape(14.dp)).border(1.dp,Color(0xffe3cda8),RoundedCornerShape(14.dp)).padding(11.dp,20.dp)
+        else->Modifier.shadow(2.dp,RoundedCornerShape(14.dp)).background(Color(0xfffff8e8),RoundedCornerShape(14.dp)).border(1.dp,Color(0xffe3cda8),RoundedCornerShape(14.dp)).padding(horizontal=11.dp,vertical=if(homeCard)12.dp else 20.dp)
     }
 }
 
@@ -58,7 +59,7 @@ private fun outlookDateSize(t:ThemeStyle)=if(t.id=="objects")12 else 16
     return dateColumnWidth(if(t.id=="objects")60.dp else if(narrow)42.dp else 48.dp,ColumnText(monthDayTexts,outlookDateSize(t),number=true),padding=if(t.id=="objects")10.dp else 0.dp)
 }
 
-@Composable private fun OutlookDate(date:String,narrow:Boolean,overdue:Boolean=false) {
+@Composable private fun OutlookDate(date:String,narrow:Boolean,overdue:Boolean,homeCard:Boolean) {
     val t=LocalYohaku.current
     val marker=when {
         t.id=="objects"->Modifier.background(if(overdue)t.warm.copy(alpha=.16f) else Color(0xffeee2cb),RoundedCornerShape(7.dp)).padding(5.dp,8.dp)
@@ -71,7 +72,7 @@ private fun outlookDateSize(t:ThemeStyle)=if(t.id=="objects")12 else 16
         else->Modifier
     }
     YText(date.takeLast(5).replace('-','/'),outlookDateSize(t),
-        Modifier.width(outlookDateWidth(narrow)).then(marker),number=true,color=if(overdue)t.warm else t.muted)
+        Modifier.width(outlookDateWidth(narrow)).then(marker).then(if(homeCard)Modifier.wrapContentWidth() else Modifier),number=true,color=if(overdue)t.warm else t.muted)
 }
 
 @Composable private fun OutlookAmount(amount:String,known:Boolean,narrow:Boolean,member:Boolean=false) {
@@ -96,7 +97,7 @@ private fun outlookDateSize(t:ThemeStyle)=if(t.id=="objects")12 else 16
 
 internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GROUP")it.periodBillIds.size else 1}
 
-@Composable internal fun ScheduledCashRow(item:CashTimelineItem,s:BookSnapshot,onClick:()->Unit,last:Boolean=false,member:Boolean=false,postingKind:String?=null,risk:Boolean=false,title:String=item.displayName()) {
+@Composable internal fun ScheduledCashRow(item:CashTimelineItem,s:BookSnapshot,onClick:()->Unit,last:Boolean=false,member:Boolean=false,postingKind:String?=null,risk:Boolean=false,title:String=item.displayName(),homeCard:Boolean=false) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val narrow=outlookNarrow()
     val paid=remember(s,item){s.paidFor(listOf(item))}?:item.paidTowardEstimateMinor
@@ -119,9 +120,10 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
         else->""
     }
     val warning=overdue||item.amountMinor==null||item.issue!=null&&item.issue !in setOf("PREVIOUS_ESTIMATE","REFERENCE_CONVERSION")
-    Column(Modifier.fillMaxWidth().testTag("outlook-item-${item.id}").clickable(role=Role.Button,onClick=onClick).then(if(member)memberFrame()else outlookRowFrame(last)),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp)) {
-            if(!member)OutlookDate(item.scheduledDate,narrow,overdue)
+    Column(Modifier.fillMaxWidth().testTag("outlook-item-${item.id}").clickable(role=Role.Button,onClick=onClick).then(if(member)memberFrame()else outlookRowFrame(last,homeCard)),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp),
+            verticalAlignment=if(homeCard)Alignment.CenterVertically else Alignment.Top) {
+            if(!member)OutlookDate(item.scheduledDate,narrow,overdue,homeCard)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 val suffix=word("本期部分","今回分")
                 val shown=if(item.planOrigin=="OPENING"&&title.endsWith(suffix))title.removeSuffix(suffix)+keepTogether(suffix)else title
@@ -148,7 +150,7 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
 
 /** Same geometry as a single row; the toggle line and members stay under the title column. */
 @Composable internal fun PaymentGroupRow(group:OutlookRow.Group,s:BookSnapshot,onClick:()->Unit,
-    expanded:Boolean?=null,risk:Boolean=false,last:Boolean=false,sourceTotal:StatementSourceTotal?=null,onRepay:(()->Unit)?=null,details:@Composable ()->Unit={}) {
+    expanded:Boolean?=null,risk:Boolean=false,last:Boolean=false,sourceTotal:StatementSourceTotal?=null,onRepay:(()->Unit)?=null,homeCard:Boolean=false,details:@Composable ()->Unit={}) {
     val t=LocalYohaku.current;val journal=t.id=="journal"
     val narrow=outlookNarrow()
     val payer=s.accounts.firstOrNull{it.id==group.key.accountId}
@@ -163,11 +165,12 @@ internal fun OutlookRow.Group.fundingCount()=funding.sumOf{if(it.kind=="BILL_GRO
     val amount=if(count==0)outlookAmount(group.key.currency,paid) else group.cashRequiredMinor?.let{outlookAmount(group.key.currency,it,group.cashEstimated && !sourced,if(it==0L)""else "−")}?:word("金额未知","金額不明")
     val folded=if(expanded==true)word("已展开","展開中")else word("已收起","折りたたみ中")
     val indent=outlookDateWidth(narrow)+(if(narrow)8.dp else 11.dp)
-    Column(Modifier.fillMaxWidth().then(outlookRowFrame(last))) {
+    Column(Modifier.fillMaxWidth().then(outlookRowFrame(last,homeCard))) {
         Row(Modifier.fillMaxWidth().testTag("outlook-group-${group.key.stableKey}")
             .then(if(expanded==null)Modifier else Modifier.semantics{stateDescription=folded})
-            .clickable(role=Role.Button,onClick=onClick),horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp)) {
-            OutlookDate(group.key.scheduledDate,narrow,overdue)
+            .clickable(role=Role.Button,onClick=onClick),horizontalArrangement=Arrangement.spacedBy(if(narrow)8.dp else 11.dp),
+            verticalAlignment=if(homeCard)Alignment.CenterVertically else Alignment.Top) {
+            OutlookDate(group.key.scheduledDate,narrow,overdue,homeCard)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 YText(title,if(journal)15 else 13)
                 val state=when {

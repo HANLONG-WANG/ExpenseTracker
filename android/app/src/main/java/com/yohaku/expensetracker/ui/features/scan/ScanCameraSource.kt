@@ -50,6 +50,8 @@ internal interface ScanCameraSource : AutoCloseable {
     fun start(owner: LifecycleOwner, listener: ScanCameraListener)
     fun capture(file: File, result: (Result<Unit>) -> Unit)
     fun torch(enabled: Boolean)
+    /** Coordinates are local to the preview, in pixels. Completion includes unsuccessful focus. */
+    fun focusAt(x: Float, y: Float, onFinished: () -> Unit)
     fun setZoomRatio(ratio: Float, onApplied: () -> Unit)
 }
 
@@ -216,6 +218,22 @@ internal class CameraXScanSource(private val context: Context) : ScanCameraSourc
     private fun currentZoom(generation: Int) = !closed.get() && generation == zoomGeneration &&
         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
+    override fun focusAt(x: Float, y: Float, onFinished: () -> Unit) {
+        val generation = zoomGeneration
+        val point = view.meteringPointFactory.createPoint(x, y)
+        val focus = checkNotNull(camera).cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+        focus.addListener({
+            if (!currentZoom(generation)) return@addListener
+            try {
+                focus.get()
+            } catch (e: Exception) {
+                // A new metering point cancels the previous request. Focus is best effort.
+                if (e.cause !is CameraControl.OperationCanceledException) Log.w("ScanCamera", "Focus failed", e)
+            }
+            onFinished()
+        }, main)
+    }
+
     override fun setZoomRatio(ratio: Float, onApplied: () -> Unit) {
         val control = checkNotNull(camera).cameraControl
         val generation = ++zoomGeneration
@@ -226,14 +244,7 @@ internal class CameraXScanSource(private val context: Context) : ScanCameraSourc
             if (!currentZoom(generation)) return@addListener
             try {
                 zoom.get()
-                val center = view.meteringPointFactory.createPoint(view.width / 2f, view.height / 2f)
-                val focus = control.startFocusAndMetering(FocusMeteringAction.Builder(center).build())
-                focus.addListener({
-                    if (currentZoom(generation)) {
-                        // Best effort: the camera keeps its continuous AF when this one-shot focus fails.
-                        try { focus.get() } catch (e: Exception) { Log.w("ScanCamera", "Center focus after zoom failed", e) }
-                    }
-                }, main)
+                focusAt(view.width / 2f, view.height / 2f) {}
                 startAnalysis(generation)
                 onApplied()
             } catch (e: Exception) { fail(e) }

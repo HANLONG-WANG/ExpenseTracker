@@ -1,13 +1,13 @@
-# 1.0.1 签名与安装
+# 1.1.0 签名与安装
 
-正式包：`artifacts/yohaku-release-1.0.1.apk`，包名`com.yohaku.expensetracker`，versionCode7。开发包：`artifacts/yohaku-dev-1.0.1.apk`，包名`com.yohaku.expensetracker.dev`，versionCode7。两者Android 10+，Room v53。相应`.apk.sha256`文件用于核对完整性。
+正式包：`artifacts/yohaku-release-1.1.0.apk`，包名`com.yohaku.expensetracker`，versionCode 8。开发包：`artifacts/yohaku-dev-1.1.0.apk`，包名`com.yohaku.expensetracker.dev`，versionCode 8。两者Android 10+，Room v55。相应`.apk.sha256`文件用于核对完整性。
 
 开发包可直接覆盖阶段A–D开发包，保留资料。正式包使用独立包名与固定正式证书，与开发包并存；安装正式包不会自动搬入开发包账本。不要以卸载开发包作为升级步骤。当前源码提供用户手动的本地完整备份/恢复（整份替换、不加密、不自动备份），无云同步且系统云备份仍关闭；卸载或清除存储会删除该包的账本与内部附件，请先自行导出备份。此功能不追溯加入下列历史发布 APK。
 
 ```sh
-adb -s <serial> install -r artifacts/yohaku-dev-1.0.1.apk
-adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
-(cd artifacts && sha256sum -c yohaku-release-1.0.1.apk.sha256)
+adb -s <serial> install -r artifacts/yohaku-dev-1.1.0.apk
+adb -s <serial> install -r artifacts/yohaku-release-1.1.0.apk
+(cd artifacts && sha256sum -c yohaku-release-1.1.0.apk.sha256)
 ```
 
 手机也可用文件管理器打开APK，按系统提示允许该来源安装。覆盖升级始终保持同包名/同证书、递增versionCode；签名不同的包不能覆盖安装。
@@ -29,7 +29,7 @@ adb -s <serial> install -r artifacts/yohaku-release-1.0.1.apk
 ./gradlew --max-workers=2 :app:assembleRelease
 ```
 
-无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.0.1/code7；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
+无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.1.0/code8；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
 
 ## 用户手机精简检查（尚未执行）
 
