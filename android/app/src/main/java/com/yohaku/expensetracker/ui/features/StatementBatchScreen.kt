@@ -489,9 +489,10 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     }
     val period=vm.statementPeriod.collectAsStateWithLifecycle().value
     val periodFacts=period?.takeIf{it.accountId==file.account_id && it.from!=null && it.to!=null}
-    val checklist=remember(evidence,periodFacts){periodFacts?.let{
+    // The period the page was opened from narrows the queue only when this original has something in it; another month's original is worked through as a whole.
+    val checklist=remember(evidence,periodFacts,file){periodFacts?.let{
         evidence.evaluateStatementDeclaration(it.accountId,requireNotNull(it.from),requireNotNull(it.to))
-    }}
+    }?.takeIf{c->file.from<=c.to && file.to>=c.from || c.components.any{it.batchId==batchId}}}
     val manuallyChecked=confirmations.manuallyChecked()
     val conflicts=checklist?.conflicts.orEmpty().filterNot{it.posting.id in manuallyChecked}
     val remaining=checklist?.rows.orEmpty().filterNot{it.resolved}
@@ -507,7 +508,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
     val currentKey=focused?.let{"row:${it.row_id}"} ?: currentPart?.let{"part:$it"}
     val nextPart=checklist?.components?.firstOrNull{!it.resolved}
     val otherRow=remaining.firstOrNull{it.key.batchId!=batchId}
-    /** Handled items leave the queue; the page moves on to the one after the item on screen. */
+    /** Handled items leave the queue and the page moves on to the next one. An item opened from outside the queue has no next: the page stays and shows the result. */
     fun confirm(current:StatementActionReview) {
         val done=current.actions.mapNotNull{a->when(a){
             is StatementAction.Associate,is StatementAction.Add->"row:${a.rowId}"
@@ -521,8 +522,8 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         vm.execute{
             if(vm.repository.commitStatementActions(current)){
                 trial=null;actions=emptyList();vm.haptic(Haptic.Done)
-                if(currentKey in done){
-                    val at=queue.indexOf(currentKey)
+                val at=queue.indexOf(currentKey)
+                if(at>=0 && currentKey in done){
                     focus=(queue.drop(at+1)+queue.take(at)).firstOrNull{it !in done}
                     scrollTo("review-current")
                 }
