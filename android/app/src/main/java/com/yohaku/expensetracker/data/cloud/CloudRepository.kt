@@ -183,7 +183,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             val uploadContext=when {
                 type=="receipt"->JsonObject(taskContext+("parts" to JsonPrimitive(transfers.size)))
                 purpose in setOf("command","monthly-review")->JsonObject(taskContext+("source_files" to JsonArray(
-                    transfers.filter{File(it.path).name=="source-${it.position}"}.map{JsonPrimitive(it.name)})))
+                    transfers.filter{it.picked}.map{JsonPrimitive(it.name)})))
                 else->taskContext
             }
             val request=createBody(type,title,instructions,uploadContext)

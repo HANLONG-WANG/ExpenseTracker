@@ -72,12 +72,14 @@ data class CloudTaskView(val task:CloudTaskEntity, val transfers:List<CloudTrans
     val claimable:CloudResult?, val remote:CloudTask?, val ackWarnings:List<String> = emptyList(), val latestSentAck:CloudAckEntity?=null) {
     val savedAckPending get() = pendingAcks.any { ack -> ack.status == "imported" &&
         imports.any { it.resultId == ack.resultId && it.taskId == ack.taskId } }
-    /** What the user picked; the account list the app adds to a statement task is not theirs to count. */
-    val sources get() = transfers.filterNot { task.type=="statement" && File(it.path).name=="identifiers.json" }
+    /** What the user picked; the files the app writes for the assistant are not theirs to count. */
+    val sources get() = transfers.filter { it.picked }
     val failedAckPending get() = pendingAcks.any { it.status == "failed" }
     val latestEventMessages:List<String> get() = remote?.events.orEmpty().sortedByDescending { it.createdAt }.mapNotNull { it.message }
 }
 
+/** Copied from a file the user chose. Everything else in a task is written by the app. */
+internal val CloudTransferEntity.picked get() = File(path).name=="source-$position"
 // A connection failure can interrupt any operation, including a receipt after submission.
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
 /** The site had no such task when last asked. Everything known about it stays, and the next answer that has it clears the mark. */

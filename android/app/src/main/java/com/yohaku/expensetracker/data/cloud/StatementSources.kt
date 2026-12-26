@@ -21,7 +21,7 @@ fun CloudTaskEntity.statementTarget():StatementRequestTarget?=cloudJson.parseToJ
 
 fun CloudTaskRelations.statementOrigins(batchId:String):List<StatementOrigin> {
     val target=task.statementTarget()
-    val originals=transfers.filter{File(it.path).name=="source-${it.position}"&&it.fileId!=null}
+    val originals=transfers.filter{it.picked&&it.fileId!=null}
     return imports.filter{it.localRef==batchId}.sortedBy{it.resultVersion}.map{receipt->
         val files=receipt.statementSourcesJson?.let{cloudJson.decodeFromString<List<CloudFile>>(it)}?:
             originals.filter{it.uploadedAt!=null&&it.uploadedAt<=receipt.importedAt}.map{

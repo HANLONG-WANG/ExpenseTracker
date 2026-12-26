@@ -132,13 +132,18 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
     tasks.find{it.task.localId==discarding}?.let{view->
         val files=view.sources.size
         val monthly=view.task.missing&&view.task.purpose=="monthly-review"
-        YSheet(if(monthly)word("删除旧任务，重新提交评语？","古いタスクを削除して、もう一度依頼しますか？")
+        YSheet(if(monthly)word("删除旧任务，返回提交页？","古いタスクを削除して、送信画面に戻りますか？")
             else if(view.task.missing)word("删除这个找不到的任务？","見つからないこのタスクを削除しますか？")
             else word("删除这个未上传的任务？","この未送信のタスクを削除しますか？"),{if(!busy)discarding=null},danger=true) {
             YText(view.task.title,15,bold=true)
-            YText(word("已选的 $files 份文件会从任务中删除，以后要重新选择。","選択した $files 件のファイルもタスクから削除されます。使うときは選び直してください。")+
-                (if(view.task.missing)word("即使网站上又有了这个任务，这台手机也不能再领取它的结果。","サイトでタスクが見つかるようになっても、この端末では結果を受け取れません。")else ""),13,Modifier.testTag("cloud-discard-consequence"))
-            YButton(if(monthly)word("删除并重新提交","削除してもう一度依頼")else word("删除任务","タスクを削除"),{
+            // Only what the user would have to do again, or can no longer do.
+            val consequences=listOfNotNull(
+                if(view.task.purpose=="command")word("填写的办理要求会一起删除。","入力した依頼内容も削除されます。")else null,
+                if(files>0)word("已选的 $files 份文件会从任务中删除，以后要重新选择。","選択した $files 件のファイルもタスクから削除されます。使うときは選び直してください。")else null,
+                if(view.task.type=="receipt")word("小票和图片仍保留在本机。","レシートと画像は端末に残ります。")else null,
+                if(view.task.missing)word("即使网站上又有了这个任务，这台手机也不能再领取它的结果。","サイトでタスクが見つかるようになっても、この端末では結果を受け取れません。")else null)
+            if(consequences.isNotEmpty())YText(consequences.joinToString(""),13,Modifier.testTag("cloud-discard-consequence"))
+            YButton(if(monthly)word("删除并返回提交页","削除して送信画面へ")else word("删除任务","タスクを削除"),{
                 var month:String?=null
                 vm.execute(onSuccess={discarding=null;month?.let(vm::openMonthlyReview)}){
                     if(monthly)month=vm.repository.db.monthlyDao().submission(view.task.localId)?.month
@@ -320,9 +325,11 @@ private fun CloudPhase.step()=when(this) {
             }
             val sources=view.sources
             val uploaded=sources.count{it.fileId!=null}
-            if(phase==CloudPhase.UPLOADING&&sources.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                YProgress(Modifier.weight(1f),uploaded.toFloat()/sources.size)
-                YText(word("$uploaded / ${sources.size} 份","$uploaded / ${sources.size} 件"),12,Modifier.testTag("cloud-uploaded-${task.localId}"),number=true)
+            // A task made only of the app's own files still shows that it moves, without a count.
+            val moving=sources.ifEmpty{view.transfers}
+            if(phase==CloudPhase.UPLOADING&&moving.isNotEmpty())Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                YProgress(Modifier.weight(1f),moving.count{it.fileId!=null}.toFloat()/moving.size)
+                if(sources.isNotEmpty())YText(word("$uploaded / ${sources.size} 份","$uploaded / ${sources.size} 件"),12,Modifier.testTag("cloud-uploaded-${task.localId}"),number=true)
             }
             // The one line that says why it stopped.
             val stopped=when {
