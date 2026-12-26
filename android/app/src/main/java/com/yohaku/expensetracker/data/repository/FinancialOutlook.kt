@@ -5,7 +5,10 @@ import com.yohaku.expensetracker.domain.model.*
 
 data class CashAccountRisk(val opening:CashAccountOpening,val nextDate:String?,val nextNeedMinor:Long?,val currentGapMinor:Long?,
     val maximumGapMinor:Long?,val includingIncomeGapMinor:Long?,val firstRiskDate:String?,val firstRiskItemId:String?,val incompleteDate:String?,
-    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean,val firstGapLowerBoundMinor:Long?=null,val nextNeedEstimated:Boolean=false)
+    val estimated:Boolean,val includingEstimated:Boolean,val firstGapMinor:Long?,val firstGapEstimated:Boolean,val firstGapLowerBoundMinor:Long?=null,val nextNeedEstimated:Boolean=false) {
+    /** A shortage, a debit larger than the balance, or a balance that cannot be worked out. */
+    val needsAttention get()=firstRiskDate!=null||(currentGapMinor?:0)>0||incompleteDate!=null
+}
 
 /** A maximum needs the whole prefix to be known; an already observed deficit is still reported. */
 fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
@@ -20,7 +23,8 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         return Math.negateExact(minOf(0L,opening.actualMinor,values.filterNotNull().minOrNull()?:opening.actualMinor))
     }
     // An archived account that nothing touches any more has no shortage to cover.
-    val negative=opening.actualMinor<0&&(opening.account.active||rows.isNotEmpty())
+    val idle=!opening.account.active&&rows.isEmpty()
+    val negative=opening.actualMinor<0&&!idle
     // Dates carry no bank execution time. Measure each day's complete debit phase before credits.
     val debitDays=rows.filterNot{it.item.incoming}.groupBy{it.item.date}
     val firstDay=debitDays.values.firstOrNull{day->day.last().baselineAfterMinor?.let{it<0}==true}
@@ -40,7 +44,7 @@ fun CashTimeline.accountRisks():List<CashAccountRisk> = openings.map{opening->
         }
         if(row===first)break
     }
-    CashAccountRisk(opening,next,need,need?.let{Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
+    CashAccountRisk(opening,next,need,need?.let{if(idle)0L else Math.subtractExact(it,opening.actualMinor).coerceAtLeast(0)},gap(false),gap(true),
         if(negative)asOf else first?.item?.date,if(opening.actualMinor<0)null else firstDay?.singleOrNull()?.item?.id,rows.firstOrNull{it.baselineAfterMinor==null}?.item?.date,
         rows.any{it.baselineEstimated},rows.any{it.includingEstimated},
         (if(negative)opening.actualMinor else first?.baselineAfterMinor)?.let{Math.negateExact(it)},
@@ -56,9 +60,11 @@ fun CashTimeline.undeterminedItems():List<CashTimelineItem> {
     return steps.map{it.item}.filter{it.kind!="EXPECTED_INCOME"&&(it.accountDeltaMinor==null||it.accountDeltaMinor!=0L&&it.accountId !in funds)}
 }
 
-/** [count] is how many records, plans or bills one row stands for. */
+/** From [date] on, the account's balance cannot be worked out. */
+data class UnknownBalance(val accountId:String,val date:String)
+/** [count] is how many records, plans or bills one row stands for; [unknown] is what the missing fact does to the balances. */
 data class FinancialAttention(val id:String,val kind:String,val accountId:String?,val sourceId:String,val reason:String,val scheduledDate:String?=null,val name:String?=null,
-    val recurrenceId:String?=null,val count:Int=1)
+    val recurrenceId:String?=null,val count:Int=1,val unknown:List<UnknownBalance> = emptyList())
 
 /** A balance or plan that is already wrong comes before a forecast that cannot be worked out, a date to check last. */
 private fun FinancialAttention.rank()=when(reason) {
@@ -97,20 +103,22 @@ fun BookSnapshot.financialAttention(f:FinancialGraph,asOf:String,timeline:CashTi
         val payment=repayments.first{it.eventId==row.eventId}
         if(payment.clearingDate!!>asOf&&payment.clearingDate>bill.date)add(FinancialAttention("late:${row.id}","RECORD",payment.debtAccountId,payment.eventId,"CLEARING_AFTER_DUE"))
     }
-}.distinctBy{it.id}.bySeverity()
+}.distinctBy{it.id}.explainingUnknowns(timeline).bySeverity()
 
 fun List<FinancialAttention>.bySeverity()=sortedBy{it.rank()}
 
 /** Several of one kind on one account become one row, opening the earliest. */
 fun List<FinancialAttention>.merged():List<FinancialAttention> = groupBy{if(it.accountId==null)it.id else "${it.accountId}/${it.kind}/${it.reason}"}.values.map{rows->
     // The same fixed cost in three months is still one thing to fix.
-    if(rows.size==1)rows.single()else rows.first().copy(count=rows.distinctBy{it.recurrenceId?:it.id}.size)
+    if(rows.size==1)rows.single()else rows.first().copy(count=rows.distinctBy{it.recurrenceId?:it.id}.size,unknown=rows.flatMap{it.unknown})
 }
 
 /** This attention row already explains why [item] has no usable amount. */
 private fun FinancialAttention.covers(item:CashTimelineItem)=id==item.id||reason=="STALE_PLAN"&&accountId==item.sourceId&&scheduledDate==item.scheduledDate
 
-/** Accounts whose balance only becomes unknown through a row in [attention]; naming the account as well would repeat it. */
-fun CashTimeline.explainedUnknowns(attention:List<FinancialAttention>):Set<String> = openings.map{it.account.id}.filter{id->
-    steps.firstOrNull{it.item.accountId==id&&it.baselineAfterMinor==null}?.item?.let{item->attention.any{it.covers(item)}}==true
-}.toSet()
+/** The first item an account's balance cannot get past belongs to one row, which then also tells from when. */
+private fun List<FinancialAttention>.explainingUnknowns(timeline:CashTimeline):List<FinancialAttention> {
+    val blocking=timeline.openings.mapNotNull{o->timeline.steps.firstOrNull{it.item.accountId==o.account.id&&it.baselineAfterMinor==null}?.item}
+    val owners=blocking.mapNotNull{item->firstOrNull{it.covers(item)}?.let{it.id to UnknownBalance(item.accountId!!,item.date)}}.groupBy({it.first},{it.second})
+    return map{row->owners[row.id]?.let{row.copy(unknown=it)}?:row}
+}

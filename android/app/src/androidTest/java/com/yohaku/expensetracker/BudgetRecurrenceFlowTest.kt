@@ -389,7 +389,9 @@ class BudgetRecurrenceFlowTest {
             ui.onNodeWithTag("entry-save-button").performClick()
             ui.waitUntil(10000){vm.entryReview.value!=null&&!vm.busy.value}
             assertEquals(0,runBlocking{repo.snapshot(repo.dao.book(book)!!).first().events.size})
-            tap(text("返回修改","戻って修正"))
+            // Like the confirmation: the review sheet still moves while the keyboard leaves.
+            ui.settleKeyboard();ui.press("entry-review-back")
+            ui.waitUntil(10000){vm.entryReview.value==null&&ui.onAllNodesWithTag("field-"+text("金额","金額")+" · JPY").fetchSemanticsNodes().isNotEmpty()}
             ui.onNodeWithTag("field-"+text("金额","金額")+" · JPY").assertTextEquals("2300")
             ui.entryAction("entry-save-button").performClick()
             confirmEntry()

@@ -91,7 +91,7 @@ import java.time.*
 
 @Composable internal fun CashRiskCards(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onRisk:(String)->Unit,limit:Int=Int.MAX_VALUE) {
     val unbalanced=balanceGapAccounts()
-    val risks=ready.risks.filter{it.opening.account.id in unbalanced||it.currentGapMinor?.let{n->n>0}==true||it.firstRiskDate!=null||it.incompleteDate!=null}
+    val risks=ready.risks.filter{it.opening.account.id in unbalanced||it.needsAttention}
     risks.take(limit).forEach{risk->
         val a=risk.opening.account
         CashRiskCard(risk,Modifier.testTag("cash-risk-${a.id}")) {
@@ -105,7 +105,7 @@ import java.time.*
 
 /** "Enough" only for what is known: open questions are named beside it. */
 @Composable internal fun FundsStatus(ready:FinancialOutlookRead.Ready) {
-    if(ready.risks.any{it.firstRiskDate!=null||it.incompleteDate!=null||it.currentGapMinor?.let{n->n>0}==true})return
+    if(ready.risks.any{it.needsAttention})return
     val t=LocalYohaku.current;val open=ready.attention.size
     val range=shortPeriod(ready.timeline.asOf,ready.timeline.through)
     Row(Modifier.fillMaxWidth().testTag("outlook-range"),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -114,13 +114,15 @@ import java.time.*
     }
 }
 
-@Composable internal fun FinancialAttentionList(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onAttention:(FinancialAttention)->Unit,limit:Int=Int.MAX_VALUE,items:List<FinancialAttention> =ready.attention,onAll:(()->Unit)?=null) {
+/** With [accountCards] above the list, an unknown balance is already stated there. */
+@Composable internal fun FinancialAttentionList(s:BookSnapshot,ready:FinancialOutlookRead.Ready,onAttention:(FinancialAttention)->Unit,limit:Int=Int.MAX_VALUE,items:List<FinancialAttention> =ready.attention,accountCards:Boolean=true,onAll:(()->Unit)?=null) {
     if(items.isEmpty())return
     val shown=items.take(limit);val total=items.size
-    ThemeSection(word("需要先核对的资料","先に確認する情報"),if(total>shown.size&&onAll!=null)word("全部 $total 项","全 $total 件")else "",onAll.takeIf{total>shown.size},afterFrame=true,linkTag="outlook-attention-all")
+    ThemeSection(word("需要先核对的资料","先に確認する情報"),if(total>shown.size&&onAll!=null)word("重要事项","大事なこと")else "",onAll.takeIf{total>shown.size},afterFrame=true,linkTag="outlook-attention-all")
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)) {
         shown.forEach{item->
-            AttentionRow(attentionSubject(s,item),attentionLabel(item.reason),attentionAction(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===shown.last())
+            val unknown=if(accountCards)emptyList()else ready.unknownBalances(item)
+            AttentionRow((listOf(attentionSubject(s,item))+unknown.map{u->val name=s.accounts.first{it.id==u.accountId}.name;word("$name ${monthDay(u.date)} 起余额未知","$name ${monthDay(u.date)} 以降の残高は不明")}).joinToString(" · "),attentionLabel(item.reason),attentionAction(item.reason),{onAttention(item)},Modifier.testTag("outlook-attention-${item.id}"),last=item===shown.last())
         }
     }
 }
@@ -199,7 +201,7 @@ import java.time.*
     }
     Column(Modifier.fillMaxWidth()) {
         FinancialDirectoryRow("",word("付款日历","支払カレンダー"),"accounts-calendar",onCalendar)
-        FinancialDirectoryRow("",word("重要事项","大事な予定"),"accounts-important",onImportant)
+        FinancialDirectoryRow("",word("重要事项","大事なこと"),"accounts-important",onImportant)
         FinancialDirectoryRow("",word("未来资金","今後の資金"),"accounts-forecast",onForecast)
     }
 }

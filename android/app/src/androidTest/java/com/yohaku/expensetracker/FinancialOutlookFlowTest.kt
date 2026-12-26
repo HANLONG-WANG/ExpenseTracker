@@ -339,6 +339,8 @@ class FinancialOutlookFlowTest {
             val cost=hasText("電気",substring=true) and hasClickAction()
             ui.waitUntil(10000){ui.onAllNodes(cost).fetchSemanticsNodes().isNotEmpty()}
             ui.onAllNodes(cost).assertCountEquals(1)
+            // The bank's own "balance unknown" card is left out, so this row carries its date.
+            ui.onNode(cost).assert(hasText(text("11/24 起余额未知","11/24 以降の残高は不明"),substring=true))
             ui.onNode(cost).performScrollTo();shot("$theme-$language-health-amount");ui.onNode(cost).performClick()
             ui.waitUntil(10000){vm.route.value=="recurring"&&ui.onAllNodesWithText(text("编辑固定支出","固定費を編集")).fetchSemanticsNodes().isNotEmpty()}
             tapTag("sheet-close")

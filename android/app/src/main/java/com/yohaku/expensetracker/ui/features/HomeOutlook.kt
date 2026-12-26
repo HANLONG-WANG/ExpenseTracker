@@ -22,14 +22,15 @@ import java.time.LocalDate
 private class Todo(val mark:String,val icon:String,val text:String,val tag:String,val warning:Boolean=false,val onClick:()->Unit)
 
 /** What is waiting for the user, three lines at most: an unsaved record, statements to check, then the most pressing warnings. The rest is one tap away. */
-@Composable internal fun HomeTodo(s:BookSnapshot,vm:AppViewModel,today:LocalDate,read:FinancialOutlookRead,onResume:()->Unit,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit,onImportant:()->Unit) {
-    val issues=(read as? FinancialOutlookRead.Ready)?.let{homeWarnings(s,it,today,onRisk,onForecast,onAttention)}.orEmpty()
+@Composable internal fun HomeTodo(s:BookSnapshot,vm:AppViewModel,today:LocalDate,read:FinancialOutlookRead,onResume:()->Unit,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit,onDeadline:(String,String)->Unit,onImportant:()->Unit) {
+    val issues=(read as? FinancialOutlookRead.Ready)?.let{homeWarnings(s,it,vm.repository.clock.instant(),today,onRisk,onForecast,onAttention,onDeadline)}.orEmpty()
     val rows=listOfNotNull(
         s.draft?.let{Todo(word("草稿","下書き"),"edit",word("未保存：","未保存：")+homeDraftText(s,it),"home-resume-draft",onClick=onResume)},
         statementTodo(vm,today))
     if(rows.isEmpty()&&issues.isEmpty())return
     val shown=rows+issues.take(3-rows.size)
-    ThemeSection(word("待办","やること"),if(issues.size>3-rows.size)word("全部 ${issues.size} 项","全 ${issues.size} 件")else word("重要事项","大事なこと"),onImportant,linkTag="home-important")
+    // No count: the page behind it also lists the payments this page shows elsewhere.
+    ThemeSection(word("待办","やること"),word("重要事项","大事なこと"),onImportant,linkTag="home-important")
     Column(Modifier.fillMaxWidth().testTag("home-todo"),verticalArrangement=Arrangement.spacedBy(if(LocalYohaku.current.id=="objects")8.dp else 0.dp)){shown.forEach{TodoRow(it)}}
 }
 
@@ -42,26 +43,36 @@ private class Todo(val mark:String,val icon:String,val text:String,val tag:Strin
     return Todo(word("核对","照合"),"checklist",names+more+word(" · ${due.size} 期待核"," ・未照合 ${due.size} 期"),"home-statement-due"){vm.openStatementPeriod(due.first().target())}
 }
 
-@Composable private fun homeWarnings(s:BookSnapshot,ready:FinancialOutlookRead.Ready,today:LocalDate,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit):List<Todo> {
+/** Everything the important-items page holds besides payments and fixed costs, which have their own places on this page. */
+@Composable private fun homeWarnings(s:BookSnapshot,ready:FinancialOutlookRead.Ready,now:java.time.Instant,today:LocalDate,onRisk:(String)->Unit,onForecast:()->Unit,onAttention:(FinancialAttention)->Unit,onDeadline:(String,String)->Unit):List<Todo> {
     val mark=word("重要","重要")
     val shortages=ready.risks.filter{it.firstRiskDate!=null}.sortedWith(compareBy({it.firstRiskDate},{it.opening.account.name},{it.opening.account.id})).map{risk->
         val a=risk.opening.account;val gap=outlookAmount(a.currency,risk.firstGapMinor,risk.firstGapEstimated);val day=monthDay(risk.firstRiskDate!!)
         Todo(word("缺口","不足"),"wallet",if(risk.opening.actualMinor<0)word("${a.name} 余额为负，差 $gap","${a.name} 残高がマイナス・$gap 不足")else word("${a.name} $day 起差 $gap","${a.name} $day から $gap 不足"),"cash-risk-open-${a.id}",true){onRisk(a.id)}
     }
-    val unknown=ready.risks.filter{it.firstRiskDate==null&&it.incompleteDate!=null&&!ready.repeatsItem(it)}.map{risk->
+    val tight=ready.risks.filter{it.firstRiskDate==null&&it.currentGapMinor?.let{n->n>0}==true}.map{risk->
+        val a=risk.opening.account;val gap=outlookAmount(a.currency,risk.currentGapMinor,risk.nextNeedEstimated)
+        Todo(word("缺口","不足"),"wallet",word("${a.name} 最近扣款比余额多 $gap","${a.name} 直近の引落が残高より $gap 多い"),"cash-risk-open-${a.id}",true){onRisk(a.id)}
+    }
+    val deadlines=ready.deadlines.map{row->
+        val d=row.deadline;val expired=now>d.instant();val name="${row.accountName} · ${financeLabel(d.changeType.name)}"
+        Todo(word("期限","期限"),"bell",if(expired)word("$name 变更期限已过","$name の変更締切を経過")else word("$name 变更截止 ${monthDay(d.date)} ","$name の変更締切 ${monthDay(d.date)} ")+deadlineTime(d),"home-deadline-${d.billId}-${d.changeType.name}",expired){onDeadline(row.accountId,row.billDate.take(7))}
+    }
+    val unknown=ready.risks.filter{it.firstRiskDate==null&&it.currentGapMinor?.let{n->n>0}!=true&&it.incompleteDate!=null&&!ready.repeatsItem(it)}.map{risk->
         val a=risk.opening.account;val day=monthDay(risk.incompleteDate!!)
         Todo(mark,"wallet",word("${a.name} $day 起余额未知","${a.name} $day 以降の残高は不明"),"cash-risk-open-${a.id}"){onRisk(a.id)}
     }
-    val pace=ready.pace
-    val over=pace.actualOverMinor?.let{it>0}==true
-    val budget=if(over||pace.projectedOverMinor?.let{it>0}==true)listOf(Todo(word("预算","予算"),"chart",if(over)word("本月预算已超出","今月の予算を超えました")else word("按现在的花法会超预算","このペースでは予算を超えます"),"home-budget-risk",true,onForecast))else emptyList()
     // The pending amount block above lists this month's fixed costs without an amount, each with its own way to fill it in.
     val filling=s.budgetPending(today.toString().take(7)).filter{it.baseMinor==null}.map{it.recurrenceId}.toSet()
+    val pace=ready.pace
+    val over=pace.actualOverMinor?.let{it>0}==true
+    val budget=if(over||pace.projectedOverMinor?.let{it>0}==true)listOf(Todo(word("预算","予算"),"chart",if(over)word("本月预算已超出","今月の予算を超えました")else word("按现在的花法会超预算","このペースでは予算を超えます"),"home-budget-risk",true,onForecast))
+        else if(pace.limitMinor!=null&&pace.projectedMinor==null&&filling.isEmpty())listOf(Todo(word("预算","予算"),"chart",word("本月预算无法判断","今月の予算を判定できません"),"home-budget-risk",onClick=onForecast))else emptyList()
     val attention=ready.attentionItems.filterNot{it.reason=="UNKNOWN_AMOUNT"&&it.recurrenceId in filling}.merged().map{item->
         val name=if(item.recurrenceId!=null)attentionSubject(s,item)else listOfNotNull(s.accounts.firstOrNull{it.id==item.accountId}?.name,item.scheduledDate?.let{monthDay(it)}).joinToString(" ")
         Todo(mark,"bell",(if(name.isEmpty())""else "$name · ")+attentionLabel(item.reason),"outlook-attention-${item.id}"){onAttention(item)}
     }
-    return shortages+budget+unknown+attention
+    return shortages+tight+deadlines+budget+unknown+attention
 }
 
 /** Enough to recognise the unsaved record: what it was for and how much. */

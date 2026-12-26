@@ -62,7 +62,7 @@ import com.yohaku.expensetracker.ui.theme.*
     if(due.isEmpty())return
     val t=LocalYohaku.current
     val shown=due.take(3)
-    ThemeSection(word("到期的固定支出","期日になった固定費"),if(due.size>shown.size)word("全部 ${due.size} 笔","全 ${due.size} 件")else word("管理","管理"),onAll,linkTag="home-due-all")
+    ThemeSection(word("到期的固定支出","期日になった固定費"),if(due.size>shown.size)word("查看全部","すべて見る")else word("管理","管理"),onAll,linkTag="home-due-all")
     Column(Modifier.fillMaxWidth().testTag("home-due"),verticalArrangement=Arrangement.spacedBy(if(t.id=="objects")8.dp else 0.dp)) {
         YText(word("确认后才会记账","確認するまで記録されません"),t.type.label,Modifier.padding(bottom=4.dp),color=t.warm,lineHeightMultiplier=1.5f)
         shown.forEach{o->

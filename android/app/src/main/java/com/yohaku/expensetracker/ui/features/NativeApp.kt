@@ -375,7 +375,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                             HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{openRecord(it)},today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},
                                 onFill={vm.openRecurrence.value=it.recurrenceId;recurringInitialMonth=it.scheduledDate.take(7);vm.navigate("recurring")},onConfirm={vm.previewOccurrence(snapshot,it)},
                                 onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},
-                                todo={HomeTodo(snapshot,vm,today,outlook,{vm.resumeEntry(snapshot)},{openRisk(it)},{vm.navigate("forecast")},{openAttention(it)},{vm.navigate("reminders")})},
+                                todo={HomeTodo(snapshot,vm,today,outlook,{vm.resumeEntry(snapshot)},{openRisk(it)},{vm.navigate("forecast")},{openAttention(it)},{account,month->openFinancial(account,month)},{vm.navigate("reminders")})},
                                 payments={HomePayments(snapshot,outlook,today,{attempt++},{openCalendar()},{vm.navigate("forecast")},{openTimelineItem(it)},{openGroup(it)})})
                         }
                         "books"->BooksScreen(ready.overviews.filter{!it.book.archived&&it.book.deletedAt==null},book.id,{vm.selectBook(it)},{sheet="new-book"},{editBookId=it;sheet="rename-book"},{vm.navigate("book-management")})

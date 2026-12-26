@@ -26,9 +26,13 @@ private fun List<Long?>.knownTotal():Long? = fold(0L as Long?){total,amount->
 }
 
 /** One fixed cost: every month that lacks the same fact is one thing to fill in, so only the first is shown. */
-data class RecurringRow(val payment:ImportantPayment,val count:Int)
+data class RecurringRow(val payments:List<ImportantPayment>) {
+    val payment get()=payments.first()
+    val count get()=payments.size
+    val items get()=payments.map{it.item}
+}
 fun List<ImportantPayment>.recurringRows():List<RecurringRow> = filter{it.item.kind in setOf("RECURRENCE","CARD_RECURRENCE")}
-    .groupBy{p->p.item.recurrenceId?.takeIf{p.item.accountDeltaMinor==null}?.let{it+"/"+p.item.issue}?:p.item.id}.values.map{RecurringRow(it.first(),it.size)}
+    .groupBy{p->p.item.recurrenceId?.takeIf{p.item.accountDeltaMinor==null}?.let{it+"/"+p.item.issue}?:p.item.id}.values.map(::RecurringRow)
 
 /** What is left to list below the payments: a row for the same item would repeat it with the same destination. */
 fun List<FinancialAttention>.besides(payments:List<ImportantPayment>):List<FinancialAttention> = payments.map{it.item.id}.toSet().let{listed->filterNot{it.id in listed}}

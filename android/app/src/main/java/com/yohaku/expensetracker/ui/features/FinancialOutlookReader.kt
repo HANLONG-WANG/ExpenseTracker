@@ -14,9 +14,13 @@ internal sealed interface FinancialOutlookRead {
     data class Ready(val timeline:CashTimeline,val pace:BudgetPace,val risks:List<CashAccountRisk>,val attentionItems:List<FinancialAttention>,val payments:List<ImportantPayment> = emptyList(),val deadlines:List<FinancialDeadline> = emptyList(),val accountTimeline:CashTimeline=timeline,val originalTotals:Map<Pair<String,String>,StatementSourceTotal> = emptyMap()):FinancialOutlookRead {
         /** One row per account and problem; the important-items page first leaves out what its payments already say. */
         val attention=attentionItems.merged()
-        private val explained=timeline.explainedUnknowns(attentionItems)
+        private val explained=attentionItems.flatMap{it.unknown}.map{it.accountId}.toSet()
         /** A balance that only turns unknown through a listed item is not a second problem. */
         fun repeatsItem(risk:CashAccountRisk)=risk.firstRiskDate==null&&risk.currentGapMinor?.let{it>0}!=true&&risk.opening.account.id in explained
+        private val moved=risks.filter(::repeatsItem).map{it.opening.account.id}.toSet()
+        /** The balances whose own card is left out, so this row has to say from when they are unknown. */
+        fun unknownBalances(row:FinancialAttention)=row.unknown.filter{it.accountId in moved}
+        fun unknownBalances(items:List<CashTimelineItem>)=items.map{it.id}.toSet().let{ids->attentionItems.filter{it.id in ids}.flatMap{unknownBalances(it)}}
     }
     data class Failure(val message:String):FinancialOutlookRead
 }

@@ -29,6 +29,10 @@ class AccountHealthTest {
         val s=x.snapshot().let{it.copy(accounts=it.accounts+x.payer.copy(id="minus",openingMinor=-300)+x.payer.copy(id="closed",openingMinor=-300,active=false))}
         val risks=s.timeline(x.graph).accountRisks().filter{it.firstRiskDate==today}
         assertEquals(listOf("minus" to 300L),risks.map{it.opening.account.id to it.firstGapMinor})
+        // Nothing is debited from the archived one either, so no page may list it.
+        val closed=s.timeline(x.graph).accountRisks().first{it.opening.account.id=="closed"}
+        assertEquals(0L,closed.currentGapMinor);assertFalse(closed.needsAttention)
+        assertTrue(risks.single().needsAttention)
     }
 
     @Test fun overdueBillStaysListedOnceUntilItIsPaid() {
@@ -56,7 +60,7 @@ class AccountHealthTest {
         assertEquals(3,row.count);assertEquals("電気",row.payment.item.recurrenceId)
         val timeline=s.timeline(f);val raw=s.financialAttention(f,today,timeline,emptySet()).filter{it.reason=="UNKNOWN_AMOUNT"}
         assertEquals(1,raw.merged().single().count)
-        assertEquals(setOf(x.bank.id),timeline.explainedUnknowns(raw))
+        assertEquals(listOf(UnknownBalance(x.bank.id,today)),raw.merged().single().unknown)
         assertTrue(raw.besides(s.importantPayments(f,timeline)).isEmpty())
         // Two on one account are still one row; an estimated amount is an amount.
         val two=recurring("電気" to null,"ガス" to null,"家賃" to 500).attention(f).filter{it.reason=="UNKNOWN_AMOUNT"}.merged()
