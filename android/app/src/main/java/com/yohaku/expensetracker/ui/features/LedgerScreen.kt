@@ -77,9 +77,16 @@ import java.time.YearMonth
                 if(matchedProducts.isNotEmpty())ReceiptProductHint(matchedProducts,Modifier.padding(top=if(objects)6.dp else 5.dp).testTag("event-products-"+e.id))
             }
             Column(Modifier.widthIn(max=170.dp),horizontalAlignment=Alignment.End) {
-                val incoming=if(kind==EntryKind.EXPENSE)false else if(accountDelta!=null)accountDelta>=0 else e.kind in listOf("INCOME","REFUND","BORROWING")
-                // Outside one account's view a transfer only moves money, so it carries no sign.
-                val sign=if(payment!=null||accountDelta==null&&kind==EntryKind.TRANSFER)"" else if(incoming)"+" else "−"
+                // Card purchases increase debt and refunds reduce it, but rows show the transaction direction.
+                val sign=when {
+                    kind==EntryKind.EXPENSE->"−"
+                    kind==EntryKind.REFUND->"+"
+                    payment!=null->""
+                    accountDelta!=null->if(accountDelta>=0)"+" else "−"
+                    kind==EntryKind.TRANSFER->""
+                    kind==EntryKind.REPAYMENT->"−"
+                    else->"+"
+                }
                 YText(sign+money.display(),if(objects)19 else 23,number=true,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,letterSpacing=if(journal)-1f else if(objects)-.6f else 0f,lineHeightMultiplier=if(journal)34f/23 else if(objects)27f/19 else 26f/23,cssLineBox=true)
                 val accountLabel=when {
                     !accountHistory->s.accounts.find{it.id==(accountId?:e.accountId)}?.name

@@ -241,6 +241,39 @@ class EntryFlowTest {
         val automation=InstrumentationRegistry.getInstrumentation().uiAutomation;automation.waitForIdle(300,5000)
         val screen=automation.takeScreenshot();File(file.parentFile,"$name-screen.png").outputStream().use{screen.compress(Bitmap.CompressFormat.PNG,100,it)};screen.recycle()
     }
+    @Test fun cardRefundKeepsItsPlusSignInLedgerAndAccountHistory() {
+        for((theme,language) in testLooks(this)) {
+            val (book,card,purchase,refund)=runBlocking {
+                val b=repo.createBook("返金",Currency.JPY,theme,language,startDate="2026-10-01")
+                repo.updateBook(repo.dao.book(b)!!.copy(initialized=true))
+                val account=repo.saveAccount(b,"カード",AccountType.CREDIT,Currency.JPY,Money(Currency.JPY,0),"2026-10-01")
+                val category=repo.saveCategory(b,"交通",EntryKind.EXPENSE,null)
+                val original=repo.saveEntry(b,EntryDraft(accountId=account,categoryId=category,amount="8000",date="2026-10-12",merchant="旅行社"))
+                val amount=Money(Currency.JPY,5640)
+                val returned=repo.saveRefund(b,RefundInput(original,amount,account,amount,amount,"2026-10-15",true))
+                vm.preferences.select(b)
+                listOf(b,account,original,returned)
+            }
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book}
+            fun checkRows() {
+                ui.onNodeWithTag("event-$refund").assertTextContains("+¥5,640")
+                ui.onNodeWithTag("event-$purchase").assertTextContains("−¥8,000")
+            }
+            ui.runOnIdle{vm.navigate("ledger")}
+            ui.revealOnPage("event-$purchase")
+            checkRows()
+            refundShot("$theme-$language-refund-ledger",false)
+            ui.runOnIdle{vm.openAccountPage(card,"rules")}
+            waitTag("account-all-records")
+            ui.onNodeWithTag("event-$purchase").performScrollTo()
+            checkRows()
+            refundShot("$theme-$language-refund-recent",false)
+            ui.onNodeWithTag("account-all-records").performScrollTo().performClick()
+            ui.revealOnPage("event-$purchase")
+            checkRows()
+        }
+    }
+
     @Test fun pendingRefundActualConfirmationAndRemainingRefundAcrossThemesAndLanguages() {
         for((theme,language) in testLooks(this@EntryFlowTest)) {
             val ja=language=="ja"
