@@ -62,10 +62,13 @@ class FinancialOutlookFlowTest {
         }
         ui.waitForIdle();node.performClick();ui.waitForIdle()
     }
-    private fun textField(label:String,ancestor:String?=null):SemanticsNodeInteraction {
-        val matcher=hasTestTag("field-$label")
-        return ui.onNode(if(ancestor==null)matcher else matcher and hasAnyAncestor(hasTestTag(ancestor)))
+    /** Previews, forms with a saved draft and the calendar are read in the background, which Compose being idle does not cover. */
+    private fun shown(matcher:SemanticsMatcher):SemanticsNodeInteraction {
+        ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
+        return ui.onNode(matcher)
     }
+    private fun shown(tag:String)=shown(hasTestTag(tag))
+    private fun textField(label:String)=shown("field-$label")
     private fun shot(name:String) {
         if (!visualEnabled()) return
         ui.waitForIdle()
@@ -119,7 +122,7 @@ class FinancialOutlookFlowTest {
             ui.runOnIdle{vm.leaveEntry(book,false,"home")}
             ui.waitUntil(10000){!vm.busy.value&&(vm.state.value as? AppState.Ready)?.snapshot?.draft==null}
             tapTag("cash-risk-open-$bank");tapTag("risk-expected-income-$bank")
-            ui.onNodeWithTag("select-trigger-"+text("到账账户","入金口座")).assert(hasText("引落銀行 · JPY"))
+            shown("select-trigger-"+text("到账账户","入金口座")).assert(hasText("引落銀行 · JPY"))
             if(InstrumentationRegistry.getArguments().getString("realIme")=="true") {
                 tapTag("field-"+text("名称","名前"))
                 ui.waitUntil(10000){android.view.inspector.WindowInspector.getGlobalWindowViews().any{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}}
@@ -130,7 +133,7 @@ class FinancialOutlookFlowTest {
             tapTag("sheet-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
             tapTag("payment-calendar-next");ui.onNodeWithTag("payment-calendar-month").assertTextEquals("2026年11月")
-            ui.onNodeWithTag("outlook-item-bill:$bill").performScrollTo();shot("$theme-$language-calendar")
+            shown("outlook-item-bill:$bill").performScrollTo();shot("$theme-$language-calendar")
             tapTag("outlook-item-bill:$bill")
             tapTag("finance-flow-close");tapTag("payment-calendar-prev")
             tapTag("outlook-item-income:$income");tapTag("outlook-income-edit")
@@ -188,7 +191,7 @@ class FinancialOutlookFlowTest {
             shot("$theme-$language-first-gap-then-unknown")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
             tapTag("outlook-item-bill:$overdue")
-            val check=ui.onNodeWithTag("finance-debit-check")
+            val check=shown("finance-debit-check")
             check.assert(hasAnyDescendant(hasText("¥620")) and hasAnyDescendant(hasText("10/24 · 引落銀行")))
             shot("$theme-$language-overdue-check")
             tapTag("finance-debit-unpaid")
@@ -198,7 +201,7 @@ class FinancialOutlookFlowTest {
             textField(text("其中本金","うち元金")).performScrollTo().performTextReplacement("")
             textField(text("其中息费","うち利息・手数料")).performScrollTo().performTextReplacement("")
             tapTag("finance-bill-preview")
-            ui.onNodeWithText(text("已确认账单没填本金，后面的余额算不出来","確定した請求の元金が未入力のため、以降の残高を計算できません")).performScrollTo()
+            shown(hasText(text("已确认账单没填本金，后面的余额算不出来","確定した請求の元金が未入力のため、以降の残高を計算できません"))).performScrollTo()
             shot("$theme-$language-confirm-total-only")
             tapTag("finance-bill-confirm");tapTag("finance-debit-unpaid")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar");tapTag("payment-calendar-next")
@@ -254,9 +257,9 @@ class FinancialOutlookFlowTest {
             val mixed=groups.single{it.paid.isNotEmpty()}
             val mixedTag="outlook-group-${mixed.key.stableKey}"
             tapTag("outlook-item-${mixed.funding.single().id}")
-            ui.onNodeWithTag("finance-repay-preview").assertExists();tapTag("finance-flow-close")
+            shown("finance-repay-preview");tapTag("finance-flow-close")
             ui.runOnIdle{vm.navigate("accounts")};tapTag("accounts-calendar")
-            ui.onNodeWithTag(mixedTag).assert(hasText(text("另有 1 笔已付，欠款未减","ほか 1 件は支払済み・残債未反映")))
+            shown(mixedTag).assert(hasText(text("另有 1 笔已付，欠款未减","ほか 1 件は支払済み・残債未反映")))
             tapTag(mixedTag)
             ui.onNodeWithTag("outlook-item-${mixed.funding.single().id}").assertExists()
             ui.onNodeWithTag("outlook-item-${mixed.paid.single().id}").performScrollTo()
@@ -326,11 +329,11 @@ class FinancialOutlookFlowTest {
             ui.waitUntil(10000){vm.route.value=="statements"}
             assertEquals(listed,vm.statementPeriod.value?.accountId);assertEquals("2026-09-30",vm.statementPeriod.value?.to)
             open("outlook-attention-early:$bank")
-            ui.onNodeWithTag("early-edit-account").assertExists();shot("$theme-$language-health-early")
+            shown("early-edit-account");shot("$theme-$language-health-early")
             tapTag("early-record-$early")
             ui.waitUntil(10000){vm.route.value=="detail"}
             open("outlook-attention-debt:$card:OPENING_PLANS_EXCEED")
-            ui.onNodeWithTag("opening-plans-correct").assertExists();shot("$theme-$language-health-opening")
+            shown("opening-plans-correct");shot("$theme-$language-health-opening")
             tapTag("opening-plans-account")
             ui.waitUntil(10000){ui.onAllNodesWithTag("account-form").fetchSemanticsNodes().isNotEmpty()}
             tapTag("sheet-close")
