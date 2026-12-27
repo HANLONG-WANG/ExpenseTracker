@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "5f0fe44d4e71b4666d113a2d01d0495114843d6c2c4a66dcd6c36b908dcc924b",
+    "catalogDigest": "c1c9111a88ec049a15fbe6b22acbbea4216f080c51bd2f979276f9f8c6fde7d0",
     "commands": [
         {
             "comparisonFields": [
@@ -4271,7 +4271,7 @@
             "outputs": {
                 "entry": "entry"
             },
-            "prerequisites": "Create one new record; no targets field. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
+            "prerequisites": "Create one new record; no targets field. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. An ended activity requires a date within its period, except when retaining the same activity and original payment date on an existing record. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -5703,7 +5703,7 @@
             "mode": "transactional",
             "name": "entry.update",
             "outputs": {},
-            "prerequisites": "1–5000 fixed targets. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
+            "prerequisites": "1–5000 fixed targets. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. An ended activity requires a date within its period, except when retaining the same activity and original payment date on an existing record. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -7126,7 +7126,7 @@
             "mode": "transactional",
             "name": "entry.confirmActual",
             "outputs": {},
-            "prerequisites": "1–5000 fixed targets. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
+            "prerequisites": "1–5000 fixed targets. For edits, category-only updates also accept explicitly identified trash records (preserve trash status); selectors and other edits remain live-only; expense/income/transfer/refund only. Existing domain validation covers category/account status, currency amounts, opening inclusion, refund ceilings/source, card payment choices, activity/reserve/participants. An ended activity requires a date within its period, except when retaining the same activity and original payment date on an existing record. Incomplete entries reject the whole plan; use entry.prepareDraft for incomplete user input.",
             "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -9399,7 +9399,7 @@
             "mode": "transactional",
             "name": "activityReserve.release",
             "outputs": {},
-            "prerequisites": "Existing usable reservation; positive amount cannot exceed remaining reservation; shared release review. No ledger posting.",
+            "prerequisites": "Activity mode on, existing usable reservation; positive amount cannot exceed remaining reservation; shared release review. No ledger posting.",
             "unavailable": "Reject the entire batch on missing required facts, invalid relationships or a false/null domain commit. Unknown optional estimates stay unknown; never infer a payment or create an incomplete interactive draft.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1
@@ -9755,7 +9755,7 @@
             "outputs": {
                 "treat": "treat"
             },
-            "prerequisites": "Activity mode enabled; valid activity/date, positive total and book-currency base (equal amounts when currencies match); new participants must belong to the activity; edits may retain friends already on this treat even after removal from the activity; payer among selected, ME share positive. Ended activity allows facts only within its dates. Existing other-paid treat must stay in the same activity. Existing treat must be live; trashed treats are restored only via activityTreat.lifecycle RESTORE (restore the activity first if it was deleted).",
+            "prerequisites": "Activity mode enabled; valid activity/date, positive total and book-currency base (equal amounts when currencies match); new participants must belong to the activity; edits may retain friends already on this treat even after removal from the activity; payer among selected, ME share positive. For an ended activity, new treats and changed dates must fall within the activity period. An existing advance payment may keep its original date. Existing other-paid treat must stay in the same activity. Existing treat must be live; trashed treats are restored only via activityTreat.lifecycle RESTORE (restore the activity first if it was deleted).",
             "unavailable": "Reject the entire batch on missing required facts, invalid relationships or a false/null domain commit. Unknown optional estimates stay unknown; never infer a payment or create an incomplete interactive draft.",
             "undo": "Restore exact recorded existing rows; remove only execution-owned new objects and dependent rows, if unchanged and without external FK/JSON/draft references. Full row/relationship conflicts block the entire undo.",
             "version": 1

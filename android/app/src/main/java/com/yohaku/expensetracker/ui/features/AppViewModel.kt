@@ -613,8 +613,13 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     private fun entrySaved(bookId:String,d:EntryDraft) {
         haptic(Haptic.Saved)
         clearEntrySession()
-        if(entryReturnRoute.value=="statements" || entryReturnRoute.value=="detail" && backStack.getOrNull(backStack.indexOfLast{it.route=="detail"}-1)?.route=="statements")returnToRoute("statements")
-        else {backStack.clear();setRoute(if(entryReturnRoute.value=="rules")"rules" else "ledger")}
+        val origin=entryReturnRoute.value
+        val source=if(origin=="detail")backStack.getOrNull(backStack.indexOfLast{it.route=="detail"}-1)?.route else origin
+        when {
+            source=="statements"->returnToRoute("statements")
+            source?.startsWith("life/")==true&&(origin=="detail"||source=="life/${d.activityId}")->returnToRoute(source)
+            else->{backStack.clear();setRoute(if(origin=="rules")"rules" else "ledger")}
+        }
         execute{repository.collectUnusedMedia()}
         notice.value=AppNotice(++noticeSequence,bookId,if(d.id==null)"已保存" else "已更新",if(d.id==null)"保存しました" else "更新しました")
     }

@@ -82,6 +82,7 @@ internal fun BookSnapshot.prepareReserve(input:ReserveInput,resolvedId:String):R
 }
 suspend fun LedgerRepository.previewRelease(bookId:String,reserveId:String,amount:Money):ReserveReview=db.withTransaction {
     val book=dao.book(bookId)!!;val snapshot=snapshot(book).first();val old=dao.reserve(bookId,reserveId)!!
+    require(snapshot.features?.activityMode==true){"请先开启本账本活动功能 / この帳簿のシーン機能を有効にしてください"}
     require(amount.currency.name==book.currency)
     require(amount.minor in 1..snapshot.reserveRemaining(old)){"释放的金额应大于零，且不超过还留着的金额 / 解放する額は0より大きく、残りの確保額以内にしてください"}
     val reserve=old.copy(releasedMinor=Math.addExact(old.releasedMinor,amount.minor))

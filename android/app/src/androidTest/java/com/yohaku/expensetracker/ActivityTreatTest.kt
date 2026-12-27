@@ -157,12 +157,33 @@ class ActivityTreatTest {
         try{repo.previewOtherTreat(second,OtherTreatInput(activity,a,Money(Currency.JPY,100),Money(Currency.JPY,100),"2026-10-15","",listOf(a)));fail("Cross-book treat accepted")}catch(_:IllegalStateException){}
         assertEquals(1,snapshot().events.size)
     }
+    @Test fun endedTripAllowsCorrectionOfOriginalAdvancePaymentsOnly()=runBlocking<Unit> {
+        val day="2026-09-26"
+        val advance=draft("6000",day).copy(treatEnabled=true,treatFriends=listOf(a))
+        val event=repo.saveEntry(book,advance)
+        val other=OtherTreatInput(activity,b,Money(Currency.JPY,3000),Money(Currency.JPY,3000),day,"住宿",listOf(b))
+        val paid=repo.previewOtherTreat(book,other)
+        assertTrue(repo.commitOtherTreat(paid))
+        assertTrue(repo.commitActivity(repo.previewActivity(book,ActivityInput("旅行","2026-10-01","2026-11-30",null,ended=true,id=activity))))
+        val edit=advance.copy(id=event,note="预订")
+        repo.saveEntry(book,edit)
+        val corrected=other.copy(id=paid.change.treat.id,name="住宿预订")
+        assertTrue(repo.commitOtherTreat(repo.previewOtherTreat(book,corrected)))
+        assertEquals(day,snapshot().events.single().date)
+        assertEquals(day,snapshot().treats.single{it.eventId==null}.date)
+        assertTrue(runCatching{repo.previewEntry(book,edit.copy(date="2026-09-27"))}.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching{repo.previewOtherTreat(book,other)}.exceptionOrNull() is IllegalArgumentException)
+    }
+
     @Test fun reservationOverlapUseHistoryExclusionAndEndNeverChangeBalanceTwice()=runBlocking {
         repo.saveRecurrence(book,RecurrenceInput("旅馆",account,category,Money(Currency.JPY,20000),null,false,RecurrenceFrequency.MONTHLY,"2026-10-20",activityId=activity))
         val o=snapshot().pendingOccurrences().single()
         val review=repo.previewReserve(book,ReserveInput(activity,"住宿","2026-10-20",Money(Currency.JPY,30000),account,Money(Currency.JPY,30000),o.id))
         assertEquals(20000L,review.months.single().first.reserveMinor);assertEquals(30000L,review.months.single().second.reserveMinor)
         assertTrue(repo.commitReserve(review));assertEquals(200000L,snapshot().balance(snapshot().accounts.single()))
+        repo.setActivityMode(book,false)
+        assertTrue(runCatching{repo.previewRelease(book,review.reserve.id,Money(Currency.JPY,1))}.exceptionOrNull() is IllegalArgumentException)
+        repo.setActivityMode(book,true)
         val event=repo.saveEntry(book,draft("20000").copy(occurrenceId=o.id))
         assertEquals(10000L,snapshot().budgetProjection("2026-10").reserveMinor);assertEquals(70000L,snapshot().budgetProjection("2026-10").availableMinor)
         repo.deleteEntry(book,event);assertEquals(30000L,snapshot().budgetProjection("2026-10").reserveMinor)

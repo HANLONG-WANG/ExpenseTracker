@@ -2,74 +2,69 @@ package com.yohaku.expensetracker.ui.components
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.ui.theme.*
 
-/** Opening of an activity page: what it cost so far against its budget. The name is already the page heading. [onBudget] sets one when there is none. */
+/** A ticket, a stamped note, or an editorial figure below the page title. */
 @Composable internal fun ActivityCover(a:ActivitySummary,onBudget:(()->Unit)?=null) {
     val t=LocalYohaku.current
-    val cover=Modifier.fillMaxWidth().testTag("activity-cover")
-    val label=if(a.excluded)word("不计入月预算","月予算に含めない") else word("计入月预算","月予算に含む")
-    @Composable fun tag(color:Color,modifier:Modifier) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
-            YText(label,if(t.id=="journal")13 else 12,modifier,color=color,lineHeightMultiplier=1.4f)
-            YInfo(label,if(a.excluded)word("这个活动的消费不占用各月预算和分类预算，但仍会出现在分析和资产里。","このシーンの支出は各月の予算とカテゴリ予算に数えませんが、分析と資産には反映されます。")
-                else word("这个活动的消费同时算在发生当月的预算里。","このシーンの支出は、利用した月の予算にも数えます。"))
-        }
+    val journal=t.id=="journal"
+    val objects=t.id=="objects"
+    val ink=if(objects)Color(0xff495d3e)else t.ink
+    val paper=when {
+        objects->Modifier.background(Color(0xfffff9e9),RoundedCornerShape(16.dp))
+            .border(1.dp,Color(0xffe3d4b9),RoundedCornerShape(16.dp)).padding(horizontal=17.dp,vertical=12.dp)
+        journal->Modifier.padding(top=5.dp).rotate(-.45f).background(Color(0xfffffbef))
+            .border(1.dp,t.line).padding(horizontal=14.dp,vertical=8.dp)
+        else->Modifier.padding(top=2.dp)
     }
-    @Composable fun budget(color:Color=t.muted) {
-        a.budget?.let{BudgetTrack(a.spent.minor,it.minor,if(t.id=="magazine")1 else 14,height=if(t.id=="magazine")8 else null);ActivityBudgetFigures(a,color)}
-        if(a.budget==null&&onBudget!=null)YLink(word("设置预算","予算を設定"),onBudget,Modifier.testTag("activity-set-budget"))
+    var expanded by rememberSaveable{mutableStateOf(false)}
+    val label=(if(a.deleted)word("原先","元は") else "")+
+        if(a.excluded)word("不计入月预算","月予算に含めない")else word("计入月预算","月予算に含む")
+    val status=if(a.ended&&!a.deleted)word(" · 已结束"," · 終了")else ""
+    val spent=when {
+        a.deleted->word("原支出","元の支出")
+        a.ended->word("最终支出","最終支出")
+        else->word("已花","支出")
     }
-    val status=if(a.ended)" · "+word("已结束","終了") else ""
-    when(t.id) {
-        "magazine"->Column(cover.drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx());drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            YText(a.dates+status,12,number=true,color=t.muted)
-            Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){YText(word("已花","支出"),13);YText(a.spent.display(),39,number=true,lineHeightMultiplier=1.15f)}
-                TripArtwork(Modifier.size(72.dp,64.dp))
+    Column(Modifier.fillMaxWidth().testTag("activity-cover").then(paper),verticalArrangement=Arrangement.spacedBy(if(journal)3.dp else 6.dp)) {
+        YText(a.dates+status,if(journal)15 else 13,if(journal)Modifier.rotate(-1f).border(1.dp,t.warm).padding(horizontal=6.dp,vertical=2.dp)else Modifier,color=if(journal)t.warm else ink,number=true)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                YText(spent,if(journal)15 else 13,color=ink)
+                YText(a.spent.display(),if(objects)32 else 36,number=true,color=if(journal)t.accent else ink,lineHeightMultiplier=1.15f)
             }
-            budget()
-            tag(t.accent,Modifier)
+            TripArtwork(Modifier.size(if(journal)84.dp else 72.dp,52.dp).rotate(if(journal)-3f else 0f))
         }
-        "journal"->Box(cover.padding(top=8.dp).rotate(-.6f).background(Color(0xfffff8e7)).border(1.dp,t.line).drawBehind{
-            var y=32.dp.toPx();while(y<size.height){drawLine(Color(0x13718695),Offset(0f,y),Offset(size.width,y),1.dp.toPx());y+=32.dp.toPx()}
-        }) {
-            Box(Modifier.align(Alignment.TopCenter).offset(y=(-8).dp).size(88.dp,17.dp).rotate(-3f).background(Color(0x80d6bf86)))
-            Column(Modifier.fillMaxWidth().padding(start=18.dp,end=18.dp,top=22.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                Row(verticalAlignment=Alignment.Top) {
-                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){YText(a.dates+status,15,color=t.warm,number=true);YText(word("已花","支出"),15,color=t.muted)}
-                    TripArtwork(Modifier.size(104.dp,62.dp))
-                }
-                YText(a.spent.display(),41,Modifier.rotate(-1.5f),number=true,color=t.accent,lineHeightMultiplier=1.15f)
-                budget()
-                tag(t.warm,Modifier.rotate(-2f).border(1.dp,t.warm).padding(horizontal=9.dp,vertical=4.dp))
+        if(objects)Spacer(Modifier.fillMaxWidth().height(8.dp).drawBehind{
+            val y=size.height/2
+            drawLine(t.line,Offset(0f,y),Offset(size.width,y),1.dp.toPx(),pathEffect=paperDash())
+            for(x in listOf(-17.dp.toPx(),size.width+17.dp.toPx()))drawCircle(t.bg,6.dp.toPx(),Offset(x,y))
+        })
+        a.budget?.let{
+            BudgetTrack(a.spent.minor,it.minor,if(t.id=="magazine")1 else 12,height=5)
+            ActivityBudgetFigures(a,ink)
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+            val description=word("${label}说明","${label}の説明")
+            Row(Modifier.weight(1f,fill=false).testTag("info-$label").then(if(a.deleted)Modifier else Modifier.semantics{contentDescription=description}.clickable(role=Role.Button){expanded=!expanded}).heightIn(min=32.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                YText(label,if(journal)14 else 12,Modifier.weight(1f,fill=false),color=if(objects)ink else t.accent)
+                if(!a.deleted)Box(Modifier.size(22.dp),contentAlignment=Alignment.Center){InfoMark(false)}
             }
+            if(a.budget==null&&onBudget!=null)YLink(word("设置预算","予算を設定"),onBudget,Modifier.testTag("activity-set-budget"))
         }
-        else->{
-            val shape=RoundedCornerShape(17.dp,17.dp,31.dp,27.dp)
-            Box(cover.padding(top=14.dp).drawBehind{drawRoundRect(Color(0x29a6b28b),Offset(0f,5.dp.toPx()),cornerRadius=CornerRadius(25.dp.toPx()))}.background(Color(0xffe2e7d2),shape).border(1.dp,Color(0xffd1d8c2),shape)) {
-                SuitcaseHandle(Modifier.align(Alignment.TopCenter).offset(y=(-14).dp).size(64.dp,15.dp),Color(0xffafb995))
-                Column(Modifier.fillMaxWidth().padding(start=18.dp,end=18.dp,top=20.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically){YText(a.dates+status,13,Modifier.weight(1f),number=true,color=Color(0xff66744f));TripArtwork(Modifier.size(84.dp,54.dp))}
-                    Column(Modifier.fillMaxWidth().background(Color(0xfffff9e8),RoundedCornerShape(12.dp)).padding(horizontal=14.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        YText(word("已花","支出"),13,color=Color(0xff66744f))
-                        YText(a.spent.display(),39,number=true,color=Color(0xff5f6d49),lineHeightMultiplier=1.15f)
-                        budget(Color(0xff7d8265))
-                    }
-                    tag(Color(0xfffffbed),Modifier.rotate(-2f).background(Color(0xff7f8d60),RoundedCornerShape(6.dp)).padding(horizontal=10.dp,vertical=4.dp))
-                }
-            }
-        }
+        if(expanded&&!a.deleted)YText(if(a.excluded)word("这个活动的消费不占用各月预算和分类预算，但仍会出现在分析和资产里。","このシーンの支出は各月の予算とカテゴリ予算に数えませんが、分析と資産には反映されます。")
+            else word("这个活动的消费同时算在发生当月的预算里。","このシーンの支出は、利用した月の予算にも数えます。"),t.type.label,color=ink)
     }
 }

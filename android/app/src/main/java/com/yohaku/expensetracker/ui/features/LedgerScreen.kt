@@ -29,7 +29,7 @@ import com.yohaku.expensetracker.domain.category.*
 import java.time.LocalDate
 import java.time.YearMonth
 
-@Composable internal fun EventRow(s:BookSnapshot,e:EventEntity,onClick:()->Unit,accountId:String?=null,showDate:Boolean=true,last:Boolean=false,matchedProducts:List<String> = emptyList()) {
+@Composable internal fun EventRow(s:BookSnapshot,e:EventEntity,onClick:()->Unit,accountId:String?=null,showDate:Boolean=true,last:Boolean=false,matchedProducts:List<String> = emptyList(),activityExpense:Boolean=false) {
     val t=LocalYohaku.current
     val kind=EntryKind.valueOf(e.kind)
     val settlement=s.settlementByEvent[e.id]
@@ -54,7 +54,7 @@ import java.time.YearMonth
     val categoryIcon=e.categoryId?.takeIf{kind==EntryKind.EXPENSE||kind==EntryKind.INCOME}?.let{resolveCategoryIcon(it,s.categories)}
     val rowShape=RoundedCornerShape(13.dp)
     val frame=if(objects)Modifier.background(t.surface,rowShape).padding(horizontal=11.dp,vertical=13.dp)
-        else Modifier.padding(vertical=if(accountHistory)14.dp else if(journal)17.dp else 20.dp)
+        else Modifier.padding(vertical=if(activityExpense&&journal)11.dp else if(accountHistory)14.dp else if(journal)17.dp else 20.dp)
     Column(Modifier.fillMaxWidth().testTag("event-"+e.id).clickable(role=Role.Button,onClick=onClick)) {
         Row(Modifier.fillMaxWidth().then(frame),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(objects)10.dp else 12.dp)) {
             val shape=if(journal)RoundedCornerShape(3.dp,5.dp,1.dp,4.dp) else RoundedCornerShape(9.dp)
@@ -68,7 +68,7 @@ import java.time.YearMonth
                 val title=if(categoryTitle)category else paymentLabel?:e.merchant.ifBlank{route?:entryKindName(kind)}
                 val date=if(showDate)(if(displayDate.take(4)==LocalDate.now().year.toString())displayDate.takeLast(5)else displayDate).replace('-','.')else null
                 val detail=if(kind==EntryKind.EXPENSE)category else entryKindName(kind)
-                YText(title,if(journal)15 else if(objects)12 else 13,balanced=paymentLabel!=null,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,lineHeightMultiplier=if(journal)22f/15 else if(objects)17f/12 else 19f/13,cssLineBox=true)
+                YText(if(activityExpense)word("我付 · ","自分払い · ")+title else title,if(journal)15 else if(objects)12 else 13,balanced=paymentLabel!=null,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,lineHeightMultiplier=if(journal)22f/15 else if(objects)17f/12 else 19f/13,cssLineBox=true)
                 YText(listOfNotNull(date,detail.takeUnless{accountHistory&&(categoryTitle||it==title)}).joinToString(" · "),if(journal)12 else 11,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
                 if(transfer!=null)YText(when{transfer.fromConfirmed&&transfer.toConfirmed->word("两端已确认","両側確認済");transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")},if(journal)12 else 11,color=t.warm)
                 else if(settlement?.confirmed==false)YText(if(kind==EntryKind.REFUND)word("待到账","未入金")else word("换算待确认","換算未確定"),if(journal)12 else 11,color=t.warm)
@@ -93,7 +93,7 @@ import java.time.YearMonth
                     transfer!=null&&e.merchant.isNotBlank()->s.accounts.find{it.id==if(accountId==e.accountId)transfer.toAccountId else e.accountId}?.name
                     else->null
                 }
-                if(accountLabel!=null)YText(accountLabel,if(journal)12 else 11,Modifier.padding(top=5.dp),color=t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
+                if(accountLabel!=null)YText(accountLabel,if(journal&&activityExpense)14 else if(journal)12 else 11,Modifier.padding(top=5.dp),color=if(activityExpense&&journal)t.ink else t.muted,lineHeightMultiplier=1.4f,cssLineBox=true)
             }
         }
         // Magazine hairlines sit between rows only.

@@ -50,7 +50,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
  * [dismissible]=false is for work in progress: no close button, and neither Back nor the backdrop closes it.
  */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),danger:Boolean=false,dismissible:Boolean=true,info:String?=null,action:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+@Composable fun YSheet(title:String,onClose:()->Unit,scrollState:ScrollState=rememberScrollState(),danger:Boolean=false,dismissible:Boolean=true,info:String?=null,action:(@Composable ()->Unit)?=null,headerExtra:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val narrow=LocalConfiguration.current.screenWidthDp<=360
@@ -108,8 +108,14 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                     Column(Modifier.fillMaxWidth().weight(1f,fill=false).onGloballyPositioned{val b=it.boundsInRoot();viewport.top=b.top+headerHeight;viewport.bottom=b.bottom}.verticalScroll(scroll).testTag("sheet-scroll")) {
                         Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom=14.dp).size(if(objects)31.dp else 35.dp,if(objects)5.dp else if(journal)3.dp else 2.dp).testTag("sheet-grip").then(if(journal)Modifier.rotate(-2f) else Modifier).background(if(danger)t.danger else if(objects)Color(0xffd7bea0) else if(journal)Color(0xff99aaa5) else t.ink,if(objects)RoundedCornerShape(6.dp) else RoundedCornerShape(0.dp)))
                         val headerLine=if(danger)t.danger else if(objects)Color(0xffdbc29f) else if(journal)t.line else t.ink
-                        Column(Modifier.fillMaxWidth().zIndex(4f).graphicsLayer{translationY=(scroll.value-gripExtent).coerceAtLeast(0f)}.padding(bottom=if(journal)17.dp else if(objects)15.dp else 20.dp)) {
-                            Row(Modifier.fillMaxWidth().testTag("sheet-header").onSizeChanged{headerHeight=it.height}.background(background).drawBehind{
+                        Column(Modifier.fillMaxWidth().zIndex(4f).graphicsLayer{translationY=(scroll.value-gripExtent).coerceAtLeast(0f)}
+                            .padding(bottom=if(journal)11.dp else if(objects)9.dp else 14.dp)
+                            .testTag("sheet-header").onSizeChanged{headerHeight=it.height}.drawBehind{
+                                // Journal cards rotate slightly past the text column as they scroll under the title.
+                                val bleed=if(journal)4.dp.toPx() else 0f
+                                drawRect(background,Offset(-bleed,0f),androidx.compose.ui.geometry.Size(size.width+2*bleed,size.height))
+                            }.padding(bottom=6.dp)) {
+                            Row(Modifier.fillMaxWidth().drawBehind{
                                 when(t.id) {
                                     // A pencil line drawn twice when it matters, a receipt's torn edge, a thick-and-thin editorial rule.
                                     "journal"->{
@@ -133,6 +139,7 @@ internal fun Modifier.sheetSticky(top:Boolean)=composed {
                                 action?.invoke()
                                 if(dismissible)Box(Modifier.size(if(objects)30.dp else 36.dp).testTag("sheet-close").then(if(objects)Modifier.background(Color(0xfff0e2ca),RoundedCornerShape(11.dp)) else Modifier).semantics{text=AnnotatedString("×");contentDescription=closeLabel}.clickable{close()},contentAlignment=Alignment.Center){YIcon("close",Modifier.size(if(objects)16.dp else 18.dp))}
                             }
+                            headerExtra?.invoke()
                         }
                         Column(Modifier.fillMaxWidth().padding(bottom=if(journal)27.dp else 30.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
                             Column(Modifier.fillMaxWidth().testTag("sheet-body-content").padding(top=if(objects)14.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){CompositionLocalProvider(LocalSheetViewport provides viewport,LocalSheetFooter provides footer,LocalBringIntoViewSpec provides platformScroll){content()}}

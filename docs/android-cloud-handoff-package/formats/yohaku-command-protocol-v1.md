@@ -152,9 +152,9 @@
 
 - `budget.save`：month、amount 必填；category 省略/null 为月总预算，amount:null 是清额度、保留行。设置自该月延续。`budget.saveBook` 将账本 name/currency/startDate 的可选更改与指定月总预算一起确认。预算必须为账本币种、非负；禁止物理清空预算表；未初始化账本改币种如果会删除已有预算行，同样拒绝，不能以编辑绕过。
 - `activity.setMode` enabled 开关；关闭会清当前活动。`activity.setCurrent` activity 必填、null 退出当前活动。当前活动必须未结束/未删除，模式已开启。
-- `activity.save`：name/start/end 必填；activity 省略新建；budget=null、categoryBudgets=[]、excludeMonthly=false、ended=false 是默认值；编辑须给出要保留的完整值。categoryBudgets 是 `{category,amount}` 列表，不能重复分类；替换此列表可迁移活动分类预算。`activity.end` 保留原设置后结束、释放未用预留、清当前活动。结束后关联规则只在活动期间生成实例，撤下已生成的期间外待办，期间内仍可补记。
+- `activity.save`：name/start/end 必填；activity 省略新建；budget=null、categoryBudgets=[]、excludeMonthly=false、ended=false 是默认值；编辑须给出要保留的完整值。categoryBudgets 是 `{category,amount}` 列表，不能重复分类；替换此列表可迁移活动分类预算。`activity.end` 保留原设置后结束、释放未用预留、清当前活动。结束后关联规则只在活动期间生成实例，撤下已生成的期间外待办，期间内仍可补记。活动结束后，新增消费或互请、改期或改入此活动须在活动期间内。编辑已有预付款时可保留原活动和原付款日。
 - `activity.lifecycle` TRASH 使用手机同一删除影响：停止规则、取消待付实例、停用预留、转换模板和匹配的新记账草稿。RESTORE 仅恢复活动显示及历史预算归属，不自动重启上述对象。旧活动没有到期清理期限。要精确恢复删除前全部状态，应由用户从本机方案历史整批撤销。PURGE/EMPTY 永远禁止。
-- `activityReserve.save`：activity/name/date/amount；reserve 省略新建，account/accountAmount 成对，只能使用启用的资金账户，账户币种与账本相同时两金额必须一致；occurrence 可选；编辑保留原释放金额。`activityReserve.release` 给 reserve 和明确 amount，不能超过剩余。两者都不写实际支出，预览显示预算/活动余量前后值，修改预留月份时包含原月和新月。
+- `activityReserve.save`：activity/name/date/amount；reserve 省略新建，account/accountAmount 成对，只能使用启用的资金账户，账户币种与账本相同时两金额必须一致；occurrence 可选；编辑保留原释放金额。`activityReserve.release` 给 reserve 和明确 amount，不能超过剩余。两者均须开启活动功能，均不写实际支出，预览显示预算/活动余量前后值，修改预留月份时包含原月和新月。
 - `activityParticipant.add`：activity/friend；朋友须已启用且属本账本，可先 friend.save 后引用。不会重复加入。
 - `activityParticipant.remove`：activity/friend；朋友须是当前参与人。只影响今后的新互请可以选谁，已有互请、份额和朋友差额保持不变，编辑已有互请时仍可保留原成员；可随方案撤销，或再次 add 加回。手机上未保存的草稿若已选这位朋友则整批不执行。
 - `activityTreat.save`：他人付款的请客，activity/payer/total/base/date/name/shares；treat 省略新建。复用手机份额计算，total 与 base 同币种时金额必须相等，外币折算须有依据。shares 中 friend:null 表示本人；mode 默认 EQUAL，PERCENT 用逐人 percent 字符串合计100，AMOUNTS 用逐人 minor 合计 total，后两者必须明确本人份额。新建时按本人、活动名单中的所选朋友顺序分摊。编辑时完整传入仍需保留的成员和分法，可保留已从活动名单移出的原成员，无需重新加入活动。新增成员必须在活动名单中。保存、TRASH 和 RESTORE 均须开启活动功能。已有互请只可在未回收时保存；`activityTreat.lifecycle` 的 TRASH 用于未回收的互请，RESTORE 用于已回收的互请。恢复前须先恢复已删除的活动。本人付款的互请继续用 entry.update，不伪造他人付款。

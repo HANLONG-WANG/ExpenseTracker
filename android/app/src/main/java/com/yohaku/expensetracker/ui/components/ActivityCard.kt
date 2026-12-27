@@ -22,7 +22,7 @@ import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.theme.*
 
 /** What an activity shows wherever it appears: its days, what was spent, and the budget when there is one. */
-internal data class ActivitySummary(val name:String,val start:String,val end:String,val spent:Money,val budget:Money?,val excluded:Boolean,val ended:Boolean) {
+internal data class ActivitySummary(val name:String,val start:String,val end:String,val spent:Money,val budget:Money?,val excluded:Boolean,val ended:Boolean,val deleted:Boolean=false) {
     val dates=(if(start.take(4)==end.take(4))start.replace('-','.')+" – "+end.substring(5).replace('-','.') else (start+" – "+end).replace('-','.'))
     val left=budget?.let{Money(it.currency,it.minor-spent.minor)}
 }
@@ -33,23 +33,34 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
     val budget=a.budget?:return
     val left=a.left!!
     val over=left.minor<0
-    val size=if(t.id=="journal")14 else 12
+    val size=if(t.id=="journal")15 else 13
+    val remainder=when {
+        over->word("超支 ","超過 ")
+        a.ended||a.deleted->word("结余 ","残額 ")
+        else->word("还能花 ","使える額 ")
+    }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-        YText(word("预算 ","予算 ")+budget.display(),size,Modifier.weight(1f),number=true,color=color)
-        YText((if(over)word("已超出 ","超過 ") else word("还能花 ","使える額 "))+Money(left.currency,kotlin.math.abs(left.minor)).display(),size,number=true,color=if(over)t.warm else if(t.id=="objects")Color(0xff6f5638) else t.ink)
+        YText((if(a.deleted)word("原预算 ","元の予算 ")else word("预算 ","予算 "))+budget.display(),size,Modifier.weight(1f),number=true,color=color)
+        YText(remainder+Money(left.currency,kotlin.math.abs(left.minor)).display(),size+1,number=true,color=if(over)t.warm else if(t.id=="objects")Color(0xff6f5638) else t.ink)
     }
 }
 
-/** The activity going on now (or the latest one): a column opener, a pasted page, a suitcase. */
+/** An open activity: a column opener, a pasted page, a suitcase. */
 @Composable internal fun ActivityCard(a:ActivitySummary,onOpen:()->Unit,modifier:Modifier=Modifier) {
     val t=LocalYohaku.current
     val budgetNote=if(a.excluded)word("不计入月预算","月予算に含めない") else word("计入月预算","月予算に含む")
+    @Composable fun title(size:Int) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            YText(a.name,size,Modifier.weight(1f,fill=false),lineHeightMultiplier=1.3f)
+            YMark("next",Modifier.size(16.dp),t.ink)
+        }
+    }
     val open=modifier.testTag("activity-card").clickable(role=Role.Button,onClickLabel=word("打开${a.name}","${a.name}を開く"),onClick=onOpen)
     when(t.id) {
-        "magazine"->Column(Modifier.fillMaxWidth().padding(vertical=12.dp).then(open).drawBehind{drawLine(t.ink,Offset.Zero,Offset(size.width,0f),2.dp.toPx());drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=16.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        "magazine"->Column(Modifier.fillMaxWidth().padding(bottom=10.dp).then(open).drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=5.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                    YText(a.name,26,lineHeightMultiplier=1.35f)
+                    title(26)
                     YText(a.dates+" · "+budgetNote,12,color=t.muted,lineHeightMultiplier=1.6f)
                 }
                 Box(Modifier.background(Color(0xffe7ecde)).padding(6.dp)){TripArtwork(Modifier.size(78.dp,64.dp))}
@@ -65,7 +76,7 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
                 Row(verticalAlignment=Alignment.Top) {
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         YText(a.dates,14,number=true,color=t.warm)
-                        YText(a.name,27,lineHeightMultiplier=1.3f)
+                        title(27)
                         YText(budgetNote,13,color=t.muted)
                     }
                     TripArtwork(Modifier.size(96.dp,68.dp).rotate(-2f))
@@ -83,7 +94,7 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
                 for(alignment in listOf(Alignment.BottomStart,Alignment.BottomEnd))Box(Modifier.align(alignment).padding(horizontal=29.dp).offset(y=8.dp).size(15.dp,10.dp).background(Color(0xff98704c),RoundedCornerShape(3.dp)))
                 Column(Modifier.fillMaxWidth().padding(start=30.dp,end=30.dp,top=20.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){YText(a.name,23,lineHeightMultiplier=1.35f);YText(budgetNote,12,color=Color(0xff7b5632))}
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){title(23);YText(budgetNote,12,color=Color(0xff7b5632))}
                         TripArtwork(Modifier.size(84.dp,66.dp))
                     }
                     Column(Modifier.fillMaxWidth().rotate(-1f).background(Color(0xfffff7e5),RoundedCornerShape(8.dp)).border(1.dp,Color(0xffe5d5b7),RoundedCornerShape(8.dp)).padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -114,13 +125,18 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
         Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 YText(a.name,if(t.id=="journal")17 else 15,Modifier.weight(1f),color=ink,weight=if(t.id=="objects")FontWeight.Medium else FontWeight.Normal,maxLines=2,overflow=TextOverflow.Ellipsis,lineHeightMultiplier=1.35f)
+                YMark("next",Modifier.size(14.dp),ink)
+            }
+            YText(a.dates,if(t.id=="journal")14 else 12,number=true,color=ink)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                YText(if(a.ended)word("最终支出","最終支出")else word("已花","支出"),12,color=ink)
                 YText(a.spent.display(),if(t.id=="journal")20 else 17,number=true,color=ink)
             }
             a.budget?.let{budget->BudgetTrack(a.spent.minor,budget.minor,if(t.id=="magazine")1 else 14,height=4);ActivityBudgetFigures(a)}
         }
     }
     when(t.id) {
-        "magazine"->Row(Modifier.fillMaxWidth().then(open).drawBehind{drawLine(t.line,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.heightIn(min=60.dp).padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
+        "magazine"->Row(Modifier.fillMaxWidth().then(open).heightIn(min=60.dp).padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.width(42.dp),horizontalAlignment=Alignment.Start){YText(day,22,number=true,color=ink,lineHeightMultiplier=1.1f);YText(month,11,color=t.muted,lineHeightMultiplier=1.3f)}
             body(Modifier.weight(1f))
         }

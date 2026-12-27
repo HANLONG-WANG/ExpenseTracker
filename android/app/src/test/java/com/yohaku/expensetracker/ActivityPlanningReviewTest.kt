@@ -22,6 +22,16 @@ class ActivityPlanningReviewTest {
         s.prepareReserve(input.copy(accountId=fixture.card.id),"reserve")
     }
 
+    @Test fun advancePaymentUsesActualDayUntilActivityEnds() {
+        val day="2026-09-26"
+        val current=s.copy(features=BookFeaturesEntity("b",true,activity.id))
+        assertEquals(day,s.newEntryDraft(EntryKind.EXPENSE,day,activity.id).date)
+        assertEquals(day,current.newEntryDraft(EntryKind.EXPENSE,day).date)
+        val history=s.copy(activities=listOf(activity.copy(ended=true)))
+        assertEquals(activity.startDate,history.newEntryDraft(EntryKind.EXPENSE,day,activity.id).date)
+        assertEquals(activity.endDate,history.newEntryDraft(EntryKind.EXPENSE,"2026-11-02",activity.id).date)
+    }
+
     @Test fun movingReserveShowsBothMonthlyBudgetChanges() {
         val old=s.prepareReserve(input,"reserve").reserve
         val review=s.copy(reserves=listOf(old)).prepareReserve(input.copy(id=old.id,date="2026-11-10"),old.id)

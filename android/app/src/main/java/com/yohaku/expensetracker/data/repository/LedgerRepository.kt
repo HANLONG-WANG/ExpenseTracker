@@ -211,10 +211,11 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         if(draft.activityId!=null) {
             val activity=dao.activity(bookId,draft.activityId)
             require(activity!=null){"活动不属于本账本 / 別の帳簿のシーンです"}
-            require(activity.deletedAt==null||old?.let{dao.eventActivity(bookId,it.id)?.activityId}==activity.id){"不能向已删除活动添加记录 / 削除済みシーンには追加できません"}
+            val previousActivity=old?.let{dao.eventActivity(bookId,it.id)?.activityId}
+            require(activity.deletedAt==null||previousActivity==activity.id){"不能向已删除活动添加记录 / 削除済みシーンには追加できません"}
             require(draft.kind==EntryKind.EXPENSE){"活动只关联支出 / シーンは支出に関連付けてください"}
-            require(!activity.ended||draft.date in activity.startDate..activity.endDate){"结束活动只补录期间事实 / 終了済みシーンは期間内の事実のみ記録できます"}
-            require(dao.features(bookId)?.activityMode==true||old?.let{dao.eventActivity(bookId,it.id)?.activityId}==draft.activityId||occurrence?.activityId==draft.activityId)
+            require(activity.permitsPayment(draft.date,previousActivity,old?.date)){"请选择活动期间的付款日期 / シーン期間内の支払日を選んでください"}
+            require(dao.features(bookId)?.activityMode==true||previousActivity==draft.activityId||occurrence?.activityId==draft.activityId)
         }
         val snapshot=preparedSnapshot?:if(draft.reserveId!=null||occurrence!=null||draft.merchantPlace!=null)snapshot(b).first()else null
         val reserveId=draft.reserveId?:occurrence?.let{o->snapshot!!.reserves.firstOrNull{it.occurrenceId==o.id&&it.active}?.id}

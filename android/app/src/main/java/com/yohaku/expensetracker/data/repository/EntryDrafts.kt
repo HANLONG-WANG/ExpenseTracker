@@ -56,13 +56,22 @@ fun BookSnapshot.refundDraft(original:EventEntity,date:String):EntryDraft {
         baseAmount=Money(Currency.valueOf(book.currency),proportion(original.baseMinor)).decimal.toPlainString(),
         date=date,merchant=original.merchant)
 }
+/** Keep a genuine advance payment editable without accepting a new out-of-period date or association. */
+internal fun ActivityEntity.permitsPayment(date:String,originalActivityId:String?,originalDate:String?)=
+    !ended||date in startDate..endDate||(originalActivityId==id&&originalDate==date)
+
+/** Advance purchases use the payment day. Backfilling a past trip still starts at its last day. */
+internal fun ActivityEntity.paymentDay(day:LocalDate):LocalDate =
+    if(ended)day.coerceIn(LocalDate.parse(startDate),LocalDate.parse(endDate))
+    else day.coerceAtMost(LocalDate.parse(endDate))
+
 fun BookSnapshot.newEntryDraft(kind:EntryKind,date:String,activityId:String?=null,treatFriendId:String?=null,merchantId:String?=null,accountId:String?=null,categoryId:String?=null):EntryDraft {
 if(kind==EntryKind.TRANSFER)return newTransferDraft(date,fromId=accountId)
 if(accountId!=null)require(entryAccounts(kind).any{it.id==accountId}){"指定账户已不可用于此类记账，请重新选择 / 指定口座はこの種類の記録に利用できません。選び直してください"}
 val sceneId=if(kind==EntryKind.EXPENSE)activityId?:features?.takeIf{it.activityMode}?.activeActivityId else null
 val scene=activities.find{it.id==sceneId}
 val day=LocalDate.parse(date)
-val actualDate=scene?.let{day.coerceIn(LocalDate.parse(it.startDate),LocalDate.parse(it.endDate))}?:day
+val actualDate=scene?.paymentDay(day)?:day
 val merchant=merchantId?.let{id->merchants.firstOrNull{it.id==id&&it.active}}
 val draft=EntryDraft(merchant=merchant?.name.orEmpty(),merchantId=merchant?.id,kind=kind,categoryId=categoryId,date=actualDate.toString(),activityId=sceneId,treatEnabled=treatFriendId!=null,treatFriends=listOfNotNull(treatFriendId))
 return if(accountId==null)withRememberedAccount(draft)else withEntryAccount(draft,accountId).copy(accountChosen=true)

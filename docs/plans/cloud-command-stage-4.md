@@ -20,7 +20,7 @@
 | `activity.end` | activity 必填 | 保留现有字段及分类预算，经活动保存确认结束；释放未用预留、清当前活动，关联规则限于活动期间 | 活动、撤下的期间外待办、预留、模式及派生金额 |
 | `activity.lifecycle` | activity、TRASH/RESTORE 必填 | TRASH 复用删除影响确认；RESTORE 恢复显示与历史预算归属 | 活动、规则/实例、预留、模板、模式及匹配新记账草稿；撤销精确恢复全部原值 |
 | `activityReserve.save` | activity/name/date/amount；reserve 省略新建；account/accountAmount/occurrence 默认 null；输出 reserve | previewReserve/commitReserve；模式开启、未结束活动、正金额、启用的资金账户与其金额成对、同币种金额相等、实例关系唯一；总额不能低于已用+已释放 | 完整预留、相关实例/账户、活动余量及修改前后月份的预算 |
-| `activityReserve.release` | reserve、amount 必填 | previewRelease/commitReserve；正数且不超过剩余预留 | 释放前后原行、可用与预留；无实际入账 |
+| `activityReserve.release` | reserve、amount 必填 | previewRelease/commitReserve；活动模式开启，正数且不超过剩余预留 | 释放前后原行、可用与预留；无实际入账 |
 | `activityParticipant.add` | activity、friend 必填 | addParticipant；本账本未删除活动、启用朋友；已有关系不重复增加 | 参与关系及顺序，朋友/活动依据；新关系移除不删除既有朋友 |
 | `activityParticipant.remove`（2026-12-23 增补） | activity、friend 必填 | removeParticipant；须开启活动功能且是当前参与人；未保存草稿的互请含该朋友时拒绝 | 参与关系行；已有互请、份额、朋友差额不变 |
 | `activityTreat.save` | activity/payer/total/base/date/name/shares；mode=EQUAL，treat 省略新建；输出 treat | previewOtherTreat/commitOtherTreat，复用均分/比例/金额分摊和尾差；付款朋友在参与人中，本人份额须正；结束活动仅补录期间事实 | 请客/完整分摊、参与人、互请往来前后金额；不入资金账 |

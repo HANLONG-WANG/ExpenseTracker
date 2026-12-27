@@ -26,7 +26,7 @@ import com.yohaku.expensetracker.ui.features.ThemeSection
     val density=LocalDensity.current
     val amountWidth=amounts.maxOfOrNull{measurer.measure(it,TextStyle(fontFamily=t.number,fontSize=23.sp,fontWeight=FontWeight.Medium),softWrap=false).size.width}?:0
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical=2.dp).testTag("budget-category-list")) {
-        val twoColumns=t.id=="objects"&&with(density){((maxWidth-14.dp)/2-28.dp).toPx()}>=amountWidth
+        val twoColumns=items.size>1&&t.id=="objects"&&with(density){((maxWidth-14.dp)/2-28.dp).toPx()}>=amountWidth
         if(twoColumns)Column(verticalArrangement=Arrangement.spacedBy(14.dp)) {
             items.chunked(2).forEach{pair->Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 pair.forEach{content(it,Modifier.weight(1f).fillMaxHeight())}

@@ -49,7 +49,7 @@ private class InfoPosition(private val gap:Int,private val margin:Int):PopupPosi
 }
 
 /** Editorial italic i in a hairline ring; a question circled by hand; a coat button. */
-@Composable private fun InfoMark(secondary:Boolean) {
+@Composable internal fun InfoMark(secondary:Boolean) {
     val t=LocalYohaku.current
     when(t.id) {
         "journal"->Box(Modifier.size(18.dp).rotate(4f).drawBehind{

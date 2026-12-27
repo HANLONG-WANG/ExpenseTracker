@@ -1,6 +1,6 @@
-# 余量 Android · 1.1.0
+# 余量 Android · 1.2.0
 
-原生 Kotlin / Compose 本地记账应用。当前版本 1.1.0/code8 支持点按小票取景画面重新对焦，并调整了小物主题首页的付款卡片间距和对齐。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
+原生 Kotlin / Compose 本地记账应用。当前版本 1.2.0/code9 更新了三套主题的活动列表和详情，支持独立编辑分类预算、保留分摊输入和修正活动结束前的预付款记录。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
 
 ## 分析、预算、活动、商户、固定支出、模板与汇率整改（2026-12-23）
 
@@ -95,16 +95,16 @@ UI 审查第 3 块。下文较早章节与本节不一致时以本节为准。
 
 ## 安装包
 
-- [正式APK 1.1.0](artifacts/yohaku-release-1.1.0.apk) · [SHA-256](artifacts/yohaku-release-1.1.0.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
-- [开发APK 1.1.0](artifacts/yohaku-dev-1.1.0.apk) · [SHA-256](artifacts/yohaku-dev-1.1.0.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
-- Android 10+（minSdk29）、target/compile SDK37、versionCode 8、Room v55。三主题、中日文按账本保存。
+- [正式APK 1.2.0](artifacts/yohaku-release-1.2.0.apk) · [SHA-256](artifacts/yohaku-release-1.2.0.apk.sha256)：包名`com.yohaku.expensetracker`，固定正式签名。
+- [开发APK 1.2.0](artifacts/yohaku-dev-1.2.0.apk) · [SHA-256](artifacts/yohaku-dev-1.2.0.apk.sha256)：包名`com.yohaku.expensetracker.dev`，沿用阶段A–D开发证书。
+- Android 10+（minSdk29）、target/compile SDK37、versionCode 9、Room v55。三主题、中日文按账本保存。
 - 开发包可覆盖原开发版本。正式包独立安装，与开发包并存，不自动转移开发包资料。覆盖升级不要先卸载；卸载或清除应用存储会删除账本与内部附件。提供手动本地完整备份/恢复，系统云备份仍关闭。
 - 当前仅专用API36模拟器验证，用户实机未连接。精简实机检查、密钥位置和完整安装升级说明见[发行说明](RELEASE.md)。
 
 ```sh
 adb devices
-adb -s <serial> install -r artifacts/yohaku-dev-1.1.0.apk
-adb -s <serial> install -r artifacts/yohaku-release-1.1.0.apk
+adb -s <serial> install -r artifacts/yohaku-dev-1.2.0.apk
+adb -s <serial> install -r artifacts/yohaku-release-1.2.0.apk
 ```
 
 历史交付：[E 0.5.0 正式包](artifacts/yohaku-release-0.5.0.apk)、[E 0.5.0 开发包](artifacts/yohaku-dev-0.5.0.apk)、[D 0.4.0](artifacts/yohaku-phase-d-0.4.0.apk)、[C 0.3.0](artifacts/yohaku-phase-c-0.3.0.apk)、[B 0.2.0](artifacts/yohaku-phase-b-0.2.0.apk)、[A 0.1.0](artifacts/yohaku-phase-a-0.1.0.apk)。这些历史包不包含阶段E的真实通知/定位和完整资料管理。
@@ -241,15 +241,21 @@ adb shell am instrument -w -e class com.yohaku.expensetracker.DesktopWidgetVisua
 
 验证：`PhotoStorageTest` 覆盖尺寸/文件名/旧备份默认；`MediaStorageTest` 覆盖优化、EXIF/GPS、透明白底、原样字节、解码回退及读取/取消清理；`MediaFlowTest.chooserAlwaysWrapsGetContentAndParsesMultipleOrSingleUris` 检查 Intent，`photoDefaultToggleProgressAndBatchSummaryAcrossThemes` 检查设置默认、开关、进度及部分失败汇总；`BackupRoundTripTest` 增加照片偏好往返。仪器测试仅编译，尚未运行；UI 方法需在设备上用 `looks=all` + `visual=true` 运行并查看 `files/verification/media-import/` 截图。本轮不启动模拟器、不运行 connected 测试。2026-11-05 补充 `MediaFlowTest.recordDetailAddsFirstReceiptsWithGlobalPhotoSetting`（详情页选图/拍照、全局两种保存方式、一版小票、入口消失及重复补加被拒），与 `MediaStorageTest`、`MediaFlowTest` 其余方法一起以 `looks=all visual=true` 在模拟器运行通过，截图 `media-import/*-record-upload.png` 已查看。
 
-## 活动分类预算按需添加（2026-11-07）
+## 活动与分类预算（2026-12-27）
 
-「活动与预算」的新建/编辑共用表单不再铺开全部分类。总预算下默认只显示「＋ 分类预算」；点它原地展开选择面板，一级下挂二级，已添加项禁用。选中后收起面板、聚焦金额并滚到可见；行按一级及其二级排序，× 移除，清空金额保留行但保存时不写入。编辑已有活动仅带入已设额度，保留历史停用分类。2026-12-23 起变化在表单内实时显示，一次保存。
+「生活」主卡仅显示未结束的活动。已结束的活动保留在折叠分组，已删除的历史注明原预算口径。详情展示最近三笔，更多流水从「查看全部」进入。仅在完整列出同一天的多笔本人付款时显示本人小计。朋友付款行显示本位币本人份额，原币整单金额在明细里。添加分摊人保留已选付款人，点「设为付款人」切换。金额和比例分别保留输入，按当前方式保存。关闭明细或修改时逐层返回。活动、预留和朋友付款表单仅在有未保存修改时询问是否放弃。
+
+「记入本活动」指定这次的归属，保存后返回该活动。从活动移至回收站后也回到原活动。底栏按全局默认归属记账。选分类和输入金额时顶部可核对归属、修改付款日期。未来活动预付用当天，可选开始日。补记过往活动仍默认结束日，已结束活动仅可补记期间内的消费。已有的预付款及互请可保留原活动和原付款日期继续编辑。新增、改期或改入此活动仍须在期间内，手机与云端办理规则相同。
+
+预留编辑和释放显示这笔预留的剩余金额，只列变化的年月。可在表单中直接选关联固定支出。关闭活动功能后预留只读，手机和云端办理均须先开启活动功能才能释放。
+
+新建或编辑活动时，点「＋ 分类预算」可连续选择多个分类，点刚选的分类可取消选择。详情页还有独立的分类预算编辑器。选完进入额度填写，行按一级及其二级排序。未填或清空额度时保存会定位到字段，输入 0 会保留零额度，只有点 × 才移除。分类草稿和其他字段一起保存界面状态，已有的停用分类可继续编辑。桌面快捷方式或提醒中断编辑时，回到原账本的对应活动可继续填写。
 
 合计按一级有金额就计一级，否则计其二级之和（0 也是已设置），父子同时添加显示包含关系。超出总预算用暖色提示，仍可保存。详情页复用 `BudgetLimitList` / `BudgetLimitRow`：点分类行进入对应金额框，添加入口直接展开选择面板；关闭活动功能后行保留为只读、不显示添加入口。杂志用编号/细线索引与合计算式，手账用勾选便签/胶带/波浪线，小物用托盘分组卡/标签/锯齿小票。
 
 稳定 testTag：`activity-category-section`、`activity-category-add`、`activity-category-picker`、`activity-category-picker-close`、`activity-category-option-<categoryId>`、`activity-category-row-<categoryId>`、`activity-category-amount-<categoryId>`、`activity-category-remove-<categoryId>`、`activity-category-summary`、`activity-category-detail-add`；详情行沿用 `budget-category-<categoryId>`，列表沿用 `budget-category-list`。
 
-验证：JVM `ActivityCategoryBudgetsTest.parentLimitIncludesChildrenOtherwiseChildrenAddUp`；仪器 `ActivityFlowTest#categoryBudgetsAddParentAndChildSaveOverTotalAndRemove` 覆盖父子添加、超额保存、清空金额不写入、移除删除、详情聚焦/展开与只读状态。沿用 `testLooks` / `shot`，传 `looks=all` + `visual=true` 输出 `files/phase-b-p11/<theme>-<language>-category-{empty,picker,editor,detail}.png`（三主题 × 中日文）。
+验证：JVM `ActivityCategoryBudgetsTest.parentLimitIncludesChildrenOtherwiseChildrenAddUp`；仪器 `ActivityFlowTest#categoryBudgetsAddParentAndChildSaveOverTotalAndRemove` 覆盖父子添加、超额保存、清空金额阻止提交、零额度、显式移除、详情聚焦/展开与只读状态。沿用 `testLooks` / `shot`，传 `looks=all` + `visual=true` 输出 `files/phase-b-p11/<theme>-<language>-category-{empty,picker,editor,detail}.png`（三主题 × 中日文）。
 
 2026-11-07 验收：JVM 全量 157 项通过（1 项本地 CSV 样本测试既有跳过）；模拟器以 S24 Ultra 尺寸（1080×2340/density 450）运行新方法 `looks=all visual=true` 通过，三主题×中日文 24 张截图已查看；`ActivityFlowTest`（3 项）、`ActivityManagementStorageTest` 与 `ActivityTreatTest`（共 8 项）默认参数回归通过。
 
@@ -621,12 +627,14 @@ Room v52 和完整备份分别记录清偿来源 NONE、DERIVED、PLATFORM，清
 JDK17、AGP9.3.3、Gradle Wrapper9.5.1、Compose BOM2026.09.00。SDK由`local.properties`或`ANDROID_HOME`指定；正式密钥配置见[发行说明](RELEASE.md)。
 
 ```sh
-# 串行执行；每条完成后再启动下一条，禁止并行 Gradle。
+# 以下验证步骤串行执行。
 ./gradlew :app:testDebugUnitTest --max-workers=2
 ./gradlew :app:assembleDebug --max-workers=2
 ./gradlew :app:assembleDebugAndroidTest --max-workers=2
-# 如需 release / lint，也分别单独执行并加 --max-workers=2。
+# 单独构建 Release 或执行 lint 时也使用 --max-workers=2。
 ```
+
+同时交付两个 APK 时，按 [版本管理规则](../AGENTS.md#版本管理) 使用同一份最新源码和版本号，在独立工作目录并行编译 Debug 和 Release。两个构建各用 `--max-workers=1`，安装包放到 `~/下载/`。
 
 ### 三层测试
 

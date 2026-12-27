@@ -36,6 +36,20 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         ))
         if(value.draftConverted)YText(word("没保存的那笔记录会改为日常，并清除活动、预留、固定支出和互请选择","未保存の記録は日常に変わり、シーン・確保・固定費・ごちそうの選択が消えます"),LocalYohaku.current.type.body,Modifier.testTag("activity-deletion-draft"),color=LocalYohaku.current.warm)
         val months=value.budgetMonths
+        val added=months.sumOf{(before,after)->after.spentMinor-before.spentMinor}
+        if(added!=0L)RecordFacts(listOf(word("月预算新增支出","月予算への追加支出") to money(added)),audit=true)
+        else months.firstOrNull()?.let{(before,after)->
+            val old=value.before.budgetHeadline(before.month)
+            val next=value.after.budgetHeadline(after.month)
+            val label=trendLabel(before.month)
+            val change=when {
+                old.leftMinor!=next.leftMinor->label+word("还能花","の使える額") to left(old)+" → "+left(next)
+                old.knownReserveMinor!=next.knownReserveMinor||old.unknownCount!=next.unknownCount->
+                    label+word("预算预留","の予算確保額") to pendingLabel(currency,old.knownReserveMinor,old.unknownCount,LocalLanguage.current=="ja")+" → "+pendingLabel(currency,next.knownReserveMinor,next.unknownCount,LocalLanguage.current=="ja")
+                else->null
+            }
+            if(change!=null)RecordFacts(listOf(change),audit=true)
+        }
         val kept=listOfNotNull(value.templateCount.takeIf{it>0}?.let{word("改为日常的模板","日常に変わるテンプレート") to it.toString()},value.treatCount.takeIf{it>0}?.let{word("保留的互请","残るごちそう") to it.toString()})
         if(kept.isNotEmpty())RecordFacts(kept,audit=true)
         if(months.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
@@ -58,14 +72,13 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
                 },audit=true)
             }
         }
-        YButton(word("删除活动","シーンを削除"),{
+        ActivityConfirmation(word("删除活动","シーンを削除"),"confirm-activity-deletion",busy,onClose){
             var saved=false
             vm.execute(onSuccess={if(saved){vm.haptic(Haptic.Removed);onDeleted()}else vm.haptic(Haptic.Warning)}) {
                 saved=vm.repository.commitActivityDeletion(value)
                 if(!saved){review=vm.repository.previewActivityDeletion(a.bookId,a.id);refreshed=true}
                 else vm.reminders?.rebuildSafely(false)
             }
-        },Modifier.testTag("confirm-activity-deletion"),primary=true,enabled=!busy,danger=true)
-        YButton(word("取消","キャンセル"),{if(!busy)onClose()})
+        }
     }
 }

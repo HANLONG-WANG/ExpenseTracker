@@ -123,7 +123,7 @@ internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:Stri
     require(total.minor>0&&base.minor>0){"金额应大于零 / 金額は0より大きくしてください"}
     require(input==null||total.currency!=base.currency||total.minor==base.minor){"同币种的整单金额和本位币金额须一致 / 同一通貨の合計額と基準通貨額を一致させてください"}
     LocalDate.parse(date)
-    require(!activity.ended||date in activity.startDate..activity.endDate){"已结束活动只补录活动期间的事实 / 終了済みシーンは期間内の事実のみ記録できます"}
+    require(activity.permitsPayment(date,old?.activityId,old?.date)){"请选择活动期间的互请日期 / シーン期間内のごちそうの日付を選んでください"}
     if(event!=null)require(event.kind==EntryKind.EXPENSE.name)
     val selected=friendIds.toSet();require(selected.isNotEmpty()){ "请选择参与朋友 / 参加する友達を選択してください" }
     val recorded=old?.let{RecordedSplit(it,dao.allocations(bookId,it.id))}

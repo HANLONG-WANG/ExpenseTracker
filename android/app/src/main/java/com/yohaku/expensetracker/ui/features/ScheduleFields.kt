@@ -258,7 +258,7 @@ internal fun String.gapPeriod():String? = if(startsWith("principal-")||startsWit
                         .clickable(role=Role.Button){focus.clearFocus();keyboard?.hide();onCalendar(if(editing)null else owner)},
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         YText(row.date,t.type.body,Modifier.weight(1f),number=true,color=t.accent)
-                        YIcon(if(t.id=="objects")"calendar" else "life",Modifier.size(17.dp),t.accent)
+                        YIcon("calendar",Modifier.size(17.dp),t.accent)
                     }
                 }
             }

@@ -23,7 +23,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 
 /** [upcoming] offers tomorrow and next week as shortcuts instead of yesterday and last week. */
-data class YDateField(val id:String,val label:String,val value:String,val upcoming:Boolean=false)
+data class YDateField(val id:String,val label:String,val value:String,val upcoming:Boolean=false,val allowed:ClosedRange<LocalDate>?=null)
 data class YDateSelection(val group:String,val field:String)
 
 /** Stable group/field identities keep a calendar attached to its field, never its position. */
@@ -84,12 +84,13 @@ data class YDateSelection(val group:String,val field:String)
         if(hasTime)commitTime(LocalDateTime.of(date,LocalDateTime.parse(raw).toLocalTime()))
         else onDate(owner,date.toString())
     }
-    var month by remember(owner){mutableStateOf(YearMonth.from(selected))}
+    val allowed=field.allowed
+    var month by remember(owner,allowed){mutableStateOf(YearMonth.from(if(allowed==null)selected else selected.coerceIn(allowed)))}
     // Keep the whole calendar in view when it opens and whenever another month needs a different number of weeks.
     val requester=remember{BringIntoViewRequester()}
     LaunchedEffect(owner,calendarWeeks(month)){withFrameNanos{};requester.bringIntoView()}
     CalendarSurface(field.label,Modifier.bringIntoViewRequester(requester)) {
-        CalendarBody(field.label,month,selected,{month=it},{date->commit(date);onClose()},onClose.takeIf{hasTime},field.upcoming,timeFields=if(hasTime){ {
+        CalendarBody(field.label,month,selected,{month=it},{date->commit(date);onClose()},onClose.takeIf{hasTime},field.upcoming,allowed=allowed,timeFields=if(hasTime){ {
             Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 YSelect(word("时","時"),time.substringBefore(":"),(0..23).map{it.toString().padStart(2,'0').let{n->n to n}},{v->commitTime(LocalDateTime.parse(raw).withHour(v.toInt()))},Modifier.weight(1f))
                 YSelect(word("分","分"),time.substringAfter(":"),(0..59).map{it.toString().padStart(2,'0').let{n->n to n}},{v->commitTime(LocalDateTime.parse(raw).withMinute(v.toInt()))},Modifier.weight(1f))
@@ -116,7 +117,7 @@ data class YDateSelection(val group:String,val field:String)
                 YText(value,size,Modifier.weight(1f),lineHeightMultiplier=line/size,cssLineBox=true)
             }
             Box(Modifier.align(Alignment.TopEnd).offset(x=(-5).dp,y=9.dp).size(28.dp,29.dp).testTag("date-icon-"+label).then(if(objects)Modifier.background(Color(0xffe4cbaa),RoundedCornerShape(8.dp)) else Modifier),contentAlignment=Alignment.Center){
-                YIcon(if(objects)"calendar"else "life",Modifier.size(17.dp),if(objects)t.muted else t.ink)
+                YIcon("calendar",Modifier.size(17.dp),if(objects)t.muted else t.ink)
             }
             if(objects)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-13).dp,y=(-6).dp).size(13.dp,3.dp).background(Color(0xffe5d4ba),RoundedCornerShape(5.dp)))
         }

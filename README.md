@@ -90,11 +90,11 @@
 
 | 安装包 | 包名 | 说明 |
 | --- | --- | --- |
-| [yohaku-release-1.1.0.apk](android/artifacts/yohaku-release-1.1.0.apk) | `com.yohaku.expensetracker` | 正式版，固定签名 |
-| [yohaku-dev-1.1.0.apk](android/artifacts/yohaku-dev-1.1.0.apk) | `com.yohaku.expensetracker.dev` | 开发版，可与正式版同时安装；图标为橙底并带 DEV 斜标 |
+| [yohaku-release-1.2.0.apk](android/artifacts/yohaku-release-1.2.0.apk) | `com.yohaku.expensetracker` | 正式版，固定签名 |
+| [yohaku-dev-1.2.0.apk](android/artifacts/yohaku-dev-1.2.0.apk) | `com.yohaku.expensetracker.dev` | 开发版，可与正式版同时安装；图标为橙底并带 DEV 斜标 |
 
 ```sh
-adb install -r android/artifacts/yohaku-release-1.1.0.apk
+adb install -r android/artifacts/yohaku-release-1.2.0.apk
 ```
 
 两个包互不共享数据。卸载或清除存储会删除账本，请先在 设置 → 数据 → 备份 中导出备份。签名、升级和校验方法见 [android/RELEASE.md](android/RELEASE.md)。
@@ -109,7 +109,7 @@ cd android
 ./gradlew :app:testDebugUnitTest --max-workers=2
 ```
 
-Gradle 任务请逐条串行执行，不要并行，否则可能占满内存。正式包需要外部签名密钥，配置方法见 [RELEASE.md](android/RELEASE.md)。仪器测试分层、截图验证和自定义参数见 [android/README.md](android/README.md#构建与验证)。
+常规构建和测试请串行执行。按 [AGENTS.md](AGENTS.md#版本管理) 同时交付 Debug 和 Release APK 时，两种构建使用独立的工作目录并行运行。正式包需要外部签名密钥，配置方法见 [RELEASE.md](android/RELEASE.md)。仪器测试分层、截图验证和自定义参数见 [android/README.md](android/README.md#构建与验证)。
 
 技术栈：Kotlin 2.3、Jetpack Compose（Material 3）、Room、DataStore、WorkManager、kotlinx.serialization、CameraX、ONNX Runtime + OpenCV（小票扫描）、MapLibre（地图选点）。
 

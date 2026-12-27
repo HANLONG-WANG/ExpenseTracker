@@ -30,13 +30,23 @@ import java.time.temporal.ChronoUnit
 }
 
 /** What still blocks saving, shown beside the field that needs it. */
-private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT,PAYMENT,TREAT }
+private enum class EntryIssue { DATE,CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOUNT,PAYMENT,TREAT }
+
+internal fun ActivityEntity.paymentRange()=if(ended)LocalDate.parse(startDate)..LocalDate.parse(endDate)else null
 
 @Composable internal fun EntryForm(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onSave:()->Unit,onAccount:()->Unit,onCategory:()->Unit,busy:Boolean,onCancelEdit:()->Unit,onRate:()->Unit={},onPreviewExisting:(String)->Unit={},onExitActivity:()->Unit={},referenceService:ReferenceRates?=null,mediaContent:@Composable ()->Unit={},photoOption:EntryPhotoOption?=null,location:(@Composable ()->EntryLocationState?)?=null,focusAmount:Boolean=false,onAmountFocused:()->Unit={},onSaveTemplate:()->Unit={},onRules:(String)->Unit={},onConvert:()->Unit={},onAddFriend:()->Unit={}) {
     val t=LocalYohaku.current;val eligible=s.entryAccounts(d.kind,d.accountId.takeIf{d.id!=null});val a=eligible.find{it.id==d.accountId};val currency=a?.currency ?: s.book.currency
     val accountCurrency=Currency.valueOf(currency);val bookCurrency=Currency.valueOf(s.book.currency)
     val price=d.priceCurrency(accountCurrency)
     val foreign=price!=accountCurrency
+    val activity=s.activities.find{it.id==d.activityId}
+    val paymentRange=activity?.paymentRange()
+    val outside=activity?.ended==true&&run {
+        val original=d.id?.let{s.eventById[it]}
+        val treat=if(d.treatEnabled&&original!=null)s.treats.find{it.eventId==original.id}else null
+        !activity.permitsPayment(d.date,original?.let{s.activityByEvent[it.id]},original?.date)||
+            d.treatEnabled&&!activity.permitsPayment(d.date,treat?.activityId,treat?.date)
+    }
     val occurrence=s.occurrences.find{it.id==d.occurrenceId}
     val confirmingOccurrence=occurrence!=null&&d.id==null
     val existingId=d.occurrenceLinkEventId
@@ -48,7 +58,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
     }
     val amountFocus=remember{FocusRequester()};val accountAmountFocus=remember{FocusRequester()};val baseFocus=remember{FocusRequester()}
     val resultHaptic=LocalResultHaptic.current
-    var issue by remember(d.mediaSession,d.categoryId,d.amount,d.accountAmount,d.baseAmount,d.accountId,price,d.cardPaymentChoice,d.cardPaymentPeriods,d.cardPaymentMonth,d.date,d.treatEnabled,d.treatFriends,d.treatMode,d.treatWeights){mutableStateOf<EntryIssue?>(null)}
+    var issue by remember(d.mediaSession,d.categoryId,d.amount,d.accountAmount,d.baseAmount,d.accountId,price,d.cardPaymentChoice,d.cardPaymentPeriods,d.cardPaymentMonth,d.date,d.activityId,d.treatEnabled,d.treatFriends,d.treatMode,d.treatWeights){mutableStateOf<EntryIssue?>(null)}
     var attempt by remember{mutableIntStateOf(0)}
     fun positive(text:String,unit:Currency)=runCatching{AmountExpression.money(text,unit).minor>0}.getOrDefault(false)
     fun save() {
@@ -58,6 +68,7 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
             a==null->EntryIssue.ACCOUNT
             foreign&&!positive(d.accountAmount,accountCurrency)->EntryIssue.ACCOUNT_AMOUNT
             d.exactBaseText(accountCurrency,bookCurrency)==null&&!positive(d.baseAmount,bookCurrency)->EntryIssue.BASE_AMOUNT
+            outside->EntryIssue.DATE
             s.cardPaymentGap(d)!=null->EntryIssue.PAYMENT
             d.treatGap(price)!=null->EntryIssue.TREAT
             else->null
@@ -120,9 +131,10 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
         if(issue==EntryIssue.PAYMENT)s.cardPaymentGap(d)?.let{CardPaymentGapNote(it,"entry-issue",attempt){onRules(a!!.id)}}
         if(d.kind==EntryKind.EXPENSE)EntryMerchantInput(s,d,location?.invoke(),onChange)
         else YField(word("名称","名称"),d.merchant,{onChange(d.copy(merchant=it,merchantId=null,merchantManuallyEdited=true))})
-        YDateFields(listOf(YDateField("date",if(confirmingOccurrence)word("实际付款日期","実際の支払日")else word("日期","日付"),d.date))+if(foreign||!d.settlementConfirmed||d.settlementDate!=d.date||d.rateSource=="statement"||d.id!=null)listOf(YDateField("settlementDate",if(d.settlementConfirmed)word("实际入账日","実際の計上日")else word("预计入账日","計上予定日"),d.settlementDate,upcoming=!d.settlementConfirmed))else emptyList(),activeDate.value,{activeDate.value=it},{index,date->
+        YDateFields(listOf(YDateField("date",if(confirmingOccurrence)word("实际付款日期","実際の支払日")else word("日期","日付"),d.date,allowed=paymentRange))+if(foreign||!d.settlementConfirmed||d.settlementDate!=d.date||d.rateSource=="statement"||d.id!=null)listOf(YDateField("settlementDate",if(d.settlementConfirmed)word("实际入账日","実際の計上日")else word("预计入账日","計上予定日"),d.settlementDate,upcoming=!d.settlementConfirmed))else emptyList(),activeDate.value,{activeDate.value=it},{index,date->
             onChange(if(index=="date")d.copy(date=date,settlementDate=if(d.settlementDate==d.date)date else d.settlementDate)else d.copy(settlementDate=date))
         })
+        if(outside)MissingNote(word("请选择活动期间的付款日期","シーン期間内の支払日を選んでください"),"entry-activity-date-error",attempt)
         EntryDateNotice(s,d,onChange,onRules)
         if((s.features?.activityMode==true||d.activityId!=null)&&d.kind==EntryKind.EXPENSE)EntryActivityFields(s,d,price,onChange,onExitActivity,onAddFriend)
         if(issue==EntryIssue.TREAT)d.treatGap(price)?.let{MissingNote(when(it){TreatGap.FRIENDS->word("请选择参与朋友","参加する友達を選択してください");TreatGap.PERCENT->word("请填写每人比例","全員の割合を入力してください");TreatGap.AMOUNTS->word("请填写每人金额，不分摊填 0","全員の金額を入力してください。負担なしは 0")},"entry-issue",attempt)}
@@ -169,7 +181,11 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
             if(d.reserveId!=null)YField(word("使用金额","使用額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true,placeholder=word("本次支出","今回の支出額"))
         }
         YToggle(word("我请客，记录朋友份额","ごちそうした分を記録"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))},info=word("整笔支出只记一次，朋友的份额只用来算你们之间的往来。","支出は全額を1回だけ記録し、友達の分はやり取りの計算にだけ使います。"))
-        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,{onChange(d.copy(treatFriends=it))},{onChange(d.copy(treatMode=it))},{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0},treatId=d.id?.let{id->s.treats.find{it.eventId==id}?.id},onAddFriend=onAddFriend.takeIf{s.activities.any{it.id==activityId&&it.deletedAt==null}})
+        val switchMode=rememberSplitSwitch(activityId,d.treatMode,d.treatWeights,d.treatFriends){mode,values->
+            onChange(d.copy(treatMode=mode,treatWeights=values))
+        }
+        if(d.treatEnabled)TreatSplitFields(s,activityId,price,d.treatFriends,d.treatMode,d.treatWeights,
+            {ids,values->onChange(d.copy(treatFriends=ids,treatWeights=values))},switchMode,{onChange(d.copy(treatWeights=it))},total=runCatching{AmountExpression.money(d.amount,price)}.getOrNull()?.takeIf{it.minor>0},treatId=d.id?.let{id->s.treats.find{it.eventId==id}?.id},onAddFriend=onAddFriend.takeIf{s.activities.any{it.id==activityId&&it.deletedAt==null}})
     }
 }
 
@@ -196,4 +212,33 @@ private enum class EntryIssue { CATEGORY,AMOUNT,ACCOUNT,ACCOUNT_AMOUNT,BASE_AMOU
     EntryKind.REPAYMENT->word("还款","返済")
     EntryKind.BORROWING->word("借入","借入")
     EntryKind.REFUND->word("退款","返金")
+}
+
+/** Same payment context above the category picker and amount, including while the IME is open. */
+@Composable internal fun EntryDestination(s:BookSnapshot,d:EntryDraft,onDate:()->Unit) {
+    val t=LocalYohaku.current
+    val destination=s.activities.find{it.id==d.activityId}?.name?:word("日常","日常")
+    Row(Modifier.fillMaxWidth().testTag("entry-destination").padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        YText(destination,if(t.id=="journal")16 else 14,Modifier.weight(1f),color=t.accent,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        YLink(d.date,onDate,Modifier.testTag("entry-payment-date"),arrow=true)
+    }
+}
+
+@Composable internal fun EntryPaymentDate(s:BookSnapshot,d:EntryDraft,onChange:(EntryDraft)->Unit,onDismiss:()->Unit) {
+    val activity=s.activities.find{it.id==d.activityId}
+    val label=word("付款日期","支払日")
+    fun pick(date:String) {
+        onChange(d.copy(date=date,settlementDate=if(d.settlementDate==d.date)date else d.settlementDate))
+        onDismiss()
+    }
+    YSheet(label,onDismiss) {
+        if(activity!=null) {
+            YText(activity.name+" · "+shortPeriod(activity.startDate,activity.endDate),LocalYohaku.current.type.label)
+            YActionRow {
+                YButton(word("开始日","開始日"),{pick(activity.startDate)},Modifier.testTag("entry-activity-start"))
+                if(activity.startDate!=activity.endDate)YButton(word("结束日","終了日"),{pick(activity.endDate)})
+            }
+        }
+        FieldCalendar(YDateField("date",label,d.date,allowed=activity?.paymentRange()),{_,value->pick(value)},onDismiss)
+    }
 }

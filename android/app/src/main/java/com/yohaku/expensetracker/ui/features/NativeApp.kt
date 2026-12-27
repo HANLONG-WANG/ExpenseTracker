@@ -105,6 +105,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeArriving by rememberSaveable{mutableStateOf(false)}
     val financialPages=rememberSaveableStateHolder()
+    val activityPages=rememberSaveableStateHolder()
+    val activityReviews=remember(vm){mutableMapOf<String,FormReview>()}
     val savedStatementVisits=remember(vm){mutableSetOf<Pair<String,Long>>()}
     var editAccountId by rememberSaveable{mutableStateOf<String?>(null)}
     var editBookId by rememberSaveable{mutableStateOf<String?>(null)}
@@ -428,7 +430,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "templates"->TemplatesScreen(snapshot,vm)
                         "merchants"->MerchantsScreen(snapshot,pageItem,vm,{openRecord(it)},{requestEntry(merchantId=it)})
                         "friends"->FriendsScreen(snapshot,pageItem,vm)
-                        "life"->ActivityScreen(snapshot,pageItem,vm,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
+                        "life"->ActivityScreen(snapshot,pageItem,vm,activityPages,activityReviews,route==baseRoute&&sheet==null,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
                     }
                 }
                 }
@@ -444,17 +446,26 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     onRefund={if(snapshot.draft!=null)sheet="refund-existing-draft"else vm.startRefund(snapshot,event)},
                     onConfirm={if(snapshot.draft!=null){pendingRecordAction="confirm";sheet="record-existing-draft"}else vm.confirmActual(snapshot,event)},onRecord={selectedEventId=it.id},onMerchantHistory={recordMerchantHistory=true})}
             }
+            val categoryState=key(draft?.mediaSession,route){rememberSaveableStateHolder()}
+            // Date and friend sheets replace the entry dialog, but its inactive split is still being edited.
+            val entryForms=key(draft?.mediaSession){rememberSaveableStateHolder()}
             if(openEntry&&sheet==null&&entryReview==null&&negativeBalanceReview==null&&occurrenceLinkReview==null) {
                 val activeDraft=draft!!
                 val fromCurrency=snapshot.accounts.find{it.id==activeDraft.accountId}?.currency
                 val toCurrency=snapshot.accounts.find{it.id==activeDraft.toAccountId}?.currency
                 val transferTitle=if(activeDraft.id!=null)word("编辑转账","振替を編集")else if(fromCurrency!=null&&toCurrency!=null&&fromCurrency!=toCurrency)word("换汇","両替")else word("转账","振替")
                 YSheet(if(activeDraft.kind==EntryKind.TRANSFER)transferTitle else if(activeDraft.kind==EntryKind.REFUND)word("退款","返金") else if(route=="category-picker")word("选分类","カテゴリを選ぶ") else if(draft?.id!=null)word("编辑记录","記録を編集") else if(activeDraft.occurrenceId!=null)word("确认固定支出","固定費を確認") else word("记一笔","一筆を記録"),{requestLeave()},if(route=="category-picker")rememberScrollState() else entryScroll,
+                    headerExtra=if(activeDraft.kind==EntryKind.EXPENSE && activeDraft.id==null && activeDraft.occurrenceId==null &&
+                        (activeDraft.activityId!=null || snapshot.features?.activityMode==true && snapshot.availableActivities.isNotEmpty())) ({
+                        EntryDestination(snapshot,activeDraft){sheet="entry-payment-date"}
+                    }) else null,
                     action=if(entryBooks.size>1)({YBookSwitch(book.name,Modifier.padding(horizontal=6.dp).widthIn(max=110.dp).testTag("entry-book")){sheet="entry-books"}})else null){
                     if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{requestLeave()},onRules={vm.openAccountPage(it,"rules","rules")})
                     else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm),onTrash={vm.navigate("trash")})
-                    else if(route=="category-picker")CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})
-                    else EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
+                    else if(route=="category-picker")categoryState.SaveableStateProvider(activeDraft.kind.name){CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})}
+                    else entryForms.SaveableStateProvider("entry") {
+                        EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
+                    }
                 }
             }
             occurrenceConfirmation?.takeIf{it.bookId==book.id}?.let{c->OccurrenceConfirmationSheet(snapshot,c,vm){
@@ -531,6 +542,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 "account"->AccountEditor(snapshot,vm,{sheet=null},editAccountId,debtOnly=if(openEntry&&draft?.kind in listOf(EntryKind.INCOME,EntryKind.TRANSFER))false else null)
                 "category"->CategoryEditor(snapshot,categoryKind,categoryParent,editCategory,vm,{sheet=null},initialName=categoryName,
                     onUse=if(openEntry&&route=="category-picker"&&editCategory==null){id->vm.entry.value?.let{vm.changeEntry(book.id,it.copy(categoryId=id));vm.finishCategoryPick()};sheet=null} else null)
+                "entry-payment-date"->draft?.let{EntryPaymentDate(snapshot,it,{next->vm.changeEntry(book.id,next)},{sheet=null})}
                 "entry-friends"->draft?.activityId?.let{id->snapshot.activities.find{it.id==id}}?.let{activity->AddFriendsSheet(snapshot,activity,vm,{sheet=null}){ids->
                     vm.entry.value?.takeIf{it.activityId==activity.id}?.let{vm.changeEntry(book.id,it.copy(treatFriends=(it.treatFriends+ids).distinct()))}
                 }}
@@ -549,7 +561,12 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 "leave-entry"->draft?.let{d->
                     LeaveEntrySheet(snapshot,d,busy,{leave(true,leaveTarget,switchBookId)},{leave(false,leaveTarget,switchBookId)},{sheet=null})
                 }
-                "delete"->selectedEvent?.takeIf{it.deletedAt==null}?.let{event->EntryLifecycleSheet(snapshot,vm,event.id,EntryLifecycleOperation.TRASH,{sheet=null},{sheet=null;vm.returnToRoute("ledger")})}
+                "delete"->selectedEvent?.takeIf{it.deletedAt==null}?.let{event->
+                    EntryLifecycleSheet(snapshot,vm,event.id,EntryLifecycleOperation.TRASH,{sheet=null}){
+                        sheet=null
+                        vm.returnToRoute(if(detailReturnRoute.startsWith("life/"))detailReturnRoute else "ledger")
+                    }
+                }
 
             }
             }
