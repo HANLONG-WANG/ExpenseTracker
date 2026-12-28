@@ -174,3 +174,9 @@ Android 目录串行执行，Gradle 统一 --max-workers=2。JVM 用原包配置
 ## B 批验收结论
 
 八轮修正和独立复核的记录按时间保留，上文各轮的待验证状态以[最后一次复审](travel-batch-b-recheck-8.md)为准。R1、R2 通过，允许进入 C 批。新增的两项非阻塞建议由原开发者跟进。模拟器已验证后台进程结束后重开。尚未验证实体机内存回收、TalkBack、网盘、加密 PDF、Yahoo 原生及未安装 Google Maps 时的网页回退。地图外跳与离线查看的实测范围见上，真实支付分配、内嵌地图和云端导入分别由 C、D、F 批承接。
+
+### 第八次复审补验（N1、N2）
+
+- N1 用原稿和当前行程中同天序的稳定日标识识别整趟平移。切换旧方案时默认按天序，手动关闭后按原日历核对。仅延长返程、改期时明确保留原日历均不开启。N2 恢复后继续使用已归属基线，只有从其他版本另存的补丁使用其共同稿。原回归把无额外修改时的误提示当作预期，现断言首次直接切到公园，撤销后另加午餐备注才要求选择，选保留时只保留备注。
+- /tmp/b9-checked.log 为串行 :app:connectedDebugAndroidTest（looks=all visual=true），TravelRevisionTest 4 项、R9Probe#plain、原 R8Probe#back 和 near、B9Ui 共 8 项通过。/tmp/b9-checked-R9Probe-plain.txt 的选区和两份当天方案、命名和自动版均首次切到公园且无误提示。/tmp/b9-checked-R8Probe-{back,near}.txt 与上一轮原输出逐字节一致。手账中文在活动表单顺延一天后，两种组合分别不动默认开关往返两次，再手动关闭开关核对日历预览。三主题中日文共 18 次切换均落在 2 月 11 日，原稿仍在 2 月 10 日。逐次记录 /tmp/b9-checked-B9Ui-defaultShift.txt，已查看 /tmp/b9-ui 的 48 张截图，拼图 /tmp/b9-journal.jpg、/tmp/b9-looks.jpg。
+- 首次运行中途 device offline，未计通过。重启后仅清理本次新建 .b9q26815travelqa 和测试包再复跑，合成数据。移出临时探针至 /tmp/b9-probes 后，/tmp/b9-clean.log 的 :app:testDebugUnitTest --tests '*TravelPlanTest'（10 项）及 :app:compileDebugAndroidTestKotlin 通过。/tmp/b9-initial1.txt 与 /tmp/b9-final-reset.txt、/tmp/b9-pkgs.txt 与 /tmp/b9-pkgs-end.txt 分别一致，已还原 1170×2532 / 480 / 1.0 并关闭模拟器。本次只影响本机默认选择与合并，未改存储、工作台或协议，未重复完整矩阵、窄屏、实体机及线上验证。

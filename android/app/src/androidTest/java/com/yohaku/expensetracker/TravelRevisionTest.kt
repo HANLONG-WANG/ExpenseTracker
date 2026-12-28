@@ -146,11 +146,19 @@ class TravelRevisionTest {
             switch(named)
             assertTrue(state().plan.selected.isEmpty())
             assertEquals(listOf(lunch),r.version(state().trip,rain.id).stops(day))
+            // The restored museum belonged to the saved itinerary. The note
+            // added after restoration is the only local change.
+            assertTrue(r.mergePreview(state(),sun,setOf(day),false,false).conflicts.isEmpty())
+            switch(sun)
+            assertEquals(listOf(park,lunch),state().plan.stops(day))
+            assertTrue(r.applyPlan(r.previewUndo(state())))
+            val localLunch=lunch.copy(note="窓側")
+            edit(state().plan.replace(day,listOf(state().plan.stops(day).first(),localLunch)))
             assertEquals("scope",r.mergePreview(state(),sun,setOf(day),false,false).conflicts.single().field)
             assertTrue(runCatching{switch(sun)}.isFailure)
             switch(sun,choices=mapOf("scope" to false))
-            assertEquals("美术馆",state().plan.stops(day).first().title)
-            switch(rain)
+            assertEquals(listOf(park,localLunch),state().plan.stops(day))
+            switch(rain,choices=mapOf("scope" to true))
             assertEquals(park,r.version(state().trip,sun.id).stops(day).first())
             switch(sun)
             assertEquals(park,state().plan.stops(day).first())
@@ -240,6 +248,11 @@ class TravelRevisionTest {
             val sun=save(park);val rain=save(museum)
             assertTrue(repo.commitActivity(repo.previewActivity(b,ActivityInput("冬",next,"2027-02-13",null,id=a,shift=true))))
             val moved=state().plan
+            val saved=r.version(state().trip,sun.id)
+            assertTrue(moved.shiftedFrom(saved))
+            val dates=moved.days.map{it.date}
+            assertFalse(saved.reschedule(dates,"Asia/Tokyo",false).shiftedFrom(saved))
+            assertFalse(saved.reschedule(listOf(old)+dates,"Asia/Tokyo",false).shiftedFrom(saved))
             val edit=moved.withMove(moved.moves.single().copy(minutes=25))
             assertTrue(r.applyPlan(r.previewPlan(state(),edit)))
             suspend fun apply(v:Edition)=assertTrue(r.applyPlan(r.previewRestore(state(),v,v.scope(),false,true)))

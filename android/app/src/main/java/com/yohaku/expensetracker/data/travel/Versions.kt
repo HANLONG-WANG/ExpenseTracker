@@ -151,6 +151,12 @@ internal suspend fun TravelRepository.preserveBranch(state:PlanState,edition:Edi
     if(edition.selection && members!=edition.members())plans.updateWindow(t.bookId,t.activityId,edition.id,next.window.joinToString(","))
 }
 
+// Moving a trip by day order keeps day identities at the same indices.
+// Keeping calendar dates or extending the return date does not move them.
+internal fun Itinerary.shiftedFrom(source:Itinerary)=source.days.zip(days).any{(old,now)->
+    old.uid!=null && old.uid==now.uid && old.date!=now.date
+}
+
 suspend fun TravelRepository.mergePreview(state:PlanState,edition:Edition,dates:Set<String>,bring:Boolean,shift:Boolean,
         choices:Map<String,Boolean> = emptyMap()):BranchMerge=db.withTransaction {
     val target=version(state.trip,edition.id)
@@ -202,14 +208,9 @@ private suspend fun TravelRepository.projectSwitch(state:PlanState,edition:Editi
     // branch. A kept edit present at entry must not become an outgoing edit.
     val owned=ownedBeforeSwitch(state,leaving,state.owned?:ancestor)
     val direct=project(current)
-    // Independent windows may share a day without displacing one another.
-    // They still share the same origin, even when no edition needs archiving.
-    val live=departing.isNotEmpty() || state.versions.any{v->
-        v.id in current.selected.values && state.liveDates(v).any(range::contains)
-    }
-    // A restore deactivates overlapping branches but does not dispose of
-    // pending edits. Use their own baseline even on the first activation.
-    val base=if(edition.id.startsWith("alt:patch:") || !live && owned.sameWork(current))ancestor else owned
+    // Restoring a snapshot can clear the active selection without clearing
+    // ownership. Only a patch created from another version uses its ancestor.
+    val base=if(edition.id.startsWith("alt:patch:"))ancestor else owned
     fun result(merge:BranchMerge):Projection {
         // Replay only effective changes. A pending deletion, for instance,
         // remains a deletion even if an intermediate plan omits the same stop.

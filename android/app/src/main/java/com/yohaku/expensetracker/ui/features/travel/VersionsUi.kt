@@ -287,7 +287,7 @@ import kotlinx.coroutines.launch
             val local=Instant.ofEpochMilli(e.at).atZone(ZoneId.of(t.defaultZone))
             YListRow(editionName(e),Modifier.testTag("version-"+e.id),value=if(e.id in p.selected.values || e.id==t.baselineId)"✓" else "",
                 note=local.toLocalDate().toString()+" · "+local.toLocalTime().withSecond(0).withNano(0)+
-                    if(alternatives)" · "+state.liveDates(e).joinToString()+when(e.period){"AM"->word(" 上午"," 午前");"PM"->word(" 下午"," 午後");else->""} else "",onClick={f["overlap"]="0";f["bring"]="0";f["shift"]="0";f["right"]=e.id})
+                    if(alternatives)" · "+state.liveDates(e).joinToString()+when(e.period){"AM"->word(" 上午"," 午前");"PM"->word(" 下午"," 午後");else->""} else "",onClick={f["overlap"]="0";f["bring"]="0";f["shift"]="";f["right"]=e.id})
         }
         if(!alternatives)YLink(travelText(R.string.travel_alternatives),{show("alt")})
         p.orders.filter{it.state=="INTENT" || it.active}.groupBy{it.type}.filterValues{it.size>1}.forEach{(type,orders)->
@@ -309,14 +309,15 @@ import kotlinx.coroutines.launch
         value=(left?.let{vm.travel.version(t,it.id)}?:p) to vm.travel.version(t,target.id)
     }
     val (a,b)=versions?:return
-    val calendar=b.dateMap(p.days.map{it.date},f.yes("shift"))
+    val shift=if(f["shift"].isBlank())alternatives && p.shiftedFrom(b) else f.yes("shift")
+    val calendar=b.dateMap(p.days.map{it.date},shift)
     val projected=state.projected(target,calendar)
     val overlap=if(alternatives)projected.overlaps(target) else emptyList()
-    val choices=fields(target.id,f["shift"],f["bring"])
+    val choices=fields(target.id,shift,f["bring"])
     val decisions=choices.values.mapValues{it.value=="branch"}
-    val merge by key(target.id,f["shift"],f["bring"]){
+    val merge by key(target.id,shift,f["bring"]){
         produceState<BranchMerge?>(null,state,b,decisions){
-            if(target.parent!=null)value=vm.travel.mergePreview(state,target,target.scope(),f.yes("bring"),f.yes("shift"),decisions)
+            if(target.parent!=null)value=vm.travel.mergePreview(state,target,target.scope(),f.yes("bring"),shift,decisions)
         }
     }
     val conflicts=merge?.conflicts.orEmpty()
@@ -353,13 +354,13 @@ import kotlinx.coroutines.launch
             f.field("altName",word("另存方案名称","別プラン名"))
             YButton(word("另存备选","別プランとして保存"),{
                 vm.execute({ui.clear()}){
-                    val draft=if(b.days.map{it.date}==p.days.map{it.date})b else p.restore(b,dates,f.yes("bring"),f.yes("shift"))
+                    val draft=if(b.days.map{it.date}==p.days.map{it.date})b else p.restore(b,dates,f.yes("bring"),shift)
                     vm.travel.saveVersion(state,f["altName"],dates.toList(),draft,activate=false)
                 }
             },enabled=f["altName"].isNotBlank() && dates.isNotEmpty())
         }
         if(b.days.map{it.date}!=p.days.map{it.date})YToggle(word("按天序映射到当前日期","現在の日程に日順で割り当てる"),
-            f.yes("shift"),{f["shift"]=if(it)"1" else "0";f["overlap"]="0"},Modifier.testTag("version-shift"))
+            shift,{f["shift"]=if(it)"1" else "0";f["overlap"]="0"},Modifier.testTag("version-shift"))
         val missing=(if(alternatives)requested else b.days.map{it.date}.toSet())-calendar.keys
         if(missing.isNotEmpty())YText(word("不在当前范围，保留原稿 · ","日程外のため元の版に保持 · ")+missing.joinToString())
         val selectedIds=if(target.selection)projected.switchScopes(target).target.ids else null
@@ -386,7 +387,7 @@ import kotlinx.coroutines.launch
         }
         YText(word("保留当前有效预订、票券、实际到访和账务。","現在の予約・チケット・訪問・明細は保持します。"))
         SheetDock{YButton(if(alternatives)travelText(R.string.travel_switch_preview) else travelText(R.string.travel_restore_preview),{
-            vm.execute{review.value=vm.travel.previewRestore(state,target,requested,f.yes("bring"),f.yes("shift"),f.yes("overlap"),choices.values.mapValues{it.value=="branch"})}
+            vm.execute{review.value=vm.travel.previewRestore(state,target,requested,f.yes("bring"),shift,f.yes("overlap"),choices.values.mapValues{it.value=="branch"})}
         },Modifier.testTag("version-preview"),primary=true,enabled=dates.isNotEmpty() && (!alternatives || merge!=null && conflicts.all{choices[it.id].isNotBlank()}) && (overlap.isEmpty()||f.yes("overlap")))}
     }
 }
