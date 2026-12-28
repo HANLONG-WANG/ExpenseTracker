@@ -256,13 +256,13 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
                     val saved=old.find{it.portionId==k}
                     if(f.yes("custom$k"))source.parts.forEach{v->
                         val m=members.find{it.includesParty(v.party)}
-                        f.field(k+v.party,if(m==null)s.partyName(v.party)else member(m.id),true)
+                        f.field(k+v.party,if(m==null||m.party()!=v.party)s.partyName(v.party,m)else member(m.id),true)
                     }
                     else if(saved!=null&&current?.state=="VALID"&&saved.allocation!="MANUAL"){
                         YText(if(saved.allocation=="PLAN")word("原计划份额","元の予定の分担")else word("原自动分配","元の自動配分"))
                         saved.parts().filter{it.original>0}.forEach{v->
                             val m=members.find{it.includesParty(v.party)}
-                            FactRow(if(m==null)s.partyName(v.party)else member(m.id),TravelPrice(v.original,source.currency).display())
+                            FactRow(if(m==null||m.party()!=v.party)s.partyName(v.party,m)else member(m.id),TravelPrice(v.original,source.currency).display())
                         }
                     }
                 }
@@ -346,7 +346,7 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
     val parts=source.parts.filter{it.party!="ME"}
     if(parts.isEmpty())return
     val candidates=d.activityId?.let{s.treatFriends(it).map{f->f.id to f.name}}.orEmpty()+
-        roster.filter{it.kind=="GUEST"&&it.active}.map{it.party() to s.partyName(it.party())}
+        roster.filter{it.kind=="GUEST"&&it.active}.map{it.party() to guestName(it)}
     val mode=when{d.moveParties==null->"";d.moveParties.isEmpty()->"REMOVE";else->"MAP"}
     val blank=word("请选择","選択してください")
     YSelect(word("原分摊","元の分担"),mode,buildList{

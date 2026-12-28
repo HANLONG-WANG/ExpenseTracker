@@ -123,7 +123,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var incomingBackup by rememberSaveable{mutableStateOf<android.net.Uri?>(null)}
     YohakuTheme(book?.theme?:openingBook?.theme?:libraryAppearance?.theme?:firstSetup?.theme?:"magazine",book?.language?:openingBook?.language?:libraryAppearance?.language?:firstSetup?.language?:"zh") {
         val t=LocalYohaku.current
-        CompositionLocalProvider(LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
+        val slots=if(book==null)emptyMap()else key(book.id){
+            val rows by remember(book.id){vm.travel.dao.guestSlots(book.id)}.collectAsStateWithLifecycle(emptyList())
+            remember(rows){rows.associateBy{"guest:"+it.id}}
+        }
+        CompositionLocalProvider(LocalGuestSlots provides slots,LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
         val currentHaptics by rememberUpdatedState(LocalHaptics.current)
         LaunchedEffect(vm){vm.haptics.collect{currentHaptics.perform(it)}}
         val restored=backupResult?.startsWith("恢复完成，")==true

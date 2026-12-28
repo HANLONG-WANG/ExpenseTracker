@@ -13,9 +13,23 @@ import com.yohaku.expensetracker.ui.theme.*
 import com.yohaku.expensetracker.ui.features.travel.*
 import java.time.LocalDate
 
-@Composable internal fun BookSnapshot.partyName(key:String)=when(key){
-    "ME"->word("本人","本人")
-    else->friends.find{it.id==key}?.name?:word("同行人","同行者")+" "+key.takeLast(4)
+/** Also available outside the plan, e.g. when editing refunds from the ordinary ledger. */
+internal val LocalGuestSlots=compositionLocalOf<Map<String,Member>>{emptyMap()}
+
+@Composable internal fun guestName(slot:Member)=slot.alias?:word("同行人 ","同行者 ")+slot.position
+
+@Composable internal fun BookSnapshot.partyName(key:String,slot:Member?=null):String {
+    if(key=="ME")return word("本人","本人")
+    if(!key.startsWith("guest:"))return friends.find{it.id==key}?.name?:word("历史成员","過去の同行者")
+    val member=slot?:LocalGuestSlots.current[key]
+    if(member!=null){
+        val label=guestName(member)
+        val friend=member.friendId?.let{id->friends.find{it.id==id}}
+        return if(friend==null)label else friend.name+word("（原$label）","（元の$label）")
+    }
+    // After purging a trip only the ledger split remains. Do not recover any former identity.
+    val number=ownerParts.asSequence().map{it.party}.filter{it.startsWith("guest:")}.distinct().indexOf(key)+1
+    return word("原同行人","過去の同行者")+if(number>0)" $number" else ""
 }
 
 @Composable internal fun BenefitEditor(s:BookSnapshot,p:PaymentSource,choice:RefundChoice,onChange:(RefundChoice)->Unit){
@@ -108,8 +122,7 @@ import java.time.LocalDate
         val people=old?.parts.orEmpty().keys+next?.parts.orEmpty().keys
         if(people==setOf("ME")&&old==null&&row.title!=null)continue
         val facts=people.map{party->
-            val guest=guests[party]
-            val name=if(guest==null)s.partyName(party)else guest.alias?:word("同行人 ","同行者 ")+guest.position
+            val name=s.partyName(party,guests[party])
             fun value(v:ProjectRow?)=TravelPrice(v?.parts?.get(party)?:0,v?.currency?:row.currency).display()
             name to (if(old==null||old==next)value(next)else value(old)+" → "+value(next))
         }

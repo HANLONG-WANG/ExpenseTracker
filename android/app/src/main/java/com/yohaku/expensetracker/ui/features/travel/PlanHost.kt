@@ -74,7 +74,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     @Composable fun member(id:String):String {
         val m=members.find{it.id==id}?:return word("历史成员","過去の同行者")
         val name=if(m.kind=="ME")word("我","自分") else s.friends.find{it.id==m.friendId}?.name?:
-            m.alias?:word("同行人 ","同行者 ")+m.position
+            guestName(m)
         return if(m.active)name else name+word("（已退出）","（離脱済み）")
     }
     @Composable fun label(date:String):String {

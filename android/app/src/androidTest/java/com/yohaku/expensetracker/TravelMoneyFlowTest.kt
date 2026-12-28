@@ -160,7 +160,9 @@ class TravelMoneyFlowTest {
 
     @Test fun claimGuestThenPayBalance()=payerFlow(true,claiming=true)
 
-    private fun payerFlow(combined:Boolean,claiming:Boolean=false)=runBlocking<Unit>{
+    @Test fun guestLabelsThroughClaimSplitAndRefund()=payerFlow(false,guestLabels=true)
+
+    private fun payerFlow(combined:Boolean,claiming:Boolean=false,guestLabels:Boolean=false)=runBlocking<Unit>{
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val db=Room.inMemoryDatabaseBuilder(context,YohakuDatabase::class.java).build()
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
@@ -182,12 +184,92 @@ class TravelMoneyFlowTest {
                 val a=repo.saveActivity(b,if(ja)"冬の北海道" else "北海道冬季旅行","2027-02-08","2027-02-12",yen(180000),false)
                 val friend=repo.saveFriend(b,"小林");repo.addParticipant(b,a,friend)
                 val tr=vm.travel
-                check(tr.commit(tr.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo",cities=listOf(Cities.catalog(b)[1]),guests=1))))
-                val m=tr.details(b,a)!!.members;val me=m.single{it.kind=="ME"}.id;val pal=m.single{it.friendId==friend}.id;val guest=m.single{it.kind=="GUEST"}.id
+                check(tr.commit(tr.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo",cities=listOf(Cities.catalog(b)[1]),guests=if(guestLabels)2 else 1))))
+                val m=tr.details(b,a)!!.members;val me=m.single{it.kind=="ME"}.id;val pal=m.single{it.friendId==friend}.id;val guest=m.last{it.kind=="GUEST"}.id
                 val account=repo.saveAccount(b,if(ja)"銀行" else "银行",AccountType.BANK,Currency.JPY,yen(900000),"2026-10-01")
                 val cat=repo.saveCategory(b,if(ja)"宿泊" else "住宿",EntryKind.EXPENSE,null)
                 suspend fun state()=tr.state(b,a)
                 suspend fun snap()=repo.snapshot(repo.dao.book(b)!!).first()
+                if(guestLabels){
+                    val look="$theme-$language"+if(narrow)"-n" else ""
+                    val y=repo.saveFriend(b,"山田")
+                    val (one,two)=m.filter{it.kind=="GUEST"}
+                    val first=if(ja)"同行者 2"else "同行人 2"
+                    val second=if(ja)"同行者 3"else "同行人 3"
+                    val old=if(ja)"山田（元の同行者 3）"else "山田（原同行人 3）"
+                    val event=repo.saveEntry(b,EntryDraft(accountId=account,categoryId=cat,date="2027-02-09",amount="9000",merchant="民宿",activityId=a))
+                    val parts=listOf("ME",one.party(),two.party())
+                    val split=ShareInput("ME",parts,yen(9000),yen(9000),"民宿","2027-02-09",TreatSplitMode.AMOUNTS,
+                        parts.associateWith{"3000"},event=event)
+                    tr.commitSharing(tr.previewSharing(state().trip,split))
+                    val initial=snap()
+                    val original=initial.source(initial.eventById.getValue(event))
+                    fun textNode(label:String)=ui.onAllNodesWithText(label,substring=true).onLast()
+                    fun bill(){
+                        tap("nav-fees");tap("money-party");wait("party-"+guest)
+                        ui.onNode(hasText("JPY 9,000",substring=true) and hasAnyAncestor(hasTestTag("party-"+guest)))
+                            .performScrollTo().performClick()
+                        wait("edit-assignment")
+                    }
+                    prefs.select(b);ui.waitUntil(15000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+                    ui.runOnIdle{vm.navigate("life")};tap("activity-open-$a");bill()
+                    textNode(first).assertExists();textNode(second).assertExists()
+                    shot("$look-1-before");tap("sheet-close");tap("sheet-close")
+                    tap("nav-overview");tap("trip-preferences");tap("trip-party")
+                    val label=if(ja)"名前未設定の同行者に友達を割り当てる"else "为未具名同行人指定朋友"
+                    wait("select-trigger-$label · $first");tap("select-trigger-$label · $second");tap("claim-friend-$y")
+                    tap("trip-preview");wait("trip-confirm")
+                    ui.onNodeWithTag("trip-confirm").performScrollTo();shot("$look-2-claim")
+                    tap("trip-confirm");ui.waitUntil(15000){!vm.busy.value&&!shown("trip-confirm")}
+                    val other=repo.saveFriend(b,"美咲")
+                    repo.addParticipant(b,a,other)
+                    val seats=tr.details(b,a)!!.members.associateBy{it.id}
+                    assertEquals(2,seats.getValue(one.id).position);assertEquals(3,seats.getValue(two.id).position)
+                    assertEquals(y,seats.getValue(two.id).friendId)
+                    val claimed=snap()
+                    assertEquals(original,claimed.source(claimed.eventById.getValue(event)))
+                    bill()
+                    textNode(first).assertExists();textNode(old).assertExists();shot("$look-3-bill")
+                    textNode(if(ja)"支出の分担"else "分配支出").performScrollTo().performClick()
+                    wait("travel-share-review")
+                    fun weights(values:List<String>){
+                        parts.zip(values).forEach{(key,value)->
+                            ui.onNodeWithTag("plan-field-weight"+key).performScrollTo().performTextReplacement(value)
+                        }
+                        ui.waitForIdle()
+                    }
+                    weights(listOf("1800","2700","4500"))
+                    textNode("$first · JPY").assertExists();textNode("$old · JPY").assertExists();shot("$look-4-amount")
+                    tap("travel-split-PERCENT")
+                    weights(listOf("20","30","50"))
+                    textNode("$first · %").assertExists();textNode("$old · %").assertExists();shot("$look-5-percent")
+                    tap("travel-share-review");wait("travel-share-save")
+                    textNode(old).assertExists();textNode("JPY 4,500").assertExists();shot("$look-6-preview")
+                    tap("sheet-close");tap("sheet-close")
+                    if(shown("activity-discard"))tap("activity-discard")
+                    repeat(2){if(shown("sheet-close"))tap("sheet-close")}
+                    assertEquals(original,snap().source(claimed.eventById.getValue(event)))
+                    ui.runOnIdle{
+                        vm.startRefund(claimed,claimed.eventById.getValue(event))
+                        vm.changeEntry(b,vm.entry.value!!.copy(amount="900",accountAmount="900",settlementConfirmed=true))
+                    }
+                    tap("select-trigger-"+if(ja)"返金の配分"else "退款受益人")
+                    textNode(if(ja)"金額を指定"else "指定金额").performScrollTo().performClick()
+                    for((slot,n) in listOf(one to "300",two to "600")){
+                        val tag="benefit-"+slot.party()
+                        wait(tag)
+                        ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag))).performScrollTo().performTextReplacement(n)
+                    }
+                    textNode("$first · JPY").assertExists();textNode("$old · JPY").assertExists();shot("$look-7-refund")
+                    tap("entry-save-button");wait("entry-review-confirm")
+                    textNode(old).performScrollTo();shot("$look-8-confirm")
+                    tap("entry-review-confirm");ui.waitUntil(15000){!vm.busy.value&&vm.entry.value==null}
+                    val after=snap()
+                    assertEquals(listOf(3000L,2700L,2400L),after.netParts(after.source(after.eventById.getValue(event))).map{it.minor})
+                    assertEquals(0L,after.friendBalances(a).single{it.friend.id==y}.difference)
+                    ui.runOnIdle{vm.selectBook(b)};ui.waitUntil(15000){!vm.busy.value}
+                    continue
+                }
                 fun cost(k:String,n:Long,booked:Boolean,who:List<String>,payer:String?,shares:Map<String,Long> = emptyMap())=
                     Cost("manual:"+k,k,Quote(TravelPrice(n,"JPY"),mode=if(payer==null)"UNKNOWN"else "SINGLE").allocate(who,payer,shares=shares),cat,committed=booked,dates=listOf("2027-02-09"))
                 val x=state()

@@ -55,7 +55,7 @@ import kotlinx.coroutines.flow.first
     fun Member.editKey()=recorded.firstOrNull{includesParty(it)}?:party()
     TravelDraft(if(event==null)travelText(R.string.travel_money_share)else word("分配支出","支出の分担"),f.changed(),busy,close){
         if(event==null){
-            f.choice("payer",word("付款人","支払者"),members.filter{it.kind!="ME"&&(it.active||it.editKey()==payer)}.map{it.editKey() to member(it.id)})
+            f.choice("payer",word("付款人","支払者"),members.filter{it.kind!="ME"&&(it.active||it.editKey()==payer)}.map{it.editKey() to if(it.editKey()==it.party())member(it.id)else s.partyName(it.editKey(),it)})
             f.field("title",word("项目","項目"))
             f.field("date",word("付款日","支払日"))
             f.choice("category",word("分类","カテゴリ"),listOf("" to word("未分类","未分類"))+s.categories.filter{it.kind=="EXPENSE"&&s.categoryEnabled(it.id)}.map{it.id to s.path(it.id)})
@@ -69,7 +69,7 @@ import kotlinx.coroutines.flow.first
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             members.filter{it.active||it.editKey() in f.ids("people")}.forEach{m->
                 val key=m.editKey()
-                YToggleChip(member(m.id),key in f.ids("people"),{if(f["mode"]=="PLAN")f["mode"]="EQUAL";f.flip("people",key)})
+                YToggleChip(if(key==m.party())member(m.id)else s.partyName(key,m),key in f.ids("people"),{if(f["mode"]=="PLAN")f["mode"]="EQUAL";f.flip("people",key)})
             }
         }
         if(portion!=null){
@@ -102,7 +102,7 @@ import kotlinx.coroutines.flow.first
         val row=v.payment?.let{v.after.source(it)}?:v.after.source(v.treat!!.treat)
         row.parts.forEach{v->
             val m=members.find{it.includesParty(v.party)}
-            FactRow(if(m==null)s.partyName(v.party)else member(m.id),TravelPrice(v.minor,row.currency).display())
+            FactRow(if(m==null||m.party()!=v.party)s.partyName(v.party,m)else member(m.id),TravelPrice(v.minor,row.currency).display())
         }
         v.projects.forEach{(title,valid)->FactRow(title,if(valid)word("已关联","照合済み")else word("需重新分配","再割当が必要"))}
         TravelChanges(s,v.impacts)

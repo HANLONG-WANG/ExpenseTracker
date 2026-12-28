@@ -60,8 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             vm.changeEntry(s.book.id,d.copy(redistributeTo=amount.minor.takeIf{_->it}))
         },Modifier.testTag("expense-redistribute"))
         parts.forEachIndexed{i,v->
-            val guest=guests.find{it.party()==v.party&&it.kind=="GUEST"}
-            val name=if(guest==null)s.partyName(v.party)else guest.alias?:word("同行人 ","同行者 ")+guest.position
+            val name=s.partyName(v.party,guests.find{it.includesParty(v.party)})
             FactRow(name,amount.copy(minor=v.minor).display()+" → "+amount.copy(minor=revised[i]).display())
         }
     }
@@ -165,8 +164,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             if(charge.followShares)for(l in charge.lines){
                 val v=items.find{it.second.id==l.portion}?.second?:continue
                 if(l.original>0)current.accounts.plannedShares(v,roster,l.original).forEach{(key,n)->
-                    val guest=roster.find{it.party()==key&&it.kind=="GUEST"}
-                    val label=if(guest==null)s.partyName(key) else guest.alias?:word("同行人 ","同行者 ")+guest.position
+                    val label=s.partyName(key,roster.find{it.includesParty(key)})
                     FactRow(label,Money(amount?.currency?:d.originalCurrency?:Currency.valueOf(s.book.currency),n).display())
                 }
             }

@@ -200,18 +200,18 @@ private suspend fun LedgerRepository.syncMembers(t:Trip,history:List<String> = e
     if(members.none{it.kind=="ME"})travel.save(Member(b,a,"ME",0,"ME"))
     val friends=dao.participants(b,a).sortedBy{it.position}.map{it.friendId}
     val all=(friends+history+members.mapNotNull{it.friendId}).distinct()
-    all.forEachIndexed { i,id->
+    // A slot keeps its display number after a claim, departure or roster change.
+    // Participant order for new plans is read separately from activity_participants.
+    var last=members.maxOfOrNull{it.position}?:0
+    for(id in all){
         val old=members.find{it.friendId==id}
-        val next=old?.copy(position=i+1,active=id in friends)?:Member(b,a,"ROSTER:$id",i+1,"FRIEND",id,id in friends)
+        val next=old?.copy(active=id in friends)?:Member(b,a,"ROSTER:$id",++last,"FRIEND",id,id in friends)
         if(old!=next) travel.save(next.copy(rev=(old?.rev?:0)+1))
     }
     val slots=members.filter{it.kind=="GUEST" && it.active}
     val n=guests?:slots.size
-    slots.forEachIndexed { i,slot->
-        val next=slot.copy(position=all.size+i+1,active=i<n)
-        if(next!=slot) travel.save(next.copy(rev=slot.rev+1))
-    }
-    for(i in slots.size until n)travel.save(Member(b,a,uid(),all.size+i+1,"GUEST"))
+    slots.drop(n).forEach{slot->travel.save(slot.copy(active=false,rev=slot.rev+1))}
+    for(i in slots.size until n)travel.save(Member(b,a,uid(),++last,"GUEST"))
 }
 
 private suspend fun LedgerRepository.syncDays(t:Trip,shift:Boolean=false) {

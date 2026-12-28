@@ -16,7 +16,14 @@ interface TravelDao {
     @Query("DELETE FROM trip_destination WHERE bookId=:b AND activityId=:a AND id=:id") suspend fun removeDestination(b:String,a:String,id:String)
     @Query("UPDATE trip_destination SET position=-position-1 WHERE bookId=:b AND activityId=:a") suspend fun releasePositions(b:String,a:String)
     @Upsert suspend fun save(destination:Destination)
-    @Query("SELECT * FROM trip_member WHERE bookId=:b AND activityId=:a ORDER BY position,id") suspend fun members(b:String,a:String):List<Member>
+    @Query("""SELECT m.* FROM trip_member m LEFT JOIN activity_participants p
+        ON p.bookId=m.bookId AND p.activityId=m.activityId AND p.friendId=m.friendId
+        WHERE m.bookId=:b AND m.activityId=:a
+        ORDER BY CASE WHEN m.kind='ME' THEN 0 WHEN p.friendId IS NOT NULL THEN 1
+            WHEN m.kind='FRIEND' THEN 2 ELSE 3 END, p.position,m.position,m.id""")
+    suspend fun members(b:String,a:String):List<Member>
+    @Query("SELECT * FROM trip_member WHERE bookId=:b AND (kind='GUEST' OR identityKey='CLAIM:'||id)")
+    fun guestSlots(b:String):Flow<List<Member>>
     @Upsert suspend fun save(member:Member)
     @Query("SELECT * FROM trip_day WHERE bookId=:b AND activityId=:a ORDER BY date") suspend fun days(b:String,a:String):List<TripDay>
     @Upsert suspend fun save(day:TripDay)

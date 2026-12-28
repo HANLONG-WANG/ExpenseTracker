@@ -114,8 +114,6 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
     }
 }
 
-@Composable private fun guestName(slot:Member)=slot.alias?:word("同行人 ","同行者 ")+slot.position
-
 @Composable internal fun TripFields(s:BookSnapshot,vm:AppViewModel,v:TripSettings,details:TripDetails?=null,change:(TripSettings)->Unit) {
     var adding by rememberSaveable{mutableStateOf(false)}
     val friends=v.friends.orEmpty()

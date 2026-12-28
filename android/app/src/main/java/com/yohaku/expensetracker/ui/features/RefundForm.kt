@@ -176,8 +176,7 @@ import com.yohaku.expensetracker.ui.theme.*
         if(review.change.ownerParts.isNotEmpty()){
             ThemeSection(word("同行人分摊","同行者の分担"))
             review.change.ownerParts.forEach{v->
-                val guest=review.paymentReview?.guests?.get(v.party)
-                val label=if(guest==null)review.snapshot.partyName(v.party) else guest.alias?:word("同行人 ","同行者 ")+guest.position
+                val label=review.snapshot.partyName(v.party,review.paymentReview?.guests?.get(v.party))
                 YText(label+" · "+Money(Currency.valueOf(e.currency),v.minor).display())
             }
         }
