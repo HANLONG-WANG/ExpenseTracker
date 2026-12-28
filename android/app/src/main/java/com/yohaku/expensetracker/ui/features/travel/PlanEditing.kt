@@ -100,12 +100,10 @@ import kotlinx.coroutines.launch
         if(order!=null)YListRow(order.title,value=statusName(order.state),onClick={show("order",order.id)})
         TicketLink(n)
         if(n.geographic)MapActions(vm,Endpoint(n.title,n.place,n.revision),trip=t)
+        if(!n.system && fact==null)SkipVisit(n)
         if(!n.system && n.order==null && fact==null){
             YButton(word("编辑安排","予定を編集"),{show("edit",n.id)},Modifier.testTag("node-edit"),primary=true)
             if(!n.immovable){
-                YLink(if(n.skipped)travelText(R.string.travel_restore_stop)else travelText(R.string.travel_skip),{
-                    propose{p.copy(nodes=p.nodes.map{if(it.id==n.id)it.copy(skipped=!it.skipped)else it})}
-                })
                 YLink(word("移动、复制或移出","移動・コピー・削除"),{picked.value=listOf(n.id);show("transfer","move")},Modifier.testTag("transfer-node"))
             }
             if(row.eta!=null && n.time!=row.eta.clockAt(row.zone) && !n.fixed)
@@ -115,8 +113,11 @@ import kotlinx.coroutines.launch
             if(n.geographic)YLink(word("关联新预约","予約を追加"),{show("book","MEAL/"+n.id)},Modifier.testTag("book-node"))
         }
         if(!n.system && !n.skipped && n.date<=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(row.zone))).toString()){
+            var city by rememberSaveable(n.id){mutableStateOf(fact?.city?:n.area.ifBlank{null}?:item?.place?.cityId?:p.day(n.date).city.orEmpty())}
+            if(fact==null&&item!=null&&cities.isNotEmpty())TravelChoice(word("到访城市","訪問都市"),city,cities.map{it.id to it.displayName()}){city=it}
             val f=fields{this["arrive"]=fact?.arrival?.let{Instant.ofEpochMilli(it).clockAt(row.zone)}.orEmpty()
                 this["leave"]=fact?.departure?.let{Instant.ofEpochMilli(it).clockAt(row.zone)}.orEmpty()}
+            GuardFormChanges(city)
             f.field("arrive",travelText(R.string.travel_actual_arrival),hint="HH:mm")
             f.field("leave",travelText(R.string.travel_actual_departure),hint="HH:mm")
             YButton(word("确认到访并重算余程","訪問を記録して再計算"),{
@@ -124,7 +125,7 @@ import kotlinx.coroutines.launch
                     fun time(key:String)=f[key].opt()?.let{Stamp(n.date,it,row.zone).instant.toEpochMilli()}
                     val arrival=time("arrive")?:time("leave")?:now
                     require(Instant.ofEpochMilli(arrival).atZone(ZoneId.of(row.zone)).toLocalDate().toString()==n.date)
-                    p.copy(facts=p.facts.filterNot{it.node==n.id}+Actual(n.id,arrival,time("leave"),fact?.visit?:newKey()))
+                    p.copy(facts=p.facts.filterNot{it.node==n.id}+Actual(n.id,arrival,time("leave"),fact?.visit?:newKey(),city.opt()))
                 }
             })
         }
@@ -153,6 +154,7 @@ import kotlinx.coroutines.launch
     var charge by rememberSaveable{mutableStateOf(estimate!=null)}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val ui=this
+    GuardUnsavedChanges(charge!=(estimate!=null))
     ActivityDraftSheet(travelText(R.string.travel_arrange)+" · "+label(date),f.changed() or money.changed() or (charge!=(estimate!=null)),busy,close){
         f.field("title",travelText(R.string.travel_stop_name))
         if(old==null || !p.locked(old))f.choice("date",word("日期","日付"),p.days.map{it.date to label(it.date)})

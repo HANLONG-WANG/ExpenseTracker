@@ -161,6 +161,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val bills=graph?.let{s.componentTargets(it,file,c)}.orEmpty()
         var bill by rememberSaveable(batchId,index,link){mutableStateOf(link?.billId)}
         var supplied by rememberSaveable(batchId,index,link){mutableStateOf(link?.suppliedAmount?.amount.orEmpty())}
+        GuardFormChanges(bill,supplied)
         YText(listOfNotNull(componentLabel(c.kind),c.original_period?.let{billMonthName(it)},c.original_date?.let(::md)).joinToString(" · "),13,color=LocalYohaku.current.muted)
         c.amount?.let{YText(receiptCurrencyText(it.amount,it.currency),22,number=true)}
         StatementLocationLinks(c.locations.orEmpty().ifEmpty{source?.locations.orEmpty()},origins){originalPage=it}
@@ -275,6 +276,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         var periods by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf(statedCount?.toString().orEmpty())}
         var paymentMonth by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
         var fee by rememberSaveable(row.row_id,selectedPost?.postingId){mutableStateOf("")}
+        GuardFormChanges(selectedId,method,periods,paymentMonth,fee)
         val linkedPost=postings[exact?.postingId?:manual?.saved?.postingId]
         val linked=linkedPost?.let{s.visibleById[it.eventId]}
         val (status,attention)=when{

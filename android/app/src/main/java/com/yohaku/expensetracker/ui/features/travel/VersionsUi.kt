@@ -225,9 +225,10 @@ import kotlinx.coroutines.launch
 }
 @Composable internal fun PlanUi.Versions(alternatives:Boolean){
     val ui=this
-    val f=fields{
+    val f=fields(editing=false){
         this["date"]=date;this["last"]=date;this["scope"]="DAY";this["left"]="work"
     }
+    GuardFormChanges(f["name"],f["scope"],f["last"],f["date"],f["family"])
     val options=state.versions.filter{(it.reason=="ALT")==alternatives}
     val target=options.find{it.id==f["right"]}
     val left=state.versions.find{it.id==f["left"]}
@@ -405,8 +406,8 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable internal fun PlanUi.Optimize(){
-    val f=fields{this["window"]="ALL"}
+@Composable internal fun PlanUi.Optimize(remaining:Boolean=false){
+    val f=fields(editing=false){this["window"]=if(remaining)"REST" else "ALL"}
     var choice by remember(f.values.toMap()){mutableStateOf<Optimization?>(null)}
     YSheet(travelText(R.string.travel_optimization),close){
         f.choice("window",word("范围","範囲"),listOf("ALL" to word("全天","終日"),"REST" to word("余程","残り"),
@@ -427,6 +428,10 @@ import kotlinx.coroutines.launch
             var input=p.copy(days=p.days.map{if(it.date==date)config else it}).anchors().reconcile()
             if(f["window"]=="REST" && tomorrow!=null && f["tomorrow"].isNotBlank())
                 input=input.transfer(setOf(f["tomorrow"]),tomorrow.date)
+            if(f["window"]=="REST" && LocalDate.now(vm.repository.clock.withZone(ZoneId.of(day.zone))).toString()==date){
+                val first=input.stops(date).firstOrNull{n->!n.system&&!n.skipped&&input.facts.none{it.node==n.id}}
+                if(first!=null)input=input.copy(days=input.days.map{if(it.date==date)it.copy(resumeAt=now,resumeBefore=first.id)else it})
+            }
             val locks=f.ids("locks").toSet()
             val max=f.int("shorten")?:0
             if(max>0){

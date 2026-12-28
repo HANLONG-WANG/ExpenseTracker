@@ -32,10 +32,8 @@ import kotlinx.serialization.encodeToString
 
 internal class Fields(initial:Map<String,String> = emptyMap()){
     val values=mutableStateMapOf<String,String>().apply{putAll(initial)}
-    @Composable fun changed():Boolean {
-        val start=rememberSaveable{Json.encodeToString(values.toMap())}
-        return Json.decodeFromString<Map<String,String>>(start)!=values.toMap()
-    }
+    internal var baseline=initial
+    fun changed()=baseline!=values.toMap()
     operator fun get(key:String)=values[key].orEmpty()
     fun v(key:String,default:String)=values[key]?:default
     operator fun set(key:String,x:String){values[key]=x}
@@ -111,8 +109,19 @@ internal class Fields(initial:Map<String,String> = emptyMap()){
             if(time.offset!=null && time.offsets.size>1)this[key+"O"]=time.offset.toString()}
     }
 }
-@Composable internal fun fields(vararg keys:Any?,init:Fields.()->Unit={}):Fields=rememberSaveable(*keys,
-    saver=Saver<Fields,String>(save={Json.encodeToString(it.values.toMap())},restore={Fields(Json.decodeFromString(it))})){Fields().apply(init)}
+// Save the opening values beside the edit, so activity recreation does not
+// make an unsaved draft its own baseline. Searches and filters opt out.
+private val fieldsSaver=Saver<Fields,String>(
+    save={Json.encodeToString(listOf(it.baseline,it.values.toMap()))},
+    restore={
+        val (initial,current)=Json.decodeFromString<List<Map<String,String>>>(it)
+        Fields(current).apply{baseline=initial}
+    })
+@Composable internal fun fields(vararg keys:Any?,editing:Boolean=true,init:Fields.()->Unit={}):Fields{
+    val f=rememberSaveable(*keys,saver=fieldsSaver){Fields().apply(init).apply{baseline=values.toMap()}}
+    if(editing)GuardUnsavedChanges(f.changed())
+    return f
+}
 
 @Composable internal fun PlanUi.PlacePicker(f:Fields,key:String,label:String,anchors:Boolean=false){
     var query by rememberSaveable{mutableStateOf("")}

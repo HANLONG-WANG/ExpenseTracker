@@ -57,6 +57,7 @@ import kotlin.math.abs
         var active by rememberSaveable(id){mutableStateOf(old?.active?:true)}
         val busy by vm.busy.collectAsStateWithLifecycle()
         val changed=name!=old?.name.orEmpty()||active!=(old?.active?:true)
+        GuardUnsavedChanges(changed)
         ActivityDraftSheet(if(old==null)word("添加朋友","友達を追加")else word("编辑朋友","友達を編集"),changed,busy,{editing=null}) {
             YField(word("名字","名前"),name,{name=it},inputTag="friend-name")
             if(old!=null)YToggle(word("可在活动中选择","シーンで選べる"),active,{active=it},info=word("关闭后不再出现在新活动的候选里，已有的往来保留。","オフにすると新しいシーンの候補に出ません。記録済みのやり取りは残ります。"))

@@ -275,6 +275,7 @@ import kotlinx.coroutines.flow.flowOf
         "group"->YSheet(word("添加分组与标签","グループとタグを追加"),close){
             var groups by rememberSaveable{mutableStateOf("")}
             var tags by rememberSaveable{mutableStateOf("")}
+            GuardFormChanges(groups,tags)
             YField(word("分组","グループ"),groups,{groups=it},inputTag="batch-group")
             YField(word("标签","タグ"),tags,{tags=it},inputTag="batch-tags")
             YButton(word("添加","追加"),{vm.execute(done){

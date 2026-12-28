@@ -280,6 +280,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun createBook(name:String,currency:Currency,theme:String,language:String)=execute {
         preferences.select(repository.createBook(name,currency,theme,language))
     }
+    val journeyTarget=MutableStateFlow<com.yohaku.expensetracker.platform.JourneyTarget?>(null)
     val reminderBook=MutableStateFlow<String?>(null)
     val reminderItems=MutableStateFlow(emptyList<com.yohaku.expensetracker.domain.reminders.ReminderItem>())
     fun openReminderBook(bookId:String,itemJson:String?=null)=execute(onSuccess={clearEntrySession();returnToRoute("home");reminderBook.value=bookId}) {

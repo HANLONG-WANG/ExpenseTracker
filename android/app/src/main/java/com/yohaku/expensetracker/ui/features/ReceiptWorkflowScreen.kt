@@ -56,6 +56,7 @@ import com.yohaku.expensetracker.ui.haptics.*
     val ready=cloudReady(vm)
     var open by rememberSaveable(s.book.id){mutableStateOf(false)}
     var note by rememberSaveable(s.book.id){mutableStateOf("")}
+    GuardFormChanges(note)
     val defaultTitle=word("${java.time.LocalDate.now(vm.repository.clock)} 小票整理 · ${selected.size} 组","${java.time.LocalDate.now(vm.repository.clock)} レシート整理・${selected.size} 組")
     PageDock("receipt-cloud-handoff") {
         if(ready)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {

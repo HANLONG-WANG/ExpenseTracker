@@ -22,6 +22,7 @@ import com.yohaku.expensetracker.ui.theme.*
     })}
     var estimate by rememberSaveable(s.book.id,d.id){mutableStateOf(d.accountAmount.isBlank())}
     var date by rememberSaveable(s.book.id,d.id){mutableStateOf(d.rateDate)}
+    GuardFormChanges(rate,estimate,date)
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val converted=runCatching{AmountExpression.money(d.amount,price).convert(target,rate.toBigDecimal().also{require(it.signum()>0)})}.getOrNull()
     YSheet(word("手动汇率","手動レート"),onClose) {

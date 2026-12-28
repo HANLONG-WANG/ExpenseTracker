@@ -67,6 +67,11 @@ internal class FinancialDraftSession(val vm:AppViewModel,val bookId:String,val c
             }
         }
     }
+    // A journey request may leave the book while the last automatic save is pending.
+    suspend fun readyToLeave():Boolean {
+        latestWrite?.join()
+        return consumed || generation==0 || savedGeneration==generation
+    }
     suspend fun flush()=writes.withLock{if(hasInput&&!consumed)store(payload())}
     private var initializing=false
     /** Derived defaults are part of the form, but only persist them once there is user input. */
@@ -189,9 +194,14 @@ private sealed interface DraftRowsRead {
             }
             SideEffect{session.updateBasis(basis);session.close=onClose;session.restart={attempt++}}
             val activity=LocalActivity.current
-            DisposableEffect(session){onDispose{
-                if(activity?.isChangingConfigurations!=true)session.announceOnClose()
-            }}
+            val edits=LocalPendingEdits.current
+            DisposableEffect(session,edits){
+                edits?.saving?.add(session)
+                onDispose{
+                    edits?.saving?.remove(session)
+                    if(activity?.isChangingConfigurations!=true)session.announceOnClose()
+                }
+            }
             CompositionLocalProvider(LocalFinancialDraft provides session,LocalFlowMenu provides {FinancialDraftMenu()}){content()}
         }
     }

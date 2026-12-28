@@ -84,7 +84,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
 }
 
 @Composable internal fun rememberPlan(vm:AppViewModel,s:BookSnapshot,trip:Trip?,date:String?,select:(String)->Unit,
-    tab:(String)->Unit,entry:()->Unit):PlanUi? {
+    tab:(String)->Unit,entry:(String?)->Unit):PlanUi? {
     if(trip==null)return null
     val (b,a)=trip
     val r=vm.travel
@@ -104,9 +104,10 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val favorites by remember(b,a){r.places.favorites(b,a)}.collectAsStateWithLifecycle(emptyList())
     val assets by remember(b,a){r.places.assets(b,a)}.collectAsStateWithLifecycle(emptyList())
     val photos by remember(b){r.places.assets(b,null)}.collectAsStateWithLifecycle(emptyList())
-    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(trip.defaultZone))).toString()
+    val local=state.plan.today(journeyNow(vm),trip.defaultZone)
+    val today=local.day.date
     val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
-    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
+    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,{entry(date?:today.takeIf{local.phase==Phase.TODAY})},rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())})
 }
@@ -117,6 +118,24 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         val page=route.substringBefore('|')
         val id=route.substringAfter('|')
         when(page){
+            "copy"->CopyTrip(vm,s,t,close=close)
+            "review"->Review()
+            "compare"->Compare()
+            "report"->Report()
+            "world"->World(s,vm,id,close)
+            "album"->Album()
+            "photo"->assets.find{it.id==id}?.let{PhotoEditor(it)}
+            "late"->Late(id)
+            "hotel"->p.orders.find{it.id==id}?.let{o->YSheet(o.title,close){
+                YText(o.address)
+                MapActions(vm,Endpoint(o.title,o.place,o.revision),trip=t)
+                YLink(word("查看订单","予約を見る"),{show("order",o.id)})
+            }}
+            "checklist"->Checklist()
+            "check"->CheckEditor(id)
+            "templates"->Templates(id.toBoolean())
+            "alerts"->AlertPage(id)
+            "calendar"->CalendarPage(id)
             "usage"->UsagePage(close)
             "region"->SearchPage(vm,s,t,map.near,close,viewport=map.region)
             "search"->SearchPage(vm,s,t,map.near,close,poi=id.ifEmpty{null})
@@ -152,7 +171,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "offline"->Offline()
             "versions"->Versions(false)
             "alt"->Versions(true)
-            "optimize"->Optimize()
+            "optimize"->Optimize(id=="rest")
             "files"->TripFileSheet(t,vm,close)
             "place"->place(id.substringBefore('/'))?.let{item->
                 YSheet(item.fields.name,close){
@@ -180,13 +199,16 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     }
 }
 
-@Composable internal fun PlanUi.Shortcuts(){
-    val ui=this
+@Composable internal fun PlanUi.QuickLinks(){
+    YLink(word("清单","リスト")+" ${prep.items.count{it.done}} / ${prep.items.size}",{show("checklist")},Modifier.testTag("trip-checklist"))
     FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
         YLink(travelText(R.string.travel_orders)+" "+p.orders.count{it.active},{show("orders")},Modifier.testTag("trip-orders"))
         YLink(travelText(R.string.travel_wallet)+" "+p.tickets.size,{show("tickets")},Modifier.testTag("trip-tickets"))
         YLink(travelText(R.string.travel_versions),{show("versions")},Modifier.testTag("plan-versions"))
     }
+}
+@Composable internal fun PlanUi.Shortcuts(){
+    val ui=this
     FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
         YLink(travelText(R.string.travel_weather),{show("weather")},Modifier.testTag("trip-weather"))
         YLink(travelText(R.string.travel_timetable),{show("transit")},Modifier.testTag("trip-transit"))
@@ -195,20 +217,6 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val outside=p.nodes.filter{n->n.date.isNotEmpty() && n.date !in t.reviewedStart..t.reviewedEnd && !n.system}
     if(outside.isNotEmpty())YDisclosureOutside(outside)
     val times=p.times(date)
-    val next=times.rows.firstOrNull{row->!row.stop.skipped && !row.stop.system && p.facts.none{it.node==row.stop.id && it.departure!=null}}
-    if(next!=null){
-        YListRow(label(date)+" · "+next.stop.title,value=next.begin?.clockAt(next.zone).orEmpty(),onClick={show("node",next.stop.id)})
-        TicketLink(next.stop)
-        if(date==LocalDate.now(vm.repository.clock.withZone(ZoneId.of(day.zone))).toString()){
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(9.dp)){
-                YLink(word("到达","到着"),{show("node",next.stop.id)})
-                YLink(word("临时加点","予定を追加"),{show("add",next.stop.id)})
-                YLink(word("调整余程","残りを調整"),{show("optimize")})
-                YLink(word("雨天方案","雨天プラン"),{show("alt")})
-            }
-            MapActions(vm,Endpoint(next.stop.title,next.stop.place,next.stop.revision),trip=t)
-        }
-    }
     val problems=times.issues.filter{it.warning}
     if(problems.isNotEmpty())YListRow(word("需要处理","要確認"),value=problems.size.toString(),note=problem(problems.first()),onClick={show("times")})
     YText(travelText(R.string.travel_plan_today),LocalYohaku.current.type.section)
@@ -232,8 +240,12 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     var expanded by rememberSaveable{mutableStateOf(false)}
     YDisclosure(travelText(R.string.travel_outside_dates),expanded,{expanded=!expanded},summary=nodes.size.toString()){
         nodes.forEach{n->
-            YListRow(n.title,note=listOfNotNull(n.date,n.time).joinToString(" · "),arrow=n.order!=null,
-                onClick=n.order?.let{id->{show("order",id)}})
+            YListRow(n.title,note=listOfNotNull(n.date,n.time).joinToString(" · "),arrow=n.order!=null||!p.locked(n),
+                onClick=when{
+                    n.order!=null->{ {show("order",n.order)} }
+                    !p.locked(n)->{ {picked.value=listOf(n.id);show("transfer","move")} }
+                    else->null
+                })
         }
     }
 }

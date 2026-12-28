@@ -56,6 +56,7 @@ private fun attachment(seed:StatementImportSeed,account:String?):ArrayList<Strin
     var account by rememberSaveable(s.book.id){mutableStateOf(seed?.accountId?:s.accounts.firstOrNull()?.id)}
     // OpenDocument grants survive activity recreation. Reopen each URI before enabling submission.
     var files by rememberSaveable(s.book.id){mutableStateOf(arrayListOf<Uri>())}
+    com.yohaku.expensetracker.ui.features.GuardFormChanges(title,request,files,attached,byDate,byAccount,from,through,account)
     val resolver=androidx.compose.ui.platform.LocalContext.current.contentResolver
     var unreadable by remember(files){mutableStateOf<Set<Uri>?>(null)}
     LaunchedEffect(files) {

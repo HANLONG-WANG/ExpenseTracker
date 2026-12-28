@@ -41,7 +41,7 @@ internal val ticketTypes=listOf("QR","BOARDING","PDF","PHOTO","SCREEN","EMAIL","
 internal fun PlanUi.ticketTime(t:Ticket):Long?=t.start?.instant?.toEpochMilli()?:p.orders.firstOrNull{it.id==t.order}?.let{o->
     (o.start?:o.stay?.checkIn?:o.segments.firstOrNull{t.segments.isEmpty()||it.id in t.segments}?.depart)?.instant?.toEpochMilli()
 }
-internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant?.toEpochMilli()?:Long.MAX_VALUE)<now)"EXPIRED" else t.state
+internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant?.toEpochMilli()?:Long.MAX_VALUE)<=now)"EXPIRED" else t.state
 @Composable internal fun PlanUi.TicketLink(n:Stop){
     val order=n.order?:p.moves.find{it.active && it.to==n.id}?.order?:return
     p.tickets.filter{it.order==order && (it.segments.isEmpty()||n.segment==null||n.segment in it.segments)}.forEach{ticket->

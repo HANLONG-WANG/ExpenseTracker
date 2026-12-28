@@ -14,3 +14,12 @@ val MIGRATION_59_60=object:Migration(59,60){
             PRIMARY KEY(bookId,revisionId),FOREIGN KEY(bookId,revisionId) REFERENCES travel_place_revision(bookId,id) ON DELETE CASCADE)""")
     }
 }
+
+val MIGRATION_60_61=object:Migration(60,61){
+    override fun migrate(db:SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE trip_preparation (bookId TEXT NOT NULL, activityId TEXT NOT NULL, payload TEXT NOT NULL,
+            PRIMARY KEY(bookId,activityId), FOREIGN KEY(bookId,activityId) REFERENCES trip(bookId,activityId) ON DELETE CASCADE)""")
+        db.execSQL("""CREATE TABLE travel_check_template (bookId TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+            packing INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(bookId,id), FOREIGN KEY(bookId) REFERENCES books(id) ON DELETE CASCADE)""")
+    }
+}

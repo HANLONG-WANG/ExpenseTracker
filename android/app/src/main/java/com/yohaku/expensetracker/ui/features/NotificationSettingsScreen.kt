@@ -97,6 +97,7 @@ import java.time.ZoneId
 @Composable private fun DayChips(id:String,days:List<Int>,onChange:(Int,Boolean)->Unit) {
     var custom by rememberSaveable(id){mutableStateOf(false)}
     var text by rememberSaveable(id){mutableStateOf("")}
+    GuardUnsavedChanges(text.isNotBlank())
     val count=days.distinct().size
     val full=count>=MAX_REMINDER_DAYS
     FlowRow(Modifier.fillMaxWidth().padding(bottom=8.dp).testTag("reminder-days-$id"),horizontalArrangement=Arrangement.spacedBy(8.dp)) {

@@ -107,7 +107,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var incomeAccount by rememberSaveable{mutableStateOf<String?>(null)}
     var incomeArriving by rememberSaveable{mutableStateOf(false)}
     val financialPages=rememberSaveableStateHolder()
-    val activityPages=rememberSaveableStateHolder()
+    val pendingEdits=remember{PendingEdits()}
+    var journeyPage by rememberSaveable{mutableIntStateOf(0)}
+    val activityPages=key(journeyPage){rememberSaveableStateHolder()}
     val activityReviews=remember(vm){mutableMapOf<String,FormReview>()}
     val savedStatementVisits=remember(vm){mutableSetOf<Pair<String,Long>>()}
     var editAccountId by rememberSaveable{mutableStateOf<String?>(null)}
@@ -127,7 +129,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val rows by remember(book.id){vm.travel.dao.guestSlots(book.id)}.collectAsStateWithLifecycle(emptyList())
             remember(rows){rows.associateBy{"guest:"+it.id}}
         }
-        CompositionLocalProvider(LocalGuestSlots provides slots,LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
+        CompositionLocalProvider(LocalPendingEdits provides pendingEdits,LocalGuestSlots provides slots,LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
         val currentHaptics by rememberUpdatedState(LocalHaptics.current)
         LaunchedEffect(vm){vm.haptics.collect{currentHaptics.perform(it)}}
         val restored=backupResult?.startsWith("恢复完成，")==true
@@ -157,6 +159,10 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
         else if(book?.initialized!=true) Setup(vm,snapshot,firstSetup ?: SetupDraft())
         else {
             val openEntry=draft!=null && route in listOf("entry","category-picker")
+            // A picker can temporarily replace the entry sheet. Keep unsynced allocation
+            // input protected until its editor returns or the entry session ends.
+            var pendingAllocation by rememberSaveable(draft?.mediaSession,draft?.travelPayment?.trip){mutableStateOf(false)}
+            GuardUnsavedChanges(openEntry && pendingAllocation)
             val returnPage=if(openEntry)entryReturnRoute else route
             val baseRoute=if(returnPage=="detail")detailReturnRoute else returnPage
             var managedAccountId by rememberSaveable(book.id){mutableStateOf<String?>(null)}
@@ -345,9 +351,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             val trip=trips.find{it.enabled && it.activityId==tripId &&
                 snapshot.features?.activityMode==true && snapshot.availableActivities.any{a->a.id==tripId}}
-            var selectedTravelDay by rememberSaveable(book.id,tripId){mutableStateOf<String?>(null)}
+            var selectedTravelDay by rememberSaveable(book.id,tripId,trip?.tripUuid){mutableStateOf<String?>(null)}
             val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
-            var tripTab by rememberSaveable(book.id,tripId){mutableStateOf("overview")}
+            var tripTab by rememberSaveable(book.id,tripId,trip?.tripUuid){mutableStateOf("overview")}
             var adding by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf(false)}
             val tripPages=key(book.id,trip?.tripUuid){rememberSaveableStateHolder()}
             val groupScroll=rememberSaveable(if(placesPage)"life" else pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
@@ -384,8 +390,15 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
                 val plan=key(trip?.tripUuid){rememberPlan(vm,snapshot,trip,travelDay,{selectedTravelDay=it},{tripTab=it}){
-                    if(trip!=null)requestEntry(activityId=trip.activityId,date=travelDay)
+                    if(trip!=null)requestEntry(activityId=trip.activityId,date=it)
                 }}
+                JourneyNavigation(vm,snapshot,plan,openEntry,{
+                    sheet=null;adding=false;journeyPage++;activityReviews.clear()
+                    managedAccountId=null;recurringRuleReview=null
+                    vm.dismissOccurrenceConfirmation()
+                    vm.occurrenceLinkReview.value=null
+                    vm.statementUpload.value=null
+                }){id,d->requestEntry(activityId=id,date=d)}
                 if(plan!=null){
                     plan.record={openRecord(it)}
                     plan.begin={draft->
@@ -447,7 +460,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "home"->{
                             var attempt by remember{mutableIntStateOf(0)}
                             val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt)
-                            TripHomeCard(snapshot,vm,trips){requestEntry(activityId=it)}
+                            TripHomeCard(snapshot,vm,trips){id,d->requestEntry(activityId=id,date=d)}
                             HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{openRecord(it)},today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},
                                 onFill={vm.openRecurrence.value=it.recurrenceId;recurringInitialMonth=it.scheduledDate.take(7);vm.navigate("recurring")},onConfirm={vm.previewOccurrence(snapshot,it)},
                                 onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},
@@ -529,7 +542,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     else if(activeDraft.kind==EntryKind.REFUND){TravelEntryOptions(snapshot,activeDraft,vm);RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm),onTrash={vm.navigate("trash")})}
                     else if(route=="category-picker")categoryState.SaveableStateProvider(activeDraft.kind.name){CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})}
                     else entryForms.SaveableStateProvider("entry") {
-                        TravelEntryOptions(snapshot,activeDraft,vm)
+                        TravelEntryOptions(snapshot,activeDraft,vm){pendingAllocation=it}
                         EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
                     }
                 }

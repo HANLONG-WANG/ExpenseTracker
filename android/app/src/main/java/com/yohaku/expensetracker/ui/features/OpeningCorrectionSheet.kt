@@ -73,6 +73,7 @@ import java.time.YearMonth
     val busy by vm.busy.collectAsStateWithLifecycle()
     val targets=remember(key){FormTargets()}
     var raw by rememberSaveable(key){mutableStateOf(check.expected?.let{Money(c,it).decimal.toPlainString()}.orEmpty())}
+    GuardFormChanges(raw)
     val target=raw.toBigDecimalOrNull()?.let{runCatching{Money.parse(raw,c).minor}.getOrNull()}?.takeIf{it>=0}
     val options=target?.takeIf{it>0}?.let{runCatching{f.openingTargets(account,plan,bill,it)}.getOrNull()}
     var goal by remember(key,account.openingMinor,options){mutableStateOf(options?.singleOrNull())}

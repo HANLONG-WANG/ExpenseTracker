@@ -43,7 +43,7 @@ import kotlinx.serialization.encodeToString
     val b=s.book.id
     val local by remember(b){vm.travel.places.library(b)}.collectAsStateWithLifecycle(emptyList())
     val tags by remember(b,trip){vm.travel.places.tags(b,trip?.activityId.orEmpty())}.collectAsStateWithLifecycle(emptyList())
-    val f=fields{this["radius"]="500";this["type"]="";this["group"]="";this["distance"]="1"}
+    val f=fields(editing=false){this["radius"]="500";this["type"]="";this["group"]="";this["distance"]="1"}
     var center by remember{mutableStateOf(initial)}
     var bounds by remember{mutableStateOf(viewport)}
     var uncertainty by remember{mutableStateOf<Int?>(null)}

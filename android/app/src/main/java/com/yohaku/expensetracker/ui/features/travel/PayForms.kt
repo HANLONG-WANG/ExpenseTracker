@@ -206,6 +206,7 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
             val e=s.eventById.getValue(requireNotNull(source.eventId))
             var draft by remember(e,t.activityId){mutableStateOf(s.editingEntryDraft(e).copy(activityId=t.activityId,
                 reserveId=null,reserveAmount="",occurrenceId=null,treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))}
+            GuardFormChanges(draft.moveParties)
             val needsChoice=source.parts.any{it.party!="ME"}
             if(needsChoice)MoveSplitOptions(s,draft,available){draft=it}
             YButton(word("预览转入本活动","このシーンへの移動を確認"),{vm.execute{

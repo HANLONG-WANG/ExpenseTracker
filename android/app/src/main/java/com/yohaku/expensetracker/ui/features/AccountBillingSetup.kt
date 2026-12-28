@@ -186,6 +186,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     val selected=if(!shared)emptyList() else modes.map{FinanceMode.valueOf(it)}
     var openingMode by rememberSaveable(type){mutableStateOf(if(cards)FinanceMode.SINGLE else FinanceMode.CREDIT_LINE)}
     val hasOpening=opening.toBigDecimalOrNull()?.signum()==1
+    GuardFormChanges(shared.toString(),raw,limit,amount,pay,openingPlan.name,modes.toString(),definitions,openingMode.name)
     val combined=guidePool&&hasOpening || shared || cards&&limit.isNotBlank() || first&&hasOpening
     var review by remember(name,type,currency,opening,date,cardDefault,reminder,shared,raw,limit,amount,pay,first,modes,definitions,openingMode,guidePool){mutableStateOf<AccountInitializationReview?>(null)}
     var checks by remember(review){mutableStateOf(emptySet<String>())}

@@ -35,6 +35,7 @@ import java.time.LocalDate
     val context=LocalContext.current
     var paste by rememberSaveable{mutableStateOf(false)}
     var text by rememberSaveable{mutableStateOf("")}
+    GuardUnsavedChanges(paste && text.isNotBlank())
     val input=vm.inbox
     val files=rememberLauncherForActivityResult(OpenMultipleDocuments()){if(it.isNotEmpty())input.submit(context,it,target=target)}
     val photos=rememberLauncherForActivityResult(PickMultipleVisualMedia()){if(it.isNotEmpty())input.submit(context,it,target=target)}

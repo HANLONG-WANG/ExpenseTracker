@@ -131,7 +131,7 @@ class ReminderReceiver:BroadcastReceiver() {
         val pending=goAsync()
         val app=context.applicationContext as YohakuApplication
         CoroutineScope(Dispatchers.IO).launch {
-            try {app.reminders.rebuildSafely(true)}finally{pending.finish()}
+            try {app.reminders.rebuildSafely(true);app.journey.rebuild()}finally{pending.finish()}
         }
     }
 }

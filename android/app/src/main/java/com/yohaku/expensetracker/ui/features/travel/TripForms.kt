@@ -55,6 +55,7 @@ internal val settingsSaver=Saver<TripSettings,String>(save={Json.encodeToString(
     var lon by rememberSaveable{mutableStateOf("")}
     var error by rememberSaveable{mutableStateOf(false)}
     var pointCity by rememberSaveable{mutableStateOf<String?>(null)}
+    GuardFormChanges(country,region,tz,lat,lon)
     YSheet(travelText(R.string.travel_city),dismiss) {
         YField(word("城市","都市"),name,{name=it},inputTag="city-name")
         val directory=remember(cities,b){(cities+Cities.catalog(b)).distinctBy{it.id}}
@@ -65,6 +66,7 @@ internal val settingsSaver=Saver<TripSettings,String>(save={Json.encodeToString(
         cities.find{it.id==pointCity}?.let{c->
             var x by rememberSaveable{mutableStateOf("")}
             var y by rememberSaveable{mutableStateOf("")}
+            GuardFormChanges(x,y)
             YSheet(c.name,{pointCity=null}){
                 YField(word("自有纬度","自分の緯度"),x,{x=it})
                 YField(word("自有经度","自分の経度"),y,{y=it})
@@ -192,6 +194,10 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         if(action==TripAction.SAVE)initial=details?.settings()?:TripSettings(friends=s.participants.filter{it.activityId==a.id}.map{it.friendId})
         else review=travel.preview(a.bookId,a.id,action)
     }
+    val app=androidx.compose.ui.platform.LocalContext.current.applicationContext as com.yohaku.expensetracker.YohakuApplication
+    val calendar=app.journey.calendar
+    val links=details?.trip?.let{calendar.bound(it)}.orEmpty()
+    var removed by remember{mutableStateOf(setOf<com.yohaku.expensetracker.platform.CalendarLink>())}
     val purge=action==TripAction.PURGE
     val title=when(action){
         TripAction.CLOSE->travelText(R.string.travel_close)
@@ -205,14 +211,29 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
     val value=review
     var draft by rememberSaveable(stateSaver=settingsSaver){mutableStateOf(TripSettings())}
     var editing by rememberSaveable{mutableStateOf(false)}
+    val changed=editing && draft!=initial
+    GuardUnsavedChanges(changed)
     if(initial!=null && value==null) {
         val start=initial?:return
         val v=if(editing)draft else start
-        ActivityDraftSheet(title,v!=start,busy,close) {
+        ActivityDraftSheet(title,changed,busy,close) {
             if(details?.trip?.reviewedStart?.let{it!=a.startDate}==true)YToggle(word("按天平移自由安排","自由な予定を日数に合わせて移動"),v.shift,{draft=v.copy(shift=it);editing=true})
             if(details?.trip?.departed==true && LocalDate.parse(a.startDate)>LocalDate.now(vm.repository.clock.withZone(ZoneId.of(v.zone))))
                 YToggle(word("确认重新出发并保留旧版","旧版を残して再出発"),v.restart,{draft=v.copy(restart=it);editing=true})
             TripFields(s,vm,v,details){draft=it;editing=true}
+            LocalPlan.current?.PrepLinks()
+            val manager=android.appwidget.AppWidgetManager.getInstance(app)
+            val provider=android.content.ComponentName(app,com.yohaku.expensetracker.platform.JourneyWidget::class.java)
+            var widget by rememberSaveable{mutableStateOf(false)}
+            YLink(word("桌面小组件","ウィジェット"),{widget=true})
+            if(widget)YSheet(word("今日旅行","今日の旅"),{widget=false}){
+                val count=manager.getAppWidgetIds(provider).size
+                YText(word("已添加 $count 个 · 跟随当前账本的首页旅行，显示名称、下一站和时间。","追加済み $count 件 · 現在の帳簿で選択した旅の名前、次の予定、時刻を表示します。"))
+                if(manager.isRequestPinAppWidgetSupported)YButton(word("添加到桌面","ホーム画面に追加"),{
+                    manager.requestPinAppWidget(provider,null,null);widget=false
+                },primary=true)
+                else YText(word("从桌面小组件列表添加","ホームのウィジェット一覧から追加"))
+            }
             var usage by remember{mutableStateOf(false)}
             YLink(travelText(R.string.travel_usage),{usage=true})
             if(usage)UsagePage{usage=false}
@@ -230,6 +251,18 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
     YSheet(title,back,danger=purge) {
         YText(a.name,LocalYohaku.current.type.section)
         val old=value.current
+        if(action!=TripAction.SAVE&&old!=null){
+            val prep by produceState<Preparation?>(null,old.trip){this.value=travel.dao.preparation(a.bookId,a.id)?.read()}
+            YText(word("停用旅行提醒，撤下桌面组件内容。清单 ${prep?.items?.size?:0} 项。","旅の通知を止め、ウィジェットの内容を非表示にします。リスト ${prep?.items?.size?:0} 件。"))
+            if(links.isNotEmpty()){
+                YText(word("仅移除勾选的日历事件，未选事件保留。外部改动需要先核对。","選択した予定のみ端末から削除します。外部の変更は先に確認してください。"))
+                for(link in links){
+                    val name=link.base.title+" · "+calendarMoment(link.base.start,link.base.zone)
+                    YToggle(name,link in removed,{removed=if(it)removed+link else removed-link})
+                }
+            }
+            if(purge)YText(word("永久删除清单和提醒设置，保留账本模板。","リストと通知設定を完全に削除し、帳簿のテンプレートは残します。"))
+        }
         if(value.datesChanged&&old!=null)YText("${old.trip.reviewedStart} – ${old.trip.reviewedEnd} →")
         YText("${a.startDate} – ${a.endDate}",number=true)
         if(value.datesChanged && value.settings?.shift==true)YText(word("只平移自由安排。订单与到访保留原日。","自由な予定のみ移動します。予約と訪問は元の日付に残します。"))
@@ -276,7 +309,13 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         }
         YButton(if(purge&&!final)word("继续清理","削除へ進む")else if(action==TripAction.SAVE)word("保存","保存")else title,{
             if(purge&&!final)final=true else vm.execute(onSuccess=close){
+                val rows=removed.associateWith{link->
+                    val row=calendar.preview(old!!.trip,link.calendar,link.key,null)
+                    require(row.link==link&&row.action=="REMOVE"){"请先核对系统日历 / カレンダーを先に確認してください"}
+                    row
+                }
                 check(travel.commit(value)){"资料已变化，请重新核对 / 情報が変更されました。確認し直してください"}
+                for((link,row) in rows)calendar.apply(old!!.trip,link.calendar,link.key,row)
             }
         },Modifier.testTag(if(final)"trip-final" else "trip-confirm"),primary=true,danger=purge,enabled=!busy)
         YButton(word("取消","キャンセル"),back)

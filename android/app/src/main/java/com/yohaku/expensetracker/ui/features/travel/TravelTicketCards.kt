@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 }
 
 @Composable internal fun TravelDraft(title:String,changed:Boolean,busy:Boolean,close:()->Unit,content:@Composable ColumnScope.()->Unit){
+    GuardUnsavedChanges(changed)
     var leaving by rememberSaveable{mutableStateOf(false)}
     TravelPage(title,{if(!busy){if(changed)leaving=true else close()}},content=content)
     if(leaving)YSheet(word("放弃未保存的修改？","未保存の変更を破棄しますか？"),{leaving=false},danger=true){

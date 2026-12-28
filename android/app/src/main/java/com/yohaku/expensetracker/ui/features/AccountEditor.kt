@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.first
     var saving by remember(original?.id){mutableStateOf(false)}
     var reminderChange by rememberSaveable(original?.id){mutableStateOf<Boolean?>(null)}
     var cardDefault by rememberSaveable(original?.id){mutableStateOf(original?.defaultCardPayment?:"SINGLE")}
+    GuardFormChanges(name,type.name,currency.name,opening,date,cardDefault,(reminderChange?:original?.statementReminderEnabled?:true).toString())
     var hasHistory by remember(original?.id){mutableStateOf(original!=null)}
     val targets=remember{FormTargets()}
     val gaps=listOfNotNull(FormGap("name",word("账户名称","口座名")).takeIf{name.isBlank()},

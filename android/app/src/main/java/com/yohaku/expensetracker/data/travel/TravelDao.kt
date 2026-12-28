@@ -5,6 +5,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TravelDao {
+    @Query("SELECT * FROM trip_preparation WHERE bookId=:b AND activityId=:a") suspend fun preparation(b:String,a:String):PrepRow?
+    @Upsert suspend fun save(row:PrepRow)
+    @Query("SELECT * FROM travel_check_template WHERE bookId=:b ORDER BY name") fun templates(b:String):Flow<List<CheckTemplate>>
+    @Upsert suspend fun save(row:CheckTemplate)
+    @Delete suspend fun remove(row:CheckTemplate)
+    @Query("SELECT * FROM trip_visit WHERE bookId=:b ORDER BY date DESC") fun history(b:String):Flow<List<Visit>>
+    @Update suspend fun update(asset:Asset)
     @Query("SELECT * FROM trip WHERE bookId=:b") fun observeTrips(b:String):Flow<List<Trip>>
     @Query("SELECT * FROM trip WHERE bookId=:b AND activityId=:a") suspend fun trip(b:String,a:String):Trip?
     @Upsert suspend fun save(trip:Trip)

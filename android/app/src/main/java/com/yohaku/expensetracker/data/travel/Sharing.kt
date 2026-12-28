@@ -170,7 +170,9 @@ suspend fun TravelRepository.connectFunds(t:Trip,part:String,reserveId:String?,o
 }
 
 internal suspend fun TravelRepository.freezeDay(t:Trip,plan:Itinerary,accounts:TripAccounts):TripAccounts {
-    val today=LocalDate.now(ledger.clock.withZone(ZoneId.of(t.defaultZone))).toString()
+    val local=plan.today(ledger.clock.instant(),t.defaultZone)
+    if(local.phase!=Phase.TODAY)return accounts
+    val today=local.day.date
     if(plan.days.none{it.date==today})return accounts
     val missing=listOf("PAID","MINE","GROUP").filter{mode->accounts.openings.none{it.date==today&&it.basis==mode}}
     if(missing.isEmpty())return accounts

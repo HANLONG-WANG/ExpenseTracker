@@ -8,8 +8,10 @@ internal suspend fun YohakuDatabase.verifyTravel() {
     val dao=travelDao()
     for(book in dao().books().first()) {
         dao.cities(book.id).first().forEach { it.validate() }
+        dao.templates(book.id).first().forEach{row->row.items().forEach{it.validate();require(!it.done && it.due==null && it.order==null)}}
         for(root in dao.observeTrips(book.id).first()) {
             val (b,a)=root
+            dao.preparation(b,a)?.read()?.validate()
             val activity=dao().activity(b,a)!!
             require(!root.enabled || (root.reviewedStart==activity.startDate && root.reviewedEnd==activity.endDate))
             val members=dao.members(b,a)

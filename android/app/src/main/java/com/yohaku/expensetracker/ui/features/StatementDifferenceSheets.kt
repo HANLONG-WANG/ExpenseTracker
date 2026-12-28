@@ -101,6 +101,7 @@ private const val PICK_PENDING="pending:"
     var limit by rememberSaveable(p.batch.id,row.row_id){mutableIntStateOf(5)}
     val knownPosted=row.posted_date?:row.date.takeIf{p.file.date_basis=="posted_date"}
     var posted by rememberSaveable(p.batch.id,row.row_id){mutableStateOf(knownPosted?:row.occurred_date?:row.date)}
+    GuardFormChanges(selected,note,posted)
     var dateOwner by remember{mutableStateOf<YDateSelection?>(null)}
     if(candidates.isEmpty()&&pending.postings.isEmpty()&&pending.repayments.isEmpty())YText(word("账本里没有可对应的记录","帳簿に対応する記録がありません"),14,Modifier.testTag("statement-no-candidate"),color=t.muted)
     // Records still waiting to be booked belong to the same question, so they share the list.
@@ -157,6 +158,7 @@ private const val PICK_PENDING="pending:"
     val knownPosted=row.posted_date?:row.date.takeIf{file.date_basis=="posted_date"}
     var occurred by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.occurredDate?:knownOccurred?:knownPosted?:row.date)}
     var posted by rememberSaveable(row.row_id){mutableStateOf(previous?.seed?.postedDate?:knownPosted?:row.occurred_date?:row.date)}
+    GuardFormChanges(kind,original,debtAccount,occurred,posted)
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val targets=remember(row.row_id){FormTargets()}
     val options=buildList<EntryKind> {
@@ -237,6 +239,7 @@ private const val PICK_PENDING="pending:"
     var periods by rememberSaveable(row.row_id,kind){mutableStateOf((previous?.periods?:row.payment?.installment_count)?.toString().orEmpty())}
     var paymentMonth by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.paymentMonth.orEmpty())}
     var fee by rememberSaveable(row.row_id,kind){mutableStateOf(saved?.fee.orEmpty())}
+    GuardFormChanges(selectedBill,typedMerchant,chosenCategory,baseAmount,method,periods,paymentMonth,fee)
     val suggested=word("建议","候補")
     val linkedId=when {
         typedMerchant!=null->null

@@ -165,18 +165,15 @@ class TravelRepository(internal val ledger:LedgerRepository) {
         ledger.syncMembers(trip,historical,input.guests)
         ledger.syncDays(trip,input.shift)
         if(old!=null && planChanged)ledger.remapPlan(old,trip,input.shift)
-        if(!trip.activeOn(activity,ledger.clock))dao.resetHome(b,a)
+        if(!active(trip,activity))dao.resetHome(b,a)
     }
 
     suspend fun selectHome(b:String,a:String,mode:Boolean)=db.withTransaction {
         val old=dao.home(b).first()
-        require(ledger.dao.features(b)?.activityMode==true && dao.trip(b,a)?.activeOn(ledger.dao.activity(b,a)!!,ledger.clock)==true)
+        require(ledger.dao.features(b)?.activityMode==true && active(requireNotNull(dao.trip(b,a)),ledger.dao.activity(b,a)!!))
         dao.save(TripHome(b,a,if(mode)"TRAVEL" else "NORMAL",(old?.rev?:0)+1))
     }
 }
-
-fun Trip.activeOn(activity:ActivityEntity,clock:Clock):Boolean = enabled && !activity.ended && activity.deletedAt==null &&
-    LocalDate.now(clock.withZone(ZoneId.of(defaultZone))).toString() in activity.startDate..activity.endDate
 
 /** Also used after a v2/v3 inverse wrote the original ledger tables directly. */
 internal suspend fun LedgerRepository.syncTravel(b:String,a:String,shift:Boolean=false) {
@@ -190,7 +187,7 @@ internal suspend fun LedgerRepository.syncTravel(b:String,a:String,shift:Boolean
     dao.save(next)
     syncMembers(next)
     if(changed){syncDays(next,shift);remapPlan(trip,next,shift)}
-    if(!next.activeOn(activity,clock))dao.resetHome(b,a)
+    if(!TravelRepository(this).active(next,activity))dao.resetHome(b,a)
 }
 
 private suspend fun LedgerRepository.syncMembers(t:Trip,history:List<String> = emptyList(),guests:Int?=null) {
@@ -238,3 +235,6 @@ private suspend fun LedgerRepository.syncDays(t:Trip,shift:Boolean=false) {
     }
     for(date in dates.dates())if(date.toString() !in old)travel.save(TripDay(b,a,date.toString(),t.defaultZone))
 }
+
+internal suspend fun TravelRepository.active(t:Trip,a:ActivityEntity)=t.enabled&&!a.ended&&a.deletedAt==null&&
+    readWork(t).today(ledger.clock.instant(),t.defaultZone).phase==Phase.TODAY

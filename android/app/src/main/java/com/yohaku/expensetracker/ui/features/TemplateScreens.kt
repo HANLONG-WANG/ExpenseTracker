@@ -74,6 +74,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun SaveTemplateSheet(s:BookSnapshot,d:EntryDraft,vm:AppViewModel,onClose:()->Unit) {
     var name by rememberSaveable(d.mediaSession){mutableStateOf(d.merchant.ifBlank{s.categories.firstOrNull{it.id==d.categoryId}?.name.orEmpty()})}
     var includeAmount by rememberSaveable(d.mediaSession){mutableStateOf(false)}
+    GuardFormChanges(name,includeAmount)
     val busy by vm.busy.collectAsStateWithLifecycle()
     // A template keeps the amount in the account's currency; without one there is nothing to offer.
     val currency=Currency.valueOf(s.accounts.first{it.id==d.accountId}.currency)
@@ -90,14 +91,22 @@ import com.yohaku.expensetracker.ui.theme.*
     }
 }
 
-@Composable private fun TemplateEditor(s:BookSnapshot,t:EntryTemplateEntity?,vm:AppViewModel,onDelete:()->Unit,onClose:()->Unit) {
-    var name by rememberSaveable(t?.id){mutableStateOf(t?.name.orEmpty())}
-    val saver=remember(vm){androidx.compose.runtime.saveable.Saver<EntryDraft,String>(
+@Composable internal fun entryFieldsSaver(vm:AppViewModel)=remember(vm){androidx.compose.runtime.saveable.Saver<EntryDraft,String>(
         save={vm.repository.json.encodeToString(EntryDraft.serializer(),it)},
         restore={vm.repository.json.decodeFromString<EntryDraft>(it)})}
-    var d by rememberSaveable(s.book.id,t?.id,stateSaver=saver){mutableStateOf(EntryDraft(kind=t?.kind?.let{EntryKind.valueOf(it)}?:EntryKind.EXPENSE,categoryId=t?.categoryId,
+
+@Composable internal fun GuardFixedFields(s:BookSnapshot,d:EntryDraft){
+    GuardUnsavedChanges(!merchantFieldsUnchanged(d.merchantFields(),d.merchantBaseline?:MerchantBaseline("",null),s.merchants))
+    GuardFormChanges(d.note,d.cardPaymentChoice,d.cardPaymentPeriods)
+}
+
+@Composable private fun TemplateEditor(s:BookSnapshot,t:EntryTemplateEntity?,vm:AppViewModel,onDelete:()->Unit,onClose:()->Unit) {
+    var name by rememberSaveable(t?.id){mutableStateOf(t?.name.orEmpty())}
+    var d by rememberSaveable(s.book.id,t?.id,stateSaver=entryFieldsSaver(vm)){mutableStateOf(EntryDraft(kind=t?.kind?.let{EntryKind.valueOf(it)}?:EntryKind.EXPENSE,categoryId=t?.categoryId,
         accountId=t?.accountId?:s.defaultEntryAccount(EntryKind.EXPENSE),amount=t?.amountMinor?.let{Money(Currency.valueOf(t.currency),it).decimal.toPlainString()}.orEmpty(),
         merchant=t?.merchant.orEmpty(),merchantId=t?.merchantId,merchantBaseline=t?.let{MerchantBaseline(it.merchant,it.merchantId)},note=t?.note.orEmpty(),budgetExcluded=t?.budgetExcluded?:false,cardPaymentChoice=t?.cardPaymentChoice,cardPaymentPeriods=t?.cardPaymentPeriods?.toString().orEmpty(),activityId=t?.activityId))}
+    GuardFormChanges(name,d.kind,d.categoryId,d.accountId,d.amount,d.activityId,d.budgetExcluded)
+    GuardFixedFields(s,d)
     LaunchedEffect(t?.merchant,t?.merchantId,s.merchants){if(t!=null)d=d.syncMerchantFields(MerchantBaseline(t.merchant,t.merchantId),s.merchants).clearMissingMerchant(s.merchants)}
     val account=s.accounts.firstOrNull{it.id==d.accountId}
     val busy by vm.busy.collectAsStateWithLifecycle()

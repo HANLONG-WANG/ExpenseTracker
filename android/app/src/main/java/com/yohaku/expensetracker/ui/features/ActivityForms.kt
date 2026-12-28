@@ -57,7 +57,10 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
 @Composable private fun draftChanged(fields:List<String>,amounts:Map<String,String> = emptyMap()):Boolean {
     val initialFields=rememberSaveable{ArrayList(fields)}
     val initialAmounts=rememberSaveable(saver=amountMapSaver){amounts}
-    return fields!=initialFields||amounts!=initialAmounts
+    // The editor survives while a confirmation or a friend picker replaces its sheet.
+    val changed=fields!=initialFields||amounts!=initialAmounts
+    GuardUnsavedChanges(changed)
+    return changed
 }
 
 @Composable internal fun ActivityDraftSheet(title:String,changed:Boolean,busy:Boolean,onDismiss:()->Unit,
@@ -156,6 +159,11 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             YDateFields(listOf(YDateField("start",word("开始日期","開始日"),start,upcoming=true),YDateField("end",word("结束日期","終了日"),end,upcoming=true)),dateOwner,{dateOwner=it},{id,value->
                 if(id=="start"){start=value;if(end<value)end=value} else {end=value;if(start>value)start=value}
             })
+            if(travel&&old==null){
+                var copying by rememberSaveable{mutableStateOf(false)}
+                YLink(word("从以前的旅行复制","以前の旅をコピー"),{copying=true})
+                if(copying)CopyTrip(vm,s,null,onCreated=onDismiss){copying=false}
+            }
             if(travel)TripFields(s,vm,settings){settings=it}
             Column(targets.at("total")) {
                 YField(word("总预算","総予算")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="activity-budget")
@@ -273,7 +281,9 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     val available=s.friends.filter{it.active&&it.id !in members}
     var selected by rememberSaveable{mutableStateOf(emptyList<String>())}
     var name by rememberSaveable{mutableStateOf("")}
-    ActivityDraftSheet(word("添加朋友","友達を追加"),selected.isNotEmpty()||name.isNotEmpty(),busy,onDismiss) {
+    val changed=selected.isNotEmpty()||name.isNotEmpty()
+    GuardUnsavedChanges(changed)
+    ActivityDraftSheet(word("添加朋友","友達を追加"),changed,busy,onDismiss) {
         if(available.isNotEmpty())FlowRow(horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
             available.forEach{f->YToggleChip(f.name,f.id in selected,{selected=if(f.id in selected)selected-f.id else selected+f.id},Modifier.testTag("friend-choice-${f.id}"),avatar=true)}
         }

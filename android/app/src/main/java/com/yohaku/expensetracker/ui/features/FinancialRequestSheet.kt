@@ -82,6 +82,7 @@ import java.time.YearMonth
     val amount={n:Long?->n?.let{Money(currency,it).display()}?:"—"}
     val currentReview=review
     val changed=v!=seed||raw!=seedAmount
+    GuardUnsavedChanges(changed)
     var abandoning by remember(id){mutableStateOf(false)}
     fun reset(){v=seed;raw=seedAmount;editing=false}
     fun close(){when{

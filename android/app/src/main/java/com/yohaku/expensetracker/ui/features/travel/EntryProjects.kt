@@ -42,7 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     ui.Sheets()
 }
 
-@Composable internal fun TravelEntryOptions(s:BookSnapshot,d:EntryDraft,vm:AppViewModel){
+@Composable internal fun TravelEntryOptions(s:BookSnapshot,d:EntryDraft,vm:AppViewModel,onPending:(Boolean)->Unit={}){
     if(d.kind!=EntryKind.EXPENSE&&d.kind!=EntryKind.REFUND)return
     val a=if(d.kind==EntryKind.REFUND)s.activityByEvent[d.originalEventId]else d.activityId
     val active=activeTrip(s,a,vm)
@@ -96,25 +96,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         val request=if(lines.isEmpty())null else PaymentRequest(trip.tripUuid,trip.activityId,trip.revision,lines,charge?.followShares==true)
         change(d.copy(travelPayment=request))
     }
+    // Valid allocations already live in EntryDraft. Only raw input that cannot
+    // be recovered from the draft needs a separate discard confirmation.
+    var pending=false
+    SideEffect{onPending(pending)}
+    fun Fields.orderMinor(code:String)=runCatching{money("order",code)?.minor}.getOrNull()
     if(charge!=null&&charge.lines.size>1){
         val unit=amount?.currency?:d.originalCurrency?:Currency.valueOf(s.book.currency)
         charge.lines.forEach{part->
             val item=items.find{it.second.id==part.portion}
             YStatusLine(item?.first?.title?:word("项目已变更","項目が変更されました"),word("解除","解除"),{update(charge.lines-part)})
             val code=item?.first?.amount?.currency?:return@forEach
-            val f=fields(part.portion,unit.name){
+            val f=fields(part.portion,unit.name,code,editing=false){
                 this["paid"]=Money(unit,part.original).decimal.toPlainString()
                 this["order"]=TravelPrice(part.order,code).input()
             }
+            fun paidMinor()=runCatching{Money.parse(f["paid"],unit).minor}.getOrNull()
+            if(paidMinor()!=part.original || unit.name!=code&&f.orderMinor(code)!=part.order)pending=true
             fun patch(next:MatchLine)=update(charge.lines.map{if(it.portion==next.portion)next else it})
             YField(word("分配原款","割当額")+" · "+unit.name,f["paid"],{value->
                 f["paid"]=value
-                val n=runCatching{Money.parse(value,unit).minor}.getOrNull()?:0
+                val n=paidMinor()?:0
                 patch(part.copy(original=n,order=if(unit.name==code)minOf(n,item.third)else part.order))
             },numeric=true,inputTag="project-amount-"+part.portion)
             if(unit.name!=code)YField(word("订单核销","予約の支払額")+" · "+code,f["order"],{value->
                 f["order"]=value
-                patch(part.copy(order=runCatching{f.money("order",code)?.minor}.getOrNull()?:0))
+                patch(part.copy(order=f.orderMinor(code)?:0))
             },numeric=true)
             if(current.accounts.funds.any{it.id==part.portion&&it.reserveId!=null})
                 YToggle(word("使用预留","確保を使用"),part.useReserve,{patch(part.copy(useReserve=it))})
@@ -134,11 +141,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         fun patch(next:MatchLine)=change(d.copy(travelPayment=charge.copy(lines=listOf(next))))
         LaunchedEffect(updated){if(updated!=line)patch(updated)}
         if(amount!=null&&(amount.currency.name!=code||amount.minor!=expected)){
-            val f=fields(part.id){this["order"]=TravelPrice(line.order,code).input()}
             if(amount.currency.name!=code){
+                val f=fields(part.id,code,editing=false){this["order"]=TravelPrice(line.order,code).input()}
+                pending=f.orderMinor(code)!=line.order
                 YField(word("订单核销","予約の支払額")+" · "+code,f["order"],{value->
                     f["order"]=value
-                    patch(updated.copy(order=runCatching{f.money("order",code)?.minor}.getOrNull()?:0))
+                    patch(updated.copy(order=f.orderMinor(code)?:0))
                 },numeric=true)
             }
             YToggle(word("本次结清","今回で精算"),line.final,{patch(updated.copy(final=it))})

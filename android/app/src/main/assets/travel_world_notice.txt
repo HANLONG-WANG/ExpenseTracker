@@ -1,0 +1,10 @@
+Made with Natural Earth.
+Natural Earth 1:110m Physical Vectors, Land (ne_110m_land), WGS 84.
+Public domain. Natural Earth permits modification and redistribution, including commercial use.
+Terms: https://www.naturalearthdata.com/about/terms-of-use/
+Catalog: https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/
+Source: https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip
+Archive VERSION.txt: 4.1.0 (catalog labels download 4.0.0)
+Archive SHA-256: 1926c621afd6ac67c3f36639bb1236134a48d82226dc675d3e3df53d02d2a3de
+Adaptation: equirectangular Android vector, 0.01 degree resolution, retaining all land rings.
+Generalized coastlines for illustration. Does not supply cities, borders or visit data.

@@ -8,7 +8,7 @@ import java.time.*
 
 data class PlanState(val trip:Trip,val plan:Itinerary,val versions:List<Edition>,val canUndo:Boolean,
     val layouts:Map<String,Map<String,List<String>>> = emptyMap(),
-    val counterparts:Map<String,Set<String>> = emptyMap(),internal val owned:Itinerary?=null,val accounts:TripAccounts=TripAccounts())
+    val counterparts:Map<String,Set<String>> = emptyMap(),internal val owned:Itinerary?=null,val accounts:TripAccounts=TripAccounts(),val prep:Preparation=Preparation())
 data class PlanReview internal constructor(val before:PlanState,val after:Itinerary,val reason:String,
     val favorites:List<String>,val external:Boolean,val version:Edition?=null,
     internal val switch:ScopeChange?=null,internal val origin:BranchOrigin?=null,val keptTerms:List<String> = emptyList())
@@ -97,7 +97,7 @@ private suspend fun TravelRepository.planState(trip:Trip,work:Itinerary):PlanSta
     // Read the merge baseline and the work it describes at the same revision.
     val owned=if(versions.any{it.id==ORIGIN})plans.load(b,a,ORIGIN).decode() else null
     val visible=versions.filter{it.id !in setOf(CURRENT,UNDO,AFTER) && it.reason !in setOf("QUOTE","BASE")}
-    return PlanState(trip,work,visible,versions.any{it.id==UNDO},layouts,counterparts,owned,freezeDay(trip,work,db.accountsFor(trip)))
+    return PlanState(trip,work,visible,versions.any{it.id==UNDO},layouts,counterparts,owned,freezeDay(trip,work,db.accountsFor(trip)),dao.preparation(b,a)?.read()?:Preparation())
 }
 
 suspend fun TravelRepository.version(t:Trip,id:String):Itinerary=db.withTransaction {
@@ -105,15 +105,15 @@ suspend fun TravelRepository.version(t:Trip,id:String):Itinerary=db.withTransact
     require(plans.editions(t.bookId,t.activityId).any{it.id==id})
     plans.load(t.bookId,t.activityId,id).decode()
 }
-private suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
+internal suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
     val b=t.bookId
     suspend fun rev(id:String?,old:String?)=id?.let{old?:requireNotNull(places.get(b,it)).currentRevisionId}
     val orders=p.orders.map{o->o.copy(revision=rev(o.place,o.revision),segments=o.segments.map{s->
         s.copy(originRev=rev(s.origin,s.originRev),destinationRev=rev(s.destination,s.destinationRev))
     })}
-    val photos=(places.assets(b,null).first()+places.assets(b,t.activityId).first()).filter{
-        it.kind!="COVER" && it.mime.startsWith("image/") && it.placeId!=null
-    }.groupBy{it.placeId}
+    val images=(places.assets(b,null).first()+places.assets(b,t.activityId).first()).filter{it.mime.startsWith("image/")}
+    // Album membership is editable. Existing snapshots may hold these images independently.
+    val photos=images.filter{it.kind!="COVER" && (it.activityId==null || it.kind!="PHOTO") && it.placeId!=null}.groupBy{it.placeId}
     val revisions=mutableMapOf<String,List<PlaceRevision>>()
     val areas=mutableMapOf<String,String>()
     val nodes=p.nodes.map{n->
@@ -121,7 +121,7 @@ private suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
         val versions=revisions.getOrPut(id){places.revisions(b,id).first()}
         val r=versions.first{n.revision==null||it.id==n.revision}
         val photosHere=photos[id].orEmpty().map{it.id}
-        require(n.photos.all{it in photosHere})
+        require(n.photos.all{key->key in photosHere || images.any{it.id==key && it.activityId==t.activityId && it.kind in setOf("PHOTO","COVER")}})
         val area=n.area.ifBlank{areas.getOrPut(r.id){
             val place=requireNotNull(places.get(b,id))
             val current=versions.first{it.id==place.currentRevisionId}
@@ -140,6 +140,7 @@ internal fun Itinerary.validatePlan(){
     require(tickets.flatMap{rides(it)}.groupBy{it.segment to it.member}.all{it.value.size==1}){
         "同一乘次不能重复使用 / 同じ乗車には重複して使えません"
     }
+    orders.forEach{require((it.lead?:0)>=0)}
     val segments=orders.flatMap{it.segments}
     for(t in tickets){
         require(t.name.isNotBlank() && (t.order==null || orders.any{it.id==t.order}))
@@ -275,7 +276,7 @@ private suspend fun TravelRepository.applyChecked(review:PlanReview,correction:S
         require(listOfNotNull(f.arrival,f.departure).all{it<=now} && (f.departure?:now)>=(f.arrival?:0))
         if(n.place!=null && previous.facts.none{it.node==n.id}){
             val place=places.get(b,n.place)!!
-            places.visit(Visit(b,a,id=f.visit?:f.node,placeId=place.id,revisionId=n.revision!!,cityId=place.cityId,
+            places.visit(Visit(b,a,id=f.visit?:f.node,placeId=place.id,revisionId=n.revision!!,cityId=f.city?:n.area.ifBlank{null}?:place.cityId?:p.day(n.date).city,
                 date=n.date,zoneId=n.zone?:p.day(n.date).zone,note="",confirmedAt=now))
         }
     }

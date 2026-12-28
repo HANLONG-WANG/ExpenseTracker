@@ -322,6 +322,7 @@ private fun csvDay(millis:Long)=Instant.ofEpochMilli(millis).atZone(ZoneId.syste
     var day by remember(row.source.row){mutableStateOf(row.date)}
     var text by remember(row.source.row){mutableStateOf(row.source.date)}
     var amount by remember(row.source.row){mutableStateOf(row.source.amount)}
+    GuardFormChanges(day,text,amount)
     var owner by remember(row.source.row){mutableStateOf<YDateSelection?>(null)}
     YSheet(word("修正此行","この行を修正"),onClose) {
         val label=word("日期","日付")

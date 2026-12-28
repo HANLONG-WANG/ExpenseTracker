@@ -76,6 +76,7 @@ private fun Fields.loadOrder(o:Order?,ui:PlanUi,type:String,linked:Stop?){
     this["provider"]=o?.provider.orEmpty();this["reference"]=o?.reference.orEmpty()
     this["terms"]=o?.terms.orEmpty();this["phone"]=o?.phone.orEmpty();this["web"]=o?.website.orEmpty()
     this["place"]=o?.place?:linked?.place.orEmpty();this["address"]=o?.address.orEmpty();this["note"]=o?.note.orEmpty()
+    put("sale",o?.sale);this["lead"]=o?.lead?.toString().orEmpty()
     this["cancelFee"]=o?.cancelFee.input();put("cancelBy",o?.cancelBy);put("deadline",o?.deadline)
     this["assets"]=o?.assets.orEmpty().joinToString(",")
     put("start",o?.start?:linked?.start);put("end",o?.end)
@@ -93,6 +94,7 @@ private fun Fields.loadOrder(o:Order?,ui:PlanUi,type:String,linked:Stop?){
         this["id$i"]=s.id;this["mode$i"]=s.mode.name;this["from$i"]=s.from;this["to$i"]=s.to
         this["operator$i"]=s.operator;this["origin$i"]=s.origin.orEmpty();this["destination$i"]=s.destination.orEmpty()
         this["state$i"]=s.state.orEmpty();put("depart$i",s.depart);put("arrive$i",s.arrive);put("meet$i",s.meet)
+        put("opens$i",s.checkInOpens)
         s.details.forEach{(k,v)->this["$k$i"]=v}
         s.seats.forEach{(k,v)->this["seat$i-$k"]=v}
     }
@@ -111,11 +113,13 @@ private fun Fields.loadOrder(o:Order?,ui:PlanUi,type:String,linked:Stop?){
         f.dateTime("arrive$i",travelText(R.string.travel_arrive),f.v("depart${i}D",date),f.v("depart${i}Z",day.zone))
         var extra by rememberSaveable{mutableStateOf(false)}
         f.revealOnError("meet$i"){extra=true}
+        f.revealOnError("opens$i"){extra=true}
         YDisclosure(word("班次、座位与关联地点","便名・座席・場所"),extra,{extra=!extra},toggleTag="segment-extra-$i"){
         f.field("operator$i",word("运营方","運行会社"))
         PlacePicker(f,"origin$i",word("关联出发地点","出発地を選択"))
         PlacePicker(f,"destination$i",word("关联抵达地点","到着地を選択"))
         f.dateTime("meet$i",word("集合时间","集合時刻"),f.v("depart${i}D",date),f.v("depart${i}Z",day.zone),true)
+        if(mode==Vehicle.FLIGHT)f.dateTime("opens$i",word("值机开放","チェックイン開始"),f.v("depart${i}D",date),f.v("depart${i}Z",day.zone),true)
         mode.fields.forEach{k->f.field("$k$i",fieldName(k))}
         if(mode !in setOf(Vehicle.DRIVE,Vehicle.RENTAL,Vehicle.TAXI))
             f.ids("people").forEach{m->f.field("seat$i-$m",word("座位","座席")+" · "+member(m))}
@@ -220,6 +224,9 @@ private fun Fields.loadOrder(o:Order?,ui:PlanUi,type:String,linked:Stop?){
                 orderFields[activeType].orEmpty().forEach{f.field(it,fieldName(it))}
             }
         }
+        f.field("lead",word("提前提醒（分，留空随类别）","通知（分前、空欄は種類に従う）"),true)
+        if(f["lead"].isNotBlank()&&!prep.enabled)YText(word("本次旅行提醒已关闭","この旅の通知はオフです"),color=LocalYohaku.current.warm)
+        f.dateTime("sale",word("开售","発売"),date,day.zone,true)
         TravelSection("02",word("价格","料金"))
         TravelGroup{
         if(bySegment)YToggle(word("按区间定价","区間ごとに見積もる"),split,{split=it})
@@ -254,10 +261,10 @@ private fun Fields.loadOrder(o:Order?,ui:PlanUi,type:String,linked:Stop?){
         SheetDock(aboveKeyboard=true){YButton(travelText(R.string.travel_review_booking),{
             val clocks=when(activeType){
                 "STAY"->listOf("in","latest","arrival","out","leave","drop","pickup")
-                "TRANSPORT"->(0 until f["size"].toInt()).flatMap{i->listOf("depart$i","arrive$i","meet$i")}
+                "TRANSPORT"->(0 until f["size"].toInt()).flatMap{i->listOf("depart$i","arrive$i","meet$i")+if(f["mode$i"]=="FLIGHT")listOf("opens$i")else emptyList()}
                 else->listOf("start","end","deadline")
             }
-            if(!f.checkFields(required+listOf("title","count"),clocks+"cancelBy"))return@YButton
+            if(!f.checkFields(required+listOf("title","count"),clocks+"cancelBy"+"sale"))return@YButton
             if(!(if(bySegment && split)prices else listOf(money)).all{it.checkDue()})return@YButton
             propose("ORDER",external=f.yes("confirmed")){
                 buildOrder(old,linked,replace,f,money,if(split)prices else emptyList(),before,moneyChanged)
@@ -286,7 +293,7 @@ private fun PlanUi.buildOrder(old:Order?,linked:Stop?,replace:Pair<Stop,Stop>?,f
             f["origin$i"].opt(),f["destination$i"].opt(),vehicle.fields.associateWith{f["$it$i"]}.filterValues{it.isNotBlank()},
             people.associateWith{f["seat$i-$it"]}.filterValues{it.isNotBlank()},f["operator$i"],f["state$i"].opt(),
             prior?.replaces?:edge?.id,prior?.originRev?.takeIf{prior.origin==f["origin$i"]},
-            prior?.destinationRev?.takeIf{prior.destination==f["destination$i"]})
+            prior?.destinationRev?.takeIf{prior.destination==f["destination$i"]},if(vehicle==Vehicle.FLIGHT)f.stamp("opens$i",start.date,start.zone) else null)
     }
     val stay=if(type!="STAY")null else {
         val start=requireNotNull(f.stamp("in",date,day.zone))
@@ -300,7 +307,7 @@ private fun PlanUi.buildOrder(old:Order?,linked:Stop?,replace:Pair<Stop,Stop>?,f
         revision=old?.revision?.takeIf{old.place==f["place"]}?:linked?.revision?.takeIf{replace==null},address=f["address"],phone=f["phone"],
         provider=f["provider"],reference=f["reference"],website=f["web"],terms=f["terms"],note=f["note"],
         people=people,count=f["count"].toInt(),start=start,end=start?.let{f.stamp("end",it.date,it.zone)},
-        deadline=start?.let{f.stamp("deadline",it.date,it.zone)},cancelBy=f.stamp("cancelBy",date,day.zone),
+        deadline=start?.let{f.stamp("deadline",it.date,it.zone)},cancelBy=f.stamp("cancelBy",date,day.zone),sale=f.stamp("sale",date,day.zone),lead=f.int("lead"),
         cancelFee=f.money("cancelFee",code),stay=stay,segments=segments,assets=f.ids("assets"),
         fields=orderFields[type].orEmpty().associateWith{f[it]}.filterValues{it.isNotBlank()},
         linkedNode=old?.linkedNode?:linked?.id?.takeIf{replace==null})

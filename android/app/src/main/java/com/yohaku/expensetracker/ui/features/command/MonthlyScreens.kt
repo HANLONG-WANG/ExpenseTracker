@@ -56,6 +56,7 @@ import java.time.YearMonth
         if(text==null)text=saved
     }
     val changed=saved!=null && text!=saved
+    com.yohaku.expensetracker.ui.features.GuardUnsavedChanges(changed)
     val label=word("月度计划","月の計画")
     Column(Modifier.fillMaxWidth().testTag("monthly-plan"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         text?.let{value->YField(label,value,{text=it.take(20000)},Modifier.testTag("monthly-plan-text"),multiline=true,minLines=5,labelHidden=true,readOnly=s.book.archived,placeholder=word("这个月想把钱花在哪里？","今月は何にお金を使いたいですか？"))}

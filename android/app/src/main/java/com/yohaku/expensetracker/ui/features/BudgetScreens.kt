@@ -100,6 +100,7 @@ import java.time.YearMonth
     fun text(minor:Long?)=minor?.let{Money(currency,it).decimal.toPlainString()}.orEmpty()
     fun money(minor:Long)=Money(currency,minor).display()
     var amount by rememberSaveable{mutableStateOf(text(s.budgetLimit(month,categoryId)))}
+    GuardFormChanges(amount)
     fun parsed()=amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)}
     val entered=runCatching{parsed()}
     val next=entered.getOrNull().let{limit->s.copy(budgets=s.budgets.filter{it.month!=month||it.scope!=categoryId.orEmpty()}+BudgetEntity(s.book.id,month,categoryId.orEmpty(),categoryId,limit?.minor))}

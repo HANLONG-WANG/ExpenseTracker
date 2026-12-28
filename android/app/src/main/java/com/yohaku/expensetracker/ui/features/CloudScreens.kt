@@ -447,6 +447,7 @@ private fun CloudPhase.step()=when(this) {
     val context=LocalContext.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     var raw by rememberSaveable{mutableStateOf("")}
+    GuardUnsavedChanges(raw.isNotBlank())
     var parsed by remember{mutableStateOf<CloudConnectionConfig?>(null)}
     fun parse(text:String){var result:CloudConnectionConfig?=null;vm.execute(onSuccess={parsed=result}){result=cloud.parseConfig(text)}}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null){var text="";vm.execute(onSuccess={raw=text;parse(text)}){text=readUtf8Document(context,uri)}}}
@@ -488,6 +489,7 @@ private fun CloudPhase.step()=when(this) {
     var title by rememberSaveable(s.book.id){mutableStateOf("")}
     var note by rememberSaveable(s.book.id){mutableStateOf("")}
     var files by remember(s.book.id){mutableStateOf(listOf<Uri>())}
+    GuardFormChanges(title,note,files)
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->files=(files+uris).distinct()}
     val firstName=files.firstOrNull()?.let{pickedName(it)}
     val named=title.ifBlank{firstName?.substringBeforeLast('.').orEmpty()}
@@ -690,6 +692,7 @@ internal val statementUploadTypes=setOf("BANK","CREDIT","LOAN")
     val defaultTitle=account.name+" · "+word("流水核对","明細照合")
     var title by rememberSaveable(s.book.id,target){mutableStateOf("")}
     var note by rememberSaveable(s.book.id,target){mutableStateOf("")}
+    GuardFormChanges(selected,title,note,files,parent)
     fun close(){vm.statementUpload.value=null}
     if(connecting){
         vm.cloud?.let{CloudConnectSheet(vm,it,{connecting=false},{connecting=false})}

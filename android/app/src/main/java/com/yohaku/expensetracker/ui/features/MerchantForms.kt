@@ -41,6 +41,7 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
     var name by rememberSaveable{mutableStateOf(old?.name?:initialName)}
     var note by rememberSaveable{mutableStateOf(old?.note.orEmpty())}
     var active by rememberSaveable{mutableStateOf(old?.active?:true)}
+    GuardFormChanges(name,note,active)
     val createdId=remember{vm.repository.id()}
     var confirming by remember{mutableStateOf(false)}
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -169,6 +170,7 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
     var latitude by rememberSaveable{mutableStateOf(old?.latitude)}
     var longitude by rememberSaveable{mutableStateOf(old?.longitude)}
     var radius by rememberSaveable{mutableStateOf((old?.radiusMeters?:100).toString())}
+    GuardFormChanges(name,latitude,longitude,radius)
     val busy by vm.busy.collectAsStateWithLifecycle()
     YSheet(if(old==null)word("添加地点","場所を追加")else word("编辑地点","場所を編集"),onDismiss) {
         YField(word("地点名称","場所の名前"),name,{name=it})

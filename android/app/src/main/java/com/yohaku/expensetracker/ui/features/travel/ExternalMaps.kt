@@ -113,7 +113,7 @@ internal fun launchMap(context:Context,vm:AppViewModel,uri:Uri,yahoo:Boolean){
     if(actions==null)YLink(if(from==null)travelText(R.string.travel_depart_now) else travelText(R.string.travel_route_between),{panel="route"},Modifier.testTag("map-route"))
     if(panel.isEmpty())return
     val route=panel=="route"
-    val f=fields(panel){this["service"]=if(to.found==null)prefs.getString(panel,"google")!! else "google";this["mode"]="transit"}
+    val f=fields(panel,editing=false){this["service"]=if(to.found==null)prefs.getString(panel,"google")!! else "google";this["mode"]="transit"}
     val yahoo=f["service"]=="yahoo"
     val start=from?:f["start"].opt()?.let{Endpoint(it)}
     val dest by key(to,yahoo,route){produceState<MapPoint?>(null){

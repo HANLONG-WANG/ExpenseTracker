@@ -22,6 +22,7 @@ import java.time.*
     var name by rememberSaveable(original?.id){mutableStateOf(original?.name.orEmpty())};var currency by rememberSaveable(original?.id){mutableStateOf(Currency.valueOf(original?.currency?:current.currency))}
     val month=rememberSaveable(original?.id){YearMonth.now(vm.repository.clock).toString()}
     var budget by rememberSaveable(original?.id){mutableStateOf(monthlyBudgetMinor?.let{Money(Currency.valueOf(original?.currency?:current.currency),it).decimal.toPlainString()}.orEmpty())}
+    GuardFormChanges(name,currency.name,budget)
     var review by remember{mutableStateOf<BudgetChangeReview?>(null)}
     var refreshed by remember{mutableStateOf(false)}
     var saving by remember(original?.id){mutableStateOf(false)}

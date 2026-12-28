@@ -1,6 +1,8 @@
 # 余量：HTML → 安卓 UI 实现与验收对照
 
-旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)、[B 批](plans/travel-batch-b.md)、[C 批](plans/travel-batch-c.md)与[D 批](plans/travel-batch-d.md)。
+旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)、[B 批](plans/travel-batch-b.md)、[C 批](plans/travel-batch-c.md)、[D 批](plans/travel-batch-d.md)与[E 批](plans/travel-batch-e.md)。
+
+E 批的 `checklist / reminders / calendar` 对应 `PreparationUi.kt`，`home / widget` 对应 `TodayPanel.kt` 和 `journey_*.xml`。回顾、足迹、旧旅行、对照、费用报告、相册与复制对应 `Archive.kt`。沿用旅行的全屏页、独立主题操作面板和原活动菜单。组件以三份 RemoteViews 布局呈现，系统授权和桌面固定确认由 Android 负责。
 
 | 原稿 | Android 实现与入口 |
 | --- | --- |

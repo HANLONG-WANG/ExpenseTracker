@@ -52,7 +52,7 @@ enum class CurrentHours { CLOSED, INCOMPLETE }
         minutes=minutes,buffer=buffer,note=note,beforeMove=beforeMove,area=area,opens=opens,closes=closes,
         closed=closed,lastEntry=lastEntry)
 }
-@Serializable data class Actual(val node:String,val arrival:Long?,val departure:Long?,val visit:String?=null)
+@Serializable data class Actual(val node:String,val arrival:Long?,val departure:Long?,val visit:String?=null,val city:String?=null)
 @Serializable data class TransitPart(val from:String,val to:String,val serviceDate:String,val run:String,val path:List<List<Double>>,val real:Boolean,val version:String,val source:String)
 @Serializable data class Move(val from:String,val to:String,val id:String=newKey(),val mode:String="WALK",
     val minutes:Int?=null,val meters:Int?=null,val walk:Int?=null,val wait:Int=0,val buffer:Int=0,
@@ -78,7 +78,7 @@ enum class CurrentHours { CLOSED, INCOMPLETE }
 @Serializable data class Segment(val id:String=newKey(),val mode:Vehicle,val from:String,val to:String,
     val depart:Stamp,val arrive:Stamp,val meet:Stamp?=null,val origin:String?=null,val destination:String?=null,
     val details:Map<String,String> = emptyMap(),val seats:Map<String,String> = emptyMap(),val operator:String="",
-    val state:String?=null,val replaces:String?=null,val originRev:String?=null,val destinationRev:String?=null)
+    val state:String?=null,val replaces:String?=null,val originRev:String?=null,val destinationRev:String?=null,val checkInOpens:Stamp?=null)
 
 @Serializable data class Stay(val checkIn:Stamp,val checkOut:Stamp,val latest:Stamp?=null,val arrive:Stamp?=null,
     val leave:Stamp?=null,val drop:Stamp?=null,val pickup:Stamp?=null,val room:String="",val breakfast:String="",
@@ -91,7 +91,7 @@ enum class CurrentHours { CLOSED, INCOMPLETE }
     val reference:String="",val website:String="",val terms:String="",val note:String="",val people:List<String> = emptyList(),
     val count:Int=1,val start:Stamp?=null,val end:Stamp?=null,val deadline:Stamp?=null,val cancelBy:Stamp?=null,
     val cancelFee:TravelPrice?=null,val stay:Stay?=null,val segments:List<Segment> = emptyList(),
-    val assets:List<String> = emptyList(),val detail:String="",val linkedNode:String?=null,val original:Stop?=null,val originalBefore:String?=null,val fields:Map<String,String> = emptyMap()) {
+    val assets:List<String> = emptyList(),val detail:String="",val linkedNode:String?=null,val original:Stop?=null,val originalBefore:String?=null,val fields:Map<String,String> = emptyMap(),val sale:Stamp?=null,val lead:Int?=null) {
     val confirmed get()=state in setOf("BOOKED","CHANGED","USED")
     val active get()=state!="CANCELLED" && state!="INTENT"
     val date get()=stay?.checkIn?.date?:segments.firstOrNull()?.depart?.date?:start?.date

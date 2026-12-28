@@ -43,7 +43,7 @@ import android.net.Uri
 @Composable internal fun PlanUi.OrderList(){
     var type by rememberSaveable{mutableStateOf("")}
     var filter by rememberSaveable{mutableStateOf(false)}
-    val f=fields()
+    val f=fields(editing=false)
     val all=word("全部","すべて")
     val ui=this
     TravelPage(travelText(R.string.travel_orders),close,action={
@@ -104,6 +104,7 @@ import android.net.Uri
     val ui=this
     val c=p.costs.find{it.target==o.id}
     val f=fields{this["fee"]=o.cancelFee.input()}
+    var daysOpen by rememberSaveable(o.id){mutableStateOf(false)}
     var cancel by rememberSaveable{mutableStateOf(false)}
     val context=LocalContext.current
     val next=p.tickets.firstOrNull{it.order==o.id && ticketState(it)=="VALID"}
@@ -117,6 +118,7 @@ import android.net.Uri
                 YText(o.reference,13,Modifier.weight(1f).padding(horizontal=10.dp),number=true)
             Flag(paymentLabel(c),false)
         }
+        PrepLinks(o.id)
         if(o.segments.isEmpty()){
             ReservationCard(o,c.takeIf{o.stay!=null})
             TravelSection(if(o.stay!=null && c?.amount!=null)"02" else "01",word("预订信息","予約情報"))
@@ -202,7 +204,7 @@ import android.net.Uri
             p.nodes.filter{it.order==o.id && !it.system}.distinctBy{it.date}.forEach{n->
                 YLink(label(n.date)+" · "+n.title,{select(n.date);ui.clear();tab("plan")})
             }
-            if(o.stay!=null)YDisclosure(word("每天的起终点","日別の出発・帰着地点"),f.yes("days"),{f["days"]=if(f.yes("days"))"0" else "1"}){
+            if(o.stay!=null)YDisclosure(word("每天的起终点","日別の出発・帰着地点"),daysOpen,{daysOpen=!daysOpen}){
                 (o.stay.nights+o.stay.checkOut.date).filter{d->p.days.any{it.date==d}}.forEach{d->
                     YListRow(label(d),note=p.stops(d).filter{it.side!=null}.joinToString(" → "){it.title},onClick={select(d);show("day")})
                 }

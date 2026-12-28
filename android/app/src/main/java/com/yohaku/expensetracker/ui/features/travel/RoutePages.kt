@@ -44,7 +44,7 @@ import androidx.compose.ui.platform.LocalUriHandler
     var updated by remember{mutableStateOf(false)}
     var searched by remember{mutableStateOf(false)}
     val pairs=p.stops(date).pairs().filter{(a,b)->p.facts.none{it.node==b.id} && p.moves.none{it.active && it.from==a.id && it.to==b.id && it.order!=null}}
-    val f=fields(date,target){this["target"]=target;this["time"]=p.times(date).rows.find{it.stop.id==pairs.find{it.second.id==target}?.first?.id}
+    val f=fields(date,target,editing=false){this["target"]=target;this["time"]=p.times(date).rows.find{it.stop.id==pairs.find{it.second.id==target}?.first?.id}
         ?.finish?.clockAt("Asia/Tokyo")?:day.start?:t.startTime?:"08:30"}
     val pair=pairs.find{it.second.id==f["target"]}
     val feed=dataset?.feed
@@ -182,7 +182,7 @@ import androidx.compose.ui.platform.LocalUriHandler
     val (a,b)=p.stops(date).pairs().find{it.second.id==target}?:return
     val api=services()
     val scope=rememberCoroutineScope()
-    val f=fields{
+    val f=fields(editing=false){
         this["mode"]="WALK"
         this["at"]=p.times(date).rows.find{it.stop.id==a.id}?.finish?.clockAt(day.zone)?:day.start?:"08:30"
     }

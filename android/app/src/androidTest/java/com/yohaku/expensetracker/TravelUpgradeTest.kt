@@ -76,6 +76,8 @@ class TravelUpgradeTest {
             assertNull(trips.details(b,a))
             assertTrue(trips.commit(on))
             val active=trips.details(b,a)!!
+            val item=com.yohaku.expensetracker.domain.travel.CheckItem("eSIM",daysBefore=2)
+            trips.savePrep(active.trip,com.yohaku.expensetracker.domain.travel.Preparation(items=listOf(item)))
             assertEquals("PAID",active.trip.budgetBasis)
             assertEquals(3,active.members.size)
             assertEquals("2027-02-10",active.days[2].date)
@@ -85,6 +87,7 @@ class TravelUpgradeTest {
             assertTrue(reopen.datesChanged)
             assertTrue(trips.commit(reopen))
             val moved=trips.details(b,a)!!
+            assertEquals("2027-03-06",trips.dao.preparation(b,a)!!.read().items.single().deadline(moved.trip.reviewedStart,moved.trip.defaultZone)!!.date)
             assertEquals(active.members,moved.members)
             assertEquals("2027-03-10",moved.days.filterNot{it.held}[2].date)
             assertEquals(before.events,ledger.snapshot(ledger.dao.book(b)!!).first().events)

@@ -28,7 +28,7 @@ data class RestoreLayout(val database:File,val attachments:File,val preferences:
     val targets get()=linkedMapOf(
         "yohaku.db" to database,"yohaku.db-wal" to File(database.path+"-wal"),
         "yohaku.db-shm" to File(database.path+"-shm"),"yohaku.db-journal" to File(database.path+"-journal"),
-        "attachments" to attachments,"travel-inbox" to File(attachments.parentFile,"travel-inbox"),"app.preferences_pb" to preferences
+        "travel-epoch" to File(journal.parentFile,"travel-epoch"),"attachments" to attachments,"travel-inbox" to File(attachments.parentFile,"travel-inbox"),"app.preferences_pb" to preferences
     )
 }
 object RestoreFiles {
@@ -62,6 +62,7 @@ object RestoreFiles {
             val attachments=File(stage,"attachments")
             if(attachments.exists())move(attachments,layout.attachments)else check(layout.attachments.mkdirs())
             move(File(stage,"ready/app.preferences_pb"),layout.preferences)
+            marker(File(layout.journal.parentFile,"travel-epoch"),java.util.UUID.randomUUID().toString())
             marker(File(layout.journal,"state"),"committed")
         }catch(e:Exception){try{recover(layout)}catch(rollback:Exception){e.addSuppressed(rollback)};throw e}
         // Cleanup failure must not turn an already committed replacement into a reported failed restore.

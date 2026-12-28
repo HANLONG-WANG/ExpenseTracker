@@ -1,0 +1,9 @@
+<resources>
+    <string name="journey_widget">今日旅行</string>
+    <string name="journey_alerts">旅行提醒</string>
+    <string name="journey_description">查看今日行程、查票或记入旅行</string>
+    <string name="journey_stop">下一站</string>
+    <string name="journey_time">出发时间</string>
+    <string name="journey_ticket">票据</string>
+    <string name="journey_entry">记一笔</string>
+</resources>

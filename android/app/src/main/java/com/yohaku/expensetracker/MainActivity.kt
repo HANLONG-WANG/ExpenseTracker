@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker
 import android.os.Bundle
 import androidx.activity.viewModels
+import com.yohaku.expensetracker.platform.target
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
@@ -13,8 +14,9 @@ class MainActivity:ComponentActivity() {
     private val model by viewModels<AppViewModel> { AppViewModel.factory(application as YohakuApplication) }
     private val desktopTarget=kotlinx.coroutines.flow.MutableStateFlow<com.yohaku.expensetracker.platform.desktop.DesktopTarget?>(null)
     private val reminderBook=kotlinx.coroutines.flow.MutableStateFlow<Pair<String,String?>?>(null)
-    override fun onNewIntent(intent:android.content.Intent) {super.onNewIntent(intent);setIntent(intent);readReminderIntent(intent);model.inbox.receive(this,intent)}
+    override fun onNewIntent(intent:android.content.Intent) {super.onNewIntent(intent);if(intent.action!=com.yohaku.expensetracker.platform.JOURNEY_OPEN)setIntent(intent);readReminderIntent(intent);model.inbox.receive(this,intent)}
     private fun readReminderIntent(intent:android.content.Intent) {
+        target(intent)?.let{model.journeyTarget.value=it}
         com.yohaku.expensetracker.platform.desktop.DesktopIntent.consume(intent)?.let{desktopTarget.value=it}
         if(intent.action==com.yohaku.expensetracker.platform.ReminderCoordinator.ACTION_OPEN) {
             intent.getStringExtra(com.yohaku.expensetracker.platform.ReminderCoordinator.EXTRA_BOOK)?.let { book ->
@@ -27,10 +29,11 @@ class MainActivity:ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as YohakuApplication).desktop.requestRefresh()
+        (application as YohakuApplication).journey.refresh()
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        readReminderIntent(intent)
+        if(savedInstanceState==null)readReminderIntent(intent)
         model.inbox.restore(this)
         if(savedInstanceState==null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY==0)model.inbox.receive(this,intent)
         enablePaperSystemBars()

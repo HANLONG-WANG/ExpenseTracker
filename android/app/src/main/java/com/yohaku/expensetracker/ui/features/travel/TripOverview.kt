@@ -20,6 +20,7 @@ import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.travel.TravelDates
+import com.yohaku.expensetracker.domain.travel.today
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.AppViewModel
 import com.yohaku.expensetracker.ui.theme.*
@@ -28,8 +29,18 @@ import kotlinx.coroutines.flow.first
 
 @Composable internal fun tripStage(a:ActivityEntity,t:Trip,vm:AppViewModel):String {
     val dates=TravelDates(a.startDate,a.endDate)
-    val now by vm.today.collectAsStateWithLifecycle()
-    val day=remember(now,t,dates){dates.number(LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))))}
+    val now=journeyNow(vm)
+    val local=now.atZone(ZoneId.of(t.defaultZone)).toLocalDate()
+    val plan by produceState<com.yohaku.expensetracker.domain.travel.Itinerary?>(null,t,local){
+        if(!a.ended&&local in dates.start.minusDays(1)..dates.end.plusDays(1))value=vm.travel.readWork(t)
+    }
+    val today=plan?.today(now,t.defaultZone)
+    val day=when(today?.phase){
+        com.yohaku.expensetracker.domain.travel.Phase.TODAY->today.number.toLong()
+        com.yohaku.expensetracker.domain.travel.Phase.BEFORE->dates.number(now.atZone(ZoneId.of(today.day.zone)).toLocalDate())
+        com.yohaku.expensetracker.domain.travel.Phase.RETURNED->dates.days+1
+        else->dates.number(local)
+    }
     return when{
         a.ended->word("已结束","終了")
         day<=0->word("还有 ${1-day} 天","出発まで ${1-day} 日")
@@ -98,10 +109,18 @@ import kotlinx.coroutines.flow.first
     }
 }
 
-@Composable internal fun TripOverview(s:BookSnapshot,a:ActivityEntity,trip:Trip,vm:AppViewModel,settings:()->Unit,fees:()->Unit) {
+@Composable internal fun TripOverview(s:BookSnapshot,a:ActivityEntity,trip:Trip,vm:AppViewModel,settings:()->Unit,fees:()->Unit,end:()->Unit) {
     val t=LocalYohaku.current
     val detail by produceState<TripDetails?>(null,trip){value=vm.travel.details(a.bookId,a.id)}
-    TripCover(a,trip,vm,Modifier.testTag("trip-overview"))
+    val plan=LocalPlan.current
+    val phase=plan?.p?.today(journeyNow(vm),trip.defaultZone,a.ended)?.phase
+    if(plan!=null&&phase==com.yohaku.expensetracker.domain.travel.Phase.TODAY)plan.TodayPanel()
+    else TripCover(a,trip,vm,Modifier.testTag("trip-overview"))
+    if(phase==com.yohaku.expensetracker.domain.travel.Phase.BEFORE){
+        plan?.QuickLinks()
+        TripLibraryActions(s,trip,vm)
+    }
+    if(plan!=null)plan.PhasePanel(a,end)
     val info=detail?.takeIf{it.trip.tripUuid==trip.tripUuid}?:return
     val count=info.members.count{it.active}
     YList {
@@ -112,37 +131,10 @@ import kotlinx.coroutines.flow.first
         YListRow(basisName(trip.budgetBasis),Modifier.testTag("trip-spent"),value=Money(currency,spent).display(),
             note=a.budgetMinor?.let{word("预算剩余 ","予算残高 ")+Money(currency,it-spent).display()}.orEmpty(),onClick=fees)
     }
-    TripLibraryActions(s,trip,vm)
-    LocalPlan.current?.Shortcuts()
+    if(phase!=com.yohaku.expensetracker.domain.travel.Phase.BEFORE){
+        plan?.QuickLinks()
+        TripLibraryActions(s,trip,vm)
+    }
+    plan?.Shortcuts()
     if(a.ended)YText(word("已结束，仍可在费用中补记","終了済みです。費用から追記できます"),t.type.label,color=t.muted)
-}
-
-@Composable internal fun TripHomeCard(s:BookSnapshot,vm:AppViewModel,trips:List<Trip>,record:(String)->Unit) {
-    if(s.features?.activityMode!=true)return
-    val today by vm.today.collectAsStateWithLifecycle()
-    val live=remember(s.activities,trips,today){trips.mapNotNull{trip->
-        s.activities.find{it.id==trip.activityId&&trip.activeOn(it,vm.repository.clock)}?.let{it to trip}
-    }.sortedBy{it.first.startDate}}
-    val b=s.book.id
-    val home by remember(b){vm.travel.dao.home(b)}.collectAsStateWithLifecycle(null)
-    val selected=live.find{it.first.id==home?.selectedActivityId}
-    LaunchedEffect(home,live) {
-        val old=home
-        if(old!=null && selected==null && trips.any{it.activityId==old.selectedActivityId})
-            vm.travel.dao.resetHome(b,old.selectedActivityId)
-    }
-    val (a,trip)=selected?:live.firstOrNull()?:return
-    val mode=selected!=null && home?.mode=="TRAVEL"
-    val currency=Currency.valueOf(s.book.currency)
-    val spent=s.activitySpent(a.id)
-    Panel {
-        if(live.size>1)TravelChoice(word("首页旅行","ホームの旅"),a.id,live.map{it.first.id to it.first.name}){vm.execute{vm.travel.selectHome(b,it,mode)}}
-        YListRow(a.name,Modifier.testTag("trip-home"),value=tripStage(a,trip,vm),onClick={vm.navigate("life/"+a.id)})
-        if(mode) {
-            YListRow(basisName("PAID"),value=Money(currency,spent).display(),arrow=false,
-                note=a.budgetMinor?.let{word("旅行预算剩余 ","旅の予算残高 ")+Money(currency,it-spent).display()}.orEmpty())
-            YButton(word("记入本旅行","この旅に記録"),{record(a.id)},primary=true)
-        }
-        YToggle(travelText(R.string.travel_mode),mode,{vm.execute{vm.travel.selectHome(b,a.id,it)}})
-    }
 }

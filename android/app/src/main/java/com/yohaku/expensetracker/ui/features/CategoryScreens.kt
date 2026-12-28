@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.first
     var icon by remember(original?.id){mutableStateOf(original?.icon)}
     var picked by remember(original?.id){mutableStateOf(original!=null)}
     var picking by remember(original?.id){mutableStateOf(false)}
+    GuardFormChanges(name,parent.orEmpty(),icon.toString(),picked.toString())
     val parentCategory=s.categories.find{it.id==parent}
     val parentIcon=parentCategory?.let{resolveCategoryIcon(it.id,s.categories)}
     // A new category follows its name until the user picks; a child keeps only a suggestion that differs from its parent.

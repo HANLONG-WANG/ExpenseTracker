@@ -198,8 +198,28 @@ import kotlinx.coroutines.flow.first
     }
 }
 
+internal class CostLocations(val pinned:Map<String,PlaceRevision>,val directory:List<City>,private val ui:PlanUi){
+    fun placeId(v:CostPoint)=pinned[v.placeRevisionId]?.placeId?:v.branchPlaceId?:
+        ui.library.find{it.place.currentRevisionId==v.placeRevisionId}?.place?.id
+    fun name(v:CostPoint)=pinned[v.placeRevisionId]?.fields?.name?:v.branchName?.opt()
+    fun areaName(v:CostPoint)=area(v)?.let{id->directory.find{it.id==id}?.name}
+    fun area(v:CostPoint):String?{
+        val item=ui.place(placeId(v))?:return null
+        val id=v.placeRevisionId?:return item.place.cityId
+        return pinned[id]?.historicalArea(item,ui.p.nodes,pinned,ui.p.costs.find{it.id==v.costId})
+    }
+}
+@Composable internal fun PlanUi.costLocations(all:List<CostPoint>):CostLocations{
+    val required=if(all.isNotEmpty())(all.mapNotNull{it.placeRevisionId}+p.nodes.mapNotNull{it.revision}).distinct()else emptyList()
+    val pinned by produceState(state.accounts.places,required,state.accounts.places){
+        value=state.accounts.places+(required-state.accounts.places.keys).chunked(500).flatMap{vm.travel.places.pinned(t.bookId,it)}.associateBy{it.id}
+    }
+    val directory by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(cities)
+    return CostLocations(pinned,directory,this)
+}
+
 @Composable internal fun PlanUi.TravelLedger(map:Boolean,filter:String){
-    val f=fields(filter){if(filter.startsWith("place:"))this["place"]=filter.removePrefix("place:")else this["category"]=filter;this["group"]=if(map)"PLACE"else "DAY";this["basis"]=basis.value?:t.budgetBasis}
+    val f=fields(filter,editing=false){if(filter.startsWith("place:"))this["place"]=filter.removePrefix("place:")else this["category"]=filter;this["group"]=if(map)"PLACE"else "DAY";this["basis"]=basis.value?:t.budgetBasis}
     val rows=s.paymentSources(t.activityId)
     val total=totals(f["basis"])
     fun effectiveGroup(group:String)=if(group=="PAID" && (f.yes("planned") || f.yes("visits")))"DAY" else group
@@ -212,19 +232,12 @@ import kotlinx.coroutines.flow.first
     }
     val cashDates=byPayment(f["group"])
     val all=if(cashDates)s.cashPoints(t.activityId,state.accounts,f["basis"],byPlace=map)else total.points
-    val required=if(map || f["group"]=="AREA")(all.mapNotNull{it.placeRevisionId}+p.nodes.mapNotNull{it.revision}).distinct()else emptyList()
-    val pinned by produceState(state.accounts.places,required,state.accounts.places){
-        value=state.accounts.places+(required-state.accounts.places.keys).chunked(500).flatMap{vm.travel.places.pinned(t.bookId,it)}.associateBy{it.id}
-    }
-    val directory by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(cities)
-    fun placeId(v:CostPoint)=pinned[v.placeRevisionId]?.placeId?:v.branchPlaceId?:
-        library.find{it.place.currentRevisionId==v.placeRevisionId}?.place?.id
-    fun placeName(v:CostPoint)=pinned[v.placeRevisionId]?.fields?.name?:v.branchName?.opt()
-    fun area(v:CostPoint):String? {
-        val item=place(placeId(v))?:return null
-        val id=v.placeRevisionId?:return item.place.cityId
-        return pinned[id]?.historicalArea(item,p.nodes,pinned,p.costs.find{it.id==v.costId})
-    }
+    val places=costLocations(if(map || f["group"]=="AREA")all else emptyList())
+    val pinned=places.pinned
+    val directory=places.directory
+    fun placeId(v:CostPoint)=places.placeId(v)
+    fun placeName(v:CostPoint)=places.name(v)
+    fun area(v:CostPoint)=places.area(v)
     val visitsWithoutSpend=if(map)p.visitsWithoutSpend(total.points,::placeId) else emptyList()
     fun visitArea(n:Stop):String? {
         n.area.opt()?.let{return it}
@@ -263,7 +276,7 @@ import kotlinx.coroutines.flow.first
             s.categories.filter{c->c.id==input["category"] || candidates.any{it.category==c.id}}.map{it.id to s.path(it.id)})
     }
     if(filtering){
-        val input=fields{values.putAll(f.values)}
+        val input=fields(editing=false){values.putAll(f.values)}
         YSheet(word("筛选","絞り込み"),{filtering=false}){
             filters(input)
             SheetDock{YButton(word("应用筛选","適用"),{
@@ -326,7 +339,7 @@ import kotlinx.coroutines.flow.first
                 "PLACE"->revision?.fields?.name?:v.branchName.opt()?:place?.fields?.name?:v.latitude?.let{lat->
                     s.eventById[v.eventId]?.merchant.opt()?:v.title.ifBlank{"$lat, ${v.longitude}"}
                 }?:noPlace
-                "AREA"->area(v)?.let{id->directory.find{it.id==id}?.name}?:noPlace
+                "AREA"->places.areaName(v)?:noPlace
                 else->v.category?.let{s.path(it)}
             }
         }

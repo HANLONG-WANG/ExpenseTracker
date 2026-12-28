@@ -7,6 +7,7 @@ class YohakuApplication:android.app.Application() {
     val travel by lazy { com.yohaku.expensetracker.data.travel.TravelRepository(repository) }
     val cloud by lazy { com.yohaku.expensetracker.data.cloud.CloudRepository(this,repository) }
     private val applicationScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.IO)
+    val journey by lazy { com.yohaku.expensetracker.platform.JourneyCoordinator(this) }
     val reminders by lazy { com.yohaku.expensetracker.platform.ReminderCoordinator(this) }
     val desktop by lazy { com.yohaku.expensetracker.platform.desktop.DesktopCoordinator(this) }
     override fun onCreate() {
@@ -22,6 +23,7 @@ class YohakuApplication:android.app.Application() {
         // surviving worker can open Room while an interrupted restore is being rolled back.
         androidx.work.WorkManager.initialize(this,androidx.work.Configuration.Builder().build())
         reminders.start()
+        journey.start()
         desktop.start()
         com.yohaku.expensetracker.platform.LocalMaintenanceWorker.schedule(this)
         com.yohaku.expensetracker.receipt.scan.ScannerWarmupWorker.schedule(this)
@@ -34,6 +36,7 @@ class YohakuApplication:android.app.Application() {
     }
     suspend fun stopForRestore() {
         applicationScope.coroutineContext[kotlinx.coroutines.Job]!!.cancelAndJoin()
+        journey.stop()
         reminders.stopForRestore()
         desktop.stopForRestore()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

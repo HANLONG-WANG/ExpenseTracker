@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/journey_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/journey_objects" android:gravity="center_vertical" android:orientation="vertical" android:padding="12dp">
+    <TextView android:id="@+id/journey_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#633721" android:fontFamily="sans-serif-medium" android:textSize="14sp"/>
+    <TextView android:id="@+id/journey_stop" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#B34826" android:fontFamily="sans-serif-medium" android:textSize="19sp" android:paddingHorizontal="10dp" android:background="@drawable/journey_inset" android:gravity="center_vertical" android:minHeight="34dp"/>
+    <TextView android:id="@+id/journey_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#633721" android:fontFamily="sans-serif-medium" android:textSize="15sp"/>
+    <LinearLayout android:id="@+id/journey_actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+    <TextView android:id="@+id/journey_ticket" android:gravity="center" android:background="@drawable/journey_inset" android:layout_marginHorizontal="4dp" android:layout_width="0dp" android:layout_weight="1" android:minHeight="44dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#B34826" android:fontFamily="sans-serif-medium" android:textSize="16sp"/>
+    <TextView android:id="@+id/journey_entry" android:gravity="center" android:background="@drawable/journey_inset" android:layout_marginHorizontal="4dp" android:layout_width="0dp" android:layout_weight="1" android:minHeight="44dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="#B34826" android:fontFamily="sans-serif-medium" android:textSize="16sp"/>
+    </LinearLayout>
+</LinearLayout>

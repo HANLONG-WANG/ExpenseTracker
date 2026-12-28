@@ -60,7 +60,9 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
     val fields=listOf(v.toString(),lat,lon,cityJson,liked.toString(),priority.toString(),minutes,amount,currency,unit,party,reservation,note,tags,groups)
     val atOpen=rememberSaveable{ArrayList(fields)}
     val title=if(previous!=null)word("本次偏好","今回の設定")else if(old==null)travelText(R.string.travel_place)else word("编辑地点","場所を編集")
-    ActivityDraftSheet(title,atOpen!=fields,busy,close) {
+    val changed=atOpen!=fields
+    GuardUnsavedChanges(changed)
+    ActivityDraftSheet(title,changed,busy,close) {
         if(previous==null) {
             YField(word("地点名","場所の名前"),v.name,{v=v.copy(name=it)},inputTag="place-name")
             if(submitted && v.name.isBlank())ActivityFieldError(word("请填地点名","場所の名前を入力してください"))
@@ -126,7 +128,9 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
     val outside=date !in t.reviewedStart..t.reviewedEnd
     var confirmed by rememberSaveable(date,city?.id,t.reviewedStart,t.reviewedEnd){mutableStateOf(false)}
     var version by rememberSaveable{mutableStateOf(p.currentRevisionId)}
+    GuardFormChanges(chosen,selected,version)
     var note by rememberSaveable{mutableStateOf("")}
+    GuardFormChanges(note)
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     YSheet(travelText(R.string.travel_visit),close){
         YListRow(word("到访城市","訪問した都市"),value=city?.displayName()?:word("未指定","未指定"),

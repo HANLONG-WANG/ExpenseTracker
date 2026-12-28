@@ -111,7 +111,7 @@ internal fun PlanUi.categorySpent(id:String):Long {
     }
     if(open)RecordFacts(listOf(word("预计合计","合計見込み") to cash(amount.total),word("账面剩余","帳簿残高") to cash(amount.balance)),audit=true)
     Issues(amount)
-    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))).toString()
+    val today=p.today(journeyNow(vm),t.defaultZone).let{if(it.phase==Phase.TODAY)it.day.date else LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))).toString()}
     if(today in t.reviewedStart..t.reviewedEnd){
         val opening=state.accounts.openings.find{it.date==today&&it.basis==mode}
         val remaining=if(opening!=null&&amount.free!=null&&amount.complete)amount.today(opening)else null
@@ -142,7 +142,7 @@ internal fun PlanUi.categorySpent(id:String):Long {
     val f=fields(t.tripUuid){this["budget"]=a.budgetMinor?.let{Money(Currency.valueOf(p.base),it).decimal.toPlainString()}.orEmpty();this["basis"]=t.budgetBasis;this["exclude"]=if(a.excludeMonthly)"1" else "0"}
     val mode=f["basis"]
     val total=totals(mode)
-    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))).toString()
+    val today=p.today(journeyNow(vm),t.defaultZone).let{if(it.phase==Phase.TODAY)it.day.date else LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))).toString()}
     TravelPage(word("旅行预算","旅の予算"),close){
         BasisTabs(mode){f["basis"]=it}
         f.field("budget",word("活动预算","シーン予算")+" · "+p.base,true)

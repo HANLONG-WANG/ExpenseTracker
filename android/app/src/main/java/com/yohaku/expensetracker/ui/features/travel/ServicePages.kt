@@ -154,7 +154,7 @@ import com.yohaku.expensetracker.data.travel.transit.*
 
 @Composable internal fun PlanUi.Weather(){
     val api=services()
-    val f=fields(date){this["site"]=day.city?:cities.firstOrNull()?.id.orEmpty()}
+    val f=fields(date,editing=false){this["site"]=day.city?:cities.firstOrNull()?.id.orEmpty()}
     val all=scopedPlaces("")
     val city=cities.find{it.id==f["site"]}
     val place=all.find{it.place.id==f["site"]}

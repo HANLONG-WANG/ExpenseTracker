@@ -150,6 +150,7 @@ private fun ReceiptItem.withUncertain(key:String,on:Boolean)=copy(uncertain_fiel
     var raw by rememberSaveable(document.receiptId){mutableStateOf(start)}
     var rebound by rememberSaveable(document.receiptId){mutableStateOf(false)}
     var leaving by rememberSaveable(document.receiptId){mutableStateOf(false)}
+    GuardUnsavedChanges(raw!=start)
     // One product or adjustment is open at a time, so the list stays readable.
     var opened by rememberSaveable(document.receiptId){mutableStateOf<String?>(null)}
     val edited=remember(raw){FileProtocols.json.decodeFromString<ReceiptItemsRecord>(raw)}

@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="220dp" android:minHeight="145dp" android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000" android:initialLayout="@layout/journey_magazine"
+    android:previewLayout="@layout/journey_preview" android:description="@string/journey_description"
+    android:previewImage="@drawable/travel_objects_bag" android:widgetCategory="home_screen"/>

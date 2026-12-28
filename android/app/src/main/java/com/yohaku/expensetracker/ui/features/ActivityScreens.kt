@@ -97,11 +97,18 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
         }
     }
     ActivityModeLines(s,vm)
+    RetiredCalendarLinks(vm,s.book.id,trips)
+    if(enabled){
+        var world by rememberSaveable{mutableStateOf(false)}
+        YLink(word("世界足迹","世界の足あと"),{world=true},Modifier.testTag("life-world"))
+        if(world)World(s,vm){world=false}
+    }
     val running=shown.filter{!it.ended}
     val main=running.firstOrNull{today.toString() in it.startDate..it.endDate}?:running.lastOrNull{it.startDate>today.toString()}?:running.firstOrNull()
     if(shown.isEmpty())YEmpty(word("还没有活动","シーンはまだありません"),{create()},createLabel,actionTag="activity-create")
     else if(main!=null&&enabled&&trips.any{it.activityId==main.id&&it.enabled}) {
         TripCover(main,trips.single{it.activityId==main.id},vm,Modifier.testTag("activity-open-${main.id}")){vm.navigate("life/"+main.id)}
+        LifeTrip(s,vm,trips.single{it.activityId==main.id})
     }else if(main!=null)ActivityCard(s.activitySummary(main),{vm.navigate("life/"+main.id)},Modifier.testTag("activity-open-${main.id}"))
     fun open(a:ActivityEntity)=vm.navigate("life/"+a.id)
     @Composable fun compact(a:ActivityEntity) {
@@ -171,6 +178,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
                 null->travelText(R.string.travel_enable)
             },"trip-settings"){open("travel")})
             if(traveling && planner!=null)add(YMenuItem(travelText(R.string.travel_versions),"trip-versions"){planner.show("versions")})
+            if(traveling&&planner!=null)add(YMenuItem(word("复制旅行","旅をコピー"),"trip-copy"){planner.show("copy")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_import),"trip-import"){open("files")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_close),"trip-close"){open("close-trip")})
             if(enabled&&trip!=null)add(YMenuItem(travelText(R.string.travel_purge),"trip-purge",danger=true){open("purge-trip")})
@@ -178,7 +186,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
             add(YMenuItem(word("删除活动","シーンを削除"),"activity-delete-preview",danger=true){open("delete")})
         },Modifier.testTag("activity-more"))
     }
-    if(overview)TripOverview(s,activity,trip!!,vm,{open("travel")},{select("fees")})
+    if(overview)TripOverview(s,activity,trip!!,vm,{open("travel")},{select("fees")},{open("end")})
     else {
     if(traveling)planner?.MoneyBoard()
     if(deleted)YText(word("已删除 · 消费已归入日常","削除済み・支出は日常に計上"),t.type.label,color=t.warm) else ActivityModeLines(s,vm)

@@ -26,6 +26,7 @@ internal fun Money.matchesBillAmount(query:String):Boolean {
 ){
     var selected by remember{mutableStateOf(initial)}
     var named by remember{mutableStateOf(initialContracts)}
+    GuardUnsavedChanges(selected!=initial || named!=initialContracts)
     var byPlan by remember{mutableStateOf(false)}
     var query by remember{mutableStateOf("")}
     val correct=use==BillPickerUse.CORRECT

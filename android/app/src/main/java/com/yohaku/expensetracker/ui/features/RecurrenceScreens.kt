@@ -189,7 +189,9 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
     var moreOpen by rememberSaveable(s.book.id,original?.id){mutableStateOf(false)}
     var active by rememberSaveable(s.book.id,original?.id){mutableStateOf(original?.active?:true)}
     var activity by rememberSaveable(s.book.id,original?.id){mutableStateOf(original?.activityId)}
-    var fixed by remember(original?.id){mutableStateOf(EntryDraft(merchant=original?.merchant.orEmpty(),merchantId=original?.merchantId,merchantBaseline=original?.let{MerchantBaseline(it.merchant,it.merchantId)},note=original?.note.orEmpty(),cardPaymentChoice=original?.cardPaymentChoice?:if(original==null)defaultFixedPayment(accounts.firstOrNull())else null,cardPaymentPeriods=original?.cardPaymentPeriods?.toString().orEmpty()))}
+    var fixed by rememberSaveable(s.book.id,original?.id,stateSaver=entryFieldsSaver(vm)){mutableStateOf(EntryDraft(merchant=original?.merchant.orEmpty(),merchantId=original?.merchantId,merchantBaseline=original?.let{MerchantBaseline(it.merchant,it.merchantId)},note=original?.note.orEmpty(),cardPaymentChoice=original?.cardPaymentChoice?:if(original==null)defaultFixedPayment(accounts.firstOrNull())else null,cardPaymentPeriods=original?.cardPaymentPeriods?.toString().orEmpty()))}
+    GuardFormChanges(name,accountId,categoryId,amount,base,frequency,date,endEnabled,end,amountKind,active,activity)
+    GuardFixedFields(s,fixed)
     LaunchedEffect(original?.merchant,original?.merchantId,s.merchants){if(original!=null)fixed=fixed.syncMerchantFields(MerchantBaseline(original.merchant,original.merchantId),s.merchants).clearMissingMerchant(s.merchants)}
     var owner by remember{mutableStateOf<YDateSelection?>(null)}
     val account=accounts.find{it.id==accountId}
@@ -273,6 +275,7 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
     val busy by vm.busy.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val account=s.accounts.first{it.id==d.accountId}
+    GuardFormChanges(d.amount)
     var effectsOpen by rememberSaveable(o.id){mutableStateOf(false)}
     if(c.confirmingNegative&&c.review!=null) {
         NegativeBalanceSheet(c.review.negativeBalanceChanges(),busy,{vm.confirmOccurrence(negativeAccepted=true)},{vm.dismissOccurrenceNegative()})

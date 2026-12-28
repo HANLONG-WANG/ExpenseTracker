@@ -1,0 +1,9 @@
+<resources>
+    <string name="journey_widget">今日の旅</string>
+    <string name="journey_alerts">旅の通知</string>
+    <string name="journey_description">今日の旅程・チケット・記録</string>
+    <string name="journey_stop">次の予定</string>
+    <string name="journey_time">出発時刻</string>
+    <string name="journey_ticket">チケット</string>
+    <string name="journey_entry">記録</string>
+</resources>

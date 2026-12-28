@@ -146,6 +146,9 @@ class TravelPlanStorageTest {
             val category=repo.saveCategory(b,"船票",EntryKind.EXPENSE,null)
             val payment=repo.saveEntry(b,EntryDraft(activityId=a,accountId=bank,categoryId=category,date=day,amount="120.75",baseAmount="550"))
             val refund=repo.saveRefund(b,RefundInput(payment,Money(Currency.THB,2075),bank,Money(Currency.THB,2075),Money(Currency.JPY,100),day,true))
+            val prep=Preparation(listOf(CheckItem("eSIM",daysBefore=2)),enabled=true,rules=mapOf("TASK" to AlertRule(true,0)))
+            r.savePrep(state().trip,prep)
+            r.template(state().trip,"海外",prep.items)
             val archive=File(root,"order.yohaku")
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             db.close()
@@ -156,6 +159,8 @@ class TravelPlanStorageTest {
             r=TravelRepository(LedgerRepository(db,Time()))
             val restored=r.ledger.snapshot(r.ledger.dao.book(b)!!).first()
             assertEquals("THB",restored.eventById.getValue(payment).currency)
+            assertEquals(prep,state().prep)
+            assertEquals("海外",r.dao.templates(b).first().single().name)
             assertEquals(450L,restored.activitySpent(a))
             assertEquals(2075L,restored.benefits(refund).single().minor)
             for((early,late) in variants){switch(late,after);switch(early,before)}

@@ -190,6 +190,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
     var point by rememberSaveable{mutableStateOf(ReadingPoint.CLOSE)}
     // The date field turns into date and time once a clock time is what the balance refers to.
     var time by rememberSaveable{mutableStateOf(java.time.LocalTime.now(vm.repository.clock).toString().take(5))}
+    GuardFormChanges(date,paymentDate,source,other,amount,basis,point,time)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val targets=remember{FormTargets()}
     YSheet(word("记录实际余额","実際の残高を記録"),onClose){
@@ -254,6 +255,7 @@ private fun BigInteger.amount(a:AccountEntity):String {
         val observed=requireNotNull(anchor.ledger)
         val targets=remember(proposal){FormTargets()}
         var opening by rememberSaveable(proposal){mutableStateOf(Money(currency,proposal).decimal.toPlainString())}
+        GuardFormChanges(opening)
         val busy by vm.busy.collectAsStateWithLifecycle()
         val value=runCatching{Money.parseSigned(opening,currency).minor}.getOrNull()
         val shift=value?.let{BigInteger.valueOf(it)-BigInteger.valueOf(a.openingMinor)}
