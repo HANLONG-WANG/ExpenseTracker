@@ -22,6 +22,8 @@ data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
     @Query("SELECT * FROM travel_place_link WHERE bookId=:b AND placeId=:p AND revisionId=:r AND service=:service")
     suspend fun link(b:String,p:String,r:String,service:String):FacilityLink?
     @Delete suspend fun delete(place:Place)
+    @Query("SELECT * FROM travel_place_revision WHERE bookId=:b AND id IN (:ids)")
+    suspend fun pinned(b:String,ids:List<String>):List<PlaceRevision>
     @Query("SELECT * FROM travel_place_revision WHERE bookId=:b AND placeId=:p ORDER BY seq DESC") fun revisions(b:String,p:String):Flow<List<PlaceRevision>>
     @Query("SELECT * FROM travel_field_source WHERE bookId=:b AND revisionId=:r") suspend fun sources(b:String,r:String):List<FieldSource>
     @Insert suspend fun insert(revision:PlaceRevision)

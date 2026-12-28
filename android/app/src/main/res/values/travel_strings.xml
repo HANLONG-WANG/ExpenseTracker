@@ -115,4 +115,11 @@
     <string name="travel_wallet">票券夹</string>
     <string name="travel_weather_rain">雨天</string>
     <string name="travel_weather_sunny">晴天</string>
+    <string name="travel_money_free">旅行还能花</string>
+    <string name="travel_money_plan">费用计划</string>
+    <string name="travel_money_link">关联已有消费</string>
+    <string name="travel_money_map">消费地图</string>
+    <string name="travel_money_people">按人查看</string>
+    <string name="travel_money_ledger">全部流水</string>
+    <string name="travel_money_share">朋友付的</string>
 </resources>

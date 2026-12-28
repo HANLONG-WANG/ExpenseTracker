@@ -47,6 +47,7 @@ class ReferenceRates(val store:ReferenceRateStore,private val transport:Referenc
             val latest=cache.rates.filter{it.base==base&&it.quote==quote&&LocalDate.parse(it.date)<=queryDate}.maxWithOrNull(compareBy<ReferenceRateSnapshot>{it.date}.thenBy{it.fetchedAt})
             return ReferenceRateResult(requested.toString(),latest,failure,enabled)
         }
+        if(base==Currency.VND||quote==Currency.VND)return@withLock result("MANUAL_ONLY")
         val attempt=cache.attempts.firstOrNull{it.base==base&&it.quote==quote&&it.requestedDate==queryDate.toString()}
         if(!refresh&&(!enabled||attempt?.attemptedOn==today.toString()))return@withLock result(if(!enabled)"AUTO_DISABLED"else attempt?.failure)
         var failure:String?=null

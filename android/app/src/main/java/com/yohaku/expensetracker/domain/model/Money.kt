@@ -7,7 +7,17 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class Currency(val scale: Int, val symbol: String) { JPY(0,"¥"), CNY(2,"CN¥"), USD(2,"US$") }
+enum class Currency(val symbol:String,val riskFloorMinor:Long,val billingZone:String) {
+    JPY("¥",100,"Asia/Tokyo"), CNY("CN¥",500,"Asia/Shanghai"), USD("US$",100,"Asia/Tokyo"),
+    THB("THB ",2500,"Asia/Bangkok"), SGD("SGD ",100,"Asia/Singapore"), IDR("IDR ",1000000,"Asia/Jakarta"),
+    MYR("MYR ",300,"Asia/Kuala_Lumpur"), PHP("PHP ",4000,"Asia/Manila"), VND("VND ",20000,"Asia/Ho_Chi_Minh");
+
+    val scale get()=com.yohaku.expensetracker.domain.travel.QuoteCurrency.valueOf(name).digits
+    companion object {
+        // Adding a quote currency alone never enables a new account or book currency.
+        val supported=listOf(JPY,CNY,USD,THB,SGD,IDR,MYR,PHP,VND)
+    }
+}
 @Serializable
 data class Money(val currency: Currency, val minor: Long) {
     val decimal: BigDecimal get() = BigDecimal.valueOf(minor, currency.scale)
@@ -81,7 +91,15 @@ data class EntryDraft(
     val currencyChosen:Boolean=false,
     /** 收支改为转账时，被合并进来的另一端记录。 */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val replacesEventId:String?=null
+    val replacesEventId:String?=null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val travelPayment:com.yohaku.expensetracker.data.travel.PaymentRequest?=null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val moveParties:Map<String,String>?=null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val redistributeTo:Long?=null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val refundChoice:com.yohaku.expensetracker.data.repository.RefundChoice?=null
 )
 
 @Serializable data class StatementEntryOrigin(val batchId:String,val rowId:String,val accountId:String,

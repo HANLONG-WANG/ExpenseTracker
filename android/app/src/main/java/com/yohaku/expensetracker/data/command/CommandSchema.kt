@@ -19,7 +19,14 @@ internal fun descriptorSchema(d:SerialDescriptor,nullable:Boolean=d.isNullable):
         StructureKind.LIST->buildJsonObject{put("type","array");put("items",descriptorSchema(d.getElementDescriptor(0)))}
         StructureKind.CLASS,StructureKind.OBJECT->buildJsonObject {
             put("type","object");put("additionalProperties",false)
-            put("properties",buildJsonObject{for(i in 0 until d.elementsCount)put(d.getElementName(i),annotatedSchema(descriptorSchema(d.getElementDescriptor(i)),d.getElementAnnotations(i)))})
+            put("properties",buildJsonObject{for(i in 0 until d.elementsCount){
+                val name=d.getElementName(i)
+                val child=d.getElementDescriptor(i)
+                val schema=if(name=="currency"&&child.kind==PrimitiveKind.STRING)
+                    descriptorSchema(com.yohaku.expensetracker.domain.model.Currency.serializer().descriptor,child.isNullable)
+                else descriptorSchema(child)
+                put(name,annotatedSchema(schema,d.getElementAnnotations(i)))
+            }})
             put("required",JsonArray((0 until d.elementsCount).filterNot{d.isElementOptional(it)}.map{JsonPrimitive(d.getElementName(it))}))
         }
         else->buildJsonObject{}

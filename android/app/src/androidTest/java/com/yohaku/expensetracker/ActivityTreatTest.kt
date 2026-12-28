@@ -56,13 +56,30 @@ class ActivityTreatTest {
         assertEquals(7500L,iGive())
         val partial=RefundInput(expense,Money(Currency.USD,4000),account,Money(Currency.JPY,5920),Money(Currency.JPY,5920),"2026-10-15",true)
         repo.saveRefund(book,partial)
-        assertEquals(7500L,iGive())
+        assertEquals(4540L,iGive())
         val rest=partial.copy(originalAmount=Money(Currency.USD,6000),accountAmount=Money(Currency.JPY,8880),baseAmount=Money(Currency.JPY,8880),confirmed=false)
         val pending=repo.saveRefund(book,rest)
-        assertEquals(7500L,iGive())
+        assertEquals(4540L,iGive())
         repo.saveRefund(book,rest.copy(id=pending,confirmed=true))
         assertEquals(200L,snapshot().activitySpent(activity))
         assertEquals(0L,iGive())
+    }
+    @Test fun refundsReplayByReceiptNotDate()=runBlocking {
+        val id=repo.saveEntry(book,draft("40000").copy(treatEnabled=true,treatFriends=listOf(a)))
+        suspend fun refund(n:Long,date:String,choice:RefundChoice?=null):String {
+            val m=Money(Currency.JPY,n)
+            return repo.saveRefund(book,RefundInput(id,m,account,m,m,date,true,choice=choice))
+        }
+        suspend fun amounts(expected:List<Long>){
+            val s=snapshot()
+            assertEquals(expected,s.netParts(s.source(s.events.single{it.id==id})).map{it.minor})
+            assertEquals(expected.last(),s.friendBalances(activity).first{it.friend.id==a}.iGive)
+        }
+        refund(10000,"2026-10-18");amounts(listOf(15000,15000))
+        val middle=refund(6000,"2026-10-19",RefundChoice("ASSIGNED",mapOf(a to "6000")))
+        refund(4000,"2026-10-17");amounts(listOf(12500,7500))
+        repo.deleteEntry(book,middle);amounts(listOf(13000,13000))
+        repo.restoreEntry(book,middle);amounts(listOf(12500,7500))
     }
     @Test fun otherTreatRequiresActivityModeForRemovalAndRestorationBeforeEdit()=runBlocking {
         val input=OtherTreatInput(activity,a,Money(Currency.JPY,3000),Money(Currency.JPY,3000),"2026-10-15","午饭",listOf(a))

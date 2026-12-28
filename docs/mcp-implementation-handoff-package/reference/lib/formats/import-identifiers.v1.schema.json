@@ -34,7 +34,13 @@
             "enum": [
               "JPY",
               "CNY",
-              "USD"
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND"
             ]
           }
         },

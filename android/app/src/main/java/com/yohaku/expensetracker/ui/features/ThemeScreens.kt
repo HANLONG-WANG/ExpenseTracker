@@ -68,7 +68,7 @@ import java.time.YearMonth
                 if(!hasReserve||!reserveOpen)YLink(if(s.recurrences.isEmpty())word("＋ 固定支出","＋ 固定費")else word("固定支出","固定費"),onRecurring,Modifier.testTag("home-recurring"),arrow=s.recurrences.isNotEmpty())
             }
             ThemeSection(word("账户现金","口座の現金"),info=word("今天为止已确认的余额，不含信用额度和未来记账。","今日までに確定した残高です。利用枠と今後の記録は含みません。"))
-            HomeCashNote(Currency.entries.mapNotNull{c->s.accounts.filter{it.currency==c.name&&!AccountType.valueOf(it.type).debt}.takeIf{it.isNotEmpty()}?.let{accounts->Money(c,accounts.sumOf{s.cashBalanceAt(it,today.toString())})}},{navigate("accounts")})
+            HomeCashNote(Currency.supported.mapNotNull{c->s.accounts.filter{it.currency==c.name&&!AccountType.valueOf(it.type).debt}.takeIf{it.isNotEmpty()}?.let{accounts->Money(c,accounts.sumOf{s.cashBalanceAt(it,today.toString())})}},{navigate("accounts")})
         }
     }
 }

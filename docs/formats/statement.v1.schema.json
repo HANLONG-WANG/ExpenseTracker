@@ -28,7 +28,13 @@
       "enum": [
         "JPY",
         "CNY",
-        "USD"
+        "USD",
+        "THB",
+        "SGD",
+        "IDR",
+        "MYR",
+        "PHP",
+        "VND"
       ]
     },
     "from": {
@@ -87,7 +93,13 @@
                 "enum": [
                   "JPY",
                   "CNY",
-                  "USD"
+                  "USD",
+                  "THB",
+                  "SGD",
+                  "IDR",
+                  "MYR",
+                  "PHP",
+                  "VND"
                 ]
               },
               "amount": {
@@ -104,7 +116,10 @@
                 "if": {
                   "properties": {
                     "currency": {
-                      "const": "JPY"
+                      "enum": [
+                        "JPY",
+                        "VND"
+                      ]
                     }
                   }
                 },
@@ -120,23 +135,15 @@
                 "if": {
                   "properties": {
                     "currency": {
-                      "const": "CNY"
-                    }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "amount": {
-                      "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                    }
-                  }
-                }
-              },
-              {
-                "if": {
-                  "properties": {
-                    "currency": {
-                      "const": "USD"
+                      "enum": [
+                        "CNY",
+                        "USD",
+                        "THB",
+                        "SGD",
+                        "IDR",
+                        "MYR",
+                        "PHP"
+                      ]
                     }
                   }
                 },
@@ -172,7 +179,13 @@
                     "enum": [
                       "JPY",
                       "CNY",
-                      "USD"
+                      "USD",
+                      "THB",
+                      "SGD",
+                      "IDR",
+                      "MYR",
+                      "PHP",
+                      "VND"
                     ]
                   },
                   "amount": {
@@ -189,7 +202,10 @@
                     "if": {
                       "properties": {
                         "currency": {
-                          "const": "JPY"
+                          "enum": [
+                            "JPY",
+                            "VND"
+                          ]
                         }
                       }
                     },
@@ -205,23 +221,15 @@
                     "if": {
                       "properties": {
                         "currency": {
-                          "const": "CNY"
-                        }
-                      }
-                    },
-                    "then": {
-                      "properties": {
-                        "amount": {
-                          "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "if": {
-                      "properties": {
-                        "currency": {
-                          "const": "USD"
+                          "enum": [
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP"
+                          ]
                         }
                       }
                     },
@@ -294,7 +302,13 @@
                     "enum": [
                       "JPY",
                       "CNY",
-                      "USD"
+                      "USD",
+                      "THB",
+                      "SGD",
+                      "IDR",
+                      "MYR",
+                      "PHP",
+                      "VND"
                     ]
                   },
                   "amount": {
@@ -311,7 +325,10 @@
                     "if": {
                       "properties": {
                         "currency": {
-                          "const": "JPY"
+                          "enum": [
+                            "JPY",
+                            "VND"
+                          ]
                         }
                       }
                     },
@@ -327,23 +344,15 @@
                     "if": {
                       "properties": {
                         "currency": {
-                          "const": "CNY"
-                        }
-                      }
-                    },
-                    "then": {
-                      "properties": {
-                        "amount": {
-                          "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "if": {
-                      "properties": {
-                        "currency": {
-                          "const": "USD"
+                          "enum": [
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP"
+                          ]
                         }
                       }
                     },
@@ -467,7 +476,13 @@
                       "enum": [
                         "JPY",
                         "CNY",
-                        "USD"
+                        "USD",
+                        "THB",
+                        "SGD",
+                        "IDR",
+                        "MYR",
+                        "PHP",
+                        "VND"
                       ]
                     },
                     "amount": {
@@ -484,7 +499,10 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "JPY"
+                            "enum": [
+                              "JPY",
+                              "VND"
+                            ]
                           }
                         }
                       },
@@ -500,23 +518,15 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "CNY"
-                          }
-                        }
-                      },
-                      "then": {
-                        "properties": {
-                          "amount": {
-                            "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "if": {
-                        "properties": {
-                          "currency": {
-                            "const": "USD"
+                            "enum": [
+                              "CNY",
+                              "USD",
+                              "THB",
+                              "SGD",
+                              "IDR",
+                              "MYR",
+                              "PHP"
+                            ]
                           }
                         }
                       },
@@ -544,7 +554,13 @@
                       "enum": [
                         "JPY",
                         "CNY",
-                        "USD"
+                        "USD",
+                        "THB",
+                        "SGD",
+                        "IDR",
+                        "MYR",
+                        "PHP",
+                        "VND"
                       ]
                     },
                     "amount": {
@@ -561,7 +577,10 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "JPY"
+                            "enum": [
+                              "JPY",
+                              "VND"
+                            ]
                           }
                         }
                       },
@@ -577,23 +596,15 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "CNY"
-                          }
-                        }
-                      },
-                      "then": {
-                        "properties": {
-                          "amount": {
-                            "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "if": {
-                        "properties": {
-                          "currency": {
-                            "const": "USD"
+                            "enum": [
+                              "CNY",
+                              "USD",
+                              "THB",
+                              "SGD",
+                              "IDR",
+                              "MYR",
+                              "PHP"
+                            ]
                           }
                         }
                       },
@@ -621,7 +632,13 @@
                       "enum": [
                         "JPY",
                         "CNY",
-                        "USD"
+                        "USD",
+                        "THB",
+                        "SGD",
+                        "IDR",
+                        "MYR",
+                        "PHP",
+                        "VND"
                       ]
                     },
                     "amount": {
@@ -638,7 +655,10 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "JPY"
+                            "enum": [
+                              "JPY",
+                              "VND"
+                            ]
                           }
                         }
                       },
@@ -654,23 +674,15 @@
                       "if": {
                         "properties": {
                           "currency": {
-                            "const": "CNY"
-                          }
-                        }
-                      },
-                      "then": {
-                        "properties": {
-                          "amount": {
-                            "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "if": {
-                        "properties": {
-                          "currency": {
-                            "const": "USD"
+                            "enum": [
+                              "CNY",
+                              "USD",
+                              "THB",
+                              "SGD",
+                              "IDR",
+                              "MYR",
+                              "PHP"
+                            ]
                           }
                         }
                       },
@@ -885,7 +897,13 @@
           "enum": [
             "JPY",
             "CNY",
-            "USD"
+            "USD",
+            "THB",
+            "SGD",
+            "IDR",
+            "MYR",
+            "PHP",
+            "VND"
           ]
         },
         "amount": {
@@ -902,7 +920,10 @@
           "if": {
             "properties": {
               "currency": {
-                "const": "JPY"
+                "enum": [
+                  "JPY",
+                  "VND"
+                ]
               }
             }
           },
@@ -918,23 +939,15 @@
           "if": {
             "properties": {
               "currency": {
-                "const": "CNY"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "amount": {
-                "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "currency": {
-                "const": "USD"
+                "enum": [
+                  "CNY",
+                  "USD",
+                  "THB",
+                  "SGD",
+                  "IDR",
+                  "MYR",
+                  "PHP"
+                ]
               }
             }
           },
@@ -956,7 +969,13 @@
           "enum": [
             "JPY",
             "CNY",
-            "USD"
+            "USD",
+            "THB",
+            "SGD",
+            "IDR",
+            "MYR",
+            "PHP",
+            "VND"
           ]
         },
         "amount": {
@@ -973,7 +992,10 @@
           "if": {
             "properties": {
               "currency": {
-                "const": "JPY"
+                "enum": [
+                  "JPY",
+                  "VND"
+                ]
               }
             }
           },
@@ -989,23 +1011,15 @@
           "if": {
             "properties": {
               "currency": {
-                "const": "CNY"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "amount": {
-                "pattern": "^(?!-0(?:\\.00)?$)-?(0|[1-9][0-9]*)\\.[0-9]{2}$"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "currency": {
-                "const": "USD"
+                "enum": [
+                  "CNY",
+                  "USD",
+                  "THB",
+                  "SGD",
+                  "IDR",
+                  "MYR",
+                  "PHP"
+                ]
               }
             }
           },

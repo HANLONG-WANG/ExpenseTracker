@@ -3,7 +3,7 @@
   "info": {
     "title": "余量 安卓云端分析接入 API",
     "version": "1.0.0",
-    "description": "截至2026-10-20的移动侧HTTP契约。此文件是静态交接附件，不是新增服务器端点。网页管理与MCP端点未纳入本文件。"
+    "description": "移动侧 HTTP 契约。2026-12-28 本地参考实现补充可选的币种协商，部署状态另验。网页管理与 MCP 端点未纳入。"
   },
   "servers": [
     {
@@ -20,7 +20,7 @@
     "/api/v1/types": {
       "get": {
         "summary": "读取类型并验证设备连接",
-        "description": "",
+        "description": "按任务类型读取 currencies，办理和月评使用 general。缺省为 JPY、CNY、USD，显式空数组表示该类型当前不支持币种。",
         "responses": {
           "200": {
             "description": "成功",
@@ -39,6 +39,9 @@
                       },
                       "description": {
                         "type": "string"
+                      },
+                      "currencies": {
+                        "$ref": "#/components/schemas/Currencies"
                       }
                     },
                     "required": [],
@@ -1320,9 +1323,19 @@
             ]
           },
           "context": {
-            "description": "流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
+            "description": "currencies 为双方约定的非空币种交集，缺省仅 JPY、CNY、USD。流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "currencies": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Currencies"
+                  }
+                ],
+                "minItems": 1
+              }
+            }
           },
           "inputRevision": {
             "type": "integer"
@@ -1413,9 +1426,19 @@
             "maxLength": 20000
           },
           "context": {
-            "description": "流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
+            "description": "currencies 为双方约定的非空币种交集，缺省仅 JPY、CNY、USD。流水任务的 statement_output 为 period-evidence-v1 时允许账期证据。缺省沿用旧交易行输出。account_type 提供账面余额符号口径，statement_target 可提供请求的月份、区间、扣款日、问题和补图原批次；实际覆盖按原件。",
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "currencies": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Currencies"
+                  }
+                ],
+                "minItems": 1
+              }
+            }
           }
         },
         "required": [
@@ -1423,6 +1446,25 @@
           "title"
         ],
         "additionalProperties": true
+      },
+      "Currencies": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "example": [
+          "JPY",
+          "CNY",
+          "USD",
+          "THB",
+          "SGD",
+          "IDR",
+          "MYR",
+          "PHP",
+          "VND"
+        ]
       }
     }
   }

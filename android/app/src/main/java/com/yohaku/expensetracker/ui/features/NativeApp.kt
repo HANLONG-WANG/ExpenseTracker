@@ -81,6 +81,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var requestedDate by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedOccurrenceAmount by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedOccurrenceBase by rememberSaveable{mutableStateOf<String?>(null)}
+    var requestedPayment by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedTemplate by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedOccurrence by rememberSaveable{mutableStateOf<String?>(null)}
     var requestedEntryAccount by rememberSaveable{mutableStateOf<String?>(null)}
@@ -164,6 +165,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 else vm.editEntry(snapshot,event)
             }
             fun startRequestedEntry(current:BookSnapshot) {
+                requestedPayment?.let{raw->
+                    requestedPayment=null
+                    vm.startPlannedEntry(current,vm.repository.json.decodeFromString<EntryDraft>(raw))
+                    return
+                }
                 requestedTemplate?.let{id->
                     val template=current.templates.firstOrNull{it.id==id}
                     if(template!=null&&current.templateIssue(template)==null)vm.startTemplate(current,template)
@@ -177,7 +183,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 vm.markEntryBaseline()
             }
             fun requestEntry(kind:EntryKind=EntryKind.EXPENSE,accountId:String?=null,activityId:String?=null,treatFriendId:String?=null,merchantId:String?=null,toAccountId:String?=null,date:String?=null){
-                requestedTemplate=null;requestedDate=date;requestedMerchant=merchantId;requestedTreatFriend=treatFriendId;requestedActivity=activityId;requestedEntryKind=kind.name;requestedEntryAccount=accountId;requestedDestination=toAccountId;requestedOccurrence=null
+                requestedPayment=null;requestedTemplate=null;requestedDate=date;requestedMerchant=merchantId;requestedTreatFriend=treatFriendId;requestedActivity=activityId;requestedEntryKind=kind.name;requestedEntryAccount=accountId;requestedDestination=toAccountId;requestedOccurrence=null
                 if(snapshot.draft!=null)sheet="existing-draft"else startRequestedEntry(snapshot)
             }
             fun startStatementRequest() {
@@ -376,6 +382,14 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val plan=key(trip?.tripUuid){rememberPlan(vm,snapshot,trip,travelDay,{selectedTravelDay=it},{tripTab=it}){
                     if(trip!=null)requestEntry(activityId=trip.activityId,date=travelDay)
                 }}
+                if(plan!=null){
+                    plan.record={openRecord(it)}
+                    plan.begin={draft->
+                        requestedOccurrence=null;requestedTemplate=null
+                        requestedPayment=vm.repository.json.encodeToString(draft)
+                        if(snapshot.draft!=null)sheet="existing-draft"else startRequestedEntry(snapshot)
+                    }
+                }
                 CompositionLocalProvider(LocalPlan provides plan,LocalPageBack provides pageBack,LocalPageDock provides pageDock,
                     LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
@@ -385,6 +399,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     if(adding && plan!=null)YSheet(word("添加","追加"),{adding=false}) {
                         TravelDaySelector(snapshot.activities.single{it.id==trip.activityId})
                         plan.AddRows{adding=false}
+                        if(plan.available.size>1)YListRow(word("朋友付的","友達が支払い"),onClick={adding=false;plan.show("share")})
                         YListRow(word("记一笔","記録"),onClick={adding=false;plan.entry()})
                         YListRow(travelText(com.yohaku.expensetracker.R.string.travel_import),onClick={adding=false;plan.show("files")})
                     }
@@ -486,7 +501,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     objectType=if(event.kind==EntryKind.REFUND.name)MerchantObjectType.REFUND else MerchantObjectType.EVENT,objectId=event.id),{recordMerchantHistory=false})
                 else YSheet(word("记录","記録"),{vm.back()},detailScroll){Detail(snapshot,event,{editRecord(event)},{sheet="delete"},vm,
                     onRefund={if(snapshot.draft!=null)sheet="refund-existing-draft"else vm.startRefund(snapshot,event)},
-                    onConfirm={if(snapshot.draft!=null){pendingRecordAction="confirm";sheet="record-existing-draft"}else vm.confirmActual(snapshot,event)},onRecord={selectedEventId=it.id},onMerchantHistory={recordMerchantHistory=true})}
+                    onConfirm={if(snapshot.draft!=null){pendingRecordAction="confirm";sheet="record-existing-draft"}else vm.confirmActual(snapshot,event)},onRecord={selectedEventId=it.id},onMerchantHistory={recordMerchantHistory=true},onPayment={draft->
+                        requestedOccurrence=null;requestedTemplate=null
+                        requestedPayment=vm.repository.json.encodeToString(draft)
+                        if(snapshot.draft!=null)sheet="existing-draft"else startRequestedEntry(snapshot)
+                    })}
             }
             val categoryState=key(draft?.mediaSession,route){rememberSaveableStateHolder()}
             // Date and friend sheets replace the entry dialog, but its inactive split is still being edited.
@@ -503,9 +522,10 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     }) else null,
                     action=if(entryBooks.size>1)({YBookSwitch(book.name,Modifier.padding(horizontal=6.dp).widthIn(max=110.dp).testTag("entry-book")){sheet="entry-books"}})else null){
                     if(activeDraft.kind==EntryKind.TRANSFER)TransferForm(snapshot,activeDraft,vm,busy,{editAccountId=null;sheet="account"},{requestLeave()},onRules={vm.openAccountPage(it,"rules","rules")})
-                    else if(activeDraft.kind==EntryKind.REFUND)RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm),onTrash={vm.navigate("trash")})
+                    else if(activeDraft.kind==EntryKind.REFUND){TravelEntryOptions(snapshot,activeDraft,vm);RefundForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},busy,{requestLeave()},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm),onTrash={vm.navigate("trash")})}
                     else if(route=="category-picker")categoryState.SaveableStateProvider(activeDraft.kind.name){CategoryPicker(vm,snapshot,activeDraft,{vm.changeEntry(book.id,it)},{parent,name->categoryParent=parent;categoryName=name;categoryKind=activeDraft.kind;editCategory=null;sheet="category"},{vm.finishCategoryPick()})}
                     else entryForms.SaveableStateProvider("entry") {
+                        TravelEntryOptions(snapshot,activeDraft,vm)
                         EntryForm(snapshot,activeDraft,{vm.changeEntry(book.id,it)},{vm.saveEntry(book.id)},{editAccountId=null;sheet="account"},{vm.navigate("category-picker")},busy,{requestLeave()},focusAmount=amountFocusSession==activeDraft.mediaSession,onAmountFocused={vm.amountFocusSession.value=null},onSaveTemplate={sheet="save-template"},referenceService=vm.referenceRates,onPreviewExisting={eventId->vm.previewOccurrenceLink(book.id,activeDraft.occurrenceId!!,eventId)},onRate={sheet="manual-rate"},location={rememberEntryLocation(snapshot,activeDraft,vm)},onRules={vm.openAccountPage(it,"rules","rules")},onConvert={vm.convertToTransfer(snapshot)},onAddFriend={sheet="entry-friends"},onExitActivity={vm.execute{vm.repository.setActivityMode(book.id,true)};vm.changeEntry(book.id,activeDraft.copy(activityId=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},mediaContent={EntryMediaPanel(snapshot,activeDraft,vm)},photoOption=firstPhotoOption(snapshot,activeDraft,vm))
                     }
                 }

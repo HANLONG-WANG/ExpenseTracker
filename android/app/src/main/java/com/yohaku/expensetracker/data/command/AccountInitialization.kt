@@ -16,7 +16,7 @@ internal data class LocalFinanceReview<T>(val input:T,val plan:CommandPlan,val n
 
 internal fun AccountInitialization.steps() = buildList {
     val currency=opening.currency
-    val zone=if(currency==Currency.CNY)"Asia/Shanghai" else "Asia/Tokyo"
+    val zone=currency.billingZone
     val account=encoded(CommandRef("card","account"))
     val limit=totalLimit?.let { JsonObject(encoded(CreditLimitInput("",it,null,null,null,null,date,date,null,null,null,null,null,zone)).jsonObject-"accountId") }
     add(CommandStep("card","account.save",1,encoded(AccountCommandInput(name,currency.name,opening.minor,date,type=type.name,

@@ -47,7 +47,7 @@ import com.yohaku.expensetracker.ui.theme.*
 @Composable internal fun SetupReview(s:BookSnapshot,onEditAccount:(AccountEntity)->Unit) {
     val t=LocalYohaku.current
     Column(Modifier.fillMaxWidth().testTag("setup-review")){
-        RecordFacts(listOf(word("账本","帳簿") to s.book.name,word("本位币","基準通貨") to (s.book.currency+" · "+when(s.book.currency){"CNY"->word("人民币","人民元");"USD"->word("美元","米ドル");else->word("日元","日本円")}),
+        RecordFacts(listOf(word("账本","帳簿") to s.book.name,word("本位币","基準通貨") to (s.book.currency+" · "+currencyName(s.book.currency)),
             word("月预算","月予算") to (s.book.budgetMinor?.let{Money(Currency.valueOf(s.book.currency),it).display()}?:word("稍后设置","後で設定")),
             word("开始日期","開始日") to s.book.startDate),exactLineBox=true)
         Column(Modifier.padding(vertical=23.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){

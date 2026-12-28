@@ -187,7 +187,8 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
                     transfers.filter{it.picked}.map{JsonPrimitive(it.name)})))
                 else->taskContext
             }
-            val request=createBody(type,title,instructions,uploadContext)
+            val request=createBody(type,title,instructions,
+                if(type=="general"&&purpose=="analysis")uploadContext else JsonObject(uploadContext+("currencies" to JsonArray(emptyList()))))
             val timestamp=now()
             db.withTransaction {
                 monthly?.let{check(db.monthlyDao().review(bookId,it.summary.month)==null){"本月已经提交，请查看或重试原任务 / この月は送信済みです。元のタスクを確認・再試行してください"}}
@@ -253,7 +254,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             require(sources.size<200) { "须为账户标识保留一个文件位置 / 口座識別ファイルの枠を1つ残してください" }
             val copied=copySources(localId,directory,sources)
             val identifiers=File(directory,"identifiers.json")
-            identifiers.writeText(FileProtocols.json.encodeToString(ledger.importIdentifiers(bookId)),Charsets.UTF_8)
+            identifiers.writeText(FileProtocols.json.encodeToString(ledger.importIdentifiers(bookId).let{ids->ids.copy(accounts=listOf(ids.accounts.single{it.account_id==accountId}))}),Charsets.UTF_8)
             require(identifiers.length()<2_000_000) { "账户标识文件过大 / 口座識別ファイルが大きすぎます" }
             val name=uniqueName("yohaku-import-identifiers-$bookId.json",copied.map { it.name }.toMutableSet(),copied.size)
             copied+CloudTransferEntity(localId,copied.size,name,identifiers.path,identifiers.length(),sha256(identifiers),"application/json")
@@ -352,6 +353,10 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         task=task.copy(attempts=task.attempts+1,lastError=null,updatedAt=now()); dao.updateTask(task)
         val api=api(task)
         if(task.stage!=task.resumeStage()) { task=task.copy(stage=task.resumeStage(),lastError=null,updatedAt=now()); dao.updateTask(task) }
+        if(task.stage!="SUBMITTED"&&(task.type!="general"||task.purpose in setOf("command","monthly-review"))){
+            val checked=task.negotiateCurrencies(authenticated(api){it.types()},dao.transfers(localId))
+            if(checked!=task){task=checked;dao.updateTask(task)}
+        }
         if(task.taskId==null) {
             val created=authenticated(api) { it.createTask(task.idempotencyKey,task.requestJson) }
             task=task.copy(taskId=created.id,stage="UPLOADING",updatedAt=now())
@@ -452,6 +457,8 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         if(type=="statement")require(remote.claimableResult()?.id==claim.resultId){"输入或结果版本已变化，请重新领取 / 入力・結果の版が変わりました。再度受け取ってください"}
         val sha=MessageDigest.getInstance("SHA-256").digest(claim.text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         require(sha==claim.sha256) { "领取内容已变化 / 受け取った内容が変わりました" }
+        if(type!="general"||task.purpose in setOf("command","monthly-review"))
+            cloudJson.parseToJsonElement(claim.text.removePrefix("\uFEFF")).requireCurrencies(task.currencyScope())
         check(allowImported||dao.imported(importKey(task.origin,claim.taskId,claim.resultId,claim.sha256))==null) { "结果已导入 / 結果は取込済みです" }
         return task
     }

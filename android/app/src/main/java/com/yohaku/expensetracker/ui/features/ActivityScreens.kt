@@ -180,26 +180,29 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     }
     if(overview)TripOverview(s,activity,trip!!,vm,{open("travel")},{select("fees")})
     else {
-    if(traveling)planner?.CostSummaryRow()
-    if(traveling)YText(basisName("PAID"),t.type.section,Modifier.testTag("trip-paid"))
+    if(traveling)planner?.MoneyBoard()
     if(deleted)YText(word("已删除 · 消费已归入日常","削除済み・支出は日常に計上"),t.type.label,color=t.warm) else ActivityModeLines(s,vm)
-    ActivityCover(s.activitySummary(activity),if(enabled)({open("edit")}) else null)
+    if(!traveling)ActivityCover(s.activitySummary(activity),if(enabled)({open("edit")}) else null)
     }
     val members=s.participants.filter{it.activityId==activity.id}.map{it.friendId}
     if(adding && traveling && foreground)YSheet(word("添加","追加"),added) {
         TravelDaySelector(activity)
         planner?.AddRows(added)
         YListRow(if(activity.ended)word("补记一笔","あとから記録")else word("记一笔","記録"),Modifier.testTag("trip-entry"),onClick={added();onExpense(activity.id,null)})
-        if(members.isNotEmpty())YListRow(word("朋友付的","友達が支払い"),onClick={added();open("treat")})
+        if((planner?.available?.size?:0)>1)YListRow(word("朋友付的","友達が支払い"),onClick={added();planner?.show("share")})
         YListRow(word("收藏地点","場所を保存"),onClick={added();vm.navigate("places/"+s.book.id+"/"+trip!!.activityId)})
         YListRow(travelText(R.string.travel_import),onClick={added();open("files")})
         YListRow(word("添加同行朋友","同行する友達を追加"),onClick={added();open("friends")})
     }
     if(enabled&&!overview)YActionRow {
         YButton(if(activity.ended)word("补记一笔","あとから記録") else word("记入本活动","このシーンに記録"),{onExpense(activity.id,null)},Modifier.testTag("activity-record"),primary=true,enabled=enabled)
-        if(members.isNotEmpty())YButton(word("朋友付的","友達が支払い"),{open("treat")},Modifier.testTag("activity-other-paid"),enabled=enabled)
+        if(members.isNotEmpty()||traveling&&(planner?.available?.size?:0)>1)YButton(word("朋友付的","友達が支払い"),{if(traveling)planner?.show("share")else open("treat")},Modifier.testTag("activity-other-paid"),enabled=enabled)
     }
 
+    if(traveling&&planner!=null&&!overview){
+        planner.MoneyActions()
+        if(members.isNotEmpty())YLink(word("原互请记账","ごちそうを記録"),{open("treat")})
+    }
     val expenses=s.activityExpenses(activity.id)
     val treats=s.liveTreats(activity.id).filter{it.eventId==null}
     val days=(expenses.map{it.date to it}+treats.map{it.date to it}).sortedByDescending{it.first}
@@ -241,13 +244,14 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val balances=s.friendBalances(activity.id)
     if(!overview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")9.dp else 6.dp)) {
         if(!deleted) {
+            fun categorySpent(id:String)=if(traveling&&planner!=null)planner.categorySpent(id)else s.activitySpent(activity.id,id)
             val budgets=s.activityBudgets.filter{it.activityId==activity.id}.associateBy{it.categoryId}
             val categories=orderedActivityCategories(s.categories).filter{it.id in budgets}
             if(categories.isNotEmpty()||enabled) {
                 ActivityGroup(1,word("分类预算","カテゴリ予算"),"activity-category-detail-add",if(enabled)({open("category")})else null,info=categoryBudgetInfo())
-                if(categories.isNotEmpty())BudgetLimitList(categories,categories.map{money(abs(budgets.getValue(it.id).amountMinor-s.activitySpent(activity.id,it.id)))}) {category,modifier->
+                if(categories.isNotEmpty())BudgetLimitList(categories,categories.map{money(abs(budgets.getValue(it.id).amountMinor-categorySpent(it.id)))}) {category,modifier->
                     val limit=budgets.getValue(category.id).amountMinor
-                    val spent=s.activitySpent(activity.id,category.id)
+                    val spent=categorySpent(category.id)
                     BudgetLimitRow(category.id,category.name,resolveCategoryIcon(category.id,s.categories),category.parentId!=null,spent,limit,money(spent),money(limit),money(abs(limit-spent)),
                         if(enabled)({open("category:"+category.id)}) else null,modifier)
                 }
@@ -379,13 +383,19 @@ internal fun BookSnapshot.treatPayer(treat:TreatEntity)=friends.find{it.id==trea
                 buttons(half,half)
             }
         }
+        s.sharedPayments.filter{it.activityId==a.id&&it.deletedAt==null&&(it.eventId==null||it.eventId in s.visibleById)}
+            .map{s.source(it)}.filter{it.payer==friendId||it.payer=="ME"&&it.parts.any{v->v.friendId==friendId}}
+            .sortedByDescending{it.date}.forEach{v->
+                val net=s.netParts(v).filter{it.party==if(v.payer=="ME")friendId else "ME"}.sumOf{it.base}
+                YListRow(v.title,note=v.date+" · "+s.partyName(v.payer),value=money(net))
+            }
         val history=s.balanceTreats(a.id).filter{t->t.payerFriendId==friendId||t.payerFriendId==null&&s.allocations.any{it.treatId==t.id&&it.friendId==friendId}}.sortedByDescending{it.date}
         if(history.isNotEmpty()) {
             ThemeSection(word("明细","明細"))
             YList {
                 history.forEach{t->
                     val portion=s.allocations.first{it.treatId==t.id&&if(t.payerFriendId==null)it.friendId==friendId else it.participant=="ME"}
-                    PairHistoryRow(t.date,s.treatDisplayName(t),t.payerFriendId==null,Money(Currency.valueOf(t.currency),t.amountMinor).display(),money(portion.baseMinor),Modifier.testTag("pair-treat-${t.id}")){onTreat(t)}
+                    PairHistoryRow(t.date,s.treatDisplayName(t),t.payerFriendId==null,Money(Currency.valueOf(t.currency),t.amountMinor).display(),money(s.netParts(s.source(t)).firstOrNull{it.party==portion.participant}?.base?:0),Modifier.testTag("pair-treat-${t.id}")){onTreat(t)}
                 }
             }
         }

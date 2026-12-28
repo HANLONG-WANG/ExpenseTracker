@@ -23,6 +23,17 @@ internal suspend fun CommandRun.undoValue(type:String,key:String):JsonElement {
             val plans=finance.plans.filter{it.sourceEventId in setOf(key,source)}
             buildJsonObject {
                 put("original",s.events.firstOrNull{it.id==source}?.let{encoded(it)}?:JsonNull)
+                val rules=s.refundRules.filter{it.originalEventId==source&&it.method!="LEGACY"}.sortedBy{it.id}
+                if(rules.isNotEmpty())put("benefits",encoded(rules))
+                s.sharedPayments.singleOrNull{it.eventId==source}?.let{split->
+                    put("sharing",encoded(split))
+                    put("sharingParts",encoded(s.ownerParts.filter{it.splitId==split.id}.sortedBy{it.position}))
+                }
+                val payments=ledger.db.moneyDao().source(bookId,source)
+                if(payments.isNotEmpty()){
+                    put("payments",encoded(payments.sortedBy{it.id}))
+                    put("links",encoded(payments.flatMap{ledger.db.moneyDao().links(bookId,it.id)}.sortedBy{it.id}))
+                }
                 put("refunds",encoded(s.events.filter{it.id in refunds}.sortedBy{it.id}))
                 put("settlements",encoded(s.settlements.filter{it.eventId in refunds}.sortedBy{it.eventId}))
                 put("plans",encoded(plans.sortedBy{it.id}))

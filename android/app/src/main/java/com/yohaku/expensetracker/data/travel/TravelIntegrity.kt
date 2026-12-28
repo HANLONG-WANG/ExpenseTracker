@@ -46,6 +46,23 @@ internal suspend fun YohakuDatabase.verifyTravel() {
     fun reject(query:String) {
         sql.query(query+" LIMIT 1").use{require(!it.moveToFirst()){"旅行资料关联不完整 / 旅行資料の関連が不完全です"}}
     }
+    reject("""SELECT 1 FROM activity_refund r LEFT JOIN settlements s ON s.bookId=r.bookId AND s.eventId=r.eventId
+        WHERE r.eventId IS NOT NULL AND (s.originalEventId IS NOT r.originalEventId OR
+        (r.status='CONFIRMED' AND r.method!='LEGACY' AND (
+          r.amountMinor IS NOT (SELECT sum(minor) FROM activity_refund_share x WHERE x.bookId=r.bookId AND x.refundId=r.id)
+          OR r.baseMinor IS NOT (SELECT sum(baseMinor) FROM activity_refund_share x WHERE x.bookId=r.bookId AND x.refundId=r.id))))""")
+    reject("""SELECT 1 FROM activity_split s WHERE
+        (s.tripId IS NOT NULL AND s.tripId!=s.activityId) OR s.amountMinor<=0 OR
+        s.amountMinor IS NOT (SELECT sum(minor) FROM activity_split_share p WHERE p.bookId=s.bookId AND p.splitId=s.id) OR
+        s.baseMinor IS NOT (SELECT sum(baseMinor) FROM activity_split_share p WHERE p.bookId=s.bookId AND p.splitId=s.id) OR
+        (s.eventId IS NOT NULL AND EXISTS (SELECT 1 FROM treats t WHERE t.bookId=s.bookId AND t.eventId=s.eventId))""")
+    reject("""SELECT 1 FROM activity_refund WHERE
+        (originalEventId IS NOT NULL)+(treatId IS NOT NULL)+(splitId IS NOT NULL)!=1 OR
+        (eventId IS NOT NULL AND originalEventId IS NULL) OR (status='CONFIRMED' AND sequence IS NULL)""")
+    reject("""SELECT 1 FROM trip_payment WHERE (eventId IS NOT NULL)+(treatId IS NOT NULL)+(splitId IS NOT NULL)!=1 OR
+        (state IN ('VALID','REVIEW'))!=(activeKey IS NOT NULL)""")
+    reject("""SELECT 1 FROM trip_allocation a JOIN trip_payment p ON p.bookId=a.bookId AND p.id=a.paymentId
+        WHERE a.activityId!=p.activityId OR a.allocation NOT IN ('PLAN','AUTO','MANUAL') OR a.originalMinor<=0 OR a.orderMinor<=0 OR a.claimMinor NOT BETWEEN 0 AND a.orderMinor""")
     reject("""SELECT 1 FROM trip_reference r JOIN travel_asset a ON r.bookId=a.bookId AND r.assetId=a.id
         WHERE (a.activityId IS NOT r.activityId AND NOT (a.activityId IS NULL AND r.relation='PHOTO')) OR a.kind='COVER'""")
     reject("""SELECT 1 FROM travel_place p LEFT JOIN travel_place_revision r ON

@@ -40,6 +40,15 @@ import com.yohaku.expensetracker.ui.theme.*
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         RefundSource(s,original)
         YField(word("退款金额","返金額")+" · "+original.currency,d.amount,{value->onChange(d.copy(amount=value,accountAmount=if(separate||fromStatement)d.accountAmount else value))},Modifier.focusRequester(amountFocus).testTag("refund-amount"),numeric=true)
+        val forecasts=s.refundRules.filter{it.originalEventId==original.id&&it.status=="EXPECTED"}
+        if(forecasts.isNotEmpty()&&d.id==null){
+            YSelect(word("对应预计退款","返金予定と照合"),d.refundChoice?.expected,
+                listOf(null to word("不关联","関連付けなし"))+forecasts.map{it.id as String? to (it.date+" · "+Money(refundCurrency,it.amountMinor).display())},
+                {key->val selected=forecasts.find{it.id==key}
+                    onChange(d.copy(refundChoice=(selected?.choice()?:RefundChoice("AUTO")).copy(expected=key)))
+                })
+        }
+        BenefitEditor(s,s.source(original),d.refundChoice?:RefundChoice("AUTO")){onChange(d.copy(refundChoice=it))}
         missing("amount",word("请填写退款金额","返金額を入力してください"))
         if(fromStatement) {
             RecordFacts(listOf(word("到账账户","入金口座") to account?.name.orEmpty(),
@@ -155,14 +164,50 @@ import com.yohaku.expensetracker.ui.theme.*
         }
         if(review.originalNetBefore!=null&&review.originalNetAfter!=null&&review.originalNetBefore!=review.originalNetAfter)RecordFacts(listOf(word("原消费剩余净支出","元の購入の純支出残額") to
             (Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetBefore).display()+" → "+Money(Currency.valueOf(review.snapshot.book.currency),review.originalNetAfter).display())),audit=true)
+        if(review.change.before?.kind=="EXPENSE"&&review.snapshot.activityByEvent[e.id]!=review.change.activityId){
+            val old=review.snapshot.source(requireNotNull(review.change.before))
+            if(old.parts.any{it.party!="ME"}){
+                ThemeSection(word("移出原活动的分摊","移動前の分担"))
+                old.parts.forEach{v->YText(review.snapshot.partyName(v.party)+" · "+Money(Currency.valueOf(old.currency),v.minor).display())}
+                if(review.change.treat==null&&review.change.sharing==null)
+                    YText(word("解除原分摊，改由本人承担","元の分担を解除し、本人の全額負担に変更します"),color=LocalYohaku.current.warm)
+            }
+        }
+        if(review.change.ownerParts.isNotEmpty()){
+            ThemeSection(word("同行人分摊","同行者の分担"))
+            review.change.ownerParts.forEach{v->
+                val guest=review.paymentReview?.guests?.get(v.party)
+                val label=if(guest==null)review.snapshot.partyName(v.party) else guest.alias?:word("同行人 ","同行者 ")+guest.position
+                YText(label+" · "+Money(Currency.valueOf(e.currency),v.minor).display())
+            }
+        }
         review.change.treat?.let{change->
             ThemeSection(word("这次互请的份额","今回のごちそうの取り分"))
             change.allocations.forEach{a->YText((if(a.participant=="ME")word("本人","自分")else review.snapshot.friends.first{it.id==a.friendId}.name)+" · "+Money(Currency.valueOf(e.currency),a.amountMinor).display(),14)}
 
         }
-        review.change.reserveUses.forEach{use->YText(word("使用预留：","確保を使用：")+review.snapshot.reserves.first{it.id==use.reserveId}.name+" · "+Money(Currency.valueOf(review.snapshot.book.currency),use.amountMinor).display(),13)}
+        review.snapshot.reserveUses.filter{old->old.eventId==e.id&&
+            review.change.reserveUses.none{it.reserveId==old.reserveId}&&review.paymentReview?.uses?.none{it.reserveId==old.reserveId}!=false
+        }.forEach{old->
+            val reserve=review.snapshot.reserves.single{it.id==old.reserveId}
+            YText(word("移除预留使用 · ","確保の使用を解除 · ")+reserve.name+" · "+Money(Currency.valueOf(review.snapshot.book.currency),old.amountMinor).display())
+        }
+        review.change.reserveUses.filterNot{v->review.paymentReview?.uses?.any{it.reserveId==v.reserveId}==true}.forEach{use->YText(word("使用预留：","確保を使用：")+review.snapshot.reserves.first{it.id==use.reserveId}.name+" · "+Money(Currency.valueOf(review.snapshot.book.currency),use.amountMinor).display(),13)}
         DeclarationImpact(review.affectedDeclarations,review.snapshot)
         review.statementTrial?.let{ReviewImpactPanel(it.impact)}
+        review.paymentReview?.let{payment->
+            ThemeAuditPanel(word("分配付款","支払の割り当て")){
+                payment.links.forEach{link->
+                    val price=com.yohaku.expensetracker.domain.travel.TravelPrice(link.orderMinor,link.orderCurrency)
+                    RecordFacts(listOf(payment.titles.getValue(link.costId) to price.display()),audit=true)
+                    if(link.claimMinor>0)YText(word("核销已付声明 ","支払申告と照合 ")+price.copy(minor=link.claimMinor).display())
+                    if(link.reason.isNotBlank())YText(link.reason)
+                }
+                payment.uses.forEach{YText(word("核销预留 ","確保を使用 ")+Money(Currency.valueOf(review.snapshot.book.currency),it.amountMinor).display())}
+            }
+        }
+        TravelChanges(review.snapshot,review.travelImpacts)
+        review.afterRefunds?.let{BenefitChanges(review.snapshot,it)}
         review.impacts.forEach{impact->EntryImpactPreview(review.snapshot,e,impact,java.time.YearMonth.now().toString())}
         val confirmLabel=when {
             review.change.merchantConflict!=null->word("使用我的商户并保存","入力したお店で保存")

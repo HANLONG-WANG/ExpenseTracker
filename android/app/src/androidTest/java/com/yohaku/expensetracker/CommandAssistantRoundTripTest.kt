@@ -65,6 +65,7 @@ class CommandAssistantRoundTripTest {
                 private val body=ByteArrayOutputStream()
                 private val response by lazy {
                     val value:JsonElement=when {
+                        url.path=="/api/v1/types" -> buildJsonObject{}
                         url.path=="/api/v1/tasks"&&requestMethod=="POST" -> {
                             val request=cloudJson.parseToJsonElement(body.toString("UTF-8")).jsonObject
                             check(request.getValue("type")==JsonPrimitive("general"))

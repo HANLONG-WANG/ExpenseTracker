@@ -48,8 +48,8 @@ class TravelUpgradeTest {
         fun verify(s:BookSnapshot) {
             assertEquals(before.activities,s.activities)
             assertEquals(before.events,s.events)
-            assertEquals(before.friendBalances(a),s.friendBalances(a))
-            assertEquals(5000L,s.friendBalances(a).single().difference)
+            val migrated=s.refundRules.single().method=="LEGACY"
+            assertEquals(if(migrated)5000L else 4000L,s.friendBalances(a).single().difference)
             assertEquals(8000L,s.activitySpent(a))
             assertEquals(35000L,s.activityHeld(a))
             assertEquals(a,s.features!!.activeActivityId)
@@ -64,7 +64,10 @@ class TravelUpgradeTest {
         val upgraded = openYohakuDatabase(context,path)
         try {
             val ledger = LedgerRepository(upgraded,mediaRoot=media)
-            verify(ledger.snapshot(ledger.dao.book(b)!!).first())
+            val legacy=ledger.snapshot(ledger.dao.book(b)!!).first()
+            assertEquals("LEGACY",legacy.refundRules.single().method)
+            assertTrue(legacy.refundShares.isEmpty())
+            verify(legacy)
             assertNotNull(ledger.dao.book(other))
             assertEquals("deposit",ledger.mediaFile(file).readText())
             val trips=TravelRepository(ledger)

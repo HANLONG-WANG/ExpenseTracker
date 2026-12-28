@@ -41,6 +41,7 @@ import kotlinx.serialization.Serializable
         val passUses=tickets.flatMap{rides(it)}
         val replaced=orders.filter{it.active && costs.any{c->c.target==it.id && c.amount!=null}}.mapNotNull{it.linkedNode}.toSet()
         val targets=buildSet{
+            costs.filter{it.target.startsWith("manual:")}.forEach{add(it.target)}
             stops.filterNot{it.id in replaced}.forEach{add(it.id)}
             moves.filter{it.active && stops.any{n->n.id==it.from} && it.order==null}.forEach{add(it.id)}
             orders.filter{it.active}.forEach{o->
@@ -110,7 +111,16 @@ import kotlinx.serialization.Serializable
         val old=costs.find{it.target==target}
         if(old!=null && old.quote.declared>0)require(cost!=null && old.quote.declared<=cost.quote.declared &&
             old.amount?.currency==cost.amount?.currency){"请保留原已付声明 / 支払申告を保持してください"}
-        return copy(costs=costs.filter{it.target!=target}+listOfNotNull(cost?.copy(target=target,id=old?.id?:cost.id)))
+        // Keep identities for unchanged terms when only the title, quote or another phase changes.
+        val revised=if(old==null||cost==null||cost.amount?.currency!=old.amount?.currency)cost else {
+            val parts=cost.quote.portions.mapIndexed{i,v->
+                val previous=old.quote.portions.getOrNull(i)
+                if(previous!=null&&v.copy(id=previous.id,declared=previous.declared,paidDate=previous.paidDate)==previous)
+                    v.copy(id=previous.id)else v
+            }
+            cost.copy(id=old.id,quote=cost.quote.copy(portions=parts))
+        }
+        return copy(costs=costs.filter{it.target!=target}+listOfNotNull(revised?.copy(target=target,id=old?.id?:revised.id)))
     }
     fun transfer(ids:Set<String>,date:String,copying:Boolean=false,before:String?=null):Itinerary {
         val from=nodes.filter{it.id in ids}

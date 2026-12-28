@@ -48,7 +48,7 @@ Authorization: Bearer <deviceToken>
 
 ## 开发与发布
 
-本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。19 项检查包含上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
+本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。24 项检查包含上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
 
 保留 Sites Vinext 集成。依照 Sites 技能使用 `install-dependencies.mjs`、`build-site.mjs` 和 `site-workflow.mjs`。`npm run db:generate` 生成 D1 迁移，托管发布应用迁移。`.openai/hosting.json` 的 `DB` / `BUCKET` 由 Sites 配置。环境密钥 `SITES_SERVICE_ACCESS_TOKEN` 在 Sites 服务端配置，不进入源码和前端静态包。
 
@@ -101,3 +101,9 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 办理结果按 yohaku.command-plan 的 steps 顺序显示动作、对象、输入摘要和前步引用，未知命令保留标识；可展开下载文件的完整原文。脱敏对照样例 fixtures/command-plan.ledger.valid.json 依次建账户、分类、记账并编辑备注。手机试运行、USER_FACT 与发布授权沿用现有流程。
 
 本任务能力清单列出 statement.confirmNoActivity 时，可在已上传 records 的账户、日期范围内提出严格零笔声明。工作台核对账本结构、日期、分录与原件行。手机核实整个请求及同起日旧区间均获授权后，用户勾选提交，可整批撤销。范围导出按窗裁剪和汇总声明，部分账期的 status 为 null。完整声明的 mode 区分 NO_ACTIVITY（无交易）、ALL_LISTED（导入明细）和 MANUAL（对照银行 App 在手机逐笔确认）。部分区间不提供模式、有效性或清单成员。核对历史可单独撤回该声明，其他命令步骤继续生效。
+
+## 旅行 C 批 · T07a 币种协商（2026-12-28，本地参考实现，未部署）
+
+沿用 HTTP 和文件协议 v1。GET /api/v1/types 在 receipt、statement、general 下分别返回 currencies 数组。办理和月评使用 general。手机按任务类型取双方交集，以 context.currencies 固定本次任务的范围。站点或旧任务没有声明时仅用 JPY、CNY、USD。显式空集不支持任何币种。重试和补件沿用原范围，不得默默扩大。以手机任务附带的能力和输入 schema 为准。
+JPY、VND 使用整数，CNY、USD、THB、SGD、IDR、MYR、PHP 的文件金额使用两位小数。命令 minor 及月评汇总仍按最小单位给整数。建任务及上传前检查手机生成的全部业务字段，包括每个小票分包的原币和入账币、流水目标及标识文件、账本结构、所选 records 及月评的各账户。流水标识只需目标账户。能力枚举、商户名、备注与用户提供的图文不作账务金额扫描。无法表达时保留本机资料并提示具体币种，不改写金额。
+参考服务在提交任务时检查结构化资料，MCP 详情与分析包按本次范围提供小票和流水结果 schema，提交结果和发布均复核。旅行资料仍留在本机，未增加旅行办理工具。上线前另验实际站点返回的能力和旧任务往返。

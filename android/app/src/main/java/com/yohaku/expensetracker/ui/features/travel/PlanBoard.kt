@@ -285,7 +285,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
 @Composable private fun PlanUi.Summary(calc:Timeline,d:String){
     val ui=this
     val t=LocalYohaku.current
-    val amount=p.total(d)
+    val amount=totals(day=d)
     FlowRow(Modifier.fillMaxWidth().background(t.soft,RoundedCornerShape(if(t.id=="objects")16.dp else 0.dp))
         .clickable{ui.select(d);show("times")}.padding(9.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
         YText(word("${calc.rows.count{it.stop.geographic && !it.stop.system}} 站","${calc.rows.count{it.stop.geographic && !it.stop.system}} 件"))
@@ -294,7 +294,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
             else calc.ride.toString()+word(" 分"," 分")+if(incomplete)" +" else "",number=true)
         if(!incomplete || calc.walking>0)YText(word("步行 ","徒歩 ")+calc.walking+word(" 分"," 分"),number=true)
         if(calc.distance>0)YText("${calc.distance} m"+if(calc.missingDistance)" +" else "",number=true)
-        if(p.effective(d).isNotEmpty())YText(TravelPrice(amount.total,p.base).display(),number=true)
+        if(amount.points.isNotEmpty())YText(basisName(ui.t.budgetBasis)+" · "+cash(amount.total),number=true)
         if(amount.missingRate+amount.missingPrice>0)YText(travelText(R.string.travel_missing_price),color=t.warm)
         val warnings=calc.issues.count{it.warning}
         if(warnings>0)YText(word("$warnings 项提醒","注意 $warnings 件"),color=t.warm)

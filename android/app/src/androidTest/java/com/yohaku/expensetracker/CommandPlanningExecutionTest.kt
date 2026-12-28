@@ -2,7 +2,7 @@ package com.yohaku.expensetracker
 
 import androidx.room.Room
 import com.yohaku.expensetracker.data.travel.*
-import com.yohaku.expensetracker.domain.travel.Ticket
+import com.yohaku.expensetracker.domain.travel.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.command.*
@@ -48,6 +48,35 @@ class CommandPlanningExecutionTest {
         commands.confirm(inverse.planId,commandChecks(undo))
         assertCommandRowsRestored(original,CommandUndoJournal(r,book).snapshot(),restoredDraft);assertEquals("UNDONE",commands.plan(row.planId).status)
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
+    }
+    @Test fun moveAndUndoLinkedDepositAndRefund()=runBlocking<Unit>{
+        val (b,account,category)=setup()
+        r.setActivityMode(b,true)
+        val trips=TravelRepository(r)
+        val day="2026-11-02"
+        fun yen(n:Long)=Money(Currency.JPY,n)
+        val a=r.saveActivity(b,"东京",day,day,null)
+        val other=r.saveActivity(b,"北海道",day,day,null)
+        for(activity in listOf(a,other))assertTrue(trips.commit(trips.preview(b,activity,TripAction.SAVE,TripSettings())))
+        val start=trips.state(b,a)
+        val me=trips.details(b,a)!!.members.single().id
+        val cost=Cost("manual:deposit","宿",Quote(TravelPrice(10000,"JPY")).allocate(listOf(me),me,10000,10000),committed=true)
+        assertTrue(trips.applyPlan(trips.previewPlan(start,start.plan.price(cost,cost.target))))
+        val t=trips.state(b,a).trip
+        val request=PaymentRequest(t.tripUuid,a,t.revision,listOf(MatchLine(cost.quote.portions.single().id,10000,10000)))
+        val event=r.saveEntry(b,EntryDraft(activityId=a,date=day,accountId=account,categoryId=category,amount="10000",travelPayment=request))
+        val refund=r.saveRefund(b,RefundInput(event,yen(2000),account,yen(2000),yen(2000),day,true))
+        cycle(b,listOf(step("move","entry.update","""{"targets":{"ids":["$event"]},"set":{"activity":"$other"}}"""))){_,s->
+            assertEquals(other,s.activityByEvent[refund])
+            assertEquals(0L,s.activitySpent(a))
+            assertEquals(8000L,s.activitySpent(other))
+            assertTrue(trips.state(b,a).accounts.assigned("E:"+event).isEmpty())
+        }
+        val final=snapshot(b)
+        assertEquals(a,final.activityByEvent[refund])
+        assertEquals(8000L,final.activitySpent(a))
+        assertEquals(0L,final.activitySpent(other))
+        assertEquals(1,trips.state(b,a).accounts.assigned("E:"+event).size)
     }
     @Test fun foreignExpectedIncomeArrivalPreservesConfirmedActualAmount()=runBlocking<Unit> {
         val (book,bank,_)=setup();val category=r.saveCategory(book,"收入",EntryKind.INCOME,null)
@@ -314,5 +343,44 @@ class CommandPlanningExecutionTest {
         val view=commands.preview(commands.prepareUndo(id).planId)
         assertFalse(view.executable)
         assertTrue(view.conflicts.any{it.reference?.table=="trip_reference"})
+    }
+    @Test fun migratedRefundCanOnlyUndoBeforeVerification()=runBlocking<Unit>{
+        for(verified in listOf(false,true)){
+            val (b,bank,food)=setup()
+            r.setActivityMode(b,true)
+            val a=r.saveActivity(b,"旅行","2026-11-01","2026-11-10",null)
+            val friend=r.saveFriend(b,"A")
+            r.addParticipant(b,a,friend)
+            val id=r.saveEntry(b,EntryDraft(accountId=bank,categoryId=food,activityId=a,amount="40000",
+                date="2026-11-01",treatEnabled=true,treatFriends=listOf(friend)))
+            val plan=receive(b,listOf(step("refund","entry.create","""{"kind":"REFUND","originalEvent":"$id","amount":{"currency":"JPY","minor":10000},"settlementConfirmed":true}""")))
+            val row=commands.confirm(plan.planId,commandChecks(commands.preview(plan.planId)))
+            val execution=readCommandExecution(row.executionJson!!)
+            val undo=execution.undo!!
+            // Reproduce the v55 journal and the migrated, unallocated rule. TravelUpgradeTest exercises the DDL.
+            val old=undo.copy(databaseVersion=55,rows=undo.rows.filterNot{it.table.startsWith("activity_refund")},
+                guards=undo.guards.map{guard->if(guard.type=="entryAssociations")guard.copy(after=JsonObject(guard.after.jsonObject-"benefits"))else guard})
+            db.commandDao().update(row.copy(executionJson=storeCommandJson(commandJson.encodeToString(execution.copy(undo=old)))))
+            val s=snapshot(b)
+            val refund=s.refundRules.single()
+            s.refundShares.forEach{db.moneyDao().remove(it)}
+            db.moneyDao().save(refund.copy(method="LEGACY",confirmedAt=null))
+            assertEquals(20000L,snapshot(b).friendBalances(a).single().difference)
+            if(verified){
+                val v=snapshot(b)
+                val d=v.editingEntryDraft(v.events.single{it.id==refund.id}).copy(refundChoice=RefundChoice("AUTO"))
+                assertNotNull(r.commitEntryReview(b,r.previewEntry(b,d)))
+                assertEquals(15000L,snapshot(b).friendBalances(a).single().difference)
+            }
+            val inverse=commands.prepareUndo(plan.planId)
+            val preview=commands.preview(inverse.planId)
+            assertEquals(preview.conflicts.toString(),!verified,preview.executable)
+            if(!verified){
+                commands.confirm(inverse.planId,commandChecks(preview))
+                val restored=snapshot(b)
+                assertTrue(restored.refundRules.isEmpty())
+                assertEquals(20000L,restored.friendBalances(a).single().difference)
+            }
+        }
     }
 }

@@ -30,10 +30,10 @@ suspend fun LedgerRepository.previewActivityDeletion(bookId:String,activityId:St
         occurrences=s.occurrences.map{if(it.activityId==a.id&&(it.id in pendingIds||it.status=="WITHDRAWN"))it.copy(status="CANCELLED")else it},
         reserves=s.reserves.map{if(it.activityId==a.id)it.copy(active=false)else it},
         features=s.features?.let{if(it.activeActivityId==a.id)it.copy(activeActivityId=null)else it},
-        draft=if(converted)s.draft!!.copy(activityId=null,reserveId=null,reserveAmount="",occurrenceId=null,treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap())else s.draft)
+        draft=if(converted)s.draft!!.copy(activityId=null,travelPayment=null,reserveId=null,reserveAmount="",occurrenceId=null,treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap())else s.draft)
     val months=(s.events.filter{it.id in events}.map{it.date.take(7)}+s.reserves.filter{it.activityId==a.id}.map{it.date.take(7)}+
         s.occurrences.filter{it.activityId==a.id}.map{it.scheduledDate.take(7)}+YearMonth.now(clock).toString()).distinct().sorted()
-    ActivityDeletionReview(s,next,a,s.events.count{it.id in events},s.treats.count{it.activityId==a.id},s.activityHeld(a.id),s.pendingOccurrences().count{it.activityId==a.id},converted,
+    ActivityDeletionReview(s,next,a,s.events.count{it.id in events},s.treats.count{it.activityId==a.id}+s.sharedPayments.count{it.activityId==a.id&&it.deletedAt==null},s.activityHeld(a.id),s.pendingOccurrences().count{it.activityId==a.id},converted,
         months.map{s.budgetProjection(it) to next.budgetProjection(it)},s.categories.flatMap{c->months.mapNotNull{m->
             val before=s.budgetProjection(m,c.id);val after=next.budgetProjection(m,c.id)
             if(before.limitMinor!=null&&before!=after)CategoryProjectionChange(c.id,m,before,after)else null

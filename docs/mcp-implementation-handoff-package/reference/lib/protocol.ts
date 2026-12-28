@@ -1,6 +1,7 @@
+import {currencies,currencyErrors,currencyRules,currencySchema,wholeUnits} from './currencies';
 import receipt from './formats/receipt-items.v1.schema.json';
 import statement from './formats/statement.v1.schema.json';
-export const TYPES={receipt:{name:'小票整理',kind:'yohaku.receipt-items',description:'从原图提取商品，保留原记账关联与版本。'},statement:{name:'银行流水',kind:'yohaku.statement',description:'把原始流水转换为统一格式，疑点与缺页明确保留。'},general:{name:'通用分析',kind:'general',description:'按任务要求整理资料，交回文件和分析说明。'}};
+export const TYPES={receipt:{currencies,name:'小票整理',kind:'yohaku.receipt-items',description:'从原图提取商品，保留原记账关联与版本。'},statement:{currencies,name:'银行流水',kind:'yohaku.statement',description:'把原始流水转换为统一格式，疑点与缺页明确保留。'},general:{currencies,name:'通用分析',kind:'general',description:'按任务要求整理资料，交回文件和分析说明。'}};
 export const STATUS:Record<string,string>={uploading:'上传中',queued:'待分析',analyzing:'分析中',needs_info:'待补资料',review:'结果待检查',ready:'结果可领取',archived:'已归档'};
 export function schemaErrors(schema:any,data:any,path='$',root=schema,earlier?:Map<string,any>):string[]{
  if(schema.$ref){
@@ -34,22 +35,23 @@ export const STATEMENT_EVIDENCE_PROFILE = 'period-evidence-v1';
 const upgrade = '请升级手机后重建流水任务，以保留账期与覆盖资料。';
 
 export function statementOutputRules(context:any):string {
- const coverageRules='只有原件明确期间且明示零笔时才可返回 rows=[]、complete=true。空白、缺页或无法判断实际期间时设 needs_info 请求补资料，不借用目标日期。单笔详情或局部截图按可见范围填 from/to，设 complete=false；范围有限本身不写 issues，真实辨识疑点逐条照录。';
+ const coverageRules=currencyRules(context)+'只有原件明确期间且明示零笔时才可返回 rows=[]、complete=true。空白、缺页或无法判断实际期间时设 needs_info 请求补资料，不借用目标日期。单笔详情或局部截图按可见范围填 from/to，设 complete=false；范围有限本身不写 issues，真实辨识疑点逐条照录。';
  if (context.statement_output !== STATEMENT_EVIDENCE_PROFILE)
   return coverageRules+'旧任务只收 v1 交易行及交易区间 complete。省略 statement_info、余额、支付与组成等扩展。若原件的整期或覆盖事实因此丢失，设 needs_info 并提示：'+upgrade;
  return coverageRules+(context.request_amount_basis===true?'原件注明抵付前总额或还款后余额时填 amount_basis=gross/remaining。amount_as_of 仅取原件截至时间，含时区。':'省略 amount_basis 和 amount_as_of。')+'可返回 v1 账期证据。rows 仅含区间内真实交易。分别填写 complete 与 statement_info.components_complete；整期/单期、暂定/确定/原件未说明分别用 scope/status 表示。往期份额、息费与结转放 components；locations 使用输入原件文件 ID 和从 1 起的页行。statement_target 含 batchId 时合并原资料与新增截图，提交替换原批次的完整结果，可沿用 file_id，并保留未改明细的 row_id 和原资料已有的页行。无法取得原资料时请求补充。以原件日期填账面余额：银行存款为正、透支为负；信用卡和贷款欠款为正、溢缴为负。按截图确认 from/to 与原账期；context.statement_target 是请求线索，不能证明已覆盖。';
 }
 
 // Used both by the download package and by the MCP detail response.
+export function receiptOutputSchema(context:any) { return currencySchema(receipt,context); }
+
 export function statementOutputSchema(context:any) {
+ const schema=currencySchema(statement,context);
  if (context.statement_output === STATEMENT_EVIDENCE_PROFILE) {
-  if(context.request_amount_basis===true)return statement;
-  const schema=structuredClone(statement);
+  if(context.request_amount_basis===true)return schema;
   const props=schema.properties.statement_info.anyOf[0].properties!;
   Object.assign(props,{amount_basis:{type:'null'},amount_as_of:{type:'null'}});
   return schema;
  }
- const schema = statement;
  const props = schema.properties;
  const row = props.rows.items.properties;
  // The old consumer opens its installment chooser for every non-null header.
@@ -135,6 +137,7 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
   const deps=step.depends_on??[];
   if(step.depends_on===null||!Array.isArray(deps)||new Set(deps).size!==deps.length||deps.some((id:any)=>!earlier.has(id)))fail(path+'：依赖必须是不同的前序步骤');
   errors.push(...schemaErrors(capability.inputSchema,step.input,path+'.input',catalog,earlier));
+  errors.push(...currencyErrors(step.input,context,path+'.input'));
   function refs(v:any){
    if(!v||typeof v!=='object')return;
    if(Object.hasOwn(v,'ref') && Object.hasOwn(v,'output')){
@@ -225,11 +228,12 @@ export function commandResultReview(plan:any,context:any,catalog:any,records:any
 export function validateResult(type:string,data:any,context:any){
  const errors:string[]=[];const warnings:string[]=[];
  if(type==='general')return {errors,warnings:['通用结果仅检查可读取性；请按任务要求人工检查内容。']};
- errors.push(...schemaErrors(type==='receipt'?receipt:statement,data));if(errors.length)return {errors,warnings};
+ errors.push(...currencyErrors(data,context),...schemaErrors(type==='receipt'?receipt:statement,data));if(errors.length)return {errors,warnings};
  const unique=(values:any[],path:string)=>{if(new Set(values).size!==values.length)errors.push(path+': 标识重复');};
- const money=(amount:any,currency:string,path:string)=>{if(amount==null)return;const re=currency==='JPY'?/^(0|[1-9]\d*)$/:/^(0|[1-9]\d*)\.\d{2}$/;if(typeof amount!=='string'||!re.test(amount)){errors.push(path+': 金额精度错误');return;}if(BigInt(amount.replace('.',''))>9223372036854775807n)errors.push(path+': 金额超出范围');};
+ const money=(amount:any,currency:string,path:string)=>{if(amount==null)return;const re=wholeUnits(currency)?/^(0|[1-9]\d*)$/:/^(0|[1-9]\d*)\.\d{2}$/;if(typeof amount!=='string'||!re.test(amount)){errors.push(path+': 金额精度错误');return;}if(BigInt(amount.replace('.',''))>9223372036854775807n)errors.push(path+': 金额超出范围');};
  if(type==='receipt'){
   const m=context.manifest;
+  errors.push(...currencyErrors(m,context,'manifest'));
   if(!m||!Array.isArray(m.records))errors.push('缺少原始小票 manifest.json，无法检查关联');
   else if(data.bundle_id!==m.bundle_id||data.book_id!==m.book_id)errors.push('账本或导出批次与原资料不符');
   unique(data.records.map((r:any)=>r.receipt_id),'$.records');
@@ -252,7 +256,7 @@ export function validateResult(type:string,data:any,context:any){
   errors.push(...statementEvidenceErrors(data,context));
   for(const field of ['book_id','account_id','account_currency'])
    if(context[field]!=null && data[field]!==context[field])errors.push('$.'+field+': 与任务目标不符');
-  const ids=context.identifiers;if(!ids)errors.push('缺少 yohaku.import-identifiers JSON，无法确认账本与账户');
+  const ids=context.identifiers;errors.push(...currencyErrors(ids,context,'identifiers'));if(!ids)errors.push('缺少 yohaku.import-identifiers JSON，无法确认账本与账户');
   if(ids){if(data.book_id!==ids.book_id)errors.push('账本标识不符');const a=ids.accounts?.find((a:any)=>a.account_id===data.account_id);if(!a||a.currency!==data.account_currency)errors.push('账户标识或币种不符');}
   if(data.from>data.to)errors.push('日期范围顺序错误');unique(data.rows.map((r:any)=>r.row_id),'$.rows');
   data.rows.forEach((r:any,i:number)=>{const p=`$.rows[${i}]`;if(r.date<data.from||r.date>data.to)errors.push(p+': 日期超出范围');if(r[data.date_basis]&&r[data.date_basis]!==r.date)errors.push(p+': 日期语义冲突');if(r.settlement.currency!==data.account_currency)errors.push(p+': 账户币种不符');for(const k of ['settlement','original','fees'])if(r[k])money(r[k].amount,r[k].currency,p+'.'+k);if(r.exchange_rate!=null&&!(Number(r.exchange_rate)>0))errors.push(p+': 汇率必须大于零');if(r.occurred_at&&(!/(Z|[+-]\d{2}:\d{2})$/.test(r.occurred_at)||!Number.isFinite(Date.parse(r.occurred_at))))errors.push(p+': 需要带偏移的有效时间');if(r.time_zone){try{new Intl.DateTimeFormat('en',{timeZone:r.time_zone});}catch{errors.push(p+': 时区无效');}}});

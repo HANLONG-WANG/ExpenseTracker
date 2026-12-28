@@ -216,30 +216,3 @@ internal fun PlanUi.price(f:Fields,target:String,title:String,committed:Boolean=
         portions=original.portions.mapIndexed{i,part->part.copy(id=quote.portions.getOrNull(i)?.id?:part.id)})==quote
     return Cost(target,title,if(same)original!! else quote,category?.id,category?.name.orEmpty(),committed,related,dates)
 }
-@Composable internal fun PlanUi.CostSummaryRow(){
-    val total=p.total()
-    YListRow(word("旅行费用计划","旅の費用計画"),Modifier.testTag("plan-costs"),value=TravelPrice(total.total,p.base).display(),
-        note=word("全团估价 · 与流水分列","全員の見積もり・明細とは別集計"),onClick={show("costs")})
-}
-@Composable internal fun PlanUi.Costs(){
-    val ui=this
-    YSheet(travelText(R.string.travel_trip_costs),close){
-        val summary=p.total()
-        listOf(word("预计","見積もり") to summary.estimate,travelText(R.string.travel_due) to summary.due,
-            word("未核已付声明","未照合の支払申告") to summary.declared).forEach{(label,value)->
-            YListRow(label,value=TravelPrice(value,p.base).display(),arrow=false)
-        }
-        if(summary.missingRate>0)YText(word("缺汇率","レート未確認")+" · "+summary.missingRate)
-        if(summary.missingPrice>0)YText(word("未知价格","価格未確認")+" · "+summary.missingPrice)
-        p.effective().forEach{c->
-            val n=p.nodes.find{it.id==c.target}
-            val o=p.orders.find{it.id==c.target.substringAfter(":") || it.id in c.related || it.segments.any{s->s.id==c.target}}
-            val m=p.moves.find{it.id==c.target}
-            YListRow(c.title,value=c.amount?.display()?:word("待查","未確認"),note=c.categoryName,onClick={
-                when{n!=null->{select(n.date);show("node",n.id)};o!=null->show("order",o.id)
-                    m!=null->{select(m.date!!);show("leg",m.to)};else->show("tickets")}
-            })
-        }
-        YLink(word("查看原活动流水","シーンの明細"),{ui.clear();tab("fees")})
-    }
-}

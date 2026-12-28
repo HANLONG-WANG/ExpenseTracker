@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
@@ -10,7 +11,7 @@ import java.time.LocalDate
 /** Refund original amount is in the purchase currency; settlement and statistics are independent. */
 data class RefundInput(val originalEventId:String,val originalAmount:Money,val accountId:String,
     val accountAmount:Money,val baseAmount:Money,val date:String,val confirmed:Boolean,
-    val id:String?=null,val note:String="",val rateSource:String="manual",val rateDate:String=date,val settlementDate:String=date)
+    val id:String?=null,val note:String="",val rateSource:String="manual",val rateDate:String=date,val settlementDate:String=date,val choice:RefundChoice?=null)
 
 /** A price in the book currency is refunded at the share it was counted for, without any exchange rate. */
 fun EventEntity.refundBase(refund:Money)=refund.copy(minor=baseMinor.toBigDecimal().multiply(refund.minor.toBigDecimal())
@@ -72,12 +73,19 @@ suspend fun LedgerRepository.previewSettlement(bookId:String,input:SettlementCon
         postings=snapshot.postings.filter{it.eventId!=event.id}+if(event.historicalIncluded)emptyList()else listOf(posting),
         settlements=snapshot.settlements.map{if(it.eventId==event.id)it.copy(confirmed=true)else it})
     require(settlement!=null){"缺少换算资料 / 換算情報がありません"}
-    SettlementImpact(event.id,event.revision,snapshot.changedImpact(event,next))
+    val original=next.eventById[settlement.originalEventId?:event.id]
+    val checked=if(original?.kind=="EXPENSE")next.replay(next.source(original),clock.millis()) else next
+    if(db.moneyDao().source(bookId,settlement.originalEventId?:event.id).isNotEmpty())
+        previewDeclarationWrite(snapshot,validate=true){writeSettlement(bookId,input)}
+    SettlementImpact(event.id,event.revision,snapshot.changedImpact(event,checked).copy(friendChanges=snapshot.friendChanges(checked)))
 }
 
 /** Revision checked again in the write transaction: a stale preview cannot confirm changed data. */
 suspend fun LedgerRepository.confirmSettlement(bookId:String,input:SettlementConfirmation)=db.withTransaction {
     previewSettlement(bookId,input)
+    writeSettlement(bookId,input)
+}
+private suspend fun LedgerRepository.writeSettlement(bookId:String,input:SettlementConfirmation){
     val old=dao.event(bookId,input.eventId)!!
     val settlement=dao.settlement(bookId,old.id)!!
     val account=dao.account(bookId,old.accountId)!!
@@ -92,6 +100,14 @@ suspend fun LedgerRepository.confirmSettlement(bookId:String,input:SettlementCon
         val sign=if((event.kind==EntryKind.EXPENSE.name) xor AccountType.valueOf(account.type).debt)-1L else 1L
         dao.putPostings(listOf(PostingEntity(bookId,event.id+":settlement",event.id,account.id,Math.multiplyExact(input.accountAmount.minor,sign),account.currency,input.date)))
     }
+    dao.eventTreat(bookId,event.id)?.let{t->
+        val rows=dao.allocations(bookId,t.id).sortedBy{it.participant!="ME"}
+        val bases=com.yohaku.expensetracker.domain.activity.apportion(event.baseMinor,rows.map{it.amountMinor.toBigDecimal()})
+        writeTreat(PreparedTreat(t.copy(baseMinor=event.baseMinor,revision=t.revision+1),rows.mapIndexed{i,row->row.copy(baseMinor=bases[i])}))
+    }
+    if(event.kind=="EXPENSE")refreshSharing(event,dao.eventActivity(bookId,event.id)?.activityId,false)
+    reconcileEvents(bookId,setOf(event.id))
+    recheckPayment(bookId,settlement.originalEventId?:event.id)
     dao.putRevision(RevisionEntity(bookId,id(),event.id,event.revision,clock.millis(),json.encodeToString(old),json.encodeToString(event)))
 }
 
@@ -120,5 +136,5 @@ internal suspend fun LedgerRepository.prepareRefund(bookId:String,input:RefundIn
         prior?.expectedAccountMinor?:input.accountAmount.minor,prior?.expectedBaseMinor?:input.baseAmount.minor,original.id,expectedAccountCurrency=prior?.expectedMoney()?.currency?.name?:account.currency)
     val delta=if(AccountType.valueOf(account.type).debt)-input.accountAmount.minor else input.accountAmount.minor
     val postings=listOf(PostingEntity(bookId,event.id+":settlement",event.id,account.id,delta,account.currency,input.settlementDate,input.confirmed))
-    return PreparedLedgerChange(old,event,settlement,postings,activityId=dao.eventActivity(bookId,original.id)?.activityId)
+    return PreparedLedgerChange(old,event,settlement,postings,refundChoice=input.choice,activityId=dao.eventActivity(bookId,original.id)?.activityId)
 }

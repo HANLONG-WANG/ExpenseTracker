@@ -175,7 +175,7 @@ import kotlinx.serialization.encodeToString
     }
     if(resume?.kind=="RULE"){FinancialDraftResume(s,account,finance,resume,vm,{resumedDraft=null},{openAdjustmentDraft(it)},onLimits={openRuleLimits(requireNotNull(resume.mode))});return@content}
     editMode?.let{raw->val mode=FinanceMode.valueOf(raw);val latest=ruleSourceDate?.let{rules.cardRule(account.id,it,raw)}?:rules.filter{it.mode==raw&&ruleSourceDate==null}.maxByOrNull{it.version}
-        FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?:ruleSourceDate?.let{FinancialRuleVersion("",s.book.id,account.id,mode,it,if(account.currency=="CNY")"Asia/Shanghai" else "Asia/Tokyo")},vm,{editMode=null;ruleSourceDate=null},onLimits={openRuleLimits(mode.name)});return@content}
+        FinancialRuleEditor(s,account,mode,latest?.let{vm.repository.json.decodeFromString<FinancialRuleVersion>(it.json)}?:ruleSourceDate?.let{FinancialRuleVersion("",s.book.id,account.id,mode,it,com.yohaku.expensetracker.domain.model.Currency.valueOf(account.currency).billingZone)},vm,{editMode=null;ruleSourceDate=null},onLimits={openRuleLimits(mode.name)});return@content}
     if(tab=="overview") {
         fun openTask(target:String){fromOverview=true;navigate(target)}
         val toDo=remember{BringIntoViewRequester()}

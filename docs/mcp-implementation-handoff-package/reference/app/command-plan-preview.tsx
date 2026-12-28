@@ -1,3 +1,5 @@
+import {displayMinor} from '../lib/currencies';
+
 type Step = {id:string; command:string; command_version:number; depends_on?:string[]; input:Record<string,unknown>};
 const labels:Record<string,[string,string]>={
   "book.monthlyPlan.save":["保存月度计划","月の計画を保存"],
@@ -130,8 +132,7 @@ function RepaymentPreview({input,ja}:{input:Step["input"];ja:boolean}) {
   ];
   const amount=(v:unknown)=>{
     if(!v||typeof v!=="object"||!("currency" in v)||!("minor" in v))return null;
-    const scale=v.currency==="JPY"?0:2;
-    return String(v.currency)+" "+(Number(v.minor)/10**scale).toFixed(scale);
+    return displayMinor(String(v.currency),v.minor);
   };
   return <>
     <p>{String(input.date)} · {ja?"充当先":"分配目标"} {allocations.length}</p>

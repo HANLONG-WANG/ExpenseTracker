@@ -300,7 +300,7 @@ object FileProtocols {
         fun id(path: String, value: String) { check(path, uuid.matches(value) && runCatching { UUID.fromString(value) }.isSuccess, "需要稳定UUID / 安定したUUIDが必要です") }
         fun unique(path: String, values: List<String>) { check(path, values.distinct().size == values.size, "标识重复 / IDが重複しています") }
         fun ids(path: String, values: List<String>) { unique(path, values); values.forEachIndexed { i, v -> id("$path[$i]", v) } }
-        fun currency(path: String, value: String) { check(path, Currency.entries.any { it.name == value }, "币种须为JPY/CNY/USD / 通貨はJPY/CNY/USDです") }
+        fun currency(path: String, value: String) { check(path, Currency.supported.any { it.name == value }, "不支持的币种 $value / 未対応の通貨 $value") }
         fun date(path: String, value: String) { check(path, datePattern.matches(value) && runCatching { LocalDate.parse(value) }.isSuccess, "需要有效YYYY-MM-DD日期 / 有効なYYYY-MM-DD日付が必要です") }
         fun number(path: String, value: String, positive: Boolean = false) { check(path, decimal.matches(value) && (!positive || value.toBigDecimalOrNull()?.signum() == 1), "需要十进制字符串 / 10進数文字列が必要です") }
         fun revisions(path: String, record: Int, receipt: Int) { check("$path.record_revision", record > 0, "修订号须大于0 / リビジョンは正数です"); check("$path.receipt_revision", receipt > 0, "修订号须大于0 / リビジョンは正数です") }
@@ -319,7 +319,7 @@ object FileProtocols {
         fun money(path: String, value: FileMoney) = decimalMoney(path, value, signed = false)
         private fun decimalMoney(path: String, value: FileMoney, signed: Boolean) {
             currency("$path.currency", value.currency)
-            val scale = Currency.entries.find { it.name == value.currency }?.scale ?: return
+            val scale = Currency.supported.find { it.name == value.currency }?.scale ?: return
             val pattern = if (scale == 0) Regex("(0|[1-9][0-9]*)") else Regex("(0|[1-9][0-9]*)\\.[0-9]{2}")
             val magnitude = if (signed) value.amount.removePrefix("-") else value.amount
             val minor = if (pattern.matches(magnitude)) runCatching { value.amount.toBigDecimal().movePointRight(scale).longValueExact() }.getOrNull() else null

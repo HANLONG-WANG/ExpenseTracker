@@ -1,5 +1,5 @@
 """Explicitly invoked developer smoke test. Creates a real task and uploads selected files."""
-import argparse,hashlib,json,mimetypes,os,sys,uuid
+import argparse,hashlib,json,mimetypes,os,sys,uuid,zipfile
 from pathlib import Path
 from urllib import request,parse,error
 ORIGIN='https://yohaku-analysis-desk.wanghanlong2003422.chatgpt.site'
@@ -11,6 +11,31 @@ def digest(path):
  with path.open('rb') as f:
   for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk)
  return h.hexdigest()
+CURRENCIES=['JPY','CNY','USD','THB','SGD','IDR','MYR','PHP','VND']
+def supported(types,kind):
+ declared=types.get(kind,{}).get('currencies',CURRENCIES[:3])
+ if not isinstance(declared,list):raise ValueError('工作台币种声明格式错误')
+ return [code for code in CURRENCIES if code in declared]
+def check_sources(files,allowed):
+ def check(value):
+  if isinstance(value,list):
+   for child in value:check(child)
+  elif isinstance(value,dict):
+   for key,child in value.items():
+    if (key in ['currency','account_currency'] or key.endswith('Currency')) and isinstance(child,str) and child not in allowed:
+     raise ValueError(f'任务不支持 {child}，未上传')
+    check(child)
+ for f in files:
+  if f.suffix.lower()=='.zip':
+   with zipfile.ZipFile(f) as archive:
+    if 'manifest.json' not in archive.namelist():continue
+    if archive.getinfo('manifest.json').file_size>2_000_000:raise ValueError('清单过大')
+    data=json.loads(archive.read('manifest.json'))
+  elif f.suffix.lower()=='.json':
+   data=json.loads(f.read_text(encoding='utf-8-sig'))
+  else:continue
+  if isinstance(data,dict) and data.get('kind',data.get('format')) in ('yohaku.receipt-bundle','yohaku.import-identifiers','yohaku.ledger-context','yohaku.records','yohaku.monthly-review'):
+   check(data)
 def main():
  ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--config',type=Path,required=True);ap.add_argument('--state',type=Path,required=True);ap.add_argument('--type',choices=['receipt','statement','general']);ap.add_argument('--title');ap.add_argument('--files',type=Path,nargs='*');ap.add_argument('--download',type=Path);a=ap.parse_args()
  cfg=json.loads(a.config.read_text());base=cfg.get('baseUrl','').rstrip('/')
@@ -29,7 +54,7 @@ def main():
  def gettask(taskid):
   with call('/api/v1/tasks/'+taskid) as r:return json.load(r)
  def save(s):a.state.parent.mkdir(parents=True,exist_ok=True);temp=a.state.with_suffix(a.state.suffix+'.tmp');temp.write_text(json.dumps(s,ensure_ascii=False,indent=2));temp.replace(a.state)
- with call('/api/v1/types') as r:json.load(r)
+ with call('/api/v1/types') as r:types=json.load(r)
  s=json.loads(a.state.read_text()) if a.state.exists() else {}
  if a.download:
   if not s.get('taskId'):raise ValueError('状态文件缺少taskId')
@@ -47,6 +72,8 @@ def main():
  if not s:
   if not a.type or not a.title:raise ValueError('首次创建需 --type 和 --title')
   s={'idempotencyKey':str(uuid.uuid4()),'payload':{'type':a.type,'title':a.title,'instructions':'开发联调测试，请按v1协议返回结果。','context':{}},'sources':[]}
+  currencies=supported(types,a.type)
+  if currencies:s['payload']['context']['currencies']=currencies
   if a.type=='statement':
    s['payload']['context']['statement_output']='period-evidence-v1'
    s['payload']['instructions']='流水转换保留原账期、状态、组成覆盖及原件余额。按任务 outputRules 与 outputSchema 输出。'
@@ -54,7 +81,12 @@ def main():
    size=f.stat().st_size
    if not 0<size<100_000_000:raise ValueError('每份源文件需大于0且严格小于100MB')
    s['sources'].append({'name':f.name,'size':size,'sha256':digest(f)})
-  save(s)
+ allowed=supported(types,s['payload']['type'])
+ frozen=s['payload']['context'].get('currencies',CURRENCIES[:3])
+ if s['payload']['type']!='general' and not allowed:raise ValueError('工作台未声明可用币种')
+ if s['payload']['type']!='general' or s['payload']['context'].get('yohaku_protocol')=='yohaku.command-task':
+  check_sources(files,set(allowed).intersection(frozen))
+ if not a.state.exists():save(s)
  current=[{'name':f.name,'size':f.stat().st_size,'sha256':digest(f)} for f in files]
  if current!=s['sources']:raise ValueError('重试源文件已变化；不能用同状态文件上传不同快照')
  if not s.get('taskId'):

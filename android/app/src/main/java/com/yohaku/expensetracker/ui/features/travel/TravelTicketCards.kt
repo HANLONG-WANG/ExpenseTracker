@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.yohaku.expensetracker.R
 import com.yohaku.expensetracker.domain.travel.*
+import com.yohaku.expensetracker.data.travel.orderBalance
 import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
@@ -264,7 +265,7 @@ internal fun Segment.serviceLabel()=details["train"]?:details["flight"]?:details
 }
 
 /** The wallet and the booking screen present the same local voucher details. */
-@Composable internal fun ReservationCard(o:Order,c:Cost?,inWallet:Boolean=false){
+@Composable internal fun PlanUi.ReservationCard(o:Order,c:Cost?,inWallet:Boolean=false){
     val t=LocalYohaku.current
     val journal=t.id=="journal"
     val objects=t.id=="objects"
@@ -349,16 +350,21 @@ internal fun Segment.serviceLabel()=details["train"]?:details["flight"]?:details
             }
         }
     }
-    if(c!=null)ReservationAmounts(o,c,if(inWallet)"" else "01")
+    if(c!=null){
+        ReservationAmounts(o,c,if(inWallet)"" else "01")
+        if(inWallet)RefundStatus(c)
+    }
 }
 
-@Composable internal fun ReservationAmounts(o:Order,c:Cost,index:String){
+@Composable internal fun PlanUi.ReservationAmounts(o:Order,c:Cost,index:String){
     val amount=c.amount?:return
     val narrow=LocalConfiguration.current.screenWidthDp<350 || LocalDensity.current.fontScale>1.2f
     val t=LocalYohaku.current
     val stay=o.stay
-    val paid=c.quote.declared
-    val due=if(c.cancelled || o.state=="CANCELLED")0L else amount.minor-paid
+    val balance=s.orderBalance(this.t.activityId,c,state.accounts,o.cancelFee?.minor?:0L)
+    val rows=c.quote.portions.map{state.accounts.coverage(it,c.cancelled)}
+    val paid=rows.sumOf{it.paid}-balance.refunded
+    val due=rows.sumOf{it.remaining?:0}
     TravelSection(index,word("付款记录","支払記録"))
     TravelGroup{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -371,7 +377,7 @@ internal fun Segment.serviceLabel()=details["train"]?:details["flight"]?:details
                 }
             }
             amountCell(word("总价","合計"),amount.minor,TextAlign.Start,t.ink)
-            amountCell(word("已付声明","支払申告"),paid,TextAlign.Center,t.ink)
+            amountCell(word("实付净额","支払純額"),paid,TextAlign.Center,t.ink)
             val remaining=when{
                 !o.confirmed->word("预计剩余","残額見込")
                 stay!=null->word("到店应付","現地払い")
@@ -379,5 +385,7 @@ internal fun Segment.serviceLabel()=details["train"]?:details["flight"]?:details
             }
             amountCell(remaining,due,TextAlign.End,t.warm)
         }
+        val claim=rows.sumOf{it.unbooked}
+        if(claim>0)FactRow(if(balance.uncertain)word("待核","要照合")else word("已付未入账","未記帳"),amount.copy(minor=claim).display())
     }
 }

@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
 }}
 @Composable internal fun PlanUi.Comparison(a:Itinerary,b:Itinerary){
     val theme=LocalYohaku.current
-    val left=a.total();val right=b.total()
-    fun total(value:Long)=TravelPrice(value,a.base).display()
+    val left=totals(plan=a);val right=totals(plan=b)
+    fun total(value:Long)=cash(value)
     if(a.copy(history=emptyList(),facts=emptyList(),orders=a.orders.sortedBy{it.id},costs=a.costs.sortedBy{it.id},
             tickets=a.tickets.sortedBy{it.id})==b.copy(history=emptyList(),facts=emptyList(),orders=b.orders.sortedBy{it.id},
             costs=b.costs.sortedBy{it.id},tickets=b.tickets.sortedBy{it.id}) && a.facts==b.facts)

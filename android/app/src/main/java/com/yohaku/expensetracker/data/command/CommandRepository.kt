@@ -355,12 +355,12 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             val isBatchStep=step.statementBatch()!=null
             val batches=if(isBatchStep)files.statements(plan.book_id).first() else emptyList()
             val decisions=if(isBatchStep)run.statementDecisions() else emptyList()
-            val stepRows=journal.snapshot()
+            val stepRows=journal.snapshot(beforeRows)
             val rawEffect=try {
                 if(reviewedRule!=null)(adapter as RuleCommandAdapter).applyReview(normalized,run,reviewedRule)else adapter.execute(normalized,run)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){if(isBatchStep&&fixed==null)throw StatementStepBlocked(step,e) else throw e}
-            val afterStepRows=journal.snapshot()
+            val afterStepRows=journal.snapshot(stepRows)
             val stepChanges=journal.changes(stepRows,after=afterStepRows)
             touchedRows+=stepChanges
             val referenceBasis=journal.referenceBasis(adapter.capability.inputSchema,normalized.input,run,stepRows,afterStepRows)

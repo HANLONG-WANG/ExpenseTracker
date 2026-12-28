@@ -192,7 +192,7 @@ private fun feePayer(d:EntryDraft,from:AccountEntity?,to:AccountEntity?,accounts
         if(d.feeAmount.isNotBlank()) {
             // Moving the fee to another payer keeps the currency it was written in.
             YSelect(word("手续费如何扣收","手数料の扱い"),d.feePosition.name,TransferFeePosition.entries.map{it.name as String? to feePositionName(it)},{changeAmounts(d.copy(feePosition=TransferFeePosition.valueOf(it!!),feeCurrency=feeCurrency,feeAccountAmount="",feeBaseAmount=""))})
-            YSelect(word("费用币种","手数料通貨"),feeCurrency.name,Currency.entries.map{it.name as String? to it.name},{changeAmounts(d.copy(feeCurrency=Currency.valueOf(it!!),feeAccountAmount="",feeBaseAmount=""))})
+            YSelect(word("费用币种","手数料通貨"),feeCurrency.name,Currency.supported.map{it.name as String? to it.name},{changeAmounts(d.copy(feeCurrency=Currency.valueOf(it!!),feeAccountAmount="",feeBaseAmount=""))})
             if(d.feePosition==TransferFeePosition.SEPARATE)YSelect(word("另扣手续费的账户","別途手数料の口座"),payer?.id,accounts.map{it.id as String? to it.name},{changeAmounts(d.copy(feeAccountId=it,feeCurrency=feeCurrency,feeAccountAmount="",feeBaseAmount=""))},columns=2)
             missing(FeeGap.ACCOUNT,word("请选择手续费账户","手数料の口座を選択してください"))
             if(payer!=null) {

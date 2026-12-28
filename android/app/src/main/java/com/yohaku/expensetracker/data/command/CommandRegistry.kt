@@ -7,6 +7,7 @@ import com.yohaku.expensetracker.data.repository.CreditLimitInput
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.util.UUID
+import com.yohaku.expensetracker.data.cloud.*
 
 @Serializable data class CommandCapability(val name:String,val version:Int,val inputSchema:JsonObject,val outputs:Map<String,String>,
     val defaults:String,val prerequisites:String,val confirmationTypes:List<ConfirmationKind>,val comparisonFields:List<String>,
@@ -15,6 +16,8 @@ import java.util.UUID
 // Catalog shipped immediately before repayment clearing became a ledger effect in v52.
 internal const val REPAYMENT_CATALOG_V51="591c0f0b247519d122cff266cb67eaf9f190cb4eb7b2feccf5db5d7f904d5819"
 internal fun CommandPlan.hasRepaymentStep()=steps.any{it.command in setOf("financialRepayment.save","financialRepayment.confirm")}
+
+private const val CATALOG_V58="c1c9111a88ec049a15fbe6b22acbbea4216f080c51bd2f979276f9f8c6fde7d0"
 
 class CommandRegistry {
     private val maxSteps=500
@@ -72,7 +75,9 @@ class CommandRegistry {
         require(plan.format=="yohaku.command-plan"&&plan.version==1){"未知协议版本 / 未知のプロトコルバージョン"}
         require(UUID.fromString(plan.plan_id).toString()==plan.plan_id.lowercase()){"plan_id 必须为UUID / plan_id はUUIDが必要です"}
         require(plan.book_id==bookId){"账本不匹配 / 帳簿が一致しません"}
-        require(plan.catalog_digest==catalogDigest || stored && plan.catalog_digest==REPAYMENT_CATALOG_V51 && plan.hasRepaymentStep()){"能力清单已变化 / 対応機能一覧が変わりました"}
+        val legacy=plan.catalog_digest==CATALOG_V58 || stored && plan.catalog_digest==REPAYMENT_CATALOG_V51 && plan.hasRepaymentStep()
+        if(legacy)plan.steps.forEach{it.input.requireCurrencies(legacyCurrencies)}
+        require(plan.catalog_digest==catalogDigest || legacy){"能力清单已变化 / 対応機能一覧が変わりました"}
         require(plan.context_digest==contextDigest){"账本上下文不匹配 / 帳簿コンテキストが一致しません"}
         require(plan.steps.size<=maxSteps){"步骤超过500，请拆分 / 500ステップを超えています。分割してください"}
         val prior=mutableMapOf<String,Map<String,String>>()

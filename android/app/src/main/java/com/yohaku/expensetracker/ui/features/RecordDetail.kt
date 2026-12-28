@@ -17,10 +17,11 @@ import com.yohaku.expensetracker.domain.category.*
 import com.yohaku.expensetracker.domain.ledger.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.features.travel.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.first
 
-@Composable internal fun Detail(s:BookSnapshot,e:EventEntity,onEdit:()->Unit,onDelete:()->Unit,vm:AppViewModel,onRefund:()->Unit,onConfirm:()->Unit,onRecord:(EventEntity)->Unit,onMerchantHistory:()->Unit) {
+@Composable internal fun Detail(s:BookSnapshot,e:EventEntity,onEdit:()->Unit,onDelete:()->Unit,vm:AppViewModel,onRefund:()->Unit,onConfirm:()->Unit,onRecord:(EventEntity)->Unit,onMerchantHistory:()->Unit,onPayment:(EntryDraft)->Unit) {
     RecordDetailCore(s,e)
     val settlement=s.settlements.find{it.eventId==e.id}
     if(settlement!=null)SettlementFacts(s,e,settlement)
@@ -36,6 +37,10 @@ import kotlinx.coroutines.flow.first
     val refunds=s.visibleEvents.filter{r->linked.any{it.eventId==r.id}}
     val expense=e.kind==EntryKind.EXPENSE.name
     if(expense) {
+        if(s.activityByEvent[e.id]!=null){
+            RecordTrip(s,e,vm,onRecord,onPayment)
+            OtherRefunds(s,s.source(e),vm)
+        }
         if(refunds.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().testTag("refund-history"),verticalArrangement=Arrangement.spacedBy(15.dp)) {
             ThemeSection(word("退款","返金"))
@@ -47,7 +52,16 @@ import kotlinx.coroutines.flow.first
                 if(confirmedOriginal==e.amountMinor&&s.netExpense(e)!=0L)difference to net
                 else word("原消费月剩余净支出","元の購入月の純支出残額") to net
             ),audit=true,info=mapOf(difference to word("原币已全额退款，这是退款换算或收支的差额，留在原消费月，不一定是手续费。","原通貨は全額返金済みです。返金時の換算・収支の差額で、元の購入月に残ります。手数料とは限りません。")))
-            TransactionList(s,refunds.sortedByDescending{it.date},onRecord)
+            TransactionList(s,refunds.sortedByDescending{row->s.refundRules.find{it.eventId==row.id}?.sequence},onRecord)
+            s.activeReturns(s.source(e)).forEach{r->
+                val label=when {
+                    r.method=="LEGACY"->word("历史待核","過去の返金・未確認")
+                    r.confirmedAt==null->word("历史排序","過去の順序")
+                    else->word("到账顺序","入金順")
+                }
+                YListRow(label+" #"+r.sequence,note=r.date,value=Money(Currency.valueOf(r.currency),r.amountMinor).display(),onClick={onRecord(s.eventById.getValue(r.eventId!!))})
+                s.benefits(r.id).filter{it.minor>0}.forEach{YText(s.partyName(it.party)+" · "+Money(Currency.valueOf(r.currency),it.minor).display())}
+            }
             }
         }
     }
@@ -55,7 +69,7 @@ import kotlinx.coroutines.flow.first
     s.occurrences.filter{it.eventId==e.id}.takeIf{it.isNotEmpty()}?.let{list->RecordFacts(list.map{o->word("固定支出","固定費") to (o.name+" · "+o.scheduledDate)},audit=true)}
     s.treats.find{it.eventId==e.id}?.let{treat->
         ThemeSection(word("互请份额","ごちそうの取り分"))
-        s.allocations.filter{it.treatId==treat.id}.forEach{a->YText((if(a.participant=="ME")word("本人","自分")else s.friends.first{it.id==a.friendId}.name)+" · "+Money(Currency.valueOf(treat.currency),a.amountMinor).display(),14)}
+        s.netParts(s.source(treat)).forEach{v->YText(s.partyName(v.party)+" · "+Money(Currency.valueOf(treat.currency),v.minor).display(),14)}
     }
     s.reserveUses.filter{it.eventId==e.id}.forEach{u->YText(word("使用预留：","使用した確保：")+s.reserves.first{it.id==u.reserveId}.name+" · "+Money(Currency.valueOf(s.book.currency),u.amountMinor).display(),13)}
     RecordMediaPanel(s,e,vm)

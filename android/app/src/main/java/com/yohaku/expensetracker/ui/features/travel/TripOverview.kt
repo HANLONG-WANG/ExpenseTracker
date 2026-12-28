@@ -108,8 +108,8 @@ import kotlinx.coroutines.flow.first
         YListRow(info.cities.map{it.displayName()}.joinToString(" · ").ifBlank{travelText(R.string.travel_destination)},
             Modifier.testTag("trip-preferences"),value=word("$count 人","$count 人"),note=trip.defaultZone,onClick=settings)
         val currency=Currency.valueOf(s.book.currency)
-        val spent=s.activitySpent(a.id)
-        YListRow(basisName("PAID"),Modifier.testTag("trip-spent"),value=Money(currency,spent).display(),
+        val spent=LocalPlan.current?.totals()?.spent?:s.activitySpent(a.id)
+        YListRow(basisName(trip.budgetBasis),Modifier.testTag("trip-spent"),value=Money(currency,spent).display(),
             note=a.budgetMinor?.let{word("预算剩余 ","予算残高 ")+Money(currency,it-spent).display()}.orEmpty(),onClick=fees)
     }
     TripLibraryActions(s,trip,vm)

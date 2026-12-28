@@ -109,7 +109,7 @@ import kotlinx.serialization.json.*
     val t=LocalYohaku.current
     val c=Currency.valueOf(a.currency);val today=LocalDate.now(vm.repository.clock).toString()
     val credit=a.type==AccountType.CREDIT.name
-    val defaultZone=if(a.currency=="CNY")"Asia/Shanghai"else"Asia/Tokyo"
+    val defaultZone=com.yohaku.expensetracker.domain.model.Currency.valueOf(a.currency).billingZone
     fun text(n:Long?)=n?.let{Money(c,it).decimal.toPlainString()}.orEmpty()
     fun amount(raw:String)=raw.takeIf{it.isNotBlank()}?.let{Money.parse(it,c).minor}
     var total by financialField("total"){text(old?.totalMinor)}

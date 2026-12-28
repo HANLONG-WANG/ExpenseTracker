@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.first
         if(original==null)YSelect(word("账户类型","種類"),type,types.map{it to accountTypeName(it)},{type=it},displayLabel=word("账户类型","口座の種類"))
         else RecordFacts(listOf(word("账户类型","口座の種類") to accountTypeName(type)))
         YField(word("账户名称","口座名"),name,{name=it},targets.at("name"))
-        if(!hasHistory)YSelect(word("账户币种","通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it},displayLabel=word("账户币种","口座通貨"),info=word("余额和入账都按这个币种记。","残高と計上はこの通貨で記録します。"))
+        if(!hasHistory)YSelect(word("账户币种","通貨"),currency,Currency.supported.map{it to (it.name+" · "+currencyName(it.name))},{currency=it},displayLabel=word("账户币种","口座通貨"),info=word("余额和入账都按这个币种记。","残高と計上はこの通貨で記録します。"))
         else AccountCurrencyFixed(currency.name)
         if(type in listOf(AccountType.CREDIT,AccountType.BANK))YToggle(word("在首页提醒核对","ホームで照合を知らせる"),reminderChange?:original?.statementReminderEnabled?:true,{reminderChange=it},Modifier.testTag("account-statement-reminder"))
         if(type==AccountType.CREDIT)YSelect(word("卡片默认付款方式","カードの既定支払方法"),cardDefault,cardPaymentDefaults.map{it to cardPaymentLabel(it)},{cardDefault=it},Modifier.testTag("account-default-card-payment"))

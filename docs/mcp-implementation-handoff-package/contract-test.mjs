@@ -23,14 +23,15 @@ const BUCKET={async put(key,body,options={}){const bytes=new Uint8Array(await ne
 globalThis.__env={DB:{prepare:statement,async batch(ops){database.exec('BEGIN');try{const out=[];for(const op of ops)out.push(await op.run());database.exec('COMMIT');return out;}catch(e){database.exec('ROLLBACK');throw e;}}},BUCKET,SITES_SERVICE_ACCESS_TOKEN:'test-platform-only'};
 globalThis.FixedLengthStream=class extends TransformStream{constructor(length){super();}};
 const moduleURL=text=>'data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(text,{mode:'transform'})).toString('base64');
-const protocol=moduleURL(readFileSync('lib/protocol.ts','utf8').replace(/import (\w+) from '([^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`));
+const money=moduleURL(readFileSync('lib/currencies.ts','utf8'));
+const protocol=moduleURL(readFileSync('lib/protocol.ts','utf8').replace("'./currencies'",JSON.stringify(money)).replace(/import (\w+) from '([^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`));
 const zip=moduleURL(readFileSync('lib/zip.ts','utf8'));
-let source=readFileSync('lib/service.ts','utf8').replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replace("'./protocol'",JSON.stringify(protocol)).replace("'./zip'",JSON.stringify(zip)).replace(/import (\w+) from '(\.\/formats\/[^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`);
+let source=readFileSync('lib/service.ts','utf8').replace("'./currencies'",JSON.stringify(money)).replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replace("'./protocol'",JSON.stringify(protocol)).replace("'./zip'",JSON.stringify(zip)).replace(/import (\w+) from '(\.\/formats\/[^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`);
 const eventModule=moduleURL(readFileSync('lib/mcp-events.ts','utf8').replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;'));
 source=source.replace("'./mcp-events'",JSON.stringify(eventModule));
 const eventService=await import(eventModule);
 const service=moduleURL(source);
-const route=await import(moduleURL(readFileSync('app/mcp/route.ts','utf8').replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replaceAll("'@/lib/mcp-events'",JSON.stringify(eventModule)).replaceAll("'@/lib/service'",JSON.stringify(service)).replaceAll("'@/lib/protocol'",JSON.stringify(protocol))));
+const route=await import(moduleURL(readFileSync('app/mcp/route.ts','utf8').replace("'@/lib/currencies'",JSON.stringify(money)).replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replaceAll("'@/lib/mcp-events'",JSON.stringify(eventModule)).replaceAll("'@/lib/service'",JSON.stringify(service)).replaceAll("'@/lib/protocol'",JSON.stringify(protocol))));
 
 const svc=await import(service);
 const routeSource=readFileSync('app/mcp/route.ts','utf8');
@@ -106,6 +107,70 @@ const identifiers=fixture('import-identifiers.valid');
 const statementFixture=fixture('statement.period');
 const fixtureSources=['00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000082'];
 const {validateResult,STATEMENT_EVIDENCE_PROFILE}=await import(protocol);
+await test('authenticated types and per-task receipt currencies, including old task restrictions',async()=>{
+ const typesRoute=await import(moduleURL(readFileSync('app/api/v1/types/route.ts','utf8')
+   .replace("'@/lib/service'",JSON.stringify(service)).replace("'@/lib/protocol'",JSON.stringify(protocol))));
+ const url='https://desk.example/api/v1/types';
+ assert.equal((await typesRoute.GET(new Request(url))).status,401);
+ const types=await (await typesRoute.GET(new Request(url,{headers:{'oai-authenticated-user-id':'alice'}}))).json();
+ const {displayMinor}=await import(money);
+ const {schemaErrors,receiptOutputSchema}=await import(protocol);
+ const codes=['JPY','CNY','USD','THB','SGD','IDR','MYR','PHP','VND'];
+ for(const type of ['statement','receipt','general'])assert.deepEqual(types[type].currencies,codes);
+ const source=fixture('receipt-bundle.valid'),receipt=fixture('receipt-items.valid');
+ const legacy={manifest:source},current={manifest:source,currencies:codes};
+ assert.deepEqual(validateResult('receipt',receipt,legacy).errors,[]);
+ source.records[0].settlement={currency:'THB',amount:'32.55'};
+ assert(validateResult('receipt',receipt,legacy).errors.some(e=>e.includes('settlement')));
+ assert.deepEqual(legacy.manifest.records[0].original.currency,'JPY');
+ const bundleSchema=JSON.parse(readFileSync('lib/formats/receipt-bundle.v1.schema.json','utf8'));
+ for(const code of codes){
+  const amount=['JPY','VND'].includes(code)?'1200':'12.00';
+  assert.equal(displayMinor(code,1200),code+' '+amount);
+  source.records[0].original={currency:code,amount};
+  const record=receipt.records[0];
+  record.currency=code;record.receipt_total=amount;record.items[0].line_amount=amount;
+  assert.deepEqual(schemaErrors(bundleSchema,source),[]);
+  assert.deepEqual(validateResult('receipt',receipt,current).errors,[]);
+  record.items[0].line_amount=amount==='1200'?'1200.00':'12';
+  assert(schemaErrors(receiptOutputSchema(current),receipt).length);
+ }
+ const task=await svc.createTask('alice',{type:'receipt',title:'THB',context:{currencies:['JPY','THB']}},'currency-receipt');
+ const detail=value(await tool('get_analysis_task',{taskId:task.id}));
+ assert.deepEqual(detail.outputSchema.properties.records.items.properties.currency.enum,['JPY','THB']);
+ assert.deepEqual(receiptOutputSchema({}).properties.records.items.properties.currency.enum,codes.slice(0,3));
+});
+await test('statement evidence retains VND whole units and checks original currency on JPY rows',async()=>{
+ const {statementOutputSchema,schemaErrors}=await import(protocol);
+ const legacy={identifiers,statement_output:STATEMENT_EVIDENCE_PROFILE,source_file_ids:fixtureSources};
+ const current={...legacy,currencies:['JPY','VND','THB']};
+ const doc=fixture('statement.valid');
+ doc.rows[0].original={currency:'THB',amount:'38.55'};
+ assert.deepEqual(validateResult('statement',doc,current).errors,[]);
+ assert(validateResult('statement',doc,legacy).errors.some(e=>e.includes('original.currency')));
+ assert(schemaErrors(statementOutputSchema(legacy),doc).length);
+ const vnd=JSON.parse(JSON.stringify(statementFixture).replaceAll('"JPY"','"VND"'));
+ const account={account_id:vnd.account_id,currency:'VND'};
+ const ctx={...current,identifiers:{...identifiers,accounts:[account]}};
+ assert.deepEqual(validateResult('statement',vnd,ctx).errors,[]);
+ vnd.opening_balance.balance.amount='-1500.00';
+ assert(validateResult('statement',vnd,ctx).errors.length);
+});
+await test('monthly review checks nested currencies and command inputs against the original task',async()=>{
+ const {commandResultReview}=await import(protocol);
+ const catalog=JSON.parse(readFileSync('../../formats/examples/capabilities.valid.json','utf8'));
+ const context={book_id:'book',context_digest:'a'.repeat(64),purpose:'monthly-review',yohaku_protocol:'yohaku.command-task'};
+ const t=await svc.createTask('alice',{type:'general',title:'Monthly currencies',context},'currency-monthly');
+ const source=Buffer.from(JSON.stringify({currency:'JPY',accounts:[{name:'THB',currency:'JPY'},{currency:'VND'}]}));
+ await svc.upload('alice',t,new Request('https://desk.example/files?name=yohaku-monthly-review-v1.json',
+  {method:'POST',body:source,headers:{'content-length':String(source.length),'x-content-sha256':await sha(source)}}));
+ await assert.rejects(svc.changeStatus('alice',await svc.task('alice',t.id),'queued',''),e=>e.status===422&&e.message.includes('accounts[1].currency'));
+ const step={id:'cash',command:'account.save',command_version:1,input:{name:'VND',type:'CASH',currency:'JPY',openingDate:'2026-11-01',openingMinor:0}};
+ const plan={format:'yohaku.command-plan',version:1,book_id:'book',plan_id:crypto.randomUUID(),message:'Monthly',context_digest:context.context_digest,catalog_digest:catalog.catalogDigest,steps:[step]};
+ assert.deepEqual(commandResultReview(plan,context,catalog,null).errors,[]);
+ step.input.currency='THB';
+ assert(commandResultReview(plan,context,catalog,null).errors.some(e=>e.includes('THB')));
+});
 await test('statement fixtures keep transaction dates, source links, independent coverage and signed minor units',async()=>{
  const context={identifiers,statement_output:STATEMENT_EVIDENCE_PROFILE,source_file_ids:fixtureSources};
  const errors=data=>validateResult('statement',data,context).errors;

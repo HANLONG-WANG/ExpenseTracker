@@ -10,7 +10,35 @@ import java.security.MessageDigest
 
 internal val commandJson=Json { encodeDefaults=true; ignoreUnknownKeys=false }
 internal inline fun <reified T> encoded(value:T):JsonElement=commandJson.encodeToJsonElement(value)
-internal fun digest(value:JsonElement):String=sha256(canonical(value).toString())
+/** Preserve canonical JSON bytes while bounding peak memory for large command previews. */
+internal fun digest(value:JsonElement):String{
+    val hash=MessageDigest.getInstance("SHA-256")
+    fun write(item:JsonElement){
+        when(item){
+            is JsonArray->{
+                hash.update('['.code.toByte())
+                item.forEachIndexed{i,v->
+                    if(i>0)hash.update(','.code.toByte())
+                    write(v)
+                }
+                hash.update(']'.code.toByte())
+            }
+            is JsonObject->{
+                hash.update('{'.code.toByte())
+                item.keys.sorted().forEachIndexed{i,k->
+                    if(i>0)hash.update(','.code.toByte())
+                    write(JsonPrimitive(k))
+                    hash.update(':'.code.toByte())
+                    write(item.getValue(k))
+                }
+                hash.update('}'.code.toByte())
+            }
+            is JsonPrimitive->hash.update(item.toString().toByteArray(Charsets.UTF_8))
+        }
+    }
+    write(value)
+    return hash.digest().joinToString(""){"%02x".format(it)}
+}
 internal fun sha256(text:String)=MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
 internal fun canonical(value:JsonElement):JsonElement=when(value) {
     is JsonObject->JsonObject(value.toSortedMap().mapValues{canonical(it.value)})

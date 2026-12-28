@@ -46,7 +46,13 @@
             "enum": [
               "JPY",
               "CNY",
-              "USD"
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND"
             ]
           },
           "image_ids": {
@@ -223,6 +229,87 @@
           "adjustments",
           "complete",
           "issues"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "currency": {
+                  "enum": [
+                    "JPY",
+                    "VND"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "receipt_total": {
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "items": {
+                  "items": {
+                    "properties": {
+                      "line_amount": {
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  }
+                },
+                "adjustments": {
+                  "items": {
+                    "properties": {
+                      "amount": {
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "currency": {
+                  "enum": [
+                    "CNY",
+                    "USD",
+                    "THB",
+                    "SGD",
+                    "IDR",
+                    "MYR",
+                    "PHP"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "receipt_total": {
+                  "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
+                },
+                "items": {
+                  "items": {
+                    "properties": {
+                      "line_amount": {
+                        "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
+                      }
+                    }
+                  }
+                },
+                "adjustments": {
+                  "items": {
+                    "properties": {
+                      "amount": {
+                        "pattern": "^(0|[1-9][0-9]*)\\.[0-9]{2}$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         ]
       },
       "minItems": 1

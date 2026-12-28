@@ -80,7 +80,7 @@ import kotlinx.coroutines.launch
         if(n.time!=null)YText(word("计划 ","予定 ")+n.time)
         if(n.opens.isNotBlank())YText(listOf(n.opens,n.closed).filter{it.isNotBlank()}.joinToString(" · "))
         if(n.note.isNotBlank())YText(n.note)
-        if(cost!=null)YText(cost.amount?.display()?:travelText(R.string.travel_missing_price))
+        if(cost!=null)ProjectRow(cost)
         row.issues.forEach{YText(problem(it),color=LocalYohaku.current.warm)}
         if(row.issues.any{it.code==Problem.GAP})YLink(word("在空档插入","空き時間に追加"),{show("add",n.id)})
         if(row.issues.any{it.code in listOf(Problem.MISSED,Problem.LATE,Problem.UNKNOWN_MOVE)}){
@@ -122,7 +122,7 @@ import kotlinx.coroutines.launch
                 }
             })
         }
-        YLink(word("记一笔","記録"),{ui.clear();entry()})
+        YLink(word("记一笔","記録"),{if(cost!=null)show("cost",cost.id)else{ui.clear();entry()}})
     }
 }
 
@@ -305,6 +305,7 @@ import kotlinx.coroutines.launch
     val cost=priceFields(p.costs.find{it.target==old?.id})
     val busy by vm.busy.collectAsStateWithLifecycle()
     TravelDraft(travelText(R.string.travel_move),f.changed() or cost.changed(),busy,close){
+        p.costs.find{it.target==old?.id}?.let{ProjectRow(it)}
         TravelSection("01",label(date))
         val origin=place(a.endpoint)?.fields?.name?:a.title
         TravelGroup{

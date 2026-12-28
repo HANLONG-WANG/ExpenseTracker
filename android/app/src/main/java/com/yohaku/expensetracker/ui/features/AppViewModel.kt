@@ -370,6 +370,18 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
         navigate("category-picker");openDraft(snapshot.book.id)
         return true
     }
+    fun startPlannedEntry(snapshot:BookSnapshot,draft:EntryDraft){
+        if(draft.kind==EntryKind.TRANSFER){
+            startTransfer(snapshot,draft.accountId,draft.toAccountId)
+            return
+        }
+        require(draft.activityId in snapshot.availableActivities.map{it.id})
+        statementGuide.value=null
+        entryReturnRoute.value=route.value
+        entry.value=draft
+        navigate(if(draft.categoryId==null)"category-picker" else "entry")
+        openDraft(snapshot.book.id)
+    }
     fun resumeEntry(snapshot:BookSnapshot) { entryBaseline=null;entryReturnRoute.value=route.value;entry.value=snapshot.draft?.let{snapshot.syncEditingMerchant(it)};navigate(if(snapshot.draft?.categoryId==null&&snapshot.draft?.kind!=EntryKind.TRANSFER)"category-picker" else "entry");persistDraft(snapshot.book.id) }
     fun editEntry(snapshot:BookSnapshot,event:EventEntity) {
         if(event.kind==EntryKind.TRANSFER.name){editTransfer(snapshot,event);return}
@@ -648,7 +660,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
             val resolved=if(d.kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME))runCatching{d.resolveAmountExpression(Currency.valueOf(account.currency))}.getOrElse{haptic(Haptic.Error);return@execute}else d
             if(resolved!=d){d=resolved;entry.value=d;check(repository.saveDraft(bookId,d){entry.value==d}){"草稿已更新，请重试 / 下書きが更新されました。再試行してください"}}
             val prepared=repository.previewEntry(bookId,d)
-            val needsReview=prepared.affectedDeclarations.isNotEmpty()||prepared.statementTrial!=null||prepared.change.merchantConflict!=null||repository.entryNeedsReview(bookId,d)
+            val needsReview=prepared.travelImpacts.size>1||prepared.paymentReview!=null||prepared.afterRefunds!=null||prepared.affectedDeclarations.isNotEmpty()||prepared.statementTrial!=null||prepared.change.merchantConflict!=null||repository.entryNeedsReview(bookId,d)
             if(prepared.negativeBalanceChanges().isNotEmpty())negative=PendingEntrySave(prepared,needsReview)
             else if(needsReview)review=prepared else {
                 saved=repository.commitEntryReview(bookId,prepared)!=null

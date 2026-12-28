@@ -22,20 +22,22 @@ fun BookSnapshot.reserveAccountRemaining(reserve:ActivityReserveEntity):Money? {
 }
 fun BookSnapshot.activityHeld(activityId:String)=reserves.filter{it.activityId==activityId}.fold(0L){sum,r->Math.addExact(sum,reserveRemaining(r))}
 fun BookSnapshot.liveTreats(activityId:String)=treats.filter{t->t.activityId==activityId&&t.deletedAt==null&&(t.eventId==null||visibleEvents.any{it.id==t.eventId})}
-/** 部分退款按原份额计（规则未定）；原币已全额退回的消费不再计入往来。 */
-fun BookSnapshot.balanceTreats(activityId:String)=liveTreats(activityId).filter { treat ->
-    val eventId=treat.eventId
-    eventId == null || confirmedRefunds[eventId].orEmpty().sumOf { it.amountMinor } < eventById.getValue(eventId).amountMinor
+fun BookSnapshot.balanceTreats(activityId:String)=liveTreats(activityId).filter { t->
+    val p=source(t)
+    if(p.eventId!=null)confirmedRefunds[p.eventId].orEmpty().sumOf{it.amountMinor}<p.amount
+    else activeReturns(p).sumOf{it.amountMinor}<p.amount
 }
 data class FriendBalance(val friend:FriendEntity,val iGive:Long,val theyGive:Long) {val difference get()=Math.subtractExact(iGive,theyGive)}
 fun BookSnapshot.friendBalances(activityId:String):List<FriendBalance> {
-    val live=balanceTreats(activityId)
-    val ids=(participants.filter{it.activityId==activityId}.map{it.friendId}+live.mapNotNull{it.payerFriendId}+allocations.filter{a->live.any{it.id==a.treatId}}.mapNotNull{it.friendId}).distinct()
-    return ids.map{id->
-        val mine=live.filter{it.payerFriendId==null}.map{it.id}.toSet()
-        val theirs=live.filter{it.payerFriendId==id}.map{it.id}.toSet()
-        FriendBalance(friends.first{it.id==id},allocations.filter{it.treatId in mine&&it.friendId==id}.fold(0L){s,a->Math.addExact(s,a.baseMinor)},
-            allocations.filter{it.treatId in theirs&&it.participant=="ME"}.fold(0L){s,a->Math.addExact(s,a.baseMinor)})
+    val sources=liveTreats(activityId).map{source(it)}+sharedPayments.filter{it.activityId==activityId&&it.deletedAt==null&&
+        (it.eventId==null||it.eventId in visibleById)}.map{source(it)}
+    val amounts=sources.associateWith{netParts(it)}
+    val ids=participants.filter{it.activityId==activityId}.map{it.friendId}+
+        sources.flatMap{p->p.parts.mapNotNull{it.friendId}+listOfNotNull(p.payer.takeIf{id->friends.any{it.id==id}})}
+    return ids.distinct().map{id->
+        FriendBalance(friends.first{it.id==id},
+            amounts.filterKeys{it.payer=="ME"}.values.sumOf{v->v.filter{it.friendId==id}.sumOf{it.base}},
+            amounts.filterKeys{it.payer==id}.values.sumOf{v->v.filter{it.party=="ME"}.sumOf{it.base}})
     }
 }
 

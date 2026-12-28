@@ -104,10 +104,19 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
                     YText(listOf(ticket.region,ticket.coverage).filter{it.isNotBlank()}.joinToString(" · "))
                     if(ticket.state=="VALID" && p.rides(ticket).size!=ticket.uses.size)
                         YText(word("有乘次不在有效期或适用范围内","有効期間・対象外の乗車あり"),color=LocalYohaku.current.warm)
-                    YText(word("实际节省 ","実際の節約 ")+(p.saving(ticket,false)?.display()?:word("缺价格","価格未確認")))
-                    YText(word("全期预计 ","全期間の見込み ")+(p.saving(ticket,true)?.display()?:word("缺价格","価格未確認")))
+                    YText(word("实际节省 ","実際の節約 ")+(s.passSaving(p,ticket,state.accounts,false)?.display()?:word("缺价格","価格未確認")))
+                    YText(word("全期预计 ","全期間の見込み ")+(s.passSaving(p,ticket,state.accounts,true)?.display()?:word("缺价格","価格未確認")))
                 }
-                if(ticket.type=="IC")YText(s.accounts.find{it.id==ticket.account}?.name?:word("未关联账户","口座未連携"))
+                (p.costs.find{it.target==ticket.id}?:p.costs.find{it.target==ticket.order})?.let{ProjectRow(it)}
+                p.effective().filter{it.target.startsWith("supplement:")&&ticket.id in it.related}.forEach{ProjectRow(it)}
+                if(ticket.type=="IC"){
+                    val ic=s.accounts.find{it.id==ticket.account}
+                    YText(ic?.name?:word("未关联账户","口座未連携"))
+                    if(ic?.active==true)YLink(word("充值 · 转账","チャージ・振替"),{
+                        val draft=s.newTransferDraft(LocalDate.now(vm.repository.clock).toString(),toAccountId=ic.id)
+                        clear();begin(draft)
+                    })
+                }
                 if(ticket!=next)YLink(word("编辑","編集"),{show("proof",ticket.id)},Modifier.testTag("wallet-edit-"+ticket.id))
             }
         }

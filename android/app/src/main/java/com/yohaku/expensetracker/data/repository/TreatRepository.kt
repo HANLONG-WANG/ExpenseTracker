@@ -15,7 +15,7 @@ import java.time.LocalDate
 data class PreparedTreat(val treat:TreatEntity,val allocations:List<TreatAllocationEntity>)
 data class OtherTreatInput(val activityId:String,val payerId:String,val total:Money,val base:Money,val date:String,val name:String,
     val friendIds:List<String>,val mode:TreatSplitMode=TreatSplitMode.EQUAL,val weights:Map<String,String> = emptyMap(),val id:String?=null)
-data class TreatReview(val snapshot:BookSnapshot,val change:PreparedTreat,val before:List<FriendBalance>,val after:List<FriendBalance>)
+data class TreatReview(val snapshot:BookSnapshot,val change:PreparedTreat,val before:List<FriendBalance>,val after:List<FriendBalance>,val travel:List<TravelImpact> = emptyList())
 
 suspend fun LedgerRepository.saveFriend(bookId:String,name:String,id:String?=null):String=db.withTransaction {
     require(dao.book(bookId)!=null);require(name.isNotBlank()){ "请输入朋友名称 / 友達の名前を入力してください" }
@@ -117,8 +117,9 @@ fun BookSnapshot.previewTreatBalances(input:OtherTreatInput):List<FriendBalance>
     val portions=treatShares(input.total,keys,input.mode,input.weights,old)
     val bases=treatBases(input.base.minor,keys,portions,old)
     val treat=TreatEntity(book.id,input.id?:"",input.activityId,null,input.payerId,input.total.minor,input.total.currency.name,input.base.minor,input.date,input.name,input.mode.name,"{}")
-    return copy(treats=treats.filter{it.id!=treat.id}+treat,allocations=allocations.filter{it.treatId!=treat.id}+
-        keys.mapIndexed{i,key->TreatAllocationEntity(book.id,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])}).friendBalances(input.activityId)
+    val next=copy(treats=treats.filter{it.id!=treat.id}+treat,allocations=allocations.filter{it.treatId!=treat.id}+
+        keys.mapIndexed{i,key->TreatAllocationEntity(book.id,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])})
+    return next.replay(next.source(treat),0).friendBalances(input.activityId)
 }
 internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:String,event:EventEntity?,input:OtherTreatInput?,friendIds:List<String>,mode:TreatSplitMode,weights:Map<String,String>):PreparedTreat {
     val book=dao.book(bookId)?:error("账本不存在 / 帳簿がありません")
@@ -147,7 +148,9 @@ internal suspend fun LedgerRepository.prepareTreat(bookId:String,activityId:Stri
     require(payer==null||portions.first()>0){"别人付款的记录必须包含本人实际份额 / 他人の支払は自分の取り分を含めてください"}
     val bases=treatBases(base.minor,keys,portions,recorded)
     require(old==null||old.bookId==bookId&&(event!=null||old.activityId==activityId)&&(event!=null&&old.eventId==event.id||event==null&&old.eventId==null))
-    val treat=TreatEntity(bookId,old?.id?:id(),activityId,event?.id,payer,total.minor,total.currency.name,base.minor,date,event?.merchant?:input!!.name.trim(),mode.name,json.encodeToString(weights),(old?.revision?:0)+1)
+    val ordered=if(recorded?.amounts?.keys==keys.toSet())recorded.weights.keys.filter{it in keys}+keys.filter{it !in recorded.weights} else keys
+    val stableWeights=ordered.associateWith{weights[it].orEmpty()}+weights.filterKeys{it=="__tail"}
+    val treat=TreatEntity(bookId,old?.id?:id(),activityId,event?.id,payer,total.minor,total.currency.name,base.minor,date,event?.merchant?:input!!.name.trim(),mode.name,json.encodeToString(stableWeights),(old?.revision?:0)+1)
     return PreparedTreat(treat,keys.mapIndexed{i,key->TreatAllocationEntity(bookId,treat.id,key,if(key=="ME")null else key,portions[i],bases[i])})
 }
 internal suspend fun LedgerRepository.writeTreat(change:PreparedTreat) {
@@ -158,12 +161,26 @@ suspend fun LedgerRepository.previewOtherTreat(bookId:String,input:OtherTreatInp
     val snapshot=snapshot(dao.book(bookId)!!).first()
     val change=prepareTreat(bookId,input.activityId,null,input,input.friendIds,input.mode,input.weights)
     val next=snapshot.copy(treats=snapshot.treats.filter{it.id!=change.treat.id}+change.treat,allocations=snapshot.allocations.filter{it.treatId!=change.treat.id}+change.allocations)
-    TreatReview(snapshot,change,snapshot.friendBalances(input.activityId),next.friendBalances(input.activityId))
+    val checked=next.replay(next.source(change.treat),clock.millis())
+    val review=TreatReview(snapshot,change,snapshot.friendBalances(input.activityId),checked.friendBalances(input.activityId))
+    if(input.id==null||db.moneyDao().source(bookId,input.id).isEmpty())return@withTransaction review
+    val prior=tripBasis(snapshot,listOf(input.activityId))
+    var travel=emptyList<TravelImpact>()
+    previewDeclarationWrite(snapshot,validate=true){
+        check(commitOtherTreat(review))
+        travel=tripChanges(snapshot(snapshot.book).first(),prior)
+    }
+    review.copy(travel=travel)
 }
 suspend fun LedgerRepository.commitOtherTreat(review:TreatReview):Boolean=db.withTransaction {
     val book=dao.book(review.change.treat.bookId)!!
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction false
-    writeTreat(review.change);true
+    if(changedTrips(review.travel))return@withTransaction false
+    writeTreat(review.change)
+    val s=snapshot(book).first()
+    persistRefunds(s,s.replay(s.source(review.change.treat),clock.millis()))
+    recheckPayment(book.id,review.change.treat.id)
+    true
 }
 suspend fun LedgerRepository.removeOtherTreat(bookId:String,id:String)=db.withTransaction {
     require(dao.features(bookId)?.activityMode==true){"请先开启本账本活动功能 / この帳簿のシーン機能を有効にしてください"}
@@ -171,6 +188,7 @@ suspend fun LedgerRepository.removeOtherTreat(bookId:String,id:String)=db.withTr
     require(old.deletedAt==null){"这次互请已删除 / このごちそうは削除済みです"}
     require(old.eventId==null){"本人付款请从原支出编辑或删除 / 自分の支払は元の支出を編集・削除してください"}
     dao.putTreat(old.copy(deletedAt=clock.millis(),revision=old.revision+1))
+    recheckPayment(bookId,id)
 }
 
 suspend fun LedgerRepository.restoreOtherTreat(bookId:String,id:String)=db.withTransaction {
@@ -179,6 +197,7 @@ suspend fun LedgerRepository.restoreOtherTreat(bookId:String,id:String)=db.withT
     require(old.eventId==null&&old.deletedAt!=null)
     require(dao.activity(bookId,old.activityId)?.deletedAt==null)
     dao.putTreat(old.copy(deletedAt=null,revision=old.revision+1))
+    recheckPayment(bookId,id,restoring=true)
 }
 
 /** Linked own payments use the current purchase, never the legacy copied treat name.

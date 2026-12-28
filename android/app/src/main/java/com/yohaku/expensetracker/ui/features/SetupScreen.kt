@@ -63,7 +63,7 @@ import kotlinx.coroutines.flow.first
                     YPageHeader(word("账本","帳簿"))
                     Column(Modifier.fillMaxWidth().testTag("setup-book-form")){
                     YField(word("账本名称","帳簿名"),name,{name=it;if(s==null)persistFirst()},Modifier.padding(bottom=16.dp))
-                    YSelect(word("统计本位币","基準通貨"),currency,Currency.entries.map{it to (it.name+" · "+when(it){Currency.JPY->word("日元","日本円");Currency.CNY->word("人民币","人民元");Currency.USD->word("美元","米ドル")})},{currency=it;if(s==null)persistFirst()},Modifier.padding(bottom=16.dp),displayLabel=word("统计本位币","集計の基準通貨"),info=word("用于预算和分析，账户可用其他币种。","予算と分析に使います。口座は別の通貨も持てます。"))
+                    YSelect(word("统计本位币","基準通貨"),currency,Currency.supported.map{it to (it.name+" · "+currencyName(it.name))},{currency=it;if(s==null)persistFirst()},Modifier.padding(bottom=16.dp),displayLabel=word("统计本位币","集計の基準通貨"),info=word("用于预算和分析，账户可用其他币种。","予算と分析に使います。口座は別の通貨も持てます。"))
                     YField(word("月预算（可选）","月予算（任意）"),budget,{budget=it;if(s==null)persistFirst()},modifier=Modifier.padding(bottom=16.dp),numeric=true,displayLabel=word("月预算（可选）","月予算（任意）")+" · "+currency.name)
                     YDateFields(listOf(YDateField("date",word("开始记账日期","記録の開始日"),date)),dateOwner,{dateOwner=it},{_,v->date=v;if(s==null)persistFirst()})
                     YButton(word("下一步","次へ"),{

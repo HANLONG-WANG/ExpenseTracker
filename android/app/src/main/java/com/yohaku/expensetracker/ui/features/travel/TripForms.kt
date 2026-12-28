@@ -114,6 +114,8 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
     }
 }
 
+@Composable private fun guestName(slot:Member)=slot.alias?:word("同行人 ","同行者 ")+slot.position
+
 @Composable internal fun TripFields(s:BookSnapshot,vm:AppViewModel,v:TripSettings,details:TripDetails?=null,change:(TripSettings)->Unit) {
     var adding by rememberSaveable{mutableStateOf(false)}
     val friends=v.friends.orEmpty()
@@ -149,10 +151,22 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         }
         val slots=details?.members.orEmpty().filter{it.kind=="GUEST" && it.active && it.id !in v.claims}
         val candidates=s.friends.filter{f->f.active&&f.id !in friends&&details?.members.orEmpty().none{it.friendId==f.id}}
-        if(slots.isNotEmpty() && candidates.isNotEmpty() && v.guests>0)
-            TravelChoice(word("为未具名同行人指定朋友","名前未設定の同行者に友達を割り当てる"),"—",candidates.map{it.id to it.name}){id->
-                change(v.copy(guests=v.guests-1,friends=friends+id,claims=v.claims+(slots.first().id to id)))
+        for(slot in details?.members.orEmpty().filter{it.id in v.claims}){
+            val who=s.friends.single{it.id==v.claims[slot.id]}
+            YStatusLine(guestName(slot)+" → "+who.name,word("取消指定","割り当てを解除"),{
+                change(v.copy(guests=v.guests+1,friends=friends-who.id,claims=v.claims-slot.id))
+            })
+        }
+        if(candidates.isNotEmpty()&&v.guests>0)for(slot in slots)key(slot.id){
+            val label=word("为未具名同行人指定朋友","名前未設定の同行者に友達を割り当てる")
+            var expanded by rememberSaveable{mutableStateOf(false)}
+            YSelectTrigger(if(slots.size==1)label else label+" · "+guestName(slot),expanded,{expanded=!expanded},displayLabel=label){YText(guestName(slot))}
+            if(expanded)candidates.forEach{f->
+                YRadioRow(f.name,false,{
+                    change(v.copy(guests=v.guests-1,friends=friends+f.id,claims=v.claims+(slot.id to f.id)))
+                },Modifier.testTag("claim-friend-"+f.id))
             }
+        }
     }
     TravelChoice(travelText(R.string.travel_basis),v.basis,listOf("PAID","MINE","GROUP").map{it to basisName(it)}){change(v.copy(basis=it))}
     YText(word("当前费用按本人实付显示","現在の費用表示は自分の支払額です"),t.type.label,color=t.muted)
@@ -230,7 +244,23 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
             settings.cities.takeIf{it.isNotEmpty()}?.let{word("目的地","目的地") to it.map{c->c.displayName()}.joinToString(" · ")}
         ),audit=true)
         when(action){
-            TripAction.SAVE->YText(word("保留原流水、往来和默认记账选择","明細・やり取り・記録先の設定を維持します"))
+            TripAction.SAVE->if(settings.claims.isEmpty()){
+                YText(word("保留原流水、往来和默认记账选择","明細・やり取り・記録先の設定を維持します"))
+            }else{
+                val rows=value.before.paymentSources(a.id)
+                settings.claims.forEach{(id,friend)->
+                    val slot=old!!.members.single{it.id==id}
+                    val amounts=value.before.memberPayments(slot,rows)
+                    val name=value.before.friends.single{it.id==friend}.name
+                    ThemeAuditPanel(guestName(slot)+" → "+name){
+                        RecordFacts(listOf(word("已实付","支払済み") to Money(currency,amounts.paid).display(),
+                            word("已承担","負担済み") to Money(currency,amounts.share).display()),audit=true)
+                        if(amounts.missingRate)YText(word("未含缺汇率部分","レート未設定分を除く"))
+                    }
+                }
+                YText(word("余款扣除原有份额。匿名时的付款和分摊不计入朋友往来。",
+                    "残金は元の負担分を差し引きます。匿名時の支払いと分担は友達との精算に含めません。"))
+            }
             TripAction.CLOSE->YText(word("撤下首页旅行卡，回到普通活动。旅行资料与所选口径保留，不会取消订单。","ホームから旅を外し、通常のシーンに戻します。資料と予算基準は保持し、予約は取り消しません。"))
             TripAction.PURGE->ConsequenceList(listOf(
                 word("永久删除行程、估价、预订、票券和版本。不会取消外部预订。","旅程・見積もり・予約・チケット・版を完全に削除します。予約元の予約は取り消しません。"),
@@ -273,7 +303,10 @@ internal val LocalSelectTravelDay=compositionLocalOf<(String?)->Unit>{{}}
         value=vm.travel.scheduleImpact(t,start,end,shift)
     }
     val (prior,next)=impact?:return
-    if(prior.nodes.isEmpty())return
+    if(prior.nodes.isEmpty()&&prior.costs.isEmpty())return
+    val totals by produceState<Pair<TravelTotals,TravelTotals>?>(null,t,prior,next){
+        value=vm.travel.scheduleTotals(t,prior,next)
+    }
     val moved=next.nodes.filterNot{it.system}.filter{n->prior.nodes.find{it.id==n.id}?.date!=n.date}
     val outside=next.nodes.filter{!it.system && it.date.isNotBlank() && it.date !in start..end}
     val detached=next.moves.count{!it.active && prior.moves.any{m->m.id==it.id && m.active}}
@@ -286,8 +319,11 @@ internal val LocalSelectTravelDay=compositionLocalOf<(String?)->Unit>{{}}
         }
         outside.forEach{YText(it.date+" · "+it.title,color=LocalYohaku.current.warm)}
         if(detached>0)YText(word("$detached 段移动需要重接","移動 $detached 区間の再接続が必要です"))
-        val base=prior.base
-        YText(TravelPrice(prior.total().total,base).display()+" → "+TravelPrice(next.total().total,base).display(),number=true)
+        val base=Currency.valueOf(prior.base)
+        totals?.let{(from,to)->
+            YText(Money(base,from.total).display()+" → "+Money(base,to.total).display(),number=true)
+            if(!from.complete||!to.complete)YText(word("仅含已核对金额","確認済みの金額のみ"))
+        }
         next.days.forEach{d->
             val issues=next.times(d.date).issues.filter{it.warning && it.code!=Problem.NO_ROOM}
             if(issues.isNotEmpty())YText(d.date+" · "+issues.map{problem(it)}.joinToString())

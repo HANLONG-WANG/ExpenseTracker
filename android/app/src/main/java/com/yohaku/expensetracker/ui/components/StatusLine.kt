@@ -25,7 +25,7 @@ import com.yohaku.expensetracker.ui.theme.*
         else->Modifier.drawBehind{drawLine(t.accent,Offset(1.5.dp.toPx(),6.dp.toPx()),Offset(1.5.dp.toPx(),size.height-6.dp.toPx()),3.dp.toPx())}.padding(start=14.dp)
     }
     Row(modifier.fillMaxWidth().then(frame).heightIn(min=46.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        YText(text,if(t.id=="journal")15 else 13,Modifier.weight(1f),lineHeightMultiplier=1.4f)
+        YText(text,if(t.id=="journal")15 else 13,Modifier.weight(1f).padding(vertical=if(t.id=="objects")10.dp else 0.dp),lineHeightMultiplier=1.4f)
         YLink(action,onAction,Modifier.testTag(actionTag),haptic=haptic)
     }
 }

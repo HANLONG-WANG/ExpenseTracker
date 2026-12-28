@@ -85,7 +85,7 @@ import kotlinx.serialization.encodeToString
             YField(word("名称","名前"),name,{name=it},targets.at("name"))
             Row(targets.at("amount"),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 YField(word("金额","金額"),amount,{amount=it;if(estimateJson!=null)accountAmount="";estimateJson=null},Modifier.weight(1f),numeric=true)
-                Box(Modifier.weight(.6f)){YSelect(word("币种","通貨"),currencyCode,Currency.entries.map{it.name to it.name},{currencyCode=it;accountAmount="";estimateJson=null})}
+                Box(Modifier.weight(.6f)){YSelect(word("币种","通貨"),currencyCode,Currency.supported.map{it.name to it.name},{currencyCode=it;accountAmount="";estimateJson=null})}
             }
             YDateFields(listOf(YDateField("date",word("预计到账日","入金予定日"),date,upcoming=true)),owner,{owner=it},{_,v->date=v},group="expected")
             YSelect(word("到账账户","入金口座"),accountId,listOf(null to word("请选择","選択してください"))+s.accounts.filter{it.active&&!AccountType.valueOf(it.type).debt}.map{it.id as String? to (it.name+" · "+it.currency)},{accountId=it;accountAmount="";estimateJson=null},targets.at("account"),columns=2)

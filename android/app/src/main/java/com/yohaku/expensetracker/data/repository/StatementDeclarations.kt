@@ -190,9 +190,9 @@ internal suspend fun LedgerRepository.affectedDeclarations(before:BookSnapshot,a
 /** Trial and commit run the same database-only write, including bill revisions and source links.
  * A savepoint lets a rejected change roll back independently inside an enclosing command transaction. */
 internal suspend fun <T> LedgerRepository.checkDeclarationWrite(before:BookSnapshot,graph:FinancialGraph?=null,
-    accept:(List<StatementNoActivityEntity>)->Boolean,write:suspend ()->T):T? {
+    accept:(List<StatementNoActivityEntity>)->Boolean,validate:Boolean=false,write:suspend ()->T):T? {
     val bookId=before.book.id
-    if(db.fileWorkflowDao().noActivity(bookId).first().isEmpty())return if(accept(emptyList()))write() else null
+    if(!validate&&db.fileWorkflowDao().noActivity(bookId).first().isEmpty())return if(accept(emptyList()))write() else null
     val previous=graph ?: requireNotNull(db.financialDao().graph(bookId).first())
     val sql=db.openHelper.writableDatabase
     sql.execSQL("SAVEPOINT declaration_impact")
@@ -210,10 +210,10 @@ internal suspend fun <T> LedgerRepository.checkDeclarationWrite(before:BookSnaps
     }
 }
 
-internal suspend fun LedgerRepository.previewDeclarationWrite(before:BookSnapshot,graph:FinancialGraph?=null,
+internal suspend fun LedgerRepository.previewDeclarationWrite(before:BookSnapshot,graph:FinancialGraph?=null,validate:Boolean=false,
     write:suspend ()->Unit):List<StatementNoActivityEntity> {
     var affected=emptyList<StatementNoActivityEntity>()
-    checkDeclarationWrite(before,graph,accept={affected=it;false},write=write)
+    checkDeclarationWrite(before,graph,accept={affected=it;false},validate=validate,write=write)
     return affected
 }
 

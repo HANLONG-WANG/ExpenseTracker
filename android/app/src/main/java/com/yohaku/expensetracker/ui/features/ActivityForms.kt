@@ -311,7 +311,9 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     if(removing)TreatRemovalSheet(s,t,vm,{removing=false},onDismiss)
     else YSheet(s.treatDisplayName(t).ifBlank{word("朋友付的","友達の支払")},onDismiss,scroll) {
         YLead(word("${s.treatPayer(t)}付","${s.treatPayer(t)}の支払"),Money(currency,t.amountMinor).display(),status=t.date)
-        RecordFacts(s.allocations.filter{it.treatId==t.id}.sortedBy{it.participant!="ME"}.map{a->(if(a.participant=="ME")word("你的份","あなたの分") else word("${s.friends.first{it.id==a.friendId}.name}的份","${s.friends.first{it.id==a.friendId}.name}の分")) to Money(currency,a.amountMinor).display()},audit=true)
+        val source=s.source(t)
+        RecordFacts(s.netParts(source).map{s.partyName(it.party) to Money(currency,it.minor).display()},audit=true)
+        if(enabled&&t.eventId==null)OtherRefunds(s,source,vm)
         if(enabled) {
             YButton(word("修改","修正"),onEdit,Modifier.testTag("treat-edit"),primary=true)
             YButton(word("删除","削除"),{removing=true},Modifier.testTag("treat-remove"),danger=true)
@@ -524,6 +526,17 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
 }
 
 @Composable internal fun OtherTreatEditor(s:BookSnapshot,activity:ActivityEntity,treatId:String?,vm:AppViewModel,initialFriendId:String?,onDismiss:()->Unit,review:FormReview) {
+    var assignment by remember{mutableStateOf<TreatReview?>(null)}
+    assignment?.let{pending->
+        YSheet(word("核对项目份额","項目の分担を確認"),{assignment=null}){
+            TravelChanges(pending.snapshot,pending.travel)
+            YButton(word("确认并保存","確認して保存"),{
+                vm.execute({assignment=null;onDismiss()}){
+                    check(vm.repository.commitOtherTreat(pending)){"分摊已改变，请重新核对 / 分担が変更されました。再確認してください"}
+                }
+            },primary=true)
+        }
+    }
     val old=s.treats.find{it.id==treatId}
     val base=Currency.valueOf(s.book.currency)
     val friends=s.treatFriends(activity.id,treatId)
@@ -592,7 +605,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it},numeric=true,inputTag="treat-amount")
             if(submitted&&total==null)ActivityFieldError(word("请输入大于零的有效金额","0より大きい有効な金額を入力してください"))
         }
-        YSelect(word("币种","通貨"),currencyName,Currency.entries.map{it.name to it.name},{currencyName=it},columns=2)
+        YSelect(word("币种","通貨"),currencyName,Currency.supported.map{it.name to it.name},{currencyName=it},columns=2)
         TreatSplitFields(s,activity.id,currency,selected,split,weights,{ids,values->selected=ids;weights=values},switchMode,{weights=it},total,treatId,payer,{payer=it},targets,if(submitted)errors else emptyMap()){adding=true}
         if(currency!=base)Column(targets.at("base")) {
             YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")
@@ -636,9 +649,11 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
                         outside->reveal("date")
                         else->{
                             var saved=false
-                            vm.execute({if(saved){vm.haptic(Haptic.Done);onDismiss()} else vm.haptic(Haptic.Warning)}) {
+                            vm.execute({if(saved){vm.haptic(Haptic.Done);onDismiss()} else if(assignment==null)vm.haptic(Haptic.Warning)}) {
                                 val value=input()
-                                saved=review.save({vm.repository.previewOtherTreat(s.book.id,value)},{it.snapshot}){vm.repository.commitOtherTreat(it)}
+                                val prepared=vm.repository.previewOtherTreat(s.book.id,value)
+                                if(prepared.travel.any{it.changes.isNotEmpty()})assignment=prepared
+                                else saved=review.save({prepared},{it.snapshot}){vm.repository.commitOtherTreat(it)}
                             }
                         }
                     }

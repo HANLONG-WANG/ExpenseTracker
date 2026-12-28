@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import com.yohaku.expensetracker.domain.budget.recurrenceDates
@@ -98,10 +99,12 @@ internal suspend fun LedgerRepository.recheckOccurrences(bookId:String,eventId:S
 }
 fun BookSnapshot.pendingOccurrences()=occurrences.filter{o->o.status in listOf("PENDING","COMPLETED")&&!activities.any{it.id==o.activityId&&it.ended&&o.scheduledDate !in it.startDate..it.endDate}&&(o.eventId==null||visibleEvents.none{it.id==o.eventId&&it.kind==EntryKind.EXPENSE.name})}
 
-data class OccurrenceLinkReview(val snapshot:BookSnapshot,val occurrence:OccurrenceEntity,val event:EventEntity,val before:BudgetHeadline,val after:BudgetHeadline)
+data class OccurrenceLinkReview(val snapshot:BookSnapshot,val occurrence:OccurrenceEntity,val event:EventEntity,val before:BudgetHeadline,val after:BudgetHeadline,val payment:PaymentReview?=null)
 suspend fun LedgerRepository.previewOccurrenceLink(bookId:String,occurrenceId:String,eventId:String):OccurrenceLinkReview=db.withTransaction {
     val snapshot=snapshot(dao.book(bookId)?:error("账本不存在 / 帳簿がありません")).first()
-    prepareOccurrenceLink(snapshot,occurrenceId,eventId)
+    val link=prepareOccurrenceLink(snapshot,occurrenceId,eventId)
+    val request=occurrenceRequest(link.occurrence,link.event,snapshot.activityByEvent[eventId])
+    link.copy(payment=request?.let{TravelRepository(this@previewOccurrenceLink).previewPayment(bookId,"E:"+eventId,it)})
 }
 
 /** One shared preparation for the screen and batch commands; no per-item ledger reload. */
@@ -128,6 +131,9 @@ internal suspend fun LedgerRepository.consumeOccurrencePaymentDraft(bookId:Strin
 suspend fun LedgerRepository.commitOccurrenceLink(review:OccurrenceLinkReview,discardPaymentDraft:Boolean=false):Boolean=db.withTransaction {
     val book=dao.book(review.occurrence.bookId)?:error("账本不存在 / 帳簿がありません")
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction false
+    val again=occurrenceRequest(review.occurrence,review.event,review.snapshot.activityByEvent[review.event.id])
+    if(again!=review.payment?.request)return@withTransaction false
+    review.payment?.let{TravelRepository(this@commitOccurrenceLink).commitPayment(it)}
     dao.putOccurrence(review.occurrence.copy(status="COMPLETED",eventId=review.event.id))
     if(discardPaymentDraft)consumeOccurrencePaymentDraft(book.id,review.occurrence.id)
     true
@@ -141,7 +147,12 @@ internal suspend fun LedgerRepository.linkOccurrenceBatch(bookId:String,links:Li
         snapshot=snapshot.copy(occurrences=snapshot.occurrences.map{if(it.id==updated.id)updated else it})
         updated
     }
-    changes.forEach{dao.putOccurrence(it);consumeOccurrencePaymentDraft(bookId,it.id)}
+    changes.forEach{row->
+        val e=snapshot.eventById.getValue(requireNotNull(row.eventId))
+        occurrenceRequest(row,e,snapshot.activityByEvent[e.id])?.let{recheckPayment(bookId,e.id,it)}
+        dao.putOccurrence(row)
+        consumeOccurrencePaymentDraft(bookId,row.id)
+    }
 }
 
 /** Shared payment commit for the quick confirmation and command path. Full-form saves use the

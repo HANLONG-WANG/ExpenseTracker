@@ -217,7 +217,7 @@ internal fun BillingRule.exceptionsFrom(base:BillingRule)=BillingRule(
 
 /** Statements follow the issuer's own clock, which the account currency tells us. */
 internal fun defaultRuleZone(currency:com.yohaku.expensetracker.domain.model.Currency)=
-    if(currency==com.yohaku.expensetracker.domain.model.Currency.CNY)"Asia/Shanghai" else "Asia/Tokyo"
+    currency.billingZone
 
 fun dayInMonth(month: YearMonth, day: Int): LocalDate {
     require(day in 1..31)

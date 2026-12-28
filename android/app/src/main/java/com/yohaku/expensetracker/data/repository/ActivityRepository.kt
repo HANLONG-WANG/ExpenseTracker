@@ -77,6 +77,9 @@ internal fun BookSnapshot.prepareReserve(input:ReserveInput,resolvedId:String):R
     val old=input.id?.let{reserves.find{r->r.id==it}?:error("预留不存在 / 確保がありません")}
     val occurrence=input.occurrenceId?.let{occurrences.find{o->o.id==it}?:error("这期固定支出不存在 / 固定費の予定がありません")}
     require(occurrence==null||occurrence.activityId==activity.id&&(occurrence.status=="PENDING"||old?.occurrenceId==occurrence.id))
+    require(occurrence==null||occurrence.scheduledDate.take(7)==input.date.take(7)){
+        "请按固定支出所在月安排预留 / 固定費と同じ月に確保してください"
+    }
     require(old==null||old.activityId==activity.id&&old.active)
     require(reserves.none{it.id!=old?.id&&it.occurrenceId!=null&&it.occurrenceId==input.occurrenceId}){"这期固定支出已有预留 / この回の固定費は確保済みです"}
     val reserve=ActivityReserveEntity(book.id,resolvedId,activity.id,input.name.trim(),input.date,input.amount.minor,account?.id,input.accountAmount?.minor,account?.currency,input.occurrenceId,old?.releasedMinor?:0)
@@ -98,5 +101,12 @@ suspend fun LedgerRepository.previewRelease(bookId:String,reserveId:String,amoun
 suspend fun LedgerRepository.commitReserve(review:ReserveReview):Boolean=db.withTransaction {
     val book=dao.book(review.reserve.bookId)!!
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction false
-    dao.putReserve(review.reserve);true
+    val reserve=review.reserve
+    val links=db.moneyDao().fundLinks(book.id,reserve.activityId)
+    val link=links.singleOrNull{it.reserveId==reserve.id}
+    require(link?.occurrenceId==null||reserve.occurrenceId==link.occurrenceId){
+        "请先在旅行费用中调整固定支出关联 / 旅の費用で固定費との関連を変更してください"
+    }
+    dao.putReserve(reserve)
+    true
 }

@@ -3,6 +3,7 @@ package com.yohaku.expensetracker.data.repository
 import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.command.undoMedia
 import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
@@ -12,7 +13,7 @@ enum class EntryLifecycleOperation { TRASH,RESTORE,PURGE,EMPTY }
 class EntryLifecycleReview internal constructor(internal val before:FinancialReviewState,internal val decisions:List<StatementDecisionEntity>,internal val statementBatches:List<StatementBatchEntity>,
     internal val draft:DraftEntity?,internal val financialDrafts:List<FinancialDraftEntity>,
     val operation:EntryLifecycleOperation,val event:EventEntity?,val events:List<EventEntity>,val impacts:List<EntryImpact>,
-    val categoryImpacts:List<CategoryProjectionChange>,val fileCount:Int,val statementCount:Int,val planCount:Int,val draftCount:Int)
+    val categoryImpacts:List<CategoryProjectionChange>,val fileCount:Int,val statementCount:Int,val planCount:Int,val draftCount:Int,val travelImpacts:List<TravelImpact> = emptyList(),val afterRefunds:BookSnapshot?=null)
 
 suspend fun LedgerRepository.previewEntryLifecycle(bookId:String,eventId:String?,operation:EntryLifecycleOperation):EntryLifecycleReview=db.withTransaction {
     val state=financialReviewState(bookId);val s=state.ledger
@@ -63,8 +64,21 @@ suspend fun LedgerRepository.previewEntryLifecycle(bookId:String,eventId:String?
         (detached-undoMedia(bookId,detached)).count{!dao.travelFileReferenced(bookId,it)}
     }else affectedFiles.size
     val drafts=(if(draft?.let{json.decodeFromString<EntryDraft>(it.json).id in ids}==true)1 else 0)+financialDrafts.count{json.decodeFromString<FinancialDraftContext>(it.contextJson).targetId in ids}
-    EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,fileCount,
+    val trips=tripBasis(s,ids.mapNotNull{s.activityByEvent[it]})
+    var travel=emptyList<TravelImpact>()
+    var refunds:BookSnapshot?=null
+    val review=EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,fileCount,
         s.reviewStatements(batches,decisions).count{p->p.result.exact.any{it.postingId in postingIds}||p.decisions.any{it.saved.postingId in postingIds}},state.finance.plans.count{it.sourceEventId in ids||state.finance.repaymentAllocations.any{a->a.eventId in ids&&state.finance.bills.any{b->b.id==a.billId&&b.planId==it.id}}},drafts)
+    if(impacts.isNotEmpty()&&(trips.isNotEmpty()||s.refundRules.any{it.eventId in ids})){
+        previewDeclarationWrite(s,validate=true){
+            applyEntryLifecycle(review)
+            val checked=snapshot(s.book).first()
+            travel=tripChanges(checked,trips)
+            refunds=checked.takeIf{it.refundRules!=s.refundRules}
+        }
+    }
+    EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,fileCount,
+        review.statementCount,review.planCount,drafts,travel,refunds)
 }
 private fun LedgerRepository.validateEntryRestoration(s:BookSnapshot,event:EventEntity,restoring:Set<String> = setOf(event.id)) {
     require(event.deletedAt?.let{it>clock.millis()-recoveryDuration.toMillis()}==true){"记录已超过恢复期限 / 復元期限を過ぎました"}
@@ -89,6 +103,13 @@ suspend fun LedgerRepository.commitEntryLifecycle(review:EntryLifecycleReview):B
     if(financialReviewState(b)!=review.before||db.fileWorkflowDao().decisions(b).first()!=review.decisions||db.fileWorkflowDao().statements(b).first()!=review.statementBatches||dao.storedDraft(b)!=review.draft||db.financialDao().bookDrafts(b)!=review.financialDrafts)return@withTransaction false
     if(review.operation in setOf(EntryLifecycleOperation.PURGE,EntryLifecycleOperation.EMPTY) &&
         previewEntryLifecycle(b,review.event?.id,review.operation).fileCount!=review.fileCount)return@withTransaction false
+    if(changedTrips(review.travelImpacts))return@withTransaction false
+    applyEntryLifecycle(review)
+    true
+}
+
+private suspend fun LedgerRepository.applyEntryLifecycle(review:EntryLifecycleReview){
+    val b=review.before.ledger.book.id
     val ids=review.events.map{it.id}.toSet()
     when(review.operation) {
         EntryLifecycleOperation.TRASH->{
@@ -101,12 +122,13 @@ suspend fun LedgerRepository.commitEntryLifecycle(review:EntryLifecycleReview):B
             review.events.forEach{e->val restored=e.copy(deletedAt=null,deletionGroupId=null);dao.putEvent(restored);recheckOccurrences(b,e.id)
                 if(restored.cardPaymentMode!=null)refreshCardEntryPrediction(restored)
                 refreshRefundedPurchase(b,e.id)}
+            reconcileEvents(b,ids)
+            ids.forEach{recheckPayment(b,dao.settlement(b,it)?.originalEventId?:it,restoring=true)}
         }
         EntryLifecycleOperation.PURGE,EntryLifecycleOperation.EMPTY->{
             review.events.forEach{e->if(dao.event(b,e.id)!=null)purgeEntryGroup(b,e.id)}
         }
     }
-    true
 }
 
 /** Remove user records and media references without converting a retained loan source into an opening balance. */
@@ -116,6 +138,13 @@ internal suspend fun LedgerRepository.purgeEntryGroup(bookId:String,eventId:Stri
     dao.refunds(bookId,eventId).forEach{refund->require(refund.deletedAt!=null);purgeEntryGroup(bookId,refund.id)}
     val sql=db.openHelper.writableDatabase
     val ids=arrayOf(bookId,eventId)
+    val money=db.moneyDao()
+    for(row in money.source(bookId,eventId)){
+        money.links(bookId,row.id).filter{it.claimMinor>0}.forEach{
+            money.save(ClaimCheck(bookId,row.activityId,it.portionId,"DISPUTED",""))
+        }
+        money.remove(row)
+    }
     dao.eventOccurrences(bookId,eventId).forEach{dao.putOccurrence(it.copy(eventId=null))}
     sql.execSQL("DELETE FROM financial_repayment_allocations WHERE bookId=? AND eventId=?",ids)
     sql.execSQL("DELETE FROM financial_repayments WHERE bookId=? AND eventId=?",ids)
@@ -144,5 +173,7 @@ internal suspend fun LedgerRepository.trashEntrySet(bookId:String,events:List<Ev
         refreshRefundedPurchase(bookId,e.id)
         db.openHelper.writableDatabase.execSQL("UPDATE statement_decisions SET invalidatedAt=? WHERE bookId=? AND postingId IN (SELECT id FROM postings WHERE bookId=? AND eventId=?)",arrayOf<Any>(now,bookId,bookId,e.id))
     }
+    reconcileEvents(bookId,events.mapTo(mutableSetOf()){it.id})
+    events.forEach{recheckPayment(bookId,dao.settlement(bookId,it.id)?.originalEventId?:it.id)}
     return group
 }

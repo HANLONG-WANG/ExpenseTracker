@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.domain.category.*
 import com.yohaku.expensetracker.domain.ledger.exactBaseAmount
 import com.yohaku.expensetracker.data.db.*
@@ -29,7 +30,8 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     val friends:List<FriendEntity> = emptyList(),val participants:List<ActivityParticipantEntity> = emptyList(),val treats:List<TreatEntity> = emptyList(),val allocations:List<TreatAllocationEntity> = emptyList(),val analysisPreferences:AnalysisPreferencesEntity?=null,val merchants:List<MerchantEntity> = emptyList(),val merchantLocations:List<MerchantLocationEntity> = emptyList(),val eventMerchants:List<EventMerchantEntity> = emptyList(),val files:List<FileBlobEntity> = emptyList(),val attachments:List<AttachmentLinkEntity> = emptyList(),val stagedMedia:List<DraftMediaEntity> = emptyList(),val receipts:List<ReceiptEntity> = emptyList(),val receiptImages:List<ReceiptImageEntity> = emptyList(),val contracts:List<DebtContractEntity> = emptyList(),val repayments:List<FinancialRepaymentEntity> = emptyList(),val repaymentAllocations:List<FinancialRepaymentAllocationEntity> = emptyList(),val arrangements:List<FinancialArrangementEntity> = emptyList(),val billAdjustments:List<FinancialBillAdjustmentEntity> = emptyList(),val expectedIncomes:List<ExpectedIncomeEntity> = emptyList(),val eventSaveTimes:Map<String,Long> = emptyMap(),val templates:List<EntryTemplateEntity> = emptyList(),val eventPlaces:List<EventPlaceEntity> = emptyList(),
     /** Events whose latest save came from a template; remembered entry defaults skip them. */
     /** The latest save that may set entry defaults; null when none of a record's saves may. */
-    val defaultSaveTimes:Map<String,Long?> = emptyMap(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList(),val placeMerchants:List<com.yohaku.expensetracker.data.travel.PlaceMerchant> = emptyList()) {
+    val defaultSaveTimes:Map<String,Long?> = emptyMap(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList(),val placeMerchants:List<com.yohaku.expensetracker.data.travel.PlaceMerchant> = emptyList(),
+    val sharedPayments:List<SharedPayment> = emptyList(), val ownerParts:List<OwnerPart> = emptyList(), val refundRules:List<RefundRule> = emptyList(), val refundShares:List<RefundShare> = emptyList()) {
     // Lookups are built once per snapshot; per-event scans over thousands of records made every screen quadratic.
     val visibleEvents by lazy{events.filter{it.deletedAt==null}}
     internal val eventById by lazy{events.associateBy{it.id}}
@@ -64,8 +66,10 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
         group.addAll(linkedLifecycleRefunds(event,restore).map{it.id})
         val nextEvents=events.map{if(it.id in group)it.copy(deletedAt=if(restore)null else 1L)else it}
         val ids=nextEvents.filter{it.deletedAt==null}.map{it.id}.toSet()
-        val next=copy(events=nextEvents,postings=storedPostings.filter{it.confirmed&&it.eventId in ids})
+        val staged=copy(events=nextEvents,postings=storedPostings.filter{it.confirmed&&it.eventId in ids})
         val original=settlements.find{it.eventId==event.id}?.originalEventId?.let{id->events.first{it.id==id}}
+        val purchase=original?:event.takeIf{it.kind=="EXPENSE"}
+        val next=if(purchase==null||purchase.id !in staged.visibleById)staged else staged.replay(staged.source(purchase),0)
         val primary=expenseComponents.firstOrNull{it.eventId==event.id}?.date?.take(7) ?: (original?:event).date.take(7)
         val months=(listOf(primary)+events.filter{it.id in group}.map{it.date.take(7)}+expenseComponents.filter{it.eventId in group}.map{it.date.take(7)}+occurrences.filter{it.eventId in group}.map{it.scheduledDate.take(7)}+reserves.filter{r->reserveUses.any{it.eventId in group&&it.reserveId==r.id}}.map{it.date.take(7)}).distinct()
         val balances=accounts.mapNotNull{a->val before=balance(a);val after=next.balance(a);if(before==after)null else AccountBalanceChange(a,before,after)}
@@ -95,6 +99,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
             g.participants.sortedWith(compareBy(ActivityParticipantEntity::activityId,ActivityParticipantEntity::position,ActivityParticipantEntity::friendId)),
             g.treats,g.allocations,g.analysisPreferences.singleOrNull(),g.merchants,g.merchantLocations,g.eventMerchants,dao.ledgerFiles(book.id),g.attachments,g.stagedMedia,g.receipts,g.receiptImages,g.contracts,g.repayments,g.repaymentAllocations,g.arrangements,g.billAdjustments,g.expectedIncomes,g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.maxOf{it.timestamp}},g.templates.sortedWith(compareBy<EntryTemplateEntity>{it.sortOrder}.thenBy{it.createdAt}.thenBy{it.id}),eventPlaces=g.eventPlaces,cardRules=g.cardRules.withBillingBases().sortedBy{it.id},
             placeMerchants=g.placeMerchants,
+            sharedPayments=g.sharedPayments,ownerParts=g.ownerParts,refundRules=g.refundRules,refundShares=g.refundShares,
             defaultSaveTimes=g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.filterNot{it.skipsDefaults}.maxOfOrNull{it.timestamp}},
             legacyDeferredFees=if(g.events.any{it.id in liveIds&&it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentFeeMinor==null})
                 legacyDeferredEstimates(db.financialDao().legacyDeferredRevisions(book.id))else emptyMap())
@@ -220,6 +225,9 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
         }
         val snapshot=preparedSnapshot?:if(draft.reserveId!=null||occurrence!=null||draft.merchantPlace!=null)snapshot(b).first()else null
         val reserveId=draft.reserveId?:occurrence?.let{o->snapshot!!.reserves.firstOrNull{it.occurrenceId==o.id&&it.active}?.id}
+        val previousUses=old?.let{dao.reserveUses(bookId,it.id)}.orEmpty()
+        val additional=previousUses.drop(1).filter{use->use.reserveId!=reserveId&&draft.kind==EntryKind.EXPENSE&&
+            dao.reserve(bookId,use.reserveId)?.activityId==draft.activityId}
         val uses=reserveId?.let{rid->
             require(draft.kind==EntryKind.EXPENSE)
             val reserve=dao.reserve(bookId,rid)?:error("预留不存在 / 確保がありません")
@@ -229,12 +237,31 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
             val used=if(draft.reserveAmount.isBlank())minOf(base.minor,remaining)else Money.parse(draft.reserveAmount,Currency.valueOf(b.currency)).minor
             require(used>0&&used<=base.minor&&used<=remaining){"使用金额超过本次支出或剩余预留 / 使用額は今回の支出・確保残額以内にしてください"}
             listOf(ReserveUseEntity(bookId,event.id,rid,used))
-        }.orEmpty()
-        val treat=if(draft.treatEnabled)prepareTreat(bookId,draft.activityId?:error("互请必须关联活动 / ごちそうはシーンに関連付けてください"),event,null,draft.treatFriends,draft.treatMode,draft.treatWeights)else null
+        }.orEmpty()+additional
+        require(uses.fold(0L){n,u->Math.addExact(n,u.amountMinor)}<=base.minor){"合付预留超过支出 / 確保の合計が支出額を超えています"}
+        val request=draft.travelPayment?:occurrence?.takeIf{it.status=="PENDING"}?.let{occurrenceRequest(it,event,draft.activityId)}
+        val moving=old?.let{it.kind=="EXPENSE"&&dao.eventActivity(bookId,it.id)?.activityId!=draft.activityId}==true
+        val previous=if(moving)db.moneyDao().shared(bookId,event.id)else null
+        require(previous==null||draft.moveParties!=null){"请先核对原分摊 / 元の分担を確認してください"}
+        val planned=if(moving&&!draft.moveParties.isNullOrEmpty()){
+            val prior=(snapshot?:snapshot(b).first()).source(requireNotNull(old))
+            val mapping=draft.moveParties
+            val destinations=prior.parts.map{if(it.party=="ME")"ME" else mapping[it.party].orEmpty()}
+            require(prior.currency==event.currency&&prior.amount==event.amountMinor&&
+                destinations.distinct().size==prior.parts.size&&destinations.none{it.isBlank()}){
+                "请保持原币金额，并分别指定分摊人 / 元の金額を保ち、分担先を個別に指定してください"
+            }
+            allocateEntry(event,requireNotNull(draft.activityId),destinations.zip(prior.parts.map{it.minor}).toMap(),request)
+        }else request?.takeIf{it.followShares}?.let{
+            require(old==null&&draft.kind==EntryKind.EXPENSE&&draft.activityId==it.activity&&!draft.treatEnabled)
+            plannedEntry(event,it)
+        }
+        val treat=if(planned!=null)planned.treat else if(draft.treatEnabled)prepareTreat(bookId,draft.activityId?:error("互请必须关联活动 / ごちそうはシーンに関連付けてください"),event,null,draft.treatFriends,draft.treatMode,draft.treatWeights)else null
         val today=LocalDate.now(clock).toString()
         val merchantLocation=draft.merchantPlace?.let{requireNotNull(snapshot).merchantLocationForNewEntry(draft,today,id())}
         return PreparedLedgerChange(old,event,settlement,postings,activityId=draft.activityId,occurrenceId=draft.occurrenceId,reserveUses=uses,treat=treat,merchantConflict=merchantDecision.conflict,merchantId=merchant.id,eventPlace=draft.copy(merchantId=merchant.id).placeForNewEntry(bookId,event.id,today),
-            merchantLocation=merchantLocation,skipsDefaults=old==null&&draft.fromTemplate,cardRuleChecked=event.cardPaymentChoice in listOf("BONUS","DEFERRED")||event.cardPaymentChoice==CardPaymentChoice.ACCOUNT_RULE.name&&!retainCardPayment(old,draft))
+            merchantLocation=merchantLocation,travelPayment=planned?.request?:request,
+            redistributeTo=draft.redistributeTo,formerSplit=previous,sharing=planned?.shared,ownerParts=planned?.rows.orEmpty(),skipsDefaults=old==null&&draft.fromTemplate,cardRuleChecked=event.cardPaymentChoice in listOf("BONUS","DEFERRED")||event.cardPaymentChoice==CardPaymentChoice.ACCOUNT_RULE.name&&!retainCardPayment(old,draft))
     }
     /** Foundation for transfers/borrowing/repayments. UI is implemented in subsequent phases. */
     suspend fun saveMovement(bookId:String,kind:EntryKind,fromId:String,toId:String,fromAmount:Money,toAmount:Money,date:String):String=db.withTransaction {

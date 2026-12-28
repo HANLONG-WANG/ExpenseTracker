@@ -7,6 +7,17 @@ import org.junit.Test
 import java.io.File
 
 class CommandCapabilitiesTest {
+    @Test fun streamedConfirmationMatchesOriginalCanonicalBytes(){
+        val mixed=buildJsonArray{
+            add(buildJsonObject{
+                put("店\nA",JsonNull)
+                put("quoted\"",buildJsonArray{add(9);add("返金");add(false)})
+            })
+            add(CommandRegistry().export())
+        }
+        assertEquals(sha256(canonical(mixed).toString()),digest(mixed))
+    }
+
     @Test fun everyCapabilityExamplePassesItsActualInputValidator() {
         val registry=CommandRegistry()
         // Examples are input fragments. Supply only the typed prior outputs they explicitly

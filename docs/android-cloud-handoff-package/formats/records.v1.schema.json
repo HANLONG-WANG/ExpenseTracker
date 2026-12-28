@@ -89,7 +89,17 @@
             ]
           },
           "currency": {
-            "type": "string"
+            "enum": [
+              "JPY",
+              "CNY",
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND"
+            ]
           },
           "amountMinor": {
             "type": "integer"
@@ -117,13 +127,17 @@
             ]
           },
           "accountCurrency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "JPY",
+              "CNY",
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND",
+              null
             ]
           },
           "confirmed": {
@@ -232,13 +246,17 @@
             ]
           },
           "toCurrency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "JPY",
+              "CNY",
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND",
+              null
             ]
           },
           "activity": {
@@ -303,9 +321,17 @@
                     ]
                   },
                   "currency": {
-                    "type": [
-                      "string",
-                      "null"
+                    "enum": [
+                      "JPY",
+                      "CNY",
+                      "USD",
+                      "THB",
+                      "SGD",
+                      "IDR",
+                      "MYR",
+                      "PHP",
+                      "VND",
+                      null
                     ]
                   },
                   "clearingDate": {
@@ -420,9 +446,17 @@
                           ]
                         },
                         "creditedCurrency": {
-                          "type": [
-                            "string",
-                            "null"
+                          "enum": [
+                            "JPY",
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND",
+                            null
                           ]
                         },
                         "creditEvidence": {
@@ -453,6 +487,12 @@
                       "JPY",
                       "CNY",
                       "USD",
+                      "THB",
+                      "SGD",
+                      "IDR",
+                      "MYR",
+                      "PHP",
+                      "VND",
                       null
                     ],
                     "description": "Currency of unexplainedMinor, the bank debit currency."
@@ -569,7 +609,17 @@
                   "type": "integer"
                 },
                 "currency": {
-                  "type": "string"
+                  "enum": [
+                    "JPY",
+                    "CNY",
+                    "USD",
+                    "THB",
+                    "SGD",
+                    "IDR",
+                    "MYR",
+                    "PHP",
+                    "VND"
+                  ]
                 },
                 "date": {
                   "type": "string"
@@ -698,7 +748,11 @@
                   "type": "boolean"
                 },
                 "mode": {
-                  "enum": ["NO_ACTIVITY", "ALL_LISTED", "MANUAL"]
+                  "enum": [
+                    "NO_ACTIVITY",
+                    "ALL_LISTED",
+                    "MANUAL"
+                  ]
                 },
                 "hasReconciledRows": {
                   "type": "boolean"
@@ -717,7 +771,10 @@
                 "valid": [
                   "confirmedAt"
                 ],
-                "mode": ["confirmedAt", "valid"],
+                "mode": [
+                  "confirmedAt",
+                  "valid"
+                ],
                 "hasReconciledRows": [
                   "valid",
                   "confirmedAt"

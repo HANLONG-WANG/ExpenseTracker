@@ -142,6 +142,10 @@ class TravelPlanStorageTest {
                 switch(early,before)
             }
             val prefs=AppPreferences(context,PreferenceDataStoreFactory.create(scope=scope){File(root,"test.preferences_pb")})
+            val bank=repo.saveAccount(b,"THB",AccountType.BANK,Currency.THB,Money(Currency.THB,90000),day)
+            val category=repo.saveCategory(b,"船票",EntryKind.EXPENSE,null)
+            val payment=repo.saveEntry(b,EntryDraft(activityId=a,accountId=bank,categoryId=category,date=day,amount="120.75",baseAmount="550"))
+            val refund=repo.saveRefund(b,RefundInput(payment,Money(Currency.THB,2075),bank,Money(Currency.THB,2075),Money(Currency.JPY,100),day,true))
             val archive=File(root,"order.yohaku")
             archive.outputStream().use{BackupService(context,repo,prefs).export(it)}
             db.close()
@@ -150,6 +154,10 @@ class TravelPlanStorageTest {
             prepareRestore(context,stage,manifest,File(root,"no-prefs"))
             db=openYohakuDatabase(context,File(stage,"ready/yohaku.db").path)
             r=TravelRepository(LedgerRepository(db,Time()))
+            val restored=r.ledger.snapshot(r.ledger.dao.book(b)!!).first()
+            assertEquals("THB",restored.eventById.getValue(payment).currency)
+            assertEquals(450L,restored.activitySpent(a))
+            assertEquals(2075L,restored.benefits(refund).single().minor)
             for((early,late) in variants){switch(late,after);switch(early,before)}
             db.verifyTravel()
         }finally{scope.cancel();db.close();root.deleteRecursively()}

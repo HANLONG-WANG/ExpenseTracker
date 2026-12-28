@@ -115,4 +115,11 @@
     <string name="travel_wallet">チケット</string>
     <string name="travel_weather_rain">雨天</string>
     <string name="travel_weather_sunny">晴天</string>
+    <string name="travel_money_free">自由に使える額</string>
+    <string name="travel_money_plan">費用計画</string>
+    <string name="travel_money_link">支出を関連付け</string>
+    <string name="travel_money_map">支出マップ</string>
+    <string name="travel_money_people">メンバー別</string>
+    <string name="travel_money_ledger">すべての明細</string>
+    <string name="travel_money_share">友達が支払い</string>
 </resources>

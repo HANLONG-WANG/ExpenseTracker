@@ -64,7 +64,15 @@ class TravelRepository(internal val ledger:LedgerRepository) {
         val activity=s.availableActivities.single{it.id==a}
         val old=details(b,a)
         when(action) {
-            TripAction.SAVE -> requireNotNull(settings).validate(b)
+            TripAction.SAVE -> {
+                val input=requireNotNull(settings)
+                input.validate(b)
+                val roster=old?.members.orEmpty()
+                require(input.claims.values.distinct().size==input.claims.size&&input.claims.all{(id,friend)->
+                    roster.any{it.id==id&&it.kind=="GUEST"&&it.active}&&roster.none{it.friendId==friend}&&
+                        friend in input.friends.orEmpty()&&s.friends.any{it.id==friend&&it.active}
+                }){"请核对同行人和朋友，不能重复指定 / 同行者と友達の重複を確認してください"}
+            }
             TripAction.CLOSE -> require(old?.trip?.enabled==true)
             TripAction.PURGE -> require(old!=null)
         }
@@ -76,6 +84,9 @@ class TravelRepository(internal val ledger:LedgerRepository) {
         suspend fun write()=db.withTransaction {
             val fresh=preview(b,a,review.action,review.settings)
             if(fresh.copy(before=fresh.before.reviewState())!=review.copy(before=review.before.reviewState()))return@withTransaction false
+            if(review.action!=TripAction.SAVE)fresh.before.draft?.takeIf{it.travelPayment?.activity==a}?.let{
+                ledger.saveDraft(b,it.copy(travelPayment=null))
+            }
             when(review.action) {
                 TripAction.SAVE -> save(review.activity,review.before,review.settings!!)
                 TripAction.CLOSE -> {
@@ -83,7 +94,20 @@ class TravelRepository(internal val ledger:LedgerRepository) {
                     dao.save(trip.copy(enabled=false,revision=trip.revision+1,updatedAt=ledger.clock.millis()))
                     dao.resetHome(b,a)
                 }
-                TripAction.PURGE -> dao.purge(b,a)
+                TripAction.PURGE -> {
+                    // Anonymous trip-only shares disappear. Ledger refunds remain, as do formal
+                    // relationships with friends. Never leave an assigned refund pointing at a removed guest.
+                    val removed=fresh.before.sharedPayments.filter{it.tripId==a}.mapNotNull{it.eventId}.toSet()
+                    val targets=db.moneyDao().costLinks(b,a).map{it.portionId}.toSet()
+                    val m=db.moneyDao()
+                    fresh.before.refundRules.filter{it.target in targets||it.originalEventId in removed}.forEach{r->
+                        val reset=r.originalEventId in removed&&r.method=="ASSIGNED"
+                        m.save(r.copy(target=null,method=if(reset)"AUTO"else r.method,
+                            assigned=if(reset)null else r.assigned,revision=r.revision+1))
+                    }
+                    dao.purge(b,a)
+                    ledger.reconcileEvents(b,removed)
+                }
             }
             true
         }

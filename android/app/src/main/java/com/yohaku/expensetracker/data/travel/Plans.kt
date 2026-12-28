@@ -8,10 +8,10 @@ import java.time.*
 
 data class PlanState(val trip:Trip,val plan:Itinerary,val versions:List<Edition>,val canUndo:Boolean,
     val layouts:Map<String,Map<String,List<String>>> = emptyMap(),
-    val counterparts:Map<String,Set<String>> = emptyMap(),internal val owned:Itinerary?=null)
+    val counterparts:Map<String,Set<String>> = emptyMap(),internal val owned:Itinerary?=null,val accounts:TripAccounts=TripAccounts())
 data class PlanReview internal constructor(val before:PlanState,val after:Itinerary,val reason:String,
     val favorites:List<String>,val external:Boolean,val version:Edition?=null,
-    internal val switch:ScopeChange?=null,internal val origin:BranchOrigin?=null)
+    internal val switch:ScopeChange?=null,internal val origin:BranchOrigin?=null,val keptTerms:List<String> = emptyList())
 internal val TravelRepository.plans get()=db.planDao()
 private val allowedReasons=setOf("EDIT","BEFORE_REPLACE","BEFORE_RESTORE","UNDO","FACT","ORDER","TICKET","SWITCH")
 
@@ -97,7 +97,7 @@ private suspend fun TravelRepository.planState(trip:Trip,work:Itinerary):PlanSta
     // Read the merge baseline and the work it describes at the same revision.
     val owned=if(versions.any{it.id==ORIGIN})plans.load(b,a,ORIGIN).decode() else null
     val visible=versions.filter{it.id !in setOf(CURRENT,UNDO,AFTER) && it.reason !in setOf("QUOTE","BASE")}
-    return PlanState(trip,work,visible,versions.any{it.id==UNDO},layouts,counterparts,owned)
+    return PlanState(trip,work,visible,versions.any{it.id==UNDO},layouts,counterparts,owned,freezeDay(trip,work,db.accountsFor(trip)))
 }
 
 suspend fun TravelRepository.version(t:Trip,id:String):Itinerary=db.withTransaction {
@@ -171,8 +171,19 @@ suspend fun TravelRepository.previewPlan(before:PlanState,input:Itinerary,reason
     require(before.plan.days.map{it.date}==input.days.map{it.date})
     require(input.base==before.plan.base && input.basis==before.plan.basis)
     input.days.forEach{d->checkZone(d.zone);d.start?.let{Stamp(d.date,it,d.zone).confirmed()}}
-    val p=bind(t,input.anchors().reconcile())
+    val accounts=db.accountsFor(t)
+    val restoring=reason in setOf("BEFORE_RESTORE","SWITCH","UNDO")
+    val locked=before.plan.costs.filter{c->accounts.locked(c)||restoring&&input.costs.any{
+        (it.id==c.id||it.target==c.target)&&it.quote.declared!=c.quote.declared
+    }}
+    val preserved=if(restoring)locked.filter{old->input.costs.none{it==old}}else emptyList()
+    val dropped=if(restoring)emptyList()else locked.filter{c->
+        !c.committed&&input.costs.none{it.id==c.id||it.target==c.target}
+    }.map{it.copy(cancelled=true)}
+    val costs=input.costs.filterNot{c->preserved.any{it.id==c.id||it.target==c.target}}+preserved+dropped
+    val p=bind(t,input.copy(costs=costs).anchors().reconcile())
     p.validatePlan()
+    accounts.checkTerms(before.plan,p)
     if(reason!="ORDER")require(p.orders==before.plan.orders && p.history==before.plan.history)
     if(reason !in setOf("TICKET","ORDER"))require(p.tickets==before.plan.tickets)
     if(reason!="FACT")require(p.facts==before.plan.facts)
@@ -194,15 +205,45 @@ suspend fun TravelRepository.previewPlan(before:PlanState,input:Itinerary,reason
     val files=places.assets(t.bookId,t.activityId).first().filterNot{it.kind=="COVER"}.map{it.id}.toSet()
     require(p.orders.all{it.assets.all(files::contains)} && p.tickets.all{it.proofs.all{proof->proof.asset in files}})
     for(ticket in p.tickets)ticket.account?.let{require(ledger.dao.account(t.bookId,it)?.type=="IC")}
-    PlanReview(before,p,reason,favorites,external)
+    PlanReview(before,p,reason,favorites,external,keptTerms=preserved.map{it.title})
 }
 
-suspend fun TravelRepository.applyPlan(review:PlanReview):Boolean=db.withTransaction {
+/** The correction action can only withdraw the still-unmatched part. Ordinary edits,
+ * history, version switches and the order editor never receive this exception. */
+suspend fun TravelRepository.withdrawClaim(before:PlanState,id:String)=db.withTransaction{
+    val t=before.trip
+    val (b,a)=t
+    val plan=before.plan
+    val accounts=db.accountsFor(t)
+    require(editableTrip(b,a)==t&&readWork(t)==plan&&accounts==before.accounts){
+        "付款已变化，请重新核对 / 支払いが変更されました。再確認してください"
+    }
+    val cost=plan.costs.single{c->c.quote.portions.any{it.id==id}}
+    val part=cost.quote.portions.single{it.id==id}
+    val unbooked=accounts.coverage(part).unbooked
+    require(unbooked>0)
+    val retained=part.declared-unbooked
+    val revision=part.copy(declared=retained,paidDate=part.paidDate.takeIf{retained>0})
+    val quote=cost.quote.copy(id=newKey(),portions=cost.quote.portions.map{if(it.id==id)revision else it})
+    val next=plan.copy(costs=plan.costs.map{if(it.id==cost.id)it.copy(quote=quote)else it})
+    next.validatePlan()
+    val money=db.moneyDao()
+    accounts.decisions.filter{it.portionId==id}.forEach{money.remove(it)}
+    accounts.links.filter{it.portionId==id&&it.claimMinor>0&&!accounts.active(it)}.forEach{
+        money.save(it.copy(claimMinor=0,revision=it.revision+1))
+    }
+    check(applyChecked(PlanReview(before,next,"CORRECTION",emptyList(),false),id))
+}
+
+suspend fun TravelRepository.applyPlan(review:PlanReview):Boolean=applyChecked(review,null)
+
+private suspend fun TravelRepository.applyChecked(review:PlanReview,correction:String?):Boolean=db.withTransaction {
     val (prior,p,reason)=review
     val (b,a)=prior.trip
     val t=editableTrip(b,a)
     if(t!=prior.trip || readWork(t)!=prior.plan)return@withTransaction false
     val previous=prior.plan
+    db.accountsFor(t).checkTerms(previous,p,correction)
     val now=ledger.clock.millis()
     if(reason.startsWith("BEFORE") || reason=="SWITCH")capture(t,previous,if(reason=="SWITCH")"BEFORE_REPLACE" else reason,
         owned=review.origin?.before?:prior.owned)
@@ -338,3 +379,11 @@ internal suspend fun TravelRepository.scheduleImpact(t:Trip,start:String,end:Str
         val dates=TravelDates(start,end).dates().map{it.toString()}.toList()
         prior to prior.reschedule(dates,t.defaultZone,shift)
     }
+
+internal suspend fun TravelRepository.scheduleTotals(t:Trip,prior:Itinerary,next:Itinerary)=db.withTransaction{
+    val (b,a)=t
+    val s=ledger.snapshot(requireNotNull(ledger.dao.book(b))).first()
+    val data=db.accountsFor(t)
+    val members=dao.members(b,a)
+    s.travelTotals(t,prior,data,members) to s.travelTotals(t,next,data,members)
+}

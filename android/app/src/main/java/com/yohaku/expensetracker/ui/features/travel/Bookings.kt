@@ -29,11 +29,16 @@ import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 
-@Composable private fun paymentLabel(c:Cost?):String=when{
-    c?.amount==null->word("待核价","金額未確認")
-    c.quote.declared==0L->word("未声明付款","支払申告なし")
-    c.quote.declared==c.amount!!.minor->word("已付待核","支払申告済み")
-    else->word("部分已付待核","一部支払申告済み")
+@Composable private fun PlanUi.paymentLabel(c:Cost?):String {
+    if(c?.amount==null)return word("待核价","金額未確認")
+    returnLabel(c)?.let{return it}
+    val rows=c.quote.portions.map{state.accounts.coverage(it,c.cancelled)}
+    return when{
+        rows.any{it.unbooked>0}->word("已付未入账","記帳前の支払い")
+        rows.none{it.paid>0}->word("未付","未払い")
+        rows.any{(it.remaining?:0)>0}->word("部分已付","一部支払い済み")
+        else->word("已付","支払済み")
+    }
 }
 @Composable internal fun PlanUi.OrderList(){
     var type by rememberSaveable{mutableStateOf("")}
@@ -176,14 +181,20 @@ import android.net.Uri
             c.quote.portions.forEach{portion->
                 val price=amount.copy(minor=portion.minor!!)
                 YText((if(portion.kind=="DEPOSIT")travelText(R.string.travel_deposit)else word("应付","支払額"))+" · "+price.display())
-                if(portion.declared>0)YText(word("已付声明 ","支払申告 ")+price.copy(minor=portion.declared).display())
+                val covered=state.accounts.coverage(portion,c.cancelled)
+                if(covered.paid>0)YText(word("已关联 ","照合済み ")+price.copy(minor=covered.paid).display())
+                if(covered.unbooked>0){
+                    val unresolved=state.accounts.unresolved(portion,amount.currency,s.paymentSources(t.activityId))
+                    YText((if(unresolved)word("待核 ","要照合 ")else word("已付未入账 ","記帳前の支払い "))+price.copy(minor=covered.unbooked).display())
+                }
                 portion.due?.let{localTime(word("付款期限","支払期限"),it)}
             }
-            if(o.state=="CANCELLED")YText(word("待核退款 ","返金要確認 ")+amount.copy(minor=(c.quote.declared-(o.cancelFee?.minor?:0L)).coerceAtLeast(0)).display())
+            RefundStatus(c)
         }
         for(k in listOf("fuel","parking","toll"))p.costs.find{it.target==o.id+":"+k}?.let{
             YText(fieldName(k)+" · "+it.amount?.display().orEmpty())
         }
+        c?.let{ProjectRow(it)}
         YLink(word("核对活动流水","明細を確認"),{ui.clear();tab("fees")})
         if(o.website.isNotBlank())YLink(word("办理网站","予約サイト"),{openWeb(context,vm,o.website)})
         if(o.phone.isNotBlank())YLink(word("电话","電話"),{openExternal(context,vm,Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",o.phone,null)))})
@@ -224,7 +235,7 @@ import android.net.Uri
         f.field("fee",travelText(R.string.travel_fee),true)
         if(o.confirmed)f.toggle("confirm",word("已在原平台取消","予約元で取消済み"))
         YButton(word("核对取消","取消を確認"),{
-            propose("ORDER",external=true){p.reserve(o.copy(state="CANCELLED",cancelFee=f.money("fee",c?.amount?.currency?:p.base)),now)}
+            propose("ORDER",external=true){p.reserve(o.copy(state="CANCELLED",cancelFee=f.money("fee",c?.amount?.currency?:p.base)),now,covered=c?.let{state.accounts.covered(it)})}
         },enabled=!o.confirmed||f.yes("confirm"),danger=true)
     }
 }

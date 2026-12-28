@@ -257,6 +257,7 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
             word("已有支出","既存の支出") to r.event.merchant.ifBlank{s.path(r.event.categoryId)}+" · "+r.event.date,
             word("金额","金額") to s.accountMoney(r.event).display()
         ),audit=true)
+        r.payment?.let{ProjectShares(s,it.changes,it.guests)}
         BudgetChanges(r.before,r.after,Currency.valueOf(s.book.currency))
         YText(word("不会新增支出，也不会再次扣款。","支出の追加も、二重の引き落としもありません。"),LocalYohaku.current.type.body)
         YButton(word("关联","関連付け"),onConfirm,Modifier.testTag("occurrence-link-confirm"),primary=true,enabled=!busy)
@@ -294,6 +295,7 @@ private enum class AmountKind{FIXED,ABOUT,UNKNOWN}
         if(c.refreshed)YText(word("资料已变化，请确认重新计算结果。","情報が変わりました。再計算した結果を確認してください。"),12,Modifier.testTag("occurrence-confirm-refreshed"),color=t.warm)
         if(gaps.isEmpty())c.issue?.let{YText(bilingual(it),12,Modifier.testTag("occurrence-confirm-issue"),color=t.warm)}
         c.review?.let{review->
+            TravelChanges(s,review.travelImpacts)
             val balances=review.impacts.flatMap{it.balances}.filter{it.before!=it.after}
             if(balances.isNotEmpty())RecordFacts(balances.map{b->b.account.name+" · "+(if(AccountType.valueOf(b.account.type).debt)word("欠款","借入残高")else word("余额","残高")) to Money(Currency.valueOf(b.account.currency),b.before).display()+" → "+Money(Currency.valueOf(b.account.currency),b.after).display()},total=true)
             YDisclosure(word("其他变化","その他の変化"),effectsOpen,{effectsOpen=!effectsOpen},toggleTag="occurrence-confirm-effects"){review.impacts.forEach{EntryImpactPreview(review.snapshot,review.change.event,it,YearMonth.from(today).toString())}}

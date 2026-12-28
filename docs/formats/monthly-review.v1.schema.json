@@ -22,7 +22,13 @@
       "enum": [
         "JPY",
         "CNY",
-        "USD"
+        "USD",
+        "THB",
+        "SGD",
+        "IDR",
+        "MYR",
+        "PHP",
+        "VND"
       ]
     },
     "monthlyPlan": {
@@ -124,7 +130,13 @@
             "enum": [
               "JPY",
               "CNY",
-              "USD"
+              "USD",
+              "THB",
+              "SGD",
+              "IDR",
+              "MYR",
+              "PHP",
+              "VND"
             ]
           },
           "openingDate": {

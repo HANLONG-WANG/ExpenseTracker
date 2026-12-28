@@ -17,7 +17,7 @@
             "type": "object"
         }
     },
-    "catalogDigest": "c1c9111a88ec049a15fbe6b22acbbea4216f080c51bd2f979276f9f8c6fde7d0",
+    "catalogDigest": "cd80a454794f3d3148a7bccc71482f9e518409a126f7481595d09d53919c5e4a",
     "commands": [
         {
             "comparisonFields": [
@@ -366,6 +366,17 @@
                         ]
                     },
                     "currency": {
+                        "enum": [
+                            "JPY",
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
+                        ],
                         "type": "string"
                     },
                     "defaultCardPayment": {
@@ -2118,7 +2129,13 @@
                         "enum": [
                             "JPY",
                             "CNY",
-                            "USD"
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
                         ],
                         "type": "string"
                     },
@@ -2193,7 +2210,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -3226,7 +3249,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3254,7 +3283,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3305,7 +3340,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3333,7 +3374,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3365,7 +3412,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3393,7 +3446,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3439,7 +3498,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3467,7 +3532,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3605,7 +3676,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3633,7 +3710,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3665,7 +3748,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3693,7 +3782,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3725,7 +3820,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -3753,7 +3854,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -3985,7 +4092,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -4013,7 +4126,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4086,7 +4205,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -4114,7 +4239,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4335,7 +4466,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4363,7 +4500,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4414,7 +4557,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4442,7 +4591,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4474,7 +4629,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4502,7 +4663,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4561,7 +4728,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4589,7 +4762,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4727,7 +4906,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4755,7 +4940,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4787,7 +4978,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4815,7 +5012,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -4847,7 +5050,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -4875,7 +5084,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5107,7 +5322,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -5135,7 +5356,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5208,7 +5435,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -5236,7 +5469,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5453,6 +5692,17 @@
                                             "currency": {
                                                 "anyOf": [
                                                     {
+                                                        "enum": [
+                                                            "JPY",
+                                                            "CNY",
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
+                                                        ],
                                                         "type": "string"
                                                     },
                                                     {
@@ -5599,6 +5849,17 @@
                                             "currency": {
                                                 "anyOf": [
                                                     {
+                                                        "enum": [
+                                                            "JPY",
+                                                            "CNY",
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
+                                                        ],
                                                         "type": "string"
                                                     },
                                                     {
@@ -5771,7 +6032,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -5799,7 +6066,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5850,7 +6123,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -5878,7 +6157,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5910,7 +6195,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -5938,7 +6229,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -5984,7 +6281,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6012,7 +6315,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6150,7 +6459,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6178,7 +6493,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6210,7 +6531,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6238,7 +6565,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6270,7 +6603,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6298,7 +6637,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6530,7 +6875,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6558,7 +6909,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6631,7 +6988,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -6659,7 +7022,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -6876,6 +7245,17 @@
                                             "currency": {
                                                 "anyOf": [
                                                     {
+                                                        "enum": [
+                                                            "JPY",
+                                                            "CNY",
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
+                                                        ],
                                                         "type": "string"
                                                     },
                                                     {
@@ -7022,6 +7402,17 @@
                                             "currency": {
                                                 "anyOf": [
                                                     {
+                                                        "enum": [
+                                                            "JPY",
+                                                            "CNY",
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
+                                                        ],
                                                         "type": "string"
                                                     },
                                                     {
@@ -7299,7 +7690,13 @@
                         "enum": [
                             "JPY",
                             "CNY",
-                            "USD"
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
                         ],
                         "type": "string"
                     },
@@ -7488,7 +7885,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7516,7 +7919,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7567,7 +7976,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7595,7 +8010,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7627,7 +8048,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7655,7 +8082,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7701,7 +8134,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7729,7 +8168,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7867,7 +8312,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7895,7 +8346,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7927,7 +8384,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -7955,7 +8418,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -7987,7 +8456,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -8015,7 +8490,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -8247,7 +8728,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -8275,7 +8762,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -8348,7 +8841,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -8376,7 +8875,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -8591,7 +9096,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -8686,7 +9197,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -8712,7 +9229,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -8914,7 +9437,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -8945,7 +9474,13 @@
                                             "enum": [
                                                 "JPY",
                                                 "CNY",
-                                                "USD"
+                                                "USD",
+                                                "THB",
+                                                "SGD",
+                                                "IDR",
+                                                "MYR",
+                                                "PHP",
+                                                "VND"
                                             ],
                                             "type": "string"
                                         },
@@ -9179,7 +9714,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -9207,7 +9748,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -9249,7 +9796,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -9362,7 +9915,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -9586,7 +10145,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -9704,7 +10269,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -9891,7 +10462,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -9925,7 +10502,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -9953,7 +10536,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10536,7 +11125,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10564,7 +11159,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10615,7 +11216,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10643,7 +11250,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10675,7 +11288,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10703,7 +11322,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10749,7 +11374,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10777,7 +11408,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10915,7 +11552,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -10943,7 +11586,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -10975,7 +11624,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -11003,7 +11658,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11035,7 +11696,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -11063,7 +11730,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11295,7 +11968,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -11323,7 +12002,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11396,7 +12081,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -11424,7 +12115,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11641,7 +12338,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -11668,7 +12371,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -11867,7 +12576,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11895,7 +12610,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -11946,7 +12667,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -11974,7 +12701,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12006,7 +12739,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12034,7 +12773,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12080,7 +12825,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12108,7 +12859,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12246,7 +13003,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12274,7 +13037,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12306,7 +13075,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12334,7 +13109,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12366,7 +13147,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12394,7 +13181,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12626,7 +13419,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12654,7 +13453,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -12727,7 +13532,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -12755,7 +13566,13 @@
                                                                 "enum": [
                                                                     "JPY",
                                                                     "CNY",
-                                                                    "USD"
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
                                                                 ],
                                                                 "type": "string"
                                                             },
@@ -13049,6 +13866,17 @@
                         "type": "string"
                     },
                     "currency": {
+                        "enum": [
+                            "JPY",
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
+                        ],
                         "type": "string"
                     },
                     "dateSource": {
@@ -15753,7 +16581,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -15777,7 +16611,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -15805,7 +16645,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -15849,7 +16695,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -15877,7 +16729,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -15928,7 +16786,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -15956,7 +16820,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -15988,7 +16858,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16016,7 +16892,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -16048,7 +16930,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16076,7 +16964,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -16227,7 +17121,13 @@
                                                     "enum": [
                                                         "JPY",
                                                         "CNY",
-                                                        "USD"
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
                                                     ],
                                                     "type": "string"
                                                 },
@@ -16367,7 +17267,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16396,7 +17302,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16425,7 +17337,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16453,7 +17371,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -16485,7 +17409,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16534,7 +17464,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -16592,7 +17528,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16621,7 +17563,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16720,7 +17668,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16749,7 +17703,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -16777,7 +17737,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -16940,7 +17906,13 @@
                                                     "enum": [
                                                         "JPY",
                                                         "CNY",
-                                                        "USD"
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
                                                     ],
                                                     "type": "string"
                                                 },
@@ -17080,7 +18052,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17109,7 +18087,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17138,7 +18122,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17166,7 +18156,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -17198,7 +18194,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17247,7 +18249,13 @@
                                 "enum": [
                                     "JPY",
                                     "CNY",
-                                    "USD"
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
                                 ],
                                 "type": "string"
                             },
@@ -17305,7 +18313,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17334,7 +18348,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17433,7 +18453,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17462,7 +18488,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -17490,7 +18522,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -18069,7 +19107,13 @@
                         "enum": [
                             "JPY",
                             "CNY",
-                            "USD"
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
                         ],
                         "type": "string"
                     },
@@ -18727,7 +19771,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -18755,7 +19805,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -18806,7 +19862,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -18834,7 +19896,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -18866,7 +19934,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -18894,7 +19968,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -18940,7 +20020,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -18968,7 +20054,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19106,7 +20198,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19134,7 +20232,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19166,7 +20270,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19194,7 +20304,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19226,7 +20342,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19254,7 +20376,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19486,7 +20614,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19514,7 +20648,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19587,7 +20727,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19615,7 +20761,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19855,7 +21007,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19883,7 +21041,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -19915,7 +21079,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -19943,7 +21113,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -20260,7 +21436,13 @@
                                             "enum": [
                                                 "JPY",
                                                 "CNY",
-                                                "USD"
+                                                "USD",
+                                                "THB",
+                                                "SGD",
+                                                "IDR",
+                                                "MYR",
+                                                "PHP",
+                                                "VND"
                                             ],
                                             "type": "string"
                                         },
@@ -20336,7 +21518,13 @@
                                                     "enum": [
                                                         "JPY",
                                                         "CNY",
-                                                        "USD"
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
                                                     ],
                                                     "type": "string"
                                                 },
@@ -20424,7 +21612,13 @@
                                                     "enum": [
                                                         "JPY",
                                                         "CNY",
-                                                        "USD"
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
                                                     ],
                                                     "type": "string"
                                                 },
@@ -20472,7 +21666,13 @@
                                         "enum": [
                                             "JPY",
                                             "CNY",
-                                            "USD"
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
                                         ],
                                         "type": "string"
                                     },
@@ -20991,7 +22191,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21019,7 +22225,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21070,7 +22282,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21098,7 +22316,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21130,7 +22354,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21158,7 +22388,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21204,7 +22440,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21232,7 +22474,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21370,7 +22618,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21398,7 +22652,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21430,7 +22690,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21458,7 +22724,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21490,7 +22762,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21518,7 +22796,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21740,7 +23024,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21768,7 +23058,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },
@@ -21841,7 +23137,13 @@
                                                 "enum": [
                                                     "JPY",
                                                     "CNY",
-                                                    "USD"
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
                                                 ],
                                                 "type": "string"
                                             },
@@ -21869,7 +23171,13 @@
                                                         "enum": [
                                                             "JPY",
                                                             "CNY",
-                                                            "USD"
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
                                                         ],
                                                         "type": "string"
                                                     },

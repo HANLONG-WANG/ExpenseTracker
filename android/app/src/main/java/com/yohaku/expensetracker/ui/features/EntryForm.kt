@@ -105,7 +105,7 @@ internal fun ActivityEntity.paymentRange()=if(ended)LocalDate.parse(startDate)..
     missing(EntryIssue.CATEGORY,word("请选择分类","カテゴリを選択してください"))
     EntryFieldColumn { activeDate ->
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            YField(word("金额","金額")+" · "+price.name,d.amount,{changePrice(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=price,amountSymbol=price.symbol.takeLast(1),
+            YField(word("金额","金額")+" · "+price.name,d.amount,{changePrice(it)},Modifier.focusRequester(amountFocus).testTag("entry-amount"),numeric=true,emphasizeAmount=true,expressionCurrency=price,amountSymbol=if(price.symbol.endsWith(" "))price.name else price.symbol.takeLast(1),
                 displayLabel=if(foreign)if(d.kind==EntryKind.INCOME)word("收入金额","収入金額")else word("消费金额","支払金額")else if(!d.settlementConfirmed)word("预计入账金额","計上見込額")else if(confirmingOccurrence)word("实际支付金额","実際の支払額")else word("金额","金額"),
                 labelAccessory={EntryCurrencyPicker(price){onChange(changeEntryOriginalCurrency(d,accountCurrency,it))}})
             missing(EntryIssue.AMOUNT,if(d.amount.isBlank())word("请填写金额","金額を入力してください")else word("金额应大于零","金額は0より大きくしてください"))
@@ -171,7 +171,7 @@ internal fun ActivityEntity.paymentRange()=if(ended)LocalDate.parse(startDate)..
 /** Activity, its reserve and the treat split; leaving the recording mode sits beside the activity itself. */
 @Composable private fun EntryActivityFields(s:BookSnapshot,d:EntryDraft,price:Currency,onChange:(EntryDraft)->Unit,onExitActivity:()->Unit,onAddFriend:()->Unit) {
     Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        YSelect(word("活动","シーン"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},Modifier.weight(1f))
+        YSelect(word("活动","シーン"),d.activityId,listOf(null to word("日常","日常"))+s.activities.filter{it.deletedAt==null||d.id!=null&&it.id==d.activityId}.map{it.id as String? to (it.name+if(it.deletedAt!=null)word(" · 已删除，计入日常","・削除済み、日常に計上")else "")},{onChange(d.copy(activityId=it,moveParties=null,travelPayment=null,reserveId=null,reserveAmount="",treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap()))},Modifier.weight(1f))
         if(s.features?.activeActivityId!=null)YIconAction("close",word("退出活动记录模式","シーンの記録モードを終了"),onExitActivity,Modifier.padding(top=22.dp).testTag("entry-exit-activity"))
     }
     d.activityId?.let{activityId->
@@ -180,6 +180,7 @@ internal fun ActivityEntity.paymentRange()=if(ended)LocalDate.parse(startDate)..
             YSelect(word("使用预留","確保を使用"),d.reserveId,listOf(null to word("不使用","使用しない"))+choices.map{it.id as String? to it.name+" · "+Money(Currency.valueOf(s.book.currency),s.reserveRemaining(it,d.id)).display()},{onChange(d.copy(reserveId=it,reserveAmount=""))})
             if(d.reserveId!=null)YField(word("使用金额","使用額"),d.reserveAmount,{onChange(d.copy(reserveAmount=it))},numeric=true,placeholder=word("本次支出","今回の支出額"))
         }
+        if(d.travelPayment?.followShares==true)return@let
         YToggle(word("我请客，记录朋友份额","ごちそうした分を記録"),d.treatEnabled,{onChange(d.copy(treatEnabled=it))},info=word("整笔支出只记一次，朋友的份额只用来算你们之间的往来。","支出は全額を1回だけ記録し、友達の分はやり取りの計算にだけ使います。"))
         val switchMode=rememberSplitSwitch(activityId,d.treatMode,d.treatWeights,d.treatFriends){mode,values->
             onChange(d.copy(treatMode=mode,treatWeights=values))

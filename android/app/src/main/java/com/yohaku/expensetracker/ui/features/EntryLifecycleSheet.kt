@@ -33,6 +33,8 @@ import java.time.YearMonth
         val value=review
         if(value==null)YText(word("正在核对记录与关联…","記録と関連を確認中…"),12)else {
             if(refreshed)YText(word("资料已变化，请重新确认当前影响。","情報が変わりました。現在の影響を再確認してください。"),12)
+            TravelChanges(s,value.travelImpacts)
+            value.afterRefunds?.let{BenefitChanges(s,it)}
             val trash=operation==EntryLifecycleOperation.TRASH
             if(operation!=EntryLifecycleOperation.RESTORE)YText(if(trash)word("30 天内可恢复","30日以内なら復元できます")else word("无法恢复","復元できません"),t.type.section,Modifier.testTag("lifecycle-recovery"),color=if(permanent)t.danger else t.ink)
             value.event?.let{e->YText(if(trash)entryTitle(s,e)else trashTitle(s,s.trashGroup(e)),t.type.body+2)}

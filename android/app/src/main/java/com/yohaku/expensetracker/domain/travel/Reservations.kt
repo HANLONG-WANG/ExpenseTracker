@@ -39,7 +39,7 @@ fun Order.changesService(other:Order,legs:List<String> = emptyList()):Boolean {
     return services()!=other.services() || start!=other.start || end!=other.end || place!=other.place ||
         stay?.checkIn!=other.stay?.checkIn || stay?.checkOut!=other.stay?.checkOut || people.toSet()!=other.people.toSet()
 }
-fun Itinerary.reserve(input:Order,at:Long,before:String?=null):Itinerary {
+fun Itinerary.reserve(input:Order,at:Long,before:String?=null,covered:Long?=null):Itinerary {
     val old=orders.find{it.id==input.id}
     val linked=nodes.find{it.id==input.linkedNode}
     fun successor(n:Stop)=stops(n.date).dropWhile{it.id!=n.id}.drop(1).firstOrNull{!it.system && it.order!=input.id}?.id
@@ -79,14 +79,15 @@ fun Itinerary.reserve(input:Order,at:Long,before:String?=null):Itinerary {
         }
         val removed=setOf(o.id)+old?.segments.orEmpty().map{it.id}
         val oldCost=costs.find{it.target==o.id}
-        val paid=oldCost?.quote?.declared?:0
+        val paid=covered?:oldCost?.quote?.declared?:0
         val fee=o.cancelFee?.takeIf{cancel}
         if(paid>0 && fee!=null)require(fee.currency==oldCost!!.amount!!.currency)
         val rest=if(fee!=null) (fee.minor-paid).coerceAtLeast(0) else 0L
         val retainedCosts=costs.map{if(it.target in removed)it.copy(cancelled=true) else it}
         p=p.copy(costs=retainedCosts)
         if(rest>0){
-            val q=Quote(fee!!.copy(minor=rest)).allocate(o.people,null)
+            val payer=oldCost?.quote?.portions?.mapNotNull{it.payer}?.distinct()?.singleOrNull()
+            val q=Quote(fee!!.copy(minor=rest),rate=oldCost?.quote?.rate).allocate(o.people,payer)
             p=p.price(Cost("fee:"+o.id,o.title,q,committed=true,dates=listOfNotNull(o.date)),"fee:"+o.id)
         }
         return p.anchors().reconcile()

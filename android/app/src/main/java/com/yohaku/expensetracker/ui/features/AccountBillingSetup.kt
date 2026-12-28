@@ -180,7 +180,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
     var modes by rememberSaveable{mutableStateOf(emptyList<String>())}
     var definitions by rememberSaveable{mutableStateOf("{}")}
     val drafts=json.decodeFromString<Map<String,FinancialRuleDraft>>(definitions)
-    val zone=if(currency==Currency.CNY)"Asia/Shanghai"else "Asia/Tokyo"
+    val zone=currency.billingZone
     fun modeDraft(mode:FinanceMode,from:Map<String,FinancialRuleDraft> = drafts)=(from[mode.name]?:newRuleDraft(mode,date,zone)).with("effective",date).with("zone",zone)
     val cards=type==AccountType.CREDIT
     val selected=if(!shared)emptyList() else modes.map{FinanceMode.valueOf(it)}
@@ -320,7 +320,7 @@ private enum class OpeningPlan { LATER,FIRST_BILL,REVOLVING }
             if(r==null){
                 val mode=if(account.type==AccountType.CREDIT.name)FinanceMode.SINGLE else FinanceMode.CREDIT_LINE
                 val base=FinancialRuleVersion("",s.book.id,account.id,mode,date,
-                    if(account.currency=="CNY")"Asia/Shanghai" else "Asia/Tokyo",billing=billing,billingBaseOnly=true)
+                    com.yohaku.expensetracker.domain.model.Currency.valueOf(account.currency).billingZone,billing=billing,billingBaseOnly=true)
                 val definitions=selected.map { name->
                     graph.storedRules.cardRule(account.id,date,name)?.definition()
                         ?:newRuleDraft(FinanceMode.valueOf(name),date,base.zoneId).build(s.book.id,account.id,Currency.valueOf(account.currency))

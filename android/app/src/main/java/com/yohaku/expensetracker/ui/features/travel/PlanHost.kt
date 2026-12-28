@@ -32,7 +32,9 @@ internal val LocalPlan=compositionLocalOf<PlanUi?>{null}
 internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState,val members:List<Member>,
     val cities:List<City>,val library:List<PlaceItem>,val favorites:List<Favorite>,val assets:List<Asset>,
     val date:String,val select:(String)->Unit,val tab:(String)->Unit,val entry:()->Unit,
-    val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
+    val basis:MutableState<String?>,val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
+    lateinit var record:(EventEntity)->Unit
+    lateinit var begin:(com.yohaku.expensetracker.domain.model.EntryDraft)->Unit
     val t get()=state.trip
     val p get()=state.plan
     val day get()=p.day(date)
@@ -104,7 +106,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val photos by remember(b){r.places.assets(b,null)}.collectAsStateWithLifecycle(emptyList())
     val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(trip.defaultZone))).toString()
     val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
-    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,
+    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,rememberSaveable(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())})
 }
@@ -123,6 +125,16 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "leg"->MoveSheet(id)
             "transfer"->Transfer(id)
             "costs"->Costs()
+            "cost"->CostDetails(id)
+            "expense"->CostEditor(id)
+            "link"->MatchPayment(id)
+            "share"->ShareEditor(id)
+            "party"->PeopleReport()
+            "cash"->TravelLedger(false,id)
+            "map-cost"->TravelLedger(true,id)
+            "bill"->Bill(id)
+            "limits"->Limits()
+            "fund"->ReserveTarget(id)
             "orders"->OrderList()
             "order"->p.orders.find{it.id==id}?.let{OrderSheet(it)}
             "book"->OrderForm(id)
@@ -147,6 +159,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         val busy by vm.busy.collectAsStateWithLifecycle()
         YSheet(travelText(R.string.travel_confirm_changes),{review.value=null},danger=r.after.nodes.size<r.before.plan.nodes.size){
             Comparison(r.before.plan,r.after)
+            r.keptTerms.forEach{YText(word("保留现有付款条款 · ","現在の支払条件を維持 · ")+it)}
             if(r.favorites.isNotEmpty())YText(word("移回旅行收藏，保留到访记录","お気に入りに戻し、訪問記録を保持します"))
             SheetDock{YButton(travelText(R.string.travel_apply_plan),{
                 vm.execute({

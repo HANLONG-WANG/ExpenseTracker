@@ -19,7 +19,8 @@ class CategoryOperationReview internal constructor(internal val before:BookSnaps
     internal val draftRows:List<FinancialDraftEntity>,internal val nextDraftRows:List<FinancialDraftEntity>,
     val category:CategoryEntity,val operation:CategoryOperation,val targetId:String?,val budgetPolicy:CategoryBudgetPolicy,
     val sourceIds:Set<String>,val recordCount:Int,val recurrenceCount:Int,val occurrenceCount:Int,val draftCount:Int,
-    val projections:List<CategoryProjectionChange>,val deletionBlocked:Boolean,val planRefs:List<PlanRef>,val planTrips:List<Trip?>) {
+    val projections:List<CategoryProjectionChange>,val deletionBlocked:Boolean,val planRefs:List<PlanRef>,val planTrips:List<Trip?>,val treatRefs:List<TreatCategory>) {
+    val sharedCount get()=before.sharedPayments.count{it.categoryId in sourceIds}+treatRefs.size
     val templateCount get()=before.templates.count{it.categoryId in sourceIds}
     val budgetChanges get()=before.budgets.filter{it!=after.budgets.find{n->n.month==it.month&&n.scope==it.scope}} to after.budgets.filter{it!=before.budgets.find{n->n.month==it.month&&n.scope==it.scope}}
     val activityBudgetChanges get()=before.activityBudgets.filter{it !in after.activityBudgets} to after.activityBudgets.filter{it !in before.activityBudgets}
@@ -67,7 +68,8 @@ suspend fun LedgerRepository.previewCategoryOperation(bookId:String,categoryId:S
                 val fields=json.parseToJsonElement(row.valuesJson).jsonObject
                 if(fields["category"]?.jsonPrimitive?.contentOrNull in ids)row.copy(valuesJson=JsonObject(fields+("category" to JsonPrimitive(target.id))).toString())else row
             }
-            next=s.copy(categories=s.categories.filter{it.id !in ids},events=s.events.map{if(it.categoryId in ids)it.copy(categoryId=target.id,revision=it.revision+1)else it},
+            next=s.copy(sharedPayments=s.sharedPayments.map{if(it.categoryId in ids)it.copy(categoryId=target.id,revision=it.revision+1)else it},
+                categories=s.categories.filter{it.id !in ids},events=s.events.map{if(it.categoryId in ids)it.copy(categoryId=target.id,revision=it.revision+1)else it},
                 templates=s.templates.remapTemplateCategories(ids,target.id),budgets=budgets,activityBudgets=activityBudgets,recurrences=s.recurrences.map{if(it.categoryId in ids)it.copy(categoryId=target.id)else it},
                 occurrences=s.occurrences.map{if(it.categoryId in ids)it.copy(categoryId=target.id)else it},draft=s.draft?.let{if(it.categoryId in ids)it.copy(categoryId=target.id)else it})
         }
@@ -78,7 +80,7 @@ suspend fun LedgerRepository.previewCategoryOperation(bookId:String,categoryId:S
         if(before!=after||s.categories.find{it.id==id}?.parentId!=next.categories.find{it.id==id}?.parentId)CategoryProjectionChange(id,m,before,after)else null
     }}
     val refs=db.planDao().categories(bookId,ids)
-    CategoryOperationReview(s,next,drafts,nextDrafts,c,operation,targetId,budgetPolicy,ids,s.events.count{it.categoryId in ids},s.recurrences.count{it.categoryId in ids},s.occurrences.count{it.categoryId in ids},(if(s.draft?.categoryId in ids)1 else 0)+draftReferences,changed,deletionBlocked,refs,refs.map{it.activityId}.distinct().map{seal(bookId,it)})
+    CategoryOperationReview(s,next,drafts,nextDrafts,c,operation,targetId,budgetPolicy,ids,s.events.count{it.categoryId in ids},s.recurrences.count{it.categoryId in ids},s.occurrences.count{it.categoryId in ids},(if(s.draft?.categoryId in ids)1 else 0)+draftReferences,changed,deletionBlocked,refs,refs.map{it.activityId}.distinct().map{seal(bookId,it)},db.moneyDao().linkedCategories(bookId,ids))
 }
 suspend fun LedgerRepository.commitCategoryOperation(review:CategoryOperationReview):Boolean=db.withTransaction {
     val b=review.category.bookId
@@ -86,7 +88,17 @@ suspend fun LedgerRepository.commitCategoryOperation(review:CategoryOperationRev
     require(review.operation!=CategoryOperation.DELETE_EMPTY||!review.deletionBlocked){"仍有记录、预算、计划或草稿引用，请归档或明确迁移 / 記録・予算・予定・下書きの参照があります。アーカイブまたは統合してください"}
     val refs=db.planDao().categories(b,review.sourceIds)
     if(refs!=review.planRefs || refs.map{it.activityId}.distinct().map{seal(b,it)}!=review.planTrips)return@withTransaction false
-    if(review.operation==CategoryOperation.MERGE_DELETE)remapCosts(b,refs,review.targetId!!)
+    if(db.moneyDao().linkedCategories(b,review.sourceIds)!=review.treatRefs)return@withTransaction false
+    if(review.operation==CategoryOperation.MERGE_DELETE){
+        val target=review.targetId!!
+        remapCosts(b,refs,target)
+        review.treatRefs.forEach{db.moneyDao().save(it.copy(categoryId=target))}
+        val changed=review.after.sharedPayments.filter{it !in review.before.sharedPayments}
+        changed.forEach{db.moneyDao().save(it)}
+        (review.treatRefs.map{it.activityId}+changed.map{it.activityId}).distinct().filter{a->refs.none{it.activityId==a}}.forEach{a->
+            db.travelDao().trip(b,a)?.let{TravelRepository(this@commitCategoryOperation).touch(it)}
+        }
+    }
     val before=review.before;val next=review.after
     next.categories.filter{it!=before.categories.find{c->c.id==it.id}}.forEach{dao.putCategory(it)}
     next.events.filter{it!=before.events.find{e->e.id==it.id}}.forEach{e->

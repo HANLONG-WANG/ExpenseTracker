@@ -57,7 +57,7 @@ internal class ReferenceRateState(private val service:ReferenceRates,private val
 /** What went wrong in one line; the technical reason stays behind the mark. */
 @Composable private fun ReferenceRateProblems(state:ReferenceRateState) {
     val warm=LocalYohaku.current.warm
-    state.result?.failure?.takeIf{it!="AUTO_DISABLED"}?.let{failure->Row(verticalAlignment=Alignment.CenterVertically) {
+    state.result?.failure?.takeIf{it!="AUTO_DISABLED"&&it!="MANUAL_ONLY"}?.let{failure->Row(verticalAlignment=Alignment.CenterVertically) {
         val cause=when {
             failure.startsWith("HTTP_")->word("汇率服务暂不可用","レートサービスが利用できません")
             failure=="INVALID_RESPONSE"->word("汇率数据无效","レートのデータが無効です")
@@ -98,7 +98,7 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
                 if(expandable)OpenMark(open)
             }
             YInfo(word("参考汇率","参考レート"),listOfNotNull(info,referenceRateInfo(quote?.provider)).joinToString(""))
-            YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!state.loading)
+            if(state.result?.failure!="MANUAL_ONLY")YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-${from.name}-${to.name}"),enabled=!state.loading)
         }
         val offered=open&&onUse!=null&&quote!=null&&actual!=null
         if(offered&&actual!="$reference · ${rateDay(quote!!.date)}")YText(reference+if(nearest!=null)"" else " · ${rateDay(quote.date)}",12,Modifier.testTag("rate-offered"),color=t.muted,number=true,lineHeightMultiplier=1.4f)
@@ -137,9 +137,9 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
     YPageHeader(pageName("reference-rates"))
     RateBoard(Currency.valueOf(from),Currency.valueOf(to),quote?.rate,pair={
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top) {
-            YSelect(word("从币种","元の通貨"),from,Currency.entries.map{it.name to it.name},{if(to==it)to=from;from=it},Modifier.weight(1f),displayLabel=currencyName(from))
+            YSelect(word("从币种","元の通貨"),from,Currency.supported.map{it.name to it.name},{if(to==it)to=from;from=it},Modifier.weight(1f),displayLabel=currencyName(from))
             YIconAction("transfer",word("交换币种","通貨を入れ替え"),{val old=from;from=to;to=old},Modifier.padding(top=22.dp).testTag("rate-swap"))
-            YSelect(word("到币种","換算先の通貨"),to,Currency.entries.map{it.name to it.name},{if(from==it)from=to;to=it},Modifier.weight(1f),displayLabel=currencyName(to))
+            YSelect(word("到币种","換算先の通貨"),to,Currency.supported.map{it.name to it.name},{if(from==it)from=to;to=it},Modifier.weight(1f),displayLabel=currencyName(to))
         }
     }) {
         if(quote!=null)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -148,8 +148,9 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
             val fetched=java.time.Instant.parse(quote.fetchedAt).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm"))
             YInfo(word("参考汇率","参考レート"),word("Frankfurter 提供的每日参考值，不是成交价；$fetched 获取。","Frankfurter が提供する日次の参考値で、約定レートではありません。$fetched 取得。"))
             Spacer(Modifier.weight(1f))
-            YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-$from-$to"),enabled=!state.loading)
+            if(state.result?.failure!="MANUAL_ONLY")YIconAction("refresh",word("刷新参考汇率","参考レートを更新"),{state.refresh()},Modifier.testTag("rate-refresh-$from-$to"),enabled=!state.loading)
         }else if(state.loading)YText(word("正在查询参考汇率…","参考レートを取得中…"),13,Modifier.heightIn(min=44.dp).wrapContentHeight(),color=LocalYohaku.current.muted)
+        else if(state.result?.failure=="MANUAL_ONLY")YText(word("VND 暂无参考汇率，请在记账时手填","VND の参考レートはありません。記帳時に手入力してください"),13)
         else YStatusLine(word("暂无汇率","レートなし"),if(automatic)word("重试","再試行")else word("查询","照会"),{state.refresh()},actionTag="rate-refresh-$from-$to")
         ReferenceRateProblems(state)
     }
@@ -157,4 +158,12 @@ internal fun rateDay(date:String)=date.drop(5).replace('-','/')
     YToggle(word("自动获取参考汇率","参考レートを自動取得"),automatic,{v->scope.launch{service.store.setAutomaticReferenceRates(v)}},Modifier.testTag("rates-automatic"),
         info=word("只发送币种和日期，不发送个人账目。关闭后仍可手动刷新。","送信するのは通貨と日付だけで、家計の内容は送りません。オフでも手動で更新できます。"))
 }
-@Composable internal fun currencyName(code:String)=when(code){"JPY"->word("日元","日本円");"CNY"->word("人民币","人民元");else->word("美元","米ドル")}
+@Composable internal fun currencyName(code:String)=when(code){"JPY"->word("日元","日本円");"CNY"->word("人民币","人民元");"USD"->word("美元","米ドル")
+    "THB"->word("泰铢","タイバーツ")
+    "SGD"->word("新加坡元","シンガポールドル")
+    "IDR"->word("印尼盾","インドネシアルピア")
+    "MYR"->word("马来西亚林吉特","マレーシアリンギット")
+    "PHP"->word("菲律宾比索","フィリピンペソ")
+    "VND"->word("越南盾","ベトナムドン")
+    else->code
+}

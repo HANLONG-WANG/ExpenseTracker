@@ -33,9 +33,14 @@ import com.yohaku.expensetracker.ui.theme.*
     val dismissCalendar=LocalDismissFieldCalendar.current
     val haptics=LocalHaptics.current
     val label=word("消费 / 收付原币","取引の原通貨")
+    var more by remember{mutableStateOf(false)}
+    if(more)YSheet(label,{more=false}){
+        ThemedSelectMenu(label,selected,Currency.supported.map{it to (it.name+" · "+currencyName(it.name))},
+            {more=false;onSelect(it)},numbered=false)
+    }
     Row(Modifier.selectableGroup().testTag("entry-currency-picker").semantics{contentDescription=label},verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.spacedBy(when(t.id){"journal"->3.dp;"objects"->5.dp;else->0.dp})) {
-        Currency.entries.forEachIndexed{index,currency->
+        listOf(Currency.JPY,Currency.CNY,selected.takeUnless{it==Currency.JPY||it==Currency.CNY}?:Currency.USD).forEachIndexed{index,currency->
             val active=currency==selected
             val frame=when(t.id) {
                 "objects"->Modifier.background(if(active)t.primaryFill else Color(0xffeee2cd),RoundedCornerShape(50)).padding(horizontal=11.dp)
@@ -53,6 +58,7 @@ import com.yohaku.expensetracker.ui.theme.*
                     color=when{!active->t.muted;t.id=="objects"->Color(0xfffff7e6);t.id=="journal"->t.accent;else->t.ink},lineHeightMultiplier=1.4f,cssLineBox=true)
             }
         }
+        YIconAction("more",word("全部币种","すべての通貨"),{dismissCalendar();more=true},Modifier.testTag("entry-all-currencies"))
     }
 }
 

@@ -100,3 +100,20 @@ fun List<Cost>.summary(base:String,date:String?=null):CostSummary {
     }
     return CostSummary(estimate,due,declared,missingPrice,missingRate)
 }
+
+fun Cost.installments(amounts:List<Long>):Cost {
+    require(quote.portions.size==1&&amounts.size>=2&&amounts.all{it>0}&&amounts.fold(0L,Math::addExact)==amount?.minor){
+        "按同一付款方拆期，分期合计须等于总价 / 支払者を一人選び、分割額を合計に合わせてください"
+    }
+    val part=quote.portions.single()
+    var declared=part.declared
+    val remaining=part.shares.toMutableMap()
+    val next=amounts.mapIndexed{i,n->
+        val values=com.yohaku.expensetracker.domain.activity.apportion(n,remaining.values.map{it.toBigDecimal()})
+        val shares=remaining.keys.zip(values).toMap()
+        shares.forEach{(id,value)->remaining[id]=remaining.getValue(id)-value}
+        val paid=minOf(n,declared);declared-=paid
+        part.copy(kind="INSTALLMENT",minor=n,shares=shares,declared=paid,id=newKey(),paidDate=part.paidDate.takeIf{paid>0})
+    }
+    return copy(quote=quote.copy(portions=next))
+}

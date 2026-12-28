@@ -49,7 +49,7 @@ import java.time.*
     YSheet(if(original==null)word("新建账本","帳簿を作成") else word("账本资料","帳簿情報"),onClose,info=if(original==null)word("每本账的账户、分类和记录互不相通。","帳簿ごとに口座・カテゴリ・記録は独立しています。")else null) {
         YField(word("账本名称","帳簿名"),name,{name=it})
         val currencyLabel=word("统计本位币","基準通貨")
-        if(original==null||!hasRecords)YSelect(currencyLabel,currency,Currency.entries.map{it to it.name},{currency=it},info=word("用于预算和分析，账户可用其他币种。","予算と分析に使います。口座は別の通貨も持てます。"))
+        if(original==null||!hasRecords)YSelect(currencyLabel,currency,Currency.supported.map{it to it.name},{currency=it},info=word("用于预算和分析，账户可用其他币种。","予算と分析に使います。口座は別の通貨も持てます。"))
         else LockedRow(currencyLabel,original.currency,word("已有记录或预算，不能再改。","記録または予算があるため変更できません。"))
         if(original?.initialized==true)YField(word("月预算（可选）","月予算（任意）"),budget,{budget=it},numeric=true,displayLabel=YearMonth.parse(month).monthValue.let{word("$it 月预算（可选）","${it}月の予算（任意）")}+" · "+currency.name)
         YButton(if(original==null)word("新建","作成")else word("保存","保存"),{

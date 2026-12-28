@@ -45,7 +45,7 @@ object RiskNotificationPolicy {
     const val INCREASE_PERCENT=5
     fun significantIncrease(before:Long,after:Long,basis:Long,currency:String):Boolean {
         val increase=after.toBigDecimal()-before.toBigDecimal()
-        val floor=when(currency){"JPY"->100;"CNY"->500;"USD"->100;else->error("Unsupported currency")}.toBigDecimal()
+        val floor=com.yohaku.expensetracker.domain.model.Currency.valueOf(currency).riskFloorMinor.toBigDecimal()
         return increase>floor&&increase*100.toBigDecimal()>=basis.toBigDecimal()*INCREASE_PERCENT.toBigDecimal()
     }
 }

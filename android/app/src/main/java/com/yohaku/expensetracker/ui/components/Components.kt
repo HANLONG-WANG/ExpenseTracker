@@ -143,7 +143,7 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
                     else->Modifier.border(1.dp,t.line)
                 }
                 Box(Modifier.align(Alignment.CenterEnd).padding(end=14.dp).size(if(expression)36.dp else 29.dp).then(badge).then(if(expression)Modifier.testTag("entry-expression-equals").semantics{contentDescription=calculateLabel}.clickable{resolve()}else Modifier),contentAlignment=Alignment.Center){
-                    YText(if(expression)"="else amountSymbol,17,number=true,color=if(objects)t.ink else t.accent,lineHeightMultiplier=1f,cssLineBox=true)
+                    YText(if(expression)"="else amountSymbol,if(!expression&&amountSymbol.length>1)9 else 17,number=true,color=if(objects)t.ink else t.accent,lineHeightMultiplier=1f,cssLineBox=true)
                 }
             }
         }
