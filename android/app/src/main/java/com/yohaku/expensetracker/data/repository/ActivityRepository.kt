@@ -1,19 +1,21 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
-data class ActivityInput(val name:String,val start:String,val end:String,val budget:Money?,val categoryBudgets:Map<String,Money> = emptyMap(),val excludeMonthly:Boolean=false,val ended:Boolean=false,val id:String?=null)
-data class ActivityReview(val snapshot:BookSnapshot,val after:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>)
+data class ActivityInput(val name:String,val start:String,val end:String,val budget:Money?,val categoryBudgets:Map<String,Money> = emptyMap(),val excludeMonthly:Boolean=false,val ended:Boolean=false,val id:String?=null,val newTrip:TripSettings?=null)
+data class ActivityReview(val snapshot:BookSnapshot,val after:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>,val trip:Trip?=null,val newTrip:TripSettings?=null)
 data class ReserveInput(val activityId:String,val name:String,val date:String,val amount:Money,val accountId:String?=null,val accountAmount:Money?=null,val occurrenceId:String?=null,val id:String?=null)
 data class ReserveReview(val snapshot:BookSnapshot,val reserve:ActivityReserveEntity,val months:List<Pair<BudgetProjection,BudgetProjection>>)
 
 suspend fun LedgerRepository.previewActivity(bookId:String,input:ActivityInput):ActivityReview=db.withTransaction {
     val snapshot=snapshot(requireNotNull(dao.book(bookId))).first()
-    snapshot.prepareActivity(input,input.id?:id())
+    input.newTrip?.let { require(input.id==null); it.validate(bookId) }
+    snapshot.prepareActivity(input,input.id?:id()).copy(trip=input.id?.let{db.travelDao().trip(bookId,it)},newTrip=input.newTrip)
 }
 
 internal fun BookSnapshot.prepareActivity(input:ActivityInput,resolvedId:String):ActivityReview {
@@ -43,6 +45,7 @@ internal fun BookSnapshot.prepareActivity(input:ActivityInput,resolvedId:String)
 suspend fun LedgerRepository.commitActivity(review:ActivityReview):Boolean=db.withTransaction {
     val book=dao.book(review.activity.bookId)!!
     if(snapshot(book).first().reviewState()!=review.snapshot.reviewState())return@withTransaction false
+    if(db.travelDao().trip(book.id,review.activity.id)!=review.trip)return@withTransaction false
     dao.putActivity(review.activity)
     dao.clearActivityBudgets(book.id,review.activity.id);review.budgets.forEach{dao.putActivityBudget(it)}
     if(review.activity.ended) {
@@ -50,6 +53,8 @@ suspend fun LedgerRepository.commitActivity(review:ActivityReview):Boolean=db.wi
         dao.reserves(book.id).filter{it.activityId==review.activity.id}.forEach{dao.putReserve(it.copy(active=false))}
         dao.features(book.id)?.takeIf{it.activeActivityId==review.activity.id}?.let{dao.putFeatures(it.copy(activeActivityId=null))}
     }
+    if(review.newTrip!=null)TravelRepository(this@commitActivity).save(review.activity,review.snapshot,review.newTrip)
+    else syncTravel(book.id,review.activity.id)
     true
 }
 suspend fun LedgerRepository.previewReserve(bookId:String,input:ReserveInput):ReserveReview=db.withTransaction {

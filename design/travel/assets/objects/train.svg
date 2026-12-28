@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 182 128" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="bark" x2="0.28" y2="1"><stop stop-color="#f5bd74"/><stop offset=".62" stop-color="#d79252"/><stop offset="1" stop-color="#ad5933"/></linearGradient>
+<linearGradient id="tile" x2="0.28" y2="1"><stop stop-color="#fe9a57"/><stop offset=".62" stop-color="#d95e3e"/><stop offset="1" stop-color="#a43c2b"/></linearGradient>
+<linearGradient id="glass" x2="0.28" y2="1"><stop stop-color="#719fa9"/><stop offset=".62" stop-color="#365969"/><stop offset="1" stop-color="#1c3d47"/></linearGradient>
+<linearGradient id="red" x2="0.28" y2="1"><stop stop-color="#f97c51"/><stop offset=".62" stop-color="#dc543e"/><stop offset="1" stop-color="#983b32"/></linearGradient>
+<linearGradient id="cream" x2="0.28" y2="1"><stop stop-color="#fffdf1"/><stop offset=".62" stop-color="#fff3d1"/><stop offset="1" stop-color="#ebc694"/></linearGradient>
+<g id="car">
+ <path d="M4 24H61L72 19V29L62 33H5Z" fill="#3e5151"/>
+ <g fill="#25383a"><circle cx="12" cy="31" r="4"/><circle cx="50" cy="31" r="4"/></g>
+ <rect x="3" y="-3" width="68" height="10" rx="4" fill="#83a7ac"/>
+ <rect x="0" y="0" width="71" height="29" rx="5" fill="url(#cream)"/>
+ <path d="M0 16H61V26H0Z" fill="url(#red)"/>
+ <rect x="57" y="-1" width="18" height="29" rx="5" fill="url(#tile)"/>
+ <rect x="59" y="2" width="14" height="15" rx="3" fill="url(#glass)"/>
+ <path d="M66 2V17" stroke="#42606a" stroke-width="1.5"/>
+ <g fill="url(#glass)"><rect x="4" y="4" width="6" height="10" rx="2"/><rect x="15" y="4" width="10" height="10" rx="2"/><rect x="28" y="4" width="10" height="10" rx="2"/><rect x="41" y="4" width="10" height="10" rx="2"/></g>
+ <path d="M5 5H8M16 5H22M29 5H35M42 5H48M60 5H70" stroke="#b5e1dd" stroke-width="1" opacity=".65"/>
+ <path d="M2 19H55M60 19H72" stroke="#f9c262" stroke-width="1.5"/>
+ <path d="M12 3V26M54 3V26" stroke="#845234" opacity=".4"/>
+ <g fill="#fff7b4"><circle cx="61" cy="22.7" r="1.8"/><circle cx="71" cy="22.7" r="1.8"/></g>
+ <path d="M5 0H56Q62-3 72 0" stroke="#fcffff" stroke-width="3.5"/>
+</g>
+</defs>
+<ellipse cx="94" cy="103" rx="77" ry="13" fill="#7e4e2d" opacity=".2"/>
+<g transform="translate(14 64) rotate(-10)">
+ <path d="M-4 41H150L136 65H-6Z" fill="url(#bark)"/>
+ <path d="M-4 38H150L136 60H-6Z" fill="#d8b583"/>
+ <path d="M7 43H140M-2 55H134" stroke="#636768" stroke-width="4"/>
+ <path d="M7 41H140M-2 53H134" stroke="#f1e4cc" stroke-width="2"/>
+ <path d="M41-8L60-23 84-8M60-23L42-30H92" stroke="#536061" stroke-width="4"/>
+ <rect x="26" y="-14" width="61" height="13" rx="6" fill="url(#glass)"/>
+ <use href="#car" transform="translate(1 -4) scale(1.82 1.64)"/>
+ <path d="M113 38H130" stroke="#465157" stroke-width="5"/>
+ <g fill="#f6b047"><circle cx="23" cy="46" r="3"/><circle cx="93" cy="46" r="3"/></g>
+</g>
+</svg>

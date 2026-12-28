@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <title>余量 · 旅行计划</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="screens/activity.css">
+  <link rel="stylesheet" href="screens/plan.css">
+  <link rel="stylesheet" href="screens/places.css">
+  <link rel="stylesheet" href="screens/booking.css">
+  <link rel="stylesheet" href="screens/money.css">
+  <link rel="stylesheet" href="screens/prepare.css">
+  <link rel="stylesheet" href="screens/exchange.css">
+  <link rel="stylesheet" href="themes/magazine.css">
+  <link rel="stylesheet" href="themes/journal.css">
+  <link rel="stylesheet" href="themes/objects.css">
+</head>
+<body>
+  <aside id="tools"></aside>
+  <main id="phone" data-theme="magazine" data-page="overview" lang="zh">
+    <div id="status" aria-hidden="true">
+      <time>9:41</time>
+      <svg viewBox="0 0 66 14" width="66" height="14" fill="currentColor">
+        <path d="M1 12V9h2v3zm4 0V7h2v5zm4 0V4h2v8zm4 0V2h2v10zM20 4Q28-2 36 4l-8 9Z"/>
+        <rect x="41" y="1.5" width="21" height="11" rx="3" stroke="currentColor" fill="none"/>
+        <rect x="43" y="3.5" width="16" height="7" rx="1.4"/>
+        <rect x="63.5" y="5" width="1.6" height="4" rx=".8"/>
+      </svg>
+    </div>
+    <header id="head"></header>
+    <div id="screen" tabindex="-1"></div>
+    <footer id="foot"></footer>
+    <nav id="nav"></nav>
+    <div id="veil" role="dialog" aria-modal="true" tabindex="-1"></div>
+    <div id="toast" role="status"></div>
+  </main>
+  <script src="core.js"></script>
+  <script src="themes/magazine.js"></script>
+  <script src="themes/journal.js"></script>
+  <script src="themes/objects.js"></script>
+  <script src="screens/activity.js"></script>
+  <script src="screens/plan.js"></script>
+  <script src="screens/places.js"></script>
+  <script src="screens/booking.js"></script>
+  <script src="screens/money.js"></script>
+  <script src="screens/prepare.js"></script>
+  <script src="screens/exchange.js"></script>
+  <script>T.start()</script>
+</body>
+</html>

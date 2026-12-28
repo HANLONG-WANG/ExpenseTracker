@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker
 
 import androidx.room.Room
+import com.yohaku.expensetracker.data.travel.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.command.*
@@ -10,6 +11,7 @@ import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
+import kotlinx.serialization.encodeToString
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -211,5 +213,88 @@ class CommandPlanningExecutionTest {
             assertEquals("2027-01-10",item.getValue("date").jsonPrimitive.content)
             assertEquals(-1091L,item.getValue("accountDeltaMinor").jsonPrimitive.long)
         }
+    }
+
+    @Test fun legacyActivityUndoChecksTravelOwnershipAndSynchronizesDerivedRows()=runBlocking<Unit> {
+        val (b,_,_)=setup()
+        r.setActivityMode(b,true)
+        val trips=TravelRepository(r)
+        val a=r.saveActivity(b,"冬","2026-11-01","2026-11-10",Money(Currency.JPY,10000))
+        suspend fun execute(command:String,input:String):String {
+            val id=receive(b,listOf(step("write",command,input))).planId
+            val row=commands.confirm(id,commandChecks(commands.preview(id)))
+            // v55 had the same v3 ledger rows, no travel rows and no travel confirmation fields.
+            if(command=="activity.save" && (trips.dao.trip(b,a)==null || "新" in input)){
+                val execution=readCommandExecution(row.executionJson!!)
+                val legacy=execution.copy(undo=execution.undo!!.copy(databaseVersion=55))
+                db.commandDao().update(row.copy(executionJson=storeCommandJson(commandJson.encodeToString(legacy))))
+            }
+            return id
+        }
+        suspend fun undo(id:String,blocked:Boolean=false){
+            val inverse=commands.prepareUndo(id)
+            val preview=commands.preview(inverse.planId)
+            if(blocked)assertTrue(preview.conflicts.any{it.reference?.table=="trip"})
+            else commands.confirm(inverse.planId,commandChecks(preview))
+        }
+        fun edit(start:String)="""{"activity":"$a","name":"冬","start":"$start","end":"2026-11-10","budget":{"currency":"JPY","minor":20000}}"""
+        val budget=execute("activity.save",edit("2026-11-01"))
+        assertTrue(trips.commit(trips.preview(b,a,TripAction.SAVE,TripSettings())))
+        assertTrue(trips.commit(trips.preview(b,a,TripAction.SAVE,TripSettings(walking="LESS"))))
+        undo(budget)
+        assertEquals(10000L,r.dao.activity(b,a)!!.budgetMinor)
+        val friend=r.saveFriend(b,"林")
+        val add=execute("activityParticipant.add","""{"activity":"$a","friend":"$friend"}""")
+        assertEquals(2,trips.details(b,a)!!.members.count{it.active})
+        undo(add)
+        assertEquals(1,trips.details(b,a)!!.members.count{it.active})
+        val move=execute("activity.save",edit("2026-11-03"))
+        assertEquals(8,trips.details(b,a)!!.days.count{!it.held})
+        undo(move)
+        assertEquals(10,trips.details(b,a)!!.days.count{!it.held})
+        val create=execute("activity.save","""{"name":"新","start":"2026-11-01","end":"2026-11-10"}""")
+        val new=snapshot(b).activities.single{it.id!=a}.id
+        assertTrue(trips.commit(trips.preview(b,new,TripAction.SAVE,TripSettings())))
+        undo(create,true)
+    }
+    @Test fun probeNewFriendOnTripCanBeUndone()=runBlocking<Unit> {
+        val (b,_,_)=setup();r.setActivityMode(b,true)
+        val trips=TravelRepository(r)
+        val a=r.saveActivity(b,"冬","2026-11-01","2026-11-10",null)
+        suspend fun plan()=receive(b,listOf(step("friend","friend.save","""{"name":"小林"}"""),
+            step("add","activityParticipant.add","""{"activity":"$a","friend":${ref("friend","friend")}}"""))).planId
+        val plain=plan();commands.confirm(plain,commandChecks(commands.preview(plain)))
+        var inverse=commands.prepareUndo(plain);var view=commands.preview(inverse.planId)
+        commands.confirm(inverse.planId,commandChecks(view))
+        assertTrue(trips.commit(trips.preview(b,a,TripAction.SAVE,TripSettings())))
+        val id=plan();commands.confirm(id,commandChecks(commands.preview(id)))
+        inverse=commands.prepareUndo(id);view=commands.preview(inverse.planId)
+        assertTrue("trip: "+view.conflicts,view.conflicts.isEmpty())
+        commands.confirm(inverse.planId,commandChecks(view))
+        assertTrue(snapshot(b).friends.isEmpty())
+        val real=plan()
+        commands.confirm(real,commandChecks(commands.preview(real)))
+        val friend=snapshot(b).friends.single().id
+        val amount=Money(Currency.JPY,3000)
+        assertTrue(r.commitOtherTreat(r.previewOtherTreat(b,OtherTreatInput(a,friend,amount,amount,"2026-11-02","食事",listOf(friend)))))
+        assertFalse(commands.preview(commands.prepareUndo(real).planId).executable)
+        assertEquals(1,snapshot(b).treats.size)
+    }
+    @Test fun probeTwoCommandsUndoneInOrder()=runBlocking<Unit> {
+        val (b,_,_)=setup();r.setActivityMode(b,true)
+        val trips=TravelRepository(r)
+        val a=r.saveActivity(b,"冬","2026-11-01","2026-11-10",null)
+        assertTrue(trips.commit(trips.preview(b,a,TripAction.SAVE,TripSettings())))
+        val f=receive(b,listOf(step("friend","friend.save","""{"name":"小林"}"""))).planId
+        commands.confirm(f,commandChecks(commands.preview(f)))
+        val friend=snapshot(b).friends.single().id
+        val add=receive(b,listOf(step("add","activityParticipant.add","""{"activity":"$a","friend":"$friend"}"""))).planId
+        commands.confirm(add,commandChecks(commands.preview(add)))
+        var inverse=commands.prepareUndo(add);commands.confirm(inverse.planId,commandChecks(commands.preview(inverse.planId)))
+        inverse=commands.prepareUndo(f);val view=commands.preview(inverse.planId)
+        assertTrue("sequential: "+view.conflicts,view.conflicts.isEmpty())
+        commands.confirm(inverse.planId,commandChecks(view))
+        assertTrue(snapshot(b).friends.isEmpty())
+        assertEquals(listOf("ME"),trips.details(b,a)!!.members.map{it.kind})
     }
 }

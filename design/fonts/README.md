@@ -10,6 +10,8 @@
 
 子集内部名称改为 Yohaku 前缀，以区分修改后的字体。原始版权与许可证元数据保留；完整许可文件保存在本目录。
 
+旅行交互稿补字时，保留每个旧子集的字符和命名表，合入 `design/travel/` 下 HTML、JS 和 CSS 的中日文字符。Klee One、Fandol Kai、Zen Maru Gothic 使用 Android 工程内的完整字体。思源宋体和黑体使用与原子集同版本的 Noto Serif CJK SC 2.003 和 Noto Sans CJK SC 2.004 可变字体，保留字重轴。更新后核对各主题主字体与补充字体合计覆盖的汉字和假名，并检查既有字符的排版宽度。
+
 来源：
 
 - Noto CJK：https://github.com/notofonts/noto-cjk

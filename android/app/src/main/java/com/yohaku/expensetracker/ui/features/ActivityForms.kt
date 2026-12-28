@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker.ui.features
 
+import com.yohaku.expensetracker.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -8,6 +9,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.*
+import com.yohaku.expensetracker.ui.features.travel.*
+import com.yohaku.expensetracker.data.travel.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -68,7 +71,9 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }else YSheet(title,{if(!busy){if(changed)leaving=true else onDismiss()}},scroll,info=info,content=content)
 }
 
-@Composable internal fun ActivityEditor(s:BookSnapshot,old:ActivityEntity?,vm:AppViewModel,onDismiss:()->Unit,review:FormReview,initialCategory:String?=null,categoryOnly:Boolean=false) {
+@Composable internal fun ActivityEditor(s:BookSnapshot,old:ActivityEntity?,vm:AppViewModel,onDismiss:()->Unit,review:FormReview,initialCategory:String?=null,categoryOnly:Boolean=false,trip:Trip?=null) {
+    var travel by rememberSaveable{mutableStateOf(false)}
+    var settings by rememberSaveable(stateSaver=settingsSaver){mutableStateOf(TripSettings(basis="MINE"))}
     val currency=Currency.valueOf(s.book.currency)
     var name by rememberSaveable{mutableStateOf(old?.name.orEmpty())}
     var start by rememberSaveable{mutableStateOf(old?.startDate?:LocalDate.now(vm.repository.clock).toString())}
@@ -85,9 +90,9 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         val limits=categoryValues.mapValues{Money.parse(it.value,currency)}
         // A limits-only save must not overwrite concurrent changes to the activity itself.
         if(categoryOnly&&old!=null)return ActivityInput(old.name,old.startDate,old.endDate,old.budgetMinor?.let{Money(currency,it)},limits,old.excludeMonthly,old.ended,old.id)
-        return ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},limits,excluded,old?.ended==true,old?.id)
+        return ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},limits,excluded,old?.ended==true,old?.id,if(travel)settings else null)
     }
-    val changed=draftChanged(listOf(name,start,end,amount,excluded.toString()),categoryValues)
+    val changed=draftChanged(listOf(name,start,end,amount,excluded.toString(),travel.toString(),settings.toString()),categoryValues)
     var confirmation by remember{mutableStateOf<ActivityReview?>(null)}
     val scroll=rememberScrollState()
     fun save(approved:ActivityReview?=null) {
@@ -99,7 +104,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             val value=input()
             val committed=review.save({vm.repository.previewActivity(s.book.id,value)},{it.snapshot}){actual->
                 // A newly arrived bill must also go through the withdrawal confirmation.
-                if(actual.withdrawn!=approved?.withdrawn.orEmpty())false
+                if(actual.withdrawn!=approved?.withdrawn.orEmpty() || approved!=null&&approved.trip!=actual.trip)false
                 else vm.repository.commitActivity(actual).also{if(it)saved=actual.activity.id}
             }
             if(committed&&value.ended)vm.reminders?.rebuildSafely(false)
@@ -108,10 +113,16 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     confirmation?.let{value->
         val cancel={if(!busy)confirmation=null}
         YSheet(word("更改活动日期","シーンの期間を変更"),cancel,danger=true) {
-            ConsequenceList(listOf(withdrawalLabel(value.withdrawn.size)))
+            if(value.withdrawn.isNotEmpty())ConsequenceList(listOf(withdrawalLabel(value.withdrawn.size)))
+            if(value.trip!=null) {
+                YText("${old!!.startDate} – ${old.endDate} →")
+                YText("$start – $end")
+                YText(if(value.trip.enabled)word("保留原日期，范围外的日期暂存。已付订金和退款日期不变。","元の日付を保持し、期間外の日は保留します。前払金と返金の日付は変わりません。")
+                    else word("旅行已关闭，重开时再核对日期。","旅行プランはオフです。再開時に日程を確認します。"))
+            }
             ActivityWithdrawals(value)
             ActivityBudgetChanges(value)
-            ActivityConfirmation(word("撤下并保存","取り下げて保存"),"activity-confirm-withdraw",busy,cancel){save(value)}
+            ActivityConfirmation(if(value.withdrawn.isEmpty())word("确认改期","日程を変更")else word("撤下并保存","取り下げて保存"),"activity-confirm-withdraw",busy,cancel){save(value)}
         }
         return
     }
@@ -129,6 +140,8 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
     ActivityDraftSheet(title,changed,busy,onDismiss,scroll,info=if(categoryOnly)categoryBudgetInfo()else null) {
         if(!categoryOnly) {
+            if(old==null)YTabs(listOf("ordinary" to travelText(R.string.travel_ordinary),"travel" to travelText(R.string.travel_trip)),
+                if(travel)"travel" else "ordinary","activity-kind"){travel=it=="travel"}
             if(old?.ended==true)YText(word("已结束","終了"),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
             Column(targets.at("name")) {
                 YField(word("活动名称","シーン名"),name,{name=it})
@@ -137,6 +150,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             YDateFields(listOf(YDateField("start",word("开始日期","開始日"),start,upcoming=true),YDateField("end",word("结束日期","終了日"),end,upcoming=true)),dateOwner,{dateOwner=it},{id,value->
                 if(id=="start"){start=value;if(end<value)end=value} else {end=value;if(start>value)start=value}
             })
+            if(travel)TripFields(s,vm,settings){settings=it}
             Column(targets.at("total")) {
                 YField(word("总预算","総予算")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="activity-budget")
                 if(submitted&&badTotal)ActivityFieldError(word("请输入有效预算","有効な予算を入力してください"))
@@ -159,13 +173,13 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
                             focusCategory=badCategory
                         }
                     },Modifier.testTag("activity-category-picker-close"),primary=true)
-                }else YButton(if(categoryOnly)word("完成","完了")else if(old==null)word("创建","作成")else word("保存","保存"),{
+                }else YButton(if(categoryOnly)word("完成","完了")else if(travel)travelText(R.string.travel_create)else if(old==null)word("创建","作成")else word("保存","保存"),{
                     submitted=true
                     when {
                         badName->reveal("name")
                         badTotal->reveal("total")
                         badCategory!=null->{pickerRows=null;focusCategory=badCategory}
-                        preview!=null&&preview.withdrawn.isNotEmpty()->confirmation=preview
+                        preview!=null&&(preview.withdrawn.isNotEmpty()||trip!=null&&old!=null&&(old.startDate!=start||old.endDate!=end))->confirmation=preview.copy(trip=trip)
                         else->save()
                     }
                 },Modifier.fillMaxWidth().testTag("activity-save"),primary=valid,enabled=!busy)
@@ -216,6 +230,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         val held=value.snapshot.activityHeld(a.id)
         val rules=value.snapshot.recurrences.count{it.active&&it.activityId==a.id}
         ConsequenceList(listOfNotNull(
+            value.trip?.let{word("撤下首页旅行卡，保留旅行资料","ホームから旅を外し、資料は保持します")},
             word("结束后不能重新开启","終了すると再開できません"),
             held.takeIf{it>0}?.let{word("释放预留 ","確保を解放 ")+Money(currency,it).display()},
             rules.takeIf{it>0}?.let{word("$it 条固定支出仅在活动期间内生效","固定費 $it 件はシーンの期間内のみ有効です")},

@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker
 import android.os.Bundle
+import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.ComponentActivity
@@ -7,12 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import android.graphics.Color
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yohaku.expensetracker.ui.features.*
 class MainActivity:ComponentActivity() {
+    private val model by viewModels<AppViewModel> { AppViewModel.factory(application as YohakuApplication) }
     private val desktopTarget=kotlinx.coroutines.flow.MutableStateFlow<com.yohaku.expensetracker.platform.desktop.DesktopTarget?>(null)
     private val reminderBook=kotlinx.coroutines.flow.MutableStateFlow<Pair<String,String?>?>(null)
-    override fun onNewIntent(intent:android.content.Intent) {super.onNewIntent(intent);setIntent(intent);readReminderIntent(intent)}
+    override fun onNewIntent(intent:android.content.Intent) {super.onNewIntent(intent);setIntent(intent);readReminderIntent(intent);model.inbox.receive(this,intent)}
     private fun readReminderIntent(intent:android.content.Intent) {
         com.yohaku.expensetracker.platform.desktop.DesktopIntent.consume(intent)?.let{desktopTarget.value=it}
         if(intent.action==com.yohaku.expensetracker.platform.ReminderCoordinator.ACTION_OPEN) {
@@ -30,11 +31,13 @@ class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         readReminderIntent(intent)
+        model.inbox.restore(this)
+        if(savedInstanceState==null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY==0)model.inbox.receive(this,intent)
         enablePaperSystemBars()
         val resultFile=java.io.File(noBackupFilesDir,"backup-result.txt")
         val resultText=resultFile.takeIf{it.exists()}?.readText()
         resultFile.delete()
-        setContent {val vm:AppViewModel=viewModel(factory=AppViewModel.factory(application as YohakuApplication))
+        setContent {val vm=model
             val desktop=desktopTarget.collectAsState().value
             LaunchedEffect(desktop){desktop?.let{vm.openDesktopBook(it);desktopTarget.value=null}}
             val target=reminderBook.collectAsState().value

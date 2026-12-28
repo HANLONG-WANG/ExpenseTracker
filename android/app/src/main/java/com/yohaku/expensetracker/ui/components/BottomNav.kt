@@ -1,5 +1,7 @@
 package com.yohaku.expensetracker.ui.components
 
+import com.yohaku.expensetracker.R
+import com.yohaku.expensetracker.ui.features.travel.travelText
 import com.yohaku.expensetracker.ui.haptics.*
 
 import androidx.compose.foundation.*
@@ -19,14 +21,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.yohaku.expensetracker.ui.theme.*
 
-@Composable fun YBottomNav(route:String,onNavigate:(String)->Unit,onAdd:()->Unit) {
+@Composable fun YBottomNav(route:String,onNavigate:(String)->Unit,onAdd:()->Unit,travel:Boolean=false) {
     val haptics=LocalHaptics.current
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     val active=when(route){"friends"->"life";"ledger","detail","settings","trash","reminders"->"home";"categories"->"analysis";"account-detail","account-records","rules","calendar"->"accounts";"forecast"->"analysis";else->route}
     val background=if(journal)Color(0xffe9e2ce) else if(objects)Color(0xfffffaef) else t.bg
     val shape=RoundedCornerShape(topStart=if(objects)23.dp else 0.dp,topEnd=if(objects)23.dp else 0.dp)
-    Column(Modifier.fillMaxWidth().testTag("bottom-nav").background(background,shape).drawBehind{
+    Column(Modifier.fillMaxWidth().testTag(if(travel)"trip-nav" else "bottom-nav").background(background,shape).drawBehind{
         if(objects){
             val r=23.dp.toPx();val inset=.5.dp.toPx()
             val outline=Path().apply{moveTo(inset,size.height);lineTo(inset,r);quadraticBezierTo(inset,inset,r,inset);lineTo(size.width-r,inset);quadraticBezierTo(size.width-inset,inset,size.width-inset,r);lineTo(size.width-inset,size.height)}
@@ -34,9 +36,9 @@ import com.yohaku.expensetracker.ui.theme.*
         } else drawLine(if(journal)Color(0xffbfb69d) else t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())
     }){
         Row(Modifier.fillMaxWidth().heightIn(min=if(objects)83.dp else 80.dp).padding(start=10.dp,end=10.dp,top=if(journal)9.dp else if(objects)11.dp else 12.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
-            listOf("home","analysis","add","life","accounts").forEachIndexed{index,page->
+            (if(travel)listOf("overview","add","fees")else listOf("home","analysis","add","life","accounts")).forEachIndexed{index,page->
                 val selected=active==page
-                val label=when(page){"home"->word("今天","今日");"analysis"->word("分析","分析");"add"->word("记一笔","記録");"life"->word("生活","暮らし");else->word("账户","口座")}
+                val label=when(page){"overview"->travelText(R.string.travel_overview);"fees"->travelText(R.string.travel_fees);"home"->word("今天","今日");"analysis"->word("分析","分析");"add"->if(travel)word("添加","追加")else word("记一笔","記録");"life"->word("生活","暮らし");else->word("账户","口座")}
                 val item=Modifier.weight(if(page=="add")1.3f else 1f).testTag("nav-"+page).then(if(page=="add")Modifier.clickable(role=Role.Button,onClick={haptics.perform(Haptic.Compose);onAdd()}) else Modifier.selectable(selected=selected,role=Role.Tab,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onNavigate(page)}))
                 if(page=="add")Column(item,horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
                     val addShape=if(journal)RoundedCornerShape(3.dp,6.dp,2.dp,5.dp) else if(objects)RoundedCornerShape(13.dp,13.dp,18.dp,13.dp) else RoundedCornerShape(0.dp)
@@ -46,7 +48,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 } else Box(item.heightIn(min=45.dp),contentAlignment=Alignment.Center){
                     Column(Modifier.padding(top=if(journal)3.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(journal)3.dp else 6.dp)){
                         if(journal||objects) {
-                            val icon=when(page){"analysis"->"chart";"life"->"life";"accounts"->"wallet";else->"home"}
+                            val icon=when(page){"fees"->"wallet";"overview"->"life";"analysis"->"chart";"life"->"life";"accounts"->"wallet";else->"home"}
                             val iconShape=if(journal)RoundedCornerShape(3.dp,3.dp,0.dp,0.dp) else RoundedCornerShape(9.dp)
                             val frame=if(journal)Modifier.rotate(if(index%2==0)-3f else 2f) else if(selected)Modifier.navShadow(iconShape,0.dp,2.dp,Color(0x40bc9c71)) else Modifier
                             Box(Modifier.size(if(journal)32.dp else 30.dp,if(journal)27.dp else 28.dp).then(frame).background(if(journal)if(selected)t.surface else Color(0xffdddcc8) else if(selected)Color(0xffe4ba94) else Color(0xfff0e3cf),iconShape).then(if(journal)Modifier.drawBehind{

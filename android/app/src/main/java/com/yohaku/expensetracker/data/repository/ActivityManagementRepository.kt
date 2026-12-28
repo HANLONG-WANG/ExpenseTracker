@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
@@ -11,7 +12,7 @@ fun BookSnapshot.currentActivityId(eventId:String):String?=activityByEvent[event
 val BookSnapshot.availableActivities get()=activities.filter{it.deletedAt==null}
 class ActivityDeletionReview internal constructor(internal val before:BookSnapshot,internal val after:BookSnapshot,val activity:ActivityEntity,
     val recordCount:Int,val treatCount:Int,val releasedMinor:Long,val cancelledCount:Int,val draftConverted:Boolean,
-    val months:List<Pair<BudgetProjection,BudgetProjection>>,val categoryBudgets:List<CategoryProjectionChange>) {
+    val months:List<Pair<BudgetProjection,BudgetProjection>>,val categoryBudgets:List<CategoryProjectionChange>,val trip:Trip?) {
     val templateCount get()=before.templates.count{it.activityId==activity.id}
     /** Months whose budget moves at all: spending, planned payments or reserved money. The money held across every month is not a month's own figure. */
     val budgetMonths get()=months.filter{(before,after)->before.copy(fundReserveMinor=0)!=after.copy(fundReserveMinor=0)}
@@ -36,11 +37,12 @@ suspend fun LedgerRepository.previewActivityDeletion(bookId:String,activityId:St
         months.map{s.budgetProjection(it) to next.budgetProjection(it)},s.categories.flatMap{c->months.mapNotNull{m->
             val before=s.budgetProjection(m,c.id);val after=next.budgetProjection(m,c.id)
             if(before.limitMinor!=null&&before!=after)CategoryProjectionChange(c.id,m,before,after)else null
-        }})
+        }},db.travelDao().trip(bookId,activityId))
 }
 suspend fun LedgerRepository.commitActivityDeletion(review:ActivityDeletionReview):Boolean=db.withTransaction {
     val b=review.activity.bookId
     if(snapshot(requireNotNull(dao.book(b))).first()!=review.before)return@withTransaction false
+    if(db.travelDao().trip(b,review.activity.id)!=review.trip)return@withTransaction false
     val old=review.before;val next=review.after
     dao.putActivity(next.activities.first{it.id==review.activity.id})
     next.templates.filter{it!=old.templates.find{t->t.id==it.id}}.forEach{dao.putTemplate(it)}
@@ -49,6 +51,7 @@ suspend fun LedgerRepository.commitActivityDeletion(review:ActivityDeletionRevie
     next.reserves.filter{it!=old.reserves.find{r->r.id==it.id}}.forEach{dao.putReserve(it)}
     if(next.features!=old.features)next.features?.let{dao.putFeatures(it)}
     if(next.draft!=old.draft)next.draft?.let{saveDraft(b,it)}
+    syncTravel(b,review.activity.id)
     true
 }
 
@@ -58,4 +61,5 @@ suspend fun LedgerRepository.restoreActivity(bookId:String,activityId:String)=db
     val activity=requireNotNull(dao.activity(bookId,activityId)){"活动不存在 / シーンがありません"}
     require(activity.deletedAt!=null){"活动未在回收站 / シーンはごみ箱にありません"}
     dao.putActivity(activity.copy(deletedAt=null))
+    syncTravel(bookId,activityId)
 }

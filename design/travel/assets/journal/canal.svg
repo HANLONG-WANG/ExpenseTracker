@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 260" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+  <filter id="paint" x="-3%" y="-3%" width="106%" height="106%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".073" numOctaves="3" result="wash"/>
+    <feDisplacementMap in="SourceGraphic" in2="wash" scale="3.2" xChannelSelector="R" yChannelSelector="G" result="ink"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" result="paper"/>
+    <feColorMatrix values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .32"/>
+    <feComposite in2="ink" operator="atop"/>
+    <feBlend in2="ink" mode="overlay"/>
+  </filter>
+  <pattern id="snow" patternUnits="userSpaceOnUse" width="89" height="81">
+    <path stroke="#fffdf4" stroke-width="2.6" d="M22 17h.5M62 39h.2M46 70h.4M4 52h.1"/>
+    <path stroke="#fffefa" stroke-width="1.5" d="M11 35h.1M51 9h.2M79 29h.1M28 61h.1M74 64h.4M35 43h.3"/>
+  </pattern>
+
+  <linearGradient id="evening" x2="0" y2="1"><stop stop-color="#365b82"/><stop offset=".2" stop-color="#9897af"/><stop offset=".4" stop-color="#ffbf8c"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#ecac79"/><stop offset=".21" stop-color="#7894ac"/><stop offset="1" stop-color="#234366"/></linearGradient>
+  <radialGradient id="glow"><stop stop-color="#ffcb6b"/><stop offset="1" stop-color="#fba12d" stop-opacity="0"/></radialGradient>
+  <g id="store" stroke="#433f49" stroke-width="1.3">
+    <path fill="#a75b45" d="M0 0v-44l24-22 28 20v53Z"/>
+    <path fill="#74483e" d="M52 7v-53l50-9V16Z"/>
+    <path fill="#dfe9ee" d="M-4-43 24-70l42-9 42 25-58 11-26-19-22 21Z"/>
+    <path fill="none" stroke="#fdfdf5" stroke-width="4" d="m-4-44 28-26 42-7 36 21M49-46l54-10"/>
+    <path d="M5-40h41M0-6l93 14M28-56v10m-17 9v34m27-34V2M60-48V4m21-53V9" fill="none"/>
+    <path fill="#ffbe58" d="M16-34h17v30H16ZM3-31h6v15H3Zm37-1h7v16h-7Zm25-5h10v17H65Zm20-3h9v19h-9Z"/>
+    <path d="M24-34v30m-8-18h16m32-7h11m10-2h9" fill="none"/>
+    <ellipse cx="24" cy="-20" rx="28" ry="28" fill="url(#glow)" stroke="none" opacity=".57"/>
+  </g>
+  <g id="gas">
+    <path stroke="#233443" stroke-width="5" d="M0 0v-76m-5 73H6m-5-14v12"/>
+    <circle cy="-91" r="35" fill="url(#glow)"/>
+    <path fill="#ffdb75" stroke="#283947" stroke-width="2" d="M-10-99h20L6-78H-6Z"/>
+    <path fill="#304050" d="M-15-99 0-111l15 12ZM-6-77H7L0-72Z"/>
+    <path fill="none" stroke="#f9f5e8" stroke-width="3" d="M-13-102Q1-118 13-102M-3-95l1 12"/>
+  </g>
+</defs>
+<g filter="url(#paint)">
+  <path fill="url(#evening)" d="M-5-5h510v275H-5Z"/>
+  <path fill="#ffe9c9" opacity=".6" d="M23 53q103-18 144 0l76 8-98-5Zm186-27 45-8 151 6-92 4Z"/>
+  <path fill="#61748b" d="M0 102 51 65l40 14 29-5 37 6 21-10 20 8 36-16 38 12 30-8 57 14 51-29 93 40v52H0Z"/>
+  <path fill="#485675" d="M95 119V91h16v-8h20v15h17V80h7V63h4v18h9v12h11V81h20V70h6v18h20V76h7V62h11v19h40v43Z"/>
+  <path stroke="#f8c365" stroke-dasharray="3 7 2 4" stroke-width="3" d="M128 95h125m-135 9h126"/>
+  <path fill="url(#water)" d="M-4 112h511v155H-4Z"/>
+  <path fill="#243e58" opacity=".8" d="m230 131 230 24-22 8 40 19-68 4 21 11-43-1-67-28-41-12 15-2Z"/>
+  <g fill="none" stroke="#fdad49" stroke-width="3">
+    <path d="M202 121h11m-12 8h9m-3 6h12m-19 6h14m-1 8h15m-33 8h15m-4 8h12m-11 10h8M158 155h17m-15 6h15m-20 8h18m-10 8h12m-23 8h17m-26 4h17m-7 8h21m-28 11h22"/>
+    <path d="M290 150h20m-22 9h16m-9 8h13m-9 8h19m-8 12h7m40-22h14m-14 7h21m-20 6h19m-16 9h19m-15 10h17m-31 8h29m-14 11h23m-17 8h16m50-34h18m-20 9h11m-10 10h28m-36 13h19m-4 8h10m-28 11h22"/>
+  </g>
+  <path fill="none" stroke-width="2" stroke="#cfdee1" opacity=".7" d="M174 133h18m32 4h46m-38 9h18m4 8h22m-108 66h48m-32-25h55m13 13h51m-50 16h27m-33 15h59m10-44h36m-21 31h26M131 246h44m217-6h32m-180-75h31m-59 12h40"/>
+  <use href="#store" transform="translate(217 114) scale(.29)"/>
+  <use href="#store" transform="translate(244 119) scale(.53)"/>
+  <use href="#store" transform="translate(294 126) scale(.94)"/>
+  <use href="#store" transform="translate(384 140) scale(1.59)"/>
+  <path fill="#39445a" d="m212 112 294 44v30l-294-67Z"/>
+  <path fill="#f8f7ee" d="M208 112q54-3 148 13t149 21v18q-177-35-297-50Z"/>
+  <path fill="#6c8298" d="M-5 103q184-1 207 10-94 14-78 32t-30 61L-5 261Z"/>
+  <path fill="#eff3f1" d="M-5 104q141-3 201 10-121 8-113 40t-92 73Z"/>
+  <path fill="none" stroke="#2c465b" stroke-width="3" d="M-5 212q68-84 185-104m-185 63q88-55 188-65M42 141l1 35m39-55v27m42-37v15m23-17v11"/>
+  <use href="#gas" transform="translate(182 117) scale(.29)"/>
+  <use href="#gas" transform="translate(145 125) scale(.52)"/>
+  <use href="#gas" transform="translate(85 148) scale(.95)"/>
+  <use href="#gas" transform="translate(12 213) scale(1.65)"/>
+  <path fill="#fafbf4" d="M-4 181q56-30 108-41l7 9q-67 18-115 47Z"/>
+  <path fill="#cfdee6" d="M-7 205q43-38 110-45l-10 24L1 259H-7Z"/>
+  <path fill="url(#snow)" d="M0 0h500v260H0Z"/>
+</g>
+</svg>

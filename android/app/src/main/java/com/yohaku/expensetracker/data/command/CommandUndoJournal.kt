@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.command
 
 import android.database.Cursor
+import com.yohaku.expensetracker.data.travel.syncTravel
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.serialization.json.*
@@ -110,7 +111,10 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
     }
     // A batch can touch thousands of instances. Load relationship tables once per final-state
     // guard pass, not once per instance; CommandRun invalidates this cache on a state refresh.
-    private val relationRows by lazy {tables.values.filter{"bookId" in it.columns&&!it.name.startsWith("command_")&&!it.name.startsWith("cloud_")&&it.name!="revisions"&&it.name !in merchantHistoryTables&&it.name!="monthly_reviews"}.associate{it.name to readRows(it.name)}}
+    // Keep the v55 guard shape. Only this explicit ledger inventory can contain embedded references.
+    private val ledgerTables = (deleteOrder - "books" - "revisions") + listOf(
+        "file_blobs","csv_profiles","statement_local_undo","receipt_exports","balance_observations","statement_review_skips")
+    private val relationRows by lazy { ledgerTables.mapNotNull(tables::get).associate{it.name to readRows(it.name)} }
     fun planningRelations(type:String,id:String):JsonObject {
         val fields=when(type) {
             "activity"->setOf("activityId","activeActivityId")
@@ -128,7 +132,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
             is JsonPrimitive->value.isString&&value.content==id
             else->false
         }
-        for(t in tables.values.filter{"bookId" in it.columns&&!it.name.startsWith("command_")&&!it.name.startsWith("cloud_")&&it.name!="revisions"&&it.name !in merchantHistoryTables&&it.name!="monthly_reviews"}) {
+        for(t in ledgerTables.mapNotNull(tables::get)) {
             val columns=t.columns.filter{it in fields}
             val jsonColumns=t.columns.filter{it.endsWith("Json")||it=="json"}
             if(columns.isEmpty()&&jsonColumns.isEmpty())continue
@@ -217,7 +221,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         }
     }
     fun merchantConflicts(record:UndoRecord):List<UndoConflict> {
-        val relevant=setOf("merchants","events","event_merchants","settlements","entry_templates","recurrences","merchant_locations")
+        val relevant=setOf("travel_place_merchant","merchants","events","event_merchants","settlements","entry_templates","recurrences","merchant_locations")
         if(record.rows.none{it.table in relevant})return emptyList()
         val before=relevant.associateWith{table->readRows(table).associateBy{identity(table,it)}.toMutableMap()}
         val after=before.mapValues{(_,rows)->rows.toMutableMap()}
@@ -337,6 +341,16 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         UndoConflict(change.table,objectKey(change.table,change.after),"recoveryDeadline",JsonPrimitive("可恢复 / 復元可能"),JsonPrimitive("已超过恢复期限 / 復元期限切れ"))
     }+references(record.rows,allowRecorded=true)
 
+    // A claimed guest and a roster projection are not interchangeable. Pre-marker rows
+    // can only be inferred before any edit (or their first departure).
+    private fun derivedMember(row:JsonObject):Boolean {
+        val friend=row["friendId"]?.jsonPrimitive?.contentOrNull?:return false
+        val identity=row.getValue("identityKey").jsonPrimitive.content
+        val firstRevision=if(row.getValue("active").jsonPrimitive.int==1)1L else 2L
+        return row["kind"]==JsonPrimitive("FRIEND") && row["alias"]==JsonNull &&
+            (identity=="ROSTER:$friend" || identity=="FRIEND:$friend" && row["rev"]?.jsonPrimitive?.long==firstRevision)
+    }
+
     /** Same FK inventory as scopedReferenceCounts/accountUsage, augmented with embedded JSON.
      * A row changed by this batch is internal only because its exact final snapshot is checked above
      * and its pre-batch value is restored. Merely being in the same account never grants ownership. */
@@ -348,7 +362,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         val byId=created.mapNotNull{row->row.after["id"]?.jsonPrimitive?.content?.let{it to row}}.toMap()
         val foreignKeys=ledger.scopedForeignKeys().filter{it.parent in byTable}
         fun jsonColumn(name:String)=name.endsWith("Json")||name in setOf("json","encoded","sourceProof")
-        val sources=tables.values.filter{"bookId" in it.columns&&!it.name.startsWith("command_")&&!it.name.startsWith("cloud_")&&it.name!="revisions"&&it.name !in merchantHistoryTables&&
+        val sources=ledgerTables.mapNotNull(tables::get).filter{
             (it.columns.any(::jsonColumn)||it.columns.any{column->column.endsWith("Id")}||foreignKeys.any{fk->fk.table==it.name})}
         // History is never restored or scanned for snapshot IDs. Its real book FK still
         // prevents removing a book with later history (book lifecycle/purge owns that cleanup).
@@ -356,6 +370,19 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
         val names=names().toMutableMap()
         val conflicts=mutableListOf<UndoConflict>()
         val scopes=(listOf(bookId)+created.filter{it.table=="books"}.map{it.after.getValue("id").jsonPrimitive.content}).distinct()
+        // Travel data is not part of a legacy inverse. Only indexed, live reverse FKs block removal.
+        for(fk in foreignKeys.filter{it.table.startsWith("trip")||it.table.startsWith("travel_")}) {
+            for(target in byTable.getValue(fk.parent)) {
+                val where=fk.columns.keys.joinToString(" AND "){"`$it`=?"}
+                val args=fk.columns.values.map{target.after.getValue(it).jsonPrimitive.content}.toTypedArray()
+                for(row in readRows(fk.table,where,args)) {
+                    if(allowRecorded && fk.table=="trip_member" && fk.parent=="friends" && derivedMember(row))continue
+                    val label="旅行资料 / 旅の資料 · "+name(row,names)
+                    conflicts+=UndoConflict("externalReference",objectKey(target.table,target.after),fk.columns.keys.joinToString(),
+                        JsonNull,JsonPrimitive(label),UndoReference(fk.table,identity(fk.table,row),label,name(target.after,names)))
+                }
+            }
+        }
         for(table in sources+historyBookSources)for(row in readRows(table.name,"bookId IN ("+scopes.joinToString{ "?" }+")",scopes.toTypedArray())) {
             val sourceKey=identity(table.name,row)
             row["id"]?.jsonPrimitive?.content?.let{names[it]=name(row,names)}
@@ -436,12 +463,25 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
             else sql.execSQL("UPDATE `${change.table}` SET "+before.keys.joinToString{ "`$it`=?" }+" WHERE "+clause(change.key),arrayOf(*values(before),*values(change.key)))
             check(read(change)==before)
         }
+        val touchedTrips=mutableSetOf<String>()
+        for(change in rows.filter{it.table=="friends" && it.before==null}) {
+            val friend=change.after.getValue("id").jsonPrimitive.content
+            for(member in readRows("trip_member","bookId=? AND friendId=?",arrayOf(bookId,friend))) {
+                check(derivedMember(member))
+                touchedTrips+=member.getValue("activityId").jsonPrimitive.content
+                val pk=key("trip_member",member)
+                sql.execSQL("DELETE FROM trip_member WHERE "+clause(pk),values(pk))
+            }
+        }
         // The v3 journal owns the newly written audit rows too. Removing those owned rows restores
         // original event revisions and remembered-save order exactly, so restored refund/prediction
         // facts do not become spuriously stale. The original command and undo audit are retained.
         for(change in rows.filter{it.before==null}.sortedBy{deleteOrder.indexOf(it.table)})
             sql.execSQL("DELETE FROM `${change.table}` WHERE "+clause(change.key),values(change.key))
         check(rows.filter{it.before==null}.all{read(it)==null})
+        (touchedTrips+rows.changedActivities()).forEach { id->ledger.syncTravel(bookId,id) }
+        if(rows.any{it.table=="book_features"} && ledger.dao.features(bookId)?.activityMode!=true)
+            ledger.db.travelDao().resetHome(bookId)
         check(references(rows,allowRecorded=false).isEmpty()){"撤销后仍有残留引用 / 取消後に参照が残っています"}
         sql.query("PRAGMA foreign_key_check").use{check(!it.moveToFirst()){"撤销后存在无效关联 / 取消後に無効な参照があります"}}
         return accounts

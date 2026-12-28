@@ -342,6 +342,8 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             plan.steps.filter{it.command=="financialRequest.confirm"}.mapNotNull{it.input["sourceBatchId"]?.jsonPrimitive?.contentOrNull}+
             record?.rows.orEmpty().filter{it.table=="statement_batches"}.map{it.after.getValue("id").jsonPrimitive.content}
         val journal=CommandUndoJournal(ledger,plan.book_id,componentBatches)
+        val travelBefore=if(record!=null || plan.steps.any{it.command.startsWith("activity")})
+            db.travelDao().observeTrips(plan.book_id).first().associateBy{it.activityId} else emptyMap()
         val beforeRows=journal.snapshot()
         val touchedRows=mutableListOf<UndoRowChange>()
         for((index,step) in plan.steps.withIndex()) {
@@ -372,7 +374,8 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
                     ObjectEffect("statementValidity","${row.accountId}:${row.from}",facts(!change.validAfter),facts(change.validAfter))
                 }
             }else emptyList()
-            val effect=run.finishLedgerEffect(normalized,rawEffect.copy(objects=rawEffect.objects+declarationEffects),stepChanges,referenceBasis)
+            val travel=ledger.travelRequirements(plan.book_id,step.id,stepChanges)
+            val effect=run.finishLedgerEffect(normalized,rawEffect.copy(requirements=rawEffect.requirements+travel,objects=rawEffect.objects+declarationEffects),stepChanges,referenceBasis)
             review?.bindVersions(step.id,stepChanges+referenceBasis)
             if(isBatchStep)try {
                 requireNotNull(review).add(normalized,effect,before,run.state(),batches,
@@ -390,6 +393,13 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
                 plan.steps.drop(index+1).forEach{pending->steps+=pending;effects+=StepEffect(pending.id,pending.command,emptyList(),emptyList(),missing=listOf("previousStep.incomplete"))}
                 break
             }
+        }
+        // A command plan is one committed change, even when several steps edit the same roster.
+        for(id in touchedRows.changedActivities()){
+            val original=travelBefore[id]?:continue
+            val current=db.travelDao().trip(plan.book_id,id)?:continue
+            if(current.revision>original.revision+1)db.travelDao().save(current.copy(
+                revision=original.revision+1,planRev=minOf(current.planRev,original.planRev+1)))
         }
         val unknown=(effects.flatMap{it.missing}+effects.flatMap{it.objects}.flatMap{effect->
             if(effect.type=="unknownRuleFields")effect.after.jsonArray.map{it.jsonPrimitive.content}

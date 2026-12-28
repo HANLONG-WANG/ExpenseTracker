@@ -1,5 +1,15 @@
 # 余量：HTML → 安卓 UI 实现与验收对照
 
+旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android A 批对照与模拟器截图见[实施记录](plans/travel-batch-a.md)。
+
+| 原稿 | Android 实现与入口 |
+| --- | --- |
+| life、create、acOrdinary | ActivityScreens 与 ActivityForms，生活页创建或已有活动菜单开启，个人地点库与朋友并列 |
+| overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程和地图在有实际功能时再开放 |
+| money | 费用复用 ActivityDetail、原记账和互请表单，按本人实付展示 |
+| library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线搜索与落针属 T10 |
+| import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。提取和旅行包属后续批次 |
+
 **1.0.1（2026-12-12）** 批次和扣款页复用 ReviewComparison、ReviewWarning，手账采用双行与文字印记，杂志采用分栏和细线，日常小物采用圆角卡。OpeningCheckPanel 和 OpeningCorrectionSheet 从批次或整期凭据进入。StatementPeriodWorkspace 的更多菜单容纳首页提醒和转账、还款两端。详情与预览使用结账日、扣款日和可定位的原件行号。 最新交互以[流水核对与还款修正](plans/jcb-recon-fix-plan.md)为准。
 
 更新：2026-11-05。一次付规模化与页签外观修正的默认回归、三主题中日文视觉及真实备份查看已验收，见下方增量。金融账户阶段 1–5 已通过复核，第 8.3 节整合验证及风险见[金融 UI 计划](plans/financial-account-ui-plan.md#83-最终整合验证)；阶段 2 已实现计划分层、新建引导与合同候选，阶段 3 已实现就地还款和简化录入，阶段 4 接入复杂金融全屏流程、变化摘要与差异，阶段 5 收口历史撤销、额度关系、时间及术语；流程、标签与测试入口见下方增量及 README。当前：云端办理阶段1–8已验收，阶段8为审计/协议/工具，未改UI；当前覆盖见文末与[审计表](plans/cloud-command-coverage.md)。历史状态：阶段A–C P01–P18涉及范围已实施、对照并交付APK。阶段C当前结论见文末C32与[阶段C状态](../android/verification/phase-c-status.md)；UI24本轮仅含重要事项基础，系统通知/设置按P21继续，UI01–UI27其余后续业务仍按阶段D/E完成。历史待验说明保留当时状态。

@@ -14,8 +14,38 @@
     <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" tools:node="merge">
       <meta-data android:name="androidx.work.WorkManagerInitializer" android:value="androidx.startup" tools:node="remove"/>
     </provider>
-    <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">
+    <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true" android:windowSoftInputMode="adjustResize">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <action android:name="android.intent.action.SEND_MULTIPLE"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="image/*"/>
+        <data android:mimeType="application/pdf"/>
+        <data android:mimeType="text/plain"/>
+        <data android:mimeType="text/calendar"/>
+        <data android:mimeType="text/csv"/>
+        <data android:mimeType="application/vnd.ms-excel"/>
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+        <data android:mimeType="application/vnd.yohaku.backup"/>
+        <data android:mimeType="application/vnd.yohaku.trip"/>
+        <data android:mimeType="application/octet-stream"/>
+        <data android:mimeType="*/*"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="content"/>
+        <data android:mimeType="image/*"/>
+        <data android:mimeType="application/pdf"/>
+        <data android:mimeType="text/plain"/>
+        <data android:mimeType="text/calendar"/>
+        <data android:mimeType="text/csv"/>
+        <data android:mimeType="application/vnd.ms-excel"/>
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+        <data android:mimeType="application/vnd.yohaku.backup"/>
+        <data android:mimeType="application/vnd.yohaku.trip"/>
+      </intent-filter>
     </activity>
     <activity android:name=".platform.desktop.WidgetConfigurationActivity" android:exported="true" android:label="@string/widget_label">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/></intent-filter>

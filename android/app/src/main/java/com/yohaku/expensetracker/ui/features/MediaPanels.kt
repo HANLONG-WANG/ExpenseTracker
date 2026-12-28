@@ -284,7 +284,9 @@ internal suspend fun decodeMedia(repository:LedgerRepository,file:FileBlobEntity
             val physical=repository.mediaFile(file);check(physical.isFile){"附件文件缺失 / 添付ファイルがありません"}
             val uri=FileProvider.getUriForFile(context,context.packageName+".files",physical,file.originalName).buildUpon().appendQueryParameter("mime",file.mime).build()
             val intent=Intent(Intent.ACTION_VIEW).setDataAndType(uri,file.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply{clipData=ClipData.newRawUri(file.originalName,uri)}
-            context.startActivity(intent)
+            val chooser=Intent.createChooser(intent,null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                arrayOf(android.content.ComponentName(context,com.yohaku.expensetracker.MainActivity::class.java)))
+            context.startActivity(chooser)
         }catch(_:ActivityNotFoundException){failure="没有可以打开此格式的应用 / この形式を開くアプリがありません"}catch(e:Exception){failure=e.message?:"无法打开附件 / 添付を開けません"}
     }
     val image=file.mime.startsWith("image/");val audio=file.mime.startsWith("audio/")

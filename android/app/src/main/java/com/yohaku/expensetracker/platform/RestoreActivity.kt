@@ -49,7 +49,7 @@ class RestoreActivity:ComponentActivity() {
                         try {
                             val manifest=BackupArchive.json.decodeFromString<BackupManifest>(File(stage,"manifest.json").readText())
                             // Recheck the private staging bytes immediately before destructive work.
-                            runBlocking {prepareRestore(this@RestoreActivity,stage,manifest)}
+                            runBlocking {prepareRestore(this@RestoreActivity,stage,manifest,accepted=intent.getStringExtra("missingReview"))}
                             RestoreFiles.replace(RestoreFiles.layout(this@RestoreActivity),stage)
                         }finally{stage.deleteRecursively()}
                     }

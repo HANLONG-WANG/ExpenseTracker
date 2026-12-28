@@ -1,11 +1,14 @@
 package com.yohaku.expensetracker.ui.features
 
+import com.yohaku.expensetracker.R
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
+import com.yohaku.expensetracker.ui.features.travel.*
+import com.yohaku.expensetracker.data.travel.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -30,10 +33,13 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     return ActivitySummary(a.name,a.startDate,a.endDate,Money(currency,activitySpent(a.id)),a.budgetMinor?.let{Money(currency,it)},a.excludeMonthly,a.ended,a.deletedAt!=null)
 }
 
-@Composable internal fun ActivityScreen(s:BookSnapshot,activityId:String?,vm:AppViewModel,pages:SaveableStateHolder,reviews:MutableMap<String,FormReview>,foreground:Boolean,onExpense:(String,String?)->Unit,onRecord:(EventEntity)->Unit) {
+@Composable internal fun ActivityScreen(s:BookSnapshot,activityId:String?,vm:AppViewModel,pages:SaveableStateHolder,reviews:MutableMap<String,FormReview>,foreground:Boolean,trips:List<Trip>,tab:String,select:(String)->Unit,adding:Boolean,added:()->Unit,onExpense:(String,String?)->Unit,onRecord:(EventEntity)->Unit) {
     val activity=activityId?.let{id->s.activities.find{it.id==id}}
     if(activityId!=null&&activity==null) {
-        LaunchedEffect(activityId){vm.returnToRoute("life")}
+        LaunchedEffect(s.book.id,activityId) {
+            // The write can finish before the observed ledger graph emits its new activity.
+            if(vm.repository.dao.activity(s.book.id,activityId)==null)vm.returnToRoute("life")
+        }
         return
     }
     // Desktop and reminder intents can remove the whole page, even when an editor is open.
@@ -56,9 +62,10 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
             }
         }
         if(activity==null) {
-            ActivityList(s,vm){stack.value=listOf("create")}
+            ActivityList(s,vm,trips){stack.value=listOf("create")}
             if(current=="create"&&ready&&foreground)ActivityEditor(s,null,vm,{stack.value=emptyList()},review)
-        }else ActivityDetail(s,activity,vm,foreground,stack,review,onExpense,onRecord)
+        }else ActivityDetail(s,activity,vm,foreground,stack,review,onExpense,onRecord,
+            trips.find{it.activityId==activity.id},tab,select,adding,added)
     }
 }
 
@@ -69,7 +76,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     }
 }
 
-@Composable private fun ActivityList(s:BookSnapshot,vm:AppViewModel,onCreate:()->Unit) {
+@Composable private fun ActivityList(s:BookSnapshot,vm:AppViewModel,trips:List<Trip>,onCreate:()->Unit) {
     val today by vm.today.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val enabled=s.features?.activityMode==true
@@ -93,12 +100,20 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val running=shown.filter{!it.ended}
     val main=running.firstOrNull{today.toString() in it.startDate..it.endDate}?:running.lastOrNull{it.startDate>today.toString()}?:running.firstOrNull()
     if(shown.isEmpty())YEmpty(word("还没有活动","シーンはまだありません"),{create()},createLabel,actionTag="activity-create")
-    else if(main!=null)ActivityCard(s.activitySummary(main),{vm.navigate("life/"+main.id)},Modifier.testTag("activity-open-${main.id}"))
+    else if(main!=null&&enabled&&trips.any{it.activityId==main.id&&it.enabled}) {
+        TripCover(main,trips.single{it.activityId==main.id},vm,Modifier.testTag("activity-open-${main.id}")){vm.navigate("life/"+main.id)}
+    }else if(main!=null)ActivityCard(s.activitySummary(main),{vm.navigate("life/"+main.id)},Modifier.testTag("activity-open-${main.id}"))
     fun open(a:ActivityEntity)=vm.navigate("life/"+a.id)
-    running.filter{it!=main}.let{others->if(others.isNotEmpty())YList{others.forEach{ActivityRow(s.activitySummary(it),{open(it)},Modifier.testTag("activity-open-${it.id}"))}}}
+    @Composable fun compact(a:ActivityEntity) {
+        val trip=trips.find{it.activityId==a.id&&it.enabled&&enabled}
+        val tag=Modifier.testTag("activity-open-${a.id}")
+        if(trip==null)ActivityRow(s.activitySummary(a),{open(a)},tag)
+        else YListRow(a.name,tag,value=tripStage(a,trip,vm),note=a.startDate+" — "+a.endDate,onClick={open(a)})
+    }
+    running.filter{it!=main}.let{others->if(others.isNotEmpty())YList{others.forEach{compact(it)}}}
     val ended=shown.filter{it.ended}
     if(ended.isNotEmpty())YDisclosure(word("已结束","終了したシーン"),endedOpen,{endedOpen=!endedOpen},summary=ended.size.toString(),toggleTag="activity-ended") {
-        ended.forEach{ActivityRow(s.activitySummary(it),{open(it)},Modifier.testTag("activity-open-${it.id}"))}
+        ended.forEach{compact(it)}
     }
     val deleted=s.activities.filter{it.deletedAt!=null}.sortedByDescending{it.deletedAt}
     if(deleted.isNotEmpty())YDisclosure(word("已删除的活动","削除したシーン"),deletedOpen,{deletedOpen=!deletedOpen},summary=deleted.size.toString(),toggleTag="activity-deleted") {
@@ -109,12 +124,14 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
         }
     }
     YList(Modifier.padding(top=14.dp)) {
+        YListRow(travelText(R.string.travel_library),Modifier.testTag("life-library"),onClick={vm.navigate("places/"+s.book.id)})
         val count=s.friends.count{it.active}
         YListRow(word("朋友","友達"),Modifier.testTag("life-friends"),value=if(count==0)"" else word("$count 人","$count 人"),onClick={vm.navigate("friends")})
     }
 }
 
-@Composable private fun ActivityDetail(s:BookSnapshot,activity:ActivityEntity,vm:AppViewModel,foreground:Boolean,dialogStack:MutableState<List<String>>,review:FormReview,onExpense:(String,String?)->Unit,onRecord:(EventEntity)->Unit) {
+@Composable private fun ActivityDetail(s:BookSnapshot,activity:ActivityEntity,vm:AppViewModel,foreground:Boolean,dialogStack:MutableState<List<String>>,review:FormReview,onExpense:(String,String?)->Unit,onRecord:(EventEntity)->Unit,
+    trip:Trip?,tab:String,select:(String)->Unit,adding:Boolean,added:()->Unit) {
     val t=LocalYohaku.current
     val busy by vm.busy.collectAsStateWithLifecycle()
     val requestedFriend by vm.openActivityFriend.collectAsStateWithLifecycle()
@@ -139,20 +156,42 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val deleted=activity.deletedAt!=null
     val enabled=s.features?.activityMode==true&&!deleted
     val recording=s.features?.activeActivityId==activity.id
+    val traveling=enabled && trip?.enabled==true
+    val overview=traveling && tab=="overview"
     YPageHeader(activity.name) {
         if(deleted)YLink(word("恢复","復元"),{if(!busy)vm.execute{vm.repository.restoreActivity(s.book.id,activity.id);vm.haptic(Haptic.Restored)}},Modifier.testTag("restore-activity-${activity.id}"))
         else YMenuButton(word("${activity.name}的更多操作","${activity.name}のその他の操作"),buildList {
             if(enabled)add(YMenuItem(word("编辑","編集"),"activity-edit"){open("edit")})
             if(enabled&&!activity.ended)add(if(recording)YMenuItem(word("不再默认记入这里","ここへの自動記録をやめる"),"activity-record-stop"){vm.haptic(Haptic.ToggleOff);vm.execute{vm.repository.setActivityMode(s.book.id,true)}}
                 else YMenuItem(word("新支出默认记入这里","新しい支出をここに記録"),"activity-record-here"){vm.haptic(Haptic.ToggleOn);vm.execute{vm.repository.setActivityMode(s.book.id,true,activity.id)}})
+            if(enabled)add(YMenuItem(when(trip?.enabled){
+                true->travelText(R.string.travel_settings)
+                false->travelText(R.string.travel_reopen)
+                null->travelText(R.string.travel_enable)
+            },"trip-settings"){open("travel")})
+            if(traveling)add(YMenuItem(travelText(R.string.travel_import),"trip-import"){open("files")})
+            if(traveling)add(YMenuItem(travelText(R.string.travel_close),"trip-close"){open("close-trip")})
+            if(enabled&&trip!=null)add(YMenuItem(travelText(R.string.travel_purge),"trip-purge",danger=true){open("purge-trip")})
             if(enabled&&!activity.ended)add(YMenuItem(word("结束活动","シーンを終了"),"activity-end",danger=true){open("end")})
             add(YMenuItem(word("删除活动","シーンを削除"),"activity-delete-preview",danger=true){open("delete")})
         },Modifier.testTag("activity-more"))
     }
+    if(overview)TripOverview(s,activity,trip!!,vm,{open("travel")},{select("fees")})
+    else {
+    if(traveling)YText(basisName("PAID"),t.type.section,Modifier.testTag("trip-paid"))
     if(deleted)YText(word("已删除 · 消费已归入日常","削除済み・支出は日常に計上"),t.type.label,color=t.warm) else ActivityModeLines(s,vm)
     ActivityCover(s.activitySummary(activity),if(enabled)({open("edit")}) else null)
+    }
     val members=s.participants.filter{it.activityId==activity.id}.map{it.friendId}
-    if(enabled)YActionRow {
+    if(adding && traveling && foreground)YSheet(word("添加","追加"),added) {
+        TravelDaySelector(activity)
+        YListRow(if(activity.ended)word("补记一笔","あとから記録")else word("记一笔","記録"),Modifier.testTag("trip-entry"),onClick={added();onExpense(activity.id,null)})
+        if(members.isNotEmpty())YListRow(word("朋友付的","友達が支払い"),onClick={added();open("treat")})
+        YListRow(word("收藏地点","場所を保存"),onClick={added();vm.navigate("places/"+s.book.id+"/"+trip!!.activityId)})
+        YListRow(travelText(R.string.travel_import),onClick={added();open("files")})
+        YListRow(word("添加同行朋友","同行する友達を追加"),onClick={added();open("friends")})
+    }
+    if(enabled&&!overview)YActionRow {
         YButton(if(activity.ended)word("补记一笔","あとから記録") else word("记入本活动","このシーンに記録"),{onExpense(activity.id,null)},Modifier.testTag("activity-record"),primary=true,enabled=enabled)
         if(members.isNotEmpty())YButton(word("朋友付的","友達が支払い"),{open("treat")},Modifier.testTag("activity-other-paid"),enabled=enabled)
     }
@@ -162,7 +201,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val days=(expenses.map{it.date to it}+treats.map{it.date to it}).sortedByDescending{it.first}
     val count=word("${days.size} 笔","${days.size} 件")
     val previewCount=3
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+    if(!overview)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         YText(word("消费","支出"),t.type.section,Modifier.semantics{heading()})
         YText(count,t.type.label,Modifier.weight(1f),color=t.muted)
         if(days.size==1)YText(days.single().first.replace('-','.'),t.type.label,number=true,color=if(t.id=="journal")t.accent else t.muted)
@@ -185,9 +224,9 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
             }
         }
     }
-    if(days.isEmpty())YEmpty(word("还没有消费","支出はまだありません"),inline=true) else records(false)
+    if(!overview)if(days.isEmpty())YEmpty(word("还没有消费","支出はまだありません"),inline=true) else records(false)
     val removedTreats=s.treats.filter{it.activityId==activity.id&&it.eventId==null&&it.deletedAt!=null}.sortedByDescending{it.deletedAt}
-    if(removedTreats.isNotEmpty()&&!deleted)YDisclosure(word("已删除的互请","削除したごちそう"),treatsOpen,{treatsOpen=!treatsOpen},summary=removedTreats.size.toString(),toggleTag="activity-removed-treats") {
+    if(!overview&&removedTreats.isNotEmpty()&&!deleted)YDisclosure(word("已删除的互请","削除したごちそう"),treatsOpen,{treatsOpen=!treatsOpen},summary=removedTreats.size.toString(),toggleTag="activity-removed-treats") {
         YList {
             removedTreats.forEach{treat->YListRow(s.treatDisplayName(treat).ifBlank{word("未命名","名前なし")},dim=true,value=Money(Currency.valueOf(treat.currency),treat.amountMinor).display(),note=treat.date+" · "+s.payerLabel(treat),trailing=if(enabled)({
                 YLink(word("恢复","復元"),{if(!busy)vm.execute{vm.repository.restoreOtherTreat(s.book.id,treat.id);vm.haptic(Haptic.Restored)}},Modifier.testTag("restore-treat-${treat.id}"))
@@ -196,7 +235,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     }
 
     val balances=s.friendBalances(activity.id)
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")9.dp else 6.dp)) {
+    if(!overview)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(if(t.id=="magazine")9.dp else 6.dp)) {
         if(!deleted) {
             val budgets=s.activityBudgets.filter{it.activityId==activity.id}.associateBy{it.categoryId}
             val categories=orderedActivityCategories(s.categories).filter{it.id in budgets}
@@ -255,7 +294,11 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     dialogs.SaveableStateProvider(sheet) {
         when(action) {
             "records"->YSheet(word("全部消费","すべての支出")+" · "+count,close){records(true)}
-            "edit"->ActivityEditor(s,activity,vm,close,review)
+            "files"->if(traveling)TripFileSheet(trip!!,vm,close)
+            "travel"->TripDialog(s,activity,vm,TripAction.SAVE,close)
+            "close-trip"->TripDialog(s,activity,vm,TripAction.CLOSE,close)
+            "purge-trip"->TripDialog(s,activity,vm,TripAction.PURGE,close)
+            "edit"->ActivityEditor(s,activity,vm,close,review,trip=trip)
             "category"->ActivityEditor(s,activity,vm,close,review,categoryOnly=true,initialCategory=id.ifEmpty{null})
             "end"->ActivityEndSheet(s,activity,vm,close)
             "delete"->ActivityDeletionSheet(activity,vm,close){stack=emptyList();vm.returnToRoute("life")}

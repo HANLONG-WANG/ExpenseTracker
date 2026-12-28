@@ -9,12 +9,14 @@ import java.time.Duration
 const val RECOVERY_DAYS=30L
 val recoveryDuration:Duration=Duration.ofDays(RECOVERY_DAYS)
 enum class BookOperation { ARCHIVE,UNARCHIVE,TRASH,RESTORE,PURGE }
-data class BookScope(val book:BookEntity,val accounts:Int,val records:Int,val files:Int,val financialPlans:Int,val statements:Int)
+data class BookScope(val book:BookEntity,val accounts:Int,val records:Int,val files:Int,val financialPlans:Int,val statements:Int,val trips:Int=0,val places:Int=0,val travelAssets:Int=0)
 data class BookLifecycleReview(val scope:BookScope,val operation:BookOperation)
 
 suspend fun LedgerRepository.bookScope(bookId:String):BookScope {
     val overview=dao.bookOverviews().first().firstOrNull{it.book.id==bookId}?:error("账本不存在 / 帳簿がありません")
-    return BookScope(overview.book,overview.accountCount,overview.recordCount,overview.fileCount,overview.financialPlanCount,overview.statementCount)
+    val counts=db.placeDao().bookCounts(bookId)
+    return BookScope(overview.book,overview.accountCount,overview.recordCount,overview.fileCount,overview.financialPlanCount,
+        overview.statementCount,counts.trips,counts.places,counts.assets)
 }
 suspend fun LedgerRepository.previewBookOperation(bookId:String,operation:BookOperation):BookLifecycleReview=db.withTransaction {
     val scope=bookScope(bookId);val book=scope.book
@@ -57,6 +59,10 @@ internal fun LedgerRepository.purgeWholeBook(bookId:String) {
     val sql=db.openHelper.writableDatabase
     check(sql.inTransaction())
     sql.execSQL("PRAGMA defer_foreign_keys=ON")
+    // Travel owns the links. Ledger records and shared blobs are deleted only with the whole book.
+    sql.execSQL("DELETE FROM trip WHERE bookId=?",arrayOf(bookId))
+    sql.execSQL("DELETE FROM travel_asset WHERE bookId=?",arrayOf(bookId))
+    sql.execSQL("DELETE FROM travel_place WHERE bookId=?",arrayOf(bookId))
     // Historical snapshots outlive merchants/events, but never their whole ledger.
     sql.execSQL("DELETE FROM merchant_operation_impacts WHERE bookId=?",arrayOf(bookId))
     sql.execSQL("DELETE FROM merchant_operations WHERE bookId=?",arrayOf(bookId))

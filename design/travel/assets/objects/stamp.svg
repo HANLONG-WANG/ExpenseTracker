@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 130" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<clipPath id="rim"><circle cx="65" cy="64" r="45.5"/></clipPath>
+<linearGradient id="snow" x2="0.28" y2="1"><stop stop-color="#fffef5"/><stop offset=".62" stop-color="#eef8fa"/><stop offset="1" stop-color="#bed8e4"/></linearGradient>
+<linearGradient id="pine" x2="0.28" y2="1"><stop stop-color="#85b9a1"/><stop offset=".62" stop-color="#438782"/><stop offset="1" stop-color="#225a5c"/></linearGradient>
+<linearGradient id="lit" x2="0.28" y2="1"><stop stop-color="#fff8be"/><stop offset=".62" stop-color="#ffcb67"/><stop offset="1" stop-color="#ee8740"/></linearGradient>
+<linearGradient id="steel" x2="0.28" y2="1"><stop stop-color="#f8e5b7"/><stop offset=".62" stop-color="#c49962"/><stop offset="1" stop-color="#82563a"/></linearGradient>
+<g id="peak">
+ <path d="M-87 69Q-59 46-48 30L-25 5Q-18-2-9-1L11 0Q19 0 27 12Q51 46 84 63Z" fill="url(#slope)"/>
+ <path d="M-7 2L14 1Q25 4 35 24L60 51 28 41 17 26 8 34Z" fill="#6999b0" opacity=".63"/>
+ <path d="M-55 39L-25 5Q-18-2-9-1L11 0Q19 0 27 12L48 38 28 26 25 31 10 16 14 31 4 26-1 41-6 21-21 36-17 21-40 37-37 29Z" fill="url(#snow)"/>
+ <path d="m-14 7 9-3 14 2-11 1" stroke="#cbe6ef" stroke-width="2"/>
+</g>
+<linearGradient id="slope" x2=".9" y2=".5"><stop stop-color="#daeaf0"/><stop offset="1" stop-color="#8eb3c9"/></linearGradient>
+<g id="fir">
+ <ellipse cx="5" cy="1" rx="18" ry="3" fill="#567a85" opacity=".22"/>
+ <rect x="-2.4" y="-10" width="5" height="11" rx="2" fill="#8a583a"/>
+ <path d="M-15-8Q-5-32 0-37Q5-32 15-8C16 1-17 0-15-8" fill="url(#pine)"/>
+ <path d="M-15-11Q-3-40 0-39Q4-38 15-11Q14-7 9-9Q6-6 0-8Q-5-6-8-10Q-13-7-15-11" fill="url(#snow)"/>
+ <path d="M-12-19Q-2-45 0-45Q3-44 12-19C12-12-13-12-12-19" fill="url(#pine)"/>
+ <path d="M-12-22Q-2-47 0-47Q3-46 12-22Q10-18 6-20Q1-16-5-20Q-10-18-12-22" fill="url(#snow)"/>
+ <path d="M-8-30Q-2-48 0-48Q2-48 8-30C9-25-9-25-8-30" fill="url(#pine)"/>
+ <path d="M-8-34Q-2-51 0-51Q2-51 8-34Q8-31 4-33Q0-29-4-33Q-9-31-8-34" fill="url(#snow)"/>
+</g>
+</defs>
+<g transform="rotate(9 65 65)">
+ <circle cx="65" cy="68" r="59" fill="#a46033"/>
+ <circle cx="65" cy="64" r="59" fill="url(#steel)" stroke="#a26035"/>
+ <circle cx="65" cy="64" r="53" stroke="#f8da97" stroke-dasharray="1 5" stroke-width="3"/>
+ <circle cx="65" cy="64" r="47" fill="url(#pine)" stroke="#945530" stroke-width="3"/>
+ <circle cx="87" cy="49" r="12" fill="url(#lit)"/>
+ <g clip-path="url(#rim)"><use href="#peak" transform="translate(56 44) scale(.48 .56)"/></g>
+ <path d="M24 80Q50 72 106 80Q97 98 65 96Q42 96 24 80" fill="url(#snow)"/>
+ <use href="#fir" transform="translate(89 84) scale(.58)"/>
+ <use href="#fir" transform="translate(34 85) scale(.54)"/>
+ <path d="M44 95Q62 100 85 95" stroke="#ffc969" stroke-width="3"/>
+ <path d="M55 28V37M51 30L59 35M51 35L59 30M73 29V34M70 32H76" stroke="#fff9de" stroke-width="2"/>
+</g>
+</svg>

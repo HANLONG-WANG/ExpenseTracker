@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 152" fill="none">
+  <defs>
+    <clipPath id="lake"><path d="M18 19h228v86H18z"/></clipPath>
+    <pattern id="shade" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <path d="M0 0V4" stroke="#59796a" stroke-width="1.3"/>
+    </pattern>
+    <g id="fir" stroke="#345341" stroke-width="1.1">
+      <path d="M0 0v44M0 4l-4 7 4-2 5 3M0 9l-6 9 6-3 6 2M0 15l-8 10 8-3 8 3M0 20l-10 12 10-3 10 3M0 26l-11 13 11-4 12 5" fill="#d6e1d5"/>
+    </g>
+  </defs>
+  <path fill="#e5ebdf" d="M132 12a91 91 0 0 1 91 91H41a91 91 0 0 1 91-91"/>
+  <circle fill="#cc6e43" cx="170" cy="46" r="16"/>
+  <g stroke="#4a6857" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">
+    <g clip-path="url(#lake)">
+      <path d="M12 88l36-18 14 2 24-13 19 6 21 10 58-14 9-6 27 12 30 22v18H12" fill="#b9cdbc"/>
+      <path d="M21 96q52-16 90-53l7-2 5-6 9 1 11 10q21 21 70 42l25 18H23Z" fill="#f8f8f0"/>
+      <path fill="url(#shade)" stroke="none" d="M125 39l-1 32 7-17 6 18 3-12 20 23-9-19 24 17 33 8-62-39-13-12z"/>
+      <path d="M117 49l-15 19 11-8-7 13m14-25-2 8m19-7 9 13m-18 1 1 9" stroke-width=".8"/>
+      <path d="M15 78q29-3 58 4t63 20q39-27 88-22l31 22H15Z" fill="#72907e"/>
+      <path d="M45 91q45-6 76 10m43-1 47-9m-33 5 48-2" stroke="#f7f7ef"/>
+      <use href="#fir" transform="translate(33 51) scale(1.25)"/>
+      <use href="#fir" transform="translate(49 67) scale(.85)"/>
+      <use href="#fir" transform="translate(63 80) scale(.58)"/>
+      <use href="#fir" transform="translate(224 62)"/>
+      <use href="#fir" transform="translate(213 79) scale(.62)"/>
+      <use href="#fir" transform="translate(237 72) scale(.8)"/>
+      <path d="M18 99q22-4 74 2l27 4H18m228-7q-35-1-67 7h67" fill="#f7f7ef"/>
+    </g>
+    <path d="M15 105h234m-217 6h25m5 0h22m69 1h68m-119 6h43m-129-1h20m13 5h32m92-2h64m-88 7h43m-99 4h42m16 5h15M85 39q6-2 10 2 2-5 7-5m-31-8q5-1 8 3 3-4 7-4" />
+    <path fill="#f7f7ef" d="M109 112h48l-8 5h-34zM133 109V78l-18 31zm3-24 12 24h-12z"/>
+    <path d="M133 78v-6l11 3z" fill="#bf5b36" stroke="none"/>
+  </g>
+</svg>

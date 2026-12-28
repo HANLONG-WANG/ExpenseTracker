@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.command.undoMedia
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
@@ -58,7 +59,8 @@ suspend fun LedgerRepository.previewEntryLifecycle(bookId:String,eventId:String?
         val keptFiles=s.attachments.filter{it.eventId !in ids}.map{it.fileId}+
             s.receiptImages.filter{it.receiptId in keptReceipts}.map{it.fileId}+
             s.stagedMedia.filter{it.sessionId!=editingDraft?.mediaSession}.map{it.fileId}
-        (affectedFiles-keptFiles.toSet()).size
+        val detached=affectedFiles-keptFiles.toSet()
+        (detached-undoMedia(bookId,detached)).count{!dao.travelFileReferenced(bookId,it)}
     }else affectedFiles.size
     val drafts=(if(draft?.let{json.decodeFromString<EntryDraft>(it.json).id in ids}==true)1 else 0)+financialDrafts.count{json.decodeFromString<FinancialDraftContext>(it.contextJson).targetId in ids}
     EntryLifecycleReview(state,decisions,batches,draft,financialDrafts,operation,event,events,impacts,categoryImpacts,fileCount,
@@ -85,6 +87,8 @@ private fun LedgerRepository.validateRestoredRepayments(restored:BookSnapshot,fi
 suspend fun LedgerRepository.commitEntryLifecycle(review:EntryLifecycleReview):Boolean=db.withTransaction {
     val b=review.before.ledger.book.id
     if(financialReviewState(b)!=review.before||db.fileWorkflowDao().decisions(b).first()!=review.decisions||db.fileWorkflowDao().statements(b).first()!=review.statementBatches||dao.storedDraft(b)!=review.draft||db.financialDao().bookDrafts(b)!=review.financialDrafts)return@withTransaction false
+    if(review.operation in setOf(EntryLifecycleOperation.PURGE,EntryLifecycleOperation.EMPTY) &&
+        previewEntryLifecycle(b,review.event?.id,review.operation).fileCount!=review.fileCount)return@withTransaction false
     val ids=review.events.map{it.id}.toSet()
     when(review.operation) {
         EntryLifecycleOperation.TRASH->{

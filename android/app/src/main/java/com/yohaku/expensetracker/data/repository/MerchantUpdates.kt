@@ -164,7 +164,16 @@ fun BookSnapshot.prepareMerchantOperation(input:MerchantOperationInput):Prepared
         op==MerchantOperationType.MERGE->l.copy(merchantId=target!!.id)
         else->null
     }}+saved
-    val after=copy(merchants=finalMerchants,events=nextEvents,eventMerchants=nextLinks,templates=nextTemplates,recurrences=nextRules,
+    val links=placeMerchants.mapNotNull{link->
+        when {
+            link.merchantId!=removed->link
+            op!=MerchantOperationType.MERGE->null
+            link.locationId!=null->link.copy(merchantId=nextLocations.single{it.id==link.locationId}.merchantId)
+            placeMerchants.any{it.placeId==link.placeId && it.merchantId==target!!.id && it.locationId==null}->null
+            else->link.copy(merchantId=target!!.id,matchKey="M:"+target.id)
+        }
+    }
+    val after=copy(placeMerchants=links,merchants=finalMerchants,events=nextEvents,eventMerchants=nextLinks,templates=nextTemplates,recurrences=nextRules,
         draft=versionedDraft,merchantLocations=nextLocations,eventPlaces=eventPlaces.filter{it.eventId !in handled})
     val savedIds=saved.mapTo(hashSetOf()){it.id}
     fun BookSnapshot.states():List<MerchantObjectState> = buildList {
@@ -224,6 +233,12 @@ suspend fun LedgerRepository.previewMerchantOperation(bookId:String,input:Mercha
 suspend fun LedgerRepository.commitMerchantOperation(prepared:PreparedMerchantOperation,context:MerchantHistoryContext=MerchantHistoryContext()):String?=db.withTransaction {
     val current=previewMerchantOperation(prepared.before.book.id,prepared.input)
     requireCurrentMerchantPreview(prepared.preview.fingerprint,current.preview)
+    if(current.input.type in setOf(MerchantOperationType.MERGE,MerchantOperationType.DELETE)) {
+        val ids=setOfNotNull(current.input.merchantId,current.targetId)
+        require(prepared.before.placeMerchants.filter{it.merchantId in ids}==current.before.placeMerchants.filter{it.merchantId in ids}){
+            "旅行地点关联已变化，请重新核对 / 旅の場所との関連が変わりました。再確認してください"
+        }
+    }
     val s=current.before;val a=current.after;val bookId=s.book.id
     val changes=current.preview.basis.changes
     if(changes.isEmpty())return@withTransaction current.targetId
@@ -242,6 +257,8 @@ suspend fun LedgerRepository.commitMerchantOperation(prepared:PreparedMerchantOp
     val locationsBefore=s.merchantLocations.associateBy{it.id}
     val locationsAfter=a.merchantLocations.associateBy{it.id}
     a.merchantLocations.filter{it!=locationsBefore[it.id]}.forEach{dao.putMerchantLocation(it)}
+    (s.placeMerchants-a.placeMerchants.toSet()).forEach{db.placeDao().unlink(it)}
+    (a.placeMerchants-s.placeMerchants.toSet()).forEach{db.placeDao().link(it)}
     s.merchantLocations.filter{it.id !in locationsAfter}.forEach{dao.removeMerchantLocation(bookId,it.id)}
     val remainingPlaces=a.eventPlaces.mapTo(hashSetOf()){it.eventId}
     s.eventPlaces.filter{it.eventId !in remainingPlaces}.forEach{dao.clearEventPlace(bookId,it.eventId)}

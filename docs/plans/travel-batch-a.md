@@ -1,0 +1,54 @@
+# 旅行 A 批实施记录
+
+2026-12-28 · 基线 71777b2 · A 批已通过[独立复审](travel-batch-a-recheck.md)与主代理验收，未发版。
+
+## 交付位置
+
+- **A1–A4**　[TravelUpgradeTest](../../android/app/src/androidTest/java/com/yohaku/expensetracker/TravelUpgradeTest.kt) 从 55.json 重建合成库，包含两账本、同名回收活动、默认活动、订金 10000、已退 2000、旧规则往来 5000、预留 35000 与附件。Room 55 → [56](../../android/app/schemas/com.yohaku.expensetracker.data.db.YohakuDatabase/56.json) → [57](../../android/app/schemas/com.yohaku.expensetracker.data.db.YohakuDatabase/57.json)，显式迁移，原活动无旅行根。新增实体和事务见 [data/travel](../../android/app/src/main/java/com/yohaku/expensetracker/data/travel/)，日期、报价、出站授权见 [domain/travel](../../android/app/src/main/java/com/yohaku/expensetracker/domain/travel/)。活动、成员、回收恢复、命令逆写共用最终态同步。v55 日志兼容用未开启旅行时执行的 v3 命令，按 v55 数据库版本读回，另验成员和改期撤销。
+- **A4 备份**　[BackupFiles](../../android/app/src/main/java/com/yohaku/expensetracker/data/backup/BackupFiles.kt) 和 BackupService 沿用容器 v1，先锁媒体再取事务快照，仅复制有效文件。v55 未承诺的旧小票缺件经确认在隔离库记标，重导出再恢复仍须核对。移除清单承诺文件会阻止恢复。手动导出先展示本机缺件，自动导出遇未确认缺件会中止并要求核对。恢复不重放待传文件和自动写入，云端源文件按本机位置及摘要重新核验。
+- **A5**　[NativeApp](../../android/app/src/main/java/com/yohaku/expensetracker/ui/features/NativeApp.kt)、ActivityScreens、ActivityForms 和 [ui/features/travel](../../android/app/src/main/java/com/yohaku/expensetracker/ui/features/travel/) 接生活、普通活动菜单、创建、设置、改期、关闭、重开、结束、回收及永久清理。首页旅行选择和默认记账独立。三套封面使用原稿 assets。费用复用原活动账务与互请，显示本人实付。旧活动首次开启默认实付，新建旅行默认承担。
+- **A6**　个人库与旅行收藏、标签和分组、分店绑定、历史资料、到访与原币偏好独立保存。商户合并按分店重连，删除解除关联。系统分享、文件、相册与粘贴进入 TravelInbox 和目标核对页。按账本、摘要和长度核实后复用字节，独立持有逻辑原件，清理兼顾账本、旅行和命令撤销。PDF 按页渲染，原件不转码。六座城市见[目录证据](travel-cities.md)。云端办理两套交接包说明已更新，未增加工作台命令、上传、部署或发布。
+
+## 实测
+
+Android 目录内串行运行 Gradle。API 36 模拟器用 -gpu host。仪器命令为 adb -s emulator-5554 shell am instrument -w -e class 及下列完整包名 com.yohaku.expensetracker 下的类，运行器 com.yohaku.expensetracker.dev.test/androidx.test.runner.AndroidJUnitRunner。日志与截图在本机 /tmp，未加入版本库。
+
+| 检查 | 结果 |
+| --- | --- |
+| ./gradlew --max-workers=2 :app:installDebug :app:installDebugAndroidTest | 成功，仅模拟器测试，未改版本或输出用户安装包 |
+| ./gradlew --max-workers=2 :app:testDebugUnitTest --tests "*TravelFoundationTest" --tests "*Activity*" --tests "*BackupArchiveTest" --tests "*CommandCapabilitiesTest" --tests "*MoneyTest" | 26 项通过，/tmp/travel-unit.log |
+| TravelUpgradeTest、TravelLibraryTest、TravelIntentTest、CommandPlanningExecutionTest、ActivityManagementStorageTest、BackupRoundTripTest、EntryLifecycleStorageTest、BookLifecycleStorageTest、MediaStorageTest | 42 项通过，/tmp/travel-verified.txt。最后补撤销媒体持有与替换封面保留后，升级、地点、备份、媒体与流水再验 21 项通过，/tmp/travel-media.txt |
+| TravelFlowTest、ActivityManagementFlowTest，-e looks all -e visual true | 1080×2340、450、1.0，通过 /tmp/travel-a6all.txt。修复新建页面与订阅先后顺序后再验 TravelFlowTest 含曼谷创建，通过 /tmp/travel-s24.txt。37 张 /tmp/travel-s24-final，代表图 magazine-zh-bangkok.png、journal-ja-overview.png、objects-zh-place.png、magazine-ja-import.png，中文对照 /tmp/travel-s24-zh.jpg |
+| TravelFlowTest 再加 -e language ja | 900×2340、450、1.3，三主题全部通过，/tmp/travel-narrow3.txt。复看 /tmp/travel-narrow-reviewed/*-ja-*.png 与 /tmp/travel-320-ja.jpg，修正天数换行。设备已核对恢复 1170×2532、480、1.0 |
+
+早期失败项包括账单原件定位、数据库 journal 被打包、D8 匿名返回、叠层测试定位和新建活动返回列表。均已修复并复测。模拟器退出造成的中断未计成功。
+
+## 审查与承接
+
+- 初验用合成 SEND 文字链接验证冷启动、重建和热启动。系统菜单与读授权复验见下。原件字节、共享照片、两趟旅行清理及换机在隔离目录实测。未拿真实用户资料或真实服务作样本。
+- A 批保留按日身份与改期对照，当前没有可移动的行程或锁定订单。T04–T06 接时间线、移动、报价、订单与封存，T07–T08 接账本扩币和三种预算计算。T10、T13–T17 继续接在线地点、首页详细阶段、足迹、旅行包、云端提取与分享。当前不展示未接通的行程与地图标签，不做本机 OCR 或外来行程解析。
+- 首审见[原报告](travel-batch-a-review.md)。重点可复查本机资料出站、草稿/原件持有、关闭中改期、旧命令撤销及缺件往返。后续表须把自己的持有关系登记到同一清理与备份检查。
+
+## 首审回修
+
+以下证据仅来自隔离包名 com.yohaku.expensetracker.travelqa、合成账本与测试文件。通过 Android 目录的 ./gradlew --max-workers=2 -I /tmp/travel-isolated.gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=… 串行执行。真实文件交互另用 /tmp/ar-system.gradle 载入本机合成输入，临时探针保存在 /tmp/ar-TravelQaSeed.kt、/tmp/ar-TravelQaRepair2.kt。第一次注入后模拟器中断，重启后接续系统操作，不把该次夹具算作通过。
+
+- **B1**　CommandUndoJournal 预览和执行只对命令所建朋友的纯名册派生行豁免，同一事务移除后同步旅行并复核外键。认领的匿名席位、互请和其他活引用仍保护。CommandPlanningExecutionTest 含合并撤销、分步撤销和互请反例。两份云端办理交接及清单已同步，协议与出站内容不变。
+- **B2、B3、G3、G4**　主界面 singleTask，核对副本、选择及请求身份持久化，取消移除请求，已入库按请求排重，整体恢复同步替换旧队列。系统文件管理器冷、热 VIEW、备份 SEND、双图 SEND_MULTIPLE 的同一 ActivityRecord 121643303 / t4896 见 /tmp/ar-{cold-view,warm-view,share-backup,multi}.txt 和 /tmp/ar-starts.txt。冷 SEND 另见 /tmp/ar-cold-share.txt。旋转、返回继续五字段、原草稿 1234 与备份暂存回到草稿见 /tmp/ar-{selected,resume,landscape,draft,return-draft,deferred,restore}.png。
+- **主代理补验**　系统相册、应用内混选图片和 PDF、系统多图缩略图及大小见 /tmp/ar-four.jpg。强停后重开保留乙账本和旅行，放弃后新分享不重放，删除外部合成源并重启后仍可从原件翻至 PDF 第 2 页。对本次合成完整备份走完分享、恢复、重启，原库替换后不再出现新增资料或旧核对。见 /tmp/ar-final-qa.jpg。
+- **B4、B5、G1、到访**　PlaceLibrary、PlacePresentation、PlaceEditor 支持独立页面、照片或类别图标、分组、多选、带入旅行、归档与移出，返回保留筛选与滚动。个人标签和分组只在首次加入时复制，不复制个人备注。城市按语言显示，来源收在信息图标。到访可改本次城市，保留时区和当时资料版本，按当地日阻止未来确认，超旅期须另行确认。TravelLibraryTest 覆盖两趟收藏隔离、改选城市与资料修订。三套实稿并排 /tmp/ar-compare/{magazine,journal,objects}.jpg，三主题双语空库、长名、照片、类别与多标签见 /tmp/ar-s24 和 /tmp/ar-320。
+- **G2**　备份校验仍拒绝损坏文件，列账本、记录或地点。备份页可选原件，核验长度和 SHA-256 后才原子替换。TravelLibraryTest 验错件拒绝、正确原件修复及再导出。UI 实测 /tmp/ar-{damaged,known,exported2}.png，确认另一缺件后导出成功。组件和提醒入口实测切换合成账本、复用主界面且不产生收件，见 /tmp/ar-destinations.txt。第一次临时探针因 ActivityScenario 不识别变更后的 Intent 在收尾失败。测试收尾恢复原始 Intent 后 /tmp/ar-repair2.log 通过。
+
+### 回修验收
+
+- /tmp/ar-regression.log 共 22 项，21 项通过，提醒设置占用 UiAutomation 的冲突见日志。覆盖 CommandPlanningExecutionTest、TravelLibraryTest、TravelIntentTest、TravelUpgradeTest、BackupRoundTripTest、ScanCameraFlowTest.backReleasesSourceAndDeletesPendingAndLateCaptureFiles、DesktopWidgetVisualTest.templateDescriptionsAndClickTargetsRemainAvailable、TravelFlowTest。结束本次文件管理器会话后单独复验提醒。
+- S24 Ultra 基准 1080×2340、450、1.0。TravelFlowTest 与 ReminderSettingsFlowTest.sixAppearancesStoreEveryChangeAtOnce，附 -Pandroid.testInstrumentationRunnerArguments.looks=all -Pandroid.testInstrumentationRunnerArguments.visual=true。3 项均通过，/tmp/ar-final-s24.log，旅行 79 张 /tmp/ar-final-s24。查看 /tmp/ar-s24-{zh,ja}-new.jpg 与 /tmp/ar-compare/{magazine,journal,objects}-{zh,ja}.jpg。实际库 34 个地点，断言从第 31 个地点返回仍在原位置，再筛选、多选分组与加入。旅行内实填两标签后按「冬」筛选。未来到访按钮禁用。
+- 320dp、900×2340、450、1.3。相同外观参数加 -Pandroid.testInstrumentationRunnerArguments.language=ja，TravelFlowTest 和 CsvImportRoundTripTest.importHistoricalRowsUndoAndRestoreAsOneGroup。首轮截图服务中断，日志 /tmp/ar-final-narrow.log，重跑 3 项均通过 /tmp/ar-narrow-retry.log。日文 39 张 /tmp/ar-final-320，复看 /tmp/ar-320-ja-{new,lib}.jpg。窄屏中文地点库见 /tmp/ar-smallzh.jpg。长卡名最多显示三行，详情保留全名。手账大字操作自动换行，关闭弹层可滚动至确认。
+- 原包名串行 :app:testDebugUnitTest（沿用初验五个 --tests 模式）与 :app:compileDebugAndroidTestKotlin 通过，26 项 JVM 无跳过，/tmp/ar-final-jvm.log。交接包 35 项 SHA-256 与清单相符，git diff --check 通过。已恢复 1170×2532、480、1.0，隔离测试包及外部合成文件已清除，/tmp/ar-reset.txt。
+- 尚未覆盖实体手机、TalkBack、网盘提供方和加密 PDF。相机为项目测试源的返回与释放，组件、提醒验证为入口 Intent、现有点击目标和设置流程，没有从真实桌面挂件和系统通知横幅点入。原件重开用删除源文件和停止进程验证，未切换全机网络。B1–B5、G1–G4 及主代理两项均通过独立复审。
+
+## 独立复审后收尾
+
+- **S1**　[TravelInbox](../../android/app/src/main/java/com/yohaku/expensetracker/platform/TravelInbox.kt) 同目录写临时清单，文件同步后替换，兼容未知字段。只隔离解码失败的清单并提示重新分享，其他收件继续恢复。读写故障提示重试或复核保存位置，未入库副本沿用暂存清理。TravelIntentTest.unreadableRequestDoesNotBlockOtherDeliveries 用空清单与带未知字段的正常收件共存，确认原件字节、目标及二次启动不重复提示。与冷热分享、地点库共 3 项通过，/tmp/a-end-s24.log。
+- **S2–S4**　[PlacePresentation](../../android/app/src/main/java/com/yohaku/expensetracker/ui/features/travel/PlacePresentation.kt) 杂志多选的文字和标签左右及底部留 8dp。复制地址使用成功勾号。照片和类别占位按各主题容器的实际可用宽度展示。TravelFlowTest.libraryBrowseAndBatchSelection 沿用隔离包及 looks=all、visual=true，复制反馈截整屏，地点页面截应用内容以避开系统剪贴板浮窗。S24 基准 36 张 /tmp/a-end-s24-clean，/tmp/a-end-s24-clean.log 通过，多选对照 /tmp/a-end-s24-clean.jpg。
+- 320dp 大字 900×2340、450、1.3 首轮截图服务断开，重跑通过 /tmp/a-end-320-retry.log。三主题中日文 36 张 /tmp/a-end-320-retry，复看 /tmp/a-end-320-{zh,ja}.jpg 和 /tmp/a-end-s24-details.jpg。设备已恢复 1170×2532、480、1.0，见 /tmp/a-end-reset.txt。原包配置 TravelFoundationTest 2 项及仪器源码编译通过 /tmp/a-end-jvm.log。云端协议、上传与交接内容未变，35 项清单摘要相符。

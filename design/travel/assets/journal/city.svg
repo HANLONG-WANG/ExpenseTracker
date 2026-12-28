@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 260" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+  <filter id="paint" x="-3%" y="-3%" width="106%" height="106%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".073" numOctaves="3" result="wash"/>
+    <feDisplacementMap in="SourceGraphic" in2="wash" scale="3.1" xChannelSelector="R" yChannelSelector="G" result="ink"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" result="paper"/>
+    <feColorMatrix values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .32"/>
+    <feComposite in2="ink" operator="atop"/>
+    <feBlend in2="ink" mode="overlay"/>
+  </filter>
+  <pattern id="snow" patternUnits="userSpaceOnUse" width="89" height="81">
+    <path stroke="#fffdf4" stroke-width="2.6" d="M22 17h.5M62 39h.2M46 70h.4M4 52h.1"/>
+    <path stroke="#fffefa" stroke-width="1.5" d="M11 35h.1M51 9h.2M79 29h.1M28 61h.1M74 64h.4M35 43h.3"/>
+  </pattern>
+  <g id="fir">
+    <path fill="#304f56" d="M0-61-11-38l5-2-12 17 7-2-11 15 8-2-9 10 21-2 2 6 2-7 22 4-10-11 7 2L9-26l8 3L5-43l6 4Z"/>
+    <path fill="#5f858a" d="M0-51-11-38l6-2-13 17 9-1-13 14 10-1-8 8L-4-6l7-5-8 1 9-13-6 1 5-12-4-2Z"/>
+    <path fill="#ebf3ee" d="M0-63-10-42l9-5 10 5Zm0 22-15 14 12-4-3 5 7-2 12 2Zm-3 19-15 10 10-1 8-5 17 5-12-8 1 4Z"/>
+  </g>
+  <g id="house" stroke="#445761" stroke-width="1.4">
+    <path fill="#ba6148" d="M-32-3v-23l14-13 15 14v23Z"/>
+    <path fill="#833f37" d="M-3-25h34v21L-3-2Z"/>
+    <path fill="#fdfbee" d="M-36-24-19-42l35 1 18 16-38 2-14-14-13 14Z"/>
+    <path fill="#f6c46b" d="M-25-21h8v9h-8Zm6-10h3v4h-3ZM5-19h6v8H5Zm14 0h6v8h-6Z"/>
+    <path fill="#69554b" d="M-14-18h7v16h-7ZM0-45h5v10H0Z"/>
+    <path fill="none" stroke="#fdfaf0" stroke-width="4" d="M-34-2q20-3 65-2"/>
+  </g>
+  <pattern id="blocks" width="23" height="18" patternUnits="userSpaceOnUse">
+    <path fill="#f0d0a3" d="M2 3h7v8H2Z"/><path fill="#afc0c4" d="M14 2h6v8h-6Z"/>
+  </pattern>
+</defs>
+<g filter="url(#paint)">
+  <path fill="#a9d1dc" d="M-6-6h512v270H-6Z"/>
+  <circle cx="316" cy="72" r="39" fill="#ffd498"/>
+  <path fill="#fff4da" opacity=".72" d="M0 74q52-29 76-19 38-19 121-3l52 3ZM254 91l153-32 93 2v18Z"/>
+  <path fill="#95a5b0" d="M0 133 70 91l32 8 69-33 39 23 18 3 68 24 20-13 43-7 23-8 44 11 48-21 44 31v98H0Z"/>
+  <path fill="#617786" d="M-5 210V98h56v33h36V83h50v47h46v-21h27v14h52V98h26v22h45V94h59V55h38v56h45V90h24v120Z"/>
+  <path fill="url(#blocks)" d="M0 194V115h102V92h29v49h101v-18h111V99h53V63h30v50h79v86Z"/>
+  <g stroke="#aa412d" fill="none">
+    <path stroke-width="7" d="M192 212q52-55 51-147m54 147q-52-55-51-147"/>
+    <path stroke-width="3" d="M245 14v58m-9-1 9-42 9 41m-26 78h33m-52 36h70m-61-20 36-41m15 43-32-44m-33 63 57-36m-34 0 51 37M234 117l18-29m4 30-17-31"/>
+    <path fill="#cc5239" d="M217 88h55l-6-27h-42Z"/>
+    <path fill="#365864" d="M213 66h62v15h-62Z"/>
+    <path stroke="#fbe1a1" stroke-width="6" stroke-dasharray="1 5" d="M219 74h51"/>
+    <path stroke="#fffaf0" stroke-width="5" d="M214 64h58m-29-19h4"/>
+    <path fill="#43556a" d="M227 105h34v17h-34Z"/>
+  </g>
+  <path fill="#ecf5f2" d="M-5 199q218-17 510-3v72H-5Z"/>
+  <path fill="#afc8d4" d="m184 259 58-66 52 67Z"/>
+  <use href="#fir" transform="translate(15 222) scale(2.5)"/><use href="#fir" transform="translate(70 239) scale(1.87)"/><use href="#fir" transform="translate(135 207) scale(1.35)"/><use href="#fir" transform="translate(173 208) scale(0.87)"/><use href="#fir" transform="translate(302 200) scale(0.76)"/><use href="#fir" transform="translate(379 231) scale(1.83)"/><use href="#fir" transform="translate(465 212) scale(2.72)"/>
+  <use href="#house" transform="translate(337 208) scale(1.2)"/>
+  <use href="#house" transform="translate(120 226) scale(1.16)"/>
+  <path fill="url(#snow)" d="M0 0h500v260H0Z"/>
+</g>
+</svg>

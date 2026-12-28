@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import androidx.activity.compose.BackHandler
+import com.yohaku.expensetracker.ui.features.travel.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
@@ -118,6 +119,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
     var editCategory by remember{mutableStateOf<CategoryEntity?>(null)}
     val libraryAppearance=ready?.books?.firstOrNull{it.deletedAt==null}?:ready?.books?.firstOrNull()
     val book=snapshot?.book
+    var incomingBackup by rememberSaveable{mutableStateOf<android.net.Uri?>(null)}
     YohakuTheme(book?.theme?:openingBook?.theme?:libraryAppearance?.theme?:firstSetup?.theme?:"magazine",book?.language?:openingBook?.language?:libraryAppearance?.language?:firstSetup?.language?:"zh") {
         val t=LocalYohaku.current
         CompositionLocalProvider(LocalHaptics provides remember(haptics,t.id,hapticsEnabled){Haptics(haptics,t.id,hapticsEnabled==true)},LocalResultHaptic provides vm::haptic,LocalResultNotice provides {zh,ja->book?.let{vm.desktopNotice(it.id,zh,ja,NoticeTone.SUCCESS)}}) {
@@ -143,7 +145,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
         else if(route=="backup"&&book?.initialized!=true) {
             BackHandler {vm.back()}
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(pageContentPadding()),verticalArrangement=Arrangement.spacedBy(15.dp)) {
-                CompositionLocalProvider(LocalPageBack provides {vm.back()}){BackupScreen()}
+                CompositionLocalProvider(LocalPageBack provides {vm.back()}){BackupScreen(incomingBackup){incomingBackup=null}}
             }
         }
         else if(book==null&&ready!=null&&ready.books.isNotEmpty())BookLibrary(ready,vm)
@@ -324,9 +326,25 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             // A detail is its own page ("merchants/id"): it opens at the top, and the list behind it keeps its place.
             val pageGroup=baseRoute.substringBefore('/')
             val pageItem=baseRoute.substringAfter('/',"").ifEmpty{null}
-            val groupScroll=rememberSaveable(pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
-            val itemScroll=rememberSaveable(baseRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
-            val contentScroll=if(pageItem==null)groupScroll else itemScroll
+            val trips by key(book.id){remember(book.id){vm.travel.dao.observeTrips(book.id)}.collectAsStateWithLifecycle(emptyList())}
+            val placesPage=pageGroup=="places"
+            val tripId=when {
+                placesPage->pageItem?.substringAfter('/',"")?.ifBlank{null}
+                pageGroup=="life"->pageItem
+                else->null
+            }
+            val trip=trips.find{it.enabled && it.activityId==tripId &&
+                snapshot.features?.activityMode==true && snapshot.availableActivities.any{a->a.id==tripId}}
+            var selectedTravelDay by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf<String?>(null)}
+            val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
+            var tripTab by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf("overview")}
+            var adding by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf(false)}
+            val groupScroll=rememberSaveable(if(placesPage)"life" else pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            val scrollRoute=if(placesPage && tripId!=null)"life/$tripId" else baseRoute
+            val itemScroll=rememberSaveable(scrollRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            val feeScroll=rememberSaveable(scrollRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
+            val contentScroll=when{pageItem==null->groupScroll;trip!=null&&tripTab=="fees"->feeScroll;else->itemScroll}
+            LaunchedEffect(trip?.tripUuid){if(trip!=null && vm.openActivityFriend.value?.first==pageItem)tripTab="fees"}
             // The entry sheet leaves composition while a sub-sheet covers it or its draft waits on another page,
             // so its place is kept per draft here: only a different draft, or the same one becoming a transfer, starts from the top.
             val entryScroll=rememberSaveable(saver=ScrollState.Saver){ScrollState(0)}
@@ -354,10 +372,19 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry)sheet="entry-books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
-                CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock) {
+                CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock,
+                    LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
-                if(baseRoute=="ledger"){
+                if(placesPage) {
+                    if(pageItem?.substringBefore('/')!=book.id || tripId!=null && trip==null) {
+                        LaunchedEffect(book.id,tripId){
+                            if(pageItem?.substringBefore('/')!=book.id || snapshot.features?.activityMode!=true ||
+                                tripId!=null && (vm.travel.dao.trip(book.id,tripId)?.enabled!=true || snapshot.availableActivities.none{it.id==tripId}))
+                                vm.returnToRoute("life")
+                        }
+                    } else key(book.id,trip?.tripUuid){PlaceLibrary(snapshot,vm,trip){vm.back()}}
+                } else if(baseRoute=="ledger"){
                     val receiptItems by remember(snapshot.book.id){vm.repository.db.fileWorkflowDao().items(snapshot.book.id)}.collectAsStateWithLifecycle(emptyList())
                     LedgerScreen(snapshot,{openRecord(it)},{requestEntry()},{requestEntry(date=it)},today,Modifier.weight(1f),head,receiptItems)
                 }
@@ -389,6 +416,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "home"->{
                             var attempt by remember{mutableIntStateOf(0)}
                             val outlook by rememberFinancialOutlook(snapshot,vm,today.plusDays(90),attempt)
+                            TripHomeCard(snapshot,vm,trips){requestEntry(activityId=it)}
                             HomeScreen(snapshot,{vm.navigate(it)},{requestEntry()},{openRecord(it)},today,onRecurring={recurringInitialMonth=null;vm.navigate("recurring")},
                                 onFill={vm.openRecurrence.value=it.recurrenceId;recurringInitialMonth=it.scheduledDate.take(7);vm.navigate("recurring")},onConfirm={vm.previewOccurrence(snapshot,it)},
                                 onTemplate={t->requestedTemplate=t.id;requestedOccurrence=null;if(snapshot.draft!=null)sheet="existing-draft"else vm.startTemplate(snapshot,t)},
@@ -408,7 +436,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "forecast"->FinancialForecastScreen(snapshot,vm,{openRecord(it)},::openRisk,{openAttention(it)},{openTimelineItem(it)},showBudget=pageItem=="budget")
                         "categories"->CategoryManagement(snapshot,{parent,kind->categoryParent=parent;categoryKind=kind;categoryName="";editCategory=null;sheet="category"},{c->editCategory=c;categoryParent=c.parentId;categoryKind=EntryKind.valueOf(c.kind);sheet="category"},{c->vm.execute{vm.repository.toggleCategoryFavorite(book.id,c.id)}},
                             {vm.archiveCategory(it,false)})
-                        "backup"->BackupScreen()
+                        "backup"->BackupScreen(incomingBackup){incomingBackup=null}
                         "appearance"->AppearanceScreen(snapshot,{vm.appearance(book.id,theme=it)})
                         "settings"->SettingsScreen(snapshot,{vm.navigate(it)},{vm.appearance(book.id,language=it)},{vm.openStatementPeriod()},vm)
                         "cloud"->financialPages.SaveableStateProvider("cloud/"+book.id){CloudScreen(snapshot,vm)}
@@ -430,14 +458,15 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "templates"->TemplatesScreen(snapshot,vm)
                         "merchants"->MerchantsScreen(snapshot,pageItem,vm,{openRecord(it)},{requestEntry(merchantId=it)})
                         "friends"->FriendsScreen(snapshot,pageItem,vm)
-                        "life"->ActivityScreen(snapshot,pageItem,vm,activityPages,activityReviews,route==baseRoute&&sheet==null,{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
+                        "life"->ActivityScreen(snapshot,pageItem,vm,activityPages,activityReviews,route==baseRoute&&sheet==null,trips,tripTab,{tripTab=it},adding,{adding=false},{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
                     }
                 }
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
                 pageDock.content?.invoke()
-                if(baseRoute!="csv-import"||!csvWizard)YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
+                if(!placesPage && trip!=null)YBottomNav(tripTab,{if(!openEntry)tripTab=it},{if(!openEntry)adding=true},travel=true)
+                else if(!placesPage && (baseRoute!="csv-import"||!csvWizard))YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
             }
             if(route=="detail"&&sheet==null&&entryReview==null)selectedEvent?.let{event->
                 if(recordMerchantHistory)MerchantHistorySheet(snapshot.book.id,vm,MerchantHistoryScope(
@@ -571,6 +600,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             }
         }
+        if(ready!=null)InboxHost(vm,ready.books,book){uri->incomingBackup=uri;vm.navigate("backup")}
         BookOperationConfirmation(vm)
         if(backupResult!=null&&!restored)RestoreFailureSheet(backupResult,onDismissBackupResult)
         error?.let{ErrorSheet(it){vm.error.value=null}}

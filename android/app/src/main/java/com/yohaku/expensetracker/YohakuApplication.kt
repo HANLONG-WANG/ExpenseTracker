@@ -4,6 +4,7 @@ import kotlinx.coroutines.cancelAndJoin
 import com.yohaku.expensetracker.data.repository.*
 class YohakuApplication:android.app.Application() {
     val repository by lazy { LedgerRepository(com.yohaku.expensetracker.data.backup.openYohakuDatabase(this),mediaRoot=java.io.File(filesDir,"attachments")) }
+    val travel by lazy { com.yohaku.expensetracker.data.travel.TravelRepository(repository) }
     val cloud by lazy { com.yohaku.expensetracker.data.cloud.CloudRepository(this,repository) }
     private val applicationScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.IO)
     val reminders by lazy { com.yohaku.expensetracker.platform.ReminderCoordinator(this) }

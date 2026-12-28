@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 174 154" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="snow" x2="0.28" y2="1"><stop stop-color="#fffef5"/><stop offset=".62" stop-color="#eef8fa"/><stop offset="1" stop-color="#bed8e4"/></linearGradient>
+<linearGradient id="pine" x2="0.28" y2="1"><stop stop-color="#85b9a1"/><stop offset=".62" stop-color="#438782"/><stop offset="1" stop-color="#225a5c"/></linearGradient>
+<linearGradient id="glass" x2="0.28" y2="1"><stop stop-color="#719fa9"/><stop offset=".62" stop-color="#365969"/><stop offset="1" stop-color="#1c3d47"/></linearGradient>
+<linearGradient id="lit" x2="0.28" y2="1"><stop stop-color="#fff8be"/><stop offset=".62" stop-color="#ffcb67"/><stop offset="1" stop-color="#ee8740"/></linearGradient>
+<linearGradient id="stone" x2="0.28" y2="1"><stop stop-color="#fee9b9"/><stop offset=".62" stop-color="#eeb878"/><stop offset="1" stop-color="#c78753"/></linearGradient>
+<linearGradient id="steel" x2="0.28" y2="1"><stop stop-color="#f8e5b7"/><stop offset=".62" stop-color="#c49962"/><stop offset="1" stop-color="#82563a"/></linearGradient>
+<g id="floor">
+ <use href="#window" x="0"/><use href="#window" x="16"/><use href="#window" x="32"/><use href="#window" x="48"/><use href="#window" x="64"/>
+</g>
+<g id="window">
+ <rect x="-5" y="-8" width="10" height="16" rx="2.5" fill="#99512f"/>
+ <rect x="-3.9" y="-6.8" width="7.8" height="13" rx="1.8" fill="url(#lit)"/>
+ <path d="M0-7V7M-4-1H4" stroke="#8b4730" stroke-width="1.1"/>
+ <path d="M-5 7.5H5" stroke="#fff8df" stroke-width="2.6"/>
+</g>
+<g id="fir">
+ <ellipse cx="5" cy="1" rx="18" ry="3" fill="#567a85" opacity=".22"/>
+ <rect x="-2.4" y="-10" width="5" height="11" rx="2" fill="#8a583a"/>
+ <path d="M-15-8Q-5-32 0-37Q5-32 15-8C16 1-17 0-15-8" fill="url(#pine)"/>
+ <path d="M-15-11Q-3-40 0-39Q4-38 15-11Q14-7 9-9Q6-6 0-8Q-5-6-8-10Q-13-7-15-11" fill="url(#snow)"/>
+ <path d="M-12-19Q-2-45 0-45Q3-44 12-19C12-12-13-12-12-19" fill="url(#pine)"/>
+ <path d="M-12-22Q-2-47 0-47Q3-46 12-22Q10-18 6-20Q1-16-5-20Q-10-18-12-22" fill="url(#snow)"/>
+ <path d="M-8-30Q-2-48 0-48Q2-48 8-30C9-25-9-25-8-30" fill="url(#pine)"/>
+ <path d="M-8-34Q-2-51 0-51Q2-51 8-34Q8-31 4-33Q0-29-4-33Q-9-31-8-34" fill="url(#snow)"/>
+</g>
+<g id="lamp">
+ <ellipse rx="10" ry="3" fill="#405557" opacity=".18"/>
+ <rect x="-2.5" y="-16" width="5" height="17" rx="2" fill="url(#glass)"/>
+ <path d="M0-37V-5M-4-2H4" stroke="#364851" stroke-width="3"/>
+ <circle cy="-39" r="14" fill="url(#halo)"/>
+ <path d="M-6-46H6L4-33H-4Z" fill="url(#lit)" stroke="#4a4740" stroke-width="1.5"/>
+ <path d="M-8-46L0-53 8-46ZM-1-46H1V-33H-1Z" fill="#39494d"/>
+ <path d="M-7-48Q0-55 7-48" stroke="url(#snow)" stroke-width="3"/>
+</g>
+<radialGradient id="halo"><stop stop-color="#fff1b5"/><stop offset="1" stop-color="#ffc668" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="88" cy="129" rx="76" ry="16" fill="#8c5b32" opacity=".18"/>
+<ellipse cx="85" cy="122" rx="76" ry="15" fill="url(#snow)"/>
+<g transform="translate(34 31) skewY(4)">
+ <path d="M0 0H87V96H0Z" fill="url(#stone)"/>
+ <path d="M87 0L109-15V81L87 96Z" fill="#bd774a"/>
+ <path d="M-3-2L18-20H112L89-2" fill="url(#snow)"/>
+ <path d="M-3-2H89L112-20V-12L89 6H-3Z" fill="url(#pine)"/>
+ <rect x="31" y="-19" width="31" height="18" rx="4" fill="url(#glass)"/>
+ <path d="M46-18L49-13 55-12 50-8 51-3 46-6 41-3 42-9 37-12 43-13Z" fill="url(#lit)"/>
+ <use href="#floor" x="11" y="19"/><use href="#floor" x="11" y="43"/><use href="#floor" x="11" y="67"/>
+ <path d="M0 31H87M0 55H87M0 79H87" stroke="#fff4d9" stroke-width="3"/>
+ <g transform="translate(97 12) skewY(-35)"><use href="#window"/><use href="#window" y="24"/><use href="#window" y="48"/><use href="#window" y="72"/></g>
+ <path d="M24 94V78H63V94" fill="#694128"/>
+ <path d="M31 95V77H56V95" fill="url(#glass)"/>
+ <path d="M43 77V95" stroke="#cb9f62" stroke-width="2"/>
+ <path d="M14 73L20 67H67L72 73V80H14Z" fill="url(#pine)"/>
+ <path d="M14 73H72" stroke="#ffe19c" stroke-width="2"/>
+ <path d="M18 94H68M14 98H72" stroke="url(#steel)" stroke-width="4"/>
+ <path d="M18 81V92M68 81V92" stroke="#fff1cb" stroke-width="3"/>
+</g>
+<use href="#fir" transform="translate(28 128) scale(1.25)"/>
+<use href="#fir" transform="translate(140 123) scale(1.13)"/>
+<use href="#lamp" transform="translate(111 135) scale(.79)"/>
+</svg>

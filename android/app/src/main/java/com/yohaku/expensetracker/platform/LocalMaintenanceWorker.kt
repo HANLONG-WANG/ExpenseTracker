@@ -15,6 +15,7 @@ class LocalMaintenanceWorker(context:Context,parameters:WorkerParameters):Corout
         return try {
             app.repository.purgeExpired()
             app.repository.collectUnusedMedia()
+            TravelInbox.clean(app)
             app.preferences.pruneBookPreferences(app.repository.books.first().map{it.id}.toSet())
             app.reminders.rebuildSafely(false)
             Result.success()

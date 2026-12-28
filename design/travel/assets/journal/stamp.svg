@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+  <filter id="paint" x="-3%" y="-3%" width="106%" height="106%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".073" numOctaves="3" result="wash"/>
+    <feDisplacementMap in="SourceGraphic" in2="wash" scale="2.1" xChannelSelector="R" yChannelSelector="G" result="ink"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" result="paper"/>
+    <feColorMatrix values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .32"/>
+    <feComposite in2="ink" operator="atop"/>
+    <feBlend in2="ink" mode="overlay"/>
+  </filter>
+
+</defs>
+<g filter="url(#paint)">
+  <g transform="rotate(-12 80 80)" fill="none" stroke="#b54330">
+    <circle cx="80" cy="80" r="73" stroke-width="4"/>
+    <circle cx="80" cy="80" r="66" stroke-width="1.8"/>
+    <circle cx="80" cy="80" r="61" stroke-width="4" stroke-dasharray=".7 5"/>
+    <path stroke-width="3" d="M29 94 72 36l26 40 14-18 21 33M54 61l12-3 5 10 6-8 11 2m12 12 10 3 5-5 8 3m-87 29q22-8 44 0t44-3m-78 12q23-7 34 0t35-2m-56 12q18-4 24 1t21-1"/>
+    <circle cx="104" cy="45" r="8" fill="#b54330"/>
+    <path fill="#b54330" d="M51 100V88H40l9-12h-5l9-13 9 13h-5l8 12H55v10Zm59 3V93H99l9-13h-5l9-13 9 13h-5l9 13h-11v10Z"/>
+    <path stroke-width="2" d="M73 81q13-3 17 6m-8-13q8-5 13-1"/>
+  </g>
+</g>
+</svg>

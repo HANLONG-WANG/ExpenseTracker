@@ -1,0 +1,30 @@
+<resources>
+    <string name="travel_assets">原件与链接</string>
+    <string name="travel_basis">预算口径</string>
+    <string name="travel_book">目标账本</string>
+    <string name="travel_city">添加城市</string>
+    <string name="travel_close">关闭旅行计划</string>
+    <string name="travel_create">创建旅行</string>
+    <string name="travel_destination">添加目的地</string>
+    <string name="travel_enable">开启旅行计划</string>
+    <string name="travel_favorites">旅行收藏</string>
+    <string name="travel_fees">费用</string>
+    <string name="travel_group">全团</string>
+    <string name="travel_import">导入资料</string>
+    <string name="travel_library">个人地点库</string>
+    <string name="travel_materials">旅行资料</string>
+    <string name="travel_mine">本人承担</string>
+    <string name="travel_missing">缺失的附件</string>
+    <string name="travel_mode">旅行模式</string>
+    <string name="travel_offline">离线资料</string>
+    <string name="travel_ordinary">普通活动</string>
+    <string name="travel_overview">总览</string>
+    <string name="travel_paid">本人实付</string>
+    <string name="travel_party">同行人</string>
+    <string name="travel_place">添加地点</string>
+    <string name="travel_purge">永久删除旅行计划资料</string>
+    <string name="travel_reopen">重新开启旅行计划</string>
+    <string name="travel_settings">旅行设置</string>
+    <string name="travel_trip">旅行</string>
+    <string name="travel_visit">记录到访</string>
+</resources>

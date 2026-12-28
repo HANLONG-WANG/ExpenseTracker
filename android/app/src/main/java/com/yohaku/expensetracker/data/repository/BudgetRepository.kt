@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
@@ -28,6 +29,7 @@ suspend fun LedgerRepository.commitBudget(review:BudgetChangeReview):Boolean=db.
 suspend fun LedgerRepository.setActivityMode(bookId:String,enabled:Boolean,activeId:String?=null)=db.withTransaction {
     require(dao.book(bookId)!=null)
     if(activeId!=null)require(enabled&&dao.activity(bookId,activeId)?.let{!it.ended&&it.deletedAt==null}==true){"已结束活动不能进入记录模式 / 終了済みシーンは記録モードにできません"}
+    if(!enabled)db.travelDao().resetHome(bookId)
     dao.putFeatures(BookFeaturesEntity(bookId,enabled,if(enabled)activeId else null))
 }
 /** Activity foundations needed by the shared monthly budget projection; full activity UI is P11. */
@@ -39,7 +41,7 @@ suspend fun LedgerRepository.saveActivity(bookId:String,name:String,start:String
     val old=id?.let{dao.activity(bookId,it)?:error("活动不属于本账本 / 別の帳簿のシーンです")}
     require(old?.deletedAt==null){"活动已删除 / シーンは削除済みです"}
     val activity=ActivityEntity(bookId,old?.id?:this.id(),name.trim(),start,end,budget?.minor,excludeMonthly,old?.ended?:false)
-    dao.putActivity(activity);activity.id
+    dao.putActivity(activity);syncTravel(bookId,activity.id);activity.id
 }
 
 /** Book-info budget edits use the same monthly source and confirmation transaction. */

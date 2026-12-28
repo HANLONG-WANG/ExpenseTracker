@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 116">
+  <defs>
+    <clipPath id="seal"><circle cx="58" cy="58" r="45"/></clipPath>
+    <path id="pine" d="M0 0 4 10H2l5 8H4l6 10H1v4h-2v-4h-9l6-10h-3l5-8h-2Z"/>
+    <g id="flake" stroke-linecap="round"><path d="M0-7V7M-6-3.5l12 7m0-7-12 7"/></g>
+  </defs>
+  <g stroke="#315846" fill="none">
+    <circle cx="58" cy="58" r="55" fill="#fbfaf0" stroke-width="3"/>
+    <circle cx="58" cy="58" r="50" stroke-width="3.5" stroke-dasharray="1.5 3"/>
+    <circle cx="58" cy="58" r="45" stroke-width="2"/>
+    <g clip-path="url(#seal)" stroke-width="2">
+      <circle cx="71" cy="36" r="11" fill="#bb5836" stroke="none"/>
+      <path d="M7 67q18-7 38-30l11-1q30 25 55 29v13H7Z" fill="#315846"/>
+      <path d="M29 56l16-18 10-1 23 21-20-12 5 9-12-11-1 9-4-9-6 8 2-6Z" fill="#fbfaf0" stroke="none"/>
+      <path d="M10 69q16-12 44-4t53-9v47H8Z" fill="#fbfaf0"/>
+      <g fill="#315846" stroke="none">
+        <use href="#pine" x="23" y="45"/>
+        <use href="#pine" x="88" y="43"/>
+        <use href="#pine" x="101" y="40"/>
+        <use href="#pine" transform="translate(34 54) scale(.67)"/>
+      </g>
+      <path d="M11 81h94M19 85h50m4 0h19M43 90h32m-42 0h6m10 5h13"/>
+      <use href="#flake" x="49" y="25"/>
+      <use href="#flake" x="31" y="36"/>
+      <path d="M45 79V68h31v11Z" fill="#315846"/>
+      <path stroke="#fbfaf0" stroke-width="4" stroke-dasharray="4 3" d="M48 73h26"/>
+    </g>
+  </g>
+</svg>

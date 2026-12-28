@@ -29,6 +29,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         // A trip already inside the monthly budget moves to everyday spending without changing any month.
         val recounted=value.months.any{(before,after)->before.spentMinor!=after.spentMinor}
         ConsequenceList(listOfNotNull(
+            value.trip?.let{word("隐藏旅行并保留资料，恢复后可查看","旅を非表示にし、資料は復元後に確認できます")},
             value.recordCount.takeIf{it>0}?.let{if(recounted)word("$it 笔消费归入日常，并计入各月预算","支出 $it 件を日常に移し、各月の予算に含めます")else word("$it 笔消费归入日常","支出 $it 件を日常に移します")},
             value.releasedMinor.takeIf{it>0}?.let{word("释放预留 ","確保を解放 ")+money(it)},
             listOfNotNull(rules.takeIf{it>0}?.let{word("停止 $it 条固定支出","固定費 $it 件を停止")},value.cancelledCount.takeIf{it>0}?.let{word("取消 $it 笔待付","支払予定 $it 件を取消")}).takeIf{it.isNotEmpty()}?.joinToString(word("，","、")),

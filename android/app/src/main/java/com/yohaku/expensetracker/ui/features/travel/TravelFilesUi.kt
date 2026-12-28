@@ -1,0 +1,245 @@
+package com.yohaku.expensetracker.ui.features.travel
+
+import com.yohaku.expensetracker.R
+import android.content.*
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.domain.travel.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.features.*
+import com.yohaku.expensetracker.ui.theme.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
+
+@Composable internal fun ImportControls(vm:AppViewModel,target:FileTarget,cover:Boolean=false) {
+    val context=LocalContext.current
+    var paste by rememberSaveable{mutableStateOf(false)}
+    var text by rememberSaveable{mutableStateOf("")}
+    val input=vm.inbox
+    val files=rememberLauncherForActivityResult(OpenMultipleDocuments()){if(it.isNotEmpty())input.submit(context,it,target=target)}
+    val photos=rememberLauncherForActivityResult(PickMultipleVisualMedia()){if(it.isNotEmpty())input.submit(context,it,target=target)}
+    val photo=rememberLauncherForActivityResult(PickVisualMedia()){if(it!=null)input.submit(context,listOf(it),target=target.copy(kind="COVER"))}
+    if(cover){
+        YListRow(word("使用相册照片作封面","写真をカバーにする"),onClick={photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))})
+        return
+    }
+    WholeChoices(Modifier.fillMaxWidth(),8.dp){
+        YActionChip(word("选择文件","ファイルを選択"),false,{files.launch(arrayOf("*/*"))},Modifier.testTag("travel-picker"))
+        YActionChip(word("相册","写真"),false,{photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))})
+        YActionChip(word("粘贴","貼り付け"),paste,{
+            val clip=context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+            text=clip?.getItemAt(0)?.text?.toString().orEmpty();paste=true
+        },Modifier.testTag("travel-paste"))
+    }
+    if(paste) {
+        YField(word("文字或链接","テキストまたはリンク"),text,{text=it},multiline=true,inputTag="travel-text")
+        YButton(word("预览","プレビュー"),{input.submit(context,emptyList(),text,target);paste=false;text=""},Modifier.testTag("travel-text-preview"),enabled=text.isNotBlank())
+    }
+}
+
+@Composable internal fun InboxHost(vm:AppViewModel,books:List<BookEntity>,book:BookEntity?,openBackup:(Uri)->Unit) {
+    val queue by vm.inbox.pending.collectAsStateWithLifecycle()
+    val copying by vm.inbox.working.collectAsStateWithLifecycle()
+    val review=queue.firstOrNull()
+    if(review==null){
+        if(copying>0)YSheet(word("正在暂存原件","原本を保存中"),{},dismissible=false){YProgress()}
+        return
+    }
+    key(review.input.id) { IncomingSheet(vm,books,book,review,openBackup) }
+}
+
+@Composable private fun IncomingSheet(vm:AppViewModel,books:List<BookEntity>,book:BookEntity?,review:com.yohaku.expensetracker.platform.InboxReview,openBackup:(Uri)->Unit) {
+        val context=LocalContext.current
+        val input=review.input
+        val busy by vm.busy.collectAsStateWithLifecycle()
+        var cancel by rememberSaveable{mutableStateOf(false)}
+        val initial=review.target
+        var b by rememberSaveable{mutableStateOf(initial?.bookId?:book?.id.orEmpty())}
+        var a by rememberSaveable{mutableStateOf(initial?.activityId)}
+        var uuid by rememberSaveable{mutableStateOf(initial?.tripUuid)}
+        var p by rememberSaveable{mutableStateOf(initial?.placeId)}
+        var kind by rememberSaveable{mutableStateOf(initial?.kind?:"DOCUMENT")}
+        var date by rememberSaveable{mutableStateOf(initial?.date)}
+        var owner by remember{mutableStateOf<YDateSelection?>(null)}
+        val draft by vm.entry.collectAsStateWithLifecycle()
+        var deferred by rememberSaveable{mutableStateOf(false)}
+        if(deferred && draft!=null)return
+        val selection=FileTarget(b,a,p,date,kind,uuid)
+        LaunchedEffect(selection){if(!input.backup && b.isNotEmpty())vm.inbox.select(review,selection)}
+        val stop={if(!busy)cancel=true}
+        if(cancel) {
+            YSheet(word("放弃本次资料？","今回の資料を破棄しますか？"),{cancel=false},danger=true){
+                YText(word("未保存的暂存副本会删除，原文件不变。","未保存の一時コピーを削除します。元のファイルは変わりません。"))
+                YButton(word("放弃","破棄"),{vm.inbox.dismiss(review)},danger=true)
+                YButton(word("继续核对","確認を続ける"),{cancel=false})
+            }
+            return
+        }
+        if(input.backup) {
+            YSheet(word("完整备份","バックアップ"),stop){
+                YText(input.files.single().name)
+                if(draft!=null)YText(word("请先保留或放弃未保存的记账内容","先に記録の下書きを保存または破棄してください"))
+                if(draft!=null)YButton(word("暂存备份，返回记账","バックアップを保留して記録に戻る"),{deferred=true},Modifier.testTag("backup-defer"),primary=true)
+                else YButton(word("转到恢复核对","復元の確認へ"),{
+                    openBackup(FileProvider.getUriForFile(context,context.packageName+".files",input.files.single().path))
+                    vm.inbox.release(review)
+                },primary=true)
+            }
+            return
+        }
+        val active=books.filter{it.deletedAt==null && !it.archived}
+        val target=active.find{it.id==b}
+        val opts by produceState<List<Pair<Trip,ActivityEntity>>>(emptyList(),target) {
+            value=emptyList()
+            if(target!=null && vm.repository.dao.features(b)?.activityMode==true)
+                value=vm.travel.dao.observeTrips(b).first().filter{it.enabled}.mapNotNull{t->
+                    vm.repository.dao.activity(t.bookId,t.activityId)?.takeIf{it.deletedAt==null}?.let{t to it}
+                }
+        }
+        val locations by key(b){remember(b){vm.travel.places.library(b)}.collectAsStateWithLifecycle(emptyList())}
+        val trip=opts.find{it.second.id==a && it.first.tripUuid==uuid}
+        val cover=kind=="COVER"
+        val label=if(a==null)word("个人地点库","個人ライブラリ")else word("本次旅行","この旅")
+        YSheet(word("保存原件","原本を保存"),stop) {
+            if(draft!=null)YText(word("记账草稿会保留","記録の下書きは保持します"))
+            input.files.forEach{IncomingRow(it)}
+            input.text?.let{YText(it)}
+            if(!cover){
+                TravelChoice(travelText(R.string.travel_book),b,active.map{it.id to it.name}){id->
+                    b=id;a=null;uuid=null;p=null;date=null
+                }
+                TravelChoice(word("保存到","保存先"),a.orEmpty(),listOf("" to word("个人地点库","個人ライブラリ"))+opts.map{it.second.id to it.second.name+" · "+it.second.startDate}){id->
+                    a=id.ifEmpty{null};uuid=opts.find{it.first.activityId==id}?.first?.tripUuid;date=null
+                }
+                TravelChoice(word("关联地点","関連する場所"),p.orEmpty(),listOf("" to word("不指定","指定なし"))+
+                    locations.map{it.place.id to listOf(it.fields.name,it.fields.address).filter{f->f.isNotBlank()}.joinToString(" · ")}){p=it.ifEmpty{null}}
+                TravelChoice(word("用途","用途"),kind,listOf("DOCUMENT" to word("资料","資料"),"TICKET" to word("票据","チケット"),
+                    "GUIDE" to word("攻略","ガイド"),"PHOTO" to word("照片","写真"),"DRAFT" to word("暂存","下書き"))){kind=it}
+                YToggle(word("指定日期","日付を指定"),date!=null,{date=if(it)trip?.second?.startDate?:LocalDate.now(vm.repository.clock).toString() else null})
+                date?.let{YDateFields(listOf(YDateField("file",word("日期","日付"),it,true)),owner,{owner=it},{_,d->date=d})}
+            }else YText(target?.name.orEmpty()+" · "+trip?.second?.name.orEmpty()+" · "+word("替换旅行封面","旅のカバーを変更"))
+            YButton(word("保存","保存")+" · "+label,{
+                val destination=listOfNotNull(target?.name,trip?.second?.name?:label,locations.find{it.place.id==p}?.fields?.name).joinToString(" · ")
+                vm.execute(onSuccess={
+                    vm.inbox.dismiss(review)
+                    vm.desktopNotice(book?.id?:b,"已保存到 $destination","$destination に保存しました",NoticeTone.SUCCESS)
+                }){vm.travel.adopt(input,selection)}
+            },Modifier.testTag("travel-accept"),primary=true,enabled=!busy&&target!=null&&(a==null||trip!=null)&&(p==null||locations.any{it.place.id==p}))
+            YButton(word("取消","キャンセル"),stop)
+        }
+}
+
+@Composable internal fun FileSection(vm:AppViewModel,target:FileTarget,allowEdit:Boolean=true) {
+    val assets by remember(target){vm.travel.places.assets(target.bookId,target.activityId)}.collectAsStateWithLifecycle(emptyList())
+    var preview by remember{mutableStateOf<Asset?>(null)}
+    var delete by remember{mutableStateOf<Asset?>(null)}
+    if(allowEdit)ImportControls(vm,target)
+    assets.filter{target.placeId==null||it.placeId==target.placeId}.forEach{asset->
+        val label=asset.originalName.ifBlank{asset.text.orEmpty().take(72)}
+        val kind=when(asset.kind) {
+            "COVER"->word("封面","カバー")
+            "GUIDE"->word("攻略","ガイド")
+            "TICKET"->word("票据","チケット")
+            "DRAFT"->word("暂存","下書き")
+            "PHOTO"->word("照片","写真")
+            else->word("资料","資料")
+        }
+        YListRow(label,Modifier.testTag("travel-asset"),note=listOfNotNull(kind,asset.date).joinToString(" · "),
+            onClick={preview=asset},trailing=if(!allowEdit)null else {{YLink(word("移除","外す"),{delete=asset},danger=true)}})
+    }
+    preview?.let{asset->
+        val file by produceState<FileBlobEntity?>(null,asset){value=asset.fileId?.let{vm.repository.dao.file(asset.bookId,it)}}
+        val close={preview=null}
+        if(asset.text!=null)YSheet(word("文字或链接","テキストまたはリンク"),close){
+            androidx.compose.foundation.text.selection.SelectionContainer { YText(asset.text) }
+            if(asset.text.startsWith("https://"))YText(word("链接需联网","リンクには通信が必要です"))
+        }else file?.let{blob->
+            if(asset.mime=="application/pdf")PdfPages(vm,blob,close)
+            else if(asset.viewerAllowed())MediaPreview(vm.repository,blob.copy(originalName=asset.originalName,mime=asset.mime),close)
+            else YSheet(asset.originalName,close){YText(word("原件未授权交给外部应用","ほかのアプリでの閲覧は許可されていません"))}
+        }
+    }
+    delete?.let{asset->
+        YSheet(word("移除原件？","原本を外しますか？"),{delete=null},danger=true){
+            YText(word("没有其他引用的副本将永久删除。","ほかに参照のないコピーは完全に削除されます。"))
+            YButton(word("移除","外す"),{vm.execute({delete=null}){vm.travel.detach(asset)}},primary=true,danger=true)
+            YButton(word("取消","キャンセル"),{delete=null})
+        }
+    }
+}
+
+@Composable private fun PdfPages(vm:AppViewModel,file:FileBlobEntity,close:()->Unit) {
+    var page by rememberSaveable{mutableIntStateOf(0)}
+    var count by remember{mutableIntStateOf(0)}
+    var image by remember{mutableStateOf<Bitmap?>(null)}
+    var failed by remember{mutableStateOf(false)}
+    LaunchedEffect(file.id,page){
+        image=null
+        try {
+            val result=withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(vm.repository.mediaFile(file),ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
+                    PdfRenderer(fd).use{pdf->
+                        pdf.pageCount to pdf.openPage(page).use{p->
+                            val scale=2200f/maxOf(p.width,p.height)
+                            Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1),(p.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).also{
+                                it.eraseColor(android.graphics.Color.WHITE)
+                                p.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            }
+                        }
+                    }
+                }
+            }
+            count=result.first;image=result.second
+        }catch(e:CancellationException){throw e}catch(_:Exception){failed=true}
+    }
+    YSheet(file.originalName,close){
+        if(failed)ActivityFieldError(word("原件缺失、损坏或已加密","原本が見つからないか、破損・暗号化されています"))
+        image?.let{Image(it.asImageBitmap(),"PDF · ${page+1}/$count",Modifier.fillMaxWidth().aspectRatio(it.width.toFloat()/it.height))}
+        if(count>1)YActionRow {
+            YButton(word("上一页","前へ"),{page--},enabled=page>0)
+            YText("${page+1} / $count")
+            YButton(word("下一页","次へ"),{page++},enabled=page+1<count)
+        }
+    }
+}
+
+@Composable private fun IncomingRow(f:IncomingFile) {
+    val context=LocalContext.current
+    val image=f.mime.startsWith("image/")
+    val type=when {
+        image->word("图片","画像")
+        f.mime=="application/pdf"->"PDF"
+        f.mime.startsWith("text/")->word("文本","テキスト")
+        else->f.name.substringAfterLast('.',word("文件","ファイル")).uppercase()
+    }
+    val preview by produceState<Bitmap?>(null,f) {
+        if(image)value=withContext(Dispatchers.IO) {
+            try {
+                android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(f.path)){decoder,info,_->
+                    decoder.setTargetSampleSize((maxOf(info.size.width,info.size.height)/200).coerceAtLeast(1))
+                }
+            } catch(_:java.io.IOException){null}
+        }
+    }
+    YListRow(f.name,note=type+" · "+android.text.format.Formatter.formatShortFileSize(context,f.size),
+        arrow=false,leading=if(image)({preview?.let{Image(it.asImageBitmap(),null,Modifier.size(54.dp))}})else null)
+}

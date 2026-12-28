@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 156" fill="none">
+  <defs>
+    <pattern id="linen" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(32)">
+      <path d="M0 0v3" stroke="#446853" stroke-width=".9"/>
+    </pattern>
+  </defs>
+  <g stroke="#2b5141" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M6 134h183m-170 5h72m40 3h27" opacity=".45"/>
+    <path d="M42 96V59h-6V22q0-4 4-4h32q4 0 4 4v49h-6V24H42Z" fill="#e7ecde"/>
+    <rect x="34" y="15" width="45" height="10" rx="4" fill="#2b5141"/>
+    <path d="M27 124v5a5 5 0 0 0 10 0v-5m48 0v5a5 5 0 0 0 10 0v-5" fill="#2b5141"/>
+    <rect x="16" y="49" width="89" height="78" rx="9" fill="#b4cabb"/>
+    <rect x="16" y="49" width="76" height="78" rx="9" fill="#e8ede0"/>
+    <path d="M21 53q-4 4-3 12l71 3-3-15Zm-3 44v19q0 8 9 8h51q11 0 11-7v-11Z" fill="url(#linen)" stroke="none"/>
+    <path d="M31 50h7v76h-7zm39 0h7v76h-7z" fill="#345b48"/>
+    <path d="M16 78h76m-75 4h74m6-27v65" stroke-width="1.1"/>
+    <rect x="28" y="74" width="13" height="12" rx="2" fill="#fdfaf1"/>
+    <rect x="67" y="74" width="13" height="12" rx="2" fill="#fdfaf1"/>
+    <path d="M34 77v4m40-4v4M83 51Q67 25 74 22q12 7 6 20"/>
+    <path fill="#c87042" d="m80 35 9-5 18 11-10 17-19-12z"/>
+    <circle cx="84" cy="39" r="1.5" fill="#fdfaf1"/>
+    <path d="M116 117q-15-80 20-79 29-1 21 70m-36 5q-13-68 15-69 23-1 15 62" fill="#f6f6ec"/>
+    <path d="M113 82q3-7 6-7h33l6 7 9 2q8 0 8 8v33q0 7-7 7h-62q-8 0-8-7V91q0-7 7-7Z" fill="#fdfbf1"/>
+    <path d="M98 96h77v29q0 7-7 7h-62q-8 0-8-7Z" fill="#345b48"/>
+    <path d="M122 80h25m13 10h8"/>
+    <circle cx="136" cy="108" r="21" fill="#fdfbf1"/>
+    <circle cx="136" cy="108" r="17" fill="url(#linen)"/>
+    <circle cx="136" cy="108" r="12" fill="#345b48"/>
+    <path d="M129 108q0-6 7-7" stroke="#fdfbf1"/>
+    <circle cx="108" cy="90" r="2.5" fill="#c87042" stroke="none"/>
+  </g>
+</svg>

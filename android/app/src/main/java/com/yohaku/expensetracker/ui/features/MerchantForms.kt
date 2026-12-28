@@ -94,6 +94,9 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
     if(adjusting==null)YSheet(title,onDismiss,danger=merge||delete) {
         val source=base.before.merchants.find{it.id==stable.merchantId}
         val target=base.after.merchants.find{it.id==base.targetId}
+        val linked=base.before.placeMerchants.count{it.merchantId==stable.merchantId}
+        if(linked>0 && (merge||delete))YText(if(merge)word("重连 $linked 项旅行地点关联，保留历史位置","旅の場所 $linked 件を付け替え、元の位置は保持します")
+            else word("解除 $linked 项关联，保留旅行地点和历史位置","関連 $linked 件を解除し、旅の場所と位置履歴は保持します"))
         val counts=base.preview.counts
         val records=counts.affectedRecords+counts.linkedRefunds
         val owned=source?.let{m->base.before.merchantLocations.count{it.merchantId==m.id}}?:0
@@ -179,9 +182,13 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
 /** A deleted place is gone for good, so it is never one tap away. */
 @Composable internal fun LocationRemovalSheet(l:MerchantLocationEntity,vm:AppViewModel,onDismiss:()->Unit) {
     val busy by vm.busy.collectAsStateWithLifecycle()
+    var ready by remember(l){mutableStateOf(false)}
+    var link by remember(l){mutableStateOf<com.yohaku.expensetracker.data.travel.PlaceMerchant?>(null)}
+    LaunchedEffect(l){link=vm.repository.db.placeDao().linked(l.bookId,l.id);ready=true}
     YSheet(word("删除地点「${l.name}」？","場所「${l.name}」を削除しますか？"),{if(!busy)onDismiss()},danger=true) {
+        if(link!=null)YText(word("解除分店关联，保留旅行地点与历史位置","支店との関連を解除し、旅の場所と位置履歴は保持します"))
         ConsequenceList(listOf(word("记账时不再按此位置推荐","記録時にこの場所からお店を提案しなくなります"),word("已有记录不变","既存の記録は変わりません"),word("不能撤销","元に戻せません")))
-        YButton(word("删除","削除"),{vm.execute(onSuccess=onDismiss){vm.repository.removeMerchantLocation(l.bookId,l.id);vm.haptic(Haptic.Removed)}},Modifier.testTag("merchant-location-remove-confirm"),primary=true,enabled=!busy,danger=true)
+        YButton(word("删除","削除"),{vm.execute(onSuccess=onDismiss){vm.repository.removeMerchantLocation(l.bookId,l.id,link);vm.haptic(Haptic.Removed)}},Modifier.testTag("merchant-location-remove-confirm"),primary=true,enabled=ready&&!busy,danger=true)
         YButton(word("取消","キャンセル"),{if(!busy)onDismiss()})
     }
 }

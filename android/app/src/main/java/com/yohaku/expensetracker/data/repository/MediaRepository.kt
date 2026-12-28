@@ -16,6 +16,7 @@ import java.security.DigestOutputStream
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.InputStream
+import com.yohaku.expensetracker.data.command.unheldFiles
 import java.security.MessageDigest
 
 const val MEDIA_FILE_LIMIT=100_000_000L
@@ -163,21 +164,14 @@ internal suspend fun LedgerRepository.writeMedia(bookId:String,eventId:String,me
     }
     dao.clearStagedMedia(bookId,media.session)
 }
-/** A file is removed only after the database proves there is no event, receipt or draft reference. */
-suspend fun LedgerRepository.collectUnusedMedia()=mediaWrites.withLock { db.withTransaction {
-    collectUnusedMediaInTransaction()
-} }
-
-/** Caller must hold mediaWrites and be inside a transaction. Physical deletion is not rollback-safe. */
-internal suspend fun LedgerRepository.collectUnusedMediaInTransaction() {
-    if(mediaRoot==null)return
-    val files=dao.allFiles()
-    val referencedPaths=files.filter{dao.fileReferenced(it.bookId,it.id)}.map{mediaFile(it).canonicalPath}.toSet()
-    files.forEach{file->if(!dao.fileReferenced(file.bookId,file.id)) {
-        val physical=mediaFile(file)
-        check(physical.canonicalPath in referencedPaths||!physical.exists()||physical.delete()){ "无法清理未引用的附件 / 未参照ファイルを削除できません" }
-        dao.deleteFile(file.bookId,file.id)
-    }}
-    val known=dao.allFiles().map{mediaFile(it).canonicalPath}.toSet()
-    mediaRoot.walkTopDown().filter{it.isFile&&it.canonicalPath !in known}.forEach{check(it.delete()){ "无法清理未完成的文件 / 未完了ファイルを削除できません" }}
+/** Keep the media lock across the commit. A failed/rolled-back transaction never deletes bytes. */
+suspend fun LedgerRepository.collectUnusedMedia()=mediaWrites.withLock {
+    if(mediaRoot==null)return@withLock
+    val known=db.withTransaction {
+        unheldFiles(dao.allFiles()).forEach { dao.deleteFile(it.bookId,it.id) }
+        dao.allFiles().map{mediaFile(it).canonicalPath}.toSet()
+    }
+    mediaRoot.walkTopDown().filter{it.isFile&&it.canonicalPath !in known}.forEach {
+        check(it.delete()){ "无法清理未引用的附件 / 未参照ファイルを削除できません" }
+    }
 }

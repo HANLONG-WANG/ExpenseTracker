@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 162" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="pine" x2="0.28" y2="1"><stop stop-color="#85b9a1"/><stop offset=".62" stop-color="#438782"/><stop offset="1" stop-color="#225a5c"/></linearGradient>
+<linearGradient id="steel" x2="0.28" y2="1"><stop stop-color="#f8e5b7"/><stop offset=".62" stop-color="#c49962"/><stop offset="1" stop-color="#82563a"/></linearGradient>
+<linearGradient id="cream" x2="0.28" y2="1"><stop stop-color="#fffdf1"/><stop offset=".62" stop-color="#fff3d1"/><stop offset="1" stop-color="#ebc694"/></linearGradient>
+<linearGradient id="rim" x2="1" y2=".7"><stop stop-color="#729b9c"/><stop offset=".51" stop-color="#a7c9bf"/><stop offset="1" stop-color="#507780"/></linearGradient>
+<linearGradient id="porcelain" x2=".45" y2="1"><stop stop-color="#bbdad0"/><stop offset=".8" stop-color="#ebf6e5"/><stop offset="1" stop-color="#aed5ce"/></linearGradient>
+<linearGradient id="sponge"><stop stop-color="#db8436"/><stop offset=".52" stop-color="#ffcf67"/><stop offset="1" stop-color="#e79136"/></linearGradient>
+<radialGradient id="crumb"><stop stop-color="#fff4bc"/><stop offset="1" stop-color="#ffcb62"/></radialGradient>
+<radialGradient id="berry" cx=".3" cy=".32" r=".72"><stop stop-color="#ff9370"/><stop offset=".45" stop-color="#eb4831"/><stop offset="1" stop-color="#ae2420"/></radialGradient>
+<radialGradient id="blue" cx=".34" cy=".23" r=".75"><stop stop-color="#a6b4d5"/><stop offset=".6" stop-color="#55557a"/><stop offset="1" stop-color="#35314d"/></radialGradient>
+<linearGradient id="mint" x2="0" y2="1"><stop stop-color="#a6cb6f"/><stop offset="1" stop-color="#4d8756"/></linearGradient>
+</defs>
+<ellipse cx="113" cy="114" rx="99" ry="39" fill="#875128" opacity=".13"/>
+<!-- A tiny cup of café au lait -->
+<g transform="translate(154 39) rotate(8)">
+ <ellipse cy="30" rx="49" ry="17" fill="#91653e" opacity=".18"/>
+ <ellipse cy="26" rx="48" ry="17" fill="url(#rim)"/>
+ <ellipse cy="22" rx="48" ry="17" fill="url(#porcelain)"/>
+ <path d="M26-5C56-18 52 16 25 16" stroke="#bca372" stroke-width="8"/>
+ <path d="M26-7C56-20 52 14 25 14" stroke="url(#cream)" stroke-width="6"/>
+ <path d="M-32-10Q-30 28 0 28T32-10" fill="url(#cream)"/>
+ <ellipse cy="-10" rx="32" ry="14" fill="#fffcdf"/>
+ <ellipse cy="-10" rx="28" ry="11" fill="#98502e"/>
+ <ellipse cy="-8" rx="26" ry="9" fill="#bf7443"/>
+ <path d="M0-1Q-28-12-10-14Q-4-14 0-10Q6-15 11-14Q27-12 0-1" fill="#ffedc4"/>
+ <path d="M-10-11Q-6-11 0-7Q6-11 11-11M-6-7L0-4 6-7" stroke="#cc8755" stroke-width="1.2"/>
+</g>
+<!-- Celadon plate and gold dessert fork -->
+<ellipse cx="95" cy="104" rx="88" ry="44" fill="url(#rim)"/>
+<ellipse cx="95" cy="99" rx="88" ry="43" fill="url(#porcelain)" stroke="#ffffed" stroke-width="2"/>
+<ellipse cx="95" cy="99" rx="78" ry="37" stroke="#659497" stroke-width="1.6"/>
+<ellipse cx="95" cy="100" rx="68" ry="30" fill="#fff9e7"/>
+<g transform="translate(200 81) rotate(32)">
+ <path d="M0 12V71" stroke="#985e36" stroke-width="6"/>
+ <path d="M-1 13V69" stroke="url(#steel)" stroke-width="5"/>
+ <path d="M-7 0V13Q-7 22 0 22T7 13V0M0 0V17" stroke="#c78c47" stroke-width="3.5"/>
+ <path d="M-8 0V13Q-8 20 0 20T6 13V0M-1 0V17" stroke="#ffe3a4" stroke-width="2"/>
+</g>
+<ellipse cx="94" cy="101" rx="61" ry="20" fill="#ad5d26" opacity=".2"/>
+<path d="M41 62L139 65V101L99 119Q46 113 41 99Z" fill="#bd6933"/>
+<path d="M41 59L139 62V96L99 114Q46 108 41 94Z" fill="url(#sponge)"/>
+<path d="M41 56L139 59V81L99 99Q46 93 41 79Z" fill="url(#cream)"/>
+<path d="M41 66L99 82 139 62V71L99 89Q46 84 41 71Z" fill="#ffcd62"/>
+<path d="M99 82L139 61V99L99 118Z" fill="#b1642e" opacity=".18"/>
+<path d="M41 63Q41 34 78 31L139 61 99 82Q46 76 41 63" fill="url(#crumb)"/>
+<path d="M43 63Q51 43 77 34L137 61" stroke="#fff0bf" stroke-width="4"/>
+<path d="M56 63Q72 71 98 73L121 61M49 60L55 53M85 42L101 51" stroke="#e7a63f" stroke-width="2" stroke-dasharray="1 5"/>
+<g fill="#cb7d38"><circle cx="53" cy="92" r="1.5"/><circle cx="85" cy="104" r="2"/><circle cx="71" cy="99" r="1.3"/><circle cx="117" cy="99" r="1.7"/><circle cx="107" cy="103" r="1.2"/></g>
+<ellipse cx="87" cy="55" rx="25" ry="10" fill="#bd602e" opacity=".24"/>
+<path d="M64 54Q59 47 72 42Q73 33 83 31Q94 32 98 42C124 57 80 68 64 54" fill="url(#cream)"/>
+<g transform="translate(82 37) rotate(-15)">
+ <path d="M-5 13Q-19 0-8-13Q8-24 15-9Q20 6 1 15Z" fill="url(#berry)"/>
+ <path d="M-8-12Q-18-26 0-17Q11-30 9-15Q25-13 13-9L3-11-3-5-4-12Z" fill="url(#pine)"/>
+ <path d="M-7-4L-7-3M0-4V-2M9-5V-3M-4 4V6M5 3V5M1 10V11" stroke="#ffdfa1" stroke-width="1.7"/>
+</g>
+<path d="M98 44Q112 18 130 32Q121 50 98 44M95 44Q91 19 103 15Q114 30 95 44" fill="url(#mint)"/>
+<path d="M97 44L119 34M96 42L102 25" stroke="#e3efa2" stroke-width="1.5"/>
+<g fill="url(#blue)"><circle cx="61" cy="50" r="8"/><circle cx="130" cy="111" r="8"/><circle cx="146" cy="102" r="6.8"/></g>
+<path d="M58 46L62 48M128 109L132 107M144 100L146 101" stroke="#47445e" stroke-width="3"/>
+<path d="M51 110L68 115M76 121H89M109 124H116" stroke="#eaa243" stroke-width="3" stroke-dasharray="1 6"/>
+</svg>

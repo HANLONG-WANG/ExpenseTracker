@@ -4,6 +4,8 @@
 
 > 日常，也有余地。
 
+工作区已加入[旅行 A 批](docs/plans/travel-batch-a.md)。从生活页进入个人地点库，或在活动内开启旅行。可批量整理地点、分别管理个人与旅行收藏、离线保存和查看原件，沿用活动的预算、预留和记账。行程编排、地图服务、旅行费用分配和旅行云端办理仍按[实施计划](docs/plans/travel-implementation-plan.md)分批开发。本次未发布新版安装包。
+
 余量是一款本地优先的 Android 记账应用，使用原生 Kotlin / Jetpack Compose 开发。它不只记录钱花到了哪里，还会结合月预算、固定支出、信用卡还款和预计收入，算出这个月还能花多少，以及接下来的资金是否够用。
 
 账本只保存在手机上，不需要注册账号，也没有云同步。界面支持中文和日文，提供三套完全独立的视觉主题，可按账本分别选择。
@@ -134,6 +136,11 @@ docs/               产品规格、实现规格、开发计划与文件协议
 | [android/README.md](android/README.md) | 应用实现说明、各功能的变更记录、测试方法 |
 | [android/RELEASE.md](android/RELEASE.md) | 签名、安装与升级 |
 | [docs/product-design.md](docs/product-design.md) | 产品与设计规格 |
+| [旅行计划功能规格](docs/travel-plan.md) | 旅行活动、行程地图、预订与费用、外部资料云端办理及 `.yohaku-trip` 本机导入（[第五阶段实施中](docs/plans/travel-implementation-plan.md#progress)） |
+| [旅行计划技术可行性报告](docs/travel-feasibility.md) | 20 个模块的技术判断、日本交通数据来源、免费额度限制和待验证事项 |
+| [旅行架构与数据设计](docs/travel-architecture.md) | 第二阶段设计稿、[独立审查](docs/travel-architecture-review.md)及[逐项修订记录](docs/travel-architecture-revisions.md) |
+| [旅行交互设计稿](design/travel/index.html) | 三套主题、中日文、71 个页面，已通过[第三阶段交互设计验收](design/travel/README.md)，Android 还需按批验收 |
+| [旅行计划开发实施计划](docs/plans/travel-implementation-plan.md) | 已按[首审](docs/plans/travel-implementation-review.md)与[复审](docs/plans/travel-implementation-recheck.md)修订。7 批开发任务、17 条操作路径与 6 项架构补充验收，API 用量由手机统计。[开发与验收进度](docs/plans/travel-implementation-plan.md#progress) |
 | [docs/implementation-spec.md](docs/implementation-spec.md) | 实现规格（数据模型、统计口径、备份格式等） |
 | [docs/formats/README.md](docs/formats/README.md) | 流水、小票和云端办理的文件协议 |
 | [design/README.md](design/README.md) | 设计稿入口与本地预览方法 |

@@ -1,0 +1,49 @@
+package com.yohaku.expensetracker.data.travel
+
+import androidx.room.*
+import com.yohaku.expensetracker.data.db.FileBlobEntity
+import kotlinx.coroutines.flow.Flow
+
+data class PlaceItem(@Embedded val place:Place,@Embedded val fields:PlaceFields)
+
+data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
+@Dao interface PlaceDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM travel_asset WHERE requestId=:id)") suspend fun hasRequest(id:String):Boolean
+    @Query("""SELECT (SELECT COUNT(*) FROM trip WHERE bookId=:b) AS trips,
+        (SELECT COUNT(*) FROM travel_place WHERE bookId=:b) AS places,
+        (SELECT COUNT(*) FROM travel_asset WHERE bookId=:b) AS assets""")
+    suspend fun bookCounts(b:String):TravelCounts
+    @Query("""SELECT p.*,r.name,r.localName,r.category,r.address,r.latE7,r.lngE7,r.phone,r.website,r.mapUri,r.hours,r.closed,r.guide
+        FROM travel_place p JOIN travel_place_revision r ON p.bookId=r.bookId AND p.id=r.placeId AND p.currentRevisionId=r.id
+        WHERE p.bookId=:b ORDER BY p.updatedAt DESC""") fun library(b:String):Flow<List<PlaceItem>>
+    @Query("SELECT * FROM travel_place WHERE bookId=:b AND id=:id") suspend fun get(b:String,id:String):Place?
+    @Upsert suspend fun save(place:Place)
+    @Delete suspend fun delete(place:Place)
+    @Query("SELECT * FROM travel_place_revision WHERE bookId=:b AND placeId=:p ORDER BY seq DESC") fun revisions(b:String,p:String):Flow<List<PlaceRevision>>
+    @Query("SELECT * FROM travel_field_source WHERE bookId=:b AND revisionId=:r") suspend fun sources(b:String,r:String):List<FieldSource>
+    @Insert suspend fun insert(revision:PlaceRevision)
+    @Insert suspend fun insert(sources:List<FieldSource>)
+    @Query("SELECT * FROM trip_favorite WHERE bookId=:b AND activityId=:a ORDER BY updatedAt DESC") fun favorites(b:String,a:String):Flow<List<Favorite>>
+    @Query("SELECT * FROM trip_favorite WHERE bookId=:b AND placeId=:p") suspend fun holders(b:String,p:String):List<Favorite>
+    @Upsert suspend fun save(favorite:Favorite)
+    @Delete suspend fun remove(favorite:Favorite)
+    @Query("SELECT * FROM travel_tag WHERE bookId=:b AND scope=:scope") fun tags(b:String,scope:String):Flow<List<PlaceTag>>
+    @Query("DELETE FROM travel_tag WHERE bookId=:b AND scope=:scope AND placeId=:p") suspend fun clearTags(b:String,scope:String,p:String)
+    @Insert suspend fun tag(tags:List<PlaceTag>)
+    @Query("SELECT * FROM travel_place_merchant WHERE bookId=:b AND locationId=:location") suspend fun linked(b:String,location:String):PlaceMerchant?
+    @Query("SELECT * FROM travel_place_merchant WHERE bookId=:b AND placeId=:p") suspend fun links(b:String,p:String):List<PlaceMerchant>
+    @Insert suspend fun link(link:PlaceMerchant)
+    @Delete suspend fun unlink(link:PlaceMerchant)
+    @Query("SELECT * FROM trip_visit WHERE bookId=:b AND placeId=:p ORDER BY date DESC,confirmedAt DESC") fun visits(b:String,p:String):Flow<List<Visit>>
+    @Query("SELECT DISTINCT placeId FROM trip_visit WHERE bookId=:b AND (:a IS NULL OR activityId=:a)") fun visited(b:String,a:String?):Flow<List<String>>
+    @Query("SELECT COUNT(*) FROM trip_visit WHERE bookId=:b AND activityId=:a") suspend fun visitCount(b:String,a:String):Int
+    @Insert suspend fun visit(visit:Visit)
+    @Delete suspend fun remove(visit:Visit)
+    @Query("SELECT * FROM travel_asset WHERE bookId=:b AND activityId IS :a ORDER BY createdAt DESC,position") fun assets(b:String,a:String?):Flow<List<Asset>>
+    @Query("SELECT * FROM travel_asset WHERE bookId=:b AND placeId=:p") suspend fun placeAssets(b:String,p:String):List<Asset>
+    @Query("SELECT * FROM travel_asset WHERE bookId=:b AND fileId=:file") suspend fun fileHolders(b:String,file:String):List<Asset>
+    @Query("SELECT * FROM travel_asset WHERE bookId=:b AND requestId=:request ORDER BY position") suspend fun request(b:String,request:String):List<Asset>
+    @Query("SELECT * FROM file_blobs WHERE bookId=:b AND checksum=:hash AND size=:size") suspend fun sameBytes(b:String,hash:String,size:Long):List<FileBlobEntity>
+    @Insert suspend fun attach(asset:Asset)
+    @Delete suspend fun remove(asset:Asset)
+}

@@ -1,0 +1,30 @@
+<resources>
+    <string name="travel_assets">原本とリンク</string>
+    <string name="travel_basis">予算の基準</string>
+    <string name="travel_book">保存先の帳簿</string>
+    <string name="travel_city">都市を追加</string>
+    <string name="travel_close">旅行プランをオフにする</string>
+    <string name="travel_create">旅行を作成</string>
+    <string name="travel_destination">目的地を追加</string>
+    <string name="travel_enable">旅行プランを始める</string>
+    <string name="travel_favorites">旅のお気に入り</string>
+    <string name="travel_fees">費用</string>
+    <string name="travel_group">全員分</string>
+    <string name="travel_import">資料を取り込む</string>
+    <string name="travel_library">個人の場所ライブラリ</string>
+    <string name="travel_materials">旅の資料</string>
+    <string name="travel_mine">自分の負担</string>
+    <string name="travel_missing">不足している添付</string>
+    <string name="travel_mode">旅行モード</string>
+    <string name="travel_offline">オフライン資料</string>
+    <string name="travel_ordinary">通常のシーン</string>
+    <string name="travel_overview">概要</string>
+    <string name="travel_paid">自分の支払額</string>
+    <string name="travel_party">同行者</string>
+    <string name="travel_place">場所を追加</string>
+    <string name="travel_purge">旅行プランの資料を完全に削除</string>
+    <string name="travel_reopen">旅行プランを再開</string>
+    <string name="travel_settings">旅の設定</string>
+    <string name="travel_trip">旅行</string>
+    <string name="travel_visit">訪問を記録</string>
+</resources>

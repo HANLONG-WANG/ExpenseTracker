@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 260" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+  <filter id="paint" x="-3%" y="-3%" width="106%" height="106%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".073" numOctaves="3" result="wash"/>
+    <feDisplacementMap in="SourceGraphic" in2="wash" scale="3.1" xChannelSelector="R" yChannelSelector="G" result="ink"/>
+    <feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" result="paper"/>
+    <feColorMatrix values=".33 .33 .33 0 0 .33 .33 .33 0 0 .33 .33 .33 0 0 0 0 0 0 .32"/>
+    <feComposite in2="ink" operator="atop"/>
+    <feBlend in2="ink" mode="overlay"/>
+  </filter>
+  <pattern id="check" patternUnits="userSpaceOnUse" width="20" height="20" patternTransform="rotate(-19)">
+    <rect width="20" height="20" fill="#faf2db"/><path stroke="#ac4b3a" opacity=".45" stroke-width="9" d="M5 0v20M0 5h20"/>
+  </pattern>
+  <pattern id="crumb" patternUnits="userSpaceOnUse" width="23" height="19">
+    <path stroke="#fff4c8" stroke-width="3.5" d="M3 7h1m10 3 1 1m-7 5h.2M21 4h.2"/>
+    <path stroke="#d79c46" stroke-width="2.1" d="M14 4h.6M4 13h.2m14 2h.2"/>
+  </pattern>
+  <g id="berry">
+    <path fill="#d6442e" stroke="#95372a" d="M0 0q-21-12-17-31 2-13 15-10 17-6 20 10Q23-14 0 0Z"/>
+    <path fill="#a42d2b" d="M1-1q17-25 7-38 26 11-7 38Z"/>
+    <path fill="#4e7657" stroke="#42553c" d="m-3-39-15-8 15 2 4-9 4 10 12-4-7 8 5 7-13-4-6 6-2-5-11 2Z"/>
+    <path stroke="#fff1a1" stroke-width="2" d="M-11-29v1m9 2v1m9-5v1m4 6v1m-17 2v1m10 2v1m-4 5v.5"/>
+  </g>
+</defs>
+<g filter="url(#paint)">
+  <path fill="#ecd5b0" d="M-5-5h510v280H-5Z"/>
+  <path fill="#ca9b70" opacity=".43" d="M0 42 240 0h61L0 61Zm0 92 496-97 15 49L0 166Zm0 72 500-86v15L0 231Zm240 54 265-59v23l-95 36Z"/>
+  <path fill="url(#check)" d="M-9 28 102-4l107 273H-9ZM374 266l134-82v82Z"/>
+  <path fill="#824d36" opacity=".23" d="M315 90q51-40 137-10t34 44l-136 17ZM63 186q30-63 146-61t163 56q10 59-130 73T63 186Z"/>
+  <g stroke="#5b5050" stroke-width="1.6">
+    <ellipse cx="382" cy="95" rx="89" ry="29" fill="#fffaf0"/>
+    <ellipse cx="382" cy="91" rx="78" ry="23" fill="#d5e0dc"/>
+    <path fill="none" stroke="#39647f" stroke-width="9" d="M422 49q56-16 29 18-5 8-28 14"/>
+    <path fill="#fdf5d9" d="M315 38q0 58 48 65 67 7 71-64Z"/>
+    <path fill="#47738b" d="M316 41q66 24 116 0l-4 23q-46 26-106-1Z"/>
+    <path d="M339 57q10 10 19 3m20 2q8 7 18-2m16-3 7-3" fill="none" stroke="#ffefca" stroke-width="3"/>
+    <ellipse cx="374" cy="38" rx="60" ry="17" fill="#fef9e9"/>
+    <ellipse cx="374" cy="40" rx="53" ry="12" fill="#6c3e30"/>
+    <path stroke="#d99b53" fill="none" stroke-width="3" d="M338 42q53 11 75-3"/>
+    <path stroke="#fffaf0" fill="none" opacity=".87" stroke-width="4" d="M359 33q-13-8 2-19t-3-15m21 32q-8-3 3-13 10-6-2-14"/>
+    <ellipse cx="216" cy="168" rx="159" ry="72" fill="#fdf9e6"/>
+    <ellipse cx="216" cy="166" rx="149" ry="66" fill="none" stroke="#4c7787" stroke-width="3"/>
+    <ellipse cx="214" cy="165" rx="117" ry="46" fill="#e3e7d8" stroke="#a0b0a4"/>
+    <path fill="#725741" opacity=".32" stroke="none" d="M129 188q80 36 204-34l-14-19Z"/>
+    <path fill="#d99a4b" d="M125 115 233 59l83 81-1 11-182 45-8-5Z"/>
+    <path fill="#ffe3a3" d="m125 103 114-49 76 67 1 21-189 44Z"/>
+    <path fill="#fff6d7" d="m125 113 108-45 85 29-3 28-186 42Z"/>
+    <path fill="#f2c367" d="M126 128q-12-30 23-53 43-30 105-22l64 44Z"/>
+    <path fill="#f6d180" stroke="none" d="M127 125q-21 33 1 63l26-31 12-35Z"/>
+    <path fill="#ffedb7" stroke="none" d="M136 110q39-47 109-48l58 33-153 22Z"/>
+    <path fill="none" stroke="#fffdf0" stroke-width="7" d="M132 136q103-18 177-36"/>
+    <path fill="url(#crumb)" stroke="none" d="M125 118q23-72 124-65l65 43-184 35 11 46-19 14Zm3 67 188-45-8 12-169 42Z"/>
+  </g>
+  <use href="#berry" transform="translate(188 88) rotate(-25) scale(1.13)"/>
+  <use href="#berry" transform="translate(212 99) rotate(24)"/>
+  <use href="#berry" transform="translate(279 196) rotate(-26) scale(.85)"/>
+  <path stroke="#995b38" stroke-width="3.5" d="M126 201h.3m-12-21h.2m-2 9h.1m44 10h.2m41-5h.4m-11 7h.3m125-34h.4m5 19h.2"/>
+  <path fill="#a6b3b3" stroke="#564e4a" stroke-width="1.7" d="m311 174 32 8-29-16 33 10-29-17 32 11-27-17q25 9 37 22l101 53q9 10-7 11l-100-54q-24 0-43-11Z"/>
+  <path fill="none" stroke="#fbf8e8" stroke-width="2.5" d="m356 179 99 54"/>
+</g>
+</svg>

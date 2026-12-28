@@ -39,6 +39,13 @@ internal fun newMerchantUndoConflicts(before:Map<String,List<JsonObject>>,after:
                 "撤销会使退款名称与原消费不一致 / 取消により返金名と元の支出名が一致しなくなります",
                 listOf(original.text("id")!!,refund.text("merchant")!!,original.text("merchant")!!)))
         }
+        val branches=rows("merchant_locations").associateBy{it.text("id")}
+        for(row in state["travel_place_merchant"].orEmpty()) {
+            val branch=row.text("locationId")
+            val owner=row.text("merchantId")
+            if(owner !in merchants || branch!=null && branches[branch]?.text("merchantId")!=owner)
+                add(Violation("travel_place_merchant",row.text("placeId")!!,"旅行地点仍在使用商户或分店 / 旅の場所が店舗・支店を参照しています",listOfNotNull(owner,branch)))
+        }
         for(table in listOf("event_merchants","entry_templates","recurrences","merchant_locations"))for(row in rows(table)) {
             val merchantId=row.text("merchantId")?:continue
             if(merchantId !in merchants)add(Violation(table,row.text("id")?:row.text("eventId")!!,

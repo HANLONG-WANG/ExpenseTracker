@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.db
 
 import androidx.room.*
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.cloud.*
 import com.yohaku.expensetracker.data.command.*
 import kotlinx.coroutines.flow.Flow
@@ -128,6 +129,9 @@ interface YohakuDao {
     @Query("SELECT * FROM event_merchants WHERE bookId=:bookId AND eventId=:eventId") suspend fun eventMerchant(bookId:String,eventId:String):EventMerchantEntity?
     @Insert suspend fun putFile(file:FileBlobEntity)
     @Query("SELECT * FROM file_blobs WHERE bookId=:bookId AND id=:id") suspend fun file(bookId:String,id:String):FileBlobEntity?
+    @Query("""SELECT * FROM file_blobs WHERE bookId=:b AND id IN
+        (SELECT fileId FROM attachment_links WHERE bookId=:b UNION SELECT fileId FROM receipt_images WHERE bookId=:b
+         UNION SELECT fileId FROM draft_media WHERE bookId=:b)""") suspend fun ledgerFiles(b:String):List<FileBlobEntity>
     @Query("SELECT * FROM file_blobs") suspend fun allFiles():List<FileBlobEntity>
     @Insert suspend fun stageMedia(media:DraftMediaEntity)
     @Query("SELECT * FROM draft_media WHERE bookId=:bookId AND sessionId=:sessionId") suspend fun stagedMedia(bookId:String,sessionId:String):List<DraftMediaEntity>
@@ -140,7 +144,10 @@ interface YohakuDao {
     @Query("SELECT * FROM receipts WHERE bookId=:bookId AND eventId=:eventId") suspend fun receipt(bookId:String,eventId:String):ReceiptEntity?
     @Insert suspend fun putReceiptImages(images:List<ReceiptImageEntity>)
     @Query("SELECT * FROM receipt_images WHERE bookId=:bookId AND receiptId=:receiptId AND revision=:revision ORDER BY position") suspend fun receiptImages(bookId:String,receiptId:String,revision:Int):List<ReceiptImageEntity>
-    @Query("SELECT EXISTS(SELECT 1 FROM attachment_links WHERE bookId=:bookId AND fileId=:fileId) OR EXISTS(SELECT 1 FROM receipt_images WHERE bookId=:bookId AND fileId=:fileId) OR EXISTS(SELECT 1 FROM draft_media WHERE bookId=:bookId AND fileId=:fileId)") suspend fun fileReferenced(bookId:String,fileId:String):Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM attachment_links WHERE bookId=:bookId AND fileId=:fileId) OR EXISTS(SELECT 1 FROM receipt_images WHERE bookId=:bookId AND fileId=:fileId) OR EXISTS(SELECT 1 FROM draft_media WHERE bookId=:bookId AND fileId=:fileId)") suspend fun ledgerFileReferenced(bookId:String,fileId:String):Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM travel_asset WHERE bookId=:bookId AND fileId=:fileId)")
+    suspend fun travelFileReferenced(bookId:String,fileId:String):Boolean
+    suspend fun fileReferenced(bookId:String,fileId:String)=ledgerFileReferenced(bookId,fileId)||travelFileReferenced(bookId,fileId)
     @Query("DELETE FROM file_blobs WHERE bookId=:bookId AND id=:fileId") suspend fun deleteFile(bookId:String,fileId:String)
     @Insert suspend fun putRevision(revision:RevisionEntity)
     @Query("SELECT * FROM revisions WHERE bookId=:bookId AND eventId=:id ORDER BY version DESC") fun revisions(bookId:String,id:String):Flow<List<RevisionEntity>>
@@ -148,10 +155,14 @@ interface YohakuDao {
     @Upsert suspend fun putDraft(draft:DraftEntity)
     @Query("DELETE FROM drafts WHERE bookId=:bookId") suspend fun clearDraft(bookId:String)
 }
-const val DATABASE_VERSION=55
+const val DATABASE_VERSION=57
 
-@Database(entities=[FinancialRequestEntity::class,MerchantOperationEntity::class,MerchantOperationImpactEntity::class,MonthlyPlanEntity::class,MonthlyReviewEntity::class,CommandPlanEntity::class,CommandEffectEntity::class,CsvBatchEntity::class,CsvBatchEventEntity::class,CsvProfileEntity::class,CloudTaskEntity::class,CloudTransferEntity::class,CloudImportEntity::class,CloudAckEntity::class,BookEntity::class,AccountEntity::class,CategoryEntity::class,EventEntity::class,PostingEntity::class,RevisionEntity::class,DraftEntity::class,FileBlobEntity::class,AttachmentLinkEntity::class,SettlementEntity::class,TransferEntity::class,ExpenseComponentEntity::class,BudgetEntity::class,ActivityEntity::class,BookFeaturesEntity::class,EventActivityEntity::class,RecurrenceEntity::class,EntryTemplateEntity::class,OccurrenceEntity::class,ActivityBudgetEntity::class,ActivityReserveEntity::class,ReserveUseEntity::class,FriendEntity::class,ActivityParticipantEntity::class,TreatEntity::class,TreatAllocationEntity::class,AnalysisPreferencesEntity::class,MerchantEntity::class,MerchantLocationEntity::class,EventMerchantEntity::class,EventPlaceEntity::class,DraftMediaEntity::class,ReceiptEntity::class,ReceiptImageEntity::class,FinancialRuleEntity::class,FinancialPlanEntity::class,FinancialBillEntity::class,FinancialRuleValidationEntity::class,DebtContractEntity::class,FinancialRepaymentEntity::class,FinancialRepaymentAllocationEntity::class,FinancialContractPlanEntity::class,FinancialPlanRevisionEntity::class,FinancialArrangementEntity::class,FinancialBillAdjustmentEntity::class,ExpectedIncomeEntity::class,CreditLimitConfigEntity::class,CreditLimitGroupEntity::class,CreditLimitGroupMemberEntity::class,CreditLimitGroupRevisionEntity::class,CreditLimitRecoveryEntity::class,CreditLimitObservationEntity::class,FinancialDraftEntity::class,StatementBatchEntity::class,ReceiptExportEntity::class,ReceiptItemDocumentEntity::class,StatementDecisionEntity::class,StatementLocalUndoEntity::class,BalanceObservationEntity::class,StatementReviewSkipEntity::class,StatementNoActivityEntity::class],version=DATABASE_VERSION,exportSchema=true)
+@Database(entities=[Place::class,PlaceRevision::class,FieldSource::class,PlaceMerchant::class,Favorite::class,PlaceTag::class,Visit::class,Asset::class,
+    Trip::class,City::class,Destination::class,Member::class,TripDay::class,TripHome::class,KnownMissingFile::class,
+    FinancialRequestEntity::class,MerchantOperationEntity::class,MerchantOperationImpactEntity::class,MonthlyPlanEntity::class,MonthlyReviewEntity::class,CommandPlanEntity::class,CommandEffectEntity::class,CsvBatchEntity::class,CsvBatchEventEntity::class,CsvProfileEntity::class,CloudTaskEntity::class,CloudTransferEntity::class,CloudImportEntity::class,CloudAckEntity::class,BookEntity::class,AccountEntity::class,CategoryEntity::class,EventEntity::class,PostingEntity::class,RevisionEntity::class,DraftEntity::class,FileBlobEntity::class,AttachmentLinkEntity::class,SettlementEntity::class,TransferEntity::class,ExpenseComponentEntity::class,BudgetEntity::class,ActivityEntity::class,BookFeaturesEntity::class,EventActivityEntity::class,RecurrenceEntity::class,EntryTemplateEntity::class,OccurrenceEntity::class,ActivityBudgetEntity::class,ActivityReserveEntity::class,ReserveUseEntity::class,FriendEntity::class,ActivityParticipantEntity::class,TreatEntity::class,TreatAllocationEntity::class,AnalysisPreferencesEntity::class,MerchantEntity::class,MerchantLocationEntity::class,EventMerchantEntity::class,EventPlaceEntity::class,DraftMediaEntity::class,ReceiptEntity::class,ReceiptImageEntity::class,FinancialRuleEntity::class,FinancialPlanEntity::class,FinancialBillEntity::class,FinancialRuleValidationEntity::class,DebtContractEntity::class,FinancialRepaymentEntity::class,FinancialRepaymentAllocationEntity::class,FinancialContractPlanEntity::class,FinancialPlanRevisionEntity::class,FinancialArrangementEntity::class,FinancialBillAdjustmentEntity::class,ExpectedIncomeEntity::class,CreditLimitConfigEntity::class,CreditLimitGroupEntity::class,CreditLimitGroupMemberEntity::class,CreditLimitGroupRevisionEntity::class,CreditLimitRecoveryEntity::class,CreditLimitObservationEntity::class,FinancialDraftEntity::class,StatementBatchEntity::class,ReceiptExportEntity::class,ReceiptItemDocumentEntity::class,StatementDecisionEntity::class,StatementLocalUndoEntity::class,BalanceObservationEntity::class,StatementReviewSkipEntity::class,StatementNoActivityEntity::class],version=DATABASE_VERSION,exportSchema=true)
 abstract class YohakuDatabase:RoomDatabase() {
+    abstract fun placeDao():PlaceDao
+    abstract fun travelDao():TravelDao
     abstract fun merchantHistoryDao():MerchantHistoryDao
     abstract fun csvImportDao():CsvImportDao
     abstract fun commandDao():CommandDao
@@ -195,7 +206,7 @@ data class BookGraph(
     @Relation(parentColumn="id",entityColumn="bookId") val merchantLocations:List<MerchantLocationEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val eventMerchants:List<EventMerchantEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val eventPlaces:List<EventPlaceEntity>,
-    @Relation(parentColumn="id",entityColumn="bookId") val files:List<FileBlobEntity>,
+    @Relation(parentColumn="id",entityColumn="bookId") val placeMerchants:List<PlaceMerchant>,
     @Relation(parentColumn="id",entityColumn="bookId") val attachments:List<AttachmentLinkEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val stagedMedia:List<DraftMediaEntity>,
     @Relation(parentColumn="id",entityColumn="bookId") val receipts:List<ReceiptEntity>,
@@ -570,7 +581,7 @@ val MIGRATION_51_52 = object : androidx.room.migration.Migration(51,52) {
 /** The only migration chain; production and tests open databases through it. */
 val ALL_MIGRATIONS:Array<androidx.room.migration.Migration> = arrayOf(
     MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5,MIGRATION_5_6,MIGRATION_6_7,MIGRATION_7_8,MIGRATION_8_9,MIGRATION_9_10,MIGRATION_10_11,MIGRATION_11_12,MIGRATION_12_13,MIGRATION_13_14,MIGRATION_14_15,MIGRATION_15_16,MIGRATION_16_17,
-    MIGRATION_17_18,MIGRATION_18_19,MIGRATION_19_20,MIGRATION_20_21,MIGRATION_21_22,MIGRATION_22_23,MIGRATION_23_24,MIGRATION_24_25,MIGRATION_25_26,MIGRATION_26_27,MIGRATION_27_28,MIGRATION_28_29,MIGRATION_29_30,MIGRATION_30_31,MIGRATION_31_32,MIGRATION_32_33,MIGRATION_33_34,MIGRATION_34_35,MIGRATION_35_36,MIGRATION_36_37,MIGRATION_37_38,MIGRATION_38_39,MIGRATION_39_40,MIGRATION_40_41,MIGRATION_41_42,MIGRATION_42_43,MIGRATION_43_44,MIGRATION_44_45,MIGRATION_45_46,MIGRATION_46_47,MIGRATION_47_48,MIGRATION_48_49,MIGRATION_49_50,MIGRATION_50_51,MIGRATION_51_52,MIGRATION_52_53,MIGRATION_53_54,MIGRATION_54_55
+    MIGRATION_17_18,MIGRATION_18_19,MIGRATION_19_20,MIGRATION_20_21,MIGRATION_21_22,MIGRATION_22_23,MIGRATION_23_24,MIGRATION_24_25,MIGRATION_25_26,MIGRATION_26_27,MIGRATION_27_28,MIGRATION_28_29,MIGRATION_29_30,MIGRATION_30_31,MIGRATION_31_32,MIGRATION_32_33,MIGRATION_33_34,MIGRATION_34_35,MIGRATION_35_36,MIGRATION_36_37,MIGRATION_37_38,MIGRATION_38_39,MIGRATION_39_40,MIGRATION_40_41,MIGRATION_41_42,MIGRATION_42_43,MIGRATION_43_44,MIGRATION_44_45,MIGRATION_45_46,MIGRATION_46_47,MIGRATION_47_48,MIGRATION_48_49,MIGRATION_49_50,MIGRATION_50_51,MIGRATION_51_52,MIGRATION_52_53,MIGRATION_53_54,MIGRATION_54_55,MIGRATION_55_56,MIGRATION_56_57
 )
 
 data class EventSaveTime(val eventId:String,val timestamp:Long,@ColumnInfo(name="fromTemplate") val skipsDefaults:Boolean)

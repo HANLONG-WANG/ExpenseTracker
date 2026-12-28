@@ -1,6 +1,9 @@
 package com.yohaku.expensetracker.data.backup
 
 import android.content.Context
+import com.yohaku.expensetracker.data.command.*
+import kotlinx.serialization.json.JsonObject
+import com.yohaku.expensetracker.data.travel.verifyTravel
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
@@ -18,18 +21,20 @@ import java.time.Instant
 import java.util.UUID
 
 class BackupService(private val context:Context,private val repository:LedgerRepository,private val preferences:AppPreferences) {
-    suspend fun export(output:java.io.OutputStream,completedCommandEffectId:String?=null):BackupManifest=withContext(Dispatchers.IO) {
+    suspend fun export(output:java.io.OutputStream,completedCommandEffectId:String?=null,confirmed:List<MissingAttachment> = emptyList()):BackupManifest=withContext(Dispatchers.IO) {
         val stage=File(context.cacheDir,"backup-export-${UUID.randomUUID()}");check(stage.mkdirs())
         try {
             val database=File(stage,"database/yohaku.db");check(database.parentFile!!.mkdirs())
             // Media imports/cleanup use this same lock order: media lock, then Room transaction.
             repository.mediaWrites.withLock { repository.db.withTransaction {
-                exportSnapshotInTransaction(stage,database,completedCommandEffectId)
+                exportSnapshotInTransaction(stage,database,completedCommandEffectId,confirmed)
             }}
             val books=SQLiteDatabase.openDatabase(database.path,null,SQLiteDatabase.OPEN_READONLY).use{db->
                 db.rawQuery("SELECT b.id,b.name,(SELECT COUNT(*) FROM events e WHERE e.bookId=b.id AND e.purgedAt IS NULL) FROM books b ORDER BY b.rowid",null).use{c->buildList{while(c.moveToNext())add(BackupBook(c.getString(0),c.getString(1),c.getLong(2)))}}
             }
-            val entries=stage.walkTopDown().filter{it.isFile}.map{BackupArchive.entry(stage,it)}.sortedBy{it.path}.toList()
+            val entries=(sequenceOf(database,File(stage,"preferences.json"))+
+                File(stage,"attachments").walkTopDown().filter{it.isFile})
+                .map{BackupArchive.entry(stage,it)}.sortedBy{it.path}.toList()
             val attachments=entries.filter{it.path.startsWith("attachments/")}
             val info=context.packageManager.getPackageInfo(context.packageName,0)
             val manifest=BackupManifest(format="yohaku.backup",formatVersion=1,versionName=info.versionName?:"",versionCode=info.longVersionCode,schemaVersion=BACKUP_SCHEMA_VERSION,
@@ -39,24 +44,46 @@ class BackupService(private val context:Context,private val repository:LedgerRep
         }finally{stage.deleteRecursively()}
     }
     /** Caller must hold repository.mediaWrites and be inside a transaction; staging files are not rollback-safe. */
-    internal suspend fun exportSnapshotInTransaction(stage:File,database:File,completedCommandEffectId:String?=null) {
+    internal suspend fun exportSnapshotInTransaction(stage:File,database:File,completedCommandEffectId:String?=null,confirmed:List<MissingAttachment> = emptyList()) {
+        repository.db.verifyTravel()
+        val unused=repository.freezeFiles(stage,confirmed,completedCommandEffectId!=null)
         snapshotDatabase(repository.db.openHelper.writableDatabase,database)
         // Restoring a successfully written archive must not rerun the operation that exported it.
         // Only the copied database is changed; live completion still waits for output verification.
-        if(completedCommandEffectId!=null)SQLiteDatabase.openDatabase(database.path,null,SQLiteDatabase.OPEN_READWRITE).use{copy->
-            copy.execSQL("UPDATE command_effects SET status='DONE' WHERE id=?",arrayOf(completedCommandEffectId))
+        SQLiteDatabase.openDatabase(database.path,null,SQLiteDatabase.OPEN_READWRITE).use{copy->
+            copy.disableWriteAheadLogging()
+            copy.rawQuery("PRAGMA journal_mode=DELETE",null).use{it.moveToFirst()}
+            copy.setForeignKeyConstraintsEnabled(true)
+            // The basename distinguishes picked originals from generated context files.
+            copy.rawQuery("SELECT localId,position,path FROM cloud_transfers",null).use { rows->
+                while(rows.moveToNext())copy.execSQL("UPDATE cloud_transfers SET path=? WHERE localId=? AND position=?",
+                    arrayOf(File(rows.getString(2)).name,rows.getString(0),rows.getInt(1)))
+            }
+            copy.rawQuery("SELECT id,payloadJson FROM command_effects",null).use{rows->
+                while(rows.moveToNext()){
+                    val f=readCommandDocument<CommandFollowup>(rows.getString(1))
+                    if(f.kind=="EXPORT" && "treeUri" in f.input) {
+                        val clean=f.copy(input=JsonObject(f.input-"treeUri"-"outputUri"))
+                        copy.execSQL("""UPDATE command_effects SET payloadJson=?,
+                            status=CASE WHEN status='DONE' THEN status ELSE 'WAITING' END WHERE id=?""",
+                            arrayOf(storeCommandJson(commandJson.encodeToString(clean)),rows.getString(0)))
+                    }
+                }
+            }
+            for(f in unused)copy.execSQL("DELETE FROM file_blobs WHERE bookId=? AND id=?",arrayOf(f.bookId,f.id))
+            if(completedCommandEffectId!=null)copy.execSQL("UPDATE command_effects SET status='DONE' WHERE id=?",arrayOf(completedCommandEffectId))
         }
-        repository.mediaRoot?.takeIf{it.exists()}?.copyRecursively(File(stage,"attachments"),overwrite=false)
+
         File(stage,"preferences.json").writeText(BackupArchive.json.encodeToString(preferences.backup()))
     }
-    suspend fun exportDocument(uri:Uri):Pair<String,Long> = withContext(Dispatchers.IO) {
+    suspend fun exportDocument(uri:Uri,confirmed:List<MissingAttachment> = emptyList()):Pair<String,Long> = withContext(Dispatchers.IO) {
         try {
             var bytes=0L
             val output=context.contentResolver.openOutputStream(uri,"wt")?:error("无法写入文件 / ファイルを書き込めません")
             output.use{raw->export(object:java.io.FilterOutputStream(raw){
                 override fun write(b:Int){out.write(b);bytes++}
                 override fun write(b:ByteArray,off:Int,len:Int){out.write(b,off,len);bytes+=len}
-            })}
+            },confirmed=confirmed)}
             var name=uri.lastPathSegment.orEmpty()
             context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())name=c.getString(0)}
             name to bytes
@@ -69,11 +96,12 @@ class BackupService(private val context:Context,private val repository:LedgerRep
             throw e
         }
     }
-    suspend fun inspect(uri:Uri):Pair<File,BackupManifest> = withContext(Dispatchers.IO) {
+    suspend fun inspect(uri:Uri,accepted:String?=null):Pair<File,BackupManifest> = withContext(Dispatchers.IO) {
         val stage=File(context.cacheDir,"backup-import-${UUID.randomUUID()}")
         try {
             val manifest=(context.contentResolver.openInputStream(uri)?:error("无法读取文件 / ファイルを読み込めません")).use{BackupArchive.extract(it,stage,BACKUP_SCHEMA_VERSION)}
-            prepareRestore(context,stage,manifest)
+            try { prepareRestore(context,stage,manifest,accepted=accepted) }
+            catch(e:MissingAttachments){throw RestoreMissing(e.items,manifest.databaseHash())}
             stage to manifest
         }catch(e:Exception){stage.deleteRecursively();throw e}
     }
@@ -120,7 +148,7 @@ internal fun snapshotDatabase(source:androidx.sqlite.db.SupportSQLiteDatabase,ta
 
 /** Verify original hashes, then migrate only a staging copy using exactly the production migrations.
  * [current] is the preferences file about to be replaced; what belongs to the device is carried over from it. */
-suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest,current:File=RestoreFiles.layout(context).preferences) = withContext(Dispatchers.IO) {
+suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest,current:File=RestoreFiles.layout(context).preferences,accepted:String?=null) = withContext(Dispatchers.IO) {
     BackupArchive.verify(stage,manifest,BACKUP_SCHEMA_VERSION)
     val prefs=BackupArchive.json.decodeFromString<BackupPreferences>(File(stage,"preferences.json").readText()).also{it.validate()}
     val ready=File(stage,"ready");ready.deleteRecursively();check(ready.mkdirs())
@@ -134,6 +162,25 @@ suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest,cu
     try {
         val sqlite=db.openHelper.writableDatabase // Room validates schema and runs older migrations here.
         sqlite.query("PRAGMA foreign_key_check").use{require(!it.moveToFirst()){"数据库关联损坏 / データベースの関連が破損しています"}}
+        db.withTransaction {
+            db.verifyTravel()
+            LedgerRepository(db,mediaRoot=File(stage,"attachments")).verifyRestoredFiles(manifest,accepted)
+            // Credentials and upload bytes belong to the old installation. Resume only after review.
+            sqlite.query("SELECT localId,position,path FROM cloud_transfers").use { rows->
+                while(rows.moveToNext()) {
+                    val task=rows.getString(0)
+                    val name=File(rows.getString(2)).name
+                    BackupArchive.safePath(task);BackupArchive.safePath(name)
+                    require('/' !in task)
+                    val file=File(context.filesDir,"cloud/$task/$name")
+                    sqlite.execSQL("UPDATE cloud_transfers SET path=? WHERE localId=? AND position=?",
+                        arrayOf(file.path,task,rows.getInt(1)))
+                }
+            }
+            sqlite.execSQL("""UPDATE cloud_tasks SET stage='TRANSFER_ERROR:' || stage,
+                lastError='请核对恢复前的任务 / 復元前のタスクを確認してください' WHERE stage IN ('PREPARED','UPLOADING')""")
+            sqlite.execSQL("UPDATE command_effects SET status='RETRY',lastError='恢复后请核对 / 復元後に確認してください' WHERE status IN ('RUNNING','PENDING')")
+        }
         sqlite.query("PRAGMA wal_checkpoint(TRUNCATE)").use{it.moveToFirst();check(it.getInt(0)==0)}
     }finally{db.close()}
     // Read a copy: the app may still have the original open while the backup is only being inspected.

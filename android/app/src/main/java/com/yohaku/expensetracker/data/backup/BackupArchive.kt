@@ -23,7 +23,7 @@ import java.util.zip.ZipOutputStream
 )
 
 /** A backup that cannot be used, in words for the person who picked it; [detail] keeps the technical reason. */
-class BackupFileException(message:String,val detail:String?=null,cause:Throwable?=null):IllegalArgumentException(message,cause)
+open class BackupFileException(message:String,val detail:String?=null,cause:Throwable?=null):IllegalArgumentException(message,cause)
 
 /** Platform independent wire format. Only the declared payload is accepted, never arbitrary paths. */
 object BackupArchive {

@@ -6,7 +6,7 @@
   "hostedProbe": "Deployment succeeded with MCP enabled; Work event subscription not yet established.",
   "hashAlgorithm": "SHA-256",
   "files": {
-    "README.txt": "2634dbe6d93628d65b59f107c3be309a61d7ed4808883a6161d8aefbe8d78c81",
+    "README.txt": "3a38a05f3aaee415886b97e6558f286defc0dad03da5cbb045af033904360128",
     "contract-test.mjs": "0dce2a821c7d9d2bf666684894903f78b47c18d921b431f59bc3fc87f803a840",
     "fixtures/command-plan.ledger.valid.json": "7bf7563bd1513f9be3dc86668e433617b090b0bcae94b93b2948cc5d45a1c8bb",
     "fixtures/import-identifiers.valid.json": "7b9e69458988ada3f85dbb2a91ebb5d17e782f9a1ffb0fa8282eae81b7589558",

@@ -47,8 +47,11 @@ suspend fun LedgerRepository.setFriendActive(bookId:String,friendId:String,activ
     dao.putFriend(old.copy(active=active))
 }
 
-suspend fun LedgerRepository.removeMerchantLocation(bookId:String,id:String)=db.withTransaction {
+suspend fun LedgerRepository.removeMerchantLocation(bookId:String,id:String,reviewed:com.yohaku.expensetracker.data.travel.PlaceMerchant?=null)=db.withTransaction {
     requireNotNull(dao.merchantLocation(bookId,id)){"地点不存在 / 場所がありません"}
+    val link=db.placeDao().linked(bookId,id)
+    require(link==reviewed){"请核对分店关联的旅行地点 / 支店に関連する旅の場所を確認してください"}
+    if(link!=null)db.placeDao().unlink(link)
     dao.removeMerchantLocation(bookId,id)
 }
 

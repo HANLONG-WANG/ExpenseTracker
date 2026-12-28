@@ -1,0 +1,180 @@
+/* The preview controls are outside the device and use their own type scale. */
+*, *::before, *::after { box-sizing: border-box }
+html { color-scheme: light; -webkit-text-size-adjust: 100% }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: flex;
+  align-items: center; justify-content: center; gap: clamp(36px,7vw,104px);
+  background: radial-gradient(ellipse at 60% 28%,#fafaf7,transparent 70%), #e9eae5;
+  font: 14px/1.5 system-ui, sans-serif; color: #293b35;
+}
+button, input, textarea, select { font: inherit; color: inherit; min-width: 0; max-width: 100%; letter-spacing: inherit }
+button {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  touch-action: manipulation; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent;
+}
+button:disabled { opacity: .5; cursor: default }
+:focus-visible { outline: 2px solid var(--accent,#31594f); outline-offset: 2px }
+button:active:enabled { filter: brightness(.92) }
+#tools { flex: 0 0 222px; padding: 20px 0; font-size: 13px; line-height: 1.45 }
+.desk-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 26px }
+.desk-brand b { font-size: 21px; font-weight: 650; letter-spacing: .08em }
+.desk-brand span { color: #50635c; border-left: 1px solid #bfc5bd; margin-left: 13px; padding-left: 13px; vertical-align: 2px }
+#tools fieldset, .desk-picker { display: block; border: 0; padding: 0; margin: 18px 0; min-width: 0 }
+#tools legend, .desk-picker { font-size: 12px; color: #596a64; padding: 0; font-weight: 500 }
+#tools fieldset > div { display: flex; margin-top: 7px; padding: 3px; background: #243e350c; border-radius: 12px }
+#tools fieldset button { min-height: 36px; flex: 1; border-radius: 9px; transition: background .15s }
+#tools button[aria-pressed="true"] { background: #fffefa; box-shadow: 0 1px 4px #17241a18; font-weight: 600 }
+#tools .desk-theme > div { flex-direction: column; background: none; padding: 0; gap: 3px }
+#tools .desk-theme button { display: flex; align-items: center; padding: 7px 11px; gap: 11px }
+.desk-theme [aria-pressed="true"]::after {
+  content: ""; width: 6px; height: 10px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg); margin: 0 6px 3px auto;
+}
+.desk-swatch { width: 32px; height: 32px; display: grid; place-items: center; color: #fcfbf2; background: #204336; border-radius: 2px }
+[data-value="journal"] .desk-swatch { color: #39546d; background: repeating-linear-gradient(#f5e9ce 0 6px,#e3d7bc 6px 7px); border: 1px solid #dfcfb1; transform: rotate(-5deg) }
+[data-value="objects"] .desk-swatch { background: #f6d5ae; color: #9c502c; border-radius: 11px; box-shadow: 0 2px #d8b891 }
+.desk-picker { position: relative }
+.desk-picker select {
+  display: block; width: 100%; margin-top: 7px; appearance: none; cursor: pointer;
+  border: 1px solid #c9cfc7; border-radius: 10px; padding: 10px 30px 10px 12px;
+  background: #ffffff73; color: #293b35; font-size: 13px; font-weight: 400; text-overflow: ellipsis;
+}
+.desk-picker svg { position: absolute; bottom: 13px; right: 12px; pointer-events: none }
+.desk-reset { display: flex; align-items: center; gap: 8px; min-height: 40px; color: #496058 }
+@media (hover:hover) {
+  #tools button[aria-pressed="false"]:hover, .desk-picker select:hover { background: #ffffffa6 }
+  .desk-reset:hover { color: #162722; text-decoration: underline; text-underline-offset: 4px }
+}
+
+/* The screen is the only scrolling surface between the fixed bars. */
+#phone {
+  --bg:#f8f8f3; --paper:#fff; --ink:#183a2e; --muted:#5a6a61;
+  --accent:#245943; --on-accent:#fff; --warm:#a7482a; --line:#cdd7ce;
+  --soft:#e5ebe1; --danger:#a0312b; --r:12px; --pad:18px;
+  --shadow:none; --font:system-ui,sans-serif; --num:Georgia,serif;
+  width: 384px; height: 832px; flex: none; position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column; container-type: inline-size;
+  color: var(--ink); background: var(--bg); accent-color: var(--accent);
+  font: .9375rem/1.5 var(--font); overflow-wrap: anywhere;
+  border-radius: 30px; box-shadow: 0 0 0 1px #26352920, 0 3px 9px #1b2e2312, 0 28px 76px -20px #19281d42;
+}
+#phone > * { min-width: 0; flex: none }
+#status {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 32px; padding: 3px 23px 0; font: 600 13px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; user-select: none;
+}
+#phone #screen {
+  min-height: 0; flex: 1 1 0; overflow: auto; scrollbar-width: none;
+  overscroll-behavior: contain; outline: none; overflow-anchor: none;
+}
+#screen { padding: 0 var(--pad) 26px }
+#screen::-webkit-scrollbar, .core-sheet-body::-webkit-scrollbar { display: none }
+#foot:empty, #nav:empty, #veil:empty, #toast:empty { display: none }
+#foot { padding: 10px var(--pad) 14px; background: var(--bg); border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto }
+#foot > .btn:only-child, .core-sheet-foot > .btn:only-child { width: 100% }
+#head, #foot, #nav { position: relative; z-index: 2 }
+#screen { position: relative; z-index: 1 }
+.core-header { display: flex; align-items: center; gap: 8px; padding: 4px var(--pad) 8px }
+.core-header h1 { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.core-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center }
+.core-icon-svg { flex: none; vertical-align: middle }
+.core-nav { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); background: var(--paper); border-top: 1px solid var(--line) }
+.core-nav button { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 64px; font-size: .82em; color: var(--muted) }
+.core-nav [aria-current] { font-weight: bold; color: var(--accent); box-shadow: inset 0 2px }
+
+/* Shared components. Theme styles supply the final surfaces and silhouettes. */
+h1, h2, h3, p, figure { margin: 0 }
+h1, h2, h3 { line-height: 1.4 }
+h1 { font-size: 1.36em }
+h2 { font-size: 1.17em }
+h3 { font-size: 1.04em }
+.flex, .wrap, .between, .actions, .heading, .row, .btn, .link, .chip { display: flex; align-items: center; gap: 8px }
+.between, .heading { justify-content: space-between }
+.wrap { flex-wrap: wrap }
+.grow { flex: 1 1 0; min-width: 0 }
+.grid2, .stack { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px }
+.grid2 { grid-template-columns: repeat(2,minmax(0,1fr)) }
+:where(.flex,.between,.actions,.heading,.row,.btn,.link,.chip,.stack,.grid2,.card,.section) > * { min-width: 0 }
+.muted { color: var(--muted) }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums }
+.tag { display: inline-block; font-size: .83em; border-radius: calc(var(--r) * .55); background: var(--soft); color: var(--accent); padding: 3px 7px }
+.warning { color: var(--danger); background: color-mix(in srgb,var(--danger) 7%,var(--paper)); padding: 12px; border-radius: var(--r) }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 13px }
+.section { margin: 20px 0 }
+.heading { margin-bottom: 10px; min-height: 28px }
+.row { width: 100%; text-align: start; padding: 12px 0; min-height: 48px }
+.row + .row { border-top: 1px solid var(--line) }
+.row small { display: block; margin-top: 3px; font-size: .85em; line-height: 1.45 }
+.core-value { flex-shrink: 0; max-width: 50%; text-align: end; color: var(--muted); font-size: .94em }
+#phone .is-danger.row, #phone .is-danger > .row { color: var(--danger) }
+/* Only sample controls opt in. Keep the badge in the control's reading order. */
+#phone .demo-only::before {
+  content: "演示"; display: inline-block; flex: none; vertical-align: middle;
+  font-size: .78em; line-height: 1.35; font-weight: 500; letter-spacing: .04em;
+  white-space: nowrap; padding: 1px 4px; border: 1px dashed currentColor;
+  border-radius: min(5px, var(--r));
+}
+#phone:lang(ja) .demo-only::before { content: "デモ" }
+#phone button.demo-only:has(> img:only-child) { position: relative }
+#phone button.demo-only:has(> img:only-child)::before {
+  position: absolute; inset: 4px auto auto 4px; z-index: 1;
+  background: var(--paper); color: var(--ink);
+}
+.btn, .link, .chip { display: inline-flex; justify-content: center; text-align: center; min-height: 44px; padding: 9px 14px; line-height: 1.4; color: var(--accent); font-weight: 550 }
+.btn, .chip { background: var(--soft); border-radius: var(--r) }
+.link { padding: 6px 2px; font-size: .93em; min-height: 40px }
+.chip { min-height: 38px; font-size: .91em; padding: 7px 12px; border-radius: 32px }
+.primary, .chip.selected, :where(.selected) { background: var(--accent); color: var(--on-accent) }
+.danger { color: var(--danger) }
+.btn.danger { color: #fff; background: var(--danger) }
+.actions { flex-wrap: wrap; align-items: stretch }
+.actions > :is(.btn,.link) { flex: 1 1 5em }
+.field { display: grid; gap: 6px; margin: 12px 0; text-align: start; grid-template-columns: minmax(0,1fr) }
+.field > span { font-size: .9em; color: var(--muted) }
+input:not([type=checkbox],[type=radio],[type=range],[type=color]), textarea, #phone select {
+  width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--paper); color: var(--ink); font-size: max(1em,16px);
+}
+textarea { resize: vertical }
+::placeholder { color: var(--muted) }
+
+/* A sheet scrolls independently. Its actions and close button stay reachable. */
+#veil { position: absolute; inset: 0; display: flex; align-items: end; z-index: 20; background: #18261d66; outline: 0 }
+.sheet {
+  display: flex; flex-direction: column; width: 100%; max-height: calc(100% - 36px); min-width: 0;
+  border-radius: var(--r) var(--r) 0 0; box-shadow: 0 -8px 36px #15261d1c; background: var(--paper);
+}
+.core-sheet-head { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 10px; padding: 10px var(--pad) }
+.core-sheet-head h2 { min-width: 0 }
+.core-sheet-body { padding: 0 var(--pad) 22px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+.core-sheet-foot { flex: none; padding: 12px var(--pad) 16px; border-top: 1px solid var(--line) }
+.core-consequence { white-space: pre-line; line-height: 1.7 }
+#toast {
+  position: absolute; bottom: 13%; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
+  padding: 10px 16px; width: max-content; max-width: 86%; background: var(--ink); color: var(--paper);
+  font-size: .93em; text-align: center; border-radius: var(--r); box-shadow: var(--shadow);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .sheet { animation: slide-in .17s ease-out }
+  @keyframes slide-in { from { transform: translateY(16px); opacity: .75 } }
+}
+@media (min-width:701px) and (max-height:831px) {
+  #phone { zoom: min(1, calc((100dvh - 20px) / 832px)) }
+  #tools { max-height: 100dvh; overflow-y: auto; scrollbar-width: none }
+}
+@media (max-width:700px) {
+  #tools { display: none }
+  body { display: block; background: none }
+  #phone {
+    width: 100%; height: 100vh; height: 100dvh; border-radius: 0; box-shadow: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .sheet { padding-bottom: env(safe-area-inset-bottom) }
+}
+@media (max-width:355px) {
+  #phone[data-theme] { --pad: 12px }
+  .flex, .between, .row, .actions { gap: 6px }
+  .btn, .chip { padding-inline: 9px }
+  .grid2 { gap: 8px }
+}

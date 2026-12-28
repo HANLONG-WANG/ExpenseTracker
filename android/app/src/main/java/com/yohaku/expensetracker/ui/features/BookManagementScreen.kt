@@ -80,7 +80,10 @@ import java.time.Instant
 
 @Composable private fun BookScopeFacts(scope:BookScope) {
     RecordFacts(listOf(word("账户","口座") to scope.accounts.toString(),word("记录（含回收站）","記録（ごみ箱を含む）") to scope.records.toString(),
-        word("附件与小票","添付・レシート") to scope.files.toString(),word("还款计划","返済プラン") to scope.financialPlans.toString(),word("官方明细","公式明細") to scope.statements.toString()),audit=true)
+        word("附件与小票","添付・レシート") to scope.files.toString(),word("还款计划","返済プラン") to scope.financialPlans.toString(),word("官方明细","公式明細") to scope.statements.toString())+
+        listOfNotNull(scope.trips.takeIf{it>0}?.let{word("旅行","旅行") to it.toString()},
+            scope.places.takeIf{it>0}?.let{word("地点","場所") to it.toString()},
+            scope.travelAssets.takeIf{it>0}?.let{word("旅行资料","旅の資料") to it.toString()}),audit=true)
 }
 @Composable internal fun BookOperationConfirmation(vm:AppViewModel) {
     val review by vm.bookOperationReview.collectAsStateWithLifecycle()

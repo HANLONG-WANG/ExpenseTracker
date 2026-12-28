@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 154 141" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="snow" x2="0.28" y2="1"><stop stop-color="#fffef5"/><stop offset=".62" stop-color="#eef8fa"/><stop offset="1" stop-color="#bed8e4"/></linearGradient>
+<linearGradient id="bark" x2="0.28" y2="1"><stop stop-color="#f5bd74"/><stop offset=".62" stop-color="#d79252"/><stop offset="1" stop-color="#ad5933"/></linearGradient>
+<linearGradient id="glass" x2="0.28" y2="1"><stop stop-color="#719fa9"/><stop offset=".62" stop-color="#365969"/><stop offset="1" stop-color="#1c3d47"/></linearGradient>
+<linearGradient id="steel" x2="0.28" y2="1"><stop stop-color="#f8e5b7"/><stop offset=".62" stop-color="#c49962"/><stop offset="1" stop-color="#82563a"/></linearGradient>
+<linearGradient id="cream" x2="0.28" y2="1"><stop stop-color="#fffdf1"/><stop offset=".62" stop-color="#fff3d1"/><stop offset="1" stop-color="#ebc694"/></linearGradient>
+<g id="case">
+ <rect x="-36" y="36" width="12" height="17" rx="5" fill="url(#glass)"/>
+ <rect x="24" y="36" width="12" height="17" rx="5" fill="url(#glass)"/>
+ <path d="M-17-37V-51Q-17-56-11-56H11Q17-56 17-51V-37" stroke="#775035" stroke-width="7"/>
+ <path d="M-12-56H12" stroke="url(#bark)" stroke-width="7"/>
+ <rect x="-52" y="-41" width="109" height="85" rx="14" fill="#914b2a"/>
+ <rect x="-54" y="-43" width="106" height="85" rx="14" fill="url(#bark)"/>
+ <rect x="-54" y="-43" width="101" height="84" rx="13" fill="url(#hide)" stroke="#b57337" stroke-width="1.3"/>
+ <rect x="-49" y="-38" width="91" height="74" rx="10" stroke="#fff1b7" stroke-width="1.2" stroke-dasharray="2.6 3.5"/>
+ <path d="M-53-16H47" stroke="#944822" stroke-width="3"/>
+ <path d="M-53-14H47" stroke="#f6c387" stroke-width="1.5"/>
+ <use href="#belt" x="-30"/><use href="#belt" x="23"/>
+ <rect x="-13" y="-26" width="19" height="16" rx="4" fill="url(#steel)" stroke="#a86b3c"/>
+ <path d="M-4-19V-15" stroke="#644331" stroke-width="3"/>
+ <path d="M-10-21H3" stroke="#ffea9c" stroke-width="2"/>
+ <g transform="translate(-8 12) rotate(-14)">
+  <rect x="-15" y="-10" width="30" height="21" rx="2" fill="#38686a" stroke="#fff3ce" stroke-width="3"/>
+  <circle cx="7" cy="-4" r="3" fill="#fac35e"/>
+  <path d="M-13 9L-5-5 2 4 6 0 14 9Z" fill="url(#snow)"/>
+ </g>
+ <path d="M14-49Q35-39 39-14" stroke="#6c4831" stroke-width="1.8"/>
+ <g transform="translate(37 -17) rotate(24)">
+  <path d="M0-5L8 1V21H-8V1Z" fill="url(#cream)" stroke="#ba834a"/>
+  <circle r="2" fill="#a77640"/>
+  <path d="M-4 9H4M-4 13H2" stroke="#c58b52" stroke-width="1.7"/>
+ </g>
+</g>
+<linearGradient id="hide" x2=".29" y2="1"><stop stop-color="#ffc073"/><stop offset=".56" stop-color="#ed9146"/><stop offset="1" stop-color="#cd6632"/></linearGradient>
+<g id="belt"><rect x="-5" y="-43" width="10" height="85" rx="2" fill="#8c4929"/>
+ <path d="M-3-41V39M3-41V39" stroke="#d1975d" stroke-dasharray="2 3"/>
+ <rect x="-6" y="-15" width="12" height="15" rx="3" stroke="url(#steel)" stroke-width="3"/>
+ <path d="M0-10V-16" stroke="#f3c47d" stroke-width="2"/>
+</g>
+</defs>
+<ellipse cx="80" cy="121" rx="63" ry="10" fill="#79421b" opacity=".16"/>
+<use href="#case" transform="translate(76 72) rotate(-8)"/>
+</svg>

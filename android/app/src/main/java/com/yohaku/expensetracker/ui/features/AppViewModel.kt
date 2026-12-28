@@ -33,13 +33,14 @@ internal data class StatementImportGuide(val period:StatementPeriodTarget,val ba
 internal data class CommandStatementSource(val batch:String,val row:String?,val component:Int?,val focusReview:Boolean=false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AppViewModel(val repository:LedgerRepository,val preferences:AppPreferences,val referenceRates:ReferenceRates=ReferenceRates(preferences,clock=repository.clock),val reminders:com.yohaku.expensetracker.platform.ReminderCoordinator?=null,val locationSource:com.yohaku.expensetracker.platform.CurrentLocationSource?=null,val cloud:com.yohaku.expensetracker.data.cloud.CloudRepository?=null):ViewModel() {
+class AppViewModel(val repository:LedgerRepository,val preferences:AppPreferences,val referenceRates:ReferenceRates=ReferenceRates(preferences,clock=repository.clock),val reminders:com.yohaku.expensetracker.platform.ReminderCoordinator?=null,val locationSource:com.yohaku.expensetracker.platform.CurrentLocationSource?=null,val cloud:com.yohaku.expensetracker.data.cloud.CloudRepository?=null,val travel:com.yohaku.expensetracker.data.travel.TravelRepository=com.yohaku.expensetracker.data.travel.TravelRepository(repository)):ViewModel() {
     private val writes=Mutex()
     private val readRequests=MutableStateFlow(0L)
     val today=MutableStateFlow(LocalDate.now(repository.clock))
     fun refreshToday(){today.value=LocalDate.now(repository.clock)}
     fun retryRead(){readRequests.update{it+1}}
     val error=MutableStateFlow<String?>(null)
+    val inbox=com.yohaku.expensetracker.platform.TravelInbox(viewModelScope,error,travel)
     val notice=MutableStateFlow<AppNotice?>(null)
     private var noticeSequence=0L
     fun dismissNotice(id:Long){if(notice.value?.id==id)notice.value=null}
@@ -688,7 +689,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     fun keepEntry(bookId:String) {leaveEntry(bookId,keep=true)}
     companion object {
         fun factory(application:YohakuApplication)=object:ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST") override fun <T:ViewModel> create(modelClass:Class<T>):T = AppViewModel(application.repository,application.preferences,reminders=application.reminders,locationSource=com.yohaku.expensetracker.platform.ForegroundLocation(application),cloud=application.cloud) as T
+            @Suppress("UNCHECKED_CAST") override fun <T:ViewModel> create(modelClass:Class<T>):T = AppViewModel(application.repository,application.preferences,reminders=application.reminders,locationSource=com.yohaku.expensetracker.platform.ForegroundLocation(application),cloud=application.cloud,travel=application.travel) as T
         }
     }
 }

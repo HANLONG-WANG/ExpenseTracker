@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 188 134" fill="none" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="snow" x2="0.28" y2="1"><stop stop-color="#fffef5"/><stop offset=".62" stop-color="#eef8fa"/><stop offset="1" stop-color="#bed8e4"/></linearGradient>
+<linearGradient id="tile" x2="0.28" y2="1"><stop stop-color="#fe9a57"/><stop offset=".62" stop-color="#d95e3e"/><stop offset="1" stop-color="#a43c2b"/></linearGradient>
+<linearGradient id="glass" x2="0.28" y2="1"><stop stop-color="#719fa9"/><stop offset=".62" stop-color="#365969"/><stop offset="1" stop-color="#1c3d47"/></linearGradient>
+<linearGradient id="red" x2="0.28" y2="1"><stop stop-color="#f97c51"/><stop offset=".62" stop-color="#dc543e"/><stop offset="1" stop-color="#983b32"/></linearGradient>
+<linearGradient id="wing" x2=".45" y2="1"><stop stop-color="#7ea6af"/><stop offset=".45" stop-color="#f3f9f2"/><stop offset="1" stop-color="#a3c5ca"/></linearGradient>
+<linearGradient id="fuselage" x2="0" y2="1"><stop stop-color="#fffff6"/><stop offset=".48" stop-color="#fff9e6"/><stop offset="1" stop-color="#9eb9c2"/></linearGradient>
+</defs>
+<ellipse cx="96" cy="109" rx="67" ry="12" opacity=".17" fill="#52666b"/>
+<path d="M117 98Q114 90 125 89C131 69 158 71 160 89Q177 86 178 98Z" fill="url(#snow)"/>
+<g transform="translate(94 68) rotate(-19)">
+ <path d="M-9-7L-40-57Q-29-62-20-55L37-6" fill="url(#wing)" stroke="#a8c1c5"/>
+ <path d="M-40-57Q-29-62-20-55L-12-48H-34Z" fill="url(#red)"/>
+ <rect x="-22" y="-39" width="35" height="16" rx="7" fill="url(#glass)"/>
+ <path d="M-70-6L-81-44Q-69-49-62-40L-40-13" fill="url(#tile)"/>
+ <path d="M-68-9Q-64-18-39-18H48C73-18 91 3 77 11Q71 17 40 17H-24Q-72 14-77 0Q-77-5-68-9" fill="url(#fuselage)" stroke="#96aeb3"/>
+ <path d="M-74-4Q-57 9 26 7Q72 7 82 3L81 7Q63 15 0 13Q-67 12-74-4" fill="url(#tile)"/>
+ <path d="M52-15Q69-14 75-5H54Z" fill="url(#glass)"/>
+ <path d="M63-13L66-5" stroke="#fff5d5" stroke-width="2.4"/>
+ <path d="M-43-4H42" stroke="#365363" stroke-width="6" stroke-dasharray=".2 12"/>
+ <path d="M-59-4L-83 13Q-76 19-64 16L-40 1" fill="url(#snow)"/>
+ <path d="M-5 6L-50 52V57Q-44 61-30 57L34 9Q39 5 29 5Z" fill="#7a939b"/>
+ <path d="M-5 4L-50 52Q-44 56-30 52L34 8Q39 3 29 3Z" fill="url(#wing)"/>
+ <path d="M-50 52Q-44 56-30 52L-19 44H-43Z" fill="url(#tile)"/>
+ <path d="M-1 26L4 34" stroke="#486973" stroke-width="4"/>
+ <rect x="-8" y="22" width="42" height="22" rx="10" fill="url(#tile)"/>
+ <ellipse cx="30" cy="33" rx="7" ry="10.5" fill="url(#glass)" stroke="url(#snow)" stroke-width="3"/>
+ <ellipse cx="31" cy="33" rx="2" ry="3" fill="#a1c0c6"/>
+</g>
+</svg>

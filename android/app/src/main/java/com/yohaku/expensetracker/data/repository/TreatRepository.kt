@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.activity.apportion
 import com.yohaku.expensetracker.domain.activity.apportionWithTail
@@ -23,12 +24,22 @@ suspend fun LedgerRepository.saveFriend(bookId:String,name:String,id:String?=nul
     dao.putFriend(friend);friend.id
 }
 suspend fun LedgerRepository.addParticipant(bookId:String,activityId:String,friendId:String)=db.withTransaction {
+    if(changeParticipant(bookId,activityId,friendId,true))syncTravel(bookId,activityId)
+}
+internal suspend fun LedgerRepository.changeParticipant(bookId:String,activityId:String,friendId:String,add:Boolean):Boolean {
+    if(!add) { dropParticipant(bookId,activityId,friendId); return true }
     require(dao.activity(bookId,activityId)?.let{it.deletedAt==null}==true&&dao.friend(bookId,friendId)?.active==true){"请选择本账本的活动和朋友 / この帳簿のシーンと友達を選択してください"}
     val current=dao.participants(bookId,activityId)
-    if(current.none{it.friendId==friendId})dao.putParticipant(ActivityParticipantEntity(bookId,activityId,friendId,(current.maxOfOrNull{it.position}?:-1)+1))
+    if(current.any{it.friendId==friendId})return false
+    dao.putParticipant(ActivityParticipantEntity(bookId,activityId,friendId,(current.maxOfOrNull{it.position}?:-1)+1))
+    return true
 }
 /** The member list only decides who a new treat can include. Treats, shares and differences already recorded stay as they are. */
 suspend fun LedgerRepository.removeParticipant(bookId:String,activityId:String,friendId:String)=db.withTransaction {
+    changeParticipant(bookId,activityId,friendId,false)
+    syncTravel(bookId,activityId)
+}
+private suspend fun LedgerRepository.dropParticipant(bookId:String,activityId:String,friendId:String) {
     require(dao.features(bookId)?.activityMode==true){"请先开启本账本活动功能 / この帳簿のシーン機能を有効にしてください"}
     require(dao.activity(bookId,activityId)?.let{it.deletedAt==null}==true){"请选择本账本的活动 / この帳簿のシーンを選択してください"}
     require(dao.participants(bookId,activityId).any{it.friendId==friendId}){"这位朋友不在活动里 / この友達はシーンに参加していません"}
