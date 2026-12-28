@@ -49,6 +49,18 @@ class TravelPlanTest {
             assertFalse(q.times(d).issues.any{it.code==Problem.LATE})
         }
     }
+    @Test fun overnightOrderKeepsAreasOnlyForUnchangedEndpoints(){
+        val train=Segment(mode=Vehicle.NIGHT,from="A",to="B",depart=at("23:30"),arrive=at("06:00",days[1].date),
+            origin="a",originRev="a1",destination="b",destinationRev="b1")
+        val order=Order(title="夜行",type="TRANSPORT",state="BOOKED",segments=listOf(train))
+        val initial=Itinerary(days).reserve(order,0)
+        val saved=initial.copy(nodes=initial.nodes.map{it.copy(area=if(it.place=="a")"出発地" else "到着地")})
+        fun areas(leg:Segment)=saved.reserve(order.copy(note="窓側",segments=listOf(leg)),1).nodes.map{it.area}
+        assertEquals(listOf("出発地","到着地"),areas(train))
+        assertEquals(listOf("","到着地"),areas(train.copy(originRev="a2")))
+        assertEquals(listOf("出発地",""),areas(train.copy(destination="c",destinationRev=null)))
+    }
+
     @Test fun declarationsSharesAndPass(){
         val q=Quote(yen(45000)).allocate(listOf("a","b"),"a",10000,10000)
         val cost=Cost("order","hotel",q,committed=true)
@@ -94,6 +106,7 @@ class TravelPlanTest {
         assertEquals(2000L,linked.total().total)
         assertEquals("11:40",linked.times(date).rows[1].finish!!.clockAt(zone))
         assertEquals(b.note,linked.nodes[1].note)
+        assertEquals(b.area,linked.reserve(o.copy(note="予約済み"),1).nodes[1].area)
         assertEquals(plan.nodes,linked.reserve(o.copy(state="CANCELLED"),1).nodes)
         val meal=o.copy(linkedNode=null,start=at("12:00"),type="MEAL",state="BOOKED")
         val p=Itinerary(days,listOf(c)).reserve(meal,0,c.id)

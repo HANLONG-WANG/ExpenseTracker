@@ -69,7 +69,7 @@ suspend fun stageIncoming(directory:File,id:String,sources:List<MediaSource>,tex
 }
 
 /** No file adoption occurs until the target and the request have both been rechecked. */
-suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget):List<Asset> = withContext(Dispatchers.IO) {
+suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget,googleCredit:String?=null):List<Asset> = withContext(Dispatchers.IO) {
     require(!input.backup)
     val b=target.bookId
     ledger.mediaWrites.withLock {
@@ -89,7 +89,7 @@ suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget):List<Asset>
                 suspend fun add(file:IncomingFile?,text:String?,id:String?) {
                     val asset=Asset(b,fileId=id,text=text,activityId=t?.activityId,placeId=target.placeId,date=target.date,
                         kind=target.kind,originalName=file?.name.orEmpty(),mime=file?.mime?:"text/plain",
-                        origin="MATERIAL",uses=TravelProjection.uses("MATERIAL"),attribution="USER",
+                        origin=if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES",uses=TravelProjection.uses(if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES"),attribution=googleCredit?:"USER",
                         createdAt=ledger.clock.millis(),requestId=input.id,position=assets.size)
                     places.attach(asset);assets+=asset
                 }

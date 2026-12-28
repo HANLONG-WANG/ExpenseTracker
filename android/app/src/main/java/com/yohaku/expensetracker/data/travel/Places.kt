@@ -70,10 +70,10 @@ suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,pr
         places.insert(revision)
         if(previous!=null){
             val last=previous.fields
+            places.detail(b,previous.id)?.let{places.save(it.copy(revisionId=revision.id))}
             if(last.address==fields.address && last.latE7==fields.latE7 && last.lngE7==fields.lngE7){
                 places.link(b,p,previous.id,"yahoo")?.let{places.save(it.copy(revisionId=revision.id))}
             }
-            updateHours(b,previous,revision)
         }
         places.insert(fields.values().map{(key,value)->
             if(previousValues[key]==value)prior.getValue(key).copy(revisionId=revision.id)
@@ -85,6 +85,7 @@ suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,pr
                     if(fromMerchant)branch?.id?:merchant?.id else null)
             }
         })
+        if(previous!=null)updateHours(b,previous,revision)
     }
     if(merchant!=null)linkMerchant(b,p,merchant.id,branch?.id)
     places.clearTags(b,"",p)
@@ -189,10 +190,24 @@ suspend fun TravelRepository.project(revision:PlaceRevision,request:OutboundSele
     val b=revision.bookId
     require(revision in places.revisions(b,revision.placeId).first())
     val fields=revision.fields.values()
-    TravelProjection.project(places.sources(b,revision.id).map{source->
+    val values=places.sources(b,revision.id).map{source->
         ProjectedField(source.fieldPath,fields.getValue(source.fieldPath),revision.id,source.origin,source.attribution,
             source.uses,source.fieldPath in listOf("address","coordinates","phone"),source.licenseVersion)
-    },request)
+    }
+    val extra=places.detail(b,revision.id)?.decode()
+    val more=buildList {
+        if(extra!=null) {
+            val attribution=(listOf("Google Maps")+extra.credits).joinToString(" · ")
+            fun include(key:String,value:String,credit:String=attribution){
+                add(ProjectedField(key,value,revision.id,"GOOGLE_PLACES",credit,TravelProjection.uses("GOOGLE_PLACES"),license="Places-D1"))
+            }
+            extra.rating?.let{include("rating",it.toString())}
+            extra.count?.let{include("ratingCount",it.toString())}
+            if(extra.current.isNotBlank())include("currentHours",extra.current)
+            extra.reviews.forEachIndexed{i,r->include("reviews/$i",r.text,"$attribution · "+r.author+" · "+r.url)}
+        }
+    }
+    TravelProjection.project(values+more,request)
 }
 
 /** Batch operations keep per-place notes and prices. Adding groups never replaces individual tags. */

@@ -1,20 +1,22 @@
 # 余量：HTML → 安卓 UI 实现与验收对照
 
-旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)、[B 批](plans/travel-batch-b.md)与[C 批](plans/travel-batch-c.md)。
+旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)、[B 批](plans/travel-batch-b.md)、[C 批](plans/travel-batch-c.md)与[D 批](plans/travel-batch-d.md)。
 
 | 原稿 | Android 实现与入口 |
 | --- | --- |
 | life、create、acOrdinary | ActivityScreens 与 ActivityForms，生活页创建或已有活动菜单开启，个人地点库与朋友并列 |
-| overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程与加号共用当前日，内嵌地图属 T10 |
+| overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程、地图与加号共用当前日 |
 | plan、add、node、leg、day | NativeApp、PlanHost、PlanBoard、PlanEditing。单日、全程和未排收藏，共用时间推算与编辑核对。杂志用细线编号，手账用胶带纸卡，小物用圆角图章 |
 | optimize、alternatives、versions | VersionsUi 与 BranchChoices。行程当日菜单、总览及活动菜单进入，按当前版本、命名和自动版本比较。按字段查看并选择地点、时刻、移动、价格、顺序和移出冲突。恢复后仍可选择保留本机修改或采用原稿。改期后切换可按日历或天序核对，列出范围外的日期 |
 | bookings、booking、bkEdit、transport、stay | Bookings、BookingForms、TravelTicketCards。总览预订、加号、节点和路段进入。按日期分组，杂志用左图与深绿票头，手账用右侧贴纸和日期印章，小物用立体图标和暖色票套。底部固定编辑与出示 |
 | tickets、bkFile、bkOffline、ticket、pass | Wallet、TravelTicketCards、TicketDisplay 及 TravelFilesUi。下一张有效票复用订单的班次、住宿或预约主卡。酒店按杂志通栏照片、手账倾斜插图、小物暖色票套呈现。餐厅用餐具图标，门票使用各主题运河图。票面只取用户原件。总览票券、订单和行程直达同一份原件 |
+| map、nearby、search、placesInsert | MapBoard、RouteMap、TravelSearch。全程与选日、图层、列表与图钉、排序、附近试排和地点菜单。杂志编号与经纬网，手账横线与斜印，小物点阵与圆角徽章 |
+| usage、weather、leg | ServicePages、RoutePages。总览、设置和当日菜单进入，班表、天气与受限路线分开核对。城市插画、日照、晴雨方案和费用均按当日读取 |
 | external | ExternalMaps。个人地点、行程与订单详情按目的筛选字段，跳到外部应用或网页 |
 | money、mnPlan | MoneyBoard、PayForms。从费用、订单、票夹和安排进入。杂志用细线与环形金额比例，手账用印章和横向额度条，小物用旅行箱和暖色卡。支持分期、合付、声明核销和关联预留。EntryProjects 处理改额时的分摊确认，PayForms 区分原款移除与疑似重复，并提供更正声明的确认层。记账、关联和同行人分摊共用 ProjectShares 核对项目与余款。TripForms 可逐位指定朋友，确认层展示原实付与承担。按人查看和尾款共用成员身份。BenefitEditor 在指定项目时区分整笔剩余比例和指定金额。订单付款按付款人分流，分次带出余下份额，恢复和跨活动转入先预览。预订及票夹显示退款净额 |
-| 费用明细、按人、预算和消费地点 | TravelLedger、EntryProjects。按付款日、使用日、区域、地点或分类查看。内嵌地图在 T10 接入。记录详情反查项目，记账保留原有账户与小票 |
+| 费用明细、按人、预算和消费地点 | TravelLedger、EntryProjects。按付款日、使用日、区域、地点或分类查看。消费图钉可进入对应消费。记录详情反查项目，记账保留原有账户与小票 |
 | 普通活动及旅行退款 | RefundBenefits、RefundForm、RecordDetail 和 ActivityScreens。按剩余份额或指定金额，确认时核对后续分配和朋友差额，旧退款显示待核 |
-| library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线搜索与落针属 T10 |
+| library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线地点接 OnlinePlace，手填与落针共用现有位置 |
 | import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。提取和旅行包属后续批次 |
 
 **1.0.1（2026-12-12）** 批次和扣款页复用 ReviewComparison、ReviewWarning，手账采用双行与文字印记，杂志采用分栏和细线，日常小物采用圆角卡。OpeningCheckPanel 和 OpeningCorrectionSheet 从批次或整期凭据进入。StatementPeriodWorkspace 的更多菜单容纳首页提醒和转账、还款两端。详情与预览使用结账日、扣款日和可定位的原件行号。 最新交互以[流水核对与还款修正](plans/jcb-recon-fix-plan.md)为准。

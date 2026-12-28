@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 @Composable internal fun TripArt(kind:String,modifier:Modifier){
     val theme=LocalYohaku.current.id
     val art=when(kind){
+        "CITY"->when(theme){"journal"->R.drawable.travel_journal_city;"objects"->R.drawable.travel_objects_city;else->R.drawable.travel_magazine_city}
         "CANAL"->when(theme){"journal"->R.drawable.travel_journal_canal;"objects"->R.drawable.travel_objects_canal;else->R.drawable.travel_magazine_canal}
         "STAMP"->when(theme){"journal"->R.drawable.travel_journal_stamp;"objects"->R.drawable.travel_objects_stamp;else->R.drawable.travel_magazine_stamp}
         "STAY","STAY_IN","STAY_OUT","ANCHOR"->when(theme){"journal"->R.drawable.travel_journal_hotel;"objects"->R.drawable.travel_objects_hotel;else->R.drawable.travel_magazine_hotel}
@@ -187,6 +188,8 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                 }
             }
         }
+        if(map.compact)MapBoard(Modifier.fillMaxWidth().height(145.dp),true)
+        LaunchedEffect(map.picked,map.compact){if(map.compact)map.picked?.let{id->val i=p.stops(date).indexOfFirst{it.id==id};if(i>=0)list.scrollToItem(i+1)}}
         if(shelf){
             val pending=favorites.mapNotNull{place(it.placeId)}.filter{item->p.nodes.none{it.place==item.place.id && it.date.isNotBlank()}}
             LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -217,6 +220,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                                 color=theme.warm,bold=true,number=true)
                             YText(title,20,Modifier.weight(1f),bold=true)
                         }
+                        YIconButton("map",word("切换地图","地図を切り替え"),{select(d.date);map.compact=!map.compact},Modifier.testTag("plan-map"))
                         YIcon("more",Modifier.size(20.dp))
                     }
                     if(d.note.isNotBlank())YText(d.note,13,color=theme.muted)
@@ -249,6 +253,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                             }
                         }
                         TimelineCard(row,i,multi,axis){
+                            if(map.compact){map.picked=n.id;map.view.focus=n.id;map.view.go(place(n.place)?.fields?.geo())}
                             select(n.date)
                             if(multi && !n.system)picked.value=if(n.id in picked.value)picked.value-n.id else picked.value+n.id
                             else show("node",n.id)
@@ -340,6 +345,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                 r.issues.filter{it.warning||it.code==Problem.GAP}.forEach{YText(problem(it),13,color=theme.warm)}
             }
         }else TripCard(Modifier.weight(1f),selected||n.order!=null){
+            ListingBadge(vm,t.bookId,n.place)
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 if(!compact && n.geographic){
                     val m=Modifier.size(if(theme.id=="objects")52.dp else 46.dp).clip(RoundedCornerShape(if(theme.id=="objects")14.dp else 2.dp))
@@ -348,7 +354,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                 }
                 Column(Modifier.weight(1f)){
                     YText(n.title,16,bold=true,lineHeightMultiplier=1.35f)
-                    val sub=listOfNotNull(image?.fields?.localName?.ifBlank{null},image?.fields?.category?.ifBlank{null},
+                    val sub=listOfNotNull(image?.fields?.localName?.ifBlank{null},image?.fields?.category?.ifBlank{null}?.let{placeCategory(it)},
                         kindName(n.kind).ifBlank{null},n.minutes?.takeIf{it>0}?.let{"$it "+word("分钟","分")})
                     if(sub.isNotEmpty())YText(sub.joinToString(" · "),12,color=theme.muted)
                 }

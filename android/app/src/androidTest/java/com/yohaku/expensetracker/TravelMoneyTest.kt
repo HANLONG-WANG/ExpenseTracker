@@ -289,6 +289,66 @@ class TravelMoneyTest {
         assertTrue(after.parts(after.sharedPayments.single{it.eventId==deposit}).single{it.party==guestKey}.friendId==null)
     }
 
+    @Test fun cashDaysKeepOriginalSlicesAndRefundLocation()=runBlocking<Unit>{
+        val paid="2027-01-15"
+        val returned="2027-03-04"
+        val city=Cities.catalog(b)[1]
+        val places=listOf("宿","食堂").mapIndexed{i,name->
+            tr.savePlace(b,null,PlaceFields(name,latE7=431950000+i*10000,lngE7=1410050000),Preference(),Tags(),city,addTo=a)
+        }
+        val nodes=places.mapIndexed{i,v->Stop(date=today,title=listOf("宿","食堂")[i],place=v.id,revision=v.currentRevisionId)}
+        val pal=tr.details(b,a)!!.members.single{it.friendId==friend}.id
+        val lodging=Cost(nodes[0].id,"宿",Quote(TravelPrice(12000,"JPY")).allocate(listOf(me,pal),me,
+            shares=mapOf(me to 8000L,pal to 4000L)),committed=true,dates=listOf(today,"2027-02-09"))
+        val food=Cost(nodes[1].id,"食堂",Quote(TravelPrice(6000,"JPY")).allocate(listOf(me),me),committed=true)
+        val base=state()
+        assertTrue(tr.applyPlan(tr.previewPlan(base,base.plan.copy(nodes=nodes,costs=listOf(lodging,food)))))
+        val trip=state().trip
+        val part=lodging.quote.portions.single().id
+        val payment=PaymentRequest(trip.tripUuid,a,trip.revision,listOf(MatchLine(part,12000,12000),
+            MatchLine(food.quote.portions.single().id,6000,6000)),followShares=true)
+        val event=r.commitEntryReview(b,r.previewEntry(b,draft(19000).copy(date=paid,travelPayment=payment)))!!
+        r.saveRefund(b,RefundInput(event,yen(3000),account,yen(3000),yen(3000),"2027-03-03",true,
+            settlementDate=returned,choice=RefundChoice("ASSIGNED",mapOf("ME" to "2000",friend to "1000"),target=part)))
+        tr.savePlace(b,places[0],PlaceFields("新址",latE7=440000000,lngE7=1411000000),Preference(),Tags(),city)
+        val accounts=state().accounts
+        // Even with a captured position, a remainder of a split bill isn't another purchase there.
+        val s=snapshot().copy(eventPlaces=listOf(EventPlaceEntity(b,event,43.3,141.2,10.0)))
+        for(mode in listOf("MINE","PAID","GROUP")){
+            val mine=mode=="MINE"
+            val points=s.cashPoints(a,accounts,mode)
+            val byDate=points.groupBy{it.paymentDate}.mapValues{it.value.sumOf{p->p.base}}
+            assertEquals(mapOf(paid to (if(mine)15000L else 19000L),returned to (if(mine)-2000L else -3000L)),byDate)
+            assertEquals(s.cashPoints(a,accounts,mode,byPlace=false).groupBy{it.paymentDate}.mapValues{it.value.sumOf{p->p.base}},byDate)
+            assertEquals(total(mode).spent,points.sumOf{it.base})
+            assertTrue(points.all{it.key=="E:"+event && it.eventId==event && it.date==it.paymentDate})
+            val hotel=points.filter{it.costId==lodging.id}
+            assertEquals(if(mine)8000L else 12000L,hotel.single{it.date==paid}.base)
+            assertEquals(byDate[returned],hotel.single{it.date==returned}.base)
+            assertTrue(hotel.all{it.placeRevisionId==places.first().currentRevisionId && it.latitude==43.195})
+            assertEquals(6000L,points.single{it.placeRevisionId==places.last().currentRevisionId}.base)
+            assertEquals(1000L,points.single{it.latitude==null && it.placeRevisionId==null}.base)
+        }
+        val x=state()
+        val members=tr.details(b,a)!!.members
+        fun BookSnapshot.usage(data:TripAccounts)=travelTotals(x.trip,x.plan,data,members,"PAID").points.filter{it.kind=="ACTUAL"}
+        assertNull(s.usage(accounts).single{it.costId==null}.latitude)
+        fun BookSnapshot.bothDates():List<CostPoint>{
+            val use=usage(TripAccounts())
+            val cash=cashPoints(a,TripAccounts(),"PAID")
+            assertEquals(1,use.size)
+            assertEquals(2,cash.size)
+            return use+cash
+        }
+        assertTrue(s.bothDates().all{it.latitude==43.3 && it.longitude==141.2})
+        val branch=MerchantLocationEntity(b,"branch","merchant","支店",43.1,141.1)
+        val linked=s.copy(eventMerchants=listOf(EventMerchantEntity(b,event,"merchant")),merchantLocations=listOf(branch),
+            placeMerchants=listOf(PlaceMerchant(b,places.last().id,"merchant",branch.id,confirmedAt=1)))
+        assertTrue(linked.bothDates().all{it.latitude==43.1 && it.branchPlaceId==places.last().id})
+        assertTrue(linked.copy(merchantLocations=listOf(branch,branch.copy(id="other"))).bothDates().all{it.latitude==43.3})
+        assertTrue(linked.copy(placeMerchants=emptyList(),eventPlaces=emptyList()).bothDates().all{it.latitude==null})
+    }
+
     @Test fun combinedPlanKeepsIndividualSharesAndRemainder()=runBlocking<Unit>{
         val pal=tr.details(b,a)!!.members.single{it.friendId==friend}.id
         val place=tr.savePlace(b,null,PlaceFields("温泉",latE7=430600000,lngE7=1413500000),Preference(),Tags(),Cities.catalog(b)[1],addTo=a)

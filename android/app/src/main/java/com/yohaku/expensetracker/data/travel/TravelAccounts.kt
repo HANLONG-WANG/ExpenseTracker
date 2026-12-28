@@ -52,7 +52,8 @@ internal suspend fun YohakuDatabase.accountsFor(t:Trip)=with(moneyDao()){
 }
 data class CostPoint(val key:String,val title:String,val date:String?,val paymentDate:String?,val placeRevisionId:String?,
     val category:String?,val base:Long,val costId:String?,val eventId:String?,val variable:Boolean,
-    val latitude:Double?=null,val longitude:Double?=null,val kind:String="ACTUAL")
+    val latitude:Double?=null,val longitude:Double?=null,val kind:String="ACTUAL",
+    val branchPlaceId:String?=null,val branchName:String?=null)
 data class TravelTotals(val spent:Long,val declared:Long,val due:Long,val estimate:Long,val budget:Long?,
     val missing:Map<String,Long>,val missingPrice:Int,val disputed:Set<String>,val points:List<CostPoint>,val unassigned:Long,val pendingClaims:List<Pair<String,TravelPrice>> = emptyList()) {
     val total get()=spent+declared+due+estimate
@@ -100,6 +101,39 @@ internal fun BookSnapshot.memberPayments(member:Member,sources:List<PaymentSourc
     return MemberPayments(paid+extra,share+extra,rows,rows.any{it.base==null})
 }
 
+private fun Cost.targets()=listOf(target)+related
+private fun Stop.matches(targets:Collection<String>)=id in targets || order in targets || segment in targets
+
+/** A payment keeps its original use dates when a stop moves. A stay also covers its
+ * checkout stop, which has no night of its own. Only confirmed visits are candidates. */
+internal fun Itinerary.visitsWithoutSpend(points:List<CostPoint>,placeId:(CostPoint)->String?):List<Stop> {
+    if(facts.isEmpty())return emptyList()
+    val confirmed=facts.map{it.node}.toSet()
+    val actual=points.filter{it.kind=="ACTUAL"}
+    val spentDays=actual.mapNotNull{v->placeId(v)?.let{it to v.date}}.toSet()
+    val paid=actual.mapNotNull{it.costId}.toSet()
+    val targets=costs.filter{it.id in paid}.flatMap{it.targets()}.toSet()
+    return nodes.filter{n->n.id in confirmed && n.place!=null && !n.matches(targets) && (n.place to n.date) !in spentDays}
+}
+
+/** City-only edits do not change a revision ID. Prefer the paid project's recorded
+ * area even in that case, then other unambiguous evidence for this location. */
+internal fun PlaceRevision.historicalArea(current:PlaceItem,nodes:List<Stop>,pinned:Map<String,PlaceRevision>,cost:Cost?=null):String? {
+    // Day boundary anchors are regenerated from current settings, not booking history.
+    val stops=nodes.filter{!it.system && it.place==placeId && it.area.isNotBlank() &&
+        (it.revision==id || pinned[it.revision]?.canSyncHoursWith(this)==true)}
+    if(stops.isNotEmpty()){
+        val targets=cost?.targets().orEmpty()
+        val evidence=stops.filter{it.matches(targets)}.ifEmpty{stops.filter{it.revision==id}}.ifEmpty{stops}
+        return evidence.map{it.area}.distinct().singleOrNull()
+    }
+    return cityAtSameLocation(current)
+}
+
+internal fun PlaceRevision.cityAtSameLocation(current:PlaceItem)=current.place.cityId?.takeIf{
+    placeId==current.place.id && (id==current.place.currentRevisionId || fields.sameLocation(current.fields))
+}
+
 fun Itinerary.placeFor(c:Cost)=nodes.find{it.id==c.target}?.revision?:orders.find{it.id==c.target}?.revision
 fun Itinerary.datesFor(c:Cost)=c.dates.ifEmpty{
     orders.find{it.id==c.target}?.stay?.nights.orEmpty().ifEmpty{
@@ -109,7 +143,8 @@ fun Itinerary.datesFor(c:Cost)=c.dates.ifEmpty{
 
 /** Columns always close to the original payer split. Each confirmed return consumes the original
  * units of its beneficiary, never a different person's share of the same project. */
-internal fun BookSnapshot.netGrid(p:PaymentSource,links:List<CostLink>):Map<String?,List<MoneyCell>> {
+internal fun BookSnapshot.netGrid(p:PaymentSource,links:List<CostLink>,
+    onCredit:((refund:String,portion:String,party:String,base:Long)->Unit)?=null):Map<String?,List<MoneyCell>> {
     val grid=linkedMapOf<String?,MutableList<MoneyCell>>()
     for(link in links)grid[link.portionId]=link.parts().toMutableList()
     grid[null]=p.parts.map{v->
@@ -121,11 +156,12 @@ internal fun BookSnapshot.netGrid(p:PaymentSource,links:List<CostLink>):Map<Stri
     if(p.eventId!=null&&p.parts.singleOrNull()?.party=="ME"){
         val returns=activeReturns(p).map{it.id}.toSet()
         for(e in confirmedRefunds[p.eventId].orEmpty().filterNot{it.id in returns}.sortedWith(compareBy({it.date},{it.id}))){
-            val buckets=grid.values.filter{it.first().original>0}
-            val amounts=buckets.map{it.first().original}.pieces(e.amountMinor)
+            val buckets=grid.entries.filter{it.value.first().original>0}
+            val amounts=buckets.map{it.value.first().original}.pieces(e.amountMinor)
             val bases=amounts.pieces(e.baseMinor)
-            buckets.forEachIndexed{i,row->
+            buckets.forEachIndexed{i,(portion,row)->
                 val v=row.first()
+                if(portion!=null)onCredit?.invoke(e.id,portion,v.party,bases[i])
                 row[0]=v.copy(original=v.original-amounts[i],base=v.base-bases[i])
             }
         }
@@ -141,8 +177,8 @@ internal fun BookSnapshot.netGrid(p:PaymentSource,links:List<CostLink>):Map<Stri
         val canAssign=target!=null&&r.method=="AUTO"&&p.parts.size>1&&
             grid.getValue(target).sumOf{it.original}>=r.amountMinor
         for(share in shares.filter{it.minor>0}){
-            val buckets=grid.filterKeys{target==null||it==target}.values.filter{row->row.any{it.party==share.party&&it.original>0}}
-            val weights=buckets.map{row->row.single{it.party==share.party}.original}
+            val buckets=grid.entries.filter{(id,row)->(target==null||id==target) && row.any{it.party==share.party&&it.original>0}}
+            val weights=buckets.map{(_,row)->row.single{it.party==share.party}.original}
             require(weights.sum()>=share.minor){
                 if(canAssign)
                     "项目内的可退份额不足，请在退款受益人中选「指定金额」 / 項目の返金可能額が不足しています。返金の配分で「金額を指定」を選んでください"
@@ -150,7 +186,8 @@ internal fun BookSnapshot.netGrid(p:PaymentSource,links:List<CostLink>):Map<Stri
             }
             val credits=weights.pieces(share.minor)
             val bases=credits.pieces(share.baseMinor)
-            buckets.forEachIndexed{i,row->
+            buckets.forEachIndexed{i,(portion,row)->
+                if(portion!=null)onCredit?.invoke(r.id,portion,share.party,bases[i])
                 val at=row.indexOfFirst{it.party==share.party};val old=row[at]
                 row[at]=old.copy(original=old.original-credits[i],base=old.base-bases[i])
             }
@@ -194,9 +231,6 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
         data.payments.find{it.activeKey==p.key&&it.state=="REVIEW"}?.let{review+=p.title}
         val links=data.assigned(p.key)
         val category=p.categoryId?:data.categories.find{it.treatId==p.treatId}?.categoryId
-        val position=eventPlaces.find{it.eventId==p.eventId}
-        val merchant=merchantByEvent[p.eventId]
-        val branch=merchant?.let{id->merchantLocations.singleOrNull{it.merchantId==id}}
         val grid=netGrid(p,links)
         val pending=activeReturns(p).filterNot{p.parts.singleOrNull()?.party=="ME"}.filter{it.method=="LEGACY"}.sumOf{it.baseMinor}
         if(pending>0&&basis=="MINE"&&activeReturns(p).sumOf{it.amountMinor}<p.amount){unassigned+=pending;review+=p.title}
@@ -212,10 +246,9 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
             if(amount==0L)continue
             val cost=plan.costs.find{it.id==link?.costId}
             val dates=link?.days().orEmpty()
-            val place=data.places[link?.placeRevisionId]?.fields
-            point(CostPoint(p.key,p.title,p.date,p.date,link?.placeRevisionId,category,amount,link?.costId,p.eventId,
-                cost?.committed!=true,place?.latE7?.div(1e7)?:position?.latitude?:branch?.latitude,
-                place?.lngE7?.div(1e7)?:position?.longitude?:branch?.longitude),dates)
+            val row=CostPoint(p.key,p.title,p.date,p.date,link?.placeRevisionId,category,amount,link?.costId,p.eventId,
+                cost?.committed!=true)
+            point(if(link==null && links.isNotEmpty())row else paymentLocation(row,data),dates)
         }
     }
     visibleComponents().filter{activityByEvent[it.eventId]==a}.forEach{fee->
@@ -267,23 +300,65 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
         activities.single{it.id==a}.budgetMinor,unknown,missing,review,points,unassigned,pendingClaims)
 }
 
-/** Cash dates are an alternative detail axis. Never add these rows to the usage-day projection. */
-fun BookSnapshot.cashPoints(a:String,data:TripAccounts,basis:String):List<CostPoint> = buildList{
+/** Only a confirmed branch link can bind a saved merchant to a travel place. A merchant
+ * name or a nearby position alone never selects one of several branches. */
+private fun BookSnapshot.paymentLocation(row:CostPoint,data:TripAccounts):CostPoint {
+    val pinned=data.places[row.placeRevisionId]
+    val point=pinned?.fields?.geo()
+    if(point!=null)return row.copy(latitude=point.lat,longitude=point.lon)
+    val event=row.eventId?:return row
+    val merchant=merchantByEvent[event]
+    val branches=merchantLocations.filter{it.merchantId==merchant}
+    val confirmed=placeMerchants.singleOrNull{link->
+        link.merchantId==merchant && link.locationId!=null &&
+            (if(pinned!=null)link.placeId==pinned.placeId else branches.size==1)
+    }
+    val branch=branches.singleOrNull{it.id==confirmed?.locationId}
+    if(branch?.latitude!=null && branch.longitude!=null)
+        return row.copy(latitude=branch.latitude,longitude=branch.longitude,branchName=branch.name,branchPlaceId=confirmed?.placeId)
+    val position=eventPlaces.find{it.eventId==event}?:return row
+    return row.copy(latitude=position.latitude,longitude=position.longitude)
+}
+
+/** Cash dates are an alternative detail axis. For the map, split each payment and each
+ * credit independently. The ordinary ledger and today's budget keep their whole cash rows. */
+fun BookSnapshot.cashPoints(a:String,data:TripAccounts,basis:String,byPlace:Boolean=true):List<CostPoint> = buildList{
     for(p in paymentSources(a)){
         if(p.base==null||basis=="PAID"&&p.eventId==null)continue
         val category=p.categoryId?:data.categories.find{it.treatId==p.treatId}?.categoryId
         val original=if(basis=="MINE")p.parts.filter{it.party=="ME"}.sumOf{it.base}else p.base
-        fun row(amount:Long,date:String){
-            if(amount!=0L)add(CostPoint(p.key,p.title,date,date,null,category,amount,null,p.eventId,false))
-        }
-        row(original,p.date)
-        var left=original
         val returns=activeReturns(p)
+        val links=if(byPlace)data.assigned(p.key)else emptyList()
+        fun included(party:String)=basis!="MINE"||party=="ME"
+        val gross=links.associate{link->link.portionId to link.parts().sumOf{if(included(it.party))it.base else 0L}}
+        val credits=mutableMapOf<String,MutableMap<String,Long>>()
+        if(links.isNotEmpty() && (returns.isNotEmpty() || !confirmedRefunds[p.eventId].isNullOrEmpty())){
+            netGrid(p,links){refund,portion,party,base->
+                if(included(party)){
+                    val shares=credits.getOrPut(refund){mutableMapOf()}
+                    shares[portion]=(shares[portion]?:0L)-base
+                }
+            }
+        }
+        fun row(amount:Long,date:String,shares:Map<String,Long>?=null){
+            val whole=CostPoint(p.key,p.title,date,date,null,category,amount,null,p.eventId,false)
+            var rest=amount
+            for(link in links){
+                val share=shares?.get(link.portionId)?:continue
+                if(share==0L)continue
+                rest-=share
+                add(paymentLocation(whole.copy(base=share,costId=link.costId,placeRevisionId=link.placeRevisionId),data))
+            }
+            // A partial payment's remainder does not belong to any of its assigned places.
+            if(rest!=0L)add(if(byPlace && links.isEmpty())paymentLocation(whole,data) else whole.copy(base=rest))
+        }
+        row(original,p.date,gross)
+        var left=original
         for(r in returns){
             val amount=if(basis=="MINE"&&p.parts.singleOrNull()?.party!="ME")
                 benefits(r.id).filter{it.party=="ME"}.sumOf{it.baseMinor}else r.baseMinor
             val date=settlementByEvent[r.eventId]?.settlementDate?:r.date
-            row(-amount,date)
+            row(-amount,date,credits[r.id])
             left-=amount
         }
         val expected=if(basis=="MINE")netParts(p).filter{it.party=="ME"}.sumOf{it.base}
@@ -291,8 +366,16 @@ fun BookSnapshot.cashPoints(a:String,data:TripAccounts,basis:String):List<CostPo
         if(expected!=left){
             val last=returns.lastOrNull()
             val old=confirmedRefunds[p.eventId].orEmpty()
-            if(returns.isEmpty()&&old.isNotEmpty())old.forEach{row(-it.baseMinor,settlementByEvent[it.id]?.settlementDate?:it.date)}
-            else row(expected-left,settlementByEvent[last?.eventId]?.settlementDate?:last?.date?:p.date)
+            if(returns.isEmpty() && old.isNotEmpty()){
+                old.forEach{row(-it.baseMinor,settlementByEvent[it.id]?.settlementDate?:it.date,credits[it.id])}
+            }else if(byPlace && p.parts.singleOrNull()?.party=="ME" && old.isNotEmpty()){
+                val recorded=returns.map{it.id}.toSet()
+                for(e in old.filterNot{it.id in recorded}){
+                    row(-e.baseMinor,settlementByEvent[e.id]?.settlementDate?:e.date,credits[e.id])
+                    left-=e.baseMinor
+                }
+                row(expected-left,settlementByEvent[last?.eventId]?.settlementDate?:last?.date?:p.date)
+            }else row(expected-left,settlementByEvent[last?.eventId]?.settlementDate?:last?.date?:p.date)
         }
     }
     visibleComponents().filter{activityByEvent[it.eventId]==a}.forEach{v->

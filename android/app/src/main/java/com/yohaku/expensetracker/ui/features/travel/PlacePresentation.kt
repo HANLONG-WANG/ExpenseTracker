@@ -108,6 +108,7 @@ import kotlinx.coroutines.flow.flowOf
             }
             Column(inset,verticalArrangement=Arrangement.spacedBy(5.dp)){
                 YText(fields.name,if(feature)t.type.section else t.type.body+1,bold=!journal,lineHeightMultiplier=1.4f,maxLines=3,overflow=TextOverflow.Ellipsis)
+                ListingBadge(vm,item.place.bookId,item.place.id)
                 val sub=listOfNotNull(city?.displayName(),fields.category.ifBlank{null},if(visited)word("去过","訪問済み")else null)
                 if(sub.isNotEmpty())YText(sub.joinToString(" · "),t.type.label,color=t.muted)
                 LabelStrip(tags)
@@ -136,7 +137,7 @@ import kotlinx.coroutines.flow.flowOf
 }
 
 @Composable internal fun PlaceHero(vm:AppViewModel,item:PlaceItem,trip:Trip?,city:City?,tags:List<PlaceTag>,
-    version:PlaceRevision?,sources:List<FieldSource>){
+    version:PlaceRevision?,sources:List<FieldSource>,insertAfter:String?=null){
     val (p,f)=item
     val t=LocalYohaku.current
     val personal by remember(p.id){vm.travel.places.assets(p.bookId,null)}.collectAsStateWithLifecycle(emptyList())
@@ -147,15 +148,18 @@ import kotlinx.coroutines.flow.flowOf
         if(photos.isEmpty())PlaceImage(vm,null,f.category,Modifier.fillMaxWidth().height(142.dp),true)
         else LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
             items(photos,key={it.uid}){photo->
+                Column(Modifier.fillParentMaxWidth()){
                 val label=word("查看照片","写真を見る")
-                PlaceImage(vm,photo,f.category,Modifier.fillParentMaxWidth().height(177.dp).clickable(onClickLabel=label){
+                PlaceImage(vm,photo,f.category,Modifier.fillMaxWidth().height(177.dp).clickable(onClickLabel=label){
                     vm.execute{preview=vm.repository.dao.file(p.bookId,photo.fileId!!)}
                 },true)
+                if(photo.origin=="GOOGLE_PLACES")YText(photo.attribution,12)
+                }
             }
         }
     }
     @Composable fun title(){
-        val sub=listOfNotNull(city?.displayName(),f.category.ifBlank{null}).joinToString(" · ")
+        val sub=listOfNotNull(city?.displayName(),f.category.ifBlank{null}?.let{placeCategory(it)}).joinToString(" · ")
         if(sub.isNotEmpty())YText(sub,t.type.label,color=t.warm)
         YText(f.name,t.type.title,lineHeightMultiplier=1.35f,bold=t.id=="objects")
         if(f.localName.isNotBlank())YText(f.localName,t.type.body,color=t.muted)
@@ -180,13 +184,28 @@ import kotlinx.coroutines.flow.flowOf
         }
     }
     LabelStrip(tags,true)
-    if(version!=null){
-        PlaceContacts(vm,version,sources)
-        MapActions(vm,Endpoint(f.name,p.id,version.id),trip=trip)
-    }
     val planner=LocalPlan.current
+    var nearby by remember{mutableStateOf(false)}
+    if(version!=null){
+        MapActions(vm,Endpoint(f.name,p.id,version.id),trip=trip){
+            PlaceAction("place-nearby","search",word("搜附近","周辺"),f.geo()!=null){nearby=true}
+            for(key in listOf("website","phone")){
+                val phone=key=="phone"
+                val context=LocalContext.current
+                val active=sources.any{it.revisionId==version.id && it.fieldPath==key && "VIEWER" in it.uses.split(',')}
+                PlaceAction("place-action-"+key,if(phone)"phone" else "world",if(phone)word("电话","電話")else word("官网","公式"),active){
+                    openContact(vm,version,context,key)
+                }
+            }
+        }
+        PlaceContacts(vm,version,sources)
+        if(nearby)(vm.state.value as? AppState.Ready)?.snapshot?.let{state->
+            SearchPage(vm,state,trip,f.geo(),{nearby=false},after=planner?.p?.nodes?.firstOrNull{it.place==p.id && it.date==planner.date}?.id)
+        }
+    }
+    OnlinePlace(vm,item,version,trip,sources)
     if(planner!=null)YButton(word("加入行程","旅程に追加")+" · "+planner.label(planner.date),{
-        planner.propose{planner.withPlace(planner.draft(item),null)}
+        planner.map.searchAfter=insertAfter;planner.show("insert",p.id)
     },Modifier.testTag("place-to-plan"),primary=true)
     if(f.address.isNotBlank())YText(f.address,t.type.body)
     if(f.latE7!=null)YText(coord(f.latE7)+", "+coord(f.lngE7),t.type.label,color=t.muted)
@@ -199,9 +218,8 @@ import kotlinx.coroutines.flow.flowOf
     val context=LocalContext.current
     val fields=version.fields.values()
     val t=LocalYohaku.current
-    val actions=listOf("website" to word("官网","公式サイト"),"phone" to word("电话","電話"),
-        "address" to word("复制地址","住所をコピー"),"mapUri" to word("地图链接","地図リンク"),"guide" to word("攻略","ガイド"))
-        .filter{(key,_)->key in fields && sources.any{it.fieldPath==key && it.revisionId==version.id}}
+    val actions=listOf("address" to word("复制地址","住所をコピー"),"mapUri" to word("地图链接","地図リンク"),"guide" to word("攻略","ガイド"))
+        .filter{(key,_)->key in fields && sources.any{it.fieldPath==key && it.revisionId==version.id && (key!="address" || "CLIPBOARD" in it.uses.split(','))}}
     if(actions.isEmpty())return
     FlowRow(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         actions.forEach{(field,name)->
@@ -268,4 +286,46 @@ import kotlinx.coroutines.flow.flowOf
             else word("移除本次收藏、分组和偏好，保留个人库和到访。","今回のお気に入り・グループ・設定を削除し、個人ライブラリと訪問を残します。"),
             close){vm.execute(done){vm.travel.organize(b,trip,chosen,Tags(),remove=true)}}
     }
+}
+
+@Composable internal fun RowScope.PlaceAction(tag:String,glyph:String,label:String,enabled:Boolean=true,run:()->Unit){
+    val t=LocalYohaku.current
+    val style=when(t.id){
+        "journal"->Modifier.rotate(-1f).border(1.dp,t.line,RoundedCornerShape(5.dp)).background(t.surface)
+        "objects"->Modifier.shadow(3.dp,RoundedCornerShape(14.dp)).background(t.surface)
+        else->Modifier
+    }
+    Column(Modifier.weight(1f).testTag(tag).then(style).alpha(if(enabled)1f else .52f)
+        .clickable(enabled=enabled,role=Role.Button,onClick=run).padding(vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        if(glyph in setOf("locate","search"))YIcon(glyph,Modifier.size(20.dp),t.accent)
+        else CategoryGlyph(glyph,Modifier.size(20.dp),t.accent)
+        YText(label,12,color=t.accent)
+    }
+}
+
+private fun openContact(vm:AppViewModel,version:PlaceRevision,context:Context,key:String){
+    var intent:Intent?=null
+    vm.execute({openExternal(context,vm,requireNotNull(intent))}){
+        val selection=OutboundSelection(Use.VIEWER,version.id,setOf(key),setOf(key),targetService=key)
+        val value=vm.travel.project(version,selection).fields.single().value.trim()
+        intent=if(key=="phone")Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",value,null)) else {
+            val uri=Uri.parse(if("://" in value)value else "https://$value")
+            require(uri.scheme in setOf("https","http") && !uri.host.isNullOrBlank()){"请核对网址 / URLを確認してください"}
+            Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+    }
+}
+
+@Composable internal fun placeCategory(raw:String)=when(raw){
+    "train_station"->word("车站","駅")
+    "tourist_attraction"->word("景点","観光地")
+    "convenience_store"->word("便利店","コンビニ")
+    "supermarket"->word("超市","スーパー")
+    "restaurant"->word("餐厅","レストラン")
+    "cafe"->word("咖啡","カフェ")
+    "drugstore"->word("药妆","ドラッグストア")
+    "shopping_mall"->word("购物","モール")
+    "parking"->word("停车场","駐車場")
+    "public_bathroom"->word("厕所","トイレ")
+    else->raw
 }

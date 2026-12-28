@@ -12,7 +12,7 @@ object TravelProjection {
     private val savedGoogle=setOf(Use.LOCAL,Use.BACKUP,Use.TRIP,Use.CLOUD,Use.PDF,Use.IMAGE,Use.PUBLIC)
     fun grant(origin:String)=when(origin) {
         "USER","OWNER","OPEN"->Use.entries.toSet()
-        "GOOGLE_PLACES"->savedGoogle
+        "GOOGLE_PLACES"->savedGoogle+setOf(Use.VIEWER,Use.MAP,Use.ROUTE)
         "MERCHANT"->setOf(Use.LOCAL,Use.BACKUP,Use.TRIP,Use.PDF,Use.IMAGE,Use.PUBLIC,Use.CLOUD)
         "MATERIAL"->setOf(Use.LOCAL,Use.BACKUP,Use.VIEWER)
         else->emptySet()
@@ -20,11 +20,16 @@ object TravelProjection {
     fun uses(origin:String)=grant(origin).joinToString(","){it.name}
     fun project(values:List<ProjectedField>,request:OutboundSelection):Projection {
         val accepted=values.filter { f->
+            val providerAction=f.origin=="GOOGLE_PLACES" && when(request.purpose){
+                Use.MAP,Use.ROUTE->request.targetService=="google" && f.path in setOf("name","localName","coordinates","mapUri")
+                Use.VIEWER->request.targetService==f.path && f.path in setOf("phone","website","mapUri")
+                else->false
+            }
             f.version==request.version && f.path in request.fields && request.purpose in grant(f.origin) &&
                 request.purpose.name in f.uses.split(',') && f.attribution.isNotBlank() && f.license.isNotBlank() &&
                 (!f.sensitive || f.path in request.sensitive || request.purpose in setOf(Use.LOCAL,Use.BACKUP)) &&
                 (f.origin!="GOOGLE_PLACES" || request.purpose in setOf(Use.LOCAL,Use.BACKUP) ||
-                    request.acceptedThirdPartyRisk && request.targetService==null)
+                    providerAction || request.acceptedThirdPartyRisk && request.targetService==null && request.purpose in savedGoogle)
         }
         return Projection(accepted,request.fields-accepted.map{it.path}.toSet())
     }

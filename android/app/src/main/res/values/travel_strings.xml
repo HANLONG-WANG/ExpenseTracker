@@ -122,4 +122,10 @@
     <string name="travel_money_people">按人查看</string>
     <string name="travel_money_ledger">全部流水</string>
     <string name="travel_money_share">朋友付的</string>
+    <string name="travel_map">地图</string>
+    <string name="travel_usage">服务用量</string>
+    <string name="travel_weather">天气与日照</string>
+    <string name="travel_nearby">搜附近</string>
+    <string name="travel_timetable">日本班表</string>
+    <string name="travel_delisted">已下架</string>
 </resources>

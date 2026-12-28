@@ -85,7 +85,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
         .filter{it.placeId!=null && it.mime.startsWith("image/")}.groupBy{it.placeId}}
     val favoritesById=favorites.associateBy{it.placeId}
     val grouped=tags.groupBy{it.placeId}
-    val rows=library.filter{item->if(showAll)(item.place.state=="ARCHIVED")==archived else item.place.id in favoritesById}
+    val rows=library.filter{item->if(showAll)(item.place.state=="ARCHIVED")==archived && (item.place.state!="REFERENCE" || query.isNotBlank() || pick) else item.place.id in favoritesById}
     val labels=tags.filter{tag->rows.any{it.place.id==tag.placeId}}.distinctBy{it.kind to it.normalized}
     val shown=rows.filter{(place,fields)->
         val pref=if(showAll)place.preference else favoritesById.getValue(place.id).preference
@@ -101,6 +101,8 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
             else->own.any{it.kind+":"+it.normalized==filter}
         }
     }
+    var search by remember{mutableStateOf(false)}
+    if(search)SearchPage(vm,s,trip,null,{search=false})
     val name=if(showAll)travelText(R.string.travel_library)else travelText(R.string.travel_favorites)
     fun finishPick(){if(pick){pickerFilter.value="";pickerQuery.value="";archived=false};pick=false;choosing=false;selected=emptyList();action=""}
     fun back(){when{detail!=null->detail=null;multi->finishPick();else->dismiss()}}
@@ -127,6 +129,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
             choices.forEach{(k,label)->YRadioChip(label,filter==k,{filter=k;grid.requestScrollToItem(0)},Modifier.testTag("filter-"+k))}
         }
         if(!multi) WholeChoices(Modifier.fillMaxWidth(),12.dp){
+            YLink(word("搜索地点","スポット検索"),{search=true},Modifier.testTag("library-search"))
             YLink(word("商户分店","お店・支店"),{branch=true},Modifier.testTag("place-branch"))
             if(trip!=null)YLink(word("从个人库选择","個人から選択"),{pick=true;pickerGrid.requestScrollToItem(0)},Modifier.testTag("place-pick"))
             else YLink(word("原件","原本"),{originals=true},Modifier.testTag("library-files"))

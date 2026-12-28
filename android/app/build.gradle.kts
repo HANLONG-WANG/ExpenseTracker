@@ -32,6 +32,17 @@ android {
         }
     }
     buildTypes {
+        configureEach {
+            val variant=name.uppercase()
+            val maps=providers.environmentVariable("YOHAKU_${variant}_MAPS_KEY").orElse("").get()
+            manifestPlaceholders["travelMapsKey"]=maps
+            buildConfigField("boolean","TRAVEL_MAPS",(maps.isNotEmpty() && providers.environmentVariable("YOHAKU_${variant}_MAPS_VERIFIED").orNull=="true").toString())
+            for(channel in listOf("PLACES","ROUTES","LIMITS")){
+                val value=providers.environmentVariable("YOHAKU_${variant}_$channel").orElse("").get()
+                require(value.matches(Regex("[a-zA-Z0-9_.:;,=+/-]*")))
+                buildConfigField("String","TRAVEL_$channel","\"$value\"")
+            }
+        }
         debug { applicationIdSuffix = ".dev" }
         release {
             isMinifyEnabled = false
@@ -75,6 +86,7 @@ dependencies {
     implementation(libs.datastore)
     implementation(libs.work)
     implementation(libs.maplibre)
+    implementation("com.google.android.gms:play-services-maps:19.2.0")
     debugImplementation(libs.onnxruntime.cpu)
     releaseImplementation(libs.onnxruntime.qnn)
     implementation(libs.opencv)

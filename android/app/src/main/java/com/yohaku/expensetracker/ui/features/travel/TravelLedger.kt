@@ -163,7 +163,7 @@ import kotlinx.coroutines.flow.first
         YLead(s.partyName(source.payer),TravelPrice(source.amount,source.currency).display(),status=source.date)
         s.netParts(source).forEach{v->FactRow(s.partyName(v.party),cash(v.base))}
         source.eventId?.let{event->
-            YButton(word("原流水与小票","元の明細・レシート"),{record(s.eventById.getValue(event))},primary=true)
+            YButton(word("原流水与小票","元の明細・レシート"),{record(s.eventById.getValue(event))},Modifier.testTag("travel-receipt"),primary=true)
             if(s.sharedPayments.any{it.eventId==event})YLink(word("解除分摊","分担を解除"),{vm.execute{removed=vm.repository.previewUnshare(s,event)}},danger=true)
             if(available.size>1&&s.treats.none{it.eventId==event})YLink(word("分配支出","支出の分担"),{show("share",s.sharedPayments.find{it.eventId==event}?.id?:id)})
         }
@@ -199,55 +199,149 @@ import kotlinx.coroutines.flow.first
 }
 
 @Composable internal fun PlanUi.TravelLedger(map:Boolean,filter:String){
-    val f=fields(filter){this["category"]=filter;this["group"]=if(map)"PLACE"else "DAY";this["basis"]=basis.value?:t.budgetBasis}
+    val f=fields(filter){if(filter.startsWith("place:"))this["place"]=filter.removePrefix("place:")else this["category"]=filter;this["group"]=if(map)"PLACE"else "DAY";this["basis"]=basis.value?:t.budgetBasis}
     val rows=s.paymentSources(t.activityId)
     val total=totals(f["basis"])
-    val cashDates=f["group"]=="PAID"&&!f.yes("planned")
-    val all=if(cashDates)s.cashPoints(t.activityId,state.accounts,f["basis"])else total.points
-    fun placeId(v:CostPoint)=state.accounts.places[v.placeRevisionId]?.placeId?:library.find{it.place.currentRevisionId==v.placeRevisionId}?.place?.id
-    fun area(v:CostPoint)=library.find{it.place.id==placeId(v)}?.place?.cityId
-    val points=all.filter{v->!map||(f["area"].isEmpty()||f["area"]==area(v))&&(f["place"].isEmpty()||f["place"]==placeId(v))}.filter{(if(f.yes("planned"))it.kind!="ACTUAL" else it.kind=="ACTUAL")&&
+    fun effectiveGroup(group:String)=if(group=="PAID" && (f.yes("planned") || f.yes("visits")))"DAY" else group
+    fun byPayment(group:String)=effectiveGroup(group)=="PAID"
+    fun selectKind(planned:Boolean,visits:Boolean=false){
+        val wasPayment=byPayment(f["group"])
+        f["planned"]=if(planned)"1" else "0"
+        f["visits"]=if(visits)"1" else "0"
+        if(wasPayment!=byPayment(f["group"]))f["date"]=""
+    }
+    val cashDates=byPayment(f["group"])
+    val all=if(cashDates)s.cashPoints(t.activityId,state.accounts,f["basis"],byPlace=map)else total.points
+    val required=if(map || f["group"]=="AREA")(all.mapNotNull{it.placeRevisionId}+p.nodes.mapNotNull{it.revision}).distinct()else emptyList()
+    val pinned by produceState(state.accounts.places,required,state.accounts.places){
+        value=state.accounts.places+(required-state.accounts.places.keys).chunked(500).flatMap{vm.travel.places.pinned(t.bookId,it)}.associateBy{it.id}
+    }
+    val directory by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(cities)
+    fun placeId(v:CostPoint)=pinned[v.placeRevisionId]?.placeId?:v.branchPlaceId?:
+        library.find{it.place.currentRevisionId==v.placeRevisionId}?.place?.id
+    fun placeName(v:CostPoint)=pinned[v.placeRevisionId]?.fields?.name?:v.branchName?.opt()
+    fun area(v:CostPoint):String? {
+        val item=place(placeId(v))?:return null
+        val id=v.placeRevisionId?:return item.place.cityId
+        return pinned[id]?.historicalArea(item,p.nodes,pinned,p.costs.find{it.id==v.costId})
+    }
+    val visitsWithoutSpend=if(map)p.visitsWithoutSpend(total.points,::placeId) else emptyList()
+    fun visitArea(n:Stop):String? {
+        n.area.opt()?.let{return it}
+        val item=place(n.place)?:return null
+        return pinned[n.revision]?.cityAtSameLocation(item)
+    }
+    fun filterName(id:String,items:List<CostPoint>)=items.filter{placeId(it)==id}
+        .mapNotNull(::placeName).distinct().joinToString(" / ").ifBlank{place(id)?.fields?.name.orEmpty()}
+    fun inLayer(v:CostPoint)=(v.kind!="ACTUAL")==f.yes("planned")
+    val layer=all.filter(::inLayer)
+    val points=layer.filter{v->!map||(f["area"].isEmpty()||f["area"]==area(v))&&(f["place"].isEmpty()||f["place"]==placeId(v))}.filter{
         (f["category"].isBlank()||f["category"]==(it.category?:"-"))&&(f["date"].isBlank()||it.date==f["date"])}
-    TravelPage(if(map)travelText(R.string.travel_money_map)else travelText(R.string.travel_money_ledger),close){
-        YTabs(listOf("MINE" to word("承担","負担"),"PAID" to word("实付","支払"),"GROUP" to word("全团","全員")),f["basis"],"report"){f["basis"]=it}
-        f.choice("group",word("分组","集計"),listOf("DAY" to word("使用日","利用日"),"PAID" to word("付款日","支払日"),
-            "PLACE" to word("地点","場所"),"AREA" to word("区域","エリア"),"CATEGORY" to word("分类","カテゴリ")))
-        val dates=if(cashDates)all.mapNotNull{it.date}.distinct().sorted()else p.days.map{it.date}
-        f.choice("date",if(cashDates)word("付款日","支払日")else word("使用日","利用日"),listOf("" to word("全程","全日程"))+dates.map{it to it})
-        if(map){
-            val places=all.mapNotNull{placeId(it)}.toSet()
-            val areas=all.mapNotNull{area(it)}.toSet()
-            if(areas.isNotEmpty())f.choice("area",word("区域","エリア"),listOf("" to word("全部","すべて"))+cities.filter{it.id in areas}.map{it.id to it.name})
-            if(places.isNotEmpty())f.choice("place",word("地点","場所"),listOf("" to word("全部","すべて"))+library.filter{it.place.id in places}.map{it.place.id to it.fields.name})
+    var filtering by rememberSaveable{mutableStateOf(false)}
+    @Composable fun filters(input:Fields){
+        val payment=byPayment(input["group"])
+        val groups=listOf("DAY" to word("使用日","利用日"),"PAID" to word("付款日","支払日"),
+            "PLACE" to word("地点","場所"),"AREA" to word("区域","エリア"),"CATEGORY" to word("分类","カテゴリ"))
+        TravelChoice(word("分组","集計"),effectiveGroup(input["group"]),groups.filter{effectiveGroup(it.first)==it.first}){group->
+            if(payment!=byPayment(group))input["date"]=""
+            input["group"]=group
         }
-        f.choice("category",word("分类","カテゴリ"),listOf("" to word("全部","すべて"),"-" to word("未分类","未分類"))+
-            s.categories.filter{c->total.points.any{it.category==c.id}}.map{it.id to s.path(it.id)})
-        f.toggle("planned",word("查看预计","予定を見る"))
+        val candidates=if(payment==cashDates)all else if(payment)s.cashPoints(t.activityId,state.accounts,f["basis"],byPlace=map)else total.points
+        val dates=if(payment)candidates.mapNotNull{it.date}.distinct().sorted()else p.days.map{it.date}
+        input.choice("date",if(payment)word("付款日","支払日")else word("使用日","利用日"),listOf("" to word("全程","全日程"))+dates.map{it to it})
+        if(map){
+            val choices=if(payment==cashDates)layer else candidates.filter(::inLayer)
+            val places=if(f.yes("visits"))visitsWithoutSpend.mapNotNull{it.place}.toSet() else choices.mapNotNull(::placeId).toSet()
+            val areas=if(f.yes("visits"))visitsWithoutSpend.mapNotNull(::visitArea).toSet() else choices.mapNotNull(::area).toSet()
+            if(areas.isNotEmpty() || input["area"].isNotEmpty())input.choice("area",word("区域","エリア"),
+                listOf("" to word("全部","すべて"))+directory.filter{it.id in areas || it.id==input["area"]}.map{it.id to it.name})
+            if(places.isNotEmpty() || input["place"].isNotEmpty())input.choice("place",word("地点","場所"),
+                listOf("" to word("全部","すべて"))+library.filter{it.place.id in places || it.place.id==input["place"]}.map{
+                    it.place.id to if(f.yes("visits"))it.fields.name else filterName(it.place.id,choices)})
+        }
+        input.choice("category",word("分类","カテゴリ"),listOf("" to word("全部","すべて"),"-" to word("未分类","未分類"))+
+            s.categories.filter{c->c.id==input["category"] || candidates.any{it.category==c.id}}.map{it.id to s.path(it.id)})
+    }
+    if(filtering){
+        val input=fields{values.putAll(f.values)}
+        YSheet(word("筛选","絞り込み"),{filtering=false}){
+            filters(input)
+            SheetDock{YButton(word("应用筛选","適用"),{
+                f.values.putAll(input.values)
+                filtering=false
+            },Modifier.testTag("cost-filter-apply"),primary=true)}
+        }
+    }
+    TravelPage(if(map)travelText(R.string.travel_money_map)else travelText(R.string.travel_money_ledger),close,action={
+        if(map)YLink(word("筛选","絞り込み"),{filtering=true},Modifier.testTag("cost-filter"))
+    }){
+        YTabs(listOf("MINE" to word("承担","負担"),"PAID" to word("实付","支払"),"GROUP" to word("全团","全員")),f["basis"],"report"){f["basis"]=it}
+        if(map){
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                val kind=if(f.yes("visits"))"visits" else if(f.yes("planned"))"planned" else "actual"
+                for((key,name) in listOf("actual" to word("已花","支出済み"),"planned" to word("预计","見積もり"),
+                    "visits" to word("到访未消费","訪問のみ"))){
+                    YRadioChip(name,kind==key,{
+                        if(kind==key)return@YRadioChip
+                        selectKind(key=="planned",key=="visits")
+                        f["category"]=""
+                    },Modifier.testTag("cost-kind-"+key))
+                }
+            }
+            val active=listOfNotNull(f["date"].opt(),directory.find{it.id==f["area"]}?.displayName(),
+                if(!f.yes("visits"))f["place"].opt()?.let{filterName(it,layer)} else place(f["place"])?.fields?.name,f["category"].opt()?.let{if(it=="-")word("未分类","未分類")else s.path(it)})
+            if(active.isNotEmpty())YLink(active.joinToString(" · ")+" ×",{listOf("date","area","place","category").forEach{f[it]=""}})
+        }else{
+            filters(f)
+            YToggle(word("查看预计","予定を見る"),f.yes("planned"),{selectKind(it)})
+        }
+        val visited=visitsWithoutSpend.filter{n->
+            (f["date"].isEmpty() || f["date"]==n.date) && (f["place"].isEmpty() || f["place"]==n.place) &&
+            (f["area"].isEmpty() || visitArea(n)==f["area"])}
+        if(map){
+            val pins=if(f.yes("visits"))visited.mapNotNull{n->
+                val revision=pinned[n.revision]
+                val place=place(n.place)?.takeIf{it.place.currentRevisionId==n.revision}
+                (revision?.fields?:place?.fields)?.geo()?.let{Pin(n.id,n.title,"✓",it)}
+            }else costPins(points,pinned)
+            GeoMap(pins,emptyList(),Modifier.fillMaxWidth().height(289.dp),onPin={
+                if(f.yes("visits"))show("node",it.key)else openPoint(points[it.key.substringAfter(':').toInt()])
+            })
+            if(f.yes("visits")){
+                visited.forEach{n->YListRow(n.title,note=n.date,onClick={show("node",n.id)})}
+                if(visited.isEmpty())YText(word("暂无记录","記録なし"))
+                return@TravelPage
+            }
+        }
         FactRow(word("合计","合計"),cash(points.sumOf{it.base}))
+        if(map && points.isEmpty())YText(word("没有符合的记录","該当する記録はありません"))
         val noPlace=word("无地点","場所なし")
         val groups=points.groupBy{v->
             val place=library.find{it.place.id==placeId(v)}
-            val revision=state.accounts.places[v.placeRevisionId]
-            when(f["group"]){
+            val revision=pinned[v.placeRevisionId]
+            when(effectiveGroup(f["group"])){
                 "DAY"->v.date
-                "PAID"->v.paymentDate
-                "PLACE"->revision?.fields?.name?:place?.fields?.name?:v.latitude?.let{lat->
-                    val branch=s.merchantLocations.singleOrNull{it.merchantId==s.merchantByEvent[v.eventId]&&it.latitude==lat&&it.longitude==v.longitude}
-                    branch?.name?.takeIf{it.isNotBlank()}?:s.eventById[v.eventId]?.merchant?.takeIf{it.isNotBlank()}?:v.title.ifBlank{"$lat, ${v.longitude}"}
+                "PAID"->if(map && v.latitude==null && v.placeRevisionId==null)
+                    listOfNotNull(v.paymentDate,noPlace).joinToString(" · ") else v.paymentDate
+                "PLACE"->revision?.fields?.name?:v.branchName.opt()?:place?.fields?.name?:v.latitude?.let{lat->
+                    s.eventById[v.eventId]?.merchant.opt()?:v.title.ifBlank{"$lat, ${v.longitude}"}
                 }?:noPlace
-                "AREA"->cities.find{it.id==place?.place?.cityId}?.name?:noPlace
+                "AREA"->area(v)?.let{id->directory.find{it.id==id}?.name}?:noPlace
                 else->v.category?.let{s.path(it)}
             }
         }
         groups.forEach{(key,items)->
             ThemeAuditPanel(key?:word("未分配","未配分"),status=cash(items.sumOf{it.base})){
-                items.forEach{v->YListRow(v.title,note=v.date.orEmpty(),value=cash(v.base),onClick={
+                items.forEach{v->
+                    val note=if(map && cashDates)listOfNotNull(placeName(v),if(v.base<0)word("退款","返金")else null,
+                        if(v.placeRevisionId!=null && v.latitude==null)word("未定位","位置なし")else null).joinToString(" · ")else v.date.orEmpty()
+                    YListRow(v.title,note=note,value=cash(v.base),onClick={
                     when{v.kind!="ACTUAL"->show("cost",v.costId!!);v.key.startsWith("F:")->record(s.eventById.getValue(v.eventId!!));else->show("bill",v.key)}
                 })}
             }
         }
         if(map){
-            p.nodes.filter{n->n.place!=null&&p.facts.any{it.node==n.id}&&total.points.none{it.kind=="ACTUAL"&&it.placeRevisionId==n.revision}}.forEach{n->
+            if(!cashDates)visited.forEach{n->
                 YListRow(n.title,note=word("已到访，无消费记录","訪問済み・支出記録なし"),onClick={show("node",n.id)})
             }
         }else{

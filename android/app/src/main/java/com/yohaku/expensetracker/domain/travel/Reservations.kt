@@ -97,8 +97,14 @@ fun Itinerary.reserve(input:Order,at:Long,before:String?=null,covered:Long?=null
         val id=if(kind=="RESERVATION" && o.linkedNode!=null)o.linkedNode else "${o.id}:$key"
         if(id in past || retained.any{it.id==id})return
         val source=o.original?.takeIf{it.id==id}
+        val site=source?.place?:place
+        val version=source?.revision?:revision
+        // Rebuild the schedule without rebinding an unchanged stop to today's city.
+        val area=source?.area.orEmpty().ifBlank{
+            previous.find{it.id==id && site!=null && it.place==site && version!=null && it.revision==version}?.area.orEmpty()
+        }
         val n=(source?:Stop(id,start.date,title)).copy(date=start.date,kind=kind,mode="FIXED",
-            place=source?.place?:place,revision=source?.revision?:revision,zone=start.zone,time=start.time,
+            place=site,revision=version,area=area,zone=start.zone,time=start.time,
             minutes=end?.let{start.instant.untilMinutes(it.instant)}?:source?.minutes,
             locked=o.confirmed,order=o.id,segment=segment?.id,skipped=false,
             start=start,end=end,earliest=earliest,deadline=deadline,exitPlace=if(kind=="TRANSPORT")segment?.destination else null)
@@ -128,7 +134,7 @@ fun Itinerary.reserve(input:Order,at:Long,before:String?=null,covered:Long?=null
             val edge=moves.first{it.id==s.replaces}
             require(s.depart.date==s.arrive.date && edge.date==s.depart.date)
             p=p.withMove(edge.copy(id=s.id,mode=s.mode.name,minutes=null,order=o.id,departure=s.depart,arrival=s.arrive,
-                summary=o.title,meters=null,walk=null,wait=0,fares=emptyMap(),selected=null))
+                summary=o.title,meters=null,walk=null,wait=0,fares=emptyMap(),selected=null,transit=emptyList()))
         }else{
             val overnight=s.depart.date!=s.arrive.date
             add(s.id,"TRANSPORT",s.depart,s.arrive,deadline=s.meet,segment=s,place=s.origin,revision=s.originRev,

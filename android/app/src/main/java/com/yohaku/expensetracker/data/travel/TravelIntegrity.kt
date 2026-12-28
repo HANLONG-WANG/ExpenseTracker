@@ -43,9 +43,11 @@ internal suspend fun YohakuDatabase.verifyTravel() {
     }
 
     val sql=openHelper.readableDatabase
+    sql.query("SELECT payload FROM travel_place_detail").use{c->while(c.moveToNext())planJson.decodeFromString<PlaceExtra>(c.getString(0))}
     fun reject(query:String) {
         sql.query(query+" LIMIT 1").use{require(!it.moveToFirst()){"旅行资料关联不完整 / 旅行資料の関連が不完全です"}}
     }
+    reject("""SELECT 1 FROM travel_listing WHERE (activeId IS NULL)!=(activePlace IS NULL) OR activeId!=externalId OR activePlace!=placeId OR generation<1""")
     reject("""SELECT 1 FROM activity_refund r LEFT JOIN settlements s ON s.bookId=r.bookId AND s.eventId=r.eventId
         WHERE r.eventId IS NOT NULL AND (s.originalEventId IS NOT r.originalEventId OR
         (r.status='CONFIRMED' AND r.method!='LEGACY' AND (

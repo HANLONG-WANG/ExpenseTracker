@@ -36,9 +36,9 @@ import com.yohaku.expensetracker.ui.theme.*
         } else drawLine(if(journal)Color(0xffbfb69d) else t.ink,Offset.Zero,Offset(size.width,0f),1.dp.toPx())
     }){
         Row(Modifier.fillMaxWidth().heightIn(min=if(objects)83.dp else 80.dp).padding(start=10.dp,end=10.dp,top=if(journal)9.dp else if(objects)11.dp else 12.dp,bottom=14.dp),verticalAlignment=Alignment.CenterVertically){
-            (if(travel)listOf("overview","plan","add","fees")else listOf("home","analysis","add","life","accounts")).forEachIndexed{index,page->
+            (if(travel)listOf("overview","plan","add","map","fees")else listOf("home","analysis","add","life","accounts")).forEachIndexed{index,page->
                 val selected=active==page
-                val label=when(page){"plan"->travelText(R.string.travel_plan);"overview"->travelText(R.string.travel_overview);"fees"->travelText(R.string.travel_fees);"home"->word("今天","今日");"analysis"->word("分析","分析");"add"->if(travel)word("添加","追加")else word("记一笔","記録");"life"->word("生活","暮らし");else->word("账户","口座")}
+                val label=when(page){"map"->travelText(R.string.travel_map);"plan"->travelText(R.string.travel_plan);"overview"->travelText(R.string.travel_overview);"fees"->travelText(R.string.travel_fees);"home"->word("今天","今日");"analysis"->word("分析","分析");"add"->if(travel)word("添加","追加")else word("记一笔","記録");"life"->word("生活","暮らし");else->word("账户","口座")}
                 val item=Modifier.weight(if(page=="add")1.3f else 1f).testTag("nav-"+page).then(if(page=="add")Modifier.clickable(role=Role.Button,onClick={haptics.perform(Haptic.Compose);onAdd()}) else Modifier.selectable(selected=selected,role=Role.Tab,onClick={if(!selected)haptics.perform(Haptic.TabSwitch);onNavigate(page)}))
                 if(page=="add")Column(item,horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
                     val addShape=if(journal)RoundedCornerShape(3.dp,6.dp,2.dp,5.dp) else if(objects)RoundedCornerShape(13.dp,13.dp,18.dp,13.dp) else RoundedCornerShape(0.dp)
@@ -48,7 +48,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 } else Box(item.heightIn(min=45.dp),contentAlignment=Alignment.Center){
                     Column(Modifier.padding(top=if(journal)3.dp else 0.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(journal)3.dp else 6.dp)){
                         if(journal||objects) {
-                            val icon=when(page){"plan"->"calendar";"fees"->"wallet";"overview"->"life";"analysis"->"chart";"life"->"life";"accounts"->"wallet";else->"home"}
+                            val icon=when(page){"map"->"map";"plan"->"calendar";"fees"->"wallet";"overview"->"life";"analysis"->"chart";"life"->"life";"accounts"->"wallet";else->"home"}
                             val iconShape=if(journal)RoundedCornerShape(3.dp,3.dp,0.dp,0.dp) else RoundedCornerShape(9.dp)
                             val frame=if(journal)Modifier.rotate(if(index%2==0)-3f else 2f) else if(selected)Modifier.navShadow(iconShape,0.dp,2.dp,Color(0x40bc9c71)) else Modifier
                             Box(Modifier.size(if(journal)32.dp else 30.dp,if(journal)27.dp else 28.dp).then(frame).background(if(journal)if(selected)t.surface else Color(0xffdddcc8) else if(selected)Color(0xffe4ba94) else Color(0xfff0e3cf),iconShape).then(if(journal)Modifier.drawBehind{

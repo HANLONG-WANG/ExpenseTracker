@@ -54,11 +54,24 @@ import kotlinx.coroutines.launch
         YText(word("已付声明 ","支払申告 ")+total(left.declared)+" → "+total(right.declared))
     }
     if(a.selected!=b.selected)YText(word("更新当前生效方案","適用中のプランを変更"))
+    @Composable fun route(m:Move):String {
+        val source=when {
+            m.transit.isNotEmpty()->m.transit.joinToString(" · "){it.run+" "+it.version}
+            m.order!=null->word("预订","予約")
+            else->word("手填路段","手入力の区間")
+        }
+        return listOfNotNull(moveLabel(m),m.summary.opt(),m.departure?.time,m.arrival?.time,
+            word("缓冲 ","余裕 ")+m.buffer+" min",source).joinToString(" · ")
+    }
+    if(a.moves.any{old->old.active && old.transit.isNotEmpty() &&
+            b.moves.any{it.active && it.pair==old.pair && it.transit.isEmpty() && it.order==null}}){
+        YText(word("改为手填路段，原班次与线路将不再使用","手入力の区間に変更し、元の便と経路を使わなくなります"),color=theme.warm)
+    }
     a.moves.filter{it.active && it !in b.moves}.forEach{m->
-        YText("− "+moveLabel(m)+m.summary.opt()?.let{" · "+it}.orEmpty())
+        YText("− "+route(m))
     }
     b.moves.filter{it.active && it !in a.moves}.forEach{m->
-        YText("+ "+moveLabel(m)+m.summary.opt()?.let{" · "+it}.orEmpty())
+        YText("+ "+route(m))
     }
     val dates=(a.days+b.days).map{it.date}.distinct().sorted()
     for(d in dates){

@@ -118,11 +118,18 @@ private suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
     val areas=mutableMapOf<String,String>()
     val nodes=p.nodes.map{n->
         val id=n.place?:return@map n
-        val r=revisions.getOrPut(id){places.revisions(b,id).first()}.first{n.revision==null||it.id==n.revision}
+        val versions=revisions.getOrPut(id){places.revisions(b,id).first()}
+        val r=versions.first{n.revision==null||it.id==n.revision}
         val photosHere=photos[id].orEmpty().map{it.id}
         require(n.photos.all{it in photosHere})
-        n.copy(revision=r.id,title=n.title.ifBlank{r.fields.name},area=n.area.ifBlank{areas.getOrPut(id){places.get(b,id)?.cityId.orEmpty()}},
-            photos=n.photos.ifEmpty{photosHere})
+        val area=n.area.ifBlank{areas.getOrPut(r.id){
+            val place=requireNotNull(places.get(b,id))
+            val current=versions.first{it.id==place.currentRevisionId}
+            r.cityAtSameLocation(PlaceItem(place,current.fields)).orEmpty()
+        }}
+        n.copy(revision=r.id,title=n.title.ifBlank{r.fields.name},area=area,
+            photos=n.photos.ifEmpty{photosHere},business=if(n.order!=null || p.facts.any{it.node==n.id} || n.date<LocalDate.now(ledger.clock.withZone(ZoneId.of(n.zone?:t.defaultZone))).toString())n.business
+                else evidence(r,n.zone?:t.defaultZone))
     }
     return p.copy(orders=orders,nodes=nodes)
 }
@@ -152,6 +159,12 @@ internal fun Itinerary.validatePlan(){
         }
     }
     for(m in moves){
+        m.transit.forEach{part->
+            LocalDate.parse(part.serviceDate)
+            require(part.source.isNotBlank() && part.version.isNotBlank() && part.path.all{q->
+                q.size==2 && q[0] in -90.0..90.0 && q[1] in -180.0..180.0
+            })
+        }
         require((m.departure==null)==(m.arrival==null) && (m.ride?:0)>=0 && m.wait>=0 && m.buffer>=0 &&
             (m.meters?:0)>=0 && (m.walk?:0)>=0)
     }
@@ -199,8 +212,13 @@ suspend fun TravelRepository.previewPlan(before:PlanState,input:Itinerary,reason
         "请确认原平台状态 / 予約元での状況を確認してください"
     }
     if(reason !in setOf("ORDER","FACT")){
-        for(n in before.plan.nodes.filter{!it.system && (it.order!=null || before.plan.facts.any{f->f.node==it.id})})
-            require(p.nodes.any{it.copy(side=n.side,photos=n.photos)==n}){"请保留有效预订和已到访项目 / 予約・訪問済みの予定を保持してください"}
+        for(n in before.plan.nodes.filter{!it.system && (it.order!=null || before.plan.facts.any{f->f.node==it.id})}){
+            // Only bind() may fill a formerly empty area on a protected stop.
+            val backfill=n.area.isBlank() && input.nodes.find{it.id==n.id}?.area==n.area
+            require(p.nodes.any{it.copy(side=n.side,photos=n.photos,area=if(backfill)n.area else it.area)==n}){
+                "请保留有效预订和已到访项目 / 予約・訪問済みの予定を保持してください"
+            }
+        }
     }
     val files=places.assets(t.bookId,t.activityId).first().filterNot{it.kind=="COVER"}.map{it.id}.toSet()
     require(p.orders.all{it.assets.all(files::contains)} && p.tickets.all{it.proofs.all{proof->proof.asset in files}})
@@ -352,16 +370,33 @@ internal suspend fun LedgerRepository.remapCosts(b:String,refs:List<PlanRef>,tar
     }
 }
 
+/** Missing coordinates only establish a match when both revisions have the same known address. */
+internal fun PlaceFields.sameLocation(other:PlaceFields):Boolean {
+    val a=geo()
+    val b=other.geo()
+    return if(a!=null && b!=null)a.metersTo(b)<=30
+        else a==null && b==null && address.isNotBlank() && address==other.address
+}
+
+/** A stop can retain its own area through an hours refresh even without an address.
+ * This does not establish that the current city belongs to an old payment. */
+internal fun PlaceRevision.canSyncHoursWith(other:PlaceRevision):Boolean {
+    if(bookId!=other.bookId || placeId!=other.placeId)return false
+    val a=fields
+    val b=other.fields
+    return a.sameLocation(b) || (a.geo()==null && b.geo()==null && a.address.isBlank() && b.address.isBlank())
+}
+
 internal suspend fun TravelRepository.updateHours(b:String,previous:PlaceRevision,next:PlaceRevision) {
+    if(!previous.canSyncHoursWith(next))return
     val old=previous.fields
     val current=next.fields
-    if(old.address!=current.address || old.latE7!=current.latE7 || old.lngE7!=current.lngE7)return
     for(a in plans.places(b,previous.placeId).filter{it.edition==CURRENT}.map{it.activityId}.distinct()){
         val t=ledger.seal(b,a)!!
         val p=readWork(t)
         val nodes=p.nodes.map{n->
-            if(n.revision!=previous.id || n.order!=null || p.facts.any{it.node==n.id})n
-            else n.copy(revision=next.id,opens=if(n.opens==old.hours)current.hours else n.opens,
+            if(n.date<LocalDate.now(ledger.clock.withZone(ZoneId.of(n.zone?:t.defaultZone))).toString() || n.revision!=previous.id || n.order!=null || p.facts.any{it.node==n.id})n
+            else n.copy(revision=next.id,business=evidence(next,n.zone?:t.defaultZone),opens=if(n.opens==old.hours)current.hours else n.opens,
                 closed=if(n.closed==old.closed)current.closed else n.closed,title=if(n.title==old.name)current.name else n.title)
         }
         if(nodes!=p.nodes){

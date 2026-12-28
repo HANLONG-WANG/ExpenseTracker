@@ -31,12 +31,17 @@ import android.net.Uri
 import android.os.Build
 import java.math.BigDecimal
 
-internal data class Endpoint(val label:String,val place:String?=null,val revision:String?=null)
+internal data class Endpoint(val label:String,val place:String?=null,val revision:String?=null,val found:FoundPlace?=null)
 internal data class MapPoint(val name:String,val lat:String?=null,val lon:String?=null,val link:String?=null,val revision:String?=null) {
     val pin get()=if(lat!=null && lon!=null)"$lat,$lon" else null
     fun query(point:Boolean)=if(point)requireNotNull(pin) else name.ifBlank{requireNotNull(pin)}
 }
 internal suspend fun TravelRepository.endpoint(b:String,point:Endpoint,route:Boolean,service:String):MapPoint {
+    point.found?.let{found->
+        if(service!="google")return MapPoint("")
+        val coords=found.googleEndpoint()?.point
+        return MapPoint(found.fields.name,coords?.lat?.toString(),coords?.lon?.toString(),found.fields.mapUri)
+    }
     if(point.place==null)return MapPoint(point.label)
     val revision=places.revisions(b,point.place).first().first{point.revision==null || it.id==point.revision}
     val mask=setOf("localName","name","coordinates","mapUri")
@@ -95,16 +100,20 @@ internal fun launchMap(context:Context,vm:AppViewModel,uri:Uri,yahoo:Boolean){
     try{context.startActivity(Intent(intent).setPackage(if(yahoo)"jp.co.yahoo.android.apps.map" else "com.google.android.apps.maps"))}
     catch(_:ActivityNotFoundException){openExternal(context,vm,intent)}
 }
-@Composable internal fun MapActions(vm:AppViewModel,to:Endpoint,from:Endpoint?=null,trip:Trip?=null,pair:Pair<String,String>?=null){
+@Composable internal fun MapActions(vm:AppViewModel,to:Endpoint,from:Endpoint?=null,trip:Trip?=null,pair:Pair<String,String>?=null,actions:(@Composable RowScope.()->Unit)?=null){
     val context=LocalContext.current
     val b=trip?.bookId?:(vm.state.value as? AppState.Ready)?.snapshot?.book?.id?:return
     val prefs=remember{context.getSharedPreferences("travel-map",Context.MODE_PRIVATE)}
     var panel by rememberSaveable{mutableStateOf("")}
+    if(actions!=null)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        PlaceAction("map-route","locate",word("导航","経路")){panel="route"}
+        actions()
+    }
     if(from==null)YLink(travelText(R.string.travel_view_map),{panel="place"},Modifier.testTag("map-view"))
-    YLink(if(from==null)travelText(R.string.travel_depart_now) else travelText(R.string.travel_route_between),{panel="route"},Modifier.testTag("map-route"))
+    if(actions==null)YLink(if(from==null)travelText(R.string.travel_depart_now) else travelText(R.string.travel_route_between),{panel="route"},Modifier.testTag("map-route"))
     if(panel.isEmpty())return
     val route=panel=="route"
-    val f=fields(panel){this["service"]=prefs.getString(panel,"google")!!;this["mode"]="transit"}
+    val f=fields(panel){this["service"]=if(to.found==null)prefs.getString(panel,"google")!! else "google";this["mode"]="transit"}
     val yahoo=f["service"]=="yahoo"
     val start=from?:f["start"].opt()?.let{Endpoint(it)}
     val dest by key(to,yahoo,route){produceState<MapPoint?>(null){
@@ -130,7 +139,7 @@ internal fun launchMap(context:Context,vm:AppViewModel,uri:Uri,yahoo:Boolean){
         }
     }
     YSheet(if(route)travelText(R.string.travel_directions)else word("查看地点","場所を見る"),{panel=""}){
-        YTabs(listOf("google" to "Google Maps","yahoo" to "Yahoo!マップ"),f["service"],"maps"){f["service"]=it}
+        if(to.found!=null)YText("Google Maps")else YTabs(listOf("google" to "Google Maps","yahoo" to "Yahoo!マップ"),f["service"],"maps"){f["service"]=it}
         if(route){
             if(from==null && yahoo)f.field("start",travelText(R.string.travel_origin))
             if(start!=null)YText(start.label+" →")

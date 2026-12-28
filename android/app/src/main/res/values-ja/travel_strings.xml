@@ -122,4 +122,10 @@
     <string name="travel_money_people">メンバー別</string>
     <string name="travel_money_ledger">すべての明細</string>
     <string name="travel_money_share">友達が支払い</string>
+    <string name="travel_map">地図</string>
+    <string name="travel_usage">サービス利用状況</string>
+    <string name="travel_weather">天気と日照</string>
+    <string name="travel_nearby">周辺を検索</string>
+    <string name="travel_timetable">日本の時刻表</string>
+    <string name="travel_delisted">掲載終了</string>
 </resources>

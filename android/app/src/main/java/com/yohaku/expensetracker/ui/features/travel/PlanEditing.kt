@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
         if(before!=null)YText("→ "+p.nodes.find{it.id==before}?.title)
         YField(word("地点、地址或地图链接","場所・住所・地図リンク"),query,{query=it})
         FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            YLink(word("搜索地点","スポット検索"),{map.near=null;map.searchAfter=p.stops(date).zipWithNext().find{it.second.id==before}?.first?.id;show("search")})
             YLink(word("新地点","新しい場所"),{creating=true})
             listOf("STOP","FREE","NOTE","BUFFER","BAG").forEach{kind->
                 YLink(if(kind=="STOP")word("手填一站","予定を入力") else kindName(kind),{
@@ -66,6 +67,11 @@ import kotlinx.coroutines.launch
         if(item!=null){
             PlaceImage(vm,photo(n.place),item.fields.category,Modifier.fillMaxWidth().height(136.dp),true)
             val pin by produceState<PlaceRevision?>(null,n){value=vm.travel.places.revisions(t.bookId,item.place.id).first().find{it.id==n.revision}}
+            ListingBadge(vm,t.bookId,n.place)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                YLink(travelText(R.string.travel_map),{map.picked=n.id;map.dates=emptySet();map.view.go(pin?.fields?.geo());clear();tab("map")})
+                if(pin?.fields?.geo()!=null)YLink(travelText(R.string.travel_nearby),{map.near=pin?.fields?.geo();map.searchAfter=n.id;show("search")})
+            }
             YListRow(pin?.fields?.name?:n.title,note=pin?.fields?.address.orEmpty(),onClick={show("place",item.place.id+"/"+n.revision)})
             if(n.revision!=item.place.currentRevisionId && !p.locked(n)){
                 YLink(word("核对新地址","新しい住所を確認")+" · "+item.fields.address,{
@@ -210,6 +216,7 @@ import kotlinx.coroutines.launch
     val busy by vm.busy.collectAsStateWithLifecycle()
     ActivityDraftSheet(label(date),f.changed(),busy,close){
         FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            YLink(travelText(R.string.travel_weather),{show("weather")})
             YLink(travelText(R.string.travel_check_conflicts),{show("times")})
             YLink(word("优化","最適化"),{show("optimize")})
             YLink(word("备用方案","別プラン"),{show("alt")})
@@ -321,6 +328,11 @@ import kotlinx.coroutines.launch
             YListRow(old.summary,value=moveLabel(old),onClick={show("order",old.order)})
             return@TravelDraft
         }
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            YLink(travelText(R.string.travel_timetable),{show("transit",target)},Modifier.testTag("leg-transit"))
+            YLink(word("在线路线","オンライン経路"),{show("routes",target)},Modifier.testTag("leg-routes"))
+        }
+        old?.transit?.forEach{YText(it.from+" → "+it.to+" · "+it.serviceDate+" · "+it.run+" · "+it.version+" · "+it.source,13)}
         val choices=p.moves.filter{it.order==null && it.matches(a,b)}
         if(choices.size>1){
             YText(word("路线比较","経路を比較"),17)
@@ -336,7 +348,7 @@ import kotlinx.coroutines.launch
             YLink(word("保存路线原件","経路資料を保存"),{show("files")})
         }
         p.moves.filter{!it.active && it.order==null && !it.matches(a,b) && (it.from==a.id||it.to==b.id)}.forEach{m->
-            YLink(word("重新接入 ","再接続 ")+moveLabel(m),{propose{p.withMove(m.copy(from=a.id,to=b.id))}})
+            YLink((if(m.transit.isEmpty())word("重新接入 ","再接続 ")else word("作为手填路段重新接入 ","手入力区間として再接続 "))+moveLabel(m),{propose{p.withMove(m.copy(from=a.id,to=b.id,transit=emptyList()))}})
         }
         TravelSection("02",word("手填路段","区間を入力"))
         TravelGroup{
@@ -369,10 +381,11 @@ import kotlinx.coroutines.launch
             propose{
                 val fixed=f.yes("fixed")
                 val fares=listOf("IC","CASH").mapNotNull{k->f.money(k,cost["currency"])?.let{k to it}}.toMap()
-                val m=Move(a.id,b.id,old?.id?.takeUnless{f.yes("another")}?:newKey(),f["mode"],if(fixed)null else f.int("minutes"),f.int("meters"),
+                val draft=Move(a.id,b.id,old?.id?.takeUnless{f.yes("another")}?:newKey(),f["mode"],if(fixed)null else f.int("minutes"),f.int("meters"),
                     f.int("walk"),if(fixed)0 else f.int("wait")?:0,f.int("buffer")?:0,f["summary"],
                     if(fixed)requireNotNull(f.stamp("depart",date,day.zone)) else null,
                     if(fixed)requireNotNull(f.stamp("arrive",date,day.zone)) else null,fares=fares,selected=f["fare"])
+                val m=draft.preserveRun(old,a,b)
                 val charge=Fields(cost.values.toMap())
                 if(f["fare"]!="OTHER")charge["amount"]=requireNotNull(fares[f["fare"]]).input()
                 p.withMove(m).price(if(charge["amount"].isBlank() && m.mode=="WALK")null else price(charge,m.id,origin+" → "+b.title),m.id)

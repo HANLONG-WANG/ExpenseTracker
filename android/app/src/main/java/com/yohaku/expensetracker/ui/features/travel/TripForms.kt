@@ -213,6 +213,9 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
             if(details?.trip?.departed==true && LocalDate.parse(a.startDate)>LocalDate.now(vm.repository.clock.withZone(ZoneId.of(v.zone))))
                 YToggle(word("确认重新出发并保留旧版","旧版を残して再出発"),v.restart,{draft=v.copy(restart=it);editing=true})
             TripFields(s,vm,v,details){draft=it;editing=true}
+            var usage by remember{mutableStateOf(false)}
+            YLink(travelText(R.string.travel_usage),{usage=true})
+            if(usage)UsagePage{usage=false}
             SheetDock { YButton(word("核对","確認"),{vm.execute {
                 val fresh=travel.preview(a.bookId,a.id,action,v)
                 require(fresh.current==details){"资料已变化，请重新打开 / 情報が変更されました。開き直してください"}

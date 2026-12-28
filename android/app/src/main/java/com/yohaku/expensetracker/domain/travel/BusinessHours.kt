@@ -61,35 +61,67 @@ private fun ranges(raw:String):List<Hours>? {
 
 internal fun Stop.business(day:String,zone:String,begin:Instant?,finish:Instant?):List<Issue> = buildList {
     if(kind!="STOP" && kind!="RESERVATION")return@buildList
-    val z=ZoneId.of(zone)
+    val z=ZoneId.of(business?.zone?:zone)
     val date=begin?.atZone(z)?.toLocalDate()?:LocalDate.parse(day)
     fun LocalDate.at(minutes:Int)=atStartOfDay().plusMinutes(minutes.toLong()).atZone(z).toInstant()
     if(begin!=null && lastEntry.isNotBlank()){
         val limit=date.atTime(LocalTime.parse(lastEntry)).atZone(z).toInstant()
         if(begin>limit)add(Issue(Problem.LAST_ENTRY,id,limit.untilMinutes(begin)))
     }
-    val hours="$opens $closes".trim()
-    val allDay=hours.lowercase() in setOf("24","24h","24小时","24小时营业","24時間","24時間営業")
-    val rules=if(allDay)listOf(Hours("毎日",0,1440)) else ranges(hours)
-    var uncertain=closed.closedOn(date)==null || rules==null
+    val evidence=business
+    if(evidence!=null){
+        val unavailable=evidence.status in setOf("CLOSED_TEMPORARILY","CLOSED_PERMANENTLY") ||
+            evidence.status=="FUTURE_OPENING" && evidence.opening.isNotEmpty() && date.toString()<evidence.opening
+        if(evidence.unlisted || unavailable || evidence.status!="OPERATIONAL"){
+            add(Issue(if(unavailable && !evidence.unlisted)Problem.CLOSED else Problem.HOURS,id))
+            return@buildList
+        }
+    }
+    val observed=evidence?.verifiedDate?.let{LocalDate.parse(it)}
+    val supplied=evidence!=null && evidence.weekly==opens && closes.isBlank()
+    val weekly="$opens $closes".trim()
+    val regular=if(weekly.lowercase() in setOf("24","24h","24小时","24小时营业","24時間","24時間営業"))
+        listOf(Hours("毎日",0,1440)) else ranges(weekly)
+    val special=evidence?.special?.takeIf{it.isNotBlank()}?.let(::ranges)
+    fun calendar(d:LocalDate):List<Hours>? {
+        if(!supplied || observed==null || d !in observed..observed.plusDays(6))return regular
+        return when(evidence.currentState){
+            CurrentHours.CLOSED->emptyList()
+            CurrentHours.INCOMPLETE->null
+            null->if(evidence.special.isBlank())regular else special
+        }
+    }
     val windows=mutableListOf<Pair<Instant,Instant>>()
-    for(rule in rules.orEmpty()){
-        for(d in listOf(date.minusDays(1),date)){
+    var uncertain=closed.closedOn(date)==null || calendar(date)==null
+    var unknownAfter:Instant?=null
+    // Each civil day chooses its own source, including a visit crossing the seven-day boundary.
+    val last=finish?.minusNanos(1)?.atZone(z)?.toLocalDate()?:date
+    for(d in generateSequence(date.minusDays(1)){it.plusDays(1)}.takeWhile{it<=maxOf(date,last)}){
+        val rules=calendar(d)
+        if(d>date && (rules==null || closed.closedOn(d)==null) && unknownAfter==null)unknownAfter=d.at(0)
+        for(rule in rules.orEmpty()){
             if(d<date && rule.close<=1440)continue
             val match=rule.selector.applies(d)
             if(match==null || closed.closedOn(d)==null)uncertain=true
             else if(match && closed.closedOn(d)==false)windows+=d.at(rule.open) to d.at(rule.close)
         }
     }
-    val current=begin?.let{start->windows.filter{start>=it.first && start<it.second}.maxByOrNull{it.second}}
+    val today=windows.filter{it.second>date.at(0) && it.first<date.at(1440)}
+    var current=begin?.let{start->today.filter{start>=it.first && start<it.second}.maxByOrNull{it.second}}
+    for(w in windows.sortedBy{it.first}){
+        val span=current?:break
+        if(w.first<=span.second && w.second>span.second)current=span.first to w.second
+    }
     when{
         current==null && closed.closedOn(date)==true->add(Issue(Problem.CLOSED,id))
-        uncertain || windows.isEmpty()->add(Issue(Problem.HOURS,id))
+        supplied && !uncertain && today.isEmpty()->add(Issue(Problem.CLOSED,id))
+        uncertain || today.isEmpty()->add(Issue(Problem.HOURS,id))
         begin==null->Unit
         current==null->{
-            val next=windows.map{it.first}.filter{it>begin}.minOrNull()
+            val next=today.map{it.first}.filter{it>begin}.minOrNull()
             if(next==null)add(Issue(Problem.CLOSED,id)) else add(Issue(Problem.EARLY,id,begin.untilMinutes(next)))
         }
-        finish!=null && finish>current.second && !allDay->add(Issue(Problem.SHORT,id,current.second.untilMinutes(finish)))
+        unknownAfter!=null && current.second>=unknownAfter->add(Issue(Problem.HOURS,id))
+        finish!=null && finish>current.second->add(Issue(Problem.SHORT,id,current.second.untilMinutes(finish)))
     }
 }

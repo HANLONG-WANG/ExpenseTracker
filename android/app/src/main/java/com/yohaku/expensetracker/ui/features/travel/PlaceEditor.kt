@@ -20,6 +20,8 @@ import java.time.*
 
 internal fun coord(n:Int?)=n?.let{java.math.BigDecimal.valueOf(it.toLong(),7).stripTrailingZeros().toPlainString()}.orEmpty()
 
+internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else cities.find{it.id==day.city}
+
 @Composable internal fun PlaceEditor(s:BookSnapshot,vm:AppViewModel,trip:Trip?,item:PlaceItem?,favorite:Favorite?,
     labels:List<PlaceTag>,merchant:MerchantEntity?,branch:MerchantLocationEntity?,close:()->Unit,saved:(String)->Unit) {
     val b=s.book.id
@@ -34,8 +36,10 @@ internal fun coord(n:Int?)=n?.let{java.math.BigDecimal.valueOf(it.toLong(),7).st
     var lat by rememberSaveable{mutableStateOf(coord(v.latE7))}
     var lon by rememberSaveable{mutableStateOf(coord(v.lngE7))}
     var cityJson by rememberSaveable{mutableStateOf<String?>(null)}
-    val suggested by produceState<City?>(null,trip,old) {
-        if(old==null && trip!=null)value=vm.travel.details(b,trip.activityId)?.cities?.singleOrNull()
+    val plan=LocalPlan.current?.takeIf{it.t.tripUuid==trip?.tripUuid}
+    val suggested by produceState<City?>(null,trip,old,plan?.day?.city) {
+        value=if(old!=null || trip==null)null else if(plan!=null)plan.suggestedCity()
+            else vm.travel.details(b,trip.activityId)?.cities?.singleOrNull()
     }
     val city=cityJson?.let{Json.decodeFromString<City>(it)}?:cities.find{it.id==old?.cityId}?:suggested
     var cityPicker by rememberSaveable{mutableStateOf(false)}
@@ -60,7 +64,7 @@ internal fun coord(n:Int?)=n?.let{java.math.BigDecimal.valueOf(it.toLong(),7).st
         if(previous==null) {
             YField(word("地点名","場所の名前"),v.name,{v=v.copy(name=it)},inputTag="place-name")
             if(submitted && v.name.isBlank())ActivityFieldError(word("请填地点名","場所の名前を入力してください"))
-            YListRow(word("城市","都市"),value=city?.displayName().orEmpty(),note=city?.subtitle().orEmpty(),onClick={cityPicker=true})
+            YListRow(word("城市","都市"),Modifier.testTag("place-city"),value=city?.displayName()?:word("选择城市","都市を選択"),note=city?.subtitle().orEmpty(),onClick={cityPicker=true})
             if(cityPicker)CityPicker(vm,b,trip?.defaultZone?:ZoneId.systemDefault().id,emptyList(),{cityPicker=false}){c->
                 cityJson=Json.encodeToString(c);cityPicker=false
             }

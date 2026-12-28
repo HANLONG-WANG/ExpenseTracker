@@ -32,7 +32,7 @@ internal val LocalPlan=compositionLocalOf<PlanUi?>{null}
 internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState,val members:List<Member>,
     val cities:List<City>,val library:List<PlaceItem>,val favorites:List<Favorite>,val assets:List<Asset>,
     val date:String,val select:(String)->Unit,val tab:(String)->Unit,val entry:()->Unit,
-    val basis:MutableState<String?>,val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
+    val map:MapSelection,val basis:MutableState<String?>,val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
     lateinit var record:(EventEntity)->Unit
     lateinit var begin:(com.yohaku.expensetracker.domain.model.EntryDraft)->Unit
     val t get()=state.trip
@@ -53,13 +53,13 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             listOf(name,localName,address,mapUri).any{it.contains(query,true)}
         }}
     }
-    fun draft(item:PlaceItem):Stop {
+    fun draft(item:PlaceItem,id:String=newKey(),directory:List<City> = cities):Stop {
         val pref=favorites.find{it.placeId==item.place.id}?.preference?:item.place.preference
         val f=item.fields
         val minutes=pref.minutes?:t.stayMinutes
-        return Stop(date=date,title=f.name,place=item.place.id,revision=item.place.currentRevisionId,
+        return Stop(id=id,date=date,title=f.name,place=item.place.id,revision=item.place.currentRevisionId,
             minutes=minutes,mode=if(minutes==null)"ORDER" else "FLEX",opens=f.hours,closed=f.closed,
-            zone=cities.find{it.id==item.place.cityId}?.zoneId)
+            zone=directory.find{it.id==item.place.cityId}?.zoneId)
     }
     fun withPlace(n:Stop,before:String?):Itinerary {
         val plan=p.insert(n,before)
@@ -106,7 +106,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val photos by remember(b){r.places.assets(b,null)}.collectAsStateWithLifecycle(emptyList())
     val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(trip.defaultZone))).toString()
     val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
-    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,rememberSaveable(trip.tripUuid){mutableStateOf(null)},
+    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())})
 }
@@ -117,6 +117,14 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         val page=route.substringBefore('|')
         val id=route.substringAfter('|')
         when(page){
+            "usage"->UsagePage(close)
+            "region"->SearchPage(vm,s,t,map.near,close,viewport=map.region)
+            "search"->SearchPage(vm,s,t,map.near,close,poi=id.ifEmpty{null})
+            "pin"->PinPage()
+            "insert"->place(id)?.let{InsertPage(it,null,close)}
+            "weather"->Weather()
+            "transit"->TransitPage(id)
+            "routes"->RoutePage(id)
             "add"->AddStop(id.ifEmpty{null})
             "node"->p.nodes.find{it.id==id}?.let{NodeSheet(it)}
             "edit"->StopEditor(p.nodes.find{it.id==id},id)
@@ -148,7 +156,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "files"->TripFileSheet(t,vm,close)
             "place"->place(id.substringBefore('/'))?.let{item->
                 YSheet(item.fields.name,close){
-                    val rev by produceState<PlaceRevision?>(null,item){value=vm.travel.places.revisions(t.bookId,item.place.id).first().first{it.id==id.substringAfter('/',item.place.currentRevisionId)}}
+                    val rev by produceState<PlaceRevision?>(null,item){value=vm.travel.places.revisions(t.bookId,item.place.id).first().firstOrNull{it.id==id.substringAfter('/',item.place.currentRevisionId)}}
                     val sources by produceState<List<FieldSource>>(emptyList(),rev){rev?.let{value=vm.travel.places.sources(t.bookId,it.id)}}
                     rev?.let{r->PlaceHero(vm,item.copy(fields=r.fields),t,cities.find{it.id==item.place.cityId},emptyList(),r,sources)}
                 }
@@ -178,6 +186,11 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         YLink(travelText(R.string.travel_orders)+" "+p.orders.count{it.active},{show("orders")},Modifier.testTag("trip-orders"))
         YLink(travelText(R.string.travel_wallet)+" "+p.tickets.size,{show("tickets")},Modifier.testTag("trip-tickets"))
         YLink(travelText(R.string.travel_versions),{show("versions")},Modifier.testTag("plan-versions"))
+    }
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        YLink(travelText(R.string.travel_weather),{show("weather")},Modifier.testTag("trip-weather"))
+        YLink(travelText(R.string.travel_timetable),{show("transit")},Modifier.testTag("trip-transit"))
+        YLink(travelText(R.string.travel_usage),{show("usage")},Modifier.testTag("trip-usage"))
     }
     val outside=p.nodes.filter{n->n.date.isNotEmpty() && n.date !in t.reviewedStart..t.reviewedEnd && !n.system}
     if(outside.isNotEmpty())YDisclosureOutside(outside)

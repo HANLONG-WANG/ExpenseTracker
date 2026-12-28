@@ -6,7 +6,7 @@
 
 本文件是当前有效的产品与设计规格，用于延续讨论并指导后续高保真设计及开发。需求已确定不代表设计稿已经实现该功能；设计稿进度单独记录。
 
-活动的旅行扩展见[旅行计划功能规格](travel-plan.md)。已完成[技术可行性调研](travel-feasibility.md)、[架构与数据设计](travel-architecture.md)、[第三阶段交互设计稿](../design/travel/README.md)和[第四阶段开发实施计划](plans/travel-implementation-plan.md)，[第五阶段](plans/travel-implementation-plan.md#progress)正在实施。商户选点地图的更换单独处理。
+活动的旅行扩展见[旅行计划功能规格](travel-plan.md)。已完成[技术可行性调研](travel-feasibility.md)、[架构与数据设计](travel-architecture.md)、[第三阶段交互设计稿](../design/travel/README.md)和[第四阶段开发实施计划](plans/travel-implementation-plan.md)，[第五阶段](plans/travel-implementation-plan.md#progress)正在实施。商户选点地图的更换单独处理。旅行底栏和行程小图共用站次、选日与地点版本。本人可在总览和旅行设置中查看服务用量。逐渠道可用范围、班表署名与费用限制见 [D 批记录](plans/travel-batch-d.md)。
 
 ## 1. 决策与记录约定
 

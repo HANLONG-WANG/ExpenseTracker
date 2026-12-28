@@ -29,13 +29,18 @@ fun Instant.untilMinutes(end:Instant)=Duration.between(this,end).toMinutes().toI
     val start:String?=null,val origin:String?=null,val destination:String?=null,val city:String?=null,
     val resumeAt:Long?=null,val resumeBefore:String?=null,val uid:String?=null,val walkLimit:Int?=null)
 
+enum class CurrentHours { CLOSED, INCOMPLETE }
+
+@Serializable data class OperatingEvidence(val status:String,val opening:String="",val special:String="",val verifiedDate:String?=null,
+    val unlisted:Boolean=false,val weekly:String="",val zone:String?=null,val currentState:CurrentHours?=null)
+
 @Serializable data class Stop(
     val id:String=newKey(),val date:String,val title:String,val kind:String="STOP",val mode:String="ORDER",
     val place:String?=null,val revision:String?=null,val zone:String?=null,val time:String?=null,val minutes:Int?=null,
     val buffer:Int=0,val note:String="",val locked:Boolean=false,val skipped:Boolean=false,val beforeMove:Boolean=true,
     val order:String?=null,val segment:String?=null,val start:Stamp?=null,val end:Stamp?=null,
     val earliest:Stamp?=null,val deadline:Stamp?=null,val exitPlace:String?=null,val area:String="",
-    val opens:String="",val closes:String="",val closed:String="",val lastEntry:String="",val side:String?=null,val photos:List<String> = emptyList()
+    val opens:String="",val closes:String="",val closed:String="",val lastEntry:String="",val side:String?=null,val photos:List<String> = emptyList(),val business:OperatingEvidence?=null
 ) {
     val fixed get()=mode=="FIXED"
     val geographic get()=place!=null || kind !in listOf("FREE","NOTE","BUFFER","BAG")
@@ -48,13 +53,19 @@ fun Instant.untilMinutes(end:Instant)=Duration.between(this,end).toMinutes().toI
         closed=closed,lastEntry=lastEntry)
 }
 @Serializable data class Actual(val node:String,val arrival:Long?,val departure:Long?,val visit:String?=null)
+@Serializable data class TransitPart(val from:String,val to:String,val serviceDate:String,val run:String,val path:List<List<Double>>,val real:Boolean,val version:String,val source:String)
 @Serializable data class Move(val from:String,val to:String,val id:String=newKey(),val mode:String="WALK",
     val minutes:Int?=null,val meters:Int?=null,val walk:Int?=null,val wait:Int=0,val buffer:Int=0,
     val summary:String="",val departure:Stamp?=null,val arrival:Stamp?=null,val order:String?=null,
     val origin:String?=null,val destination:String?=null,val date:String?=null,val active:Boolean=true,
-    val fares:Map<String,TravelPrice> = emptyMap(),val selected:String?=null) {
+    val fares:Map<String,TravelPrice> = emptyMap(),val selected:String?=null,val transit:List<TransitPart> = emptyList()) {
     val ride get()=departure?.instant?.untilMinutes(arrival!!.instant)?:minutes
     val pair get()=from to to
+    fun preserveRun(previous:Move?,a:Stop,b:Stop):Move {
+        val unchanged=previous!=null && previous.matches(a,b) && pair==previous.pair && mode==previous.mode &&
+            departure?.instant==previous.departure?.instant && arrival?.instant==previous.arrival?.instant
+        return copy(transit=if(unchanged)previous.transit else emptyList())
+    }
 }
 
 @Serializable enum class Vehicle(val fields:List<String>) {

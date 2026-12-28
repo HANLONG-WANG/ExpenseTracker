@@ -8,6 +8,13 @@ data class PlaceItem(@Embedded val place:Place,@Embedded val fields:PlaceFields)
 
 data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
 @Dao interface PlaceDao {
+    @Upsert suspend fun save(listing:Listing)
+    @Upsert suspend fun save(detail:OnlineDetail)
+    @Query("SELECT * FROM travel_listing WHERE bookId=:b AND activePlace=:p") suspend fun listing(b:String,p:String):Listing?
+    @Query("SELECT * FROM travel_listing WHERE bookId=:b AND activePlace IS NOT NULL") fun listings(b:String):Flow<List<Listing>>
+    @Query("SELECT * FROM travel_listing WHERE bookId=:b AND activeId=:id") suspend fun byGoogle(b:String,id:String):Listing?
+    @Query("SELECT * FROM travel_place_detail WHERE bookId=:b AND revisionId=:r") suspend fun detail(b:String,r:String):OnlineDetail?
+    @Query("SELECT * FROM travel_field_source WHERE bookId=:b AND fieldPath='coordinates'") fun coords(b:String):Flow<List<FieldSource>>
     @Query("SELECT EXISTS(SELECT 1 FROM travel_asset WHERE requestId=:id)") suspend fun hasRequest(id:String):Boolean
     @Query("""SELECT (SELECT COUNT(*) FROM trip WHERE bookId=:b) AS trips,
         (SELECT COUNT(*) FROM travel_place WHERE bookId=:b) AS places,
@@ -19,6 +26,7 @@ data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
     @Query("SELECT * FROM travel_place WHERE bookId=:b AND id=:id") suspend fun get(b:String,id:String):Place?
     @Upsert suspend fun save(place:Place)
     @Upsert suspend fun save(link:FacilityLink)
+    @Query("SELECT * FROM travel_place_link WHERE bookId=:b AND url=:url") suspend fun knownLinks(b:String,url:String):List<FacilityLink>
     @Query("SELECT * FROM travel_place_link WHERE bookId=:b AND placeId=:p AND revisionId=:r AND service=:service")
     suspend fun link(b:String,p:String,r:String,service:String):FacilityLink?
     @Delete suspend fun delete(place:Place)

@@ -118,6 +118,10 @@ import java.time.LocalDate
         }
         val locations by key(b){remember(b){vm.travel.places.library(b)}.collectAsStateWithLifecycle(emptyList())}
         val trip=opts.find{it.second.id==a && it.first.tripUuid==uuid}
+        val knownLink by produceState<PlaceItem?>(null,b,input.text,locations){
+            val url=input.text?.trim()?:return@produceState
+            value=vm.travel.knownMapLink(b,url,locations)
+        }
         val cover=kind=="COVER"
         val recent by produceState<Triple<Trip,Stop,Stop>?>(null,b,opts){
             val keys=context.getSharedPreferences("travel-map",android.content.Context.MODE_PRIVATE)
@@ -146,6 +150,9 @@ import java.time.LocalDate
                 }
                 TravelChoice(word("保存到","保存先"),a.orEmpty(),listOf("" to word("个人地点库","個人ライブラリ"))+opts.map{it.second.id to it.second.name+" · "+it.second.startDate}){id->
                     a=id.ifEmpty{null};uuid=opts.find{it.first.activityId==id}?.first?.tripUuid;date=null
+                }
+                knownLink?.takeIf{it.place.bookId==b && it.place.id!=p}?.let{item->
+                    YLink(word("关联已保存的地点","保存済みの場所に関連付け")+" · "+item.fields.name,{p=item.place.id})
                 }
                 TravelChoice(word("关联地点","関連する場所"),p.orEmpty(),listOf("" to word("不指定","指定なし"))+
                     locations.map{it.place.id to listOf(it.fields.name,it.fields.address).filter{f->f.isNotBlank()}.joinToString(" · ")}){p=it.ifEmpty{null}}
@@ -259,4 +266,17 @@ import java.time.LocalDate
     }
     YListRow(f.name,note=type+" · "+android.text.format.Formatter.formatShortFileSize(context,f.size),
         arrow=false,leading=if(image)({preview?.let{Image(it.asImageBitmap(),null,Modifier.size(54.dp))}})else null)
+}
+
+/** A trusted saved link or explicit ID is sufficient to suggest an existing branch.
+ * Never expand a redirect, interpret a map centre or extract a name from arbitrary shared text. */
+internal suspend fun TravelRepository.knownMapLink(book:String,url:String,locations:List<PlaceItem>):PlaceItem? {
+    val uri=facility(url,false)?:facility(url,true)?:return null
+    val provided=if(uri.host in setOf("www.google.com","www.google.co.jp","maps.google.com"))
+        uri.getQueryParameter("query_place_id") else null
+    val match=provided?.let{places.byGoogle(book,it)}?.takeIf{it.delisted==null}?.placeId
+    val saved=places.knownLinks(book,url).map{it.revisionId}.toSet()
+    val candidates=locations.filter{v->v.place.bookId==book && (v.place.id==match || v.fields.mapUri==url ||
+        v.place.currentRevisionId in saved)}
+    return candidates.singleOrNull()
 }

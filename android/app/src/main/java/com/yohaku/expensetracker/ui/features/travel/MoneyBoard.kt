@@ -157,7 +157,7 @@ internal fun PlanUi.categorySpent(id:String):Long {
             TravelSection("01",word("今天","今日"))
             FactRow(if(o.estimated)word("当前估算","現在の見込み")else word("日初份额","一日の予算"),cash(total.copy(budget=o.freeMinor,spent=0,due=0,declared=0).today(o)))
             FactRow(word("含今天剩余天数","今日を含む残りの日数"),o.daysLeft.toString())
-            FactRow(word("今日已花","今日の支出"),cash(s.cashPoints(t.activityId,state.accounts,mode).filter{it.paymentDate==today}.sumOf{it.base}))
+            FactRow(word("今日已花","今日の支出"),cash(s.cashPoints(t.activityId,state.accounts,mode,byPlace=false).filter{it.paymentDate==today}.sumOf{it.base}))
             FactRow(word("自由额度变化","自由枠の変化"),cash(total.free?.let{it-o.freeMinor}))
             FactRow(word("趋势预测","支出予測"),cash(total.trend(p.days.map{it.date},today)))
         }

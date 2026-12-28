@@ -345,9 +345,9 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             val trip=trips.find{it.enabled && it.activityId==tripId &&
                 snapshot.features?.activityMode==true && snapshot.availableActivities.any{a->a.id==tripId}}
-            var selectedTravelDay by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf<String?>(null)}
+            var selectedTravelDay by rememberSaveable(book.id,tripId){mutableStateOf<String?>(null)}
             val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
-            var tripTab by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf("overview")}
+            var tripTab by rememberSaveable(book.id,tripId){mutableStateOf("overview")}
             var adding by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf(false)}
             val tripPages=key(book.id,trip?.tripUuid){rememberSaveableStateHolder()}
             val groupScroll=rememberSaveable(if(placesPage)"life" else pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
@@ -398,8 +398,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
-                if(!placesPage && trip!=null && tripTab=="plan") {
-                    tripPages.SaveableStateProvider("plan"){plan?.Board(Modifier.weight(1f))}
+                if(!placesPage && trip!=null && tripTab in listOf("plan","map")) {
+                    tripPages.SaveableStateProvider(tripTab){if(tripTab=="map")plan?.MapBoard(Modifier.weight(1f)) else plan?.Board(Modifier.weight(1f))}
                     if(adding && plan!=null)YSheet(word("添加","追加"),{adding=false}) {
                         TravelDaySelector(snapshot.activities.single{it.id==trip.activityId})
                         plan.AddRows{adding=false}
@@ -495,7 +495,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
-                if(!openEntry && sheet==null)plan?.Sheets()
+                if(!openEntry && sheet==null)CompositionLocalProvider(LocalPlan provides plan){plan?.Sheets()}
                 pageDock.content?.invoke()
                 if(!placesPage && trip!=null)YBottomNav(tripTab,{if(!openEntry)tripTab=it},{if(!openEntry)adding=true},travel=true)
                 else if(!placesPage && (baseRoute!="csv-import"||!csvWizard))YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})
