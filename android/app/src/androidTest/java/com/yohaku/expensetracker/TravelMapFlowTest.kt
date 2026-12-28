@@ -371,11 +371,12 @@ class TravelMapFlowTest {
             prepay(repo,r,b,a,costs,paid)
             val links=r.state(b,a).accounts.links.toSet()
             assertEquals(nights,links.single{it.costId==stay.id}.days())
-            suspend fun verify():PlanState{
+            suspend fun verify(bags:Int=0):PlanState{
                 val state=r.state(b,a)
                 val nodes=state.plan.nodes.filter{it.order==order.id}
                 assertTrue(nodes.any{it.system})
-                assertEquals(setOf("STAY_IN","STAY_OUT"),nodes.filterNot{it.system}.map{it.kind}.toSet())
+                assertEquals(bags,nodes.count{it.kind=="BAG"})
+                assertEquals(setOf("STAY_IN","STAY_OUT"),nodes.filterNot{it.system || it.kind=="BAG"}.map{it.kind}.toSet())
                 assertTrue(nodes.filterNot{it.system}.all{it.area==otaru.id && it.revision==hotel.currentRevisionId})
                 assertEquals(links,state.accounts.links.toSet())
                 val item=r.places.library(b).first().single{it.place.id==hotel.id}
@@ -412,8 +413,13 @@ class TravelMapFlowTest {
             val hours=verify()
             val noted=hours.plan.orders.single().copy(note="朝食")
             assertTrue(r.applyPlan(r.previewPlan(hours,hours.plan.reserve(noted,clock.millis()),"ORDER",external=true)))
-            assertEquals(noted,verify().plan.orders.single())
-            grouped("note")
+            val saved=verify()
+            assertEquals(noted,saved.plan.orders.single())
+            val luggage=noted.copy(stay=noted.stay!!.copy(drop=Stamp(nights.first(),"11:00","Asia/Tokyo"),
+                pickup=Stamp(checkout,"14:00","Asia/Tokyo")))
+            assertTrue(r.applyPlan(r.previewPlan(saved,saved.plan.reserve(luggage,clock.millis()),"ORDER",external=true)))
+            assertEquals(luggage,verify(bags=2).plan.orders.single())
+            grouped("bags")
             val use=if(ja)"利用日" else "使用日"
             val pay=if(ja)"支払日" else "付款日"
             tap("cost-filter");choose(group,use);choose(area,"小樽");tap("cost-filter-apply")

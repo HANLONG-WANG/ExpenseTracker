@@ -49,6 +49,25 @@ class TravelPlanTest {
             assertFalse(q.times(d).issues.any{it.code==Problem.LATE})
         }
     }
+    @Test fun newBagStopsNeedOneRecordedAreaForThatBooking(){
+        val stay=Stay(at("15:00"),at("10:00",days[2].date))
+        val hotel=Order(title="宿",type="STAY",place="hotel",revision="v1",stay=stay)
+        val booked=Itinerary(days).reserve(hotel,0)
+        val updated=hotel.copy(stay=stay.copy(drop=at("11:00"),pickup=at("14:00",days[2].date)))
+        fun bags(order:Order=updated,checkout:String="小樽"):List<String>{
+            val saved=booked.copy(nodes=booked.nodes.map{n->n.copy(area=when{
+                n.system->"札幌"
+                n.kind=="STAY_OUT"->checkout
+                else->"小樽"
+            })})
+            return saved.reserve(order,1).nodes.filter{it.kind=="BAG"}.map{it.area}
+        }
+        assertEquals(listOf("小樽","小樽"),bags())
+        assertEquals(listOf("",""),bags(checkout="札幌"))
+        assertEquals(listOf("",""),bags(updated.copy(revision="v2")))
+        assertEquals(listOf("",""),bags(updated.copy(place="other",revision="v3")))
+    }
+
     @Test fun overnightOrderKeepsAreasOnlyForUnchangedEndpoints(){
         val train=Segment(mode=Vehicle.NIGHT,from="A",to="B",depart=at("23:30"),arrive=at("06:00",days[1].date),
             origin="a",originRev="a1",destination="b",destinationRev="b1")

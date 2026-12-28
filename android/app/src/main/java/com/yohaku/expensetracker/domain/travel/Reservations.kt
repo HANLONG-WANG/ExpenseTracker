@@ -99,9 +99,17 @@ fun Itinerary.reserve(input:Order,at:Long,before:String?=null,covered:Long?=null
         val source=o.original?.takeIf{it.id==id}
         val site=source?.place?:place
         val version=source?.revision?:revision
-        // Rebuild the schedule without rebinding an unchanged stop to today's city.
+        // An added stop (e.g. baggage drop) can share only an unambiguous area
+        // recorded by this booking at the same pinned location.
+        val prior=previous.find{it.id==id}
         val area=source?.area.orEmpty().ifBlank{
-            previous.find{it.id==id && site!=null && it.place==site && version!=null && it.revision==version}?.area.orEmpty()
+            when{
+                site==null || version==null->""
+                prior!=null && (prior.place!=site || prior.revision!=version)->""
+                !prior?.area.isNullOrBlank()->prior.area
+                else->previous.filter{it.place==site && it.revision==version && it.area.isNotBlank()}
+                    .map{it.area}.distinct().singleOrNull().orEmpty()
+            }
         }
         val n=(source?:Stop(id,start.date,title)).copy(date=start.date,kind=kind,mode="FIXED",
             place=site,revision=version,area=area,zone=start.zone,time=start.time,
