@@ -1,7 +1,7 @@
 package com.yohaku.expensetracker.data.command
 
 import android.database.Cursor
-import com.yohaku.expensetracker.data.travel.syncTravel
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.serialization.json.*
@@ -376,7 +376,16 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
                 val where=fk.columns.keys.joinToString(" AND "){"`$it`=?"}
                 val args=fk.columns.values.map{target.after.getValue(it).jsonPrimitive.content}.toTypedArray()
                 for(row in readRows(fk.table,where,args)) {
-                    if(allowRecorded && fk.table=="trip_member" && fk.parent=="friends" && derivedMember(row))continue
+                    if(allowRecorded && fk.table=="trip_member" && fk.parent=="friends" && derivedMember(row)){
+                        val links=readRows("trip_reference","bookId=? AND activityId=? AND memberId=?",
+                            arrayOf(bookId,row.getValue("activityId").jsonPrimitive.content,row.getValue("id").jsonPrimitive.content))
+                        for(link in links){
+                            val dependency="旅行 · 旅 · "+link.getValue("label").jsonPrimitive.content
+                            conflicts+=UndoConflict("externalReference",objectKey(target.table,target.after),"memberId",JsonNull,
+                                JsonPrimitive(dependency),UndoReference("trip_reference",identity("trip_reference",link),dependency,name(target.after,names)))
+                        }
+                        continue
+                    }
                     val label="旅行资料 / 旅の資料 · "+name(row,names)
                     conflicts+=UndoConflict("externalReference",objectKey(target.table,target.after),fk.columns.keys.joinToString(),
                         JsonNull,JsonPrimitive(label),UndoReference(fk.table,identity(fk.table,row),label,name(target.after,names)))
@@ -448,6 +457,7 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
             if(row.table=="accounts")row.after["id"]?.jsonPrimitive?.content else null,
             row.after["accountId"]?.jsonPrimitive?.content,
             row.after["paymentAccountId"]?.jsonPrimitive?.contentOrNull)}.toSet()
+        rows.changedActivities().forEach{ledger.seal(bookId,it)}
         // Deferred constraints handle existing parents temporarily referencing children being
         // restored; the final FK check is mandatory. No broad cascade deletion is used.
         sql.execSQL("PRAGMA defer_foreign_keys=ON")

@@ -54,7 +54,7 @@ import com.yohaku.expensetracker.ui.theme.*
     val value=review
     @Composable fun references(r:CategoryOperationReview)=listOfNotNull(
         if(r.operation==CategoryOperation.MERGE_DELETE)null else word("子分类","子カテゴリ") to r.sourceIds.size-1,
-        word("记录（含回收站）","記録（ごみ箱を含む）") to r.recordCount,word("固定支出","固定費") to r.recurrenceCount,
+        word("旅行估算","旅の見積もり") to r.planRefs.size,word("记录（含回收站）","記録（ごみ箱を含む）") to r.recordCount,word("固定支出","固定費") to r.recurrenceCount,
         word("固定支出期次","固定費の予定") to r.occurrenceCount,word("记账模板","記録テンプレート") to r.templateCount,word("草稿","下書き") to r.draftCount).filter{it.second>0}.map{(label,n)->label to n.toString()}
     YSheet(if(deleting)word("删除「${c.name}」","「${c.name}」を削除")else word("移动「${c.name}」","「${c.name}」を移動"),{if(!busy){if(deleting&&used!=null&&review!=null)review=null else onBack()}},scrollState=scroll,danger=deleting) {
         val options=s.categories.filter{it.id !in ids&&it.kind==c.kind&&s.categoryEnabled(it.id)}

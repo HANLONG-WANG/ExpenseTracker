@@ -21,6 +21,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.domain.travel.Stop
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.domain.travel.*
 import com.yohaku.expensetracker.ui.components.*
@@ -118,12 +119,28 @@ import java.time.LocalDate
         val locations by key(b){remember(b){vm.travel.places.library(b)}.collectAsStateWithLifecycle(emptyList())}
         val trip=opts.find{it.second.id==a && it.first.tripUuid==uuid}
         val cover=kind=="COVER"
+        val recent by produceState<Triple<Trip,Stop,Stop>?>(null,b,opts){
+            val keys=context.getSharedPreferences("travel-map",android.content.Context.MODE_PRIVATE)
+                .getString("recent",null)?.split('|')?:return@produceState
+            if(keys.size!=7 || keys[0]!=b || System.currentTimeMillis()-keys[6].toLong() !in 0..3600000L)return@produceState
+            val root=opts.firstOrNull{it.first.tripUuid==keys[2] && it.first.activityId==keys[1] &&
+                it.first.planRev.toString()==keys[3]}?.first?:return@produceState
+            val plan=vm.travel.state(b,root.activityId).plan
+            val from=plan.nodes.find{it.id==keys[4]}?:return@produceState
+            val to=plan.nodes.find{it.id==keys[5]}?:return@produceState
+            value=Triple(root,from,to)
+        }
         val label=if(a==null)word("个人地点库","個人ライブラリ")else word("本次旅行","この旅")
         YSheet(word("保存原件","原本を保存"),stop) {
             if(draft!=null)YText(word("记账草稿会保留","記録の下書きは保持します"))
             input.files.forEach{IncomingRow(it)}
             input.text?.let{YText(it)}
             if(!cover){
+                if(initial==null)recent?.let{(root,from,to)->
+                    YLink(word("沿用刚查的区间","直前の区間を使用")+" · "+from.title+" → "+to.title,{
+                        a=root.activityId;uuid=root.tripUuid;date=from.date;p=to.place
+                    })
+                }
                 TravelChoice(travelText(R.string.travel_book),b,active.map{it.id to it.name}){id->
                     b=id;a=null;uuid=null;p=null;date=null
                 }

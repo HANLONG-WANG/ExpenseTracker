@@ -13,7 +13,7 @@ data class TripSettings(
     val zone:String=ZoneId.systemDefault().id, val basis:String="PAID", val cities:List<City> = emptyList(),
     val guests:Int=0, val mode:String="TRANSIT", val startTime:String?=null, val stayMinutes:Int?=null,
     val walkLimit:Int?=null, val walking:String="NORMAL", val cover:String="ART",
-    val friends:List<String>?=null, val claims:Map<String,String> = emptyMap()
+    val friends:List<String>?=null, val claims:Map<String,String> = emptyMap(),val shift:Boolean=false,val restart:Boolean=false
 ) {
     fun validate(book:String) {
         checkZone(zone)
@@ -54,7 +54,7 @@ class TravelRepository(internal val ledger:LedgerRepository) {
     internal val db=ledger.db
     val dao=db.travelDao()
     suspend fun details(b:String,a:String):TripDetails? = db.withTransaction {
-        val root=dao.trip(b,a)?:return@withTransaction null
+        val root=ledger.seal(b,a)?:return@withTransaction null
         TripDetails(root,dao.destinations(b,a).map{dao.city(b,it.cityId)!!},dao.members(b,a),dao.days(b,a))
     }
 
@@ -96,7 +96,7 @@ class TravelRepository(internal val ledger:LedgerRepository) {
     internal suspend fun save(activity:ActivityEntity,s:BookSnapshot,input:TripSettings) {
         val (b,a)=activity
         input.validate(b)
-        val old=dao.trip(b,a)
+        val old=ledger.seal(b,a)
         if(input.cover=="PHOTO")require(places.assets(b,a).first().any{it.kind=="COVER"})
         val cities=input.cities.map{city->
             val stored=dao.city(b,city.id)
@@ -106,12 +106,12 @@ class TravelRepository(internal val ledger:LedgerRepository) {
         }
         val destinations=dao.destinations(b,a)
         val planChanged=old==null || old.reviewedStart!=activity.startDate || old.reviewedEnd!=activity.endDate ||
-            old.defaultZone!=input.zone || old.defaultMode!=input.mode || old.startTime!=input.startTime ||
+            old.budgetBasis!=input.basis || old.defaultZone!=input.zone || old.defaultMode!=input.mode || old.startTime!=input.startTime ||
             old.stayMinutes!=input.stayMinutes || old.walkLimit!=input.walkLimit || old.walkPreference!=input.walking ||
             destinations.map{it.cityId}!=cities.map{it.id}
         val trip=Trip(b,a,old?.tripUuid?:uid(),true,(old?.revision?:0)+1,(old?.planRev?:0)+if(planChanged)1 else 0,
             activity.startDate,activity.endDate,input.zone,input.basis,input.mode,input.startTime,input.stayMinutes,
-            input.walkLimit,input.walking,input.cover,ledger.clock.millis())
+            input.walkLimit,input.walking,input.cover,ledger.clock.millis()).schedule(activity.startDate,ledger.clock.millis(),old,input.restart)
         dao.save(trip)
         if(destinations.map{it.cityId}!=cities.map{it.id}) {
             dao.releasePositions(b,a)
@@ -139,7 +139,8 @@ class TravelRepository(internal val ledger:LedgerRepository) {
         }
         val historical=s.friends.filter{s.sharedTreats(a,it.id).isNotEmpty()}.map{it.id}
         ledger.syncMembers(trip,historical,input.guests)
-        ledger.syncDays(trip)
+        ledger.syncDays(trip,input.shift)
+        if(old!=null && planChanged)ledger.remapPlan(old,trip,input.shift)
         if(!trip.activeOn(activity,ledger.clock))dao.resetHome(b,a)
     }
 
@@ -154,17 +155,17 @@ fun Trip.activeOn(activity:ActivityEntity,clock:Clock):Boolean = enabled && !act
     LocalDate.now(clock.withZone(ZoneId.of(defaultZone))).toString() in activity.startDate..activity.endDate
 
 /** Also used after a v2/v3 inverse wrote the original ledger tables directly. */
-internal suspend fun LedgerRepository.syncTravel(b:String,a:String) {
+internal suspend fun LedgerRepository.syncTravel(b:String,a:String,shift:Boolean=false) {
     val dao=db.travelDao()
-    val trip=dao.trip(b,a)?:return
+    val trip=seal(b,a)?:return
     val activity=requireNotNull(this.dao.activity(b,a))
     val changed=trip.enabled && (trip.reviewedStart!=activity.startDate || trip.reviewedEnd!=activity.endDate)
     val next=trip.copy(revision=trip.revision+1,planRev=trip.planRev+if(changed)1 else 0,
         reviewedStart=if(changed)activity.startDate else trip.reviewedStart,
-        reviewedEnd=if(changed)activity.endDate else trip.reviewedEnd,updatedAt=clock.millis())
+        reviewedEnd=if(changed)activity.endDate else trip.reviewedEnd,updatedAt=clock.millis()).schedule(activity.startDate,clock.millis(),trip)
     dao.save(next)
     syncMembers(next)
-    if(changed)syncDays(next)
+    if(changed){syncDays(next,shift);remapPlan(trip,next,shift)}
     if(!next.activeOn(activity,clock))dao.resetHome(b,a)
 }
 
@@ -189,11 +190,23 @@ private suspend fun LedgerRepository.syncMembers(t:Trip,history:List<String> = e
     for(i in slots.size until n)travel.save(Member(b,a,uid(),all.size+i+1,"GUEST"))
 }
 
-private suspend fun LedgerRepository.syncDays(t:Trip) {
+private suspend fun LedgerRepository.syncDays(t:Trip,shift:Boolean=false) {
     val (b,a)=t
     val travel=db.travelDao()
-    val old=travel.days(b,a).associateBy{it.date}
     val dates=TravelDates(t.reviewedStart,t.reviewedEnd)
+    if(shift){
+        // Assign the existing day identities before moving any nodes. Vacate overlapping
+        // dates together, then put displaced held identities on the unused source dates.
+        val prior=travel.days(b,a)
+        val mapping=prior.filterNot{it.held}.zip(dates.dates().map{it.toString()}.toList())
+        val source=mapping.map{it.first.date}.toSet()
+        val target=mapping.map{it.second}.toSet()
+        val displaced=prior.filter{it.date in target-source}.zip((source-target).toList())
+        val moves=(mapping+displaced).filter{(row,date)->row.date!=date}
+        moves.forEach{(row,_)->travel.save(row.copy(date="@"+row.id))}
+        moves.forEach{(row,date)->travel.save(row.copy(date=date,rev=row.rev+1))}
+    }
+    val old=travel.days(b,a).associateBy{it.date}
     for(day in old.values) {
         val held=day.date !in t.reviewedStart..t.reviewedEnd
         val zone=if(day.destinationId==null)t.defaultZone else day.zoneId

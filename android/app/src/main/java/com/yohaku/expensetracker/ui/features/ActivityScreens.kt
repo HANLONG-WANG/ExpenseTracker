@@ -157,6 +157,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val enabled=s.features?.activityMode==true&&!deleted
     val recording=s.features?.activeActivityId==activity.id
     val traveling=enabled && trip?.enabled==true
+    val planner=LocalPlan.current
     val overview=traveling && tab=="overview"
     YPageHeader(activity.name) {
         if(deleted)YLink(word("恢复","復元"),{if(!busy)vm.execute{vm.repository.restoreActivity(s.book.id,activity.id);vm.haptic(Haptic.Restored)}},Modifier.testTag("restore-activity-${activity.id}"))
@@ -169,6 +170,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
                 false->travelText(R.string.travel_reopen)
                 null->travelText(R.string.travel_enable)
             },"trip-settings"){open("travel")})
+            if(traveling && planner!=null)add(YMenuItem(travelText(R.string.travel_versions),"trip-versions"){planner.show("versions")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_import),"trip-import"){open("files")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_close),"trip-close"){open("close-trip")})
             if(enabled&&trip!=null)add(YMenuItem(travelText(R.string.travel_purge),"trip-purge",danger=true){open("purge-trip")})
@@ -178,6 +180,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     }
     if(overview)TripOverview(s,activity,trip!!,vm,{open("travel")},{select("fees")})
     else {
+    if(traveling)planner?.CostSummaryRow()
     if(traveling)YText(basisName("PAID"),t.type.section,Modifier.testTag("trip-paid"))
     if(deleted)YText(word("已删除 · 消费已归入日常","削除済み・支出は日常に計上"),t.type.label,color=t.warm) else ActivityModeLines(s,vm)
     ActivityCover(s.activitySummary(activity),if(enabled)({open("edit")}) else null)
@@ -185,6 +188,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     val members=s.participants.filter{it.activityId==activity.id}.map{it.friendId}
     if(adding && traveling && foreground)YSheet(word("添加","追加"),added) {
         TravelDaySelector(activity)
+        planner?.AddRows(added)
         YListRow(if(activity.ended)word("补记一笔","あとから記録")else word("记一笔","記録"),Modifier.testTag("trip-entry"),onClick={added();onExpense(activity.id,null)})
         if(members.isNotEmpty())YListRow(word("朋友付的","友達が支払い"),onClick={added();open("treat")})
         YListRow(word("收藏地点","場所を保存"),onClick={added();vm.navigate("places/"+s.book.id+"/"+trip!!.activityId)})

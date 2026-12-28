@@ -113,6 +113,7 @@ import kotlinx.coroutines.flow.first
             note=a.budgetMinor?.let{word("预算剩余 ","予算残高 ")+Money(currency,it-spent).display()}.orEmpty(),onClick=fees)
     }
     TripLibraryActions(s,trip,vm)
+    LocalPlan.current?.Shortcuts()
     if(a.ended)YText(word("已结束，仍可在费用中补记","終了済みです。費用から追記できます"),t.type.label,color=t.muted)
 }
 

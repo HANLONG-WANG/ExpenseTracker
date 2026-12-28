@@ -28,9 +28,15 @@ import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.flow.flowOf
 
-@Composable private fun PlaceImage(vm:AppViewModel,photo:Asset?,category:String,modifier:Modifier,hero:Boolean=false) {
+@Composable internal fun PlaceImage(vm:AppViewModel,photo:Asset?,category:String,modifier:Modifier,hero:Boolean=false) {
     val t=LocalYohaku.current
-    val icon=remember(category){suggestCategoryIcons(category).firstOrNull()?:"map-pin"}
+    val icon=remember(category){when{
+        listOf("寿司","餐馆","餐飲","すし").any{it in category}->"tools-kitchen-2"
+        listOf("甜品","洋菓子","デザート").any{it in category}->"cake"
+        listOf("景点","景點","観光").any{it in category}->"camera"
+        listOf("商店","店铺","店鋪").any{it in category}->"shopping-cart"
+        else->suggestCategoryIcons(category).firstOrNull()?:"map-pin"
+    }}
     val blob by produceState<FileBlobEntity?>(null,photo?.fileId){
         value=photo?.fileId?.let{vm.repository.dao.file(photo.bookId,it)}
     }
@@ -174,7 +180,14 @@ import kotlinx.coroutines.flow.flowOf
         }
     }
     LabelStrip(tags,true)
-    if(version!=null)PlaceContacts(vm,version,sources)
+    if(version!=null){
+        PlaceContacts(vm,version,sources)
+        MapActions(vm,Endpoint(f.name,p.id,version.id),trip=trip)
+    }
+    val planner=LocalPlan.current
+    if(planner!=null)YButton(word("加入行程","旅程に追加")+" · "+planner.label(planner.date),{
+        planner.propose{planner.withPlace(planner.draft(item),null)}
+    },Modifier.testTag("place-to-plan"),primary=true)
     if(f.address.isNotBlank())YText(f.address,t.type.body)
     if(f.latE7!=null)YText(coord(f.latE7)+", "+coord(f.lngE7),t.type.label,color=t.muted)
     YText(word("营业时间","営業時間")+" · "+f.hours.ifBlank{word("待查","未確認")})

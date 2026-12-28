@@ -72,6 +72,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
 }
 
 @Composable internal fun ActivityEditor(s:BookSnapshot,old:ActivityEntity?,vm:AppViewModel,onDismiss:()->Unit,review:FormReview,initialCategory:String?=null,categoryOnly:Boolean=false,trip:Trip?=null) {
+    var shiftDays by rememberSaveable{mutableStateOf(false)}
     var travel by rememberSaveable{mutableStateOf(false)}
     var settings by rememberSaveable(stateSaver=settingsSaver){mutableStateOf(TripSettings(basis="MINE"))}
     val currency=Currency.valueOf(s.book.currency)
@@ -90,7 +91,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         val limits=categoryValues.mapValues{Money.parse(it.value,currency)}
         // A limits-only save must not overwrite concurrent changes to the activity itself.
         if(categoryOnly&&old!=null)return ActivityInput(old.name,old.startDate,old.endDate,old.budgetMinor?.let{Money(currency,it)},limits,old.excludeMonthly,old.ended,old.id)
-        return ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},limits,excluded,old?.ended==true,old?.id,if(travel)settings else null)
+        return ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},limits,excluded,old?.ended==true,old?.id,if(travel)settings else null,shiftDays)
     }
     val changed=draftChanged(listOf(name,start,end,amount,excluded.toString(),travel.toString(),settings.toString()),categoryValues)
     var confirmation by remember{mutableStateOf<ActivityReview?>(null)}
@@ -117,7 +118,12 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             if(value.trip!=null) {
                 YText("${old!!.startDate} – ${old.endDate} →")
                 YText("$start – $end")
-                YText(if(value.trip.enabled)word("保留原日期，范围外的日期暂存。已付订金和退款日期不变。","元の日付を保持し、期間外の日は保留します。前払金と返金の日付は変わりません。")
+                if(value.trip.enabled)YToggle(word("按天平移自由安排","自由な予定を日数に合わせて移動"),shiftDays,{shiftDays=it})
+                if(value.trip.enabled)ScheduleImpact(vm,value.trip,start,end,shiftDays)
+                if(value.trip.departed)YText(word("已有出发记录，保留原出发版","出発記録があるため元の出発版を保持します"))
+                else if(start!=old.startDate)YText(word("新出发日在未来时重新封存，旧版保留","新しい出発日が未来なら再保存し、旧版も保持します"))
+                if(shiftDays)YText(word("固定安排、已到访、订单及原付款不移动","固定予定・訪問・予約・支払いは移動しません"))
+                else YText(if(value.trip.enabled)word("保留原日期，范围外的日期暂存。已付订金和退款日期不变。","元の日付を保持し、期間外の日は保留します。前払金と返金の日付は変わりません。")
                     else word("旅行已关闭，重开时再核对日期。","旅行プランはオフです。再開時に日程を確認します。"))
             }
             ActivityWithdrawals(value)

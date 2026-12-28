@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.data.repository
 
 import androidx.room.withTransaction
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.first
@@ -18,7 +19,7 @@ class CategoryOperationReview internal constructor(internal val before:BookSnaps
     internal val draftRows:List<FinancialDraftEntity>,internal val nextDraftRows:List<FinancialDraftEntity>,
     val category:CategoryEntity,val operation:CategoryOperation,val targetId:String?,val budgetPolicy:CategoryBudgetPolicy,
     val sourceIds:Set<String>,val recordCount:Int,val recurrenceCount:Int,val occurrenceCount:Int,val draftCount:Int,
-    val projections:List<CategoryProjectionChange>,val deletionBlocked:Boolean) {
+    val projections:List<CategoryProjectionChange>,val deletionBlocked:Boolean,val planRefs:List<PlanRef>,val planTrips:List<Trip?>) {
     val templateCount get()=before.templates.count{it.categoryId in sourceIds}
     val budgetChanges get()=before.budgets.filter{it!=after.budgets.find{n->n.month==it.month&&n.scope==it.scope}} to after.budgets.filter{it!=before.budgets.find{n->n.month==it.month&&n.scope==it.scope}}
     val activityBudgetChanges get()=before.activityBudgets.filter{it !in after.activityBudgets} to after.activityBudgets.filter{it !in before.activityBudgets}
@@ -76,12 +77,16 @@ suspend fun LedgerRepository.previewCategoryOperation(bookId:String,categoryId:S
         val before=s.budgetProjection(m,id);val after=next.budgetProjection(m,id)
         if(before!=after||s.categories.find{it.id==id}?.parentId!=next.categories.find{it.id==id}?.parentId)CategoryProjectionChange(id,m,before,after)else null
     }}
-    CategoryOperationReview(s,next,drafts,nextDrafts,c,operation,targetId,budgetPolicy,ids,s.events.count{it.categoryId in ids},s.recurrences.count{it.categoryId in ids},s.occurrences.count{it.categoryId in ids},(if(s.draft?.categoryId in ids)1 else 0)+draftReferences,changed,deletionBlocked)
+    val refs=db.planDao().categories(bookId,ids)
+    CategoryOperationReview(s,next,drafts,nextDrafts,c,operation,targetId,budgetPolicy,ids,s.events.count{it.categoryId in ids},s.recurrences.count{it.categoryId in ids},s.occurrences.count{it.categoryId in ids},(if(s.draft?.categoryId in ids)1 else 0)+draftReferences,changed,deletionBlocked,refs,refs.map{it.activityId}.distinct().map{seal(bookId,it)})
 }
 suspend fun LedgerRepository.commitCategoryOperation(review:CategoryOperationReview):Boolean=db.withTransaction {
     val b=review.category.bookId
     if(snapshot(requireNotNull(dao.book(b))).first()!=review.before||db.financialDao().bookDrafts(b)!=review.draftRows)return@withTransaction false
     require(review.operation!=CategoryOperation.DELETE_EMPTY||!review.deletionBlocked){"仍有记录、预算、计划或草稿引用，请归档或明确迁移 / 記録・予算・予定・下書きの参照があります。アーカイブまたは統合してください"}
+    val refs=db.planDao().categories(b,review.sourceIds)
+    if(refs!=review.planRefs || refs.map{it.activityId}.distinct().map{seal(b,it)}!=review.planTrips)return@withTransaction false
+    if(review.operation==CategoryOperation.MERGE_DELETE)remapCosts(b,refs,review.targetId!!)
     val before=review.before;val next=review.after
     next.categories.filter{it!=before.categories.find{c->c.id==it.id}}.forEach{dao.putCategory(it)}
     next.events.filter{it!=before.events.find{e->e.id==it.id}}.forEach{e->

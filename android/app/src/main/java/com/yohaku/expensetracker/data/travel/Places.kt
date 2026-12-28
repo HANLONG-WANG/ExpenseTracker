@@ -13,7 +13,7 @@ val TravelRepository.places get()=db.placeDao()
 internal suspend fun TravelRepository.editableTrip(b:String,a:String):Trip {
     val activity=ledger.dao.activity(b,a)
     require(ledger.dao.book(b)!=null && ledger.dao.features(b)?.activityMode==true && activity!=null && activity.deletedAt==null)
-    return requireNotNull(dao.trip(b,a)?.takeIf{it.enabled}){"旅行已关闭 / 旅行プランはオフです"}
+    return requireNotNull(ledger.seal(b,a)?.takeIf{it.enabled}){"旅行已关闭 / 旅行プランはオフです"}
 }
 internal suspend fun TravelRepository.touch(t:Trip) {
     dao.save(t.copy(revision=t.revision+1,updatedAt=ledger.clock.millis()))
@@ -68,6 +68,13 @@ suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,pr
         val previousValues=previous?.fields?.values().orEmpty()
         val merchantValues=merchant?.let{branch?.asPlace(it.name)?:PlaceFields(it.name)}?.values().orEmpty()
         places.insert(revision)
+        if(previous!=null){
+            val last=previous.fields
+            if(last.address==fields.address && last.latE7==fields.latE7 && last.lngE7==fields.lngE7){
+                places.link(b,p,previous.id,"yahoo")?.let{places.save(it.copy(revisionId=revision.id))}
+            }
+            updateHours(b,previous,revision)
+        }
         places.insert(fields.values().map{(key,value)->
             if(previousValues[key]==value)prior.getValue(key).copy(revisionId=revision.id)
             else {
@@ -140,21 +147,24 @@ suspend fun TravelRepository.visit(place:Place,a:String,revision:PlaceRevision,d
     require(LocalDate.parse(date)<=LocalDate.now(ledger.clock.withZone(ZoneId.of(zone)))){"不能提前确认到访 / 未来の訪問は記録できません"}
     places.visit(Visit(b,a,placeId=place.id,revisionId=revision.id,cityId=selected?.id,date=date,zoneId=zone,
         note=note,confirmedAt=ledger.clock.millis()))
-    touch(t)
+    touch(if(ledger.clock.millis()>=t.departureAt!!)t.withEvidence() else t)
 }
 suspend fun TravelRepository.undoVisit(v:Visit)=db.withTransaction {
     val t=editableTrip(v.bookId,v.activityId)
     require(v in places.visits(v.bookId,v.placeId).first())
+    val p=readWork(t)
+    val facts=p.facts.filterNot{(it.visit?:it.node)==v.id}
+    if(facts!=p.facts)store(t,p.copy(facts=facts))
     places.remove(v);touch(t)
 }
 
-data class PlaceRemoval(val place:Place,val favorites:List<Favorite>,val history:List<Visit>,val links:List<PlaceMerchant>,val assets:List<Asset>,val versions:Int) {
-    val archiveOnly get()=favorites.isNotEmpty() || history.isNotEmpty() || assets.any{it.activityId!=null}
+data class PlaceRemoval(val place:Place,val favorites:List<Favorite>,val history:List<Visit>,val links:List<PlaceMerchant>,val assets:List<Asset>,val versions:Int,val dependencies:List<PlanRef>) {
+    val archiveOnly get()=dependencies.isNotEmpty() || favorites.isNotEmpty() || history.isNotEmpty() || assets.any{it.activityId!=null}
 }
 suspend fun TravelRepository.removal(p:Place)=db.withTransaction {
     val (b,id)=p
     require(places.get(b,id)==p)
-    PlaceRemoval(p,places.holders(b,id),places.visits(b,id).first(),places.links(b,id),places.placeAssets(b,id),places.revisions(b,id).first().size)
+    PlaceRemoval(p,places.holders(b,id),places.visits(b,id).first(),places.links(b,id),places.placeAssets(b,id),places.revisions(b,id).first().size,plans.places(b,id))
 }
 suspend fun TravelRepository.remove(review:PlaceRemoval) {
     ledger.mediaWrites.withLock {

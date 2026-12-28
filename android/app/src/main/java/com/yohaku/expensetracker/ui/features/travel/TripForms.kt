@@ -33,7 +33,7 @@ internal val settingsSaver=Saver<TripSettings,String>(save={Json.encodeToString(
     if(open)choices.forEach{(key,text)->YRadioRow(text,value==key,{change(key);open=false})}
 }
 
-@Composable private fun ZonePicker(zone:String,onSelect:(String)->Unit) {
+@Composable internal fun ZonePicker(zone:String,onSelect:(String)->Unit) {
     var open by rememberSaveable{mutableStateOf(false)}
     var query by rememberSaveable{mutableStateOf("")}
     YSelectTrigger(word("当地时区","現地の時間帯"),open,{open=!open}){YText(zone)}
@@ -197,6 +197,9 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         val start=initial?:return
         val v=if(editing)draft else start
         ActivityDraftSheet(title,v!=start,busy,close) {
+            if(details?.trip?.reviewedStart?.let{it!=a.startDate}==true)YToggle(word("按天平移自由安排","自由な予定を日数に合わせて移動"),v.shift,{draft=v.copy(shift=it);editing=true})
+            if(details?.trip?.departed==true && LocalDate.parse(a.startDate)>LocalDate.now(vm.repository.clock.withZone(ZoneId.of(v.zone))))
+                YToggle(word("确认重新出发并保留旧版","旧版を残して再出発"),v.restart,{draft=v.copy(restart=it);editing=true})
             TripFields(s,vm,v,details){draft=it;editing=true}
             SheetDock { YButton(word("核对","確認"),{vm.execute {
                 val fresh=travel.preview(a.bookId,a.id,action,v)
@@ -214,8 +217,11 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         val old=value.current
         if(value.datesChanged&&old!=null)YText("${old.trip.reviewedStart} – ${old.trip.reviewedEnd} →")
         YText("${a.startDate} – ${a.endDate}",number=true)
-        if(value.datesChanged)YText(word("按原日期保留资料，范围外的日期暂存。付款和退款不移动。","資料は元の日付で保持し、期間外の日は保留します。支払日と返金日は変わりません。"))
+        if(value.datesChanged && value.settings?.shift==true)YText(word("只平移自由安排。订单与到访保留原日。","自由な予定のみ移動します。予約と訪問は元の日付に残します。"))
+        else if(value.datesChanged)YText(word("按原日期保留资料，范围外的日期暂存。付款和退款不移动。","資料は元の日付で保持し、期間外の日は保留します。支払日と返金日は変わりません。"))
         val settings=value.settings?:old!!.settings()
+        if(value.datesChanged && old!=null)ScheduleImpact(vm,old.trip,a.startDate,a.endDate,settings.shift)
+        if(settings.restart)YText(word("新出发时刻将另存对照版。原到访、已用票和旧版本保留。","次の出発時に新しい版を保存します。訪問・使用済みチケット・旧版は保持します。"))
         RecordFacts(listOfNotNull(
             travelText(R.string.travel_basis) to basisName(settings.basis),
             basisName("PAID") to Money(currency,value.spent).display(),
@@ -227,6 +233,7 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
             TripAction.SAVE->YText(word("保留原流水、往来和默认记账选择","明細・やり取り・記録先の設定を維持します"))
             TripAction.CLOSE->YText(word("撤下首页旅行卡，回到普通活动。旅行资料与所选口径保留，不会取消订单。","ホームから旅を外し、通常のシーンに戻します。資料と予算基準は保持し、予約は取り消しません。"))
             TripAction.PURGE->ConsequenceList(listOf(
+                word("永久删除行程、估价、预订、票券和版本。不会取消外部预订。","旅程・見積もり・予約・チケット・版を完全に削除します。予約元の予約は取り消しません。"),
                 with(value.holdings){
                     val exclusive=assets.mapNotNull{it.fileId}.distinct().size-shared.size
                     word("移除 $favorites 项收藏、$visits 次到访、${assets.size} 份资料。独占文件 $exclusive 份，共用文件保留 ${shared.size} 份。",
@@ -258,5 +265,32 @@ internal val LocalSelectTravelDay=compositionLocalOf<(String?)->Unit>{{}}
         YDateFields(listOf(YDateField("trip-day","Day "+dates.number(LocalDate.parse(day)),day,true,dates.start..dates.end)),
             owner,{owner=it},{_,date->select(date)})
         YLink(word("不指定日期","日付を指定しない"),{select(null)})
+    }
+}
+
+@Composable internal fun ScheduleImpact(vm:AppViewModel,t:Trip,start:String,end:String,shift:Boolean){
+    val impact by produceState<Pair<Itinerary,Itinerary>?>(null,t,start,end,shift){
+        value=vm.travel.scheduleImpact(t,start,end,shift)
+    }
+    val (prior,next)=impact?:return
+    if(prior.nodes.isEmpty())return
+    val moved=next.nodes.filterNot{it.system}.filter{n->prior.nodes.find{it.id==n.id}?.date!=n.date}
+    val outside=next.nodes.filter{!it.system && it.date.isNotBlank() && it.date !in start..end}
+    val detached=next.moves.count{!it.active && prior.moves.any{m->m.id==it.id && m.active}}
+    var expanded by remember{mutableStateOf(false)}
+    YDisclosure(word("行程影响","旅程への影響"),expanded,{expanded=!expanded},
+        summary=word("${moved.size} 项改动 · ${outside.size} 项在旅期外","変更 ${moved.size} 件・期間外 ${outside.size} 件")){
+        moved.forEach{n->
+            val before=prior.nodes.find{it.id==n.id}?.date.orEmpty()
+            YText(n.title+" · "+before+" → "+n.date.ifBlank{travelText(R.string.travel_unplaced)})
+        }
+        outside.forEach{YText(it.date+" · "+it.title,color=LocalYohaku.current.warm)}
+        if(detached>0)YText(word("$detached 段移动需要重接","移動 $detached 区間の再接続が必要です"))
+        val base=prior.base
+        YText(TravelPrice(prior.total().total,base).display()+" → "+TravelPrice(next.total().total,base).display(),number=true)
+        next.days.forEach{d->
+            val issues=next.times(d.date).issues.filter{it.warning && it.code!=Problem.NO_ROOM}
+            if(issues.isNotEmpty())YText(d.date+" · "+issues.map{problem(it)}.joinToString())
+        }
     }
 }

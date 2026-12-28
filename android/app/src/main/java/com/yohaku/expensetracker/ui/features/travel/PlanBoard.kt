@@ -1,0 +1,394 @@
+package com.yohaku.expensetracker.ui.features.travel
+import androidx.compose.ui.graphics.RectangleShape
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.R
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.domain.travel.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.features.*
+import com.yohaku.expensetracker.ui.theme.*
+import java.time.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.*
+import kotlinx.coroutines.delay
+
+@Composable internal fun problem(i:Issue):String {
+    val label=when(i.code){
+        Problem.LATE->word("晚到","遅れ")
+        Problem.GAP->word("空档","空き時間")
+        Problem.MISSED->word("赶不上班次","乗り遅れ")
+        Problem.CLOSED->word("休息或已关门","休業・閉店")
+        Problem.EARLY->word("开门前","開店前")
+        Problem.SHORT->word("超出营业时间","営業時間を超過")
+        Problem.LAST_ENTRY->word("超过停止入场","最終入場を超過")
+        Problem.OVERLAP->word("固定安排重叠","固定予定が重複")
+        Problem.WALK->word("步行超出偏好","徒歩の上限を超過")
+        Problem.BACKTRACK->word("可能折返","引き返す可能性")
+        Problem.UNKNOWN_MOVE->word("接驳待查","移動時間未確認")
+        Problem.UNKNOWN_STOP->word("停留待查","滞在時間未定")
+        Problem.UNKNOWN_TIMING->word("抵达待查","到着未確認")
+        Problem.HOURS->word("营业时间待查","営業時間未確認")
+        Problem.OFFSET->word("时区规则已变","時間帯の規則変更")
+        Problem.NO_ROOM->word("缺少住宿","宿泊先未定")
+        Problem.TWO_ROOMS->word("住宿重叠","宿泊が重複")
+        Problem.DETACHED->word("路段需重接","区間の再接続")
+        Problem.ASSUMED->word("按原班次假设","元の便を仮定")
+        Problem.WINDOW->word("超出时段","時間外")
+    }
+    return label+(i.minutes?.let{" $it "+word("分钟","分")}.orEmpty())
+}
+@Composable internal fun TripArt(kind:String,modifier:Modifier){
+    val theme=LocalYohaku.current.id
+    val art=when(kind){
+        "CANAL"->when(theme){"journal"->R.drawable.travel_journal_canal;"objects"->R.drawable.travel_objects_canal;else->R.drawable.travel_magazine_canal}
+        "STAMP"->when(theme){"journal"->R.drawable.travel_journal_stamp;"objects"->R.drawable.travel_objects_stamp;else->R.drawable.travel_magazine_stamp}
+        "STAY","STAY_IN","STAY_OUT","ANCHOR"->when(theme){"journal"->R.drawable.travel_journal_hotel;"objects"->R.drawable.travel_objects_hotel;else->R.drawable.travel_magazine_hotel}
+        "FLIGHT"->when(theme){"journal"->R.drawable.travel_journal_plane;"objects"->R.drawable.travel_objects_plane;else->R.drawable.travel_magazine_plane}
+        "TRANSPORT","ARRIVAL"->when(theme){"journal"->R.drawable.travel_journal_train;"objects"->R.drawable.travel_objects_train;else->R.drawable.travel_magazine_train}
+        "EMPTY"->when(theme){"journal"->R.drawable.travel_journal_empty;"objects"->R.drawable.travel_objects_empty;else->R.drawable.travel_magazine_empty}
+        else->when(theme){"journal"->R.drawable.travel_journal_bag;"objects"->R.drawable.travel_objects_bag;else->R.drawable.travel_magazine_bag}
+    }
+    Image(painterResource(art),null,modifier,contentScale=if(kind=="EMPTY")ContentScale.Fit else ContentScale.Crop)
+}
+@Composable internal fun TripCard(modifier:Modifier=Modifier,emphasis:Boolean=false,content:@Composable ColumnScope.()->Unit){
+    val theme=LocalYohaku.current
+    val bg=if(emphasis)theme.soft else theme.surface
+    when(theme.id){
+        "journal"->Box(modifier.padding(vertical=5.dp)){
+            Column(Modifier.fillMaxWidth().rotate(-.45f).shadow(2.dp).background(bg).padding(12.dp),content=content)
+            Box(Modifier.align(Alignment.TopEnd).offset((-9).dp,(-4).dp).rotate(4f).size(44.dp,11.dp).background(Color(0xb9d3b882)))
+        }
+        "objects"->Column(modifier.padding(vertical=4.dp).shadow(3.dp,RoundedCornerShape(20.dp)).background(bg)
+            .padding(12.dp),content=content)
+        else->Column(modifier.drawBehind{drawLine(if(emphasis)theme.warm else theme.line,Offset.Zero,Offset(size.width,0f),
+            if(emphasis)2.dp.toPx() else 1.dp.toPx())}.padding(vertical=10.dp),content=content)
+    }
+}
+
+private data class Target(val date:String,val id:String?=null,val tab:Boolean=false)
+@Composable internal fun PlanUi.Board(modifier:Modifier){
+    val ui=this
+    val theme=LocalYohaku.current
+    val list=rememberLazyListState()
+    var all by rememberSaveable{mutableStateOf(false)}
+    var multi by rememberSaveable{mutableStateOf(false)}
+    var shelf by rememberSaveable{mutableStateOf(false)}
+    var fold by rememberSaveable{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    val targets=remember{mutableMapOf<Target,Rect>()}
+    val sources=remember{mutableMapOf<String,Rect>()}
+    var drag by remember{mutableStateOf<String?>(null)}
+    var dest by remember{mutableStateOf<Target?>(null)}
+    var position by remember{mutableStateOf(Offset.Zero)}
+    var bounds by remember{mutableStateOf(Rect.Zero)}
+    val current by rememberUpdatedState(ui)
+    @Composable fun area(key:Target?,source:String?=null):Modifier {
+        DisposableEffect(key,source){onDispose{if(key!=null)targets.remove(key);if(source!=null)sources.remove(source)}}
+        return Modifier.onGloballyPositioned{l->if(key!=null)targets[key]=l.boundsInWindow();if(source!=null)sources[source]=l.boundsInWindow()}
+    }
+    // A placeholder that consumes height moves the next hit target while
+    // the finger is still travelling. Draw the insertion mark over the row.
+    fun Modifier.insertion(target:Target)=drawWithContent{
+        drawContent()
+        if(dest==target){
+            val y=2.dp.toPx()
+            drawLine(theme.accent,Offset(0f,y),Offset(size.width,y),3.dp.toPx())
+            drawCircle(theme.accent,5.dp.toPx(),Offset(5.dp.toPx(),y))
+        }
+    }
+    LaunchedEffect(dest?.takeIf{it.tab}){
+        val hover=dest?.takeIf{it.tab}?:return@LaunchedEffect
+        delay(420);all=false;select(hover.date);list.scrollToItem(0)
+    }
+    LaunchedEffect(drag){
+        if(drag!=null)while(true){
+            if(position.y in bounds.top..bounds.bottom){
+                if(position.y>bounds.bottom-100)list.scrollBy(22f)
+                if(position.y<bounds.top+90)list.scrollBy(-22f)
+            }
+            delay(28)
+        }
+    }
+    var root by remember{mutableStateOf(Offset.Zero)}
+    Column(modifier.fillMaxWidth().padding(horizontal=14.dp).onGloballyPositioned{root=it.positionInWindow()}.pointerInput(t.tripUuid){
+        // Once a movable card is held, intercept the drag before the nested list scrolls.
+        // Keep the gesture on the board so switching days may dispose the original row.
+        awaitEachGesture {
+            val down=awaitFirstDown(requireUnconsumed=false)
+            val source=sources.entries.firstOrNull{down.position+root in it.value}?.key?:return@awaitEachGesture
+            val initial=current
+            val hold=awaitLongPressOrCancellation(down.id)?:return@awaitEachGesture
+            drag=source
+            position=hold.position+root
+            try{
+                while(true){
+                    val event=awaitPointerEvent(PointerEventPass.Initial)
+                    val change=event.changes.firstOrNull{it.id==down.id}?:break
+                    if(change.isConsumed)break
+                    position=change.position+root
+                    val drop=targets.entries.firstOrNull{position in it.value}?.key
+                    dest=drop
+                    change.consume()
+                    if(!change.pressed){
+                        if(drop!=null && source!=drop.id)initial.propose{
+                            if(source.startsWith("fav:")){
+                                val n=initial.draft(initial.place(source.removePrefix("fav:"))!!).copy(date=drop.date)
+                                initial.withPlace(n,drop.id)
+                            }else initial.p.transfer(setOf(source),drop.date,before=drop.id)
+                        }
+                        break
+                    }
+                }
+            }finally{drag=null;dest=null}
+        }
+    }){
+        YPageHeader(s.activities.find{it.id==t.activityId}?.name?:travelText(R.string.travel_plan)) {
+            if(state.canUndo)YLink(word("撤销","元に戻す"),{vm.execute{review.value=vm.travel.previewUndo(state)}},Modifier.testTag("plan-undo"))
+        }
+        val strip=rememberLazyListState()
+        LaunchedEffect(date){strip.scrollToItem(p.days.indexOf(day).coerceAtLeast(0))}
+        Row(verticalAlignment=Alignment.CenterVertically){
+            YToggleChip(word("全程","全日"),all,{all=!all;scope.launch{list.scrollToItem(0)}},Modifier.testTag("plan-all"))
+            LazyRow(Modifier.testTag("plan-dates"),state=strip,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                itemsIndexed(p.days,key={_,d->d.date}){index,d->
+                    val selected=!all && date==d.date
+                    val shape=when(theme.id){"objects"->RoundedCornerShape(15.dp);"journal"->RoundedCornerShape(3.dp);else->RectangleShape}
+                    val dow=LocalDate.parse(d.date).dayOfWeek.value-1
+                    Column(area(Target(d.date,tab=true)).testTag("day-${index+1}").clickable{all=false;select(d.date);scope.launch{list.scrollToItem(0)}}
+                        .then(if(theme.id=="journal")Modifier.rotate(if(index%2==0)-1.5f else 1f) else Modifier)
+                        .background(if(selected)theme.primaryFill else theme.soft,shape).padding(horizontal=10.dp,vertical=4.dp),
+                        horizontalAlignment=Alignment.CenterHorizontally){
+                        val ink=if(selected)theme.surface else theme.ink
+                        YText(""+word("一二三四五六日","月火水木金土日")[dow],12,color=ink)
+                        YText(d.date.takeLast(2),17,color=ink,number=true)
+                    }
+                }
+            }
+        }
+        if(shelf){
+            val pending=favorites.mapNotNull{place(it.placeId)}.filter{item->p.nodes.none{it.place==item.place.id && it.date.isNotBlank()}}
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                items(pending,key={it.place.id}){item->
+                    Column(area(null,"fav:"+item.place.id).width(92.dp).clickable{propose{withPlace(draft(item),null)}}){
+                        PlaceImage(vm,photo(item.place.id),item.fields.category,Modifier.fillMaxWidth().height(51.dp))
+                        YText(item.fields.name,13,maxLines=2)
+                    }
+                }
+                items(p.nodes.filter{it.date.isBlank()}){n->YLink(n.title,{propose{p.transfer(setOf(n.id),date)}})}
+                item{YLink(word("旅行收藏","お気に入り"),{vm.navigate("places/"+t.bookId+"/"+t.activityId)},arrow=true)}
+            }
+        }
+        val visible=if(all)p.days else listOf(day)
+        val axis=(if(LocalDensity.current.fontScale>1.2f)82 else 74).dp
+        LazyColumn(Modifier.weight(1f).onGloballyPositioned{bounds=it.boundsInWindow()},state=list){
+            for(d in visible){
+                val calc=p.times(d.date)
+                item("head"+d.date){
+                    Row(Modifier.fillMaxWidth().testTag(if(d==day)"plan-day" else "plan-day-"+d.date)
+                        .clickable{ui.select(d.date);show("day")}.padding(vertical=7.dp),
+                        horizontalArrangement=Arrangement.spacedBy(9.dp),verticalAlignment=Alignment.CenterVertically){
+                        val title=d.title.ifBlank{cities.find{it.id==d.city}?.displayName()?:cities.firstOrNull()?.displayName().orEmpty()}
+                        val serial="DAY "+(p.days.indexOf(d)+1).toString().padStart(2,'0')
+                        if(theme.id=="objects"){YText(title,20,Modifier.weight(1f),bold=true);Flag(serial,false)}
+                        else {
+                            YText(serial,15,Modifier.background(if(theme.id=="journal")Color(0x60f3c068) else Color.Transparent),
+                                color=theme.warm,bold=true,number=true)
+                            YText(title,20,Modifier.weight(1f),bold=true)
+                        }
+                        YIcon("more",Modifier.size(20.dp))
+                    }
+                    if(d.note.isNotBlank())YText(d.note,13,color=theme.muted)
+                    Summary(calc,d.date)
+                }
+                val rows=calc.rows.filterNot{row->fold && p.facts.any{it.node==row.stop.id && it.departure!=null}}
+                if(rows.isEmpty())item{TripArt("EMPTY",Modifier.fillMaxWidth().height(135.dp))}
+                itemsIndexed(rows,key={_,row->row.stop.id}){i,row->
+                    val n=row.stop
+                    val target=Target(n.date,n.id)
+                    Column(area(target,n.id.takeUnless{p.locked(n)}).fillMaxWidth().insertion(target).alpha(if(drag==n.id || n.skipped).5f else 1f)
+                        .drawBehind{
+                            val x=axis.toPx()
+                            val top=if(i==0)26.dp.toPx() else 0f
+                            val end=if(i==rows.lastIndex)minOf(size.height,if(i==0)26.dp.toPx()else 70.dp.toPx()) else size.height
+                            drawLine(theme.line,Offset(x,top),Offset(x,end),1.dp.toPx())
+                        }){
+                        if(i>0 && !n.skipped)Row(Modifier.padding(start=axis-22.dp),verticalAlignment=Alignment.CenterVertically){
+                            val insert=word("在此插入","ここに挿入")
+                            Box(Modifier.size(44.dp).semantics{contentDescription=insert}.clickable(role=Role.Button){
+                                select(d.date);show("add",n.id)
+                            },contentAlignment=Alignment.Center){
+                                Box(Modifier.size(23.dp).background(theme.bg,CircleShape).border(1.dp,theme.line,CircleShape),
+                                    contentAlignment=Alignment.Center){YText("+",17,color=theme.accent,lineHeightMultiplier=1f)}
+                            }
+                            if(n.geographic && rows.take(i).any{it.stop.geographic && !it.stop.skipped}){
+                                val m=row.move
+                                if(m!=null)TravelGlyph(m.mode,Modifier.size(18.dp))
+                                YLink(if(m==null)travelText(R.string.travel_manual_route) else moveLabel(m),{select(d.date);show("leg",n.id)},Modifier.testTag("leg-"+n.id))
+                            }
+                        }
+                        TimelineCard(row,i,multi,axis){
+                            select(n.date)
+                            if(multi && !n.system)picked.value=if(n.id in picked.value)picked.value-n.id else picked.value+n.id
+                            else show("node",n.id)
+                        }
+                    }
+                }
+                item("end"+d.date){
+                    YButton(travelText(R.string.travel_add_stop),{select(d.date);show("add")},area(Target(d.date)).insertion(Target(d.date)).testTag("plan-add-"+d.date),
+                        primary=rows.isEmpty())
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(theme.line))
+        if(multi)FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            YLink(word("取消","キャンセル"),{multi=false;picked.value=emptyList()})
+            YButton(word("处理所选","選択を編集")+" · "+picked.value.size,{show("transfer","batch")},inline=true,enabled=picked.value.isNotEmpty())
+        }else FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            @Composable fun tool(icon:String,label:String,tag:String,action:()->Unit){
+                Row(Modifier.testTag(tag).heightIn(min=44.dp).clickable(role=Role.Button,onClick=action),
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    YIcon(icon,Modifier.size(16.dp),theme.accent)
+                    YText(label,13,color=theme.accent,bold=theme.id=="objects")
+                }
+            }
+            tool("star",travelText(R.string.travel_unplaced),"plan-shelf"){shelf=!shelf}
+            tool("list",word("方案","プラン"),"plan-alternatives"){show("alt")}
+            tool("check",travelText(R.string.travel_multi),"plan-multi"){multi=true}
+            if(p.facts.isNotEmpty())YLink(if(fold)word("展开完成项","完了を表示") else word("折叠完成项","完了を隠す"),{fold=!fold})
+        }
+    }
+}
+
+
+@Composable private fun PlanUi.Summary(calc:Timeline,d:String){
+    val ui=this
+    val t=LocalYohaku.current
+    val amount=p.total(d)
+    FlowRow(Modifier.fillMaxWidth().background(t.soft,RoundedCornerShape(if(t.id=="objects")16.dp else 0.dp))
+        .clickable{ui.select(d);show("times")}.padding(9.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        YText(word("${calc.rows.count{it.stop.geographic && !it.stop.system}} 站","${calc.rows.count{it.stop.geographic && !it.stop.system}} 件"))
+        val incomplete=calc.issues.any{it.code==Problem.UNKNOWN_MOVE}
+        YText(word("移动 ","移動 ")+if(incomplete && calc.ride==0)word("待查","未確認")
+            else calc.ride.toString()+word(" 分"," 分")+if(incomplete)" +" else "",number=true)
+        if(!incomplete || calc.walking>0)YText(word("步行 ","徒歩 ")+calc.walking+word(" 分"," 分"),number=true)
+        if(calc.distance>0)YText("${calc.distance} m"+if(calc.missingDistance)" +" else "",number=true)
+        if(p.effective(d).isNotEmpty())YText(TravelPrice(amount.total,p.base).display(),number=true)
+        if(amount.missingRate+amount.missingPrice>0)YText(travelText(R.string.travel_missing_price),color=t.warm)
+        val warnings=calc.issues.count{it.warning}
+        if(warnings>0)YText(word("$warnings 项提醒","注意 $warnings 件"),color=t.warm)
+    }
+}
+@Composable private fun PlanUi.TimelineCard(r:Timed,index:Int,multi:Boolean,axis:androidx.compose.ui.unit.Dp,click:()->Unit){
+    val theme=LocalYohaku.current
+    val n=r.stop
+    val selected=n.id in picked.value
+    val image=place(n.place)
+    val compact=LocalDensity.current.fontScale>1.2f || LocalConfiguration.current.screenWidthDp<340
+    val frame=Modifier.fillMaxWidth().testTag("plan-node-"+n.id).clickable(role=Role.Button,onClick=click)
+    val time=r.begin?.clockAt(r.zone)?:"—"
+    val end=r.finish?.clockAt(n.end?.zone?:r.zone)
+    Row(frame,verticalAlignment=Alignment.Top){
+        val editable=!p.locked(n) && !multi
+        val edit=word("编辑时间","時間を編集")
+        Column(Modifier.width(axis-16.dp).heightIn(min=44.dp).then(if(editable)Modifier.clickable(role=Role.Button,onClickLabel=edit){
+            select(n.date);show("edit",n.id)
+        } else Modifier).padding(top=11.dp)){
+            YText(time,if(compact)13 else 16,number=true,bold=true)
+            if(p.locked(n))YIcon("lock",Modifier.size(15.dp))
+            if(end!=null && end!=time)YText(end,12,number=true,color=theme.muted)
+            if(n.end!=null && n.end.date!=n.date)YText(n.end.date.takeLast(5),11,color=theme.warm,number=true)
+        }
+        val active=selected || !multi && theme.id=="objects"
+        val shape=if(theme.id=="journal")RoundedCornerShape(7.dp) else CircleShape
+        Box(Modifier.width(32.dp).padding(top=12.dp),contentAlignment=Alignment.Center){
+            Box(Modifier.size(25.dp).then(if(theme.id=="journal")Modifier.rotate(-5f) else Modifier)
+                .background(if(active)theme.primaryFill else theme.bg,shape).border(1.dp,theme.accent,shape),contentAlignment=Alignment.Center){
+                if(multi && !n.system){
+                    if(selected)YText("✓",14,color=theme.surface,lineHeightMultiplier=1f)
+                }else if(n.kind in listOf("STAY_IN","STAY_OUT","ANCHOR"))YIcon("home",Modifier.size(15.dp),if(active)theme.surface else theme.ink)
+                else YText(if(n.system)"·" else (index+1).toString(),12,color=if(active)theme.surface else theme.accent,lineHeightMultiplier=1f)
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        val service=p.orders.find{it.id==n.order}
+        val leg=service?.segments?.find{it.id==n.segment}
+        if(n.kind=="TRANSPORT" && service!=null && leg!=null && !multi){
+            Column(Modifier.weight(1f)){
+                TicketCard(service,leg,true)
+                r.issues.filter{it.warning||it.code==Problem.GAP}.forEach{YText(problem(it),13,color=theme.warm)}
+            }
+        }else TripCard(Modifier.weight(1f),selected||n.order!=null){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                if(!compact && n.geographic){
+                    val m=Modifier.size(if(theme.id=="objects")52.dp else 46.dp).clip(RoundedCornerShape(if(theme.id=="objects")14.dp else 2.dp))
+                    if(n.kind in listOf("TRANSPORT","STAY_IN","STAY_OUT","ARRIVAL","ANCHOR"))TripArt(n.kind,m)
+                    else PlaceImage(vm,photo(n.place),image?.fields?.category.orEmpty(),m)
+                }
+                Column(Modifier.weight(1f)){
+                    YText(n.title,16,bold=true,lineHeightMultiplier=1.35f)
+                    val sub=listOfNotNull(image?.fields?.localName?.ifBlank{null},image?.fields?.category?.ifBlank{null},
+                        kindName(n.kind).ifBlank{null},n.minutes?.takeIf{it>0}?.let{"$it "+word("分钟","分")})
+                    if(sub.isNotEmpty())YText(sub.joinToString(" · "),12,color=theme.muted)
+                }
+                if(!p.locked(n)&&!multi)YIconButton("more",word("调序","並べ替え"),{picked.value=listOf(n.id);show("transfer","move")})
+            }
+            if(!n.system)p.orders.find{it.id==n.order}?.let{order->
+                val segment=order.segments.find{it.id==n.segment}
+                if(segment!=null)YText(vehicleName(segment.mode.name)+" · "+listOfNotNull(segment.details["train"],segment.details["flight"],
+                    segment.details["service"],segment.details["line"]).joinToString(),13,color=theme.warm)
+                YText(statusName(segment?.state?:order.state),13,color=theme.accent)
+            }
+            if(n.skipped)YText(word("已跳过","スキップ済み"))
+            if(p.facts.any{it.node==n.id})YText(word("已到访","訪問済み"))
+            if(!n.system)(p.costs.find{it.target==n.order && it.amount!=null}?:p.costs.find{it.target==n.id})?.let{YText(it.amount?.display()?:travelText(R.string.travel_missing_price),13,number=true)}
+            if(r.eta!=null && r.eta!=r.begin)YText(word("预计抵达 ","到着予定 ")+r.eta.clockAt(r.zone),13,color=theme.warm)
+            if(n.time!=null && n.time!=time)YText(word("计划 ","予定 ")+n.time,13)
+            if(r.wait>0)YText(word("等候 ","待ち ")+r.wait+word(" 分"," 分"))
+            r.issues.filter{it.warning||it.code==Problem.GAP}.forEach{YText(problem(it),13,color=if(it.warning)theme.warm else theme.accent)}
+            if(!multi && !n.system)TicketLink(n)
+        }
+    }
+}
+@Composable internal fun kindName(kind:String)=when(kind){
+    "FREE"->travelText(R.string.travel_rest);"NOTE"->word("备注","メモ");"BUFFER"->travelText(R.string.travel_buffer)
+    "BAG"->travelText(R.string.travel_luggage);"STAY_IN"->travelText(R.string.travel_check_in)
+    "STAY_OUT"->travelText(R.string.travel_check_out);"ANCHOR"->word("住宿起终点","宿泊拠点")
+    "ARRIVAL"->travelText(R.string.travel_arrive);"TRANSPORT"->travelText(R.string.travel_transport);"RESERVATION"->travelText(R.string.travel_booking)
+    else->""
+}
+@Composable internal fun PlanUi.Issues(){
+    val ui=this
+    YSheet(word("当日检查","日程チェック"),close){
+        p.times(date).issues.forEach{i->
+            val n=p.nodes.find{it.id==i.node}
+            YListRow(problem(i),note=n?.title?:i.detail,onClick={
+                if(i.code==Problem.NO_ROOM)show("book","STAY")
+                else if(i.code==Problem.TWO_ROOMS)show("orders")
+                else if(n!=null)show("node",n.id) else show("day")
+            })
+        }
+        if(p.times(date).issues.isEmpty())YText(word("未发现冲突","重複なし"))
+    }
+}

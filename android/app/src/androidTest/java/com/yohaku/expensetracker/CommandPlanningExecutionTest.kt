@@ -2,6 +2,7 @@ package com.yohaku.expensetracker
 
 import androidx.room.Room
 import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.domain.travel.Ticket
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yohaku.expensetracker.data.command.*
@@ -296,5 +297,22 @@ class CommandPlanningExecutionTest {
         commands.confirm(inverse.planId,commandChecks(view))
         assertTrue(snapshot(b).friends.isEmpty())
         assertEquals(listOf("ME"),trips.details(b,a)!!.members.map{it.kind})
+    }
+
+    @Test fun ticketHolderProtectsDerivedRoster()=runBlocking<Unit> {
+        val (b,_,_)=setup();r.setActivityMode(b,true)
+        val trips=TravelRepository(r)
+        val a=r.saveActivity(b,"冬","2026-11-01","2026-11-10",null)
+        assertTrue(trips.commit(trips.preview(b,a,TripAction.SAVE,TripSettings())))
+        val id=receive(b,listOf(step("friend","friend.save","""{"name":"小林"}"""),
+            step("add","activityParticipant.add","""{"activity":"$a","friend":${ref("friend","friend")}}"""))).planId
+        commands.confirm(id,commandChecks(commands.preview(id)))
+        val holder=trips.details(b,a)!!.members.single{it.kind=="FRIEND"}
+        val state=trips.state(b,a)
+        val ticket=Ticket(name="夜行バス",type="LINK",people=listOf(holder.id),url="https://example.test")
+        assertTrue(trips.applyPlan(trips.previewPlan(state,state.plan.copy(tickets=listOf(ticket)),"TICKET")))
+        val view=commands.preview(commands.prepareUndo(id).planId)
+        assertFalse(view.executable)
+        assertTrue(view.conflicts.any{it.reference?.table=="trip_reference"})
     }
 }

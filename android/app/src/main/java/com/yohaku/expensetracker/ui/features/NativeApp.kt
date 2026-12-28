@@ -339,6 +339,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
             var tripTab by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf("overview")}
             var adding by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf(false)}
+            val tripPages=key(book.id,trip?.tripUuid){rememberSaveableStateHolder()}
             val groupScroll=rememberSaveable(if(placesPage)"life" else pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
             val scrollRoute=if(placesPage && tripId!=null)"life/$tripId" else baseRoute
             val itemScroll=rememberSaveable(scrollRoute,book.id,saver=ScrollState.Saver){ScrollState(0)}
@@ -372,11 +373,22 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry)sheet="entry-books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
-                CompositionLocalProvider(LocalPageBack provides pageBack,LocalPageDock provides pageDock,
+                val plan=key(trip?.tripUuid){rememberPlan(vm,snapshot,trip,travelDay,{selectedTravelDay=it},{tripTab=it}){
+                    if(trip!=null)requestEntry(activityId=trip.activityId,date=travelDay)
+                }}
+                CompositionLocalProvider(LocalPlan provides plan,LocalPageBack provides pageBack,LocalPageDock provides pageDock,
                     LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
-                if(placesPage) {
+                if(!placesPage && trip!=null && tripTab=="plan") {
+                    tripPages.SaveableStateProvider("plan"){plan?.Board(Modifier.weight(1f))}
+                    if(adding && plan!=null)YSheet(word("添加","追加"),{adding=false}) {
+                        TravelDaySelector(snapshot.activities.single{it.id==trip.activityId})
+                        plan.AddRows{adding=false}
+                        YListRow(word("记一笔","記録"),onClick={adding=false;plan.entry()})
+                        YListRow(travelText(com.yohaku.expensetracker.R.string.travel_import),onClick={adding=false;plan.show("files")})
+                    }
+                } else if(placesPage) {
                     if(pageItem?.substringBefore('/')!=book.id || tripId!=null && trip==null) {
                         LaunchedEffect(book.id,tripId){
                             if(pageItem?.substringBefore('/')!=book.id || snapshot.features?.activityMode!=true ||
@@ -464,6 +476,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
+                if(!openEntry && sheet==null)plan?.Sheets()
                 pageDock.content?.invoke()
                 if(!placesPage && trip!=null)YBottomNav(tripTab,{if(!openEntry)tripTab=it},{if(!openEntry)adding=true},travel=true)
                 else if(!placesPage && (baseRoute!="csv-import"||!csvWizard))YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})

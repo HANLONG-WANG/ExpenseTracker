@@ -1,0 +1,213 @@
+package com.yohaku.expensetracker.ui.features.travel
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.yohaku.expensetracker.R
+import com.yohaku.expensetracker.data.db.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.domain.travel.*
+import com.yohaku.expensetracker.ui.components.*
+import com.yohaku.expensetracker.ui.features.*
+import com.yohaku.expensetracker.ui.theme.*
+import java.time.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+internal val LocalPlan=compositionLocalOf<PlanUi?>{null}
+
+internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState,val members:List<Member>,
+    val cities:List<City>,val library:List<PlaceItem>,val favorites:List<Favorite>,val assets:List<Asset>,
+    val date:String,val select:(String)->Unit,val tab:(String)->Unit,val entry:()->Unit,
+    val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
+    val t get()=state.trip
+    val p get()=state.plan
+    val day get()=p.day(date)
+    val me get()=members.single{it.kind=="ME"}.id
+    val available get()=members.filter{it.active}
+    val now get()=vm.repository.clock.millis()
+    val close:()->Unit={stack.value=stack.value.dropLast(1)}
+    fun show(page:String,id:String=""){stack.value+=page+"|"+id}
+    fun clear(){stack.value=emptyList();picked.value=emptyList()}
+    fun place(id:String?)=library.find{it.place.id==id}
+    fun photo(id:String?)=assets.find{id!=null && it.placeId==id && it.mime.startsWith("image/")}
+    fun scopedPlaces(query:String,current:String?=null):List<PlaceItem>{
+        val ids=favorites.map{it.placeId}+p.nodes.flatMap{listOfNotNull(it.place,it.exitPlace)}+
+            p.orders.flatMap{listOfNotNull(it.place)+it.segments.flatMap{s->listOfNotNull(s.origin,s.destination)}}+listOfNotNull(current)
+        return library.filter{item->if(query.isBlank())item.place.id in ids else with(item.fields){
+            listOf(name,localName,address,mapUri).any{it.contains(query,true)}
+        }}
+    }
+    fun draft(item:PlaceItem):Stop {
+        val pref=favorites.find{it.placeId==item.place.id}?.preference?:item.place.preference
+        val f=item.fields
+        val minutes=pref.minutes?:t.stayMinutes
+        return Stop(date=date,title=f.name,place=item.place.id,revision=item.place.currentRevisionId,
+            minutes=minutes,mode=if(minutes==null)"ORDER" else "FLEX",opens=f.hours,closed=f.closed,
+            zone=cities.find{it.id==item.place.cityId}?.zoneId)
+    }
+    fun withPlace(n:Stop,before:String?):Itinerary {
+        val plan=p.insert(n,before)
+        val pref=favorites.find{it.placeId==n.place}?.preference?:place(n.place)?.place?.preference?:return plan
+        if(pref.estimate==null)return plan
+        val q=Quote(pref.estimate,pref.partySize?:available.size,pref.priceUnit=="PERSON").allocate(available.map{it.id},null)
+        return plan.price(Cost(n.id,n.title,q),n.id)
+    }
+    fun propose(reason:String="EDIT",favorites:List<String> = emptyList(),external:Boolean=false,block:()->Itinerary){
+        vm.execute{review.value=vm.travel.previewPlan(state,block(),reason,favorites,external)}
+    }
+    @Composable fun member(id:String):String {
+        val m=members.find{it.id==id}?:return word("历史成员","過去の同行者")
+        val name=if(m.kind=="ME")word("我","自分") else s.friends.find{it.id==m.friendId}?.name?:
+            m.alias?:word("同行人 ","同行者 ")+m.position
+        return if(m.active)name else name+word("（已退出）","（離脱済み）")
+    }
+    @Composable fun label(date:String):String {
+        val day=p.days.indexOfFirst{it.date==date}
+        return if(day<0)date else "D${day+1} · "+date.takeLast(5)
+    }
+}
+
+@Composable internal fun rememberPlan(vm:AppViewModel,s:BookSnapshot,trip:Trip?,date:String?,select:(String)->Unit,
+    tab:(String)->Unit,entry:()->Unit):PlanUi? {
+    if(trip==null)return null
+    val (b,a)=trip
+    val r=vm.travel
+    var current by remember(trip.tripUuid){mutableStateOf<Pair<PlanState,TripDetails>?>(null)}
+    LaunchedEffect(trip){
+        if(r.dao.trip(b,a)?.enabled!=true)return@LaunchedEffect
+        val state=r.state(b,a)
+        current=state to (r.details(b,a)?:return@LaunchedEffect)
+        val due=state.trip.departureAt
+        if(due!=null && state.trip.baseline=="PENDING"){
+            kotlinx.coroutines.delay((due-vm.repository.clock.millis()).coerceAtLeast(1))
+            if(r.dao.trip(b,a)?.enabled==true)r.details(b,a)
+        }
+    }
+    val (state,detail)=current?:return null
+    val library by remember(b){r.places.library(b)}.collectAsStateWithLifecycle(emptyList())
+    val favorites by remember(b,a){r.places.favorites(b,a)}.collectAsStateWithLifecycle(emptyList())
+    val assets by remember(b,a){r.places.assets(b,a)}.collectAsStateWithLifecycle(emptyList())
+    val photos by remember(b){r.places.assets(b,null)}.collectAsStateWithLifecycle(emptyList())
+    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(trip.defaultZone))).toString()
+    val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
+    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,entry,
+        rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
+        rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())})
+}
+
+@Composable internal fun PlanUi.Sheets(){
+    val ui=this
+    stack.value.forEachIndexed{index,route->key(index,route){
+        val page=route.substringBefore('|')
+        val id=route.substringAfter('|')
+        when(page){
+            "add"->AddStop(id.ifEmpty{null})
+            "node"->p.nodes.find{it.id==id}?.let{NodeSheet(it)}
+            "edit"->StopEditor(p.nodes.find{it.id==id},id)
+            "day"->DaySheet()
+            "times"->Issues()
+            "leg"->MoveSheet(id)
+            "transfer"->Transfer(id)
+            "costs"->Costs()
+            "orders"->OrderList()
+            "order"->p.orders.find{it.id==id}?.let{OrderSheet(it)}
+            "book"->OrderForm(id)
+            "tickets"->Wallet()
+            "proof"->TicketForm(id)
+            "ticket"->if(id.startsWith("asset:"))ShowTicket(Ticket(id,assets.find{it.id==id.removePrefix("asset:")}?.originalName.orEmpty(),"FILE",proofs=listOf(Proof(id.removePrefix("asset:"))))) else p.tickets.find{it.id==id}?.let{ShowTicket(it)}
+            "offline"->Offline()
+            "versions"->Versions(false)
+            "alt"->Versions(true)
+            "optimize"->Optimize()
+            "files"->TripFileSheet(t,vm,close)
+            "place"->place(id.substringBefore('/'))?.let{item->
+                YSheet(item.fields.name,close){
+                    val rev by produceState<PlaceRevision?>(null,item){value=vm.travel.places.revisions(t.bookId,item.place.id).first().first{it.id==id.substringAfter('/',item.place.currentRevisionId)}}
+                    val sources by produceState<List<FieldSource>>(emptyList(),rev){rev?.let{value=vm.travel.places.sources(t.bookId,it.id)}}
+                    rev?.let{r->PlaceHero(vm,item.copy(fields=r.fields),t,cities.find{it.id==item.place.cityId},emptyList(),r,sources)}
+                }
+            }
+        }
+    }}
+    review.value?.let{r->
+        val busy by vm.busy.collectAsStateWithLifecycle()
+        YSheet(travelText(R.string.travel_confirm_changes),{review.value=null},danger=r.after.nodes.size<r.before.plan.nodes.size){
+            Comparison(r.before.plan,r.after)
+            if(r.favorites.isNotEmpty())YText(word("移回旅行收藏，保留到访记录","お気に入りに戻し、訪問記録を保持します"))
+            SheetDock{YButton(travelText(R.string.travel_apply_plan),{
+                vm.execute({
+                    review.value=null;ui.clear()
+                }){
+                    require(vm.travel.applyPlan(r)){"行程已改变，请重新核对 / 旅程が変更されました。再確認してください"}
+                }
+            },Modifier.testTag("plan-apply"),primary=true,enabled=!busy)}
+        }
+    }
+}
+
+@Composable internal fun PlanUi.Shortcuts(){
+    val ui=this
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        YLink(travelText(R.string.travel_orders)+" "+p.orders.count{it.active},{show("orders")},Modifier.testTag("trip-orders"))
+        YLink(travelText(R.string.travel_wallet)+" "+p.tickets.size,{show("tickets")},Modifier.testTag("trip-tickets"))
+        YLink(travelText(R.string.travel_versions),{show("versions")},Modifier.testTag("plan-versions"))
+    }
+    val outside=p.nodes.filter{n->n.date.isNotEmpty() && n.date !in t.reviewedStart..t.reviewedEnd && !n.system}
+    if(outside.isNotEmpty())YDisclosureOutside(outside)
+    val times=p.times(date)
+    val next=times.rows.firstOrNull{row->!row.stop.skipped && !row.stop.system && p.facts.none{it.node==row.stop.id && it.departure!=null}}
+    if(next!=null){
+        YListRow(label(date)+" · "+next.stop.title,value=next.begin?.clockAt(next.zone).orEmpty(),onClick={show("node",next.stop.id)})
+        TicketLink(next.stop)
+        if(date==LocalDate.now(vm.repository.clock.withZone(ZoneId.of(day.zone))).toString()){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                YLink(word("到达","到着"),{show("node",next.stop.id)})
+                YLink(word("临时加点","予定を追加"),{show("add",next.stop.id)})
+                YLink(word("调整余程","残りを調整"),{show("optimize")})
+                YLink(word("雨天方案","雨天プラン"),{show("alt")})
+            }
+            MapActions(vm,Endpoint(next.stop.title,next.stop.place,next.stop.revision),trip=t)
+        }
+    }
+    val problems=times.issues.filter{it.warning}
+    if(problems.isNotEmpty())YListRow(word("需要处理","要確認"),value=problems.size.toString(),note=problem(problems.first()),onClick={show("times")})
+    YText(travelText(R.string.travel_plan_today),LocalYohaku.current.type.section)
+    p.days.forEach{d->
+        val stops=p.stops(d.date)
+        YListRow(label(d.date),value=d.title,note=stops.take(3).joinToString(" → "){it.title},
+            onClick={ui.select(d.date);ui.tab("plan")})
+    }
+}
+
+@Composable internal fun PlanUi.AddRows(done:()->Unit) {
+    listOf("add" to travelText(R.string.travel_add_stop),"TRANSPORT" to travelText(R.string.travel_add_transport),
+        "STAY" to travelText(R.string.travel_add_stay),"MEAL" to travelText(R.string.travel_add_booking),
+        "proof" to travelText(R.string.travel_add_ticket)).forEach{(key,label)->
+        YListRow(label,Modifier.testTag("trip-add-$key"),onClick={done();if(key in listOf("add","proof"))show(key) else show("book",key)})
+    }
+}
+
+
+@Composable private fun PlanUi.YDisclosureOutside(nodes:List<Stop>){
+    var expanded by rememberSaveable{mutableStateOf(false)}
+    YDisclosure(travelText(R.string.travel_outside_dates),expanded,{expanded=!expanded},summary=nodes.size.toString()){
+        nodes.forEach{n->
+            YListRow(n.title,note=listOfNotNull(n.date,n.time).joinToString(" · "),arrow=n.order!=null,
+                onClick=n.order?.let{id->{show("order",id)}})
+        }
+    }
+}

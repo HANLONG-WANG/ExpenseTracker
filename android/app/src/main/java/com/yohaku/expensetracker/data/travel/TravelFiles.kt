@@ -143,6 +143,8 @@ suspend fun TravelRepository.detach(asset:Asset) {
     ledger.mediaWrites.withLock { db.withTransaction {
         val t=asset.activityId?.let{editableTrip(asset.bookId,it)}
         require(asset in places.request(asset.bookId,asset.requestId))
+        val owners=plans.assets(asset.bookId,asset.id)
+        require(owners.isEmpty()){"原件仍用于 / 使用中 · "+owners.map{it.label}.distinct().joinToString()}
         places.remove(asset)
         if(t!=null)touch(if(asset.kind=="COVER")t.copy(coverKind="ART")else t)
     }}

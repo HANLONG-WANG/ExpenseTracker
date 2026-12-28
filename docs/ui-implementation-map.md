@@ -1,12 +1,17 @@
 # 余量：HTML → 安卓 UI 实现与验收对照
 
-旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android A 批对照与模拟器截图见[实施记录](plans/travel-batch-a.md)。
+旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)与[B 批](plans/travel-batch-b.md)。
 
 | 原稿 | Android 实现与入口 |
 | --- | --- |
 | life、create、acOrdinary | ActivityScreens 与 ActivityForms，生活页创建或已有活动菜单开启，个人地点库与朋友并列 |
-| overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程和地图在有实际功能时再开放 |
-| money | 费用复用 ActivityDetail、原记账和互请表单，按本人实付展示 |
+| overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程与加号共用当前日，内嵌地图属 T10 |
+| plan、add、node、leg、day | NativeApp、PlanHost、PlanBoard、PlanEditing。单日、全程和未排收藏，共用时间推算与编辑核对。杂志用细线编号，手账用胶带纸卡，小物用圆角图章 |
+| optimize、alternatives、versions | VersionsUi 与 BranchChoices。行程当日菜单、总览及活动菜单进入，按当前版本、命名和自动版本比较。按字段查看并选择地点、时刻、移动、价格、顺序和移出冲突。恢复后仍可选择保留本机修改或采用原稿。改期后切换可按日历或天序核对，列出范围外的日期 |
+| bookings、booking、bkEdit、transport、stay | Bookings、BookingForms、TravelTicketCards。总览预订、加号、节点和路段进入。按日期分组，杂志用左图与深绿票头，手账用右侧贴纸和日期印章，小物用立体图标和暖色票套。底部固定编辑与出示 |
+| tickets、bkFile、bkOffline、ticket、pass | Wallet、TravelTicketCards、TicketDisplay 及 TravelFilesUi。下一张有效票复用订单的班次、住宿或预约主卡。酒店按杂志通栏照片、手账倾斜插图、小物暖色票套呈现。餐厅用餐具图标，门票使用各主题运河图。票面只取用户原件。总览票券、订单和行程直达同一份原件 |
+| external | ExternalMaps。个人地点、行程与订单详情按目的筛选字段，跳到外部应用或网页 |
+| money、mnPlan | 费用复用 ActivityDetail、原记账和互请表单。PlanFields 单列全团估价、承诺和未核声明，T08 再做支付关联 |
 | library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线搜索与落针属 T10 |
 | import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。提取和旅行包属后续批次 |
 

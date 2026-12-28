@@ -28,7 +28,7 @@ internal suspend fun LedgerRepository.travelRequirements(b:String,step:String,ro
             else -> "同步日期与同行人" to "日程と同行者を同期"
         }
         requirement(step,ConfirmationKind.INFORMATION,buildJsonObject {
-            put("trip",t.tripUuid);put("revision",t.revision);put("count",count);put("dates",dates);put("state",state.first)
+            put("generation",t.generation);put("baseline",t.baseline);put("trip",t.tripUuid);put("revision",t.revision);put("count",count);put("dates",dates);put("state",state.first)
         },"旅行 · ${activity.name} · $dates · ${count}人 · ${state.first}。不移动原付款。",
             "旅 · ${activity.name} · $dates · ${count}人 · ${state.second}。支払日は変更されません。")
     }

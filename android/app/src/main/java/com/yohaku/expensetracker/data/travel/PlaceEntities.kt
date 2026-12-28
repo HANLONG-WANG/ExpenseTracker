@@ -23,6 +23,12 @@ data class Place(val bookId:String,val id:String=uid(),val uid:String=uid(),val 
     val state:String="SAVED",@Embedded val preference:Preference=Preference(),val currentRevisionId:String,
     val rev:Long=1,val updatedAt:Long)
 
+@Entity(tableName="travel_place_link",primaryKeys=["bookId","placeId","revisionId","service"],
+    foreignKeys=[ForeignKey(entity=PlaceRevision::class,parentColumns=["bookId","placeId","id"],
+        childColumns=["bookId","placeId","revisionId"],onDelete=ForeignKey.CASCADE)])
+data class FacilityLink(val bookId:String,val placeId:String,val revisionId:String,val service:String,
+    val url:String,val confirmedAt:Long)
+
 @Serializable data class PlaceFields(val name:String,val localName:String="",val category:String="",val address:String="",
     val latE7:Int?=null,val lngE7:Int?=null,val phone:String="",val website:String="",val mapUri:String="",val hours:String="",
     val closed:String="",val guide:String="") {

@@ -37,12 +37,12 @@ suspend fun LedgerRepository.previewActivityDeletion(bookId:String,activityId:St
         months.map{s.budgetProjection(it) to next.budgetProjection(it)},s.categories.flatMap{c->months.mapNotNull{m->
             val before=s.budgetProjection(m,c.id);val after=next.budgetProjection(m,c.id)
             if(before.limitMinor!=null&&before!=after)CategoryProjectionChange(c.id,m,before,after)else null
-        }},db.travelDao().trip(bookId,activityId))
+        }},seal(bookId,activityId))
 }
 suspend fun LedgerRepository.commitActivityDeletion(review:ActivityDeletionReview):Boolean=db.withTransaction {
     val b=review.activity.bookId
     if(snapshot(requireNotNull(dao.book(b))).first()!=review.before)return@withTransaction false
-    if(db.travelDao().trip(b,review.activity.id)!=review.trip)return@withTransaction false
+    if(seal(b,review.activity.id)!=review.trip)return@withTransaction false
     val old=review.before;val next=review.after
     dao.putActivity(next.activities.first{it.id==review.activity.id})
     next.templates.filter{it!=old.templates.find{t->t.id==it.id}}.forEach{dao.putTemplate(it)}

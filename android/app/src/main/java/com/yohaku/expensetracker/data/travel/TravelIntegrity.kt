@@ -21,6 +21,24 @@ internal suspend fun YohakuDatabase.verifyTravel() {
             require(days.count{!it.held}.toLong()==TravelDates(root.reviewedStart,root.reviewedEnd).days)
             days.forEach { checkZone(it.zoneId);require(it.held==(it.date !in root.reviewedStart..root.reviewedEnd));java.time.LocalDate.parse(it.date) }
             TripDetails(root,emptyList(),members,days).settings().validate(b)
+            val plans=planDao()
+            val editions=plans.editions(b,a)
+            require(root.baseline in setOf("PENDING","UNAVAILABLE","CANDIDATE","EFFECTIVE"))
+            require((root.baselineId!=null)==(root.baseline in setOf("EFFECTIVE","CANDIDATE")))
+            root.baselineId?.let{id->require(editions.any{it.id==id && it.reason in setOf("NAMED","DEPARTURE")})}
+            for(e in editions){
+                val stored=plans.load(b,a,e.id)
+                val plan=stored.decode(checkHashes=true)
+                plan.validatePlan()
+                val writer=PlanWriter(root,e.id)
+                writer.write(plan)
+                require(writer.refs.distinctBy{Triple(it.owner,it.relation,it.target)}.toSet()==plans.refs(b,a,e.id).toSet())
+                if(e.id==CURRENT){
+                    workingRelations(root,plan,true)
+                    require(plan.days.map{it.date}==days.filterNot{it.held}.map{it.date})
+                    require(plan.selected.all{(group,id)->editions.any{it.id==id && it.groupId==group}})
+                }
+            }
         }
     }
 
@@ -28,6 +46,8 @@ internal suspend fun YohakuDatabase.verifyTravel() {
     fun reject(query:String) {
         sql.query(query+" LIMIT 1").use{require(!it.moveToFirst()){"旅行资料关联不完整 / 旅行資料の関連が不完全です"}}
     }
+    reject("""SELECT 1 FROM trip_reference r JOIN travel_asset a ON r.bookId=a.bookId AND r.assetId=a.id
+        WHERE (a.activityId IS NOT r.activityId AND NOT (a.activityId IS NULL AND r.relation='PHOTO')) OR a.kind='COVER'""")
     reject("""SELECT 1 FROM travel_place p LEFT JOIN travel_place_revision r ON
         p.bookId=r.bookId AND p.id=r.placeId AND p.currentRevisionId=r.id WHERE r.id IS NULL OR p.state NOT IN ('SAVED','REFERENCE','ARCHIVED')""")
     reject("""SELECT 1 FROM travel_place_merchant l LEFT JOIN merchant_locations m ON l.bookId=m.bookId AND l.locationId=m.id

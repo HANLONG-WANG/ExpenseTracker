@@ -14,7 +14,11 @@ data class Trip(
     val revision:Long=1, val planRev:Long=1, val reviewedStart:String, val reviewedEnd:String,
     val defaultZone:String, val budgetBasis:String, val defaultMode:String="TRANSIT",
     val startTime:String?=null, val stayMinutes:Int?=null, val walkLimit:Int?=null,
-    val walkPreference:String="NORMAL", val coverKind:String="ART", val updatedAt:Long
+    val walkPreference:String="NORMAL", val coverKind:String="ART", val updatedAt:Long,
+    @ColumnInfo(defaultValue="1") val generation:Long=1,
+    @ColumnInfo(defaultValue="'PENDING'") val baseline:String="PENDING",
+    val baselineId:String?=null,val departureAt:Long?=null,
+    @ColumnInfo(defaultValue="0") val departed:Boolean=false
 )
 
 @Entity(tableName="travel_city",primaryKeys=["bookId","id"],

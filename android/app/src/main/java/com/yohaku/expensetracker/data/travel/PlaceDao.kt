@@ -18,6 +18,9 @@ data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
         WHERE p.bookId=:b ORDER BY p.updatedAt DESC""") fun library(b:String):Flow<List<PlaceItem>>
     @Query("SELECT * FROM travel_place WHERE bookId=:b AND id=:id") suspend fun get(b:String,id:String):Place?
     @Upsert suspend fun save(place:Place)
+    @Upsert suspend fun save(link:FacilityLink)
+    @Query("SELECT * FROM travel_place_link WHERE bookId=:b AND placeId=:p AND revisionId=:r AND service=:service")
+    suspend fun link(b:String,p:String,r:String,service:String):FacilityLink?
     @Delete suspend fun delete(place:Place)
     @Query("SELECT * FROM travel_place_revision WHERE bookId=:b AND placeId=:p ORDER BY seq DESC") fun revisions(b:String,p:String):Flow<List<PlaceRevision>>
     @Query("SELECT * FROM travel_field_source WHERE bookId=:b AND revisionId=:r") suspend fun sources(b:String,r:String):List<FieldSource>
