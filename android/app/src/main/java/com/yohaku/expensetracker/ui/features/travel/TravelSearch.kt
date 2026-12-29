@@ -57,6 +57,7 @@ import kotlinx.serialization.encodeToString
     var token by remember{mutableStateOf(newKey())}
     var received by remember{mutableStateOf(Instant.EPOCH)}
     var results by remember{mutableStateOf<List<FoundPlace>?>(null)}
+    var fetched by remember{mutableStateOf<Instant?>(null)}
     var chosen by remember{mutableStateOf<FoundPlace?>(null)}
     var saved by remember{mutableStateOf<PlaceItem?>(null)}
     var insertion by remember{mutableStateOf(false)}
@@ -82,10 +83,12 @@ import kotlinx.serialization.encodeToString
     }
     fun pickRemote(id:String,session:String?=null,reviews:Boolean=false){
         request{
+            // Never reuse a terminating token, even if the response is lost.
+            suggestions=emptyList();token=newKey()
             val answer=withContext(Dispatchers.IO){api.details(id,session,reviews)}
             if(!reviews)images.clear()
+            fetched=vm.repository.clock.instant()
             chosen=answer
-            suggestions=emptyList();token=newKey()
         }
     }
     LaunchedEffect(poi){if(poi!=null && hasKey)pickRemote(poi)}
@@ -153,11 +156,14 @@ import kotlinx.serialization.encodeToString
         }
         Box(Modifier.testTag("place-query")){YSearch(word("名称、地址、坐标或链接","名称・住所・座標・リンク"),f["q"],{f["q"]=it;suggestions=emptyList();results=null;token=if(it.isBlank())newKey()else token})}
         if(hasKey && q.isNotBlank() && pair==null && !q.startsWith("https://")) {
+            PlacesWarnings(Sku.COMPLETE,Sku.DETAILS_REVIEWS)
             YLink(word("补全名称","候補を表示"),{
                 val source=centerRevision
                 request{
                     vm.travel.checkSearchCenter(b,source,range)
-                    suggestions=withContext(Dispatchers.IO){api.complete(q,token,range)}
+                    val session=token
+                    val answer=withContext(Dispatchers.IO){api.complete(q,session,range)}
+                    if(token==session && f["q"].trim()==q)suggestions=answer
                 }
             })
             suggestions.forEach{(id,name)->YListRow(name,onClick={pickRemote(id,token)})}
@@ -218,7 +224,14 @@ import kotlinx.serialization.encodeToString
             f.toggle("ratings",word("含评分 · Enterprise","評価付き · Enterprise"))
             f.toggle("hours",word("含营业时段 · Enterprise","営業時間付き · Enterprise"))
         }
-        if(!hasKey)YText("Google Maps · "+blockedRoute(),13)
+        if(hasKey){
+            val enterprise=f.yes("ratings") || f.yes("hours")
+            val searchSku=if(keyword.isBlank() && range!=null){
+                if(enterprise)Sku.NEARBY_ENTERPRISE else Sku.NEARBY_PRO
+            }else if(enterprise)Sku.TEXT_ENTERPRISE else Sku.TEXT_PRO
+            PlacesWarnings(searchSku,Sku.DETAILS_ENTERPRISE,Sku.PHOTO)
+        }
+        if(!hasKey)YText(placesUnavailable(),13)
         else if(!q.startsWith("https://"))YButton(if(busy)word("正在查询","検索中")else word("搜索 Google Maps","Google Maps で検索"),{
             keyboard?.hide()
             focus.clearFocus()
@@ -235,7 +248,7 @@ import kotlinx.serialization.encodeToString
                 received=vm.repository.clock.instant()
                 area=region;rect=keyword.isNotBlank();results=found;view.go(null)
             }
-        },Modifier.testTag("place-remote-search"),enabled=!busy && (center==null || range!=null) && (keyword.isNotBlank() || range!=null && typeLabel!=null))
+        },Modifier.testTag("place-remote-search"),enabled=!busy && (center==null || range!=null) && (keyword.isNotBlank() || range!=null && bounds==null && !f.yes("open")))
         if(error!=null)YText(failure(error))
         YLink(travelText(R.string.travel_usage),{usage=true})
         if(online!=null){
@@ -299,8 +312,10 @@ import kotlinx.serialization.encodeToString
     }
     if(selected!=null)TravelPage(selected.fields.name,{chosen=null}){
         val fields=selected.fields
-        ExtraDetails(selected.extra)
-        listOf(fields.category,fields.address,fields.hours,fields.phone,fields.website).filter{it.isNotBlank()}.forEach{YText(it)}
+        if(fields.address.isNotBlank())YText(fields.address)
+        ExtraDetails(selected.extra,fetched,fields.category)
+        if(fields.hours.isNotBlank())PlaceHours(fields.hours,true)
+        listOf(fields.phone,fields.website).filter{it.isNotBlank()}.forEach{YText(it)}
         if(selected.openNow!=null)YText(if(selected.openNow)word("现在营业中","現在営業中")else word("当前未营业","現在営業時間外"))
         MapActions(vm,Endpoint(fields.name,found=selected),trip=trip){
             PlaceAction("online-near","search",word("附近","周辺"),fields.geo()!=null){
@@ -312,6 +327,7 @@ import kotlinx.serialization.encodeToString
             }
         }
         if(fields.mapUri.startsWith("https://"))YLink("Google Maps",{openWeb(context,vm,fields.mapUri)})
+        PlacesWarnings(Sku.DETAILS_REVIEWS,Sku.PHOTO)
         if(selected.extra.reviews.isEmpty())YLink(word("查看评价","クチコミを見る"),{pickRemote(selected.id,reviews=true)})
         PlacePhotos(selected.photos,images){images+=it}
         if(error!=null)YText(failure(error))

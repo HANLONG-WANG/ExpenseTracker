@@ -58,16 +58,79 @@ private fun Long.asDay()=Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault(
     YText(title,13,color=LocalYohaku.current.warm)
 }
 
-@Composable internal fun ExtraDetails(extra:PlaceExtra) {
+// Render only the normalized provider format. Keep the stored text untouched for scheduling.
+private val placePeriod=Regex("""(\d{4}-\d{2}-\d{2}|[一二三四五六日]) (\d{2}:\d{2})-(\d{2}:\d{2})""")
+private fun hourLines(raw:String,weekly:Boolean,ja:Boolean,start:LocalDate?):List<Pair<String,String>> {
+    val days="一二三四五六日"
+    val spans=sortedMapOf<Long,MutableList<String>>()
+    for(period in raw.split("; ")){
+        val (key,open,close)=placePeriod.matchEntire(period)?.destructured?:return emptyList()
+        if(weekly!=(key.length==1))return emptyList()
+        val day=if(weekly)days.indexOf(key).toLong() else
+            runCatching{LocalDate.parse(key).toEpochDay()}.getOrNull()?:return emptyList()
+        spans.getOrPut(day){mutableListOf()}.add("$open–$close")
+    }
+    val first=spans.firstKey()
+    val last=spans.lastKey()
+    if(last-first>6)return emptyList()
+    val observed=start?.toEpochDay()
+    val range=when{
+        weekly->0L..6L
+        observed!=null && first>=observed && last<=observed+6->observed..observed+6
+        else->first..last
+    }
+    fun label(day:Long):String {
+        if(weekly)return if(ja)"月火水木金土日"[day.toInt()].toString() else "周"+days[day.toInt()]
+        return LocalDate.ofEpochDay(day).toString().drop(5).replace('-','/')
+    }
+    fun times(day:Long)=spans[day]?.sorted().orEmpty()
+    return buildList{
+        var from=range.first
+        for(day in range){
+            val periods=times(day)
+            if(day<range.last && periods==times(day+1))continue
+            val name=when{
+                weekly && from==0L && day==6L->if(ja)"毎日" else "每天"
+                day==from->label(day)
+                else->label(from)+"–"+label(day)
+            }
+            add(name to if(periods.isEmpty())(if(ja)"休業" else "休息")else periods.joinToString("\n"))
+            from=day+1
+        }
+    }
+}
+
+@Composable internal fun PlaceHours(raw:String,weekly:Boolean,start:LocalDate?=null){
+    val ja=LocalLanguage.current=="ja"
+    val lines=remember(raw,weekly,ja,start){hourLines(raw,weekly,ja,start)}
+    val t=LocalYohaku.current
+    TripCard(Modifier.fillMaxWidth()){
+        YText(if(weekly)word("常规营业时间","通常の営業時間")else word("近期营业时间","直近の営業時間"),14,bold=true,color=t.accent)
+        if(lines.isEmpty())YText(if(raw=="24h")word("24 小时营业","24 時間営業")else raw)
+        for((days,times) in lines)Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            YText(days,13,Modifier.weight(1f),color=t.muted)
+            YText(times,14,number=true)
+        }
+    }
+}
+
+@Composable internal fun ExtraDetails(extra:PlaceExtra,fetched:Instant?=null,category:String="") {
     val uri=LocalUriHandler.current
-    YText("Google Maps",14,bold=true)
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        YText("Google Maps",14,bold=true)
+        if(category.isNotBlank())Flag(placeCategory(category))
+    }
     extra.credits.forEach{YText(it,12)}
     if(extra.rating!=null)YText("★ ${extra.rating} · ${extra.count?:"—"}",17)
     if(extra.opening.isNotBlank())YText(word("预计开业 ","開業予定 ")+extra.opening)
     when(extra.currentState){
         CurrentHours.CLOSED->YText(word("取得日起七天休业","取得日から7日間休業"),13)
         CurrentHours.INCOMPLETE->YText(word("近期营业时间待查","直近の営業時間は未確認"),13)
-        null->if(extra.current.isNotBlank())YText(extra.current,13)
+        null->if(extra.current.isNotBlank()){
+            val at=extra.acquired["current"]?.let(Instant::ofEpochMilli)?:fetched
+            val zone=extra.zone?.let{runCatching{ZoneId.of(it)}.getOrNull()}
+            PlaceHours(extra.current,false,if(zone!=null)at?.atZone(zone)?.toLocalDate()else null)
+        }
     }
     if(extra.acquired.isNotEmpty())YText(extra.acquired.map{(k,at)->when(k){
         "rating"->word("评分","評価");"count"->word("数量","件数");"current"->word("近期营业","営業時間");else->word("评价","クチコミ")
@@ -163,13 +226,17 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
         sources.filter{it.origin=="GOOGLE_PLACES" && it.acquiredAt!=binding.lastSuccess}.groupBy{it.acquiredAt}.forEach{(dt,fields)->
             YText(fields.joinToString{captions[it.fieldPath]?:it.fieldPath}+" · "+dt.asDay(),12)
         }
-        if(BuildConfig.TRAVEL_PLACES.isBlank() && LocalPlaceSearch.current==null)YText(blockedRoute())
+        val online=BuildConfig.TRAVEL_PLACES.isNotBlank() || LocalPlaceSearch.current!=null
+        if(!online)YText(placesUnavailable())
+        else PlacesWarnings(Sku.DETAILS_ENTERPRISE,Sku.DETAILS_REVIEWS,Sku.PHOTO)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            YIcon("refresh",Modifier.size(17.dp))
-            YLink(if(busy)word("更新中","更新中")else word("更新地点信息","場所情報を更新"),{refresh()},Modifier.testTag("refresh-place"))
-            YLink(word("查看评价","クチコミを見る"),{refresh(true)})
+            if(online){
+                YIcon("refresh",Modifier.size(17.dp))
+                YLink(if(busy)word("更新中","更新中")else word("更新地点信息","場所情報を更新"),{refresh()},Modifier.testTag("refresh-place"))
+                YLink(word("查看评价","クチコミを見る"),{refresh(true)})
+                binding.moved?.let{m->YLink(word("核对新址","移転先を確認"),{refresh(newId=m)})}
+            }
             YLink(word("更多评价","その他のクチコミ"),{uri.openUri("https://www.google.com/maps/search/?api=1&query="+android.net.Uri.encode(item.fields.name)+"&query_place_id="+android.net.Uri.encode(binding.externalId))})
-            binding.moved?.let{m->YLink(word("核对新址","移転先を確認"),{refresh(newId=m)})}
         }
         PlacePhotos(refs,photos){image->photos+=image;vm.execute{saveImages(context,vm,item.place,listOf(image))}}
         if(error!=null)YText(failure(error),color=LocalYohaku.current.warm)

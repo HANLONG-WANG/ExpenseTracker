@@ -110,7 +110,7 @@ internal class TravelServices(private val http:Transport,private val language:St
         val body=JSONObject().put("input",input).put("sessionToken",session).put("languageCode",language)
         center?.let{body.put("locationBias",circle(it))}
         val mask="suggestions.placePrediction.placeId,suggestions.placePrediction.text.text"
-        return http.json("$api:autocomplete",UsageCharge(Sku.COMPLETE,setOf(mask)),body,mask)
+        return http.json("$api:autocomplete",UsageCharge(Sku.COMPLETE,mask.split(',').toSet(),session=session),body,mask)
             .items("suggestions").mapNotNull{it.optJSONObject("placePrediction")?.let{p->p.getString("placeId") to p.getJSONObject("text").getString("text")}}
     }
     private fun circle(area:SearchArea)=JSONObject().put("circle",JSONObject().put("center",area.center.json()).put("radius",area.radius))
@@ -132,7 +132,7 @@ internal class TravelServices(private val http:Transport,private val language:St
             body.put("textQuery",text).put("openNow",open)
             if(area!=null)body.put("locationRestriction",JSONObject().put("rectangle",JSONObject()
                 .put("low",area.corner(-1).json()).put("high",area.corner(1).json())))
-            if(distance)body.put("rankPreference","DISTANCE")
+            if(distance && area!=null)body.put("rankPreference","DISTANCE")
         }
         return http.json(api+if(nearby)":searchNearby" else ":searchText",
             RequestCosts.places(if(nearby)"NEARBY" else "TEXT",fields),body,fields.joinToString(","){"places.$it"})
@@ -143,7 +143,7 @@ internal class TravelServices(private val http:Transport,private val language:St
         val fields=if(reviews)full+"reviews" else full
         val url="$api/$id".toHttpUrl().newBuilder().addQueryParameter("languageCode",language)
         if(session!=null)url.addQueryParameter("sessionToken",session)
-        return parse(http.json(url.build().toString(),RequestCosts.places("DETAILS",fields,session!=null),mask=fields.joinToString(","))).also{require(it.id==id){"条目编号不符 / 掲載 ID が一致しません"}}
+        return parse(http.json(url.build().toString(),RequestCosts.places("DETAILS",fields,session!=null).copy(session=session),mask=fields.joinToString(","))).also{require(it.id==id){"条目编号不符 / 掲載 ID が一致しません"}}
     }
     fun photo(ref:PhotoRef):ByteArray {
         require(ref.name.matches(Regex("places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+")))

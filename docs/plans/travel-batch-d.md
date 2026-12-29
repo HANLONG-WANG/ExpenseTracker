@@ -6,13 +6,13 @@
 
 | 渠道 | 核对结果与上线条件 |
 | --- | --- |
-| Android 基础图 | [计费总则](https://developers.google.com/maps/billing-and-pricing/overview)列出无 map ID 的原生 SDK 加载无限免费，[SDK 说明](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)另列动态街景限额。限普通地图，禁 map ID、街景及其他收费能力。实际结算、构建签名、包名与 API 限制、收费隔离均未核验，独立关闭。原商户地图不变 |
-| Places 新版 | [全球价目](https://developers.google.com/maps/billing-and-pricing/pricing)及[字段表](https://developers.google.com/maps/documentation/places/web-service/data-fields)按方法最高档计一次，Nearby、Text、Details 各自 Pro 每月 5,000，Enterprise 及含评价档分别 1,000。详情基础 10,000，取照片 1,000，详情和文字检索仅 ID 各无限。补全按放弃会话逐次预估 10,000，按[会话规则](https://developers.google.com/maps/documentation/places/web-service/session-pricing)以 Pro 及以上结束的详情要按含评价档。未证实各方法的供应方日封顶与移动端限制，关闭 |
+| Android 基础图 | [计费总则](https://developers.google.com/maps/billing-and-pricing/overview)列出无 map ID 的原生 SDK 加载无限免费，[SDK 说明](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)另列动态街景限额。限普通地图，禁 map ID、街景及其他收费能力。初核时关闭，后续本机 1.3.1 已开启普通底图。原商户地图不变 |
+| Places 新版 | [全球价目](https://developers.google.com/maps/billing-and-pricing/pricing)及[字段表](https://developers.google.com/maps/documentation/places/web-service/data-fields)按方法最高档计一次，Nearby、Text、Details 各自 Pro 每月 5,000，Enterprise 及含评价档分别 1,000。详情基础 10,000，取照片 1,000，详情和文字检索仅 ID 各无限。补全按放弃会话逐次预估 10,000，按[会话规则](https://developers.google.com/maps/documentation/places/web-service/session-pricing)以 Pro 及以上结束的详情要按含评价档。T10 第二批按独立密钥启用，本机按月估算并提醒，超出后可能收费 |
 | Routes | [逐次路线和矩阵元素](https://developers.google.com/maps/documentation/routes/usage-and-billing)各按基础、Pro、Enterprise 分别每月 10,000、5,000、1,000。每分钟速率、矩阵请求数都无法保证控制计费元素总量。未核实同单位日限和直连，关闭 |
 | 天气 | [Open-Meteo 条款](https://open-meteo.com/en/terms)和[用量](https://open-meteo.com/en/pricing)限个人非商业免费接口，不使用客户密钥。低于每分钟 600、每小时 5,000、每日 10,000、每月 300,000。单位置短窗不超过 10 变量，长于两周或超变量需加权。[预报](https://open-meteo.com/en/docs)最长 16 天，按实际逐字段取值。保留 Open-Meteo、CC BY 4.0、加工和取得时间，不对外发布预报。未发送坐标 |
 | 班表 | 岩宇公开数据无凭据，本机班表查询无在线用量。下载与查询分开。NAVITIME 市场版缺班表与带宽收费保障，未启用 |
 
-[费用控制](https://developers.google.com/maps/billing-and-pricing/manage-costs)按美国太平洋时间午夜切日，每月首日重置，同一账号下的项目共享同一 SKU。日上限合计需低于月额除以 31 向下取整的值，还须核实周期前段、在途、其他设备和构建。仅本机估算、邮件或限速都不证明不会收费。[Android 直连](https://developers.google.com/maps/api-security-best-practices)优先原生 SDK，REST 须实测错误包名、签名指纹被拒绝，单有两个请求头不证明有效。
+[费用控制](https://developers.google.com/maps/billing-and-pricing/manage-costs)按美国太平洋时间午夜切日，每月首日重置，同一账号下的项目共享同一 SKU。仅路线和矩阵的日上限合计需低于月额除以 31 向下取整的值，还须核实周期前段、在途、其他设备和构建。仅本机估算、邮件或限速都不证明不会收费。[Android 直连](https://developers.google.com/maps/api-security-best-practices)优先原生 SDK，REST 须实测错误包名、签名指纹被拒绝，单有两个请求头不证明有效。
 
 [保存与归属](https://developers.google.com/maps/documentation/places/web-service/policies)允许长期保留 ID。[服务特约](https://cloud.google.com/maps-platform/terms/maps-service-terms)的临时例外不涵盖 D1 全部用途。D1 的本人留存和逐项确认出站仍有条款冲突，不能视为取得供应方授权。保留署名、作者链接和来源，长期留存不涵盖底图和路线，也不可转送给其他地图或天气服务。普通搜索无结果、错误或超额不证明已下架。
 
@@ -47,11 +47,13 @@
 
 ## 构建与核对
 
-构建按变体优先读取[仓库外的 Google 地图配置文件](../../android/RELEASE.md#google-地图构建配置)。仅在对应文件不存在时读取 `YOHAKU_DEBUG_` 或 `YOHAKU_RELEASE_` 环境变量，不跨来源补项。默认全部为空。普通底图先核实控制台限制与费用隔离，再按发行说明用临时配置分别核验 Debug、Release。各渠道完成相应的加载和错误身份拒绝测试、确认没有共享流量遗漏后才可正常启用。密钥均可从 APK 取出，绝不使用服务端或无限制密钥。
+构建按变体优先读取[仓库外的 Google 地图配置文件](../../android/RELEASE.md#google-地图构建配置)。仅在对应文件不存在时读取 `YOHAKU_DEBUG_` 或 `YOHAKU_RELEASE_` 环境变量，不跨来源补项。默认全部为空。普通底图先核实控制台限制与费用隔离，再按发行说明用临时配置分别核验 Debug、Release。各渠道分别核验正确和错误的应用身份。共享结算用量须另行核对，Places 允许在外部用量不明时按本安装记录估算。密钥均可从 APK 取出，绝不使用服务端或无限制密钥。
 
 - `MAPS_KEY` 和 `MAPS_VERIFIED=true` 为普通底图的独立条件。仅允许受该构建包名、签名和 Maps SDK for Android 限制的密钥。无 map ID，关闭地图工具栏，不提供街景入口。控制台还应隔离街景和所有付费能力。记录可观测的地图加载，不推测内部瓦片次数。
 - `PLACES`、`ROUTES` 为分别受包名、签名和对应 API 限制的移动端密钥，OkHttp 按安装包读取签名、写入应用标识头，禁自动重试与重定向。按需取照片，图片传输与照片 SKU 分开。Google 路线与矩阵在当前比较页临时展示，不把路径、金额或衍生排序写入行程。具有保存权的岩宇候选允许确认后替换并进入现有优化与版本对照。
-- `LIMITS` 的格式为 `结算范围别名;SKU,核验秒,失效秒,单位,共享日上限,本机日分配,本机月分配,整月有独立保障,同单位强制封顶,共享量已隔离,错误应用标识拒绝已实测;…`。时间为 Unix 秒，单位为 REQUEST 或 ELEMENT，最后四项为小写布尔值。SKU 使用 TravelUsage.kt 的标识。未配置、到期、单位不符或后三项未经核验均不发有限额请求。此配置记录控制台核验结论，应用无法验证虚假声明。多项目及构建拆分同一份额度，同方法按最紧的可触发档合并限。以 1,000 档为例，日限最多 31，保留余量。本机可再下调月限。核对基数时只填包含当时全部已发的累计量，当前未确定的请求不能当作已结算。
+- Places 单独配置 `PLACES` 后按需请求。文字和附近检索默认 Pro，开启评分或营业时段后按 Enterprise。普通详情和刷新取 Enterprise，评价或补全选中后的完整详情按含评价档。补全逐次预占，成功以完整详情终止时，同一会话成功的补全请求保留次数，计费单位归零。若以 Essentials 终止则只计前 12 次，放弃或仅 ID 终止仍逐次计。照片的 media 请求计一次，图片传输单列，不重复占用照片免费量。
+- 本月预计余量按对应 SKU 的免费量扣除已核对累计、核对后新增的已发与结果不明用量、在途预占，最低显示 0。未核对时只计本安装可见的部分。累计量可超过免费量。月中启用、换机或清数据后仍有本机估算，不能代表官方余额。用至 90%、用完和超出时分别提醒，继续请求可能收费。Places 沿用未配置路线时的 `unconfigured` 分区，后续添加或修改 `LIMITS` 别名不影响 Places 请求、核对基数和会话结算。Places 不使用其中的日月上限，也没有本机强制月限。
+- 仅路线和矩阵使用以下封顶规则。`LIMITS` 的格式为 `结算范围别名;SKU,核验秒,失效秒,单位,共享日上限,本机日分配,本机月分配,整月有独立保障,同单位强制封顶,共享量已隔离,错误应用标识拒绝已实测;…`。时间为 Unix 秒，单位为 REQUEST 或 ELEMENT，最后四项为小写布尔值。SKU 使用 TravelUsage.kt 的标识。未配置、到期、单位不符或后三项未经核验均不发有限额请求。此配置记录控制台核验结论，应用无法验证虚假声明。多项目及构建拆分同一份额度，同方法按最紧的可触发档合并限。以 1,000 档为例，日限最多 31，保留余量。本机可再下调月限。核对基数时只填包含当时全部已发的累计量，当前未确定的请求不能当作已结算。
 - 用量表保存操作身份、尝试号、日期、字段名、计费单位和状态。发送前预占同一请求的相关项，取最高档，未知发送结果不返还。日月界按洛杉矶时区，预占跨日须重试。Open-Meteo 请求只取一天、单位置、六个变量，按滚动时窗保守限制。天气取得后缓存三小时，位置、权限、日期或时区变化重核，过期结果带标记。未使用客户域名或商业套餐。
 - 独立班表子库采用按摘要命名的只读版本 ZIP 与 AtomicFile 活动清单。加载时用同一校验器建立日期、站点、换乘和形状索引。查询持有只读对象直到结束。文件选择器核对首个批准摘要，更新从固定源查询许可和 UID 后下载并核对数据、CRC 及有效日期，错误不切换版本。用户手动更新，没有原站实时车况或自动改点承诺。
 

@@ -216,7 +216,8 @@ import kotlinx.coroutines.flow.flowOf
     },Modifier.testTag("place-to-plan"),primary=true)
     if(f.address.isNotBlank())YText(f.address,t.type.body)
     if(f.latE7!=null)YText(coord(f.latE7)+", "+coord(f.lngE7),t.type.label,color=t.muted)
-    YText(word("营业时间","営業時間")+" · "+f.hours.ifBlank{word("待查","未確認")})
+    if(f.hours.isNotBlank() && sources.any{it.fieldPath=="hours" && it.origin=="GOOGLE_PLACES"})PlaceHours(f.hours,true)
+    else YText(word("营业时间","営業時間")+" · "+f.hours.ifBlank{word("待查","未確認")})
     if(f.closed.isNotBlank())YText(word("休息日","休業日")+" · "+f.closed)
     preview?.let{MediaPreview(vm.repository,it,{preview=null})}
 }
@@ -325,6 +326,7 @@ private fun openContact(vm:AppViewModel,version:PlaceRevision,context:Context,ke
 }
 
 @Composable internal fun placeCategory(raw:String)=when(raw){
+    "store"->word("商店","店舗")
     "train_station"->word("车站","駅")
     "tourist_attraction"->word("景点","観光地")
     "convenience_store"->word("便利店","コンビニ")

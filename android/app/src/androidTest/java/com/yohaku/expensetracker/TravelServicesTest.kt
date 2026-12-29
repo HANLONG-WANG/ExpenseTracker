@@ -24,9 +24,9 @@ class TravelServicesTest {
 
     @Test fun reservationsAndRetry()=runBlocking<Unit> {
         val file=File(context.cacheDir,UUID.randomUUID().toString())
-        val sku=Sku.PHOTO
+        val sku=Sku.ROUTE_ENTERPRISE
         val c=UsageCharge(sku)
-        val cfg="test;PHOTO,1770000000,1830000000,REQUEST,31,2,500,false,true,true,true"
+        val cfg="test;ROUTE_ENTERPRISE,1770000000,1830000000,REQUEST,31,2,500,false,true,true,true"
         val clock=Clock.fixed(Instant.parse("2027-01-01T07:59:59Z"),ZoneOffset.UTC)
         TravelMeter(file,cfg,clock).use { meter->
             assertTrue(runCatching{meter.call(c){} }.exceptionOrNull() is UsageDenied)
@@ -44,6 +44,71 @@ class TravelServicesTest {
             meter.call(c,"retry",3){}
             assertEquals(1,meter.views().single{it.sku==sku}.month.used)
             assertTrue(runCatching{meter.call(c,"retry",3){} }.isFailure)
+        }
+        file.delete()
+    }
+
+    @Test fun placesEstimateAndSession(){
+        val file=File(context.cacheDir,UUID.randomUUID().toString())
+        val clock=Clock.fixed(Instant.parse("2027-01-01T07:59:59Z"),ZoneOffset.UTC)
+        val cfg="test;PHOTO,1770000000,1830000000,REQUEST,31,1,500,false,true,true,true"
+        TravelMeter(file,"",clock,placesEnabled=false).use{m->
+            assertThrows(UsageDenied::class.java){m.call(UsageCharge(Sku.TEXT_ID)){}}
+        }
+        TravelMeter(file,"",clock,placesEnabled=true).use{m->
+            m.confirm(Sku.PHOTO,998,39)
+            m.call(UsageCharge(Sku.PHOTO)){}
+        }
+        TravelMeter(file,cfg,clock,placesEnabled=true).use{m->
+            fun view(s:Sku)=m.views(listOf(s)).single()
+            val place="""{"id":"A","displayName":{"text":"合成"},"photos":[{"name":"places/A/photos/fixture"}]}"""
+            val api=TravelServices(Transport{req,cost->m.call(cost){
+                when(cost.sku){
+                    Sku.COMPLETE->"""{"suggestions":[{"placePrediction":{"placeId":"A","text":{"text":"合成"}}}]}"""
+                    Sku.TEXT_PRO,Sku.NEARBY_PRO->"""{"places":[$place]}"""
+                    Sku.DETAILS_REVIEWS->{
+                        assertEquals("session",req.url.queryParameter("sessionToken"))
+                        place
+                    }
+                    Sku.PHOTO->"""{"photoUri":"https://lh3.googleusercontent.com/fixture"}"""
+                    Sku.PHOTO_BYTES->"image"
+                    else->error(cost.sku)
+                }.toByteArray()
+            }},"ja")
+            assertNull(view(Sku.TEXT_ID).remaining)
+            assertNull(view(Sku.TEXT_PRO).month.base)
+            api.search("合成",null,null,false,false)
+            api.search("",null,SearchArea(GeoPoint(43.0,140.0),500),true,false)
+            assertEquals(4999,view(Sku.TEXT_PRO).remaining)
+            assertEquals(4999,view(Sku.NEARBY_PRO).remaining)
+            api.complete("A","abandoned",null)
+            val id=api.complete("合成","session",null).single().first
+            assertEquals(2,view(Sku.COMPLETE).month.used)
+            val result=api.details(id,"session")
+            assertEquals(2,view(Sku.COMPLETE).month.requests)
+            assertEquals(1,view(Sku.COMPLETE).month.used)
+            assertEquals(1,view(Sku.DETAILS_REVIEWS).month.used)
+            assertEquals(999,view(Sku.PHOTO).month.used)
+            assertTrue(view(Sku.PHOTO).placesWarning)
+            assertNull(view(Sku.PHOTO).daily)
+            api.photo(result.photos.single())
+            assertEquals(0,view(Sku.PHOTO).remaining)
+            assertEquals(1000,view(Sku.PHOTO).month.used)
+            assertEquals(1,view(Sku.PHOTO_BYTES).month.requests)
+            assertThrows(java.io.IOException::class.java){m.call(UsageCharge(Sku.PHOTO)){throw java.io.IOException()}}
+            assertEquals(1001,view(Sku.PHOTO).month.used)
+            assertNull(view(Sku.PHOTO).block)
+            m.confirm(Sku.PHOTO,1005,42)
+            assertEquals(1005,view(Sku.PHOTO).month.used)
+        }
+        TravelMeter(file,"renamed;ROUTE_BASE,1770000000,1830000000,REQUEST,31,1,500,false,true,true,true",clock,placesEnabled=true).use{m->
+            val views=m.views().associateBy{it.sku}
+            assertEquals(1005,views.getValue(Sku.PHOTO).month.used)
+            assertEquals(1,views.getValue(Sku.COMPLETE).month.used)
+            assertEquals(Block.UNKNOWN,views.getValue(Sku.ROUTE_BASE).block)
+        }
+        TravelMeter(file,cfg,Clock.offset(clock,Duration.ofSeconds(1)),placesEnabled=true).use{m->
+            assertEquals(1000,m.views(listOf(Sku.PHOTO)).single().remaining)
         }
         file.delete()
     }
@@ -184,14 +249,14 @@ class TravelServicesTest {
     @Test fun conservativeSharedMethods(){
         val file=File(context.cacheDir,UUID.randomUUID().toString())
         val clock=Clock.fixed(Instant.parse("2027-01-05T09:00:00Z"),ZoneOffset.UTC)
-        val cfg="test;"+listOf(Sku.DETAILS_BASE,Sku.DETAILS_REVIEWS,Sku.MATRIX_BASE).joinToString(";"){
+        val cfg="test;"+listOf(Sku.ROUTE_BASE,Sku.ROUTE_ENTERPRISE,Sku.MATRIX_BASE).joinToString(";"){
             "${it.name},1770000000,1830000000,${it.unit},31,31,500,true,true,true,true"
         }
         TravelMeter(file,cfg,clock).use { m->
-            m.confirm(Sku.DETAILS_BASE,40,30)
-            m.call(UsageCharge(Sku.DETAILS_REVIEWS)){}
-            assertThrows(UsageDenied::class.java){m.call(UsageCharge(Sku.DETAILS_REVIEWS)){}}
-            assertThrows(IllegalArgumentException::class.java){m.confirm(Sku.DETAILS_REVIEWS,0,0)}
+            m.confirm(Sku.ROUTE_BASE,40,30)
+            m.call(UsageCharge(Sku.ROUTE_ENTERPRISE)){}
+            assertThrows(UsageDenied::class.java){m.call(UsageCharge(Sku.ROUTE_ENTERPRISE)){}}
+            assertThrows(IllegalArgumentException::class.java){m.confirm(Sku.ROUTE_ENTERPRISE,0,0)}
             val c=RequestCosts.routes(true,2,2)
             m.call(c){}
             assertThrows(java.io.IOException::class.java){m.call(c){throw java.io.IOException()}}

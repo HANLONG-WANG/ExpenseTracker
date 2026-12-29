@@ -13,12 +13,16 @@ enum class Sku(val monthly:Int?,val method:String) {
     FORECAST(300000,"FORECAST"), GTFS(null,"GTFS");
 
     val google get()=this!=FORECAST && this!=GTFS && this!=PHOTO_BYTES
+    val places get()=when(method){
+        "COMPLETE","TEXT","NEARBY","DETAILS","PHOTO"->true
+        else->false
+    }
     val unit get()=if(method=="MATRIX")"ELEMENT" else "REQUEST"
     // Per-method quotas alone must cover the most expensive field mask the method can trigger.
-    val strictDaily get()=entries.filter{it.method==method}.mapNotNull{it.monthly}.minOrNull()?.let{it/31-1}
+    val strictDaily get()=if(places)null else entries.filter{it.method==method}.mapNotNull{it.monthly}.minOrNull()?.let{it/31-1}
 }
 
-data class UsageCharge(val sku:Sku,val fields:Set<String> = emptySet(),val units:Int=1) {
+data class UsageCharge(val sku:Sku,val fields:Set<String> = emptySet(),val units:Int=1,val session:String?=null) {
     init { require(units>0) }
 }
 
@@ -93,6 +97,7 @@ fun checkGoogleUsage(charge:UsageCharge,proof:SupplierLimit?,now:Instant,day:Usa
     if(!enabled)return Block.CONFIGURATION
     if(sku.monthly==null)return null
     if(!clockTrusted)return Block.CLOCK
+    if(sku.places)return null
     if(proof==null || !proof.sufficient(sku,now))return Block.CONFIGURATION
     if((day.base==null || month.base==null) && !proof.wholeMonthProven)return Block.UNKNOWN
     if(day.used.toLong()+charge.units>proof.allocatedDaily)return Block.DAILY

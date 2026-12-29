@@ -28,7 +28,7 @@ internal val LocalPlaceSearch=staticCompositionLocalOf<TravelServices?>{null}
     val online=LocalPlaceSearch.current!=null || BuildConfig.TRAVEL_PLACES.isNotBlank()
     YButton(if(binding==null)word("查找并关联","検索して連携")else word("重新关联","再関連付け"),
         {find=true},Modifier.testTag("place-match-search"),enabled=online)
-    if(!online && binding==null)YText(blockedRoute(),13)
+    if(!online && binding==null)YText(placesUnavailable(),13)
     YLink(word("合并已有地点","保存した場所を統合"),{combine=true},Modifier.testTag("place-match-local"))
     if(find)SearchPage(vm,s,trip,null,{find=false},relink={result,images->
         find=false

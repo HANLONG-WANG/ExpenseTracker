@@ -29,6 +29,7 @@ import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.*
 import com.yohaku.expensetracker.data.travel.usage.*
 import com.yohaku.expensetracker.data.travel.transit.*
@@ -52,19 +53,77 @@ import com.yohaku.expensetracker.data.travel.transit.*
     Block.UNKNOWN->word("暂停 · 用量基数未知","停止中 · 期初の利用量が不明")
     else->word("已达上限","利用上限に到達")
 }
+@Composable internal fun placesUnavailable()=word("未配置 Places 密钥","Places キー未設定")
+
+@Composable private fun usageName(s:Sku):String {
+    val method=when(s.method){
+        "COMPLETE"->word("自动补全","入力補完")
+        "TEXT"->word("文字搜索","テキスト検索")
+        "NEARBY"->word("附近搜索","周辺検索")
+        "DETAILS"->word("地点详情","場所の詳細")
+        "PHOTO"->word("照片","写真")
+        else->return s.name
+    }
+    return when(s.name.substringAfter('_',"")){
+        "REVIEWS"->method+word(" · 含评价"," · クチコミ含む")
+        "ENTERPRISE"->"$method · Enterprise"
+        "PRO"->"$method · Pro"
+        "BASE"->"$method · Essentials"
+        "ID"->"$method · ID"
+        else->method
+    }
+}
+
+@Composable private fun UsageView.warning(summary:Boolean=false):String {
+    val over=month.used-limit
+    return when {
+        !placesWarning->""
+        summary && over>0->word("超出 $over 次","$over 回超過")
+        summary && over==0->word("已用完","残り 0 回")
+        summary->word("剩余 ${-over} 次","残り ${-over} 回")
+        over>0->word("预计超出免费额度 $over 次，可能收费","無料枠を推定 $over 回超過・課金の可能性あり")
+        over==0->word("预计免费额度已用完，继续使用可能收费","無料枠は推定残り 0 回・以降は課金の可能性あり")
+        else->word("免费额度预计剩余 ${-over} 次","無料枠は推定残り ${-over} 回")
+    }
+}
+
+internal val LocalUsageMeter=staticCompositionLocalOf<TravelMeter?>{null}
+
+@Composable private fun usageViews(skus:Collection<Sku>,cycle:Int=0):List<UsageView> {
+    val context=LocalContext.current.applicationContext
+    val supplied=LocalUsageMeter.current
+    return produceState<List<UsageView>>(emptyList(),skus,cycle,supplied){
+        val meter=supplied?:withContext(Dispatchers.IO){TravelMeter.get(context)}
+        meter.revision.collectLatest {
+            while(isActive){
+                value=withContext(Dispatchers.IO){meter.views(skus)}
+                val reset=value.firstOrNull()?.reset?:break
+                delay(Duration.between(Instant.now(),reset).toMillis().coerceAtLeast(1))
+            }
+        }
+    }.value
+}
+
+@Composable internal fun PlacesWarnings(vararg skus:Sku) {
+    for(v in usageViews(skus.toList()))if(v.placesWarning)
+        YText(usageName(v.sku)+" · "+v.warning(),13,color=LocalYohaku.current.warm)
+}
+
 @Composable internal fun UsagePage(close:()->Unit){
     val context=LocalContext.current
     var cycle by remember{mutableIntStateOf(0)}
-    val views by produceState<List<UsageView>>(emptyList(),cycle){value=withContext(Dispatchers.IO){TravelMeter.get(context).views()}}
+    val supplied=LocalUsageMeter.current
+    val views=usageViews(Sku.entries,cycle)
     var edit by remember{mutableStateOf<UsageView?>(null)}
     val scope=rememberCoroutineScope()
     val theme=LocalYohaku.current
     TravelPage(travelText(R.string.travel_usage),close) {
         TripCard(Modifier.fillMaxWidth()){
-            FactRow(word("本机预计 · 全部账本","端末上の推定 · 全帳簿"),word("仅免费额度","無料枠のみ"))
-            FactRow(word("本机请求","端末のリクエスト"),views.sumOf{it.month.requests}.toString())
-            val verified=views.mapNotNull{it.checked}.maxOrNull()
-            FactRow(word("最近核对","最終確認"),verified?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("MM.dd HH:mm z"))?:word("未核对","未確認"))
+            YText(word("Places · 本月本机估算","Places · 今月の推定利用量"),17,bold=true)
+            FactRow(word("全部账本","全帳簿"),word("请求 ","リクエスト ")+views.filter{it.sku.places}.sumOf{it.month.requests})
+            YText(word("仅含本安装记录和已核对用量。超出免费额度后仍可使用，可能收费。",
+                "この端末の記録と確認済みの利用分のみ。無料枠を超えても停止せず、料金が発生する場合があります。"),13)
+            for(v in views)if(v.placesWarning)YText(usageName(v.sku)+" · "+v.warning(summary=true),13,color=theme.warm)
         }
         val names=mapOf("MAP" to word("普通地图","標準地図"),"NEARBY" to word("附近搜索","周辺検索"),
             "TEXT" to word("文字搜索","テキスト検索"),"COMPLETE" to word("自动补全","入力補完"),
@@ -74,7 +133,7 @@ import com.yohaku.expensetracker.data.travel.transit.*
             TravelSection((i+1).toString(),names.getValue(method))
             TravelGroup{items.forEach{v->
                 val s=v.sku
-                val available=v.month.remaining(v.limit)
+                val available=v.remaining
                 val label=when(s.name.substringAfter('_',"")){
                     "REVIEWS"->word("含评价","クチコミ含む")
                     "ID"->"ID"
@@ -93,15 +152,27 @@ import com.yohaku.expensetracker.data.travel.transit.*
                 }
                 val balance=if(s.monthly==null)word("本机可观察次数","端末で確認できた回数") else
                     word("预计余量 ","推定残量 ")+(available?.toString()?:word("未知","不明"))+" / "+v.limit
-                if(available!=null && v.limit>0 && available<=v.limit/10)YText(word("接近上限","上限に近づいています"),color=theme.warm)
+                val meteredPlace=s.places && available!=null
+                val status=when{
+                    v.placesWarning && v.month.used<v.limit->word("接近免费额度","無料枠が残りわずか")
+                    s.places->v.warning()
+                    available!=null && v.limit>0 && available<=v.limit/10->word("接近上限","上限に近づいています")
+                    else->""
+                }
+                val requests=v.month.requests
+                val used=v.month.used-v.month.reserved
+                val note=if(meteredPlace)word("本机请求 $requests · 预计已用 $used / ${v.limit}","端末 $requests 回 · 推定 $used / ${v.limit}")
+                    else if(s.monthly==null)balance else balance+" · "+word("已用 $used","使用 $used")
+                val held=v.month.reserved.takeIf{it>0}?.let{word(" · 预占 $it"," · 確保 $it")}.orEmpty()
+                val reason=v.block?.let{if(s.places && it==Block.CONFIGURATION)placesUnavailable() else blocked(it)}
                 YListRow(label,Modifier.testTag("usage-"+s.name),
-                    value=word("${v.month.requests} 次","${v.month.requests} 回"),
-                    note=balance+" · "+word("已用 ${v.month.used-v.month.reserved} · 预占 ${v.month.reserved}","使用 ${v.month.used-v.month.reserved} · 確保 ${v.month.reserved}")+
-                        (v.block?.let{"\n"+blocked(it)}?:""),onClick={edit=v},below={
+                    value=if(meteredPlace)word("余 $available","残り $available")else word("$requests 次","$requests 回"),
+                    valueColor=if(v.placesWarning)theme.warm else theme.ink,status=status,
+                    note=note+held+reason?.let{"\n$it"}.orEmpty(),onClick={edit=v},below={
                 if(s.monthly!=null){
                     val bar=if(theme.id=="objects")CircleShape else RectangleShape
                     Box(Modifier.fillMaxWidth().height(if(theme.id=="journal")3.dp else 5.dp).background(theme.line,bar)){
-                        if(available!=null && v.limit>0)Box(Modifier.fillMaxHeight().fillMaxWidth((v.month.used.toFloat()/v.limit).coerceIn(0f,1f)).background(theme.accent,bar))
+                        if(available!=null && v.limit>0)Box(Modifier.fillMaxHeight().fillMaxWidth((v.month.used.toFloat()/v.limit).coerceIn(0f,1f)).background(if(v.placesWarning)theme.warm else theme.accent,bar))
                         else if(available==null)Canvas(Modifier.matchParentSize()){
                             for(i in 0..(size.width/10.dp.toPx()).toInt()){
                                 val x=i*10.dp.toPx();drawLine(theme.muted,Offset(x,size.height),Offset(x+size.height,0f),1.dp.toPx())
@@ -115,36 +186,43 @@ import com.yohaku.expensetracker.data.travel.transit.*
     }
     edit?.let{v->
         val sku=v.sku
+        LaunchedEffect(views.firstOrNull()?.reset){if(views.firstOrNull()?.reset!=v.reset)edit=null}
         val f=fields(sku){this["cap"]=v.limit.toString()}
         var bad by remember{mutableStateOf(false)}
-        YSheet(sku.name,{edit=null}){
+        YSheet(usageName(sku),{edit=null}){
+            if(sku.places && sku.monthly!=null){
+                FactRow(word("免费额度","無料枠"),word("预计余量 ","推定残量 ")+v.remaining+" / "+v.limit)
+                if(v.placesWarning)YText(v.warning(),13,color=theme.warm)
+            }
+            if(sku==Sku.DETAILS_REVIEWS)YText(word("从补全候选打开详情也计入此档，不会额外请求评价。",
+                "入力候補から開いた詳細もこの区分に含まれます。クチコミは別途取得しません。"),13)
             if(sku==Sku.FORECAST)YText(word("滚动窗口 · 分钟、小时、24 小时、31 天","直近の1分・1時間・24時間・31日"))
-            else if(sku.google)YText("America/Los_Angeles · "+v.reset.atZone(UsagePeriod.pacific).toLocalDate()+" 00:00")
+            else if(sku.google)YText(word("太平洋时间重置 · ","太平洋時間で更新 · ")+v.reset.atZone(UsagePeriod.pacific).toLocalDate()+" 00:00",13)
             YText(word("今日用量 ","本日の利用 ")+v.day.used+(v.daily?.let{" / $it"}?:""))
             YText(word("最近核对 ","最終確認 ")+(v.checked?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("MM.dd HH:mm z"))?:word("未核对","未確認")))
             v.masks.forEach{YText(it,13)}
             if(sku.monthly!=null){
-                f.field("cap",word("本机月限","端末の月間上限"),true)
+                if(!sku.places)f.field("cap",word("本机月限","端末の月間上限"),true)
                 if(sku.google){
                     f.toggle("base",word("已核对全部项目和设备","全プロジェクト・端末を確認済み"))
                     if(f.yes("base")){
-                        YText(word("包含当前已发送请求，未结请求请勿确认","送信済み分を含め、未確定なら確認しないでください"))
+                        YText(word("含本机已计用量，有在途请求时请稍后核对","端末で計上済みの分を含め、通信完了後に確認してください"))
                         YText(word("最低累计 · 本月 ${v.month.used} / 今日 ${v.day.used}","累計の下限 · 今月 ${v.month.used} / 本日 ${v.day.used}"),13)
                         f.field("month",word("本月累计","今月の累計"),true)
                         f.field("day",word("今日累计","本日の累計"),true)
                     }
                 }
                 if(bad)YText(word("请核对用量和在途请求","利用量と処理中のリクエストを確認"),color=theme.warm)
-                YButton(word("保存","保存"),{scope.launch{
+                if(!sku.places || f.yes("base"))YButton(word("保存","保存"),{scope.launch{
                     try {
-                        val cap=f["cap"].toInt()
-                        require(cap in 0..sku.monthly)
+                        val cap=if(sku.places)null else f["cap"].toInt().also{require(it in 0..sku.monthly)}
                         withContext(Dispatchers.IO){
-                            val meter=TravelMeter.get(context)
+                            val meter=supplied?:TravelMeter.get(context)
                             if(f.yes("base"))meter.confirm(sku,f["month"].toInt(),f["day"].toInt())
-                            meter.limit(sku,cap)
+                            if(cap!=null)meter.limit(sku,cap)
                         }
-                        cycle++;edit=null
+                        if(!sku.places)cycle++
+                        edit=null
                     }catch(e:IllegalArgumentException){bad=true}
                 }},primary=true)
             }

@@ -6,6 +6,11 @@ import com.yohaku.expensetracker.data.travel.share.*
 import com.yohaku.expensetracker.data.travel.transit.TransitStore
 import com.yohaku.expensetracker.domain.travel.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import com.yohaku.expensetracker.ui.features.travel.LocalUsageMeter
+import com.yohaku.expensetracker.ui.features.travel.LocalPlaceSearch
+import com.yohaku.expensetracker.ui.features.travel.SearchPage
+import com.yohaku.expensetracker.ui.theme.YohakuTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -21,6 +26,7 @@ import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.components.NoticeTone
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterIsInstance
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -471,6 +477,112 @@ class TravelMapFlowTest {
         }
     }
 
+    private fun withMeter(block:(TravelMeter)->Unit){
+        val file=File(context.cacheDir,"meter-"+UUID.randomUUID())
+        try{TravelMeter(file,"",placesEnabled=true).use(block)}finally{file.delete()}
+    }
+
+    @Test fun placesUsage()=withMeter{meter->
+        meter.confirm(Sku.TEXT_PRO,4750,33)
+        meter.confirm(Sku.TEXT_ENTERPRISE,1000,60)
+        meter.confirm(Sku.TEXT_REVIEWS,1012,42)
+        val looks=testLooks(this)
+        val selected=androidx.compose.runtime.mutableStateOf(looks.first())
+        ui.setContent{
+            val (theme,language)=selected.value
+            androidx.compose.runtime.key(theme,language){
+                YohakuTheme(theme,language){
+                    CompositionLocalProvider(LocalUsageMeter provides meter){
+                        com.yohaku.expensetracker.ui.features.travel.UsagePage{}
+                    }
+                }
+            }
+        }
+        for(look in looks){
+            ui.runOnIdle{selected.value=look}
+            ui.waitUntil(10000){ui.onAllNodesWithTag("usage-TEXT_REVIEWS").fetchSemanticsNodes().isNotEmpty()}
+            val prefix="${look.first}-${look.second}"
+            shot("$prefix-usage")
+            val row=ui.onNodeWithTag("usage-TEXT_REVIEWS").performScrollTo()
+            ui.onNodeWithText("1012",substring=true,useUnmergedTree=true).assertExists()
+            shot("$prefix-rows")
+            row.performClick()
+            ui.onNodeWithTag("theme-sheet").assertExists()
+            ui.onNodeWithTag("plan-field-cap").assertDoesNotExist()
+            ui.onNode(isToggleable()).performClick()
+            ui.onNodeWithText("保存").performScrollTo()
+            shot("$prefix-correction")
+            ui.onAllNodesWithTag("sheet-close").onLast().performClick()
+            ui.onNodeWithTag("usage-DETAILS_REVIEWS").performScrollTo().performClick()
+            ui.onNodeWithText(if(look.second=="ja")"入力候補" else "补全候选",substring=true).assertExists()
+            shot("$prefix-session")
+        }
+    }
+
+    @Test fun placesWarningsAndHours()=withLedger{repo,vm,prefs,_->
+        clock.now=java.time.Instant.parse("2026-12-29T01:00:00Z")
+        val b=repo.createBook("合成",Currency.JPY)
+        repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+        prefs.select(b)
+        val snapshot=vm.state.filterIsInstance<AppState.Ready>().first{it.snapshot?.book?.id==b}.snapshot!!
+        val looks=testLooks(this@TravelMapFlowTest)
+        val selected=androidx.compose.runtime.mutableStateOf(looks.first())
+        val week=(0..6).joinToString(","){"""{"open":{"day":$it,"hour":9},"close":{"day":$it,"hour":18}}"""}
+        fun period(day:Int,from:Int,to:Int):String{
+            val date=if(day>10)"""{"year":2026,"month":12,"day":$day}""" else """{"year":2027,"month":1,"day":$day}"""
+            return """{"open":{"date":$date,"hour":$from},"close":{"date":$date,"hour":$to}}"""
+        }
+        val dates=listOf(3,4,29,30,31).map{period(it,9,18)}+listOf(period(2,14,18),period(2,9,12))
+        val place="""{"id":"fixture","displayName":{"text":"小樽雑貨店"},"primaryType":"store","businessStatus":"OPERATIONAL",
+            "timeZone":{"id":"Asia/Tokyo"},"regularOpeningHours":{"periods":[$week]},
+            "currentOpeningHours":{"periods":[${dates.joinToString(",")}]}}"""
+        withMeter{meter->
+            meter.confirm(Sku.NEARBY_PRO,4750,33)
+            meter.confirm(Sku.DETAILS_REVIEWS,1012,42)
+            val api=TravelServices(Transport{_,cost->meter.call(cost){
+                when(cost.sku){
+                    Sku.NEARBY_PRO->"""{"places":[$place]}"""
+                    Sku.DETAILS_ENTERPRISE->place
+                    Sku.DETAILS_REVIEWS->place.dropLast(1)+""","reviews":[{"authorAttribution":{"displayName":"合成作者"},"text":{"text":"合成评价"}}]}"""
+                    else->error(cost.sku)
+                }.toByteArray()
+            }},"ja")
+            ui.setContent{
+                val (theme,language)=selected.value
+                androidx.compose.runtime.key(theme,language){
+                    YohakuTheme(theme,language){
+                        CompositionLocalProvider(LocalUsageMeter provides meter,LocalPlaceSearch provides api){
+                            SearchPage(vm,snapshot,null,GeoPoint(43.0,141.0),{})
+                        }
+                    }
+                }
+            }
+            fun waitText(text:String)=ui.waitUntil(10000){ui.onAllNodesWithText(text,substring=true).fetchSemanticsNodes().isNotEmpty()}
+            for(look in looks){
+                ui.runOnIdle{selected.value=look}
+                val ja=look.second=="ja"
+                val prefix="${look.first}-${look.second}"
+                waitText(if(ja)"推定残り" else "预计剩余")
+                val search=ui.onNodeWithTag("place-remote-search").performScrollTo().assertIsEnabled()
+                shot("$prefix-near")
+                search.performClick()
+                tap("online-fixture")
+                waitText(if(ja)"回超過" else "预计超出")
+                ui.onNodeWithText(if(ja)"店舗" else "商店").assertExists()
+                ui.onNodeWithText("12/29–12/31").assertExists()
+                ui.onNodeWithText(if(ja)"休業" else "休息").assertExists()
+                ui.onNodeWithText("09:00–12:00\n14:00–18:00").assertExists()
+                ui.onNodeWithText(if(ja)"毎日" else "每天").performScrollTo()
+                if(width==320)shot("$prefix-hours")
+                val reviews=ui.onNodeWithText(if(ja)"クチコミを見る" else "查看评价").performScrollTo().assertIsEnabled()
+                shot("$prefix-over")
+                reviews.performClick()
+                waitText("合成评价")
+            }
+            assertEquals(1012+looks.size,meter.views(listOf(Sku.DETAILS_REVIEWS)).single().month.used)
+        }
+    }
+
     @Test fun itineraryAndMap()=withLedger{repo,vm,prefs,media->
         fun shown(tag:String)=ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         fun waitFor(tag:String){
@@ -502,7 +614,6 @@ class TravelMapFlowTest {
             weather.write(Forecast(71,-2.0,-9.0,65,(0..23).map{
                 "%02d:00".format(java.util.Locale.ROOT,it) to (-2.0-kotlin.math.abs(it-14)*.5)
             },then,then.plusSeconds(10800),(0..23).map{20+it*7%46}))
-            if(theme=="magazine" && language=="zh")TravelMeter.get(context).confirm(Sku.NEARBY_PRO,425,12)
             val points=listOf(PlaceFields("小樽駅",category="train_station",latE7=431974000,lngE7=1409943000),
                 PlaceFields("小樽運河",category="観光",website="https://example.org",phone="0000000000",latE7=432006000,lngE7=1410010000),
                 PlaceFields("堺町通り",latE7=431909000,lngE7=1410069000))
