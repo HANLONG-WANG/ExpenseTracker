@@ -1,6 +1,7 @@
 package com.yohaku.expensetracker.ui.features
 
 import android.content.Intent
+import com.yohaku.expensetracker.ui.features.travel.TravelDesk
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +61,8 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
         val id=supplementFor
         if(id!=null&&uris.isNotEmpty())vm.execute(onSuccess={vm.haptic(Haptic.Done);supplementFor=null;report("已补充资料，正在重新提交 / 資料を追加しました。再提出しています")}){cloud.addSupplement(id,uris)}
     }
+    var travelTask by rememberSaveable{mutableStateOf<String?>(null)}
+    if(travelTask!=null)TravelDesk(vm,s.book.id,null,{travelTask=null},travelTask)
     val (completed,remaining)=tasks.partition{it.phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
     val (pending,ongoing)=remaining.partition{it.phase in setOf(CloudPhase.READY,CloudPhase.NEEDS_INFO,CloudPhase.BLOCKED)}
     LaunchedEffect(focus,completed){if(completed.any{it.task.localId==focus})showCompleted=true}
@@ -73,16 +76,17 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
                 onRetry={vm.execute(onSuccess={vm.haptic(Haptic.Done);report("已重新开始上传 / アップロードを再開しました")}){cloud.enqueue(view.task.localId)}},
                 onRefresh={vm.execute{cloud.refresh(view.task.localId)}},
                 onRetryAck={cloud.retryAcknowledgements();report("已安排重发回执 / 受領通知を再送します")},
-                onClaim={var result:CloudReview?=null;var commandId:String?=null
+                onClaim={if(view.task.purpose=="travel")travelTask=view.task.localId else {var result:CloudReview?=null;var commandId:String?=null
                     vm.execute(onSuccess={commandId?.let{vm.openCommandPlan(it)}?:run{claim=result}}){
                         val received=cloud.claim(view.task.localId)
                         if(received.purpose in setOf("command","monthly-review"))commandId=cloud.receiveCommand(received).planId else result=cloud.prepareReview(vm,s.book.id,received)
-                    }},
-                onSupplement={supplementFor=view.task.localId;supplement.launch(arrayOf("*/*"))},
+                    }}},
+                onSupplement={if(view.task.purpose=="travel")travelTask=view.task.localId else {supplementFor=view.task.localId;supplement.launch(arrayOf("*/*"))}},
                 onDiscard={discarding=view.task.localId},
                 onRedo={when {
                     view.task.type=="statement"->vm.openStatementConversion(view.task.statementTarget()?:StatementImportSeed(s.book.id,requireNotNull(view.task.accountId),""))
                     view.task.type=="receipt"->vm.navigate("receipts")
+                    view.task.purpose=="travel"->travelTask=view.task.localId
                     view.task.purpose=="command"->vm.navigate("command-submit")
                     // A month holds one review, so the lost one goes first.
                     view.task.purpose=="monthly-review"->discarding=view.task.localId

@@ -1,0 +1,3835 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "base": {
+            "type": "string"
+        },
+        "basis": {
+            "type": "string"
+        },
+        "branchDays": {},
+        "costs": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "cancelled": {
+                        "type": "boolean"
+                    },
+                    "category": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "categoryName": {
+                        "type": "string"
+                    },
+                    "committed": {
+                        "type": "boolean"
+                    },
+                    "dates": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "quote": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "count": {
+                                "type": "integer"
+                            },
+                            "createdAt": {
+                                "type": "integer"
+                            },
+                            "id": {
+                                "type": "string"
+                            },
+                            "mode": {
+                                "type": "string"
+                            },
+                            "perPerson": {
+                                "type": "boolean"
+                            },
+                            "portions": {
+                                "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "declared": {
+                                            "type": "integer"
+                                        },
+                                        "due": {
+                                            "anyOf": [
+                                                {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                        "date": {
+                                                            "type": "string"
+                                                        },
+                                                        "offset": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "integer"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "time": {
+                                                            "type": "string"
+                                                        },
+                                                        "zone": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "date",
+                                                        "time",
+                                                        "zone"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "kind": {
+                                            "type": "string"
+                                        },
+                                        "minor": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "integer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "paidDate": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "payer": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "shares": {}
+                                    },
+                                    "required": [
+                                        "kind",
+                                        "minor",
+                                        "payer",
+                                        "shares"
+                                    ],
+                                    "type": "object"
+                                },
+                                "type": "array"
+                            },
+                            "rate": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "base": {
+                                                "type": "string"
+                                            },
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "rate": {
+                                                "type": "string"
+                                            },
+                                            "source": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "base",
+                                            "rate",
+                                            "date"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "unit": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "currency": {
+                                                "enum": [
+                                                    "JPY",
+                                                    "CNY",
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
+                                                ],
+                                                "type": "string"
+                                            },
+                                            "minor": {
+                                                "type": "integer"
+                                            }
+                                        },
+                                        "required": [
+                                            "minor",
+                                            "currency"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            }
+                        },
+                        "required": [
+                            "unit"
+                        ],
+                        "type": "object"
+                    },
+                    "related": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "target": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "target",
+                    "title",
+                    "quote"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "days": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "city": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "destination": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "origin": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "resumeAt": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "resumeBefore": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "start": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "walkLimit": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "zone": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "date"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "defaultStart": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "facts": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "arrival": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "city": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "departure": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "node": {
+                        "type": "string"
+                    },
+                    "visit": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "node",
+                    "arrival",
+                    "departure"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "history": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "after": {
+                        "type": "string"
+                    },
+                    "at": {
+                        "type": "integer"
+                    },
+                    "order": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "address": {
+                                "type": "string"
+                            },
+                            "assets": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "cancelBy": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "cancelFee": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "currency": {
+                                                "enum": [
+                                                    "JPY",
+                                                    "CNY",
+                                                    "USD",
+                                                    "THB",
+                                                    "SGD",
+                                                    "IDR",
+                                                    "MYR",
+                                                    "PHP",
+                                                    "VND"
+                                                ],
+                                                "type": "string"
+                                            },
+                                            "minor": {
+                                                "type": "integer"
+                                            }
+                                        },
+                                        "required": [
+                                            "minor",
+                                            "currency"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "count": {
+                                "type": "integer"
+                            },
+                            "deadline": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "detail": {
+                                "type": "string"
+                            },
+                            "end": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "fields": {},
+                            "id": {
+                                "type": "string"
+                            },
+                            "lead": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "linkedNode": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "note": {
+                                "type": "string"
+                            },
+                            "original": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "area": {
+                                                "type": "string"
+                                            },
+                                            "beforeMove": {
+                                                "type": "boolean"
+                                            },
+                                            "buffer": {
+                                                "type": "integer"
+                                            },
+                                            "business": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "currentState": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "enum": [
+                                                                            "CLOSED",
+                                                                            "INCOMPLETE"
+                                                                        ],
+                                                                        "type": "string"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "opening": {
+                                                                "type": "string"
+                                                            },
+                                                            "special": {
+                                                                "type": "string"
+                                                            },
+                                                            "status": {
+                                                                "type": "string"
+                                                            },
+                                                            "unlisted": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "verifiedDate": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "string"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "weekly": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "string"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "status"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "closed": {
+                                                "type": "string"
+                                            },
+                                            "closes": {
+                                                "type": "string"
+                                            },
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "deadline": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "earliest": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "end": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "exitPlace": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "id": {
+                                                "type": "string"
+                                            },
+                                            "kind": {
+                                                "type": "string"
+                                            },
+                                            "lastEntry": {
+                                                "type": "string"
+                                            },
+                                            "locked": {
+                                                "type": "boolean"
+                                            },
+                                            "minutes": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "mode": {
+                                                "type": "string"
+                                            },
+                                            "note": {
+                                                "type": "string"
+                                            },
+                                            "opens": {
+                                                "type": "string"
+                                            },
+                                            "order": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "photos": {
+                                                "items": {
+                                                    "type": "string"
+                                                },
+                                                "type": "array"
+                                            },
+                                            "place": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "revision": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "segment": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "side": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "skipped": {
+                                                "type": "boolean"
+                                            },
+                                            "start": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "title": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "title"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "originalBefore": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "people": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "phone": {
+                                "type": "string"
+                            },
+                            "place": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "provider": {
+                                "type": "string"
+                            },
+                            "reference": {
+                                "type": "string"
+                            },
+                            "revision": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "sale": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "segments": {
+                                "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "arrive": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "checkInOpens": {
+                                            "anyOf": [
+                                                {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                        "date": {
+                                                            "type": "string"
+                                                        },
+                                                        "offset": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "integer"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "time": {
+                                                            "type": "string"
+                                                        },
+                                                        "zone": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "date",
+                                                        "time",
+                                                        "zone"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "depart": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "destination": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "destinationRev": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "details": {},
+                                        "from": {
+                                            "type": "string"
+                                        },
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "meet": {
+                                            "anyOf": [
+                                                {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                        "date": {
+                                                            "type": "string"
+                                                        },
+                                                        "offset": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "integer"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "time": {
+                                                            "type": "string"
+                                                        },
+                                                        "zone": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "date",
+                                                        "time",
+                                                        "zone"
+                                                    ],
+                                                    "type": "object"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "mode": {
+                                            "enum": [
+                                                "FLIGHT",
+                                                "SHINKANSEN",
+                                                "EXPRESS",
+                                                "TRAIN",
+                                                "BUS",
+                                                "NIGHT",
+                                                "METRO",
+                                                "TRAM",
+                                                "LOCAL",
+                                                "RENTAL",
+                                                "DRIVE",
+                                                "SHIP",
+                                                "TAXI"
+                                            ],
+                                            "type": "string"
+                                        },
+                                        "operator": {
+                                            "type": "string"
+                                        },
+                                        "origin": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "originRev": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "replaces": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "seats": {},
+                                        "state": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "to": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "mode",
+                                        "from",
+                                        "to",
+                                        "depart",
+                                        "arrive"
+                                    ],
+                                    "type": "object"
+                                },
+                                "type": "array"
+                            },
+                            "start": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "state": {
+                                "type": "string"
+                            },
+                            "stay": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "arrive": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "autoEnd": {
+                                                "type": "boolean"
+                                            },
+                                            "autoStart": {
+                                                "type": "boolean"
+                                            },
+                                            "breakfast": {
+                                                "type": "string"
+                                            },
+                                            "checkIn": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "checkOut": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "drop": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "late": {
+                                                "type": "string"
+                                            },
+                                            "latest": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "leave": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "pickup": {
+                                                "anyOf": [
+                                                    {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                            "date": {
+                                                                "type": "string"
+                                                            },
+                                                            "offset": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "time": {
+                                                                "type": "string"
+                                                            },
+                                                            "zone": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "date",
+                                                            "time",
+                                                            "zone"
+                                                        ],
+                                                        "type": "object"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "room": {
+                                                "type": "string"
+                                            },
+                                            "storage": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "checkIn",
+                                            "checkOut"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "terms": {
+                                "type": "string"
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string"
+                            },
+                            "website": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "title",
+                            "type"
+                        ],
+                        "type": "object"
+                    }
+                },
+                "required": [
+                    "order",
+                    "at",
+                    "after"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "moves": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "arrival": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "buffer": {
+                        "type": "integer"
+                    },
+                    "date": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "departure": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "destination": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fares": {},
+                    "from": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "meters": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "minutes": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "mode": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "origin": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "selected": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string"
+                    },
+                    "transit": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "from": {
+                                    "type": "string"
+                                },
+                                "path": {
+                                    "items": {
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "type": "array"
+                                },
+                                "real": {
+                                    "type": "boolean"
+                                },
+                                "run": {
+                                    "type": "string"
+                                },
+                                "serviceDate": {
+                                    "type": "string"
+                                },
+                                "source": {
+                                    "type": "string"
+                                },
+                                "to": {
+                                    "type": "string"
+                                },
+                                "version": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "from",
+                                "to",
+                                "serviceDate",
+                                "run",
+                                "path",
+                                "real",
+                                "version",
+                                "source"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "wait": {
+                        "type": "integer"
+                    },
+                    "walk": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "from",
+                    "to"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "nodes": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "area": {
+                        "type": "string"
+                    },
+                    "beforeMove": {
+                        "type": "boolean"
+                    },
+                    "buffer": {
+                        "type": "integer"
+                    },
+                    "business": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "currentState": {
+                                        "anyOf": [
+                                            {
+                                                "enum": [
+                                                    "CLOSED",
+                                                    "INCOMPLETE"
+                                                ],
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "opening": {
+                                        "type": "string"
+                                    },
+                                    "special": {
+                                        "type": "string"
+                                    },
+                                    "status": {
+                                        "type": "string"
+                                    },
+                                    "unlisted": {
+                                        "type": "boolean"
+                                    },
+                                    "verifiedDate": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "weekly": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "status"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "closed": {
+                        "type": "string"
+                    },
+                    "closes": {
+                        "type": "string"
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "deadline": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "earliest": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "end": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "exitPlace": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "lastEntry": {
+                        "type": "string"
+                    },
+                    "locked": {
+                        "type": "boolean"
+                    },
+                    "minutes": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "mode": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "opens": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "photos": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "place": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "revision": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "segment": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "side": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "skipped": {
+                        "type": "boolean"
+                    },
+                    "start": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "time": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "zone": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "date",
+                    "title"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "orders": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "address": {
+                        "type": "string"
+                    },
+                    "assets": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "cancelBy": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "cancelFee": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "currency": {
+                                        "enum": [
+                                            "JPY",
+                                            "CNY",
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "minor": {
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "minor",
+                                    "currency"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "count": {
+                        "type": "integer"
+                    },
+                    "deadline": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "end": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fields": {},
+                    "id": {
+                        "type": "string"
+                    },
+                    "lead": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "linkedNode": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "original": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "area": {
+                                        "type": "string"
+                                    },
+                                    "beforeMove": {
+                                        "type": "boolean"
+                                    },
+                                    "buffer": {
+                                        "type": "integer"
+                                    },
+                                    "business": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "currentState": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "CLOSED",
+                                                                    "INCOMPLETE"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "opening": {
+                                                        "type": "string"
+                                                    },
+                                                    "special": {
+                                                        "type": "string"
+                                                    },
+                                                    "status": {
+                                                        "type": "string"
+                                                    },
+                                                    "unlisted": {
+                                                        "type": "boolean"
+                                                    },
+                                                    "verifiedDate": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "weekly": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "status"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "closed": {
+                                        "type": "string"
+                                    },
+                                    "closes": {
+                                        "type": "string"
+                                    },
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "deadline": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "earliest": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "end": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "exitPlace": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "kind": {
+                                        "type": "string"
+                                    },
+                                    "lastEntry": {
+                                        "type": "string"
+                                    },
+                                    "locked": {
+                                        "type": "boolean"
+                                    },
+                                    "minutes": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "mode": {
+                                        "type": "string"
+                                    },
+                                    "note": {
+                                        "type": "string"
+                                    },
+                                    "opens": {
+                                        "type": "string"
+                                    },
+                                    "order": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "photos": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "place": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "revision": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "segment": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "side": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "skipped": {
+                                        "type": "boolean"
+                                    },
+                                    "start": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "title": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "title"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "originalBefore": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "people": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "phone": {
+                        "type": "string"
+                    },
+                    "place": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "provider": {
+                        "type": "string"
+                    },
+                    "reference": {
+                        "type": "string"
+                    },
+                    "revision": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "sale": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "segments": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "arrive": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "date": {
+                                            "type": "string"
+                                        },
+                                        "offset": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "integer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string"
+                                        },
+                                        "zone": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "date",
+                                        "time",
+                                        "zone"
+                                    ],
+                                    "type": "object"
+                                },
+                                "checkInOpens": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "depart": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "date": {
+                                            "type": "string"
+                                        },
+                                        "offset": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "integer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string"
+                                        },
+                                        "zone": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "date",
+                                        "time",
+                                        "zone"
+                                    ],
+                                    "type": "object"
+                                },
+                                "destination": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "destinationRev": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "details": {},
+                                "from": {
+                                    "type": "string"
+                                },
+                                "id": {
+                                    "type": "string"
+                                },
+                                "meet": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "mode": {
+                                    "enum": [
+                                        "FLIGHT",
+                                        "SHINKANSEN",
+                                        "EXPRESS",
+                                        "TRAIN",
+                                        "BUS",
+                                        "NIGHT",
+                                        "METRO",
+                                        "TRAM",
+                                        "LOCAL",
+                                        "RENTAL",
+                                        "DRIVE",
+                                        "SHIP",
+                                        "TAXI"
+                                    ],
+                                    "type": "string"
+                                },
+                                "operator": {
+                                    "type": "string"
+                                },
+                                "origin": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "originRev": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "replaces": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "seats": {},
+                                "state": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "to": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "mode",
+                                "from",
+                                "to",
+                                "depart",
+                                "arrive"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "start": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "stay": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "arrive": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "autoEnd": {
+                                        "type": "boolean"
+                                    },
+                                    "autoStart": {
+                                        "type": "boolean"
+                                    },
+                                    "breakfast": {
+                                        "type": "string"
+                                    },
+                                    "checkIn": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    "checkOut": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    "drop": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "late": {
+                                        "type": "string"
+                                    },
+                                    "latest": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "leave": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "pickup": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "date": {
+                                                        "type": "string"
+                                                    },
+                                                    "offset": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "time": {
+                                                        "type": "string"
+                                                    },
+                                                    "zone": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "date",
+                                                    "time",
+                                                    "zone"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "room": {
+                                        "type": "string"
+                                    },
+                                    "storage": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "checkIn",
+                                    "checkOut"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "terms": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "website": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title",
+                    "type"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "selected": {},
+        "tickets": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "account": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "activated": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "activation": {
+                        "type": "string"
+                    },
+                    "coverage": {
+                        "type": "string"
+                    },
+                    "end": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "instructions": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "people": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "proofs": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "asset": {
+                                    "type": "string"
+                                },
+                                "member": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "page": {
+                                    "type": "integer"
+                                },
+                                "segment": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "asset"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "segments": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "start": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "uses": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "extra": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "currency": {
+                                                    "enum": [
+                                                        "JPY",
+                                                        "CNY",
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "minor": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "minor",
+                                                "currency"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "fare": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "currency": {
+                                                    "enum": [
+                                                        "JPY",
+                                                        "CNY",
+                                                        "USD",
+                                                        "THB",
+                                                        "SGD",
+                                                        "IDR",
+                                                        "MYR",
+                                                        "PHP",
+                                                        "VND"
+                                                    ],
+                                                    "type": "string"
+                                                },
+                                                "minor": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "minor",
+                                                "currency"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "member": {
+                                    "type": "string"
+                                },
+                                "segment": {
+                                    "type": "string"
+                                },
+                                "usedAt": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "segment",
+                                "member",
+                                "fare",
+                                "extra"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "name",
+                    "type"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "walkLimit": {
+            "anyOf": [
+                {
+                    "type": "integer"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "window": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        }
+    },
+    "required": [],
+    "type": "object"
+}

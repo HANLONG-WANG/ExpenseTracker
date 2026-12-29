@@ -1,0 +1,27 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "alternative": {
+            "type": "boolean"
+        },
+        "choices": {},
+        "excluded": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "inputs": {},
+        "keep": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "revision": {
+            "type": "integer"
+        }
+    },
+    "required": [],
+    "type": "object"
+}

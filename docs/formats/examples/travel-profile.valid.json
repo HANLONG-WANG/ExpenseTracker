@@ -1,0 +1,29 @@
+{
+    "contextVersions": [
+        1
+    ],
+    "maxFileBytesExclusive": 100000000,
+    "maxFiles": 200,
+    "maxPartBytes": 1000000,
+    "maxParts": 96,
+    "maxResultBytes": 24000000,
+    "noCharge": false,
+    "planVersions": [
+        1
+    ],
+    "profileRevision": 1,
+    "resultModes": [
+        "ANSWER",
+        "PLAN",
+        "PACKAGE"
+    ],
+    "retention": "24h incomplete uploads",
+    "supportedInputKinds": [
+        "SOURCE",
+        "TRIP",
+        "GENERATED"
+    ],
+    "tripFormats": [
+        1
+    ]
+}

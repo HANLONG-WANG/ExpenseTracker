@@ -1,0 +1,355 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "artifacts": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "artifactId": {
+                        "type": "string"
+                    },
+                    "bytes": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "parts": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "bytes": {
+                                    "type": "integer"
+                                },
+                                "fileId": {
+                                    "type": "string"
+                                },
+                                "index": {
+                                    "type": "integer"
+                                },
+                                "offset": {
+                                    "type": "integer"
+                                },
+                                "sha256": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "index",
+                                "fileId",
+                                "offset",
+                                "bytes",
+                                "sha256"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "artifactId",
+                    "role",
+                    "name",
+                    "bytes",
+                    "sha256",
+                    "parts"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "baseRootHash": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "book_id": {
+            "type": "string"
+        },
+        "catalog_digest": {
+            "type": "string"
+        },
+        "context_digest": {
+            "type": "string"
+        },
+        "evidence": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "evidenceId": {
+                        "type": "string"
+                    },
+                    "fileId": {
+                        "type": "string"
+                    },
+                    "locator": {
+                        "type": "string"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "quote": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "sha256": {
+                        "type": "string"
+                    },
+                    "sourceUid": {
+                        "type": "string"
+                    },
+                    "uncertainties": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "evidenceId",
+                    "sourceUid",
+                    "fileId",
+                    "sha256",
+                    "locator",
+                    "origin"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "format": {
+            "type": "string"
+        },
+        "inputRevision": {
+            "type": "integer"
+        },
+        "inputSetHash": {
+            "type": "string"
+        },
+        "issues": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "mode": {
+            "type": "string"
+        },
+        "objects": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "evidenceIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "fieldPath": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "stepId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "fieldPath",
+                    "reason",
+                    "evidenceIds"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "plan": {
+            "anyOf": [
+                {
+                    "additionalProperties": false,
+                    "properties": {
+                        "book_id": {
+                            "type": "string"
+                        },
+                        "catalog_digest": {
+                            "type": "string"
+                        },
+                        "context_digest": {
+                            "type": "string"
+                        },
+                        "format": {
+                            "type": "string"
+                        },
+                        "message": {
+                            "type": "string"
+                        },
+                        "plan_id": {
+                            "type": "string"
+                        },
+                        "questions": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array"
+                        },
+                        "steps": {
+                            "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "command": {
+                                        "type": "string"
+                                    },
+                                    "command_version": {
+                                        "type": "integer"
+                                    },
+                                    "depends_on": {
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "type": "array"
+                                    },
+                                    "evidence": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "batch": {
+                                                        "type": "string"
+                                                    },
+                                                    "row": {
+                                                        "type": "string"
+                                                    },
+                                                    "sourceVersion": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "batch",
+                                                    "row",
+                                                    "sourceVersion"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "id": {
+                                        "type": "string"
+                                    },
+                                    "input": {}
+                                },
+                                "required": [
+                                    "id",
+                                    "command",
+                                    "command_version",
+                                    "input"
+                                ],
+                                "type": "object"
+                            },
+                            "type": "array"
+                        },
+                        "version": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "format",
+                        "version",
+                        "plan_id",
+                        "book_id",
+                        "catalog_digest",
+                        "context_digest"
+                    ],
+                    "type": "object"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "plan_id": {
+            "type": "string"
+        },
+        "questions": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "submissionId": {
+            "type": "string"
+        },
+        "summary": {
+            "type": "string"
+        },
+        "taskId": {
+            "type": "string"
+        },
+        "tripUuid": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "version": {
+            "type": "integer"
+        }
+    },
+    "required": [
+        "format",
+        "version",
+        "mode",
+        "submissionId",
+        "taskId",
+        "inputRevision",
+        "inputSetHash",
+        "book_id",
+        "tripUuid",
+        "baseRootHash",
+        "catalog_digest",
+        "context_digest",
+        "plan_id",
+        "summary",
+        "questions",
+        "issues",
+        "evidence",
+        "objects",
+        "artifacts"
+    ],
+    "type": "object"
+}

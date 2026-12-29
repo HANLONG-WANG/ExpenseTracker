@@ -1,0 +1,417 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "budgetBasis": {
+            "type": "string"
+        },
+        "budgetMinor": {
+            "anyOf": [
+                {
+                    "type": "integer"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "categories": {},
+        "cities": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "country": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "region": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "type": "string"
+                    },
+                    "zone": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "name",
+                    "country",
+                    "region",
+                    "zone"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "currency": {
+            "enum": [
+                "JPY",
+                "CNY",
+                "USD",
+                "THB",
+                "SGD",
+                "IDR",
+                "MYR",
+                "PHP",
+                "VND"
+            ],
+            "type": "string"
+        },
+        "defaultZone": {
+            "type": "string"
+        },
+        "endDate": {
+            "type": "string"
+        },
+        "members": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "mode": {
+            "type": "string"
+        },
+        "name": {
+            "type": "string"
+        },
+        "places": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "delisted": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "favorite": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "estimate": {
+                                        "anyOf": [
+                                            {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "currency": {
+                                                        "enum": [
+                                                            "JPY",
+                                                            "CNY",
+                                                            "USD",
+                                                            "THB",
+                                                            "SGD",
+                                                            "IDR",
+                                                            "MYR",
+                                                            "PHP",
+                                                            "VND"
+                                                        ],
+                                                        "type": "string"
+                                                    },
+                                                    "minor": {
+                                                        "type": "integer"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "minor",
+                                                    "currency"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "liked": {
+                                        "type": "boolean"
+                                    },
+                                    "minutes": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "note": {
+                                        "type": "string"
+                                    },
+                                    "partySize": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "priceUnit": {
+                                        "type": "string"
+                                    },
+                                    "priority": {
+                                        "type": "integer"
+                                    },
+                                    "reservation": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fields": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "attribution": {
+                                    "type": "string"
+                                },
+                                "license": {
+                                    "type": "string"
+                                },
+                                "origin": {
+                                    "type": "string"
+                                },
+                                "path": {
+                                    "type": "string"
+                                },
+                                "sensitive": {
+                                    "type": "boolean"
+                                },
+                                "uses": {
+                                    "type": "string"
+                                },
+                                "value": {
+                                    "type": "string"
+                                },
+                                "version": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "path",
+                                "value",
+                                "version",
+                                "origin",
+                                "attribution",
+                                "uses"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "groups": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "uid": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "version",
+                    "fields"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "prep": {
+            "additionalProperties": false,
+            "properties": {
+                "calendars": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "at": {
+                                "type": "string"
+                            },
+                            "daysBefore": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "due": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "group": {
+                                "type": "string"
+                            },
+                            "id": {
+                                "type": "string"
+                            },
+                            "order": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "packed": {
+                                "type": "integer"
+                            },
+                            "packing": {
+                                "type": "boolean"
+                            },
+                            "quantity": {
+                                "type": "integer"
+                            },
+                            "title": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "title"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
+                },
+                "reviewed": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "rules": {}
+            },
+            "required": [],
+            "type": "object"
+        },
+        "startDate": {
+            "type": "string"
+        },
+        "startTime": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "stay": {
+            "anyOf": [
+                {
+                    "type": "integer"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "walk": {
+            "anyOf": [
+                {
+                    "type": "integer"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "walking": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "name",
+        "startDate",
+        "endDate",
+        "defaultZone",
+        "budgetBasis",
+        "currency",
+        "budgetMinor",
+        "members",
+        "cities",
+        "mode",
+        "startTime",
+        "stay",
+        "walk",
+        "walking",
+        "prep",
+        "places",
+        "categories"
+    ],
+    "type": "object"
+}

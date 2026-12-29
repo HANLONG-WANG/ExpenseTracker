@@ -1,0 +1,1 @@
+{"catalogDigest":"3d03a44fce8909d19e6c7c312118b125ff21cd65c3573b61e932cb23a61799dd","commands":[],"format":"yohaku.capabilities","limits":{"steps":500,"targets":5000},"localOnly":["trip.purge","trip.publish","trip.send","permission.grant","calendar.write","navigation.start","purchase","payment.execute","backup.restore","cloud.credentials"],"profile":"travel-v1","version":1}

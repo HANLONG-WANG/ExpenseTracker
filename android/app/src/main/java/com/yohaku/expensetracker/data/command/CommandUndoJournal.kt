@@ -477,8 +477,19 @@ internal class CommandUndoJournal(private val ledger:LedgerRepository,private va
 
     /** Called only by local.restoreExecution, after whole-batch conflict checks in the same outer
      * transaction. UPDATE preserves original rows; DELETE is restricted to recorded null-before rows. */
-    suspend fun restore(run:CommandRun):Set<String> {
-        val record=migratedRecord(requireNotNull(run.undoRecord))
+    internal fun travelMoneySnapshot():Map<String,Pair<String,JsonObject>> = buildMap {
+        for(table in moneyTables)for(row in readRows(table))put(identity(table,row),table to row)
+    }
+    internal suspend fun restoreTravelMoney(rows:List<UndoRowChange>){
+        require(rows.all{it.table in moneyTables&&it.key.keys==tables.getValue(it.table).primary.toSet()&&
+            it.after.keys==tables.getValue(it.table).columns.toSet()&&
+            (it.before==null||it.before.keys==it.after.keys&&key(it.table,it.before)==it.key)})
+        val record=UndoRecord(emptyList(),emptyList(),emptyList(),rows,version=3,databaseVersion=com.yohaku.expensetracker.data.db.DATABASE_VERSION)
+        require(conflicts(record).isEmpty()){"费用关系已改变 / 費用の関連付けが変更されました"}
+        restoreRecord(record)
+    }
+    suspend fun restore(run:CommandRun):Set<String> = restoreRecord(migratedRecord(requireNotNull(run.undoRecord)))
+    private suspend fun restoreRecord(record:UndoRecord):Set<String> {
         check(record.version in 2..3)
         val rows=record.rows
         for(change in rows) {

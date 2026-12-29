@@ -59,6 +59,7 @@ internal fun LedgerRepository.purgeWholeBook(bookId:String) {
     val sql=db.openHelper.writableDatabase
     check(sql.inTransaction())
     sql.execSQL("PRAGMA defer_foreign_keys=ON")
+    sql.execSQL("DELETE FROM cloud_acks WHERE localId IN (SELECT localId FROM cloud_tasks WHERE bookId=?)",arrayOf(bookId))
     // Travel owns the links. Ledger records and shared blobs are deleted only with the whole book.
     sql.execSQL("DELETE FROM trip WHERE bookId=?",arrayOf(bookId))
     sql.execSQL("DELETE FROM travel_asset WHERE bookId=?",arrayOf(bookId))

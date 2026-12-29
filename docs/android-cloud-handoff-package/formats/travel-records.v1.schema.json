@@ -1,0 +1,60 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "format": {
+            "type": "string"
+        },
+        "records": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "currency": {
+                        "enum": [
+                            "JPY",
+                            "CNY",
+                            "USD",
+                            "THB",
+                            "SGD",
+                            "IDR",
+                            "MYR",
+                            "PHP",
+                            "VND"
+                        ],
+                        "type": "string"
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "minor": {
+                        "type": "integer"
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "id",
+                    "date",
+                    "currency",
+                    "minor",
+                    "revision"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "scope": {
+            "type": "string"
+        },
+        "version": {
+            "type": "integer"
+        }
+    },
+    "required": [
+        "records"
+    ],
+    "type": "object"
+}

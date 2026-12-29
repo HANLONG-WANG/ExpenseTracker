@@ -96,6 +96,7 @@ import kotlin.math.roundToInt
         }
         YListRow(word("旅行照片","旅の写真"),Modifier.testTag("review-photos"),value=photos.size.toString(),onClick={show("album")})
         Row(Modifier.horizontalScroll(rememberScrollState())){photos.take(5).forEach{photo->Photo(vm,photo){show("photo",photo.id)}}}
+        YLink(word("分享回顾","振り返りを共有"),{show("product","review")})
         YButton(word("复制旅行","旅をコピー"),{show("copy")},Modifier.testTag("review-copy"),primary=true)
     }
 }
@@ -211,6 +212,7 @@ import kotlin.math.roundToInt
         TravelChoice(word("地点","場所"),place.orEmpty(),listOf("" to word("不指定","指定なし"))+scopedPlaces("",place).map{it.place.id to it.fields.name}){place=it.opt()}
         YToggle(word("用作封面","カバーに設定"),cover,{cover=it})
         YButton(word("保存","保存"),{vm.execute(close){vm.travel.photo(t,a,d,place,cover)}},primary=true)
+        YLink(word("导出图文","画像を書き出す"),{show("product","photo:"+a.id)})
         if(a.origin=="MATERIAL")YLink(word("导出原图（含元数据）","元の写真を保存（メタデータを含む）"),{export.launch(a.originalName)})
         YLink(word("移除照片","写真を削除"),{delete=true},danger=true)
     }

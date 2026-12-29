@@ -115,9 +115,10 @@ internal val LocalDismissFieldCalendar=staticCompositionLocalOf<()->Unit>{ {} }
     val textHeight=with(LocalDensity.current){textLine.sp.toDp()*maxOf(minLines,lines)}
     val frame=if(objects)Modifier.background(if(emphasizeAmount)Color(0xfff1e0ba) else Color(0xfff7efdf),RoundedCornerShape(if(emphasizeAmount)17.dp else 13.dp)).border(1.dp,Color(0xffe7d7bc),RoundedCornerShape(if(emphasizeAmount)17.dp else 13.dp)) else Modifier.drawBehind{
         if(journal && minLines>1){
-            val step=textLine.sp.toPx()
-            var y=12.dp.toPx()+step
-            while(y<this.size.height){drawLine(t.line,Offset(0f,y),Offset(this.size.width,y),.75.dp.toPx());y+=step}
+            // Mark the writing margin instead of drawing through fallback glyphs at large scales.
+            drawRect(t.bg)
+            val x=(-4).dp.toPx()
+            drawLine(t.line,Offset(x,0f),Offset(x,this.size.height),.75.dp.toPx())
         }
         val stroke=if(journal&&emphasizeAmount)2.dp.toPx() else 1.dp.toPx()
         drawLine(if(journal)t.accent else t.ink,Offset(0f,this.size.height-stroke/2),Offset(this.size.width,this.size.height-stroke/2),stroke)

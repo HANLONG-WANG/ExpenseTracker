@@ -38,6 +38,8 @@ def check_sources(files,allowed):
    check(data)
 def main():
  ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--config',type=Path,required=True);ap.add_argument('--state',type=Path,required=True);ap.add_argument('--type',choices=['receipt','statement','general']);ap.add_argument('--title');ap.add_argument('--files',type=Path,nargs='*');ap.add_argument('--download',type=Path);a=ap.parse_args()
+ if any(f.suffix.lower() in {'.yohaku-trip','.yohaku'} or f.name.startswith('yohaku-travel-') for f in (a.files or [])):
+  raise ValueError('旧版冒烟脚本不发送旅行文件或完整备份。请用 travel-v1 的隔离契约检查。')
  cfg=json.loads(a.config.read_text());base=cfg.get('baseUrl','').rstrip('/')
  if base!=ORIGIN or cfg.get('apiVersion')!=1:raise ValueError('配置需指向交接文档的HTTPS站点且apiVersion=1')
  auth={'OAI-Sites-Authorization':'Bearer '+cfg['platformAccessToken'],'Authorization':'Bearer '+cfg['deviceToken']}

@@ -110,6 +110,125 @@
       }
     },
     {
+      "name": "revise_travel_package",
+      "description": "按 uid 新增、移动、排序、移除授权站点或更换获准地点，修改相邻交通与计划估价。before 指同日后继，null 指日尾。route 引用 from/to 和路段 uid，estimate 的 uid 为报价对象，price 为原币最小单位。仅修改时间请省略 title。原样返回标题保留手机原名，勿反推匿名内容。仅生成待审完整包。answer 须照抄封存身份，artifacts 由服务生成。",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "changes",
+          "answer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "object"
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "required": [
+                "uid"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "uid": {
+                  "type": "string"
+                },
+                "op": {
+                  "enum": [
+                    "edit",
+                    "add",
+                    "remove",
+                    "route",
+                    "estimate"
+                  ]
+                },
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "time": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "date": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "place": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "revision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "mode": {
+                  "enum": [
+                    "TRANSIT",
+                    "WALK",
+                    "TRAIN",
+                    "BUS",
+                    "CAR",
+                    "TAXI",
+                    "BIKE",
+                    "SHIP"
+                  ]
+                },
+                "price": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "minor",
+                    "currency"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "minor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "publish_analysis_result",
       "description": "检查结果并获得用户发布授权后标记可领取。仅允许当前输入版本且无校验错误的结果；不代表手机已导入。",
       "inputSchema": {

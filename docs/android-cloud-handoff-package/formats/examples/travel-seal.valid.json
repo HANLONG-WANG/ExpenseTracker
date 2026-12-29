@@ -1,0 +1,15 @@
+{
+    "files": [
+        {
+            "bytes": 9,
+            "fileId": "f",
+            "name": "ticket.png",
+            "role": "input",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+    ],
+    "inputRevision": 6,
+    "inputSetHash": "8e1657ac62f010c0e52bb976d63b3ab197d5415deff31998aaebf929fbf51569",
+    "submissionId": "submission",
+    "taskId": "task"
+}

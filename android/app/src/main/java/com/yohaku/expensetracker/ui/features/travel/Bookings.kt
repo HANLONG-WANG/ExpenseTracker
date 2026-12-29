@@ -118,6 +118,9 @@ import android.net.Uri
                 YText(o.reference,13,Modifier.weight(1f).padding(horizontal=10.dp),number=true)
             Flag(paymentLabel(c),false)
         }
+        Fold(travelText(R.string.travel_import)){
+            ImportControls(vm,t.target().copy(kind="ORDER",date=o.date,order=o.id))
+        }
         PrepLinks(o.id)
         if(o.segments.isEmpty()){
             ReservationCard(o,c.takeIf{o.stay!=null})

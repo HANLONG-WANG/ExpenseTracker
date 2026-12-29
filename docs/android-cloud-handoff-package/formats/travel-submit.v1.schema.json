@@ -1,0 +1,58 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "expectedFiles": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "bytes": {
+                        "type": "integer"
+                    },
+                    "fileId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "fileId",
+                    "name",
+                    "bytes",
+                    "sha256"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "expectedInputRevision": {
+            "type": "integer"
+        },
+        "previousSubmissionId": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "submissionId": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "submissionId",
+        "previousSubmissionId",
+        "expectedInputRevision",
+        "expectedFiles"
+    ],
+    "type": "object"
+}

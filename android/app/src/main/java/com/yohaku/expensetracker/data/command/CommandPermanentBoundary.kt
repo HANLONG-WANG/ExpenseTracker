@@ -61,3 +61,7 @@ internal val permanentAlternatives=linkedMapOf(
     "any.permanentDelete" to "使用归档、停用或移入回收站；无替代功能时在手机界面处理 / アーカイブ・停止・ごみ箱を使用し、代替がない操作は端末で行ってください"
 )
 internal fun permanentAlternative(name:String)="永久删除不能由云端办理 / クラウドから完全削除はできません。"+permanentAlternatives.getValue(name)
+
+// Profile-specific: never change the ordinary command digest or widen old tasks.
+internal val travelLocalOnly=listOf("trip.purge","trip.publish","trip.send","permission.grant","calendar.write",
+    "navigation.start","purchase","payment.execute","backup.restore","cloud.credentials")

@@ -217,6 +217,7 @@ import kotlinx.coroutines.launch
     }
     val busy by vm.busy.collectAsStateWithLifecycle()
     ActivityDraftSheet(label(date),f.changed(),busy,close){
+        YLink(word("分享当天","この日を共有"),{show("product","day:"+date)})
         FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             YLink(travelText(R.string.travel_weather),{show("weather")})
             YLink(travelText(R.string.travel_check_conflicts),{show("times")})
@@ -314,6 +315,7 @@ import kotlinx.coroutines.launch
     val cost=priceFields(p.costs.find{it.target==old?.id})
     val busy by vm.busy.collectAsStateWithLifecycle()
     TravelDraft(travelText(R.string.travel_move),f.changed() or cost.changed(),busy,close){
+        ImportControls(vm,t.target().copy(date=date,kind="ROUTE",from=a.id,to=b.id))
         p.costs.find{it.target==old?.id}?.let{ProjectRow(it)}
         TravelSection("01",label(date))
         val origin=place(a.endpoint)?.fields?.name?:a.title

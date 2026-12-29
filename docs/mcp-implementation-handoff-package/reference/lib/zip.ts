@@ -19,3 +19,34 @@ export async function zipManifest(bucket:R2Bucket,key:string,size:number):Promis
   const compressed=dv.getUint32(p+20,true),plain=dv.getUint32(p+24,true),local=dv.getUint32(p+42,true),method=dv.getUint16(p+10,true);if(compressed>2_000_000||plain>2_000_000||(dv.getUint16(p+8,true)&1))throw Error('manifest 太大或已加密');const lh=await read(local,30);const lv=new DataView(lh.buffer);if(lv.getUint32(0,true)!==0x04034b50)throw Error('ZIP 文件头无效');const data=await read(local+30+lv.getUint16(26,true)+lv.getUint16(28,true),compressed);const output=method===0?data:method===8?inflateRawSync(data,{maxOutputLength:2_000_000}):null;if(!output)throw Error('ZIP 压缩格式不支持');return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(output));
  }p+=46+n+extra+comment;}return null;
 }
+
+// Single-volume ZIP32 only. Resolve names through the central directory, never a filesystem.
+export function tripEntries(input:Uint8Array){
+ const view=new DataView(input.buffer,input.byteOffset,input.length);
+ const u16=(p:number)=>view.getUint16(p,true),u32=(p:number)=>view.getUint32(p,true);
+ const end=input.length-22,decode=new TextDecoder('utf-8',{fatal:true});
+ if(end<0||u32(end)!==0x06054b50||u16(end+20)||u32(end+4)||u16(end+8)!==u16(end+10)||u16(end+10)>2049)throw Error('不支持的 ZIP 目录');
+ const start=u32(end+16);
+ if(start+u32(end+12)!==end)throw Error('ZIP 目录长度不符');
+ const out=new Map<string,Uint8Array>();
+ let pos=start,total=0,prior=0;
+ for(let i=0;i<u16(end+10);i++){
+  if(u32(pos)!==0x02014b50||(u16(pos+8)&1)||(u32(pos+38)>>>28)===10)throw Error('ZIP 加密、链接或目录无效');
+  const name=decode.decode(input.subarray(pos+46,pos+46+u16(pos+28)));
+  const offset=u32(pos+42),method=u16(pos+10),size=u32(pos+24),length=u32(pos+20);
+  if(!/^(?:(?:manifest|trip|assets)\.json|versions\/[\w:-]{1,180}\.json|parts\/[a-f0-9]{64}\.json|blobs\/[a-f0-9]{64})$/.test(name)||out.has(name))throw Error('未知或重复旅行条目');
+  if(u32(offset)!==0x04034b50||u16(offset+8)!==method||offset<prior||decode.decode(input.subarray(offset+30,offset+30+u16(offset+26)))!==name)throw Error('本地文件头不符');
+  const from=offset+30+u16(offset+26)+u16(offset+28);
+  prior=from+length; total+=size;
+  if(prior>start||total>24_000_000||size===0||![0,8].includes(method))throw Error('旅行包超过处理上限');
+  const raw=input.subarray(from,prior);
+  const bytes=method===0?raw:inflateRawSync(raw,{maxOutputLength:size});
+  let crc=0xffffffff;
+  for(const b of bytes)crc=table[(crc^b)&255]^(crc>>>8);
+  if(bytes.length!==size||((crc^0xffffffff)>>>0)!==u32(pos+16))throw Error('旅行条目损坏');
+  out.set(name,bytes);
+  pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32);
+ }
+ if(pos!==end||!out.has('manifest.json'))throw Error('旅行清单不完整');
+ return out;
+}

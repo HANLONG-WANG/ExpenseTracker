@@ -105,6 +105,9 @@ class TravelRepository(internal val ledger:LedgerRepository) {
                         m.save(r.copy(target=null,method=if(reset)"AUTO"else r.method,
                             assigned=if(reset)null else r.assigned,revision=r.revision+1))
                     }
+                    val target=review.current!!.trip.tripUuid
+                    db.exchangeDao().purge(b,target)
+                    db.exchangeDao().jobs(b,target).forEach{db.cloudDao().deleteAcks(it);db.cloudDao().deleteTask(it)}
                     dao.purge(b,a)
                     ledger.reconcileEvents(b,removed)
                 }

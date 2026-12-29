@@ -28,7 +28,8 @@ data class RestoreLayout(val database:File,val attachments:File,val preferences:
     val targets get()=linkedMapOf(
         "yohaku.db" to database,"yohaku.db-wal" to File(database.path+"-wal"),
         "yohaku.db-shm" to File(database.path+"-shm"),"yohaku.db-journal" to File(database.path+"-journal"),
-        "travel-epoch" to File(journal.parentFile,"travel-epoch"),"attachments" to attachments,"travel-inbox" to File(attachments.parentFile,"travel-inbox"),"app.preferences_pb" to preferences
+        "travel-epoch" to File(journal.parentFile,"travel-epoch"),"attachments" to attachments,"travel-inbox" to File(attachments.parentFile,"travel-inbox"),
+        "travel-drafts" to File(attachments.parentFile,"travel-drafts"),"app.preferences_pb" to preferences
     )
 }
 object RestoreFiles {

@@ -1,12 +1,41 @@
 package com.yohaku.expensetracker.data.travel
 
 import com.yohaku.expensetracker.data.db.YohakuDatabase
+import com.yohaku.expensetracker.data.cloud.*
+import com.yohaku.expensetracker.data.command.*
 import com.yohaku.expensetracker.domain.travel.*
 import kotlinx.coroutines.flow.first
 
 internal suspend fun YohakuDatabase.verifyTravel() {
     val dao=travelDao()
     for(book in dao().books().first()) {
+        for(row in exchangeDao().history(book.id).first()){
+            if(row.state=="EXPORTED")readCommandDocument<ExportBaseline>(row.payload)
+            else if(row.state=="PURGED")require(row.payload.isEmpty()&&row.title.isEmpty())
+            else{
+                require(row.state in setOf("APPLIED","UNDONE"))
+                if(row.state=="APPLIED")row.batch() else require(row.payload.isEmpty())
+                if(row.state=="APPLIED"&&row.mode!="LIBRARY")require(dao.trip(book.id,row.activity)?.tripUuid==row.target)
+            }
+        }
+        for(job in cloudDao().tasks(book.id).first().filter{it.task.purpose=="travel"}){
+            val id=job.task.localId
+            val submission=requireNotNull(exchangeDao().latest(id))
+            val c=submission.auth().context
+            require(c.digestValue()==c.contextDigest&&c.book_id==book.id&&c.trip?.tripUuid==submission.target)
+            if(submission.status=="SUBMITTED"){
+                val seal=commandJson.decodeFromString<TravelSeal>(requireNotNull(submission.sealed))
+                require(seal.inputSetHash==submission.inputHash&&seal.inputRevision==submission.revision)
+                val files=job.transfers.map{TravelFileIdentity(requireNotNull(it.fileId),it.name,it.size,it.sha256)}.sortedBy{it.fileId}
+                seal.validate(SealRequest(submission.submissionId,submission.previous,seal.inputRevision,files),requireNotNull(job.task.taskId))
+            }
+            for(receipt in exchangeDao().results(id).first()){
+                val result=receipt.answer()
+                require(result.plan_id==receipt.planId&&result.book_id==book.id&&result.submissionId==receipt.submissionId&&
+                    receipt.sha==com.yohaku.expensetracker.data.command.sha256(readCommandJson(receipt.data)))
+                receipt.selection()
+            }
+        }
         dao.cities(book.id).first().forEach { it.validate() }
         dao.templates(book.id).first().forEach{row->row.items().forEach{it.validate();require(!it.done && it.due==null && it.order==null)}}
         for(root in dao.observeTrips(book.id).first()) {

@@ -1,0 +1,2672 @@
+{
+    "$defs": {
+        "alternative.apply": {
+            "additionalProperties": false,
+            "properties": {
+                "dates": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "dates"
+            ],
+            "type": "object"
+        },
+        "alternative.save": {
+            "additionalProperties": false,
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "type": "object"
+        },
+        "booking.attach": {
+            "additionalProperties": false,
+            "properties": {
+                "order": {
+                    "type": "string"
+                },
+                "sourceUid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "order",
+                "sourceUid"
+            ],
+            "type": "object"
+        },
+        "booking.save": {
+            "additionalProperties": false,
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "cancelBy": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "date": {
+                                    "type": "string"
+                                },
+                                "offset": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "date",
+                                "time",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "end": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "date": {
+                                    "type": "string"
+                                },
+                                "offset": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "date",
+                                "time",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "note": {
+                    "type": "string"
+                },
+                "place": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "place"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "reference": {
+                    "type": "string"
+                },
+                "room": {
+                    "type": "string"
+                },
+                "segments": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "arrive": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            "checkInOpens": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "depart": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            "destination": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "destinationRev": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "details": {},
+                            "from": {
+                                "type": "string"
+                            },
+                            "id": {
+                                "type": "string"
+                            },
+                            "meet": {
+                                "anyOf": [
+                                    {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "date": {
+                                                "type": "string"
+                                            },
+                                            "offset": {
+                                                "anyOf": [
+                                                    {
+                                                        "type": "integer"
+                                                    },
+                                                    {
+                                                        "type": "null"
+                                                    }
+                                                ]
+                                            },
+                                            "time": {
+                                                "type": "string"
+                                            },
+                                            "zone": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "date",
+                                            "time",
+                                            "zone"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "mode": {
+                                "enum": [
+                                    "FLIGHT",
+                                    "SHINKANSEN",
+                                    "EXPRESS",
+                                    "TRAIN",
+                                    "BUS",
+                                    "NIGHT",
+                                    "METRO",
+                                    "TRAM",
+                                    "LOCAL",
+                                    "RENTAL",
+                                    "DRIVE",
+                                    "SHIP",
+                                    "TAXI"
+                                ],
+                                "type": "string"
+                            },
+                            "operator": {
+                                "type": "string"
+                            },
+                            "origin": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "originRev": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "replaces": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "seats": {},
+                            "state": {
+                                "anyOf": [
+                                    {
+                                        "type": "string"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "to": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "mode",
+                            "from",
+                            "to",
+                            "depart",
+                            "arrive"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
+                },
+                "sourceUid": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "start": {
+                    "additionalProperties": false,
+                    "properties": {
+                        "date": {
+                            "type": "string"
+                        },
+                        "offset": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "time": {
+                            "type": "string"
+                        },
+                        "zone": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "date",
+                        "time",
+                        "zone"
+                    ],
+                    "type": "object"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "title",
+                "type",
+                "start"
+            ],
+            "type": "object"
+        },
+        "checkItem.complete": {
+            "additionalProperties": false,
+            "properties": {
+                "packed": {
+                    "type": "integer"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "packed"
+            ],
+            "type": "object"
+        },
+        "checkItem.save": {
+            "additionalProperties": false,
+            "properties": {
+                "due": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "date": {
+                                    "type": "string"
+                                },
+                                "offset": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "date",
+                                "time",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "group": {
+                    "type": "string"
+                },
+                "order": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "booking"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "packing": {
+                    "type": "boolean"
+                },
+                "quantity": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "title"
+            ],
+            "type": "object"
+        },
+        "companion.save": {
+            "additionalProperties": false,
+            "properties": {
+                "amount": {
+                    "additionalProperties": false,
+                    "properties": {
+                        "currency": {
+                            "enum": [
+                                "JPY",
+                                "CNY",
+                                "USD",
+                                "THB",
+                                "SGD",
+                                "IDR",
+                                "MYR",
+                                "PHP",
+                                "VND"
+                            ],
+                            "type": "string"
+                        },
+                        "minor": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "minor",
+                        "currency"
+                    ],
+                    "type": "object"
+                },
+                "baseMinor": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "date": {
+                    "type": "string"
+                },
+                "payer": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "payer",
+                "title",
+                "date",
+                "amount",
+                "baseMinor"
+            ],
+            "type": "object"
+        },
+        "day.exchange": {
+            "additionalProperties": false,
+            "properties": {
+                "first": {
+                    "type": "string"
+                },
+                "second": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "first",
+                "second"
+            ],
+            "type": "object"
+        },
+        "fund.link": {
+            "additionalProperties": false,
+            "properties": {
+                "portion": {
+                    "type": "string"
+                },
+                "reserve": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "portion",
+                "reserve"
+            ],
+            "type": "object"
+        },
+        "member.save": {
+            "additionalProperties": false,
+            "properties": {
+                "guests": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "guests"
+            ],
+            "type": "object"
+        },
+        "node.move": {
+            "additionalProperties": false,
+            "properties": {
+                "before": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "date": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "date"
+            ],
+            "type": "object"
+        },
+        "node.save": {
+            "additionalProperties": false,
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "dayNumber": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "fixed": {
+                    "type": "boolean"
+                },
+                "minutes": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "place": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "place"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "time": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                },
+                "uid": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "zone": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "title",
+                "date"
+            ],
+            "type": "object"
+        },
+        "node.unplace": {
+            "additionalProperties": false,
+            "properties": {
+                "before": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "date": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "date"
+            ],
+            "type": "object"
+        },
+        "payment.link": {
+            "additionalProperties": false,
+            "properties": {
+                "event": {
+                    "type": "string"
+                },
+                "order": {
+                    "type": "integer"
+                },
+                "original": {
+                    "type": "integer"
+                },
+                "portion": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "event",
+                "portion",
+                "original",
+                "order"
+            ],
+            "type": "object"
+        },
+        "payment.unlink": {
+            "additionalProperties": false,
+            "properties": {
+                "event": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "event"
+            ],
+            "type": "object"
+        },
+        "place.save": {
+            "additionalProperties": false,
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "type": "object"
+        },
+        "refund.allocate": {
+            "additionalProperties": false,
+            "properties": {
+                "event": {
+                    "type": "string"
+                },
+                "refund": {
+                    "type": "string"
+                },
+                "shares": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "member": {
+                                "type": "string"
+                            },
+                            "minor": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "member",
+                            "minor"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
+                }
+            },
+            "required": [
+                "event",
+                "refund"
+            ],
+            "type": "object"
+        },
+        "reminder.save": {
+            "additionalProperties": false,
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "minutes": {
+                    "type": "integer"
+                },
+                "target": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "booking"
+                }
+            },
+            "required": [
+                "target",
+                "minutes"
+            ],
+            "type": "object"
+        },
+        "route.save": {
+            "additionalProperties": false,
+            "properties": {
+                "arrive": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "date": {
+                                    "type": "string"
+                                },
+                                "offset": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "date",
+                                "time",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "depart": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "date": {
+                                    "type": "string"
+                                },
+                                "offset": {
+                                    "anyOf": [
+                                        {
+                                            "type": "integer"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "time": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "date",
+                                "time",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "fare": {
+                    "anyOf": [
+                        {
+                            "additionalProperties": false,
+                            "properties": {
+                                "currency": {
+                                    "enum": [
+                                        "JPY",
+                                        "CNY",
+                                        "USD",
+                                        "THB",
+                                        "SGD",
+                                        "IDR",
+                                        "MYR",
+                                        "PHP",
+                                        "VND"
+                                    ],
+                                    "type": "string"
+                                },
+                                "minor": {
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "minor",
+                                "currency"
+                            ],
+                            "type": "object"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "fareKind": {
+                    "type": "string"
+                },
+                "from": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "node"
+                },
+                "group": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "minutes": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "to": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "node"
+                },
+                "transfers": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "wait": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "from",
+                "to",
+                "mode",
+                "summary"
+            ],
+            "type": "object"
+        },
+        "route.select": {
+            "additionalProperties": false,
+            "properties": {
+                "route": {
+                    "additionalProperties": false,
+                    "properties": {
+                        "output": {
+                            "type": "string"
+                        },
+                        "ref": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "ref",
+                        "output"
+                    ],
+                    "type": "object"
+                }
+            },
+            "required": [
+                "route"
+            ],
+            "type": "object"
+        },
+        "stepReference": {
+            "additionalProperties": false,
+            "properties": {
+                "output": {
+                    "type": "string"
+                },
+                "ref": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ref",
+                "output"
+            ],
+            "type": "object"
+        },
+        "ticket.save": {
+            "additionalProperties": false,
+            "properties": {
+                "order": {
+                    "anyOf": [
+                        {
+                            "minLength": 1,
+                            "type": "string"
+                        },
+                        {
+                            "$ref": "#/$defs/stepReference"
+                        }
+                    ],
+                    "x-reference-type": "booking"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "sourceUid": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "title",
+                "order"
+            ],
+            "type": "object"
+        },
+        "trip.create": {
+            "additionalProperties": false,
+            "properties": {
+                "basis": {
+                    "type": "string"
+                },
+                "budgetMinor": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "cities": {
+                    "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "country": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "region": {
+                                "type": "string"
+                            },
+                            "uid": {
+                                "type": "string"
+                            },
+                            "zone": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "uid",
+                            "name",
+                            "country",
+                            "region",
+                            "zone"
+                        ],
+                        "type": "object"
+                    },
+                    "type": "array"
+                },
+                "endDate": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "people": {
+                    "type": "integer"
+                },
+                "startDate": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "zone": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name",
+                "startDate",
+                "endDate",
+                "zone"
+            ],
+            "type": "object"
+        },
+        "trip.reschedule": {
+            "additionalProperties": false,
+            "properties": {
+                "endDate": {
+                    "type": "string"
+                },
+                "shift": {
+                    "type": "boolean"
+                },
+                "startDate": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "startDate",
+                "endDate"
+            ],
+            "type": "object"
+        },
+        "trip.setEnabled": {
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "enabled"
+            ],
+            "type": "object"
+        },
+        "trip.settings": {
+            "additionalProperties": false,
+            "properties": {
+                "basis": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "startTime": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "walkLimit": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "basis",
+                "mode"
+            ],
+            "type": "object"
+        },
+        "tripCost.save": {
+            "additionalProperties": false,
+            "properties": {
+                "amount": {
+                    "additionalProperties": false,
+                    "properties": {
+                        "currency": {
+                            "enum": [
+                                "JPY",
+                                "CNY",
+                                "USD",
+                                "THB",
+                                "SGD",
+                                "IDR",
+                                "MYR",
+                                "PHP",
+                                "VND"
+                            ],
+                            "type": "string"
+                        },
+                        "minor": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "minor",
+                        "currency"
+                    ],
+                    "type": "object"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "perPerson": {
+                    "type": "boolean"
+                },
+                "target": {
+                    "anyOf": [
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "node"
+                        },
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "booking"
+                        },
+                        {
+                            "anyOf": [
+                                {
+                                    "minLength": 1,
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/$defs/stepReference"
+                                }
+                            ],
+                            "x-reference-type": "move"
+                        }
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "target",
+                "amount",
+                "title"
+            ],
+            "type": "object"
+        },
+        "tripDay.save": {
+            "additionalProperties": false,
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "dayNumber": {
+                    "anyOf": [
+                        {
+                            "type": "integer"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "start": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                },
+                "zone": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "date",
+                "title"
+            ],
+            "type": "object"
+        },
+        "version.restore": {
+            "additionalProperties": false,
+            "properties": {
+                "dates": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "dates"
+            ],
+            "type": "object"
+        },
+        "version.save": {
+            "additionalProperties": false,
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "type": "object"
+        },
+        "visit.set": {
+            "additionalProperties": false,
+            "properties": {
+                "arrival": {
+                    "additionalProperties": false,
+                    "properties": {
+                        "date": {
+                            "type": "string"
+                        },
+                        "offset": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "time": {
+                            "type": "string"
+                        },
+                        "zone": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "date",
+                        "time",
+                        "zone"
+                    ],
+                    "type": "object"
+                },
+                "uid": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "uid",
+                "arrival"
+            ],
+            "type": "object"
+        }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Step IDs must be unique; references must target earlier steps and a declared output whose type matches x-reference-type (protocol: 引用与金额). Copy book_id and both digests unchanged from this task's attachments (protocol: 只看附件时的填写顺序); structural validation does not replace phone preview/confirmation (protocol: 确认与一致性).",
+    "properties": {
+        "book_id": {
+            "type": "string"
+        },
+        "catalog_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+        },
+        "context_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+        },
+        "format": {
+            "const": "yohaku.command-plan"
+        },
+        "message": {
+            "type": "string"
+        },
+        "plan_id": {
+            "format": "uuid",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+        },
+        "questions": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "steps": {
+            "items": {
+                "oneOf": [
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "trip.setEnabled"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/trip.setEnabled"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "trip.reschedule"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/trip.reschedule"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "trip.settings"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/trip.settings"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "member.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/member.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "visit.set"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/visit.set"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "checkItem.complete"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/checkItem.complete"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "version.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/version.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "alternative.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/alternative.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "version.restore"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/version.restore"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "alternative.apply"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/alternative.apply"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "payment.link"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/payment.link"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "payment.unlink"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/payment.unlink"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "refund.allocate"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/refund.allocate"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "companion.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/companion.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "fund.link"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/fund.link"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "node.move"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/node.move"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "node.unplace"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/node.unplace"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "day.exchange"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/day.exchange"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "trip.create"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/trip.create"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "place.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/place.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "tripDay.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/tripDay.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "node.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/node.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "booking.attach"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/booking.attach"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "booking.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/booking.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "route.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/route.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "route.select"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/route.select"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "tripCost.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/tripCost.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "checkItem.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/checkItem.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "reminder.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/reminder.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    },
+                    {
+                        "additionalProperties": false,
+                        "properties": {
+                            "command": {
+                                "const": "ticket.save"
+                            },
+                            "command_version": {
+                                "const": 1
+                            },
+                            "depends_on": {
+                                "items": {
+                                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "uniqueItems": true
+                            },
+                            "evidence": {
+                                "type": "null"
+                            },
+                            "id": {
+                                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                                "type": "string"
+                            },
+                            "input": {
+                                "$ref": "#/$defs/ticket.save"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "command",
+                            "command_version",
+                            "input"
+                        ],
+                        "type": "object"
+                    }
+                ]
+            },
+            "maxItems": 500,
+            "type": "array"
+        },
+        "version": {
+            "const": 1
+        }
+    },
+    "required": [
+        "format",
+        "version",
+        "plan_id",
+        "book_id",
+        "catalog_digest",
+        "context_digest"
+    ],
+    "title": "yohaku.command-plan v1",
+    "type": "object"
+}

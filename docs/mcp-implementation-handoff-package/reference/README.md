@@ -48,7 +48,7 @@ Authorization: Bearer <deviceToken>
 
 ## 开发与发布
 
-本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。24 项检查包含上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
+本交接包的离线检查入口是从包目录执行 `node contract-test.mjs`（在 reference 目录则执行 `node ../contract-test.mjs`），使用 Node.js 22.13 以上且支持 node:sqlite、stripTypeScriptTypes 的版本。26 项检查包含旅行封存、补件与原生包往返、上传日志失败时的事务回滚与重试、提交后不依赖额外读取、状态冲突时的对象清理。以下 scripts、构建与验收记录路径属于完整网站，不随本参考快照提供；离线检查不代表已部署本次修复。
 
 保留 Sites Vinext 集成。依照 Sites 技能使用 `install-dependencies.mjs`、`build-site.mjs` 和 `site-workflow.mjs`。`npm run db:generate` 生成 D1 迁移，托管发布应用迁移。`.openai/hosting.json` 的 `DB` / `BUCKET` 由 Sites 配置。环境密钥 `SITES_SERVICE_ACCESS_TOKEN` 在 Sites 服务端配置，不进入源码和前端静态包。
 
@@ -107,3 +107,15 @@ MCP 同一认证端点提供 events/list、events/subscribe、events/unsubscribe
 沿用 HTTP 和文件协议 v1。GET /api/v1/types 在 receipt、statement、general 下分别返回 currencies 数组。办理和月评使用 general。手机按任务类型取双方交集，以 context.currencies 固定本次任务的范围。站点或旧任务没有声明时仅用 JPY、CNY、USD。显式空集不支持任何币种。重试和补件沿用原范围，不得默默扩大。以手机任务附带的能力和输入 schema 为准。
 JPY、VND 使用整数，CNY、USD、THB、SGD、IDR、MYR、PHP 的文件金额使用两位小数。命令 minor 及月评汇总仍按最小单位给整数。建任务及上传前检查手机生成的全部业务字段，包括每个小票分包的原币和入账币、流水目标及标识文件、账本结构、所选 records 及月评的各账户。流水标识只需目标账户。能力枚举、商户名、备注与用户提供的图文不作账务金额扫描。无法表达时保留本机资料并提示具体币种，不改写金额。
 参考服务在提交任务时检查结构化资料，MCP 详情与分析包按本次范围提供小票和流水结果 schema，提交结果和发布均复核。旅行资料仍留在本机，未增加旅行办理工具。上线前另验实际站点返回的能力和旧任务往返。
+
+
+## 旅行办理增补（2026-12-29，未部署）
+
+- 在原工程对照迁移 0002_travel.sql。新增封存输入、分片会话、私有对象、回件关联与回执，保留旧表。移动路由为 app/api/v1/[...path]/route.ts 的参考分发函数，仅补交接范围。合入原站时保留原有设备管理与普通任务回执。平台身份必须由受信网关提供。
+- types 同步 travel-v1，默认 noCharge=false。仅在真实免费额度、存储传输与人工办理授权核实后才可配置。通用文本任务与旅行专用流程隔离。旅行输入按 expectedFiles 和当前 inputRevision 条件封存，补件传新的 submissionId 与 previousSubmissionId。分析包中 travelSeal 来自当前封存。
+- ANSWER / PLAN 用 submit_analysis_result。PACKAGE 用 revise_travel_package 按 uid 增删、移动、排序与更换已授权地点，调整相邻路段及未付估价，或经工作台授权 POST tasks/{id}/travel-results 声明 TRIP 与 CHANGES、GET 同路径下的 {uploadId} 查询、POST {uploadId}/{artifactId}/{index} 带原始二进制、X-Part-Offset、Content-Length 与 X-Content-SHA256，最后 POST {uploadId}/complete。只允许原 owner 和当前封存修订。最大 96 片，每片至多 1,000,000 B，整包及展开合计上限 24,000,000 B，说明至多 2,000,000 B。过期上传在开始新会话时清理。完成后仍需独立核对并发布领取。
+- 运行上级目录 contract-test.mjs。travel-contract.mjs 仅为内存替身临时打开免费条件，使用 Android 生成的 fixtures/travel，协议文件使用本包 lib/formats 中同字节副本。TRAVEL_TEST_OUTPUT 指向可写目录时额外保存 returned.yohaku-trip 供 Android 读回。全程不接触实际站点。
+
+- build/sites-worker.ts 的 scheduled 入口可按部署方已有定时触发器清理超过 24 小时的未完成上传，发起新上传也会执行本用户的回收。缺少定时任务时，24 小时是会话的使用期限，不能承诺到期即从对象存储删除。已完成的草稿与正式版本按任务历史保存。
+
+- 使用 [travel-package.ts](lib/travel-package.ts) 对照具体授权和清单。变更说明分列 changed、removed，未授权、固定与已关联的站点和原件不可覆盖。旧路段不再相邻时保留为待补。未报价的新路段不沿用旧票价。新增 booking.attach 只向已授权订单添加明确保留的凭证。天序按 dayNumber 从 1 起算，不推移真实预订日期。

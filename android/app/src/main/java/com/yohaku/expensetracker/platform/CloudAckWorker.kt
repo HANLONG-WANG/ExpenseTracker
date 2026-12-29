@@ -6,7 +6,7 @@ import com.yohaku.expensetracker.YohakuApplication
 import java.util.concurrent.TimeUnit
 
 class CloudAckWorker(context:Context,parameters:WorkerParameters):CoroutineWorker(context,parameters) {
-    override suspend fun doWork():Result = if((applicationContext as YohakuApplication).cloud.sendPendingAcks())Result.retry() else Result.success()
+    override suspend fun doWork():Result = if((applicationContext as YohakuApplication).cloud.sendPendingAcks{isStopped})Result.retry() else Result.success()
     companion object {
         fun enqueue(context:Context,retryNow:Boolean=false) {
             // Automatic scheduling follows the current pass. A manual retry skips its backoff.

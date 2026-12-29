@@ -11,7 +11,7 @@ class CloudTransferWorker(context:Context,parameters:WorkerParameters):Coroutine
     override suspend fun doWork():Result {
         val localId=inputData.getString("localId") ?: return Result.failure()
         return try {
-            (applicationContext as YohakuApplication).cloud.advance(localId)
+            (applicationContext as YohakuApplication).cloud.transferPending(localId)
             Result.success()
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { if(cloudRetryable(e))Result.retry() else Result.failure() }

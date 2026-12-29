@@ -15,6 +15,7 @@ CREATE TABLE mcp_subscriptions(id TEXT PRIMARY KEY,owner TEXT,url TEXT,taskType 
 CREATE TABLE mcp_deliveries(id TEXT PRIMARY KEY,subscriptionId TEXT,taskId TEXT,owner TEXT,inputRevision INTEGER,eventId TEXT,payload TEXT,state TEXT,attempts INTEGER,nextAttempt INTEGER,lastError TEXT);
 CREATE TABLE devices(id TEXT PRIMARY KEY,owner TEXT,name TEXT,tokenHash TEXT,active INTEGER,createdAt TEXT,lastUsed TEXT);
 `);
+database.exec(readFileSync('drizzle/0002_travel.sql','utf8'));
 let failReads=false;
 function statement(query,args=[]){return {bind(...args){return statement(query,args);},async all(){return {results:database.prepare(query).all(...args)};},async first(){if(failReads)throw Error('injected post-commit read failure');return database.prepare(query).get(...args)||null;},async run(){const r=database.prepare(query).run(...args);return {meta:{changes:Number(r.changes)}};}};}
 const objects=new Map();
@@ -26,7 +27,7 @@ const moduleURL=text=>'data:text/javascript;base64,'+Buffer.from(stripTypeScript
 const money=moduleURL(readFileSync('lib/currencies.ts','utf8'));
 const protocol=moduleURL(readFileSync('lib/protocol.ts','utf8').replace("'./currencies'",JSON.stringify(money)).replace(/import (\w+) from '([^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`));
 const zip=moduleURL(readFileSync('lib/zip.ts','utf8'));
-let source=readFileSync('lib/service.ts','utf8').replace("'./currencies'",JSON.stringify(money)).replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replace("'./protocol'",JSON.stringify(protocol)).replace("'./zip'",JSON.stringify(zip)).replace(/import (\w+) from '(\.\/formats\/[^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`);
+let source=readFileSync('lib/service.ts','utf8').replace("'./travel-package'",JSON.stringify(moduleURL(readFileSync('lib/travel-package.ts','utf8')))).replace("'./currencies'",JSON.stringify(money)).replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;').replace("'./protocol'",JSON.stringify(protocol)).replace("'./zip'",JSON.stringify(zip)).replace(/import (\w+) from '(\.\/formats\/[^']+)';/g,(_,name,path)=>`const ${name}=${readFileSync('lib/'+path,'utf8')};`);
 const eventModule=moduleURL(readFileSync('lib/mcp-events.ts','utf8').replace("import {env} from 'cloudflare:workers';",'const env=globalThis.__env;'));
 source=source.replace("'./mcp-events'",JSON.stringify(eventModule));
 const eventService=await import(eventModule);
@@ -49,6 +50,8 @@ async function rpc(method,params={},opts={}) {
 }
 async function tool(name,args={},opts={}){return rpc('tools/call',{name,arguments:args},opts);}
 function value(r){assert.equal(r.status,200);assert(!r.body.result.isError,JSON.stringify(r.body));return JSON.parse(r.body.result.content[0].text);}
+const mobile=await import(moduleURL(readFileSync('app/api/v1/[...path]/route.ts','utf8').replace("'@/lib/service'",JSON.stringify(service))));
+await (await import('./travel-contract.mjs')).travelContract({test,svc,protocol:await import(protocol),sha,objects,tool,value,api:mobile,zip:await import(zip)});
 let t=await svc.createTask('alice',{type:'general',title:'Synthetic MCP contract test'},'mcp-test');
 const bytes=new TextEncoder().encode('人工资料 ☕ 合成测试文件');
 const checksum=await sha(bytes);
@@ -58,8 +61,8 @@ await test('discover and initialize expose current Sites contract',async()=>{
  let r=await rpc('server/discover');assert.deepEqual(r.body.result.supportedVersions,['2026-07-28']);
  r=await rpc('initialize',{protocolVersion:'unsupported'});assert.equal(r.body.result.protocolVersion,'2026-07-28');
 });
-await test('tools/list exact six definitions and initialized notification',async()=>{
- const r=await rpc('tools/list');assert.equal(r.body.result.tools.length,6);assert.equal((await rpc('notifications/initialized')).status,202);
+await test('tools/list exact seven definitions and initialized notification',async()=>{
+ const r=await rpc('tools/list');assert.equal(r.body.result.tools.length,7);assert.equal((await rpc('notifications/initialized')).status,202);
 });
 await test('authentication and cross-origin failure remain transport errors',async()=>{
  assert.equal((await rpc('tools/list',{}, {owner:null})).status,401);

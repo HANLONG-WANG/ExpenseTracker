@@ -118,6 +118,11 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         val page=route.substringBefore('|')
         val id=route.substringAfter('|')
         when(page){
+            "travel-cloud"->TravelDesk(vm,t.bookId,t,close)
+            "exchange"->ExchangeMenu()
+            "product"->ProductEditor(id)
+            "package"->PackageExport()
+            "exchange-history"->ExchangeHistory(vm,t.bookId,t.tripUuid,close)
             "copy"->CopyTrip(vm,s,t,close=close)
             "review"->Review()
             "compare"->Compare()
@@ -175,6 +180,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "files"->TripFileSheet(t,vm,close)
             "place"->place(id.substringBefore('/'))?.let{item->
                 YSheet(item.fields.name,close){
+                    YLink(word("分享地点","場所を共有"),{show("product","site:"+item.place.id)})
                     val rev by produceState<PlaceRevision?>(null,item){value=vm.travel.places.revisions(t.bookId,item.place.id).first().firstOrNull{it.id==id.substringAfter('/',item.place.currentRevisionId)}}
                     val sources by produceState<List<FieldSource>>(emptyList(),rev){rev?.let{value=vm.travel.places.sources(t.bookId,it.id)}}
                     rev?.let{r->PlaceHero(vm,item.copy(fields=r.fields),t,cities.find{it.id==item.place.cityId},emptyList(),r,sources)}

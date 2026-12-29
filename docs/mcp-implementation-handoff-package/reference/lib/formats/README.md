@@ -86,3 +86,5 @@ ZIP包括根目录 `manifest.json` 和 `images/<receipt_id>/<image_id>` 小票�
 云端按本任务能力清单使用 financialRequest.confirm。仅在流水任务声明 request_amount_basis=true 和 period-evidence-v1 时，原件金额口径与截至时点可写入 statement_info.amount_basis、amount_as_of；旧任务省略。单期仍用已有命令。还款后余额 7,000 已包含实付 3,000 时，覆盖项只备 7,000。示例及撤销语义以本次办理任务附带的协议与能力清单为准。
 
 额度结构导出区分观察、旧基准与主动采纳，选定记录可导出待核补记。使用当前任务能力的 basisCheck / adoption，并保留手机事实核对。P2-11 的本地 CSV 转流水行级预览暂缓；已有 CSV 仍可作为云端任务来源。
+
+旅行扩展使用本目录的 travel-* 与 trip-* 结构，来源为 Android 的 CommandCapabilitiesTest。travel-profile.json 是默认关闭收费条件的协商响应。按任务生成的能力与方案结构优先于全集。

@@ -128,4 +128,9 @@
     <string name="travel_nearby">搜附近</string>
     <string name="travel_timetable">日本班表</string>
     <string name="travel_delisted">已下架</string>
+    <string name="travel_exchange">分享与导出</string>
+    <string name="travel_package">旅行计划文件</string>
+    <string name="travel_history">导入与办理记录</string>
+    <string name="travel_cloud">云端办理</string>
+    <string name="travel_product">选择内容</string>
 </resources>

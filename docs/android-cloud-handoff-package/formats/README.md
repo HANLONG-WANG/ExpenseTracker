@@ -128,3 +128,23 @@ command-plan schema 由注册表完整生成，含全部命令的 inputSchema、
 手机能力支持 percentagePayment 时，可按规则说明页或口述提交 financialRule.addVersion 的 CREDIT_LINE 余额比例表。LAST_BORROWING 在下次借入前保持基准；以 minimumPaymentOnly=true 建池时仅估计下一次最低总额，未知本息保持空值。来源、取整、可选日和顺延均随账户条件保存。
 
 额度结构导出区分观察、旧基准与主动采纳，选定记录可导出待核补记。使用当前任务能力的 basisCheck / adoption，并保留手机事实核对。P2-11 的本地 CSV 转流水行级预览暂缓；已有 CSV 仍可作为云端任务来源。
+
+## 旅行资料与离线旅行包 v1
+
+旅行功能独立协商 `travel-v1`。请先读[协议旅行节](yohaku-command-protocol-v1.md#旅行专用-profile--travel-v1)。当前对照为本地参考工程，未部署。手机不识别外部文件的文字、表格或行程语义。原件保存、本机旅行包读写、整库恢复、云端提取各自确认。协商失败保留未发资料。普通办理能力摘要不包含旅行扩展。
+
+| 输入或回件 | 格式与使用条件 |
+| --- | --- |
+| 协商和任务 | [profile](travel-profile.v1.schema.json)、[旅行上下文](travel-context.v1.schema.json)、[来源](travel-source.v1.schema.json)、[本人选中的流水](travel-records.v1.schema.json)。原生包无账本 ID。任务外层绑定账本 |
+| 旅行命令 | [全集能力示例](examples/travel-capabilities.valid.json)、[内层方案](travel-plan.v1.schema.json)。每任务缩减授权后重算 digest。普通命令仍走原目录 |
+| 版本与封存 | [提交](travel-submit.v1.schema.json)、[封存](travel-seal.v1.schema.json)、[示例](examples/travel-seal.valid.json)。补件另建提交身份。文件 ID 排序后计算输入集摘要 |
+| 结果 | [外层结果](travel-result.v1.schema.json)、[分片](travel-part.v1.schema.json)、[整包说明](travel-changes.v1.schema.json)、[草稿改动](travel-draft.v1.schema.json)、[错误](travel-failure.v1.schema.json)。[示例](examples/travel-result.valid.json)中合成身份与摘要需替换 |
+| 文件 | [manifest.json](trip-manifest.v1.schema.json)、[trip.json](trip-header.v1.schema.json)、[版本](trip-version.v1.schema.json)、[行程分片](trip-plan.v1.schema.json)、[assets.json](trip-assets.v1.schema.json) |
+
+`.yohaku-trip` 使用 application/vnd.yohaku.trip+zip。单卷 ZIP32，每版本在 versions/ 下有一份 JSON，指向 parts/ 下以实际字节 SHA-256 命名的类型化行程。相同分片和 blobs/ 下的相同原件各写一次。格式版本、方案修订、Room 版号和 APK 版本相互独立。清单列出除自身外的全部路径、大小、摘要。rootHash 取去掉自身字段的清单规范摘要。正文为紧凑 UTF-8 JSON。未选内容不表示删除。本机最大 512 MiB，最多 2048 个清单条目，JSON 正文合计 12 MiB，单个原件严格小于 100 MB，每版最多 5000 个计划目标。摘要用于检查完整性，文件没有加密或作者认证。查看票据后再核实可用性。
+
+用 CommandCapabilitiesTest 同步本目录和安卓交接副本的 travel-*、trip-* 结构与样例。该测试同时核对工作台 reference/lib/formats 中的同名结构、profile 和四份协议正文。按任务的授权与引用仍须由双方执行语义检查。
+
+旅行授权目录有 30 项。node.save 和 tripDay.save 可用 dayNumber 传从 1 起的天序。缺日期的普通站点可留待安排，创建活动仍须先填写起止日期。booking.attach 引用 trip.orders 内的订单和已选来源，只追加凭证。长截图同一 containerUid 的分片按 order 排列，crop 为原图千分比区域，边缘少量重叠。
+
+PACKAGE 交付独立 ZIP 与变更说明，changed 为新增、改动或重排的 uid，removed 单列显式移除。工作台按 uid 处理 edit、add、remove、route、estimate。授权外站点、已付关联、版本、原件和私人字段保持原样。端点不再相邻的旧路段标为待补，不能继续计费。

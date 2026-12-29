@@ -85,7 +85,8 @@ import java.time.LocalDate
         val draft by vm.entry.collectAsStateWithLifecycle()
         var deferred by rememberSaveable{mutableStateOf(false)}
         if(deferred && draft!=null)return
-        val selection=FileTarget(b,a,p,date,kind,uuid)
+        var interval by remember{mutableStateOf(initial?.from to initial?.to)}
+        val selection=FileTarget(b,a,p,date,kind,uuid,interval.first,interval.second,initial?.order?.takeIf{uuid==initial.tripUuid})
         LaunchedEffect(selection){if(!input.backup && b.isNotEmpty())vm.inbox.select(review,selection)}
         val stop={if(!busy)cancel=true}
         if(cancel) {
@@ -109,6 +110,10 @@ import java.time.LocalDate
             return
         }
         val active=books.filter{it.deletedAt==null && !it.archived}
+        input.packages.singleOrNull()?.let{file->
+            ImportPackage(vm,active,review.target?:FileTarget(b),file,stop){vm.inbox.dismiss(review)}
+            return
+        }
         val target=active.find{it.id==b}
         val opts by produceState<List<Pair<Trip,ActivityEntity>>>(emptyList(),target) {
             value=emptyList()
@@ -123,6 +128,12 @@ import java.time.LocalDate
             val url=input.text?.trim()?:return@produceState
             value=vm.travel.knownMapLink(b,url,locations)
         }
+        var cloud by remember{mutableStateOf(false)}
+        if(cloud){
+            TravelComposer(vm,b,trip?.first,selection.copy(from=interval.first,to=interval.second,kind=if(interval.first!=null)"ROUTE"else kind),
+                input,back={cloud=false}){vm.inbox.dismiss(review)}
+            return
+        }
         val cover=kind=="COVER"
         val recent by produceState<Triple<Trip,Stop,Stop>?>(null,b,opts){
             val keys=context.getSharedPreferences("travel-map",android.content.Context.MODE_PRIVATE)
@@ -136,21 +147,21 @@ import java.time.LocalDate
             value=Triple(root,from,to)
         }
         val label=if(a==null)word("个人地点库","個人ライブラリ")else word("本次旅行","この旅")
-        YSheet(word("保存原件","原本を保存"),stop) {
+        YSheet(if(cover)word("保存原件","原本を保存")else travelText(R.string.travel_import),stop) {
             if(draft!=null)YText(word("记账草稿会保留","記録の下書きは保持します"))
             input.files.forEach{IncomingRow(it)}
             input.text?.let{YText(it)}
             if(!cover){
                 if(initial==null)recent?.let{(root,from,to)->
                     YLink(word("沿用刚查的区间","直前の区間を使用")+" · "+from.title+" → "+to.title,{
-                        a=root.activityId;uuid=root.tripUuid;date=from.date;p=to.place
+                        a=root.activityId;uuid=root.tripUuid;date=from.date;p=to.place;interval=from.id to to.id
                     })
                 }
                 TravelChoice(travelText(R.string.travel_book),b,active.map{it.id to it.name}){id->
-                    b=id;a=null;uuid=null;p=null;date=null
+                    b=id;a=null;uuid=null;p=null;date=null;interval=null to null
                 }
                 TravelChoice(word("保存到","保存先"),a.orEmpty(),listOf("" to word("个人地点库","個人ライブラリ"))+opts.map{it.second.id to it.second.name+" · "+it.second.startDate}){id->
-                    a=id.ifEmpty{null};uuid=opts.find{it.first.activityId==id}?.first?.tripUuid;date=null
+                    a=id.ifEmpty{null};uuid=opts.find{it.first.activityId==id}?.first?.tripUuid;date=null;interval=null to null
                 }
                 knownLink?.takeIf{it.place.bookId==b && it.place.id!=p}?.let{item->
                     YLink(word("关联已保存的地点","保存済みの場所に関連付け")+" · "+item.fields.name,{p=item.place.id})
@@ -162,7 +173,9 @@ import java.time.LocalDate
                 YToggle(word("指定日期","日付を指定"),date!=null,{date=if(it)trip?.second?.startDate?:LocalDate.now(vm.repository.clock).toString() else null})
                 date?.let{YDateFields(listOf(YDateField("file",word("日期","日付"),it,true)),owner,{owner=it},{_,d->date=d})}
             }else YText(target?.name.orEmpty()+" · "+trip?.second?.name.orEmpty()+" · "+word("替换旅行封面","旅のカバーを変更"))
-            YButton(word("保存","保存")+" · "+label,{
+            if(!cover)YButton(if(a==null)word("云端规划新旅行","新しい旅をクラウドで作成") else word("交给云端提取","クラウドで読み取る"),
+                {cloud=true},Modifier.testTag("travel-extract"),enabled=target!=null&&(a==null||trip!=null))
+            YButton(word("仅保存原件","原本のみ保存")+" · "+label,{
                 val destination=listOfNotNull(target?.name,trip?.second?.name?:label,locations.find{it.place.id==p}?.fields?.name).joinToString(" · ")
                 vm.execute(onSuccess={
                     vm.inbox.dismiss(review)
@@ -177,6 +190,9 @@ import java.time.LocalDate
     val assets by remember(target){vm.travel.places.assets(target.bookId,target.activityId)}.collectAsStateWithLifecycle(emptyList())
     var preview by remember{mutableStateOf<Asset?>(null)}
     var delete by remember{mutableStateOf<Asset?>(null)}
+    var upload by remember{mutableStateOf<Incoming?>(null)}
+    var trip by remember{mutableStateOf<Trip?>(null)}
+    upload?.let{selected->TravelComposer(vm,target.bookId,trip,target,selected,back={upload=null}){upload=null}}
     if(allowEdit)ImportControls(vm,target)
     assets.filter{target.placeId==null||it.placeId==target.placeId}.forEach{asset->
         val label=asset.originalName.ifBlank{asset.text.orEmpty().take(72)}
@@ -188,6 +204,13 @@ import java.time.LocalDate
             "PHOTO"->word("照片","写真")
             else->word("资料","資料")
         }
+        if(allowEdit&&asset.origin=="MATERIAL")YLink(word("用原件办理","原本を使って依頼")+" · "+label,{
+            vm.execute{
+                val blob=asset.fileId?.let{vm.repository.dao.file(target.bookId,it)}
+                trip=target.activityId?.let{vm.travel.dao.trip(target.bookId,it)}
+                upload=Incoming(newKey(),listOfNotNull(blob?.let{IncomingFile(asset.originalName,asset.mime,vm.repository.mediaFile(it),it.size,it.checksum)}),asset.text)
+            }
+        })
         YListRow(label,Modifier.testTag("travel-asset"),note=listOfNotNull(kind,asset.date).joinToString(" · "),
             onClick={preview=asset},trailing=if(!allowEdit)null else {{YLink(word("移除","外す"),{delete=asset},danger=true)}})
     }
@@ -247,7 +270,7 @@ import java.time.LocalDate
     }
 }
 
-@Composable private fun IncomingRow(f:IncomingFile) {
+@Composable internal fun IncomingRow(f:IncomingFile) {
     val context=LocalContext.current
     val image=f.mime.startsWith("image/")
     val type=when {

@@ -1,0 +1,28 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "bytes": {
+            "type": "integer"
+        },
+        "fileId": {
+            "type": "string"
+        },
+        "index": {
+            "type": "integer"
+        },
+        "offset": {
+            "type": "integer"
+        },
+        "sha256": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "index",
+        "fileId",
+        "offset",
+        "bytes",
+        "sha256"
+    ],
+    "type": "object"
+}

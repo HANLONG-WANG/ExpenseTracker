@@ -87,13 +87,22 @@ class CommandCapabilitiesTest {
     @Test fun examplesMatchRegistryExport() {
         val root=File(System.getProperty("yohaku.repositoryRoot")?:"../..").canonicalFile
         val registry=CommandRegistry()
-        val artifacts=mapOf("examples/capabilities.valid.json" to canonical(registry.export()),"command-plan.v1.schema.json" to canonical(registry.planSchema()))
+        val artifacts=mapOf("examples/capabilities.valid.json" to canonical(registry.export()),"command-plan.v1.schema.json" to canonical(registry.planSchema()))+travelArtifacts()
         val regenerate="在 android/ 运行 ./gradlew -Dyohaku.updateCapabilities=true :app:testDebugUnitTest --tests com.yohaku.expensetracker.data.command.CommandCapabilitiesTest"
+        val workbench=File(root,"docs/mcp-implementation-handoff-package/reference/lib/formats")
+        val protocol="yohaku-command-protocol-v1.md"
+        val source=File(root,"android/app/src/main/assets/$protocol").readBytes()
+        for(copy in listOf(File(root,"docs/formats/$protocol"),File(root,"docs/android-cloud-handoff-package/formats/$protocol"),File(workbench,protocol))){
+            if(java.lang.Boolean.getBoolean("yohaku.updateCapabilities"))copy.writeBytes(source)
+            assertTrue(copy.path,source.contentEquals(copy.readBytes()))
+        }
         for((name,actual) in artifacts) {
-            val files=listOf(File(root,"docs/formats/$name"),File(root,"docs/android-cloud-handoff-package/formats/$name"))
+            val files=mutableListOf(File(root,"docs/formats/$name"),File(root,"docs/android-cloud-handoff-package/formats/$name"))
+            if(name.startsWith("travel-")||name.startsWith("trip-"))files+=File(workbench,name)
+            if(name=="examples/travel-profile.valid.json")files+=File(workbench,"travel-profile.json")
             if(java.lang.Boolean.getBoolean("yohaku.updateCapabilities")) {
                 val rendered=Json { prettyPrint=true }.encodeToString(JsonElement.serializer(),actual)+"\n"
-                files.forEach{it.writeText(rendered)}
+                files.forEach{it.parentFile.mkdirs();it.writeText(rendered)}
             }
             for(file in files) {
                 assertTrue("缺少生成文件 ${file.path}。$regenerate",file.isFile)

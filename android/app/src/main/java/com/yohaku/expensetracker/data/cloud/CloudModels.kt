@@ -39,7 +39,7 @@ fun parseCloudConnectionConfig(raw:String, allowLocalHttp:Boolean=false):CloudCo
 @Serializable
 data class CloudTask(val id:String, val type:String, val status:String, val inputRevision:Int,
     val files:List<CloudFile>, val results:List<CloudResult>, val events:List<CloudEvent>,
-    val title:String?=null, val context:JsonObject?=null, val createdAt:String?=null, val updatedAt:String?=null)
+    val title:String?=null, val context:JsonObject?=null, val createdAt:String?=null, val updatedAt:String?=null, val travelSeal:TravelSeal?=null)
 @Serializable
 data class CloudFile(val id:String, val role:String, val name:String, val size:Long, val sha256:String, val mime:String?=null)
 @Serializable

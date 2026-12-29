@@ -97,6 +97,9 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
         }
     }
     ActivityModeLines(s,vm)
+    var cloudTrips by rememberSaveable{mutableStateOf(false)}
+    if(enabled)YLink(travelText(R.string.travel_cloud),{cloudTrips=true},Modifier.testTag("life-cloud-travel"))
+    if(cloudTrips)TravelDesk(vm,s.book.id,null,{cloudTrips=false})
     RetiredCalendarLinks(vm,s.book.id,trips)
     if(enabled){
         var world by rememberSaveable{mutableStateOf(false)}
@@ -179,6 +182,9 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
             },"trip-settings"){open("travel")})
             if(traveling && planner!=null)add(YMenuItem(travelText(R.string.travel_versions),"trip-versions"){planner.show("versions")})
             if(traveling&&planner!=null)add(YMenuItem(word("复制旅行","旅をコピー"),"trip-copy"){planner.show("copy")})
+            if(enabled&&trip?.enabled==false)add(YMenuItem(travelText(R.string.travel_cloud),"trip-cloud"){open("closed-cloud")})
+            if(traveling&&planner!=null)add(YMenuItem(travelText(R.string.travel_cloud),"trip-cloud"){planner.show("travel-cloud")})
+            if(traveling&&planner!=null)add(YMenuItem(travelText(R.string.travel_exchange),"trip-exchange"){planner.show("exchange")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_import),"trip-import"){open("files")})
             if(traveling)add(YMenuItem(travelText(R.string.travel_close),"trip-close"){open("close-trip")})
             if(enabled&&trip!=null)add(YMenuItem(travelText(R.string.travel_purge),"trip-purge",danger=true){open("purge-trip")})
@@ -310,6 +316,7 @@ private fun BookSnapshot.activitySummary(a:ActivityEntity):ActivitySummary {
     dialogs.SaveableStateProvider(sheet) {
         when(action) {
             "records"->YSheet(word("全部消费","すべての支出")+" · "+count,close){records(true)}
+            "closed-cloud"->TravelDesk(vm,s.book.id,trip,close)
             "files"->if(traveling)TripFileSheet(trip!!,vm,close)
             "travel"->TripDialog(s,activity,vm,TripAction.SAVE,close)
             "close-trip"->TripDialog(s,activity,vm,TripAction.CLOSE,close)

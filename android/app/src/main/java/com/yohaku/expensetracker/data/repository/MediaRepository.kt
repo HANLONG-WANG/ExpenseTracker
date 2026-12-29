@@ -1,5 +1,6 @@
 package com.yohaku.expensetracker.data.repository
 
+import com.yohaku.expensetracker.data.cloud.cleanTravelCopies
 import android.content.Context
 import android.graphics.*
 import android.os.Build
@@ -167,6 +168,7 @@ internal suspend fun LedgerRepository.writeMedia(bookId:String,eventId:String,me
 /** Keep the media lock across the commit. A failed/rolled-back transaction never deletes bytes. */
 suspend fun LedgerRepository.collectUnusedMedia()=mediaWrites.withLock {
     if(mediaRoot==null)return@withLock
+    if(mediaRoot.name=="attachments")cleanTravelCopies(requireNotNull(mediaRoot.parentFile))
     val known=db.withTransaction {
         unheldFiles(dao.allFiles()).forEach { dao.deleteFile(it.bookId,it.id) }
         dao.allFiles().map{mediaFile(it).canonicalPath}.toSet()

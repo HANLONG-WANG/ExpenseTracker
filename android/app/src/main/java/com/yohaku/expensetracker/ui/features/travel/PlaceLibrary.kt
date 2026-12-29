@@ -102,6 +102,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
         }
     }
     var search by remember{mutableStateOf(false)}
+    var importing by remember{mutableStateOf(false)}
     if(search)SearchPage(vm,s,trip,null,{search=false})
     val name=if(showAll)travelText(R.string.travel_library)else travelText(R.string.travel_favorites)
     fun finishPick(){if(pick){pickerFilter.value="";pickerQuery.value="";archived=false};pick=false;choosing=false;selected=emptyList();action=""}
@@ -129,6 +130,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
             choices.forEach{(k,label)->YRadioChip(label,filter==k,{filter=k;grid.requestScrollToItem(0)},Modifier.testTag("filter-"+k))}
         }
         if(!multi) WholeChoices(Modifier.fillMaxWidth(),12.dp){
+            YLink(travelText(R.string.travel_import),{importing=true})
             YLink(word("搜索地点","スポット検索"),{search=true},Modifier.testTag("library-search"))
             YLink(word("商户分店","お店・支店"),{branch=true},Modifier.testTag("place-branch"))
             if(trip!=null)YLink(word("从个人库选择","個人から選択"),{pick=true;pickerGrid.requestScrollToItem(0)},Modifier.testTag("place-pick"))
@@ -167,6 +169,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
             if(action.isNotEmpty())BatchActions(vm,s,trip,chosen,action,{action=""},::finishPick)
         }
     }
+    if(importing)YSheet(travelText(R.string.travel_import),{importing=false}){ImportControls(vm,trip?.target()?.copy(kind="PLACE")?:FileTarget(b,kind="PLACE"))}
     if(originals)YSheet(word("个人资料","個人の資料"),{originals=false}){FileSection(vm,FileTarget(b))}
     if(branch)MerchantPicker(s,{branch=false}){m,l->
         val existing=l?.let{row->s.placeMerchants.firstOrNull{it.locationId==row.id}}

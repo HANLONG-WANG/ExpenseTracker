@@ -1,0 +1,734 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "allowedActions": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "asOfDate": {
+            "type": "string"
+        },
+        "baseRootHash": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "bookCurrency": {
+            "type": "string"
+        },
+        "book_id": {
+            "type": "string"
+        },
+        "catalogDigest": {
+            "type": "string"
+        },
+        "contextDigest": {
+            "type": "string"
+        },
+        "format": {
+            "type": "string"
+        },
+        "generated": {},
+        "goal": {
+            "type": "string"
+        },
+        "language": {
+            "type": "string"
+        },
+        "mode": {
+            "type": "string"
+        },
+        "requestHash": {
+            "type": "string"
+        },
+        "sources": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "bytes": {
+                        "type": "integer"
+                    },
+                    "containerUid": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "crop": {
+                        "items": {
+                            "type": "integer"
+                        },
+                        "type": "array"
+                    },
+                    "mime": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "type": "integer"
+                    },
+                    "page": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "rights": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string"
+                    },
+                    "sourceUid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "sourceUid",
+                    "name",
+                    "mime",
+                    "bytes",
+                    "sha256",
+                    "role"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "submissionId": {
+            "type": "string"
+        },
+        "trip": {
+            "anyOf": [
+                {
+                    "additionalProperties": false,
+                    "properties": {
+                        "activityId": {
+                            "type": "string"
+                        },
+                        "days": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array"
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "endDate": {
+                            "type": "string"
+                        },
+                        "fields": {
+                            "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "attribution": {
+                                        "type": "string"
+                                    },
+                                    "license": {
+                                        "type": "string"
+                                    },
+                                    "origin": {
+                                        "type": "string"
+                                    },
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "sensitive": {
+                                        "type": "boolean"
+                                    },
+                                    "uses": {
+                                        "type": "string"
+                                    },
+                                    "value": {
+                                        "type": "string"
+                                    },
+                                    "version": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "path",
+                                    "value",
+                                    "version",
+                                    "origin",
+                                    "attribution",
+                                    "uses"
+                                ],
+                                "type": "object"
+                            },
+                            "type": "array"
+                        },
+                        "from": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "locks": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "nodes": {
+                            "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "locked": {
+                                        "type": "boolean"
+                                    },
+                                    "minutes": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "title": {
+                                        "type": "string"
+                                    },
+                                    "uid": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "uid",
+                                    "date",
+                                    "title",
+                                    "time",
+                                    "minutes",
+                                    "locked"
+                                ],
+                                "type": "object"
+                            },
+                            "type": "array"
+                        },
+                        "orders": {
+                            "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "locked": {
+                                        "type": "boolean"
+                                    },
+                                    "title": {
+                                        "type": "string"
+                                    },
+                                    "uid": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "uid",
+                                    "title",
+                                    "date",
+                                    "locked"
+                                ],
+                                "type": "object"
+                            },
+                            "type": "array"
+                        },
+                        "planRev": {
+                            "type": "integer"
+                        },
+                        "selection": {
+                            "anyOf": [
+                                {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "checks": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "editions": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "guard": {
+                                            "type": "string"
+                                        },
+                                        "members": {
+                                            "items": {
+                                                "type": "string"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "payments": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "portions": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "refunds": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        },
+                                        "reserves": {
+                                            "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                    "amount": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "currency": {
+                                                        "anyOf": [
+                                                            {
+                                                                "enum": [
+                                                                    "JPY",
+                                                                    "CNY",
+                                                                    "USD",
+                                                                    "THB",
+                                                                    "SGD",
+                                                                    "IDR",
+                                                                    "MYR",
+                                                                    "PHP",
+                                                                    "VND"
+                                                                ],
+                                                                "type": "string"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "revision": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "integer"
+                                                            },
+                                                            {
+                                                                "type": "null"
+                                                            }
+                                                        ]
+                                                    },
+                                                    "title": {
+                                                        "type": "string"
+                                                    },
+                                                    "uid": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "uid",
+                                                    "title"
+                                                ],
+                                                "type": "object"
+                                            },
+                                            "type": "array"
+                                        }
+                                    },
+                                    "required": [],
+                                    "type": "object"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "startDate": {
+                            "type": "string"
+                        },
+                        "to": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        },
+                        "tripUuid": {
+                            "type": "string"
+                        },
+                        "zone": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "tripUuid",
+                        "activityId",
+                        "name",
+                        "startDate",
+                        "endDate",
+                        "zone",
+                        "planRev",
+                        "days",
+                        "nodes"
+                    ],
+                    "type": "object"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "version": {
+            "type": "integer"
+        },
+        "zoneId": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "book_id",
+        "bookCurrency",
+        "asOfDate",
+        "zoneId",
+        "language",
+        "submissionId",
+        "mode",
+        "goal",
+        "requestHash",
+        "allowedActions",
+        "catalogDigest",
+        "sources",
+        "generated"
+    ],
+    "type": "object"
+}

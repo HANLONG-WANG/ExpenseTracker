@@ -16,10 +16,11 @@ import java.time.LocalDate
 data class IncomingFile(val name:String,val mime:String,val path:File,val size:Long,val checksum:String)
 data class Incoming(val id:String,val files:List<IncomingFile>,val text:String?=null){
     val backup get()=files.singleOrNull()?.name?.endsWith(".yohaku",true)==true
+    val packages get()=files.filter{it.name.endsWith(".yohaku-trip",true)||it.mime==TripArchive.MIME}
 }
 @kotlinx.serialization.Serializable
 data class FileTarget(val bookId:String,val activityId:String?=null,val placeId:String?=null,val date:String?=null,
-    val kind:String="DOCUMENT",val tripUuid:String?=null)
+    val kind:String="DOCUMENT",val tripUuid:String?=null,val from:String?=null,val to:String?=null,val order:String?=null)
 
 private fun checkedType(file:File,source:MediaSource):String {
     val header=file.inputStream().use{input->val buf=ByteArray(12);String(buf,0,input.read(buf).coerceAtLeast(0),Charsets.ISO_8859_1)}
@@ -45,7 +46,7 @@ suspend fun stageIncoming(directory:File,id:String,sources:List<MediaSource>,tex
     if(sources.isNotEmpty())check(folder.mkdirs())
     try {
         val files=sources.mapIndexed{i,source->
-            require(!source.name.endsWith(".yohaku-trip",true)){"此版本还不能导入旅行包 / このバージョンでは旅行パッケージを読み込めません"}
+            val trip=source.name.endsWith(".yohaku-trip",true)||source.mime in setOf(TripArchive.MIME,"application/vnd.yohaku.trip")
             val backup=source.name.endsWith(".yohaku",true)
             require(!backup || sources.size==1){"请单独选择完整备份 / バックアップは単独で選んでください"}
             val file=File(folder,i.toString())
@@ -57,12 +58,12 @@ suspend fun stageIncoming(directory:File,id:String,sources:List<MediaSource>,tex
                     val n=input.read(buf)
                     if(n<0)break
                     total+=n
-                    require(backup || total<MEDIA_FILE_LIMIT){"每个文件必须小于 100 MB / ファイルは各100 MB未満にしてください"}
+                    require(backup || if(trip)total<=TripArchive.LIMIT else total<MEDIA_FILE_LIMIT){"每个文件必须小于 100 MB / ファイルは各100 MB未満にしてください"}
                     output.write(buf,0,n)
                 }
                 require(total>0){"文件为空 / ファイルが空です"}
             }}
-            IncomingFile(source.name.ifBlank{"file"},checkedType(file,source),file,file.length(),BackupArchive.sha256(file))
+            IncomingFile(source.name.ifBlank{"file"},if(trip)TripArchive.MIME else checkedType(file,source),file,file.length(),BackupArchive.sha256(file))
         }
         Incoming(id,files,text?.takeIf{it.isNotBlank()})
     } catch(e:Throwable){folder.deleteRecursively();throw e}
@@ -70,7 +71,7 @@ suspend fun stageIncoming(directory:File,id:String,sources:List<MediaSource>,tex
 
 /** No file adoption occurs until the target and the request have both been rechecked. */
 suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget,googleCredit:String?=null):List<Asset> = withContext(Dispatchers.IO) {
-    require(!input.backup)
+    require(!input.backup&&input.packages.isEmpty())
     val b=target.bookId
     ledger.mediaWrites.withLock {
         val created=mutableListOf<File>()
@@ -126,7 +127,12 @@ suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget,googleCredit
                     add(file,null,blob.id)
                 }
                 input.text?.let{add(null,it,null)}
-                if(t!=null)touch(if(cover)t.copy(coverKind="PHOTO")else t)
+                if(t!=null&&target.order!=null){
+                    val p=readWork(t)
+                    val old=p.orders.single{it.id==target.order&&it.state!="CANCELLED"}
+                    store(t,p.copy(orders=p.orders.map{if(it==old)it.copy(assets=old.assets+assets.map{v->v.id})else it}))
+                    touch(t.copy(planRev=t.planRev+1))
+                }else if(t!=null)touch(if(cover)t.copy(coverKind="PHOTO")else t)
                 assets
             }
         } catch(e:Throwable) {

@@ -1,0 +1,54 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "capturedAt": {
+            "type": "integer"
+        },
+        "dates": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "group": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "name": {
+            "type": "string"
+        },
+        "part": {
+            "type": "string"
+        },
+        "period": {
+            "type": "string"
+        },
+        "reason": {
+            "type": "string"
+        },
+        "revision": {
+            "type": "integer"
+        },
+        "uid": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "uid",
+        "reason",
+        "name",
+        "capturedAt",
+        "revision",
+        "dates",
+        "group",
+        "period",
+        "part"
+    ],
+    "type": "object"
+}

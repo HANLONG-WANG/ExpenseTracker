@@ -32,6 +32,8 @@
         <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
         <data android:mimeType="application/vnd.yohaku.backup"/>
         <data android:mimeType="application/vnd.yohaku.trip"/>
+        <data android:mimeType="application/vnd.yohaku.trip+zip"/>
+        <data android:mimeType="application/zip"/>
         <data android:mimeType="application/octet-stream"/>
         <data android:mimeType="*/*"/>
       </intent-filter>
@@ -48,6 +50,9 @@
         <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
         <data android:mimeType="application/vnd.yohaku.backup"/>
         <data android:mimeType="application/vnd.yohaku.trip"/>
+        <data android:mimeType="application/vnd.yohaku.trip+zip"/>
+        <data android:mimeType="application/zip"/>
+        <data android:mimeType="application/octet-stream"/>
       </intent-filter>
     </activity>
     <activity android:name=".platform.desktop.WidgetConfigurationActivity" android:exported="true" android:label="@string/widget_label">

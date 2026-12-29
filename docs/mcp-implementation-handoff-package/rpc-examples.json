@@ -170,5 +170,82 @@
         }
       }
     }
+  },
+  {
+    "label": "revise travel package",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 31,
+      "method": "tools/call",
+      "params": {
+        "name": "revise_travel_package",
+        "arguments": {
+          "taskId": "task",
+          "answer": {
+            "artifacts": [],
+            "baseRootHash": "167501df745baf607195eb32c5372f83c90a22d952b054f80b6cf82d6c1d1d11",
+            "book_id": "4d1c5891-c394-46b0-9d29-e3c07b7bf186",
+            "catalog_digest": "3d03a44fce8909d19e6c7c312118b125ff21cd65c3573b61e932cb23a61799dd",
+            "context_digest": "029153422bc2d31cbd7ba9161f62e5c188702cb42c192bca3a3deeca6a4b8b27",
+            "evidence": [],
+            "format": "yohaku.travel-result",
+            "inputRevision": 6,
+            "inputSetHash": "8e1657ac62f010c0e52bb976d63b3ab197d5415deff31998aaebf929fbf51569",
+            "issues": [],
+            "mode": "PACKAGE",
+            "objects": [],
+            "plan": null,
+            "plan_id": "11111111-1111-4111-8111-111111111111",
+            "questions": [],
+            "submissionId": "78df6f90-5369-4edd-9e37-013768b03a0f",
+            "summary": "小樽",
+            "taskId": "task",
+            "tripUuid": "3de82077-2568-43e4-afeb-839ed4217b82",
+            "version": 1
+          },
+          "changes": [
+            {
+              "place": "b51bd024-35ea-4e86-9952-948f2e530da4",
+              "revision": "63e03d6e-e324-43ae-9749-eaaeef45121a",
+              "time": "11:30",
+              "title": "海辺公園",
+              "uid": "825b67b8-a928-4971-a4c3-cd0021375bdf"
+            },
+            {
+              "op": "remove",
+              "uid": "a2123474-24c5-426b-b7a0-038a7ba8c44a"
+            },
+            {
+              "before": "edbd95d5-d9eb-4fbd-ba08-683ba9be57fb",
+              "date": "2030-02-11",
+              "op": "edit",
+              "time": "13:00",
+              "uid": "6829514c-c814-4c92-b9b4-68a51792fd8e"
+            },
+            {
+              "date": "2030-02-10",
+              "minutes": 20,
+              "op": "add",
+              "time": "08:40",
+              "title": "桟橋",
+              "uid": "new-pier"
+            },
+            {
+              "from": "new-pier",
+              "minutes": 18,
+              "mode": "BUS",
+              "op": "route",
+              "price": {
+                "currency": "JPY",
+                "minor": 410
+              },
+              "to": "825b67b8-a928-4971-a4c3-cd0021375bdf",
+              "uid": "new-bus"
+            }
+          ]
+        }
+      }
+    },
+    "note": "合成示例。按当前 travelSeal 替换 taskId、submissionId、inputRevision 和 inputSetHash，并生成新 plan_id。只创建待核草稿。"
   }
 ]

@@ -111,7 +111,7 @@ class CloudApi(private val baseUrl:String, private val config:CloudConnectionCon
             response(it)["fileId"]?.jsonPrimitive?.content ?: throw IOException("上传响应缺少文件ID / アップロード応答にファイルIDがありません")
         }
     }
-    suspend fun submit(taskId:String):CloudTask = request("/api/v1/tasks/${encode(taskId)}/submit", "POST") { taskResponse(response(it)) }
+    suspend fun submit(taskId:String,seal:SealRequest?=null):CloudTask = request("/api/v1/tasks/${encode(taskId)}/submit", "POST") { if(seal!=null)body(it,cloudJson.encodeToString(seal));taskResponse(response(it)) }
     suspend fun downloadFile(fileId:String, expectedSize:Long, expectedSha:String, dest:File) {
         val partial=File(dest.path+".partial")
         try {

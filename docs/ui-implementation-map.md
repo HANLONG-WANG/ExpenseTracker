@@ -19,7 +19,8 @@ E 批的 `checklist / reminders / calendar` 对应 `PreparationUi.kt`，`home / 
 | 费用明细、按人、预算和消费地点 | TravelLedger、EntryProjects。按付款日、使用日、区域、地点或分类查看。消费图钉可进入对应消费。记录详情反查项目，记账保留原有账户与小票 |
 | 普通活动及旅行退款 | RefundBenefits、RefundForm、RecordDetail 和 ActivityScreens。按剩余份额或指定金额，确认时核对后续分配和朋友差额，旧退款显示待核 |
 | library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线地点接 OnlinePlace，手填与落针共用现有位置 |
-| import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。提取和旅行包属后续批次 |
+| import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。ImportPackageUi 核对单趟文件与合并冲突 |
+| 旅行办理、分享与导出 | TravelCloudUi、TravelClaimUi、ExchangeUi、ProductUi。资料选页、暂存、确认、结果校正和变更历史。单趟包与三种阅读版式分流。只读网页可离线预览和保存，公开链接未开放 |
 
 **1.0.1（2026-12-12）** 批次和扣款页复用 ReviewComparison、ReviewWarning，手账采用双行与文字印记，杂志采用分栏和细线，日常小物采用圆角卡。OpeningCheckPanel 和 OpeningCorrectionSheet 从批次或整期凭据进入。StatementPeriodWorkspace 的更多菜单容纳首页提醒和转账、还款两端。详情与预览使用结账日、扣款日和可定位的原件行号。 最新交互以[流水核对与还款修正](plans/jcb-recon-fix-plan.md)为准。
 

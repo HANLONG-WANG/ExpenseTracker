@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.yohaku.expensetracker.data.repository.mediaSource
+import com.yohaku.expensetracker.data.repository.MediaSource
 import com.yohaku.expensetracker.data.travel.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -105,24 +106,35 @@ class TravelInbox(private val scope:CoroutineScope,private val error:MutableStat
     }
     fun submit(context:Context,uris:List<Uri>,text:String?=null,target:FileTarget?=null) {
         val app=context.applicationContext
-        val id=UUID.randomUUID().toString()
+        stage(app,text,target){
+            uris.distinct().map{uri->
+                require(uri.scheme=="content" && uri.authority!=app.packageName+".files"){
+                    "请选择有读取授权的文件 / 読み取り許可のあるファイルを選択してください"
+                }
+                mediaSource(app,uri)
+            }
+        }
+    }
+    internal fun stage(app:Context,text:String?,target:FileTarget?,resolve:()->List<MediaSource>) {
         copies.update{it+1}
         scope.launch(Dispatchers.IO) {
             try {
-                val sources=uris.distinct().map{uri->
-                    require(uri.scheme=="content" && uri.authority!=app.packageName+".files"){
-                        "请选择有读取授权的文件 / 読み取り許可のあるファイルを選択してください"
-                    }
-                    mediaSource(app,uri)
-                }
+                val sources=resolve()
                 val directory=File(app.filesDir,"travel-inbox")
-                val incoming=stageIncoming(directory,id,sources,text)
-                val folder=File(directory,id)
-                if(!folder.exists())check(folder.mkdirs())
-                val review=InboxReview(incoming,target,folder)
-                writes.withLock {
-                    review.persist(target)
-                    queue.update{it+review}
+                val packages=sources.filter{it.name.endsWith(".yohaku-trip",true)||it.mime in setOf(TripArchive.MIME,"application/vnd.yohaku.trip")}
+                val rest=sources-packages.toSet()
+                val groups=packages.map{listOf(it) to null}.toMutableList<Pair<List<MediaSource>,String?>>()
+                if(rest.isNotEmpty()||!text.isNullOrBlank()||packages.isEmpty())groups+=rest to text
+                for((files,note) in groups){
+                    val id=UUID.randomUUID().toString()
+                    val incoming=stageIncoming(directory,id,files,note)
+                    val folder=File(directory,id)
+                    if(!folder.exists())check(folder.mkdirs())
+                    val review=InboxReview(incoming,target,folder)
+                    writes.withLock {
+                        review.persist(target)
+                        queue.update{it+review}
+                    }
                 }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){error.value=e.message?.takeIf{" / " in it}?:"无法读取所选资料 / 資料を読み込めません"}
@@ -142,6 +154,7 @@ class TravelInbox(private val scope:CoroutineScope,private val error:MutableStat
     companion object {
         fun clean(context:Context) {
             val cutoff=System.currentTimeMillis()-24*60*60*1000
+            File(context.cacheDir,"exports/travel").listFiles()?.filter{it.lastModified()<cutoff}?.forEach{it.deleteRecursively()}
             File(context.filesDir,"travel-inbox").listFiles()?.filter{it.lastModified()<cutoff && !File(it,"request.json").exists()}?.forEach{it.deleteRecursively()}
         }
     }

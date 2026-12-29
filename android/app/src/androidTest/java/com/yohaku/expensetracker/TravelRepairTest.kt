@@ -1,0 +1,534 @@
+package com.yohaku.expensetracker
+
+import android.graphics.*
+import androidx.test.platform.app.InstrumentationRegistry
+import com.yohaku.expensetracker.data.backup.openYohakuDatabase
+import com.yohaku.expensetracker.data.cloud.*
+import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.repository.*
+import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.data.travel.share.*
+import com.yohaku.expensetracker.domain.model.Currency
+import com.yohaku.expensetracker.domain.travel.*
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class TravelRepairTest{
+    val app=InstrumentationRegistry.getInstrumentation().targetContext
+    val out=File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?:app.cacheDir.path,"repair").apply{mkdirs()}
+    private val zone="Asia/Tokyo"
+    private val day="2030-02-10"
+    private fun runTest(body:suspend TravelRepository.(String,String,File)->Unit)=runBlocking<Unit>{
+        val root=File(app.cacheDir,newKey()).apply{mkdirs()}
+        val db=openYohakuDatabase(app,File(root,"travel.db").path)
+        val ledger=LedgerRepository(db,mediaRoot=File(root,"attachments"))
+        try{
+            val b=ledger.createBook("冬",Currency.JPY)
+            ledger.setActivityMode(b,true)
+            val a=ledger.saveActivity(b,"北海道冬季旅行","2030-02-08","2030-02-15",null)
+            val repo=TravelRepository(ledger)
+            check(repo.commit(repo.preview(b,a,TripAction.SAVE,TripSettings(zone))))
+            repo.body(b,a,root)
+            db.verifyTravel()
+        }finally{db.close();root.deleteRecursively()}
+    }
+    @Test fun eightDays()=runTest{b,a,dir->
+        val own=listOf("雪灯珈琲店","札幌市時計台","赤れんが庁舎","北一硝子三号館","札幌市資料館と雪景色を眺めながら冬の北海道の歴史をたどる特別展示とガイド付き見学")
+            .mapIndexed{i,name->savePlace(b,null,PlaceFields(name,latE7=431123456+i,lngE7=1411123456+i),Preference(),Tags(),addTo=a)}
+        val found=listOf("小樽運河","函館朝市").mapIndexed{i,name->
+            saveFound(b,FoundPlace("test-$i",PlaceFields(name,address="PRIVATE",latE7=432006000+i,lngE7=1410010000+i),
+                PlaceExtra(credits=listOf("Fixture $i"))),state(b,a).trip)}
+        val locations=own+found
+        val s=state(b,a)
+        var p=s.plan
+        for((i,d) in p.days.withIndex()){
+            val list=listOf("09:00","11:15","14:30","17:30").mapIndexed{j,time->
+                val place=locations[(i+j)%locations.size]
+                Stop(date=d.date,time=time,minutes=60,title=places.revisions(b,place.id).first().single().fields.name,place=place.id,revision=place.currentRevisionId)
+            }
+            for(n in list)p=p.insert(n)
+            for((index,pair) in list.zipWithNext().withIndex()){
+                p=p.withMove(Move(pair.first.id,pair.second.id,mode=if(index==0)"WALK" else "TRANSIT",minutes=12,
+                    summary=if(index==2)"小樽運河から雪灯珈琲店へ 43.2006,141.001" else ""))
+            }
+        }
+        val train=Order(title="快速エアポート",type="TRANSPORT",reference="PRIVATE",segments=listOf(Segment(mode=Vehicle.TRAIN,
+            from="新千歳空港",to="札幌駅",depart=Stamp(day,"13:51",zone),arrive=Stamp(day,"14:28",zone)),
+            Segment(mode=Vehicle.NIGHT,from="夜行出発",to="翌朝到着",depart=Stamp(day,"23:40",zone),arrive=Stamp("2030-02-11","06:30",zone))))
+        p=p.reserve(train,0)
+        check(applyPlan(previewPlan(s,p,"ORDER",external=true)))
+        for(i in 0..1){
+            val file=MediaSource("合成$i.webp","image/webp"){app.resources.openRawResource(R.drawable.travel_magazine_canal)}
+            adopt(stageIncoming(dir,newKey(),listOf(file)),FileTarget(b,a,date=p.days[i].date,tripUuid=s.trip.tripUuid,kind="PHOTO"))
+        }
+        val state=state(b,a)
+        val t=state.trip
+        val photos=places.assets(b,a).first().map{it.id}.toSet()
+        val choice=PublicationChoice("magazine",false,p.days.map{it.date}.toSet(),p.nodes.map{it.id}.toSet(),setOf(train.id),
+            listOf(Chapter.COVER,Chapter.CITY,Chapter.TIMES,Chapter.ROUTE,Chapter.RIDE,Chapter.STAY),title="北海道冬季旅行")
+        val restricted=publication(app,t,choice.copy(days=setOf(day)))
+        assertTrue(restricted.blocks.none{it.detail=="410 min"})
+        File(out,"one-day.txt").writeText(restricted.blocks.joinToString("\n"){it.title+" · "+it.key+" · "+it.detail})
+        val oneDay=restricted.blocks.toString()
+        assertTrue("夜行出発" in oneDay&&"翌朝到着" !in oneDay&&"06:30" !in oneDay&&"2030-02-11" !in oneDay)
+        val excluded=TripScope(fields=locations.associate{it.currentRevisionId to emptySet<String>()})
+        val selected=TripScope(risk=true,fields=locations.associate{it.currentRevisionId to setOf("name","coordinates")})
+        for((key,mask) in listOf("default" to TripScope(),"selected" to selected,"excluded" to excluded)){
+            val file=File(out,"$key.yohaku-trip")
+            writeTrip(t,mask,file)
+            val data=TripArchive.read(file,dir)
+            val text=data.work.toString()+data.header
+            val blocks=publication(app,t,choice.copy(scope=mask)).blocks
+            val request=TravelRequest(b,t,"冬","確認","PLAN","PLAN","ja",choice.days,choice.items,scope=mask)
+            val cloud=outbound(app,request,emptyList(),dir)
+            val explicit=runCatching{outbound(app,request.copy(request="確認 · 小樽運河"),emptyList(),dir)}
+            if(key=="selected")assertEquals("確認 · 小樽運河",explicit.getOrThrow().request)
+            else assertTrue(explicit.exceptionOrNull()?.message?.contains("小樽運河")==true)
+            for(v in listOf(text,blocks.toString(),cloud.context.toString())){
+                assertEquals(key,key!="excluded","雪灯珈琲店" in v)
+                assertEquals(key,key=="selected","小樽運河" in v)
+                assertFalse(v.contains("PRIVATE"))
+            }
+            assertEquals(key!="excluded",data.header.places.any{it.values().latE7==431123456})
+            if(key!="selected")assertFalse("43.2006" in blocks.toString())
+            if(key=="default")publishLocal(app,t,choice,File(out,"default"))
+        }
+        for(template in listOf("magazine","journal","objects")){
+            val config=choice.copy(template=template,ja=template!="objects",steps=choice.steps+listOf(Chapter.PHOTO,Chapter.MAP),
+                scope=selected.copy(assets=photos,originalsConfirmed=true))
+            val blocks=publication(app,t,config).blocks
+            assertTrue(blocks.none{it.title in listOf("TRANSIT","WALK")||it.detail.endsWith("·")||it.detail.contains("https://")})
+            val traffic=blocks.dropWhile{it.type!="ticket"&&it.detail!="徒歩 · 12 min"&&it.detail!="步行 · 12 min"}
+            assertTrue(traffic.any{it.detail.contains("2030-02-11 06:30")})
+            assertTrue(blocks.filter{it.type=="sub"}.groupingBy{it.title}.eachCount().values.all{it>=3})
+            val product=publishLocal(app,t,config,File(out,template))
+            assertTrue(product.images.size>4)
+        }
+        val text=adopt(stageIncoming(dir,newKey(),listOf(MediaSource("memo.txt","text/plain"){
+            "小樽運河".byteInputStream()})),FileTarget(b,a,tripUuid=t.tripUuid)).single()
+        val denied=excluded.copy(assets=setOf(text.id),originalsConfirmed=true)
+        val failure=runCatching{writeTrip(state(b,a).trip,denied,File(dir,"hidden"))}.exceptionOrNull()
+        assertTrue(failure?.message?.contains("未选地点")==true)
+    }
+    @Test fun partialUndoAndAlternative()=runTest{b,a,dir->
+        val record=File(out,"merge.txt")
+        val stop=Stop(date=day,time="09:00",title="甲")
+        val next=Stop(date="2030-02-11",time="10:00",title="乙")
+        val order=Order(title="快速",type="OTHER",start=Stamp(day,"15:00",zone))
+        val ticket=Ticket(name="旧票",type="FILE",order=order.id)
+        suspend fun edit(f:(Itinerary)->Itinerary){
+            val state=state(b,a)
+            check(applyPlan(previewPlan(state,f(state.plan),"ORDER",external=true)))
+        }
+        edit{it.insert(stop).insert(next).reserve(order,0).copy(tickets=listOf(ticket))}
+        suspend fun send(scope:TripScope=TripScope()):TripPackage{
+            val path=File(dir,newKey())
+            writeTrip(state(b,a).trip,scope,path)
+            return TripArchive.read(path,dir)
+        }
+        val packet=send()
+        val dest=ledger.createBook("第二本",Currency.JPY)
+        ledger.setActivityMode(dest,true)
+        val x=applyImport(reviewImport(packet,ImportOptions(dest,ImportMode.RESTORE))).activity
+        suspend fun live()=state(dest,x)
+        suspend fun receive(packet:TripPackage,selection:Map<String,Boolean> = emptyMap())=reviewImport(packet,
+            ImportOptions(dest,ImportMode.MERGE,live().trip,choices=selection))
+        edit{it.copy(nodes=it.nodes.map{n->if(n.order==null)n.copy(time="12:00")else n})}
+        val second=send()
+        val differences=receive(second).differences
+        val row=applyImport(receive(second,differences.filter{it.key.contains(next.id)}.associate{it.key to false}))
+        val pending=receive(second)
+        record.appendText("partial "+live().plan.nodes.map{it.time}+" remaining "+pending.differences.map{it.label}+"\n")
+        assertEquals(1,pending.differences.size)
+        undoExchange(row)
+        val again=receive(second)
+        assertEquals(2,again.differences.size)
+        applyImport(again)
+        assertTrue(runCatching{receive(second)}.isFailure)
+        val t=state(b,a).trip
+        val alt=reviewImport(packet,ImportOptions(b,ImportMode.ALTERNATIVE,t))
+        applyImport(alt)
+        val current=state(b,a)
+        val incoming=version(current.trip,current.versions.single{it.reason=="ALT"}.id)
+        assertEquals("09:00",incoming.nodes.single{it.id==stop.id}.time)
+        assertEquals("12:00",current.plan.nodes.single{it.id==stop.id}.time)
+        record.appendText("undo + reimport "+live().plan.nodes.map{it.time}+" local 12:00 alternative 09:00\n")
+        val place=savePlace(b,null,PlaceFields("新店"),Preference(),Tags(),addTo=a)
+        val file=adopt(stageIncoming(dir,newKey(),listOf(MediaSource("ticket.txt","text/plain"){"x".byteInputStream()})),
+            FileTarget(b,a,tripUuid=t.tripUuid)).single()
+        edit{it.insert(Stop(date=day,title="新店",place=place.id,revision=place.currentRevisionId)).copy(tickets=listOf(ticket.copy(name="改签票")))}
+        val rain=saveVersion(state(b,a),"雨天",listOf(day),activate=false)
+        val third=send(TripScope(assets=setOf(file.id),originalsConfirmed=true,versions=setOf(rain.id)))
+        val review=receive(third)
+        val before=exchanges(dest).first()
+        val reject=receive(third,review.differences.associate{it.key to false})
+        applyImport(trialImport(reject))
+        assertEquals(before,exchanges(dest).first())
+        assertTrue(places.assets(dest,x).first().isEmpty()&&places.library(dest).first().isEmpty())
+        record.appendText("declined "+review.differences.map{it.label}+" -> 0 new receipts, places or files\n")
+        applyImport(review)
+        assertEquals("改签票",live().plan.tickets.single().name)
+        assertTrue(live().versions.any{it.name=="雨天"})
+        record.appendText("accepted "+live().plan.tickets.single().name+" + 雨天\n")
+    }
+    @Test fun projectionAndCrossBookReturn()=runTest{b,a,dir->
+        val place=savePlace(b,null,PlaceFields("出発",latE7=431123456,lngE7=1411123456),Preference(),Tags(),addTo=a)
+        val s=state(b,a)
+        val n=Stop(date=day,time="09:00",title="出発",note="本機のみ",place=place.id,revision=place.currentRevisionId)
+        check(applyPlan(previewPlan(s,s.plan.insert(n))))
+        val original=writeTrip(state(b,a).trip,TripScope(),File(dir,"origin"))
+        val other=ledger.createBook("読込先",Currency.JPY)
+        ledger.setActivityMode(other,true)
+        val receipt=applyImport(reviewImport(TripArchive.read(File(dir,"origin"),dir),ImportOptions(other,ImportMode.RESTORE)))
+        val loaded=state(other,receipt.activity)
+        check(applyPlan(previewPlan(loaded,loaded.plan.insert(loaded.plan.nodes.single().copy(time="08:40")))))
+        val back=writeTrip(state(other,receipt.activity).trip,TripScope(),File(dir,"back"))
+        assertEquals(original.manifest.rootHash,back.manifest.baseRootHash)
+        val t=state(b,a).trip
+        val review=reviewImport(TripArchive.read(File(dir,"back"),dir),ImportOptions(b,ImportMode.MERGE,t))
+        val diff=review.differences.single{it.key.startsWith("node/")}
+        assertFalse(diff.conflict)
+        assertTrue(diff.take)
+        val record=applyImport(review)
+        assertEquals(place.currentRevisionId,state(b,a).plan.nodes.single().revision)
+        assertEquals(place.id,places.favorites(b,a).first().single().placeId)
+        assertEquals("本機のみ",state(b,a).plan.nodes.single().note)
+        assertEquals("08:40",state(b,a).plan.nodes.single().time)
+        undoExchange(record)
+        val otherTrip=ledger.saveActivity(b,"比較","2030-02-08","2030-02-09",null)
+        check(commit(preview(b,otherTrip,TripAction.SAVE,TripSettings(zone))))
+        val current=state(b,otherTrip)
+        check(applyPlan(previewPlan(current,current.plan.insert(Stop(date="2030-02-08",title="別旅")))))
+        val foreign=reviewImport(original,ImportOptions(b,ImportMode.ALTERNATIVE,state(b,otherTrip).trip))
+        val saved=applyImport(foreign)
+        val here=state(b,otherTrip)
+        val separate=version(here.trip,here.versions.single{it.reason=="ALT"}.id)
+        assertEquals("出発",separate.nodes.single().title)
+        assertEquals("",separate.nodes.single().date)
+        assertEquals("別旅",here.plan.nodes.single().title)
+        undoExchange(saved)
+    }
+    @Test fun exactWorkbenchFiles()=runTest{b,_,dir->
+        fun read(name:String)=File(dir,name).apply{
+            InstrumentationRegistry.getInstrumentation().context.assets.open("travel/"+name).use{input->outputStream().use{input.copyTo(it)}}
+        }
+        val original=TripArchive.read(read("journey.yohaku-trip"),dir)
+        val target=commandJson.decodeFromString<TravelContext>(read("yohaku-travel-context-v1.json").readText()).trip!!
+        fun checked(file:String,change:String):TripPackage{
+            val result=TripArchive.read(read(file),dir)
+            val report=commandJson.decodeFromString<TravelChanges>(read(change).readText())
+            require(original.manifest.rootHash==report.baseRootHash&&result.manifest.rootHash==report.rootHash)
+            validatePackageChanges(original,result,report,target)
+            return result.copy(edits=report.changed.toSet())
+        }
+        assertTrue(runCatching{checked("invalid.yohaku-trip","invalid-changes.json")}.exceptionOrNull()?.message?.contains("固定")==true)
+        val good=checked("returned.yohaku-trip","changes.json")
+        val activity=applyImport(reviewImport(original,ImportOptions(b,ImportMode.RESTORE))).activity
+        val local=state(b,activity)
+        val submitted=TravelWork(local.plan,local.prep)
+        val draft=trialImport(reviewImport(good,ImportOptions(b,ImportMode.MERGE,local.trip),submitted))
+        assertTrue(draft.differences.single{it.key=="route/new-bus"}.remote.contains("410"))
+        val applied=applyImport(draft)
+        val next=state(b,activity).plan
+        assertEquals(listOf("桟橋","海辺公園","固定","珈琲","PRIVATE"),next.nodes.map{it.title})
+        assertEquals(410L,next.total().total)
+        assertEquals("new-bus",next.moves.single{it.active}.id)
+        assertEquals("2030-02-11",next.nodes.single{it.title=="珈琲"}.date)
+        undoExchange(applied)
+        assertEquals(1200L,state(b,activity).plan.total().total)
+    }
+    @Test fun ownershipAndPrivacy()=runTest{b,a,dir->
+        suspend fun pin(name:String,address:String="",local:String="")=
+            savePlace(b,null,PlaceFields(name,localName=local,address=address),Preference(),Tags(),addTo=a)
+        val home=savePlace(b,null,PlaceFields("家",latE7=356800000,lngE7=1397600000),Preference(),Tags(),addTo=a)
+        val cafe=pin("自家咖啡","北海道")
+        val chain=pin("ローソン","小樽")
+        val branch=pin("ローソン","札幌")
+        val city=pin("小樽")
+        val canal=pin("小樽運河",local="小樽運河")
+        val merchant=ledger.dao.merchant(b,ledger.saveMerchant(b,"北菓楼"))!!
+        val sweet=savePlace(b,null,PlaceFields("北菓楼"),Preference(),Tags(),merchant=merchant,addTo=a)
+        val s=state(b,a)
+        var p=s.plan.copy(days=s.plan.days.mapIndexed{i,d->if(i==0)d.copy(origin=home.id)else d})
+        for((i,place) in listOf(cafe,chain,city,canal,sweet).withIndex()){
+            p=p.insert(Stop(date=day,title=places.revisions(b,place.id).first().single().fields.name,place=place.id,
+                revision=place.currentRevisionId,time="${10+i}:00"))
+        }
+        p=p.insert(Stop(date=day,title="小樽站寄存行李",time="09:00"))
+        p=p.reserve(Order(title="家庭旅館 雪",type="STAY",stay=Stay(Stamp("2030-02-08","15:00",zone),Stamp(day,"08:00",zone))),0)
+        check(applyPlan(previewPlan(s,p,"ORDER",external=true)))
+        val gift=CheckItem("给家人买礼物")
+        savePrep(state(b,a).trip,Preparation(items=listOf(gift)))
+        val t=state(b,a).trip
+        val masks=TripScope(fields=mapOf(city.currentRevisionId to emptySet(),branch.currentRevisionId to emptySet(),
+            canal.currentRevisionId to setOf("name")))
+        val choice=PublicationChoice("journal",false,p.days.map{it.date}.toSet(),p.nodes.map{it.id}.toSet(),p.orders.map{it.id}.toSet(),
+            listOf(Chapter.COVER,Chapter.TIMES,Chapter.CHECK,Chapter.MAP),title="北海道冬季旅行",checks=setOf(gift.id))
+        val log=File(out,"ownership.txt")
+        for((name,scope) in listOf("default" to TripScope(),"limited" to masks)){
+            val file=File(out,"owner-$name.yohaku-trip")
+            writeTrip(t,scope,file)
+            val packet=TripArchive.read(file,dir)
+            val config=choice.copy(scope=scope)
+            val panels=publication(app,t,config).blocks
+            assertEquals(listOf("D1","D3"),panels.filter{it.type=="sub"}.map{it.title})
+            val actual=panels.joinToString(" | "){it.title}
+            val text=packet.work.toString()+packet.header
+            for(v in listOf(actual,text)){
+                for(key in listOf("家庭旅館 雪","给家人买礼物","自家咖啡","北海道冬季旅行","小樽站寄存行李","ローソン","小樽運河","北菓楼"))assertTrue("$key: $v",key in v)
+                assertFalse("356800000" in v)
+            }
+            if(name=="limited"){
+                assertTrue(packet.header.places.none{it.fields.any{f->f.value=="小樽"||f.path=="localName"}})
+                assertTrue(panels.none{it.title=="小樽"})
+            }
+            publishLocal(app,t,config,File(out,"owner-$name"))
+            log.appendText("$name  $actual\n")
+        }
+        val request=TravelRequest(b,t,"大家的旅行","安排给家人买礼物的时间","PLAN","PLAN","zh",setOf(day),choice.items,scope=masks)
+        val u=outbound(app,request,emptyList(),dir)
+        assertEquals(request.request,u.request)
+        assertEquals(request.title,u.title)
+        log.appendText(u.title+" · "+u.request+"\n")
+        val url="https://example.invalid/?q="+java.net.URLEncoder.encode("北菓楼","UTF-8")
+        val link=outbound(app,request.copy(request=url,stops=emptySet()),emptyList(),dir)
+        assertEquals("北菓楼",link.mentions.single().name)
+        assertTrue(runCatching{link.requireConsent(emptySet())}.isFailure)
+        log.appendText("URL needs consent: "+link.mentions.single().name+"\n")
+    }
+
+    @Test fun declinedWithoutBaselineAndLocalDeletion()=runTest{b,a,dir->
+        val log=File(out,"partial.txt")
+        suspend fun edit(book:String,activity:String,transform:(Itinerary)->Itinerary){
+            val s=state(book,activity)
+            check(applyPlan(previewPlan(s,transform(s.plan))))
+        }
+        val x=Stop(date=day,title="甲",time="09:00")
+        val y=Stop(date="2030-02-11",title="乙",time="09:00")
+        val shared=Stop(date=y.date,title="丁",time="13:00")
+        edit(b,a){it.insert(x).insert(y).insert(shared)}
+        val absent=writeTrip(state(b,a).trip,TripScope(),File(dir,"old"),rememberExport=false)
+        edit(b,a){it.copy(nodes=it.nodes.map{n->if(n==shared)n else n.copy(time="12:00")})}
+        suspend fun merge(book:String,activity:String,pkg:TripPackage,choices:Map<String,Boolean> = emptyMap())=
+            trialImport(reviewImport(pkg,ImportOptions(book,ImportMode.MERGE,state(book,activity).trip,choices=choices)))
+        val first=merge(b,a,absent)
+        val take=first.differences.single{it.label.contains("甲")}
+        applyImport(merge(b,a,absent,mapOf(take.key to true)))
+        val again=merge(b,a,absent)
+        assertTrue(again.differences.single().label.contains("乙"))
+        log.appendText("No baseline · ${state(b,a).plan.nodes.map{it.time}} · reopened ${again.differences.single().label}\n")
+        applyImport(merge(b,a,absent,mapOf(again.differences.single().key to true)))
+        assertTrue(state(b,a).plan.nodes.filter{it.id!=shared.id}.all{it.time=="09:00"})
+        val newer=writeTrip(state(b,a).trip,TripScope(),File(dir,"next"),rememberExport=false)
+        val changed=newer.copy(versions=newer.versions.mapValues{it.value.insert(shared.copy(time="15:00"))})
+        val accepted=merge(b,a,changed).differences.single{it.label.contains("丁")}
+        assertTrue(accepted.take&&!accepted.conflict)
+        log.appendText("Shared row · 丁 13:00 → 15:00, conflict=${accepted.conflict}, selected=${accepted.take}\n")
+        val third=Stop(date=day,title="丙",time="10:00")
+        edit(b,a){it.insert(third)}
+        val original=writeTrip(state(b,a).trip,TripScope(),File(dir,"start"))
+        val other=ledger.createBook("比較",Currency.JPY)
+        ledger.setActivityMode(other,true)
+        val id=applyImport(reviewImport(original,ImportOptions(other,ImportMode.RESTORE))).activity
+        edit(other,id){it.copy(nodes=it.nodes.filterNot{n->n.id==third.id})}
+        edit(b,a){it.copy(nodes=it.nodes.map{n->n.copy(time="16:00")})}
+        val packet=writeTrip(state(b,a).trip,TripScope(),File(dir,"updated"))
+        applyImport(merge(other,id,packet))
+        val pending=merge(other,id,packet).differences.single()
+        assertTrue(pending.label.contains("丙")&&pending.conflict&&!pending.take)
+        log.appendText("Local deletion · ${state(other,id).plan.nodes.map{it.title}} · reopened ${pending.label}\n")
+        applyImport(merge(other,id,packet,mapOf(pending.key to true)))
+        assertEquals("16:00",state(other,id).plan.nodes.single{it.id==third.id}.time)
+    }
+
+    @Test fun selectiveRemoval()=runTest{b,a,dir->
+        val s=state(b,a)
+        val note=Stop(date=day,title="甲",note="私人",time="09:00")
+        val move=Stop(date=day,title="乙",time="11:00")
+        check(applyPlan(previewPlan(s,s.plan.insert(note).insert(move))))
+        val start=state(b,a)
+        val original=writeTrip(start.trip,TripScope(),File(dir,"before"),Use.CLOUD)
+        val path=File(out,"removal.yohaku-trip")
+        TripArchive.write(original.copy(manifest=original.manifest.copy(exportId=newKey(),baseRootHash=original.manifest.rootHash),
+            versions=original.versions.mapValues{(_,v)->v.copy(nodes=listOf(move.copy(time="14:00",title="#新标题")))}),path)
+        val packet=TripArchive.read(path,dir).copy(edits=setOf(move.id),sentTitles=original.work.nodes.associate{it.id to it.title})
+        suspend fun review()=trialImport(reviewImport(packet,ImportOptions(b,ImportMode.MERGE,state(b,a).trip),TravelWork(start.plan,start.prep)))
+        val review=review()
+        val deletion=review.differences.single{it.deletion}
+        assertTrue(deletion.conflict&&!deletion.take)
+        val row=applyImport(review)
+        val nodes=state(b,a).plan.nodes
+        assertTrue(note in nodes&&nodes.any{it.time=="14:00"&&it.title=="#新标题"})
+        val log=File(out,"deletion.txt")
+        log.writeText("Retain private stop · ${nodes.map{it.title+it.time}} · note unchanged\n")
+        undoExchange(row)
+        val live=state(b,a)
+        check(applyPlan(previewPlan(live,live.plan.copy(nodes=listOf(move)))))
+        val reopened=review()
+        assertTrue(reopened.after.plan.nodes.single().time=="14:00")
+        log.appendText("After local deletion · ${reopened.after.plan.nodes.single().title} 14:00\n")
+    }
+
+    @Test fun textDisclosureScope()=runTest{b,a,dir->
+        val log=File(out,"mentions.txt")
+        val next="2030-02-11"
+        val address="函館市函館山1-1"
+        suspend fun save(name:String,street:String="")=savePlace(b,null,PlaceFields(name,address=street),Preference(),Tags(),addTo=a)
+        val food=save("食堂",address)
+        val spa=save("登別温泉")
+        val station=save("札幌駅")
+        val hill=save("函館山")
+        save("六花亭本店")
+        savePlace(b,null,PlaceFields("家",latE7=356800000,lngE7=1397600000,phone="0134-555-1234"),Preference(),Tags(),addTo=a)
+        val s=state(b,a)
+        fun stop(p:Place,name:String,time:String,date:String=next)=Stop(date=date,title=name,
+            time=time,place=p.id,revision=p.currentRevisionId)
+        val first=stop(food,"食堂","09:30",day)
+        val second=stop(station,"札幌駅","10:00")
+        check(applyPlan(previewPlan(s,s.plan.insert(first).insert(second).insert(stop(spa,"登別温泉","15:00")).insert(stop(hill,"函館山","18:00")))))
+        suspend fun title(value:String)=ledger.dao.putActivity(ledger.dao.activity(b,a)!!.copy(name=value))
+        title("登別温泉旅行")
+        val t=state(b,a).trip
+        val base=TravelRequest(b,t,"調整","改到下午","PLAN","PLAN","zh",setOf(day),setOf(first.id))
+        fun inputs(value:String)=listOf(source(File(dir,newKey()+".txt").apply{writeText(value)},newKey()+".txt","text/plain"))
+        suspend fun build(req:TravelRequest,text:String?=null)=outbound(app,req,text?.let(::inputs).orEmpty(),File(dir,newKey()).apply{mkdirs()})
+        fun checkNames(label:String,u:TravelUpload,expected:String?){
+            assertEquals(listOfNotNull(expected),u.mentions.map{it.name})
+            if(expected!=null)assertTrue(runCatching{u.requireConsent(emptySet())}.isFailure)
+            u.requireConsent(u.mentions.toSet())
+            log.appendText("$label · ${u.mentions} · ${u.files.size} files · grants ${u.context.trip?.nodes?.map{it.title}}\n")
+        }
+        val firstDay=build(base)
+        checkNames("1 partial day",firstDay,"登別温泉")
+        assertEquals("登別温泉旅行",firstDay.context.trip!!.name)
+        title("冬の旅")
+        val named=base.copy(request="请把六花亭本店安排进这天")
+        val mention=build(named)
+        checkNames("2 favourite",mention,"六花亭本店")
+        assertEquals(named.request,mention.request)
+        assertEquals(listOf("食堂"),mention.context.trip!!.fields.map{it.value})
+        val full=build(named.copy(mode="PACKAGE"))
+        checkNames("3 package",full,null)
+        assertTrue(full.context.trip!!.nodes.single().uid==first.id)
+        assertTrue(TripArchive.read(full.files.single{it.meta.role=="TRIP"}.file,dir).header.places.any{it.values().name=="六花亭本店"})
+        val desk=TripCloudTest.Desk("scope").apply{supported=true;stop=false}
+        val cloud=CloudRepository(object:android.content.ContextWrapper(app){override fun getFilesDir()=dir},ledger,desk,desk::api,{},{})
+        val original=build(named.copy(dates=setOf(next),stops=setOf(second.id)))
+        val drafts=TravelDrafts(object:android.content.ContextWrapper(app){override fun getFilesDir()=dir},b)
+        drafts.save(original)
+        val staged=drafts.load().single()
+        assertTrue(runCatching{cloud.prepareTravel(staged)}.exceptionOrNull()?.message?.contains("逐项确认")==true)
+        val job=cloud.prepareTravel(staged,staged.mentions.toSet())
+        cloud.transferPending(job)
+        desk.remote=desk.remote.copy(status="needs_info")
+        val sup=base.copy(supplement=job,dates=emptySet(),stops=emptySet())
+        val extra=build(sup,"特急すずらん 札幌駅 13:51 発")
+        checkNames("4 supplement original grant",extra,null)
+        assertEquals(1,extra.files.size)
+        checkNames("5 new booking",build(base.copy(goal="ORDER"),"乗車 札幌駅 13:51 → 登別 15:02"),"札幌駅")
+        title("登別温泉旅行")
+        checkNames("6 supplement without names",build(sup,"特急 13:51 発"),null)
+        cloud.supplementTravel(extra)
+        cloud.advance(job)
+        assertTrue(desk.files.values.any{it.decodeToString()=="特急すずらん 札幌駅 13:51 発"})
+        title("冬の旅")
+        for(value in listOf("35.68,139.76","家","0134-555-1234")){
+            val error=runCatching{build(sup,value)}.exceptionOrNull()
+            assertTrue(error?.message?.contains("未选地点")==true)
+            log.appendText("blocked · ${error!!.message}\n")
+        }
+        val scope=TripScope(fields=mapOf(food.currentRevisionId to setOf("name","address"),hill.currentRevisionId to emptySet()))
+        val choice=PublicationChoice("magazine",false,setOf(day),setOf(first.id),emptySet(),listOf(Chapter.PLACE),scope=scope)
+        val published=publication(app,t,choice).blocks
+        val exported=writeTrip(t,scope,File(out,"address.yohaku-trip")).header.places.single{it.uid==food.id}.values().address
+        val uploaded=build(base.copy(scope=scope)).context.trip!!.fields.single{it.path=="address"}.value
+        assertTrue(published.any{address in it.detail})
+        assertEquals(address,exported)
+        assertEquals(address,uploaded)
+        publishLocal(app,t,choice,File(out,"address"))
+        log.appendText("Selected address · publication ${published.map{it.detail}} · package $exported · context $uploaded\n")
+    }
+
+    @Test fun photoPlaceConflict()=runTest{b,a,dir->
+        val log=File(out,"photo.txt")
+        val first=savePlace(b,null,PlaceFields("甲店"),Preference(),Tags(),addTo=a)
+        val other=savePlace(b,null,PlaceFields("丙店"),Preference(),Tags(),addTo=a)
+        val pic=adopt(stageIncoming(dir,newKey(),listOf(MediaSource("private.webp","image/webp"){app.resources.openRawResource(R.drawable.travel_magazine_canal)})),
+            FileTarget(b,a,date=day,tripUuid=state(b,a).trip.tripUuid,kind="PHOTO")).single()
+        val x=Stop(date=day,title="甲店",time="09:00",place=first.id,revision=first.currentRevisionId,photos=listOf(pic.id))
+        val y=Stop(date=day,title="乙",time="11:00")
+        val s=state(b,a)
+        check(applyPlan(previewPlan(s,s.plan.insert(x).insert(y))))
+        val t=state(b,a).trip
+        val req=TravelRequest(b,t,"冬","改","PLAN","PACKAGE","zh",setOf(day),setOf(x.id,y.id))
+        val u=outbound(app,req,emptyList(),dir)
+        val original=TripArchive.read(u.files.single{it.meta.role=="TRIP"}.file,dir)
+        assertTrue(original.work.nodes.all{it.photos.isEmpty()})
+        val path=File(out,"photo-change.yohaku-trip")
+        val fresh=original.work.nodes.map{if(it.id==x.id)it.copy(title="丙店",place=other.id,revision=other.currentRevisionId)else it.copy(time="14:00")}
+        TripArchive.write(original.copy(manifest=original.manifest.copy(exportId=newKey(),baseRootHash=original.manifest.rootHash),
+            versions=original.versions.mapValues{(_,v)->v.copy(nodes=fresh)}),path)
+        val ids=setOf(x.id,y.id)
+        val pkg=TripArchive.read(path,dir).copy(edits=ids,sentTitles=original.work.nodes.associate{it.id to it.title})
+        validatePackageChanges(original,pkg,TravelChanges(baseRootHash=original.manifest.rootHash,rootHash=pkg.manifest.rootHash,
+            changed=ids.toList(),summary="冬"),u.context.trip!!)
+        val planInput=outbound(app,req.copy(mode="PLAN"),emptyList(),dir)
+        val c=planInput.context
+        val steps=listOf(CommandStep("site","place.save",1,encoded(SuggestLocation("丙店")).jsonObject),
+            CommandStep("x","node.save",1,encoded(SuggestStop("丙店",day,x.time,uid=x.id,place=encoded(CommandRef("site","place")))).jsonObject,depends_on=listOf("site")),
+            CommandStep("y","node.save",1,encoded(SuggestStop("乙",day,"14:00",uid=y.id)).jsonObject))
+        val plan=CommandPlan("yohaku.command-plan",1,newKey(),b,c.catalogDigest,c.contextDigest,steps=steps)
+        val answer=TravelAnswer("yohaku.travel-result",1,"PLAN",c.submissionId,"task",1,"hash",b,t.tripUuid,null,
+            c.catalogDigest,c.contextDigest,plan.plan_id,"冬",emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),plan)
+        suspend fun review(mode:String):ImportReview{
+            val opt=ImportOptions(b,ImportMode.MERGE,state(b,a).trip)
+            return trialImport(if(mode=="PACKAGE")reviewImport(pkg,opt,u.baseline)else
+                planProposal(TravelAuthorization(c,planInput.baseline,c.sources),answer,TravelEdits(),emptyList(),opt))
+        }
+        for(mode in listOf("PLAN","PACKAGE")){
+            val r=review(mode)
+            assertTrue(r.differences.any{it.protected&&!it.take&&it.conflict})
+            assertTrue(r.differences.single{it.take}.label.contains("乙"))
+            val record=applyImport(r)
+            val after=state(b,a).plan.nodes
+            assertTrue(x in after&&after.single{it.id==y.id}.time=="14:00")
+            log.appendText("$mode · protected ${r.differences.first{it.protected}.label} · ${after.map{it.title+it.time}} · photos ${after.first().photos.size}\n")
+            undoExchange(record)
+            assertEquals("11:00",state(b,a).plan.nodes.single{it.id==y.id}.time)
+        }
+        val here=state(b,a)
+        check(applyPlan(previewPlan(here,here.plan.copy(nodes=here.plan.nodes.map{it.copy(photos=emptyList())}))))
+        for(mode in listOf("PLAN","PACKAGE")){
+            val r=review(mode)
+            val record=applyImport(r)
+            val after=state(b,a).plan.nodes
+            assertTrue(after.first().photos.isEmpty()&&after.first().place!=first.id&&after.first().title=="丙店")
+            log.appendText("$mode · reopened after unlink · ${after.map{it.title+it.time}} · photos ${after.first().photos.size}\n")
+            undoExchange(record)
+        }
+    }
+
+    @Test fun longImage()=runTest{_,_,dir->
+        val bitmap=Bitmap.createBitmap(1080,12000,Bitmap.Config.RGB_565)
+        val canvas=Canvas(bitmap);canvas.drawColor(Color.WHITE)
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{textSize=38f}
+        repeat(197){canvas.drawText("13:51 小樽 → 15:06 岩内高校 ￥1,200  /  $it",40f,60f*it+46,paint)}
+        val f=File(dir,"long.png")
+        f.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
+        val page=SourcePage(IncomingFile("長図.png","image/png",f,f.length(),com.yohaku.expensetracker.data.cloud.sha256(f)),1)
+        val slices=preparePages(listOf(page,page.copy(crop=listOf(0,0,1000,100))),dir)
+        assertTrue(slices.size>=5)
+        for((i,part) in slices.withIndex()){
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(part.file.path,bounds)
+            assertEquals(1080,bounds.outWidth)
+            if(i==slices.lastIndex)assertEquals(1200,bounds.outHeight)
+            File(out,"slices.txt").appendText("$i ${part.meta.crop} ${bounds.outWidth} × ${bounds.outHeight}\n")
+            part.file.copyTo(File(out,"slice-$i.png"),true)
+        }
+    }
+}

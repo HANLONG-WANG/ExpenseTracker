@@ -1,0 +1,142 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "baseRootHash": {
+            "type": "string"
+        },
+        "changed": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "evidence": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "evidenceId": {
+                        "type": "string"
+                    },
+                    "fileId": {
+                        "type": "string"
+                    },
+                    "locator": {
+                        "type": "string"
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "quote": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "sha256": {
+                        "type": "string"
+                    },
+                    "sourceUid": {
+                        "type": "string"
+                    },
+                    "uncertainties": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "evidenceId",
+                    "sourceUid",
+                    "fileId",
+                    "sha256",
+                    "locator",
+                    "origin"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "format": {
+            "type": "string"
+        },
+        "issues": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "objects": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "evidenceIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "fieldPath": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "stepId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "fieldPath",
+                    "reason",
+                    "evidenceIds"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "questions": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "removed": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "rootHash": {
+            "type": "string"
+        },
+        "summary": {
+            "type": "string"
+        },
+        "version": {
+            "type": "integer"
+        }
+    },
+    "required": [
+        "baseRootHash",
+        "rootHash",
+        "changed",
+        "summary"
+    ],
+    "type": "object"
+}

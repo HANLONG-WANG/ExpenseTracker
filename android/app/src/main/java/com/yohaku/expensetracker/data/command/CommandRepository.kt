@@ -51,6 +51,7 @@ class CommandRepository(val ledger:LedgerRepository,val registry:CommandRegistry
             enqueueAcks();return failed
         }
         val row=db.withTransaction {
+            require(!db.exchangeDao().used(parsed.plan_id)){"方案已用于旅行办理 / 旅の依頼に使用済みです"}
             val existing=dao.source(key)?:dao.plan(parsed.plan_id)
             if(existing!=null) {
                 if(claim.purpose=="monthly-review")require(existing.localId==claim.localId){"此方案已属于另一个任务 / このプランは別のタスクに属しています"}

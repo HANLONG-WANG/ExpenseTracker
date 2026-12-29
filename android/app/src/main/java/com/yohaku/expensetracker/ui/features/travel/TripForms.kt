@@ -261,7 +261,8 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
                     YToggle(name,link in removed,{removed=if(it)removed+link else removed-link})
                 }
             }
-            if(purge)YText(word("永久删除清单和提醒设置，保留账本模板。","リストと通知設定を完全に削除し、帳簿のテンプレートは残します。"))
+            if(purge)YText(word("永久删除清单、提醒、旅行导入和办理资料，保留账本模板。已发出的文件和外部副本不会撤回。",
+                "リスト、通知、旅の読み込み・依頼資料を完全に削除し、帳簿のテンプレートは残します。送信済みのファイルや外部コピーは回収されません。"))
         }
         if(value.datesChanged&&old!=null)YText("${old.trip.reviewedStart} – ${old.trip.reviewedEnd} →")
         YText("${a.startDate} – ${a.endDate}",number=true)

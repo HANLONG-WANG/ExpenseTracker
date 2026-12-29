@@ -1,7 +1,7 @@
 package com.yohaku.expensetracker.domain.travel
 
 enum class Use { LOCAL, BACKUP, CLIPBOARD, TRIP, CLOUD, CALENDAR, PDF, IMAGE, PUBLIC, WEATHER, MAP, ROUTE, VIEWER }
-data class ProjectedField(val path:String,val value:String,val version:String,val origin:String,val attribution:String,
+@kotlinx.serialization.Serializable data class ProjectedField(val path:String,val value:String,val version:String,val origin:String,val attribution:String,
     val uses:String,val sensitive:Boolean=false,val license:String="OWNER")
 data class OutboundSelection(val purpose:Use,val version:String,val fields:Set<String>,val sensitive:Set<String> = emptySet(),
     val acceptedThirdPartyRisk:Boolean=false,val targetService:String?=null)
@@ -33,4 +33,8 @@ object TravelProjection {
         }
         return Projection(accepted,request.fields-accepted.map{it.path}.toSet())
     }
+}
+
+fun ProjectedField.displayValue():String=if(path!="coordinates")value else value.split(',').joinToString(","){
+    java.math.BigDecimal.valueOf(it.toLong(),7).stripTrailingZeros().toPlainString()
 }

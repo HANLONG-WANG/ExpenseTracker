@@ -128,4 +128,9 @@
     <string name="travel_nearby">周辺を検索</string>
     <string name="travel_timetable">日本の時刻表</string>
     <string name="travel_delisted">掲載終了</string>
+    <string name="travel_exchange">共有と書き出し</string>
+    <string name="travel_package">旅行プランファイル</string>
+    <string name="travel_history">読み込み・処理履歴</string>
+    <string name="travel_cloud">クラウド処理</string>
+    <string name="travel_product">内容を選択</string>
 </resources>

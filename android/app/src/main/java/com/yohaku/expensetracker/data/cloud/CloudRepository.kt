@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.yohaku.expensetracker.data.files.*
 import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.travel.*
 import com.yohaku.expensetracker.domain.model.Currency
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.platform.CloudAckWorker
@@ -171,8 +172,9 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         return buildJsonObject { put("type",type); put("title",title.trim()); put("instructions",instructions); put("context",context) }.toString()
     }
     private suspend fun prepare(bookId:String,type:String,title:String,instructions:String,accountId:String?=null,
-        bundleId:String?=null,taskContext:JsonObject,purpose:String="analysis",monthly:MonthlyReviewBundle?=null, files:suspend (String,File)->List<CloudTransferEntity>):String = withContext(Dispatchers.IO) {
+        bundleId:String?=null,taskContext:JsonObject,purpose:String="analysis",monthly:MonthlyReviewBundle?=null, travel:TravelAuthorization?=null, authorizedOrigin:String?=null, files:suspend (String,File)->List<CloudTransferEntity>):String = withContext(Dispatchers.IO) {
         val config=credentials()
+        require(authorizedOrigin==null||config.baseUrl==authorizedOrigin)
         check(ledger.dao.book(bookId)!=null) { "账本不存在 / 帳簿がありません" }
         createBody(type,title,instructions,taskContext)
         val localId=id(); val directory=File(root,localId)
@@ -188,16 +190,25 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
                 else->taskContext
             }
             val request=createBody(type,title,instructions,
-                if(type=="general"&&purpose=="analysis")uploadContext else JsonObject(uploadContext+("currencies" to JsonArray(emptyList()))))
+                if(type=="general"&&purpose in setOf("analysis","travel"))uploadContext else JsonObject(uploadContext+("currencies" to JsonArray(emptyList()))))
             val timestamp=now()
             db.withTransaction {
                 monthly?.let{check(db.monthlyDao().review(bookId,it.summary.month)==null){"本月已经提交，请查看或重试原任务 / この月は送信済みです。元のタスクを確認・再試行してください"}}
                 dao.insertTask(CloudTaskEntity(localId,bookId,type,title.trim(),accountId,bundleId,config.baseUrl,
                     localId,request,createdAt=timestamp,updatedAt=timestamp,purpose=purpose))
                 dao.insertTransfers(transfers)
+                travel?.let{grant->
+                    grant.context.trip?.let{target->
+                        val t=ledger.db.travelDao().trip(bookId,target.activityId)
+                        require(t?.tripUuid==target.tripUuid&&t.planRev==target.planRev&&t.enabled==target.enabled)
+                    }
+                    travelDao.insert(TravelSubmission(localId,grant.context.submissionId,null,grant.context.trip?.tripUuid,
+                        storeCommandJson(commandJson.encodeToString(grant))))
+                }
                 monthly?.let{db.monthlyDao().insert(MonthlyReviewEntity(bookId,it.summary.month,localId,storeCommandJson(cloudJson.encodeToString(it)),timestamp))}
             }
             persisted=true
+            if(travel!=null)File(directory,".travel").createNewFile()
             enqueue(localId); localId
         } finally { if(!persisted)directory.deleteRecursively() }
     }
@@ -260,6 +271,193 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             copied+CloudTransferEntity(localId,copied.size,name,identifiers.path,identifiers.length(),sha256(identifiers),"application/json")
         }
     }
+    private val travelDao get()=db.exchangeDao()
+    fun travelResults(localId:String)=travelDao.results(localId)
+    private fun travelCopies(localId:String,dir:File,files:List<TravelSource>,start:Int=0):List<CloudTransferEntity>{
+        require(files.map{it.meta.name}.distinct().size==files.size)
+        return files.mapIndexed{i,(file,item)->
+            val pos=start+i
+            val dest=File(dir,if(item.role=="GENERATED")"derived-$pos" else "source-$pos")
+            require(file.length()==item.bytes&&sha256(file)==item.sha256&&item.bytes in 1 until CLOUD_FILE_LIMIT)
+            file.copyTo(dest,overwrite=true)
+            require(sha256(dest)==item.sha256)
+            CloudTransferEntity(localId,pos,item.name,dest.path,item.bytes,item.sha256,item.mime,supplement=start>0)
+        }
+    }
+    suspend fun prepareTravel(upload:TravelUpload,approved:Set<TravelMention> = emptySet()):String{
+        upload.requireConsent(approved)
+        val c=upload.context
+        require(upload.supplement==null&&c.digestValue()==c.contextDigest&&c.requestHash==digest(encoded(listOf(upload.title,upload.request))))
+        require(upload.files.filter{it.meta.role!="GENERATED"}.map{it.meta}==c.sources)
+        val header=buildJsonObject{
+            put("yohaku_protocol","yohaku.command-task");put("protocol_version",1);put("purpose","travel");put("profile",TRAVEL_PROFILE)
+            put("book_id",c.book_id);put("context_digest",c.contextDigest);put("catalog_digest",c.catalogDigest)
+            put("submission_id",c.submissionId);put("result_mode",c.mode);put("source_files",encoded(c.sources.map{it.name}))
+        }
+        // Negotiate synchronously before enqueue: an offline draft has no transfer job.
+        val connection=credentials()
+        val api=apiFactory(connection)
+        val types=authenticated(api){it.types()}
+        val profile=types.travelProfile(c.mode,emptyList())
+        require(upload.files.all{it.meta.role in profile.supportedInputKinds&&
+            (it.meta.role!="TRIP"||it.meta.bytes<=profile.maxResultBytes)}){"文件超出工作台能力 / 依頼の上限を超えています"}
+        val auth=TravelAuthorization(c,upload.baseline,c.sources,profile,upload.packageScope)
+        return prepare(c.book_id,"general",upload.title,upload.request,taskContext=header,purpose="travel",travel=auth,authorizedOrigin=connection.baseUrl){id,dir->
+            travelCopies(id,dir,upload.files).also{types.travelProfile(c.mode,it)}
+        }
+    }
+    suspend fun supplementTravel(upload:TravelUpload,approved:Set<TravelMention> = emptySet())=taskOperation(requireNotNull(upload.supplement)){
+        val localId=requireNotNull(upload.supplement)
+        val files=upload.files
+        upload.requireConsent(approved)
+        require(upload.context.sources==files.map{it.meta}&&travelDao.latest(localId)?.submissionId==upload.priorSubmission&&upload.priorSubmission!=null){
+            "原办理已变化，请重新选择补件 / 元の依頼が変わりました。追加資料を選び直してください"}
+        val remote=refreshUnlocked(localId)
+        val task=row(localId)
+        require(task.purpose=="travel"&&remote.status=="needs_info"&&files.isNotEmpty()&&files.all{it.meta.role=="SOURCE"})
+        val prior=requireNotNull(travelDao.latest(localId))
+        require(prior.status=="SUBMITTED"&&prior.revision==remote.inputRevision)
+        val auth=prior.auth()
+        val id=id()
+        val old=dao.transfers(localId)
+        val dir=File(root,localId)
+        val extra=File(dir,"supplement-$id.json").apply{writeBytes(wire(files.map{it.meta}))}
+        val additions=travelCopies(localId,dir,files+source(extra,extra.name,"application/json","GENERATED"),old.size)
+        require(additions.none{f->old.any{it.name==f.name}})
+        authenticated(api(task)){it.types()}.travelProfile(auth.context.mode,old+additions)
+        db.withTransaction{
+            require(travelDao.latest(localId)==prior)
+            travelDao.update(prior.copy(status="STALE"));travelDao.stale(localId)
+            travelDao.insert(TravelSubmission(localId,id,prior.submissionId,prior.target,
+                storeCommandJson(commandJson.encodeToString(auth.copy(sources=auth.sources+files.map{it.meta})))))
+            dao.insertTransfers(additions)
+            dao.updateTask(task.copy(stage="UPLOADING",lastError=null,updatedAt=now()))
+        }
+        enqueue(localId)
+    }
+    private suspend fun verifySeal(localId:String,remote:CloudTask):TravelSubmission{
+        val sub=requireNotNull(travelDao.latest(localId))
+        val seal=requireNotNull(remote.travelSeal){"工作台未封存资料 / 入力が確定されていません"}
+        seal.validate(remote.sealRequest(sub,dao.transfers(localId)),remote.id)
+        if(sub.revision!=null)require(sub.revision==seal.inputRevision&&sub.inputHash==seal.inputSetHash&&sub.status=="SUBMITTED")
+        return sub.copy(revision=seal.inputRevision,inputHash=seal.inputSetHash,status="SUBMITTED",sealed=commandJson.encodeToString(seal))
+    }
+    private suspend fun artifacts(task:CloudTaskEntity,answer:TravelAnswer):Map<String,File>{
+        val dir=File(root,task.localId)
+        return answer.artifacts.associate{a->
+            val final=File(dir,answer.plan_id+if(a.role=="TRIP")".yohaku-trip" else ".json")
+            if(!final.isFile||sha256(final)!=a.sha256){
+                val tmp=File(dir,final.name+".part")
+                try{
+                    tmp.outputStream().buffered().use{out->
+                        for(part in a.parts){
+                            val f=File(dir,answer.plan_id+"-"+a.role+"-"+part.index)
+                            if(!f.exists()||f.length()!=part.bytes||sha256(f)!=part.sha256)
+                                authenticated(api(task)){it.downloadFile(part.fileId,part.bytes,part.sha256,f)}
+                            require(f.length()==part.bytes&&sha256(f)==part.sha256)
+                            f.inputStream().use{it.copyTo(out)}
+                        }
+                    }
+                    require(tmp.length()==a.bytes&&sha256(tmp)==a.sha256){"整包校验失败 / ファイル全体の検証に失敗しました"}
+                    check(tmp.renameTo(final))
+                }finally{tmp.delete()}
+            }
+            a.role to final
+        }
+    }
+    suspend fun receiveTravel(claim:CloudClaim):TravelResultRow=locked(claim.localId){
+        val task=validateClaim(claim,"general",true)
+        require(task.purpose=="travel"&&claim.purpose=="travel")
+        val remote=cloudJson.decodeFromString<CloudTask>(task.remoteJson!!)
+        require(remote.claimableResult()?.id==claim.resultId)
+        val sub=verifySeal(task.localId,remote)
+        val answer=commandJson.decodeFromJsonElement<TravelAnswer>(strictJson(claim.text.toByteArray()))
+        answer.validate(sub,remote)
+        travelDao.results(task.localId).first().find{it.resultId==claim.resultId}?.let{
+            require(it.sha==claim.sha256&&it.submissionId==answer.submissionId)
+            return@locked it
+        }
+        if(answer.mode=="PACKAGE")readReturnedPackage(task,answer)
+        val result=TravelResultRow(task.localId,claim.resultId,sub.submissionId,claim.resultVersion,
+            answer.plan_id,claim.sha256,storeCommandJson(claim.text),if(answer.mode=="ANSWER")"ANSWER" else "DRAFT")
+        db.withTransaction{
+            require(travelDao.latest(task.localId)==sub&&db.commandDao().plan(answer.plan_id)==null&&!travelDao.used(answer.plan_id))
+            travelDao.stale(task.localId)
+            travelDao.insert(result)
+            if(answer.mode=="ANSWER")recordImport(task,claim,result.planId)
+        }
+        if(answer.mode=="ANSWER")scheduleAcknowledgements(false)
+        result
+    }
+    private suspend fun readReturnedPackage(task:CloudTaskEntity,answer:TravelAnswer):TripPackage{
+        val files=artifacts(task,answer)
+        val folder=File(root,task.localId)
+        val changes=files.getValue("CHANGES")
+        require(changes.length()<=2_000_000)
+        val description=commandJson.decodeFromJsonElement<TravelChanges>(strictJson(changes.readBytes()))
+        val pkg=TripArchive.read(files.getValue("TRIP"),folder,true)
+        val src=dao.transfers(task.localId).single{it.name=="journey.yohaku-trip"}
+        val original=TripArchive.read(File(src.path),folder,true)
+        require(original.manifest.rootHash==answer.baseRootHash&&pkg.manifest.baseRootHash==answer.baseRootHash&&
+            pkg.manifest.tripUuid==answer.tripUuid&&original.header==pkg.header&&original.assets==pkg.assets&&
+            original.manifest.scope==pkg.manifest.scope&&pkg.manifest.selectedVersions==original.manifest.selectedVersions&&
+            description.format=="yohaku.travel-changes"&&description.version==1&&description.baseRootHash==answer.baseRootHash&&description.rootHash==pkg.manifest.rootHash){"回件与发送文件不符，请重新办理 / 送信した旅と一致しません。再依頼してください"}
+        require(description.summary==answer.summary&&description.objects==answer.objects&&description.evidence==answer.evidence&&
+            description.issues==answer.issues&&description.questions==answer.questions){"回件与变更说明不符，请重新办理 / 変更説明と一致しません。再依頼してください"}
+        val target=travelDao.latest(task.localId)!!.auth().context.trip!!
+        validatePackageChanges(original,pkg,description,target)
+        return pkg.copy(edits=description.changed.toSet(),sentTitles=original.work.nodes.associate{it.id to it.title})
+    }
+    fun packageFile(result:TravelResultRow)=File(File(root,result.localId),result.planId+".yohaku-trip")
+    suspend fun travelReview(result:TravelResultRow):ImportReview=locked(result.localId){
+        val task=row(result.localId)
+        val sub=requireNotNull(travelDao.latest(task.localId))
+        require(task.purpose=="travel"&&result.state=="DRAFT"&&sub.submissionId==result.submissionId&&result in travelDao.results(task.localId).first())
+        val answer=result.answer()
+        val auth=sub.auth()
+        val repo=TravelRepository(ledger)
+        val t=auth.context.trip?.let{target->
+            repo.dao.trip(task.bookId,target.activityId)?.takeIf{it.tripUuid==target.tripUuid&&(it.enabled||auth.context.goal=="trip.setEnabled")}
+                ?:error("原旅行已关闭或清理 / 元の旅はオフまたは削除済みです")
+        }
+        val updates=result.selection()
+        val mode=when{t==null->ImportMode.RESTORE;updates.alternative->ImportMode.ALTERNATIVE;else->ImportMode.MERGE}
+        val opt=ImportOptions(task.bookId,mode,t,choices=updates.choices)
+        val preview=if(auth.context.goal in TravelRegistry.individual)repo.actionReview(auth,answer,updates,opt)
+        else if(answer.mode=="PACKAGE")repo.reviewImport(readReturnedPackage(task,answer),opt,auth.baseline)
+        else repo.planProposal(auth,answer,updates,dao.transfers(task.localId),opt)
+        repo.trialImport(preview).copy(resultId=result.resultId,selectionRevision=updates.revision,localId=result.localId)
+    }
+    suspend fun editTravel(result:TravelResultRow,edit:TravelEdits?,reject:Boolean=false)=locked(result.localId){
+        require(result.state=="DRAFT"&&result in travelDao.results(result.localId).first())
+        val next=if(reject)result.copy(state="REJECTED")else result.copy(edits=commandJson.encodeToString(requireNotNull(edit).copy(revision=result.selection().revision+1)))
+        travelDao.update(next)
+        next
+    }
+    suspend fun confirmTravel(result:TravelResultRow,review:ImportReview)=locked(result.localId){
+        val remote=refreshUnlocked(result.localId)
+        val task=row(result.localId)
+        val sub=verifySeal(result.localId,remote)
+        val ready=remote.claimableResult()
+        require(task.purpose=="travel"&&result.state=="DRAFT"&&result in travelDao.results(task.localId).first()&&
+            ready?.id==result.resultId&&ready.version==result.version&&remote.files.single{it.id==ready.fileId}.sha256==result.sha)
+        val answer=result.answer()
+        answer.validate(sub,remote)
+        require(review.options.book==task.bookId&&review.localId==task.localId&&result.resultId==review.resultId&&review.selectionRevision==result.selection().revision)
+        if(answer.mode=="PACKAGE")require(readReturnedPackage(task,answer).manifest==review.source.manifest)
+        else require(review.source.manifest.exportId==result.planId)
+        require(!review.nothingSelected){"请至少选择一处变更 / 変更を選択してください"}
+        val claim=CloudClaim(task.localId,task.bookId,"general",remote.id,result.resultId,result.version,result.sha,
+            File(root,task.localId),readCommandJson(result.data),answer.summary,emptyList(),"travel")
+        TravelRepository(ledger).applyImport(review){batch->
+            require(travelDao.latest(task.localId)==sub&&result in travelDao.results(task.localId).first())
+            validateClaim(claim,"general")
+            travelDao.update(result.copy(state="APPLIED",batch=batch.id))
+            recordImport(task,claim,batch.id)
+        }
+        scheduleAcknowledgements(false)
+    }
+
     suspend fun prepareGeneralTask(bookId:String,sources:List<Uri>,title:String,note:String):String =
         prepare(bookId,"general",title,"请分析所附资料，以UTF-8文本返回结果。\n$note",taskContext=buildJsonObject { put("book_id",bookId) }) {
             localId,directory -> copySources(localId,directory,sources)
@@ -316,6 +514,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
     suspend fun addSupplement(localId:String,sources:List<Uri>) = taskOperation(localId) {
         refreshUnlocked(localId)
         val task=row(localId)
+        require(task.purpose!="travel")
         check(task.remoteStatus=="needs_info") { "仅待补资料任务可补充文件 / 追加資料待ちのタスクのみ追加できます" }
         val additions=copySources(localId,File(root,localId),sources,dao.transfers(localId),true,
             reservedNames=if(task.purpose in setOf("command","monthly-review"))commandGeneratedNames else emptySet())
@@ -345,8 +544,22 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         check(transfers.all { transfer -> remote.files.any { it.role=="input" && it.name==transfer.name && it.sha256==transfer.sha256 } }) {
             "云端缺少预定文件，不能确认完整提交 / 予定ファイルが不足しているため送信完了を確認できません"
         }
+        if(task.purpose=="travel")travelDao.update(verifySeal(localId,remote))
         transfers.mapNotNull { it.manifestJson }.forEach { ledger.recordSavedReceiptExport(FileProtocols.receiptBundle(it)) }
         dao.updateTask(task.copy(stage="SUBMITTED",lastError=null,updatedAt=now()))
+    }
+    internal suspend fun transferPending(localId:String){
+        val current=dao.task(localId)?:return
+        if(current.purpose=="travel"){
+            val submission=requireNotNull(travelDao.latest(localId))
+            if(submission.status!="PREPARED")return
+            val target=submission.auth().context.trip
+            if(target!=null){
+                val t=db.travelDao().trip(current.bookId,target.activityId)
+                require(t?.tripUuid==target.tripUuid&&t.enabled==target.enabled)
+            }
+        }
+        advance(localId)
     }
     internal suspend fun advance(localId:String) = taskOperation(localId,true) {
         var task=row(localId)
@@ -356,6 +569,11 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         if(task.stage!="SUBMITTED"&&(task.type!="general"||task.purpose in setOf("command","monthly-review"))){
             val checked=task.negotiateCurrencies(authenticated(api){it.types()},dao.transfers(localId))
             if(checked!=task){task=checked;dao.updateTask(task)}
+        }
+        if(task.purpose=="travel"){
+            val auth=requireNotNull(travelDao.latest(localId)).auth()
+            val profile=authenticated(api){it.types()}.travelProfile(auth.context.mode,dao.transfers(localId))
+            require(auth.profile==profile){"工作台能力发生变化，请重新核对 / 機能が変更されました。再確認してください"}
         }
         if(task.taskId==null) {
             val created=authenticated(api) { it.createTask(task.idempotencyKey,task.requestJson) }
@@ -385,7 +603,8 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         }
         remote=authenticated(api) { it.task(taskId) }; remember(localId,remote)
         if(remote.status in setOf("uploading","needs_info") && needsSubmit) {
-            remote=try { authenticated(api) { it.submit(taskId) } }
+            val seal=if(task.purpose=="travel")remote.sealRequest(requireNotNull(travelDao.latest(localId)),dao.transfers(localId))else null
+            remote=try { authenticated(api) { it.submit(taskId,seal) } }
                 catch(e:CloudHttpException) {
                     if(e.status !in setOf(404,409))throw e
                     val detail=authenticated(api) { it.task(taskId) }; remember(localId,detail)
@@ -400,7 +619,8 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val remote=refreshUnlocked(localId); val task=row(localId)
         val result=remote.claimableResult() ?: error("暂无可领取结果 / 受け取れる結果がありません")
         val metadata=remote.files.firstOrNull { it.id==result.fileId && it.role=="result" } ?: error("结果文件资料缺失 / 結果ファイル情報がありません")
-        check(task.purpose in setOf("command","monthly-review")||dao.imported(importKey(task.origin,remote.id,result.id,metadata.sha256))==null) { "结果已导入 / 結果は取込済みです" }
+        if(task.purpose=="travel")require(metadata.size in 1..2_000_000)
+        check(task.purpose in setOf("command","monthly-review","travel")||dao.imported(importKey(task.origin,remote.id,result.id,metadata.sha256))==null) { "结果已导入 / 結果は取込済みです" }
         if(task.type=="receipt")registerSubmitted(localId,remote)
         val directory=File(root,localId); check(directory.isDirectory || directory.mkdirs())
         val dest=File.createTempFile("result-", ".txt",directory)
@@ -497,7 +717,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         scheduleAcknowledgements(false)
     }
     suspend fun recordGeneralSaved(claim:CloudClaim,savedName:String) = locked(claim.localId) {
-        require(savedName.isNotBlank()) { "保存名称不能为空 / 保存名を入力してください" }
+        require(row(claim.localId).purpose=="analysis"&&savedName.isNotBlank()) { "保存名称不能为空 / 保存名を入力してください" }
         db.withTransaction { val task=validateClaim(claim,"general"); recordImport(task,claim,savedName) }
         scheduleAcknowledgements(false)
     }
@@ -545,13 +765,18 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         if(dao.pendingAcks().isNotEmpty())scheduleAcknowledgements(false)
     }
     fun retryAcknowledgements() = scheduleAcknowledgements(true)
-    internal suspend fun sendPendingAcks():Boolean {
+    internal suspend fun sendPendingAcks(stopped:()->Boolean={false}):Boolean {
         var retry=false
         for(ack in dao.pendingAcks()) {
+            if(stopped())return true
             try {
                 locked(ack.localId) {
-                    val task=row(ack.localId)
+                    val task=dao.task(ack.localId)?:return@locked
                     if(task.missing)return@locked
+                    if(task.purpose=="travel"&&ack.status=="imported"){
+                        val result=travelDao.results(ack.localId).first().single{it.resultId==ack.resultId}
+                        require(result.state in setOf("ANSWER","APPLIED","UNDONE")&&result.answer().taskId==ack.taskId)
+                    }
                     authenticated(api(task)) { it.ack(ack.taskId,ack.resultId,ack.status) }
                     db.withTransaction {
                         dao.updateAck(ack.copy(sentAt=now(),lastError=null))

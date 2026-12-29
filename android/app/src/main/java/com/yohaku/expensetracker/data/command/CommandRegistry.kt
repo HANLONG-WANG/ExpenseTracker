@@ -38,8 +38,7 @@ class CommandRegistry {
     val catalogDigest:String get()=digest(content)
     fun export():JsonObject=JsonObject(content+("catalogDigest" to JsonPrimitive(catalogDigest)))
     /** Derived entirely from the v1 serializers and this registry; no independent digest. */
-    fun planSchema():JsonObject {
-        val commands=capabilities
+    fun planSchema(commands:List<CommandCapability> = capabilities):JsonObject {
         val step=descriptorSchema(CommandStep.serializer().descriptor)
         val schema=patchSchema(descriptorSchema(CommandPlan.serializer().descriptor),mapOf(
             "format" to buildJsonObject{put("const","yohaku.command-plan")},

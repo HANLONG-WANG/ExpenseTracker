@@ -1,0 +1,72 @@
+{
+    "items": {
+        "additionalProperties": false,
+        "properties": {
+            "attribution": {
+                "type": "string"
+            },
+            "bytes": {
+                "type": "integer"
+            },
+            "date": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "kind": {
+                "type": "string"
+            },
+            "mime": {
+                "type": "string"
+            },
+            "name": {
+                "type": "string"
+            },
+            "origin": {
+                "type": "string"
+            },
+            "place": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "sha256": {
+                "type": "string"
+            },
+            "text": {
+                "type": "boolean"
+            },
+            "uid": {
+                "type": "string"
+            },
+            "uses": {
+                "type": "string"
+            }
+        },
+        "required": [
+            "uid",
+            "name",
+            "mime",
+            "bytes",
+            "sha256",
+            "kind",
+            "place",
+            "date",
+            "origin",
+            "attribution",
+            "uses"
+        ],
+        "type": "object"
+    },
+    "type": "array"
+}

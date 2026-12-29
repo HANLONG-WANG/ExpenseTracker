@@ -1,0 +1,125 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "activeVersionUid": {
+            "type": "string"
+        },
+        "baseRevision": {
+            "type": "integer"
+        },
+        "baseRootHash": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "entries": {
+            "items": {
+                "additionalProperties": false,
+                "properties": {
+                    "bytes": {
+                        "type": "integer"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "path",
+                    "bytes",
+                    "sha256"
+                ],
+                "type": "object"
+            },
+            "type": "array"
+        },
+        "exportId": {
+            "type": "string"
+        },
+        "exportedAt": {
+            "type": "integer"
+        },
+        "format": {
+            "type": "string"
+        },
+        "formatVersion": {
+            "type": "integer"
+        },
+        "minReader": {
+            "type": "integer"
+        },
+        "requiredFeatures": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "rootHash": {
+            "type": "string"
+        },
+        "scope": {
+            "additionalProperties": false,
+            "properties": {
+                "assets": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "fields": {},
+                "notes": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "originalsConfirmed": {
+                    "type": "boolean"
+                },
+                "references": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "risk": {
+                    "type": "boolean"
+                },
+                "versions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "required": [],
+            "type": "object"
+        },
+        "selectedVersions": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "tripUuid": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "tripUuid",
+        "exportId",
+        "exportedAt",
+        "baseRevision",
+        "scope",
+        "selectedVersions",
+        "entries"
+    ],
+    "type": "object"
+}

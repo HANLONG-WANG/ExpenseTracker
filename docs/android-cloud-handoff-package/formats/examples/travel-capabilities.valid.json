@@ -1,0 +1,2523 @@
+{
+    "catalogDigest": "0ea955558ba0510328d38143059ffad6793b0c8a03142b9eca88863eafc4208e",
+    "commands": [
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Enable or suspend the selected trip. Requires individual confirmation.",
+            "example": {
+                "enabled": false
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "enabled": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "enabled"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "trip.setEnabled",
+            "outputs": {
+                "trip": "trip"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Change trip dates. Never shift booked orders or ledger dates.",
+            "example": {
+                "endDate": "2030-02-15",
+                "shift": false,
+                "startDate": "2030-02-08"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "endDate": {
+                        "type": "string"
+                    },
+                    "shift": {
+                        "type": "boolean"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "startDate",
+                    "endDate"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "trip.reschedule",
+            "outputs": {
+                "trip": "trip"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Edit selected trip preferences.",
+            "example": {
+                "basis": "MINE",
+                "mode": "TRANSIT",
+                "startTime": null,
+                "walkLimit": null
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "basis": {
+                        "type": "string"
+                    },
+                    "mode": {
+                        "type": "string"
+                    },
+                    "startTime": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "walkLimit": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "basis",
+                    "mode"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "trip.settings",
+            "outputs": {
+                "trip": "trip"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Add anonymous guest slots.",
+            "example": {
+                "guests": 1
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "guests": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "guests"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "member.save",
+            "outputs": {
+                "member": "member"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Propose a visit. User must verify the fact.",
+            "example": {
+                "arrival": {
+                    "date": "2030-02-10",
+                    "offset": null,
+                    "time": "15:00",
+                    "zone": "Asia/Tokyo"
+                },
+                "uid": "n1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "arrival": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "date": {
+                                "type": "string"
+                            },
+                            "offset": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "time": {
+                                "type": "string"
+                            },
+                            "zone": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "date",
+                            "time",
+                            "zone"
+                        ],
+                        "type": "object"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "arrival"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "visit.set",
+            "outputs": {
+                "visit": "visit"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Update packing count after verification.",
+            "example": {
+                "packed": 1,
+                "uid": "item1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "packed": {
+                        "type": "integer"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "packed"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "checkItem.complete",
+            "outputs": {
+                "check": "check"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Save a named version.",
+            "example": {
+                "name": "冬"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "version.save",
+            "outputs": {
+                "version": "version"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Save an alternative for selected dates.",
+            "example": {
+                "name": "雨の日"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "alternative.save",
+            "outputs": {
+                "version": "version"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Restore authorized dates from the selected version.",
+            "example": {
+                "dates": [
+                    "2030-02-10"
+                ],
+                "uid": "v1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "dates": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "dates"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "version.restore",
+            "outputs": {
+                "version": "version"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Switch the selected alternative.",
+            "example": {
+                "dates": [
+                    "2030-02-10"
+                ],
+                "uid": "v1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "dates": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "dates"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "alternative.apply",
+            "outputs": {
+                "version": "version"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Allocate a selected existing payment. No new entry or reserve use.",
+            "example": {
+                "event": "event",
+                "order": 1200,
+                "original": 1200,
+                "portion": "portion"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "event": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "type": "integer"
+                    },
+                    "original": {
+                        "type": "integer"
+                    },
+                    "portion": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "event",
+                    "portion",
+                    "original",
+                    "order"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "payment.link",
+            "outputs": {
+                "payment": "payment"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Detach a selected payment from planned amounts.",
+            "example": {
+                "event": "event"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "event": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "event"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "payment.unlink",
+            "outputs": {
+                "payment": "payment"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Recalculate the chosen refund and later allocations. Empty shares use remaining weights.",
+            "example": {
+                "event": "event",
+                "refund": "refund",
+                "shares": []
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "event": {
+                        "type": "string"
+                    },
+                    "refund": {
+                        "type": "string"
+                    },
+                    "shares": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "member": {
+                                    "type": "string"
+                                },
+                                "minor": {
+                                    "type": "integer"
+                                }
+                            },
+                            "required": [
+                                "member",
+                                "minor"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "event",
+                    "refund"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "refund.allocate",
+            "outputs": {
+                "refund": "refund"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Individual companion spending, never an expense or a debt.",
+            "example": {
+                "amount": {
+                    "currency": "JPY",
+                    "minor": 900
+                },
+                "baseMinor": 900,
+                "date": "2030-02-10",
+                "payer": "guest",
+                "title": "昼食"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "amount": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "currency": {
+                                "enum": [
+                                    "JPY",
+                                    "CNY",
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
+                                ],
+                                "type": "string"
+                            },
+                            "minor": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "minor",
+                            "currency"
+                        ],
+                        "type": "object"
+                    },
+                    "baseMinor": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "payer": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "payer",
+                    "title",
+                    "date",
+                    "amount",
+                    "baseMinor"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "companion.save",
+            "outputs": {
+                "payment": "payment"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Match one selected reserve to a planned portion.",
+            "example": {
+                "portion": "portion",
+                "reserve": "reserve"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "portion": {
+                        "type": "string"
+                    },
+                    "reserve": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "portion",
+                    "reserve"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "fund.link",
+            "outputs": {
+                "fund": "fund"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Move an unlocked selected item.",
+            "example": {
+                "before": null,
+                "date": "2030-02-10",
+                "uid": "n1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "before": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "date"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "node.move",
+            "outputs": {
+                "node": "node"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Return an unlocked item to the unplaced list.",
+            "example": {
+                "before": null,
+                "date": "",
+                "uid": "n1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "before": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "date": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "uid",
+                    "date"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "node.unplace",
+            "outputs": {
+                "node": "node"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Swap unlocked items between fully selected dates.",
+            "example": {
+                "first": "2030-02-10",
+                "second": "2030-02-11"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "first": {
+                        "type": "string"
+                    },
+                    "second": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "first",
+                    "second"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "day.exchange",
+            "outputs": {
+                "day": "day"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Create one dated trip. Missing dates require local correction.",
+            "example": {
+                "basis": "GROUP",
+                "budgetMinor": null,
+                "cities": [],
+                "endDate": "2030-02-12",
+                "name": "冬の旅",
+                "people": 1,
+                "startDate": "2030-02-10",
+                "zone": "Asia/Tokyo"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "basis": {
+                        "type": "string"
+                    },
+                    "budgetMinor": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "cities": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "country": {
+                                    "type": "string"
+                                },
+                                "name": {
+                                    "type": "string"
+                                },
+                                "region": {
+                                    "type": "string"
+                                },
+                                "uid": {
+                                    "type": "string"
+                                },
+                                "zone": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "uid",
+                                "name",
+                                "country",
+                                "region",
+                                "zone"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "endDate": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "people": {
+                        "type": "integer"
+                    },
+                    "startDate": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "zone": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name",
+                    "startDate",
+                    "endDate",
+                    "zone"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "trip.create",
+            "outputs": {
+                "trip": "trip"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Add a place and optionally group the favorite.",
+            "example": {
+                "address": "",
+                "category": "",
+                "group": "小樽",
+                "name": "運河"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "address": {
+                        "type": "string"
+                    },
+                    "category": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "place.save",
+            "outputs": {
+                "place": "place"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Set one selected day.",
+            "example": {
+                "date": "2030-02-10",
+                "dayNumber": null,
+                "start": null,
+                "title": "小樽",
+                "zone": null
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "date": {
+                        "type": "string"
+                    },
+                    "dayNumber": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "start": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "zone": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "date",
+                    "title"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "tripDay.save",
+            "outputs": {
+                "day": "day"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Insert an item or edit an unlocked selected uid. For time-only edits echo the exact submitted title, including placeholders. Never infer a hidden title.",
+            "example": {
+                "date": "2030-02-10",
+                "dayNumber": null,
+                "fixed": false,
+                "minutes": 60,
+                "place": null,
+                "time": "09:37",
+                "title": "運河",
+                "uid": null,
+                "zone": null
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "date": {
+                        "type": "string"
+                    },
+                    "dayNumber": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fixed": {
+                        "type": "boolean"
+                    },
+                    "minutes": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "place": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "place"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "time": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "zone": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "title",
+                    "date"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "node.save",
+            "outputs": {
+                "node": "node"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Attach an authorized receipt to one selected existing booking. Do not change status, price or payment.",
+            "example": {
+                "order": "existing-order",
+                "sourceUid": "selected-source"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "order": {
+                        "type": "string"
+                    },
+                    "sourceUid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "order",
+                    "sourceUid"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "booking.attach",
+            "outputs": {
+                "asset": "asset"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Candidate stay, transport or reservation. Supply both endpoints and local zones.",
+            "example": {
+                "address": "",
+                "cancelBy": null,
+                "end": {
+                    "date": "2030-02-12",
+                    "offset": null,
+                    "time": "15:00",
+                    "zone": "Asia/Tokyo"
+                },
+                "note": "",
+                "place": null,
+                "reference": "",
+                "room": "",
+                "segments": [],
+                "sourceUid": null,
+                "start": {
+                    "date": "2030-02-10",
+                    "offset": null,
+                    "time": "15:00",
+                    "zone": "Asia/Tokyo"
+                },
+                "title": "宿",
+                "type": "STAY"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "address": {
+                        "type": "string"
+                    },
+                    "cancelBy": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "end": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "place": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "place"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "reference": {
+                        "type": "string"
+                    },
+                    "room": {
+                        "type": "string"
+                    },
+                    "segments": {
+                        "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                                "arrive": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "date": {
+                                            "type": "string"
+                                        },
+                                        "offset": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "integer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string"
+                                        },
+                                        "zone": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "date",
+                                        "time",
+                                        "zone"
+                                    ],
+                                    "type": "object"
+                                },
+                                "checkInOpens": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "depart": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "date": {
+                                            "type": "string"
+                                        },
+                                        "offset": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "integer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "time": {
+                                            "type": "string"
+                                        },
+                                        "zone": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "date",
+                                        "time",
+                                        "zone"
+                                    ],
+                                    "type": "object"
+                                },
+                                "destination": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "destinationRev": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "details": {},
+                                "from": {
+                                    "type": "string"
+                                },
+                                "id": {
+                                    "type": "string"
+                                },
+                                "meet": {
+                                    "anyOf": [
+                                        {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "date": {
+                                                    "type": "string"
+                                                },
+                                                "offset": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "integer"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
+                                                },
+                                                "time": {
+                                                    "type": "string"
+                                                },
+                                                "zone": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "date",
+                                                "time",
+                                                "zone"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "mode": {
+                                    "enum": [
+                                        "FLIGHT",
+                                        "SHINKANSEN",
+                                        "EXPRESS",
+                                        "TRAIN",
+                                        "BUS",
+                                        "NIGHT",
+                                        "METRO",
+                                        "TRAM",
+                                        "LOCAL",
+                                        "RENTAL",
+                                        "DRIVE",
+                                        "SHIP",
+                                        "TAXI"
+                                    ],
+                                    "type": "string"
+                                },
+                                "operator": {
+                                    "type": "string"
+                                },
+                                "origin": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "originRev": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "replaces": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "seats": {},
+                                "state": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                },
+                                "to": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "mode",
+                                "from",
+                                "to",
+                                "depart",
+                                "arrive"
+                            ],
+                            "type": "object"
+                        },
+                        "type": "array"
+                    },
+                    "sourceUid": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "start": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "date": {
+                                "type": "string"
+                            },
+                            "offset": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "time": {
+                                "type": "string"
+                            },
+                            "zone": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "date",
+                            "time",
+                            "zone"
+                        ],
+                        "type": "object"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title",
+                    "type",
+                    "start"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "booking.save",
+            "outputs": {
+                "booking": "booking"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Create a candidate for the selected adjacent pair. Group mutually exclusive proposals.",
+            "example": {
+                "arrive": null,
+                "depart": null,
+                "fare": null,
+                "fareKind": "CASH",
+                "from": "n1",
+                "group": null,
+                "minutes": 33,
+                "mode": "TRAIN",
+                "summary": "快速",
+                "to": "n2",
+                "transfers": [],
+                "wait": 0
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "arrive": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "depart": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fare": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "currency": {
+                                        "enum": [
+                                            "JPY",
+                                            "CNY",
+                                            "USD",
+                                            "THB",
+                                            "SGD",
+                                            "IDR",
+                                            "MYR",
+                                            "PHP",
+                                            "VND"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "minor": {
+                                        "type": "integer"
+                                    }
+                                },
+                                "required": [
+                                    "minor",
+                                    "currency"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "fareKind": {
+                        "type": "string"
+                    },
+                    "from": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "node"
+                    },
+                    "group": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "minutes": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "mode": {
+                        "type": "string"
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "node"
+                    },
+                    "transfers": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "wait": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "from",
+                    "to",
+                    "mode",
+                    "summary"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "route.save",
+            "outputs": {
+                "route": "route"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Replace one ordinary move using the preceding candidate.",
+            "example": {
+                "route": {
+                    "output": "route",
+                    "ref": "r1"
+                }
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "route": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "output": {
+                                "type": "string"
+                            },
+                            "ref": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "ref",
+                            "output"
+                        ],
+                        "type": "object"
+                    }
+                },
+                "required": [
+                    "route"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "route.select",
+            "outputs": {
+                "move": "move"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Estimate only. Price once; do not repeat route fare.",
+            "example": {
+                "amount": {
+                    "currency": "JPY",
+                    "minor": 980
+                },
+                "count": 1,
+                "perPerson": false,
+                "target": "n1",
+                "title": "運賃"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "amount": {
+                        "additionalProperties": false,
+                        "properties": {
+                            "currency": {
+                                "enum": [
+                                    "JPY",
+                                    "CNY",
+                                    "USD",
+                                    "THB",
+                                    "SGD",
+                                    "IDR",
+                                    "MYR",
+                                    "PHP",
+                                    "VND"
+                                ],
+                                "type": "string"
+                            },
+                            "minor": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": [
+                            "minor",
+                            "currency"
+                        ],
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer"
+                    },
+                    "perPerson": {
+                        "type": "boolean"
+                    },
+                    "target": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "node"
+                            },
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "booking"
+                            },
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "move"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "target",
+                    "amount",
+                    "title"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "tripCost.save",
+            "outputs": {
+                "cost": "cost"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Add a packing item or task.",
+            "example": {
+                "due": null,
+                "group": "",
+                "order": null,
+                "packing": true,
+                "quantity": 1,
+                "title": "防寒具"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "due": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": false,
+                                "properties": {
+                                    "date": {
+                                        "type": "string"
+                                    },
+                                    "offset": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ]
+                                    },
+                                    "time": {
+                                        "type": "string"
+                                    },
+                                    "zone": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "date",
+                                    "time",
+                                    "zone"
+                                ],
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "order": {
+                        "anyOf": [
+                            {
+                                "anyOf": [
+                                    {
+                                        "minLength": 1,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "$ref": "#/$defs/stepReference"
+                                    }
+                                ],
+                                "x-reference-type": "booking"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "packing": {
+                        "type": "boolean"
+                    },
+                    "quantity": {
+                        "type": "integer"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "checkItem.save",
+            "outputs": {
+                "check": "check"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Suggest a reminder, disabled until reviewed.",
+            "example": {
+                "kind": "start",
+                "minutes": 45,
+                "target": "b1"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "kind": {
+                        "type": "string"
+                    },
+                    "minutes": {
+                        "type": "integer"
+                    },
+                    "target": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "booking"
+                    }
+                },
+                "required": [
+                    "target",
+                    "minutes"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "reminder.save",
+            "outputs": {
+                "reminder": "reminder"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        },
+        {
+            "comparisonFields": [
+                "target",
+                "date",
+                "zone",
+                "time",
+                "price",
+                "evidence",
+                "dependencies"
+            ],
+            "confirmationTypes": [
+                "INFORMATION",
+                "RISK"
+            ],
+            "defaults": "No payment, notification, booking or calendar action.",
+            "description": "Candidate proof, never an activated ticket.",
+            "example": {
+                "order": "b1",
+                "page": 1,
+                "sourceUid": null,
+                "title": "乗車券"
+            },
+            "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                    "order": {
+                        "anyOf": [
+                            {
+                                "minLength": 1,
+                                "type": "string"
+                            },
+                            {
+                                "$ref": "#/$defs/stepReference"
+                            }
+                        ],
+                        "x-reference-type": "booking"
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "sourceUid": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "title",
+                    "order"
+                ],
+                "type": "object"
+            },
+            "mode": "transactional",
+            "name": "ticket.save",
+            "outputs": {
+                "ticket": "ticket"
+            },
+            "prerequisites": "Selected travel scope and unchanged source identity",
+            "unavailable": "Reject the whole batch if this command's input or prerequisites fail; no step is skipped.",
+            "undo": "Undo the complete batch unless edited or referenced.",
+            "version": 1
+        }
+    ],
+    "format": "yohaku.capabilities",
+    "limits": {
+        "steps": 500,
+        "targets": 5000
+    },
+    "localOnly": [
+        "trip.purge",
+        "trip.publish",
+        "trip.send",
+        "permission.grant",
+        "calendar.write",
+        "navigation.start",
+        "purchase",
+        "payment.execute",
+        "backup.restore",
+        "cloud.credentials"
+    ],
+    "profile": "travel-v1",
+    "version": 1
+}

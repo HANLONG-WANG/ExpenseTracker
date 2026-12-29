@@ -160,6 +160,10 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
                 if(id=="start"){start=value;if(end<value)end=value} else {end=value;if(start>value)start=value}
             })
             if(travel&&old==null){
+                var planning by rememberSaveable{mutableStateOf(false)}
+                YLink(word("云端规划","クラウドで計画"),{planning=true})
+                if(planning)TravelDesk(vm,s.book.id,null,{planning=false})
+                ImportControls(vm,FileTarget(s.book.id,kind="CREATE"))
                 var copying by rememberSaveable{mutableStateOf(false)}
                 YLink(word("从以前的旅行复制","以前の旅をコピー"),{copying=true})
                 if(copying)CopyTrip(vm,s,null,onCreated=onDismiss){copying=false}

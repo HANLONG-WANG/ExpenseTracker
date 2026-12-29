@@ -1,0 +1,75 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "contextVersions": {
+            "items": {
+                "type": "integer"
+            },
+            "type": "array"
+        },
+        "maxFileBytesExclusive": {
+            "type": "integer"
+        },
+        "maxFiles": {
+            "type": "integer"
+        },
+        "maxPartBytes": {
+            "type": "integer"
+        },
+        "maxParts": {
+            "type": "integer"
+        },
+        "maxResultBytes": {
+            "type": "integer"
+        },
+        "noCharge": {
+            "type": "boolean"
+        },
+        "planVersions": {
+            "items": {
+                "type": "integer"
+            },
+            "type": "array"
+        },
+        "profileRevision": {
+            "type": "integer"
+        },
+        "resultModes": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "retention": {
+            "type": "string"
+        },
+        "supportedInputKinds": {
+            "items": {
+                "type": "string"
+            },
+            "type": "array"
+        },
+        "tripFormats": {
+            "items": {
+                "type": "integer"
+            },
+            "type": "array"
+        }
+    },
+    "required": [
+        "profileRevision",
+        "contextVersions",
+        "planVersions",
+        "tripFormats",
+        "resultModes",
+        "supportedInputKinds",
+        "maxFiles",
+        "maxFileBytesExclusive",
+        "maxResultBytes",
+        "maxParts",
+        "maxPartBytes",
+        "retention",
+        "noCharge"
+    ],
+    "type": "object"
+}

@@ -1,0 +1,67 @@
+{
+    "additionalProperties": false,
+    "properties": {
+        "bytes": {
+            "type": "integer"
+        },
+        "containerUid": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "crop": {
+            "items": {
+                "type": "integer"
+            },
+            "type": "array"
+        },
+        "mime": {
+            "type": "string"
+        },
+        "name": {
+            "type": "string"
+        },
+        "order": {
+            "type": "integer"
+        },
+        "page": {
+            "anyOf": [
+                {
+                    "type": "integer"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "purpose": {
+            "type": "string"
+        },
+        "rights": {
+            "type": "string"
+        },
+        "role": {
+            "type": "string"
+        },
+        "sha256": {
+            "type": "string"
+        },
+        "sourceUid": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "sourceUid",
+        "name",
+        "mime",
+        "bytes",
+        "sha256",
+        "role"
+    ],
+    "type": "object"
+}

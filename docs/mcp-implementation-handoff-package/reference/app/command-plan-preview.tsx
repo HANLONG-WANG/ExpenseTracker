@@ -2,6 +2,17 @@ import {displayMinor} from '../lib/currencies';
 
 type Step = {id:string; command:string; command_version:number; depends_on?:string[]; input:Record<string,unknown>};
 const labels:Record<string,[string,string]>={
+  "booking.attach":["补充已有订单凭证","既存の予約に証明書を追加"],
+  "trip.create":["新建旅行","旅を作成"], "trip.setEnabled":["旅行启停","旅のオン・オフ"], "trip.reschedule":["改期","日程変更"],
+  "trip.settings":["旅行设置","旅の設定"], "member.save":["匿名同行人","匿名の同行者"], "visit.set":["登记到访","訪問を記録"],
+  "place.save":["收藏地点","場所を保存"], "tripDay.save":["编辑日期安排","日程を編集"], "node.save":["编辑站点","予定を編集"],
+  "node.move":["移动站点","予定を移動"], "node.unplace":["移回待安排","未定に戻す"], "day.exchange":["交换两日","日程の入れ替え"],
+  "route.save":["路线候选","経路の候補"], "route.select":["采用班次","便を選択"], "booking.save":["预订候选","予約の候補"],
+  "ticket.save":["保留票据","チケットを保存"], "tripCost.save":["预计费用","予定費用"], "checkItem.save":["添加待办","タスクを追加"],
+  "checkItem.complete":["核对清单","リストを確認"], "reminder.save":["提醒规则","通知ルール"], "version.save":["保存版本","版を保存"],
+  "version.restore":["恢复版本","版を復元"], "alternative.save":["另存方案","別プランを保存"], "alternative.apply":["切换方案","プランを切り替える"],
+  "payment.link":["关联付款","支払いを関連付ける"], "payment.unlink":["解除付款关联","支払いの関連を解除"], "fund.link":["关联预留","確保額を関連付ける"],
+  "refund.allocate":["分配退款","返金を分配"], "companion.save":["同行人自费","同行者の支出"],
   "book.monthlyPlan.save":["保存月度计划","月の計画を保存"],
   "entryDraft.reclassify":["更换草稿的分类","下書きのカテゴリを変更"],
   "statement.exportOriginal":["导出流水原件","元明細を書き出す"],
@@ -181,4 +192,15 @@ export function isCommandPlan(data:any):boolean {
   return data?.format==='yohaku.command-plan' && Array.isArray(data.steps) &&
     data.steps.every((s:any)=>s && typeof s.id==='string' && typeof s.command==='string' &&
       typeof s.command_version==='number' && s.input && typeof s.input==='object' && !Array.isArray(s.input));
+}
+
+export function TravelResultPreview({data,raw,language}:{data:any;raw:string;language:string}){
+ return <section className="preview-section" style={{overflowWrap:'anywhere'}}>
+  <h3>{data.mode} · {language.startsWith("ja")?"入力":"输入"} v{data.inputRevision}</h3><p>{data.summary}</p>
+  {[...data.issues,...data.questions].map((q:string,i:number)=><p key={i}>{q}</p>)}
+  {data.objects.map((o:any,i:number)=><p key={i}>{o.uid} · {o.fieldPath} · {o.reason}</p>)}
+  {data.evidence.map((e:any)=><p key={e.evidenceId}>{e.origin} · {e.locator} · {e.quote}</p>)}
+  {data.artifacts.map((a:any)=><p key={a.artifactId}>{a.name} · {a.bytes} B · {a.parts.length} {language.startsWith("ja")?"分割":"片"}<br/>{a.sha256}</p>)}
+  {data.plan?.steps?.length>0&&<CommandPlanPreview steps={data.plan.steps} language={language} raw={raw}/>}
+ </section>
 }
