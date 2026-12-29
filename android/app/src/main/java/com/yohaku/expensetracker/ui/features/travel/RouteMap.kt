@@ -243,7 +243,9 @@ internal class Viewport {
                     if(set.size==1)listener(set.first())else choose(set)
                     true
                 }
-                map.setOnPoiClickListener{poi->view.poi=poi.placeId}
+                if(BuildConfig.TRAVEL_PLACES.isNotEmpty()){
+                    map.setOnPoiClickListener{poi->view.poi=poi.placeId}
+                }
                 map.setOnPolylineClickListener{line->edge(line.tag as String)}
                 map.setOnMapLongClickListener{hold?.invoke(it.geo())}
                 map.setOnCameraMoveStartedListener{reason->if(reason==GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE)view.moved=true}

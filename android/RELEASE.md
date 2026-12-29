@@ -1,16 +1,20 @@
-# 1.2.0 签名与安装
+# 1.3.1 签名与安装
 
-正式包：`artifacts/yohaku-release-1.2.0.apk`，包名`com.yohaku.expensetracker`，versionCode 9。开发包：`artifacts/yohaku-dev-1.2.0.apk`，包名`com.yohaku.expensetracker.dev`，versionCode 9。两者Android 10+，Room v55。相应`.apk.sha256`文件用于核对完整性。
+正式包：`~/下载/yohaku-release-1.3.1-code15.apk`，包名`com.yohaku.expensetracker`，versionCode 15。开发包：`~/下载/yohaku-debug-1.3.1-code15.apk`，包名`com.yohaku.expensetracker.dev`，versionCode 15。两者Android 10+，Room v63。两个包仅保存在本机下载目录，复制后核对 SHA-256。
 
 开发包可直接覆盖阶段A–D开发包，保留资料。正式包使用独立包名与固定正式证书，与开发包并存；安装正式包不会自动搬入开发包账本。不要以卸载开发包作为升级步骤。当前源码提供用户手动的本地完整备份/恢复（整份替换、不加密、不自动备份），无云同步且系统云备份仍关闭；卸载或清除存储会删除该包的账本与内部附件，请先自行导出备份。此功能不追溯加入下列历史发布 APK。
 
 ```sh
-adb -s <serial> install -r artifacts/yohaku-dev-1.2.0.apk
-adb -s <serial> install -r artifacts/yohaku-release-1.2.0.apk
-(cd artifacts && sha256sum -c yohaku-release-1.2.0.apk.sha256)
+adb -s <serial> install -r ~/下载/yohaku-debug-1.3.1-code15.apk
+adb -s <serial> install -r ~/下载/yohaku-release-1.3.1-code15.apk
+sha256sum ~/下载/yohaku-*-1.3.1-code15.apk
 ```
 
 手机也可用文件管理器打开APK，按系统提示允许该来源安装。覆盖升级始终保持同包名/同证书、递增versionCode；签名不同的包不能覆盖安装。
+
+## 1.3.1 构建范围
+
+本机 1.3.1 启用旅行普通 Google 底图。1.3.0/code10 仍使用示意图。版本码 11–14 用于独立核验。Places 和 Routes 未配置，旅行云端办理尚未完成线上联调，公开托管未接入。安装前建议先导出完整备份。
 
 ## 已执行的安装验证
 
@@ -29,7 +33,40 @@ adb -s <serial> install -r artifacts/yohaku-release-1.2.0.apk
 ./gradlew --max-workers=2 :app:assembleRelease
 ```
 
-无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.2.0/code9；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
+无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.3.1/code15；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
+
+## Google 地图构建配置
+
+默认目录为 `~/.local/share/yohaku/maps/`，可用 `YOHAKU_MAPS_DIR` 指定仓库外的绝对目录。建议目录权限 700、文件权限 600。目录实际位置也必须在仓库外，配置文件须为普通文件，不接受文件符号链接。
+
+| 构建 | 文件 | 限制使用的包名 | 兼容环境变量前缀 |
+| --- | --- | --- | --- |
+| Debug | `yohaku-maps-debug.properties` | `com.yohaku.expensetracker.dev` | `YOHAKU_DEBUG_` |
+| Release | `yohaku-maps-release.properties` | `com.yohaku.expensetracker` | `YOHAKU_RELEASE_` |
+
+各构建独立读取对应文件。只有该文件不存在时才读同一行前缀的环境变量，例如 `YOHAKU_DEBUG_MAPS_KEY`。文件存在时缺项留空，不从环境变量补齐。以下配置保持所有 Google 渠道关闭。
+
+```properties
+MAPS_KEY=
+MAPS_VERIFIED=false
+PLACES=
+ROUTES=
+LIMITS=
+```
+
+`MAPS_VERIFIED` 只接受空值、小写 `true` 或 `false`，不要加尾空格。仅当同一来源的 `MAPS_KEY` 非空且 `MAPS_VERIFIED=true` 时，构建才将密钥写入 Manifest 并开启 `TRAVEL_MAPS`。Gradle 配置阶段会检查两个变体，Release 配置格式有误也会阻止 Debug 构建。
+
+先只核验普通底图，不使用地图 ID 或街景。
+
+1. 在控制台核实结算与收费项隔离。底图密钥的 API 限制仅选 Maps SDK for Android。可按变体分开，也可按本次个人使用配置，让一把底图密钥仅允许上表两组包名和对应的 SHA-1。共用时须分别填入两份文件，轮换或停用会同时影响两个版本。
+2. 用 `YOHAKU_MAPS_DIR` 指向单独的仓库外临时目录。先仅在 Debug 文件填入其密钥并设 `MAPS_VERIFIED=true`，另一份文件保持上面的关闭配置。核验包仅供本人使用。先确认正确身份能加载底图，再分别确认包名错误、签名错误时服务拒绝加载。只改变测试包身份，不能为测试放宽密钥限制。
+3. Debug 通过后，使用 Release 配置和正式签名验证。共用密钥时同时核对两组正确身份、未授权包名以及正确包名搭配错误证书的拒绝结果。核验通过后才在各自的常用配置中启用。未通过的保持关闭。核验结束后移除临时配置并取消目录覆盖。
+
+应用不提供运行时配置，修改后须重新构建。已有安装包为 1.3.1/code15。每次构建供实际安装的新版 APK（含核验包）都须按[版本管理规则](../AGENTS.md#版本管理)递增 `versionCode`。
+
+`PLACES` 和 `ROUTES` 留空，直到分别核验对应的受限移动端密钥和费用条件。`LIMITS` 记录[供应方限额证据](../docs/plans/travel-batch-d.md#构建与核对)。不要复用底图密钥，也不要填入服务端或无限制密钥。
+
+密钥可从生成清单、构建产物和 APK 中提取。配置文件、含密钥的日志、构建产物及安装包均不得上传到 GitHub，包括 Releases 和 Actions 制品。
 
 ## 用户手机精简检查（尚未执行）
 

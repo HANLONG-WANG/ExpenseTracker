@@ -1,5 +1,10 @@
 /.playwright-cli/
 /android/verification/
-/android/artifacts/*.apk
+# Local Google credentials and Android packages that can embed them.
+yohaku-maps-debug.properties
+yohaku-maps-release.properties
+*.apk
+*.apks
+*.aab
 /android/artifacts/*.sha256
 /tmp

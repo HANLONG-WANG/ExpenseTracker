@@ -1,3 +1,8 @@
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose)
@@ -11,6 +16,32 @@ val releaseSigningPassword = providers.provider {
     file("${releaseSigningDirectory.get()}/store-password")
         .takeIf { it.isFile }?.readText()?.trimEnd()
 }
+
+// One source per variant. In particular, never attest a file key with an environment flag.
+val mapsDirectory = File(providers.environmentVariable("YOHAKU_MAPS_DIR")
+    .orElse("${System.getProperty("user.home")}/.local/share/yohaku/maps").get())
+
+fun mapsProperties(variant: String): Properties? {
+    val repository = rootProject.projectDir.parentFile.canonicalFile
+    val directory = mapsDirectory.canonicalFile
+    require(mapsDirectory.isAbsolute && !mapsDirectory.normalize().startsWith(repository) &&
+        !directory.startsWith(repository) && (!directory.exists() || directory.isDirectory)) {
+        "YOHAKU_MAPS_DIR must be an absolute directory outside the repository"
+    }
+    val config = directory.resolve("yohaku-maps-$variant.properties")
+    if (Files.notExists(config.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+    require(Files.isRegularFile(config.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+        "Expected a regular external maps properties file for $variant"
+    }
+    return try {
+        Properties().apply { config.reader().use { load(it) } }
+    } catch (_: IOException) {
+        throw GradleException("Cannot read maps properties for $variant")
+    } catch (_: IllegalArgumentException) {
+        throw GradleException("Malformed maps properties for $variant")
+    }
+}
+
 android {
     namespace = "com.yohaku.expensetracker"
     compileSdk = 37
@@ -18,8 +49,8 @@ android {
         applicationId = "com.yohaku.expensetracker"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("yohakuVersionCode").orElse("9").get().toInt()
-        versionName = providers.gradleProperty("yohakuVersionName").orElse("1.2.0").get()
+        versionCode = providers.gradleProperty("yohakuVersionCode").orElse("15").get().toInt()
+        versionName = providers.gradleProperty("yohakuVersionName").orElse("1.3.1").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -33,14 +64,23 @@ android {
     }
     buildTypes {
         configureEach {
-            val variant=name.uppercase()
-            val maps=providers.environmentVariable("YOHAKU_${variant}_MAPS_KEY").orElse("").get()
-            manifestPlaceholders["travelMapsKey"]=maps
-            buildConfigField("boolean","TRAVEL_MAPS",(maps.isNotEmpty() && providers.environmentVariable("YOHAKU_${variant}_MAPS_VERIFIED").orNull=="true").toString())
-            for(channel in listOf("PLACES","ROUTES","LIMITS")){
-                val value=providers.environmentVariable("YOHAKU_${variant}_$channel").orElse("").get()
-                require(value.matches(Regex("[a-zA-Z0-9_.:;,=+/-]*")))
-                buildConfigField("String","TRAVEL_$channel","\"$value\"")
+            val config = mapsProperties(name)
+            val prefix = "YOHAKU_${name.uppercase()}_"
+            fun setting(field: String) = config?.getProperty(field, "")
+                ?: providers.environmentVariable(prefix + field).orElse("").get()
+
+            val verified = setting("MAPS_VERIFIED")
+            require(verified in listOf("", "true", "false")) {
+                "Invalid MAPS_VERIFIED for $name: expected true, false or an empty value"
+            }
+            val maps = setting("MAPS_KEY").takeIf { verified == "true" }.orEmpty()
+            require(maps.matches(Regex("[a-zA-Z0-9_-]*"))) { "Invalid MAPS_KEY for $name" }
+            manifestPlaceholders["travelMapsKey"] = maps
+            buildConfigField("boolean", "TRAVEL_MAPS", maps.isNotEmpty().toString())
+            for (channel in listOf("PLACES", "ROUTES", "LIMITS")) {
+                val value = setting(channel)
+                require(value.matches(Regex("[a-zA-Z0-9_.:;,=+/-]*"))) { "Invalid $channel for $name" }
+                buildConfigField("String", "TRAVEL_$channel", "\"$value\"")
             }
         }
         debug { applicationIdSuffix = ".dev" }
