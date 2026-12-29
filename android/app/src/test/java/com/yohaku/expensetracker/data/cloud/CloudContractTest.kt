@@ -5,6 +5,7 @@ import com.yohaku.expensetracker.ui.features.errorReason
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -14,6 +15,25 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 
 class CloudContractTest {
+    @Test fun travelNegotiationAndResumeIgnoreOnlyLegacyFeeFlag() {
+        val root=File(System.getProperty("yohaku.repositoryRoot")?:"../..")
+        val sample=cloudJson.parseToJsonElement(File(root,"docs/formats/examples/travel-profile.valid.json").readText()).jsonObject
+        fun negotiate(profile:JsonObject)=buildJsonObject {
+            putJsonObject("profiles"){put(TRAVEL_PROFILE,profile)}
+        }.travelProfile("PLAN",emptyList())
+        val omitted=JsonObject(sample-"noCharge")
+        val profiles=listOf(omitted,JsonObject(omitted+("noCharge" to JsonPrimitive(false))),sample).map(::negotiate)
+        for(saved in profiles)for(current in profiles)current.requireSameCapabilities(saved)
+        val saved=profiles.last()
+        assertThrows(IllegalArgumentException::class.java){saved.requireSameCapabilities(null)}
+        assertThrows(IllegalArgumentException::class.java){
+            saved.copy(maxParts=saved.maxParts-1).requireSameCapabilities(saved)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            negotiate(JsonObject(sample+("profileRevision" to JsonPrimitive(2))))
+        }
+    }
+
     @Test fun reviewKeepsUserTextAndRemovesOnlyGeneratedRules() {
         val note="  请核对\n- 用户输入\n$COMMAND_TRAILER  "
         fun shown(type:String,text:String,purpose:String="analysis"):String {

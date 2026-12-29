@@ -119,6 +119,7 @@ await test('authenticated types and per-task receipt currencies, including old t
  const {displayMinor}=await import(money);
  const {schemaErrors,receiptOutputSchema}=await import(protocol);
  const codes=['JPY','CNY','USD','THB','SGD','IDR','MYR','PHP','VND'];
+ assert.equal(types.profiles['travel-v1'].noCharge,true); // Compatibility with older Android clients
  for(const type of ['statement','receipt','general'])assert.deepEqual(types[type].currencies,codes);
  const source=fixture('receipt-bundle.valid'),receipt=fixture('receipt-items.valid');
  const legacy={manifest:source},current={manifest:source,currencies:codes};

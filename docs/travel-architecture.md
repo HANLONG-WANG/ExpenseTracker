@@ -516,7 +516,7 @@
 
 ### 12.2 能力协商与最小提交
 
-建议沿用 API v1 鉴权和任务流程，新增**显式协商**的 `travel-v1` 资料与结果配置。旧命令和月评不变。`GET /api/v1/types` 新增 `profiles.travel-v1`，列 `contextVersions,planVersions,tripFormats,resultModes,supportedInputKinds,maxFiles,maxFileBytesExclusive,maxResultBytes,maxParts,maxPartBytes,retention,profileRevision`。协商取双方可用交集。任一端缺原生整包能力时不得承诺云端整包往返。不能改为普通任务上传全量账本。云端的存储、带宽、解码和助手处理均须有授权且确认无额外费用，未满足则保留本机草稿。
+建议沿用 API v1 鉴权和任务流程，新增**显式协商**的 `travel-v1` 资料与结果配置。旧命令和月评不变。`GET /api/v1/types` 新增 `profiles.travel-v1`，列 `contextVersions,planVersions,tripFormats,resultModes,supportedInputKinds,maxFiles,maxFileBytesExclusive,maxResultBytes,maxParts,maxPartBytes,retention,profileRevision`。协商取双方可用交集。任一端缺原生整包能力时不得承诺云端整包往返。不能改为普通任务上传全量账本。旅行与小票、流水共用既有工作台和鉴权，仅在本人确认后传输所选资料。协商失败时保留本机草稿。站点和参考端仅为兼容旧版 Android 返回 `noCharge=true`，表示余量自身不收办理附加费，不表示已核实托管费用。新版手机忽略该字段，缺省或为 `false` 均不影响办理。
 
 **任务头提案**　`type=general`，context 中明确 `yohaku_protocol=yohaku.command-task,protocol_version=1,purpose=travel,profile=travel-v1,book_id,context_digest,submission_id,result_mode,source_files`，生成任务前确定随机 submission_id，作为初次提交身份，补件不改该创建请求。可编辑包内不加 book_id，外层任务才绑定目标账本。任务标题、说明与追加文件一并纳入出站预览。设备凭据沿用 `CloudConnectionStore` 与 `CloudApi`，不入附件或命令。
 

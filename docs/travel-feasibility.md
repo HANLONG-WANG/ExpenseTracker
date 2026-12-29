@@ -13,7 +13,7 @@
 1. **地图与地点分开决策。** Android 原生地图不带 map ID 时对应无限免费 SKU，能做三套本地样式。仍须开通结算，必须隔离可能收费的功能。Places 与 Routes 超额可能收费。两项均按月估算并提醒，路线和矩阵按不同计费单位展示。[Google 地图 SKU](https://developers.google.com/maps/billing-and-pricing/sku-details/maps) · [计费与免费额度](https://developers.google.com/maps/billing-and-pricing/overview)
 2. **日本先做有证据的区域自动查询。** Google 排除日本交通合作方。NAVITIME 个人市场版受端点来源、禁止缓存、无时刻表及额外带宽费约束。首选从可再利用的 GTFS 开始，东京地铁、函馆市电按各自许可另审，札幌到小樽的 JR 路段仍缺已验证的数据来源。[Google FAQ](https://developers.google.com/maps/faq#transit_directions_countries) · [NAVITIME 市场参数](https://api-sdk.navitime.co.jp/api/specs/api_guide/route_transit.html) · [RapidAPI 资费](https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi/pricing)
 3. **同一地点只维护一套资料，后台标明来源。** 用户决定长期保存所选 Google 地点，并允许按选择用于旅行文件、云端办理及静态分享。Google 地图上直接跳 Yahoo、把 Google 返回的坐标交给第三方或混画外部路线均有授权风险。用独立的自有行程入口外跳，按字段记录来源。在线搜索、长期计划、静态分享分别生成数据视图。[Google 通用条款 §3.2.3](https://cloud.google.com/maps-platform/terms) · [服务特约 §§15、16、20](https://cloud.google.com/maps-platform/terms/maps-service-terms)
-4. **先改数据模型与交接协议，再接云端。** 旅行沿用活动起止日期，另需支持可不含本人的分摊、计划版本与事实隔离、有限范围的上下文、可独立领取的二进制文件。单凭增加几个命令无法满足。服务开关默认关闭，现有工作台的真实部署、文件处理能力及费用也要另验。
+4. **先改数据模型与交接协议，再接云端。** 旅行沿用活动起止日期，另需支持可不含本人的分摊、计划版本与事实隔离、有限范围的上下文、可独立领取的二进制文件。单凭增加几个命令无法满足。旅行沿用小票、流水的既有工作台，文件处理能力和实际往返需另验。
 
 ### 20 个模块的结论
 
@@ -241,7 +241,7 @@
 **传输硬限制。** `data/cloud/CloudRepository.kt:209–231,268–294,394–416` 目前每任务至多 200 份（含生成件），单件小于 100,000,000 字节，claim 会把结果整体按 UTF-8 解码。工作台参考 [service.ts:67–89](mcp-implementation-handoff-package/reference/lib/service.ts) 的 submitResult 接收字符串，编码上限 2,000,000 字节，general 存 text/plain。[参考包说明](mcp-implementation-handoff-package/README.txt) 明确不是完整线上站点。需要两个结果路径。
 
 - 小范围调整返回校验过的 JSON 差异及依据，按源文件摘要引用手机仍持有的附件，不用 Base64 回传原票。手机可据提交基线重建可编辑文件。超步数、超文件或超大小必须在提交前告知、分批并保留批次关系，不能截断。
-- 完整修改版文件仍须能独立下载。增加受鉴权的二进制结果上传与领取、结果清单及配套变更说明、版本/分片/摘要绑定，手机流式校验后交同一离线导入器。工作台须能解读选定旅行包、校验依赖、按授权范围重新打包并保留选定附件。能力协商失败不得伪装为已支持整包。后台存储、传输、AI 处理仅在已有无新增费用且明确获授权的工作台内进行，未确认时关闭提交。
+- 完整修改版文件仍须能独立下载。增加受鉴权的二进制结果上传与领取、结果清单及配套变更说明、版本/分片/摘要绑定，手机流式校验后交同一离线导入器。工作台须能解读选定旅行包、校验依赖、按授权范围重新打包并保留选定附件。能力协商失败不得伪装为已支持整包。后台存储、传输与 AI 处理沿用既有工作台及鉴权。只有本人确认的所选资料才可提交。
 
 实现时以 `android/app/src/main/assets/yohaku-command-protocol-v1.md` 为源，同步 `docs/formats/`、`docs/android-cloud-handoff-package/formats/`、OpenAPI、`docs/mcp-implementation-handoff-package/reference/lib/{service,protocol}.ts`、工具、分析包、fixtures 和双方示例。由 `CommandCapabilitiesTest` 生成能力、digest 和方案 schema，补旅行清单、选页来源、上下文、records、草稿和文件结果 schema。旧端仍用旧能力，区分本地契约验证和实际部署联调，不修改现有日常 CSV 与小票解析路径。
 

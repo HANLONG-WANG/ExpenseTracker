@@ -744,7 +744,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         if(task.purpose=="travel"){
             val auth=requireNotNull(travelDao.latest(localId)).auth()
             val profile=authenticated(api){it.types()}.travelProfile(auth.context.mode,inputs)
-            require(auth.profile==profile){"工作台能力发生变化，请重新核对 / 機能が変更されました。再確認してください"}
+            profile.requireSameCapabilities(auth.profile)
         }
         if(task.taskId==null) {
             val created=authenticated(api) { it.createTask(task.idempotencyKey,task.requestJson) }

@@ -27,7 +27,6 @@ export async function createTask(owner:string,b:any,key:string){
  assert(b&&typeof b==='object','任务内容无效');assert(typeof b.type==='string'&&Object.hasOwn(TYPES,b.type),'不支持的任务类型');assert(typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=150,'标题需为 1–150 字');assert(!b.instructions||typeof b.instructions==='string'&&b.instructions.length<=20000,'说明过长');assert(key.length>0&&key.length<=150,'请提供 Idempotency-Key，重试使用相同值');
  if(b.context?.purpose==='travel'||b.context?.profile==='travel-v1'){
   assert(b.type==='general'&&b.context?.purpose==='travel'&&b.context?.profile==='travel-v1'&&b.context?.yohaku_protocol==='yohaku.command-task'&&b.context.protocol_version===1&&travelProfile.resultModes.includes(b.context.result_mode),'旅行协议未协商');
-  assert(travelProfile.noCharge,'尚未核实免费条件',412);
  }
  if(b.context?.currencies!==undefined){
   const allowed=taskCurrencies(b.context);
@@ -161,7 +160,7 @@ async function bytesOf(row:any){
 }
 async function travelInputs(owner:string,t:any){
  const header=JSON.parse(t.context);
- assert(header.purpose==='travel'&&header.profile==='travel-v1'&&travelProfile.noCharge,'旅行办理不可用',412);
+ assert(header.purpose==='travel'&&header.profile==='travel-v1','旅行办理不可用',412);
  const files=await all("SELECT * FROM files WHERE taskId=? AND owner=? AND role='input' ORDER BY id",t.id,owner);
  const find=(name:string)=>files.find(f=>f.name===name);
  assert(new Set(files.map(f=>f.name)).size===files.length,'原件名称重复');

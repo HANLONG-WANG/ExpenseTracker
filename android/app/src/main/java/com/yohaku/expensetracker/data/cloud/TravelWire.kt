@@ -9,13 +9,18 @@ import java.io.File
 const val TRAVEL_PROFILE="travel-v1"
 @Serializable data class TravelProfile(val profileRevision:Int,val contextVersions:List<Int>,val planVersions:List<Int>,
     val tripFormats:List<Int>,val resultModes:List<String>,val supportedInputKinds:List<String>,val maxFiles:Int,
-    val maxFileBytesExclusive:Long,val maxResultBytes:Long,val maxParts:Int,val maxPartBytes:Long,val retention:String,val noCharge:Boolean)
+    val maxFileBytesExclusive:Long,val maxResultBytes:Long,val maxParts:Int,val maxPartBytes:Long,val retention:String,
+    // Optional for compatibility with older profiles and saved submissions. Never used for negotiation.
+    val noCharge:Boolean=false)
+internal fun TravelProfile.requireSameCapabilities(authorized:TravelProfile?){
+    require(authorized?.copy(noCharge=noCharge)==this){"工作台能力发生变化，请重新核对 / 機能が変更されました。再確認してください"}
+}
 internal fun JsonObject.travelProfile(mode:String,files:List<CloudTransferEntity>):TravelProfile{
     val entry=get("profiles")?.jsonObject?.get(TRAVEL_PROFILE)
-    val message="工作台未支持本次旅行办理或尚未核实免费条件。资料保留在本机。 / この旅の処理は未対応または無料条件が未確認です。資料は端末に保持します。"
+    val message="工作台不支持本次旅行办理。资料保留在本机。 / この旅行の依頼には対応していません。資料は端末に残ります。"
     val p=cloudJson.decodeFromJsonElement<TravelProfile>(requireNotNull(entry){message})
     require(p.profileRevision==1&&1 in p.contextVersions&&1 in p.planVersions&&mode in p.resultModes&&
-        (mode!="PACKAGE"||1 in p.tripFormats)&&p.noCharge&&p.retention.isNotBlank()&&p.maxResultBytes>0&&p.maxParts>0&&p.maxPartBytes>0){message}
+        (mode!="PACKAGE"||1 in p.tripFormats)&&p.retention.isNotBlank()&&p.maxResultBytes>0&&p.maxParts>0&&p.maxPartBytes>0){message}
     require(files.size<=minOf(200,p.maxFiles)&&files.all{it.size in 1 until minOf(CLOUD_FILE_LIMIT,p.maxFileBytesExclusive)}){"资料超过传输上限，请缩小范围 / 資料が上限を超えています"}
     return p
 }

@@ -109,17 +109,17 @@ JPY、VND 使用整数，CNY、USD、THB、SGD、IDR、MYR、PHP 的文件金额
 参考服务在提交任务时检查结构化资料，MCP 详情与分析包按本次范围提供小票和流水结果 schema，提交结果和发布均复核。旅行资料仍留在本机，未增加旅行办理工具。上线前另验实际站点返回的能力和旧任务往返。
 
 
-## 旅行办理增补（2026-12-29，未部署）
+## 旅行办理增补（2026-12-30，参考实现）
 
 - 在原工程对照迁移 0002_travel.sql。新增封存输入、分片会话、私有对象、回件关联与回执，保留旧表。移动路由为 app/api/v1/[...path]/route.ts 的参考分发函数，仅补交接范围。合入原站时保留原有设备管理与普通任务回执。平台身份必须由受信网关提供。
 - 手机对可用于本次用途的 Google 地名逐项核对，并另行确认保存和分发风险。仅在文字中点名时，必要署名作为 SOURCE 中 purpose 为 PLACE_ATTRIBUTION 的 UTF-8 纯文本随本次输入或补件封存，逐行列出名称与来源。不得将署名用作证据、订单凭证或可修改地点。核对勾选与摘录留在手机。该确认不替代来源授权。
 - 可编辑草案的 node.save、booking.save 可在 place 输入本次 trip.fields 中实际发出的 version 字符串。仅当能力中的 place 标有 x-travel-version 才支持。已有地点禁止改用本机地点编号、按名称推断、重复新建或套用其他任务的版本。仅关联原地点与当时版本，不修改地点，不授予其他站点或订单权限。旧能力继续支持先 place.save 再用前序引用对象。选定地点供参考，不得按名称、版本或同名地点扩展可改站点与订单。仅 trip.days、trip.nodes 和 trip.orders 中经授权的对应目标可用，保留锁定项。可编辑草案与只读检查均可在 trip.fields 按 version 提供未排期或历史地点。个人库任务无旅行目标，使用一份 purpose=PLACE_SELECTION、role=SOURCE、MIME 为 application/json 的文件，内容是与 trip.fields 同型的字段数组。PLACE_ATTRIBUTION 和 PLACE_SELECTION 均不能作订单凭证或证据。补件保留原授权。协议金额为按币种精确换算的最小单位整数，手机显示和编辑使用普通币种单位。
 - 合成文件联调可将 TRAVEL_SCOPE_INPUT 设为 Android 仪器测试 TravelRepairTest.selectedTravelContext 生成的 repair/scope 绝对路径，再从交接包根目录运行 node contract-test.mjs，在内置个人库样本基础上核验九组手机输入的逐组封存。
 
-- types 同步 travel-v1，默认 noCharge=false。仅在真实免费额度、存储传输与人工办理授权核实后才可配置。通用文本任务与旅行专用流程隔离。旅行输入按 expectedFiles 和当前 inputRevision 条件封存，补件传新的 submissionId 与 previousSubmissionId。分析包中 travelSeal 来自当前封存。
+- `GET /api/v1/types` 声明 `travel-v1`。旅行与小票、流水共用既有工作台及鉴权。站点和参考端仅为兼容旧版 Android 返回 `noCharge=true`，表示余量自身不收办理附加费，不表示已核实托管费用。新版手机忽略该字段，缺省或为 `false` 均不影响办理。通用文本任务与旅行专用流程隔离。旅行输入按 expectedFiles 和当前 inputRevision 条件封存，补件传新的 submissionId 与 previousSubmissionId。分析包中 travelSeal 来自当前封存。
 - ANSWER / PLAN 用 submit_analysis_result。PACKAGE 用 revise_travel_package 按 uid 增删、移动、排序与更换已授权地点，调整相邻路段及未付估价，或经工作台授权 POST tasks/{id}/travel-results 声明 TRIP 与 CHANGES、GET 同路径下的 {uploadId} 查询、POST {uploadId}/{artifactId}/{index} 带原始二进制、X-Part-Offset、Content-Length 与 X-Content-SHA256，最后 POST {uploadId}/complete。只允许原 owner 和当前封存修订。最大 96 片，每片至多 1,000,000 B，整包及展开合计上限 24,000,000 B，说明至多 2,000,000 B。过期上传在开始新会话时清理。完成后仍需独立核对并发布领取。
 - fixtures/travel/reference 记录两家未排收藏和 D3 的手机输入。运行时 TRAVEL_TEST_OUTPUT 指向已建的空目录即可保存 reference-answer.json 和 reference-seal.json。重新生成会有新的任务、文件和封存身份。
-- 运行上级目录 contract-test.mjs。travel-contract.mjs 仅为内存替身临时打开免费条件，使用 Android 生成的 fixtures/travel，协议文件使用本包 lib/formats 中同字节副本。TRAVEL_TEST_OUTPUT 指向可写目录时额外保存 returned.yohaku-trip 供 Android 读回。全程不接触实际站点。
+- 运行上级目录 contract-test.mjs。travel-contract.mjs 使用 Android 生成的 fixtures/travel，协议文件使用本包 lib/formats 中同字节副本。TRAVEL_TEST_OUTPUT 指向可写目录时额外保存 returned.yohaku-trip 供 Android 读回。全程不接触实际站点。
 
 - build/sites-worker.ts 的 scheduled 入口可按部署方已有定时触发器清理超过 24 小时的未完成上传，发起新上传也会执行本用户的回收。缺少定时任务时，24 小时是会话的使用期限，不能承诺到期即从对象存储删除。已完成的草稿与正式版本按任务历史保存。
 

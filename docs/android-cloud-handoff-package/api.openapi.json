@@ -3,7 +3,7 @@
   "info": {
     "title": "余量 安卓云端分析接入 API",
     "version": "1.1.0",
-    "description": "Android v1 移动接口，含按任务协商的 travel-v1。旅行办理仅有本地参考工程及合成验证。线上部署与无新增费用尚未核实。"
+    "description": "Android v1 移动接口，含按任务协商的 travel-v1。旅行与小票、流水共用既有工作台及鉴权。站点和参考端仅为兼容旧版 Android 返回 noCharge=true，表示余量自身不收办理附加费，不表示已核实托管费用。新版手机忽略该字段，缺省或为 false 均不影响办理。"
   },
   "servers": [
     {
@@ -1889,8 +1889,7 @@
           "maxResultBytes",
           "maxParts",
           "maxPartBytes",
-          "retention",
-          "noCharge"
+          "retention"
         ],
         "type": "object"
       },

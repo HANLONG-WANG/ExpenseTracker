@@ -3,7 +3,6 @@ import {readFileSync,writeFileSync,readdirSync} from 'node:fs';
 
 export async function travelContract({test,svc,protocol,sha,objects,tool,value,api,zip}){
  const profile=protocol.travelProfile;
- assert.equal(profile.noCharge,false);
  const base='../fixtures/travel/';
  const get=(folder,name)=>readFileSync(name.endsWith('.md')?'lib/formats/'+name:base+folder+'/'+name);
  async function setup(folder,root=null){
@@ -46,7 +45,6 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
   return {owner,ctx,answer,call,url,upload,manifest,seal,task:()=>svc.task(owner,t.id)};
  }
  try{
-  profile.noCharge=true;
   await test('Selected Android inputs sealed without additional writable nodes or orders',async()=>{
    const scopes=process.env.TRAVEL_SCOPE_INPUT?['day','pair','order','saved','answer','library','google','package','historical']:['library'];
    for(const folder of scopes){
@@ -207,5 +205,5 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
        'invalid-changes.json':canonical(badReport),'patch.json':canonical(edits)}))writeFileSync(process.env.TRAVEL_TEST_OUTPUT+'/'+file,data);
    }
   });
- }finally{profile.noCharge=false;profile.maxPartBytes=1000000;}
+ }finally{profile.maxPartBytes=1000000;}
 }

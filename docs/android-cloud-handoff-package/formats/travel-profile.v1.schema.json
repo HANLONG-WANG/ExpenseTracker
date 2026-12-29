@@ -68,8 +68,7 @@
         "maxResultBytes",
         "maxParts",
         "maxPartBytes",
-        "retention",
-        "noCharge"
+        "retention"
     ],
     "type": "object"
 }

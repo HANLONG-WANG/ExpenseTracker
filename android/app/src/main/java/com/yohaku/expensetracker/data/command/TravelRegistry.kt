@@ -185,7 +185,7 @@ internal fun TravelEdits.selected(plan:CommandPlan):List<CommandStep>{
 internal fun travelArtifacts():Map<String,JsonElement>{
     val registry=TravelRegistry(TravelRegistry.all)
     val profile=TravelProfile(1,listOf(1),listOf(1),listOf(1),listOf("ANSWER","PLAN","PACKAGE"),
-        listOf("SOURCE","TRIP","GENERATED"),200,100000000,24000000,96,1000000,"24h incomplete uploads",false)
+        listOf("SOURCE","TRIP","GENERATED"),200,100000000,24000000,96,1000000,"24h incomplete uploads",noCharge=true)
     val seal=TravelSeal("task","submission",6,listOf(TravelFileIdentity("f","ticket.png",9,"a".repeat(64))),"")
     val hash=digest(JsonObject(encoded(seal).jsonObject-"inputSetHash"))
     val plan=CommandPlan("yohaku.command-plan",1,"11111111-1111-4111-8111-111111111111","book",registry.catalogDigest,"b".repeat(64),
