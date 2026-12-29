@@ -14,7 +14,7 @@ F 批的 `day / booking / bookings / tickets / favorites / library` 及站点、
 | optimize、alternatives、versions | VersionsUi 与 BranchChoices。优化比较包含候车与缓冲的耗时、抵达、步行和费用，按区域建议时列出待查方向。没有调整建议时说明可比较的范围或缺少的资料，最终核对后可撤销。行程当日菜单、总览及活动菜单进入，按当前版本、命名和自动版本比较。按字段查看并选择地点、时刻、移动、价格、顺序和移出冲突。恢复后仍可选择保留本机修改或采用原稿。改期后切换可按日历或天序核对，列出范围外的日期 |
 | bookings、booking、bkEdit、transport、stay | Bookings、BookingForms、TravelTicketCards。总览预订、加号、节点和路段进入。按日期分组，杂志用左图与深绿票头，手账用右侧贴纸和日期印章，小物用立体图标和暖色票套。底部固定编辑与出示 |
 | tickets、bkFile、bkOffline、ticket、pass | Wallet、TravelTicketCards、TicketDisplay 及 TravelFilesUi。下一张有效票复用订单的班次、住宿或预约主卡。酒店按杂志通栏照片、手账倾斜插图、小物暖色票套呈现。餐厅用餐具图标，门票使用各主题运河图。票面只取用户原件。总览票券、订单和行程直达同一份原件 |
-| map、nearby、search、placesInsert | MapBoard、RouteMap、TravelSearch。在线结果标出直线距离和查询时营业状态，目标时刻按地点时区判断。全程与选日、图层、列表与图钉、排序、附近试排和地点菜单。杂志编号与经纬网，手账横线与斜印，小物点阵与圆角徽章 |
+| map、nearby、search、placesInsert | MapBoard、RouteMap、TravelSearch。在线结果标出直线距离和查询时营业状态，目标时刻按地点时区判断。全程与选日、图层、列表与图钉、排序、附近试排和地点菜单。地图收藏面板跨日标星，点击列表定位到对应星标或同址站点。杂志编号与经纬网，手账横线与斜印，小物点阵与圆角徽章 |
 | usage、weather、leg | ServicePages、RoutePages。总览、设置和当日菜单进入，班表、天气与受限路线分开核对。城市插画、日照、晴雨方案和费用均按当日读取 |
 | external | ExternalMaps。个人地点、行程与订单详情按目的筛选字段，跳到外部应用或网页 |
 | money、mnPlan | MoneyBoard、PayForms。从费用、订单、票夹和安排进入。杂志用细线与环形金额比例，手账用印章和横向额度条，小物用旅行箱和暖色卡。支持分期、合付、声明核销和关联预留。EntryProjects 处理改额时的分摊确认，PayForms 区分原款移除与疑似重复，并提供更正声明的确认层。记账、关联和同行人分摊共用 ProjectShares 核对项目与余款。TripForms 可逐位指定朋友，确认层展示原实付与承担。按人查看和尾款共用成员身份。BenefitEditor 在指定项目时区分整笔剩余比例和指定金额。订单付款按付款人分流，分次带出余下份额，恢复和跨活动转入先预览。预订及票夹显示退款净额 |

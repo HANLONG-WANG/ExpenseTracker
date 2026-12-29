@@ -248,6 +248,7 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
                 val revised=(before?:Stop(key,n.date,n.title)).copy(date=n.date,title=title,time=n.time,minutes=n.minutes,
                     mode=if(n.date.isBlank())"ORDER" else if(n.fixed)"FIXED" else if(n.minutes==null)"ORDER" else "FLEX",zone=n.zone?:before?.zone,
                     place=site?.uid?:before?.place,revision=site?.version?:before?.revision,start=null,end=null)
+                    .returnedSite(before,pinned[site?.version])
                 outputs[step.id]=revised.id
                 p=p.insert(revised)
             }

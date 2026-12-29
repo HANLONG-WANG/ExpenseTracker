@@ -11,24 +11,35 @@ internal fun TravelWork.removedBy(other:TravelWork):Set<String> = buildSet{
 /** Bring back the changed public fields on top of the private submission, never the stripped copy. */
 internal fun Stop.returnedTitle(sent:String?,received:String)=if(sent==received)title else received
 
-internal fun TravelWork.proposal(incoming:TravelWork,changes:Set<String>?,sentTitles:Map<String,String>):TravelWork{
+// A returned place reference selects a local revision, never the current favourite or
+// the redacted hours in the packet. bind() resolves area and listing evidence at write time.
+internal fun Stop.returnedSite(previous:Stop?,local:PlaceRevision?):Stop{
+    if(place==previous?.place&&revision==previous?.revision)return this
+    require(local==null||local.id==revision&&local.placeId==place)
+    return copy(area="",business=null,opens=local?.fields?.hours.orEmpty(),closed=local?.fields?.closed.orEmpty(),
+        closes="",lastEntry="")
+}
+
+internal suspend fun TravelRepository.packageProposal(book:String,submitted:TravelWork,incoming:TravelWork,
+    changes:Set<String>?,sentTitles:Map<String,String>):TravelWork{
+    val plan=submitted.plan
     val old=plan.nodes.associateBy{it.id}
     val remote=incoming.plan
-    val list=remote.nodes.map{n->
+    val revised=remote.nodes.map{n->
         val source=old[n.id]?:return@map n
         if(changes!=null&&n.id !in changes)return@map source
-        val moved=n.revision!=source.revision
         source.copy(title=source.returnedTitle(sentTitles[n.id],n.title),date=n.date,time=n.time,minutes=n.minutes,
-            place=n.place,revision=n.revision,business=if(moved)null else source.business,area=if(moved)"" else source.area,
-            opens=if(moved)"" else source.opens,closes=if(moved)"" else source.closes,closed=if(moved)"" else source.closed,
-            lastEntry=if(moved)"" else source.lastEntry)
+            place=n.place,revision=n.revision)
     }
+    val selected=revised.mapNotNull{n->n.revision?.takeUnless{it==old[n.id]?.revision}}.toSet()
+    val pinned=withPinned(book,emptyList(),selected).associateBy{it.id}
+    val list=revised.map{n->n.returnedSite(old[n.id],pinned[n.revision])}
     var adjusted=plan.copy(nodes=list,moves=remote.moves.map{m->
         plan.moves.find{it.id==m.id}?.takeIf{changes==null||it.id !in changes}?:m
     },costs=remote.costs.map{c->plan.costs.find{it.id==c.id}?.takeIf{changes==null||it.id !in changes}?:c})
     // Legacy hand-edited packages may have changed a clock without changing the array order.
     if(changes==null)for(n in list)if(old[n.id]?.time!=n.time||old[n.id]?.date!=n.date)adjusted=adjusted.insert(n)
-    return copy(plan=adjusted.reconcile())
+    return submitted.copy(plan=adjusted.reconcile())
 }
 
 

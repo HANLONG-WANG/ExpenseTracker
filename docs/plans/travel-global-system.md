@@ -2,6 +2,8 @@
 
 2026-12-29 · `cd73f76f` · 对照 [G 独立审查转交项](travel-batch-g-review.md#global)、[E 系统边界](travel-implementation-plan.md#e-system) 和 [T18](travel-implementation-plan.md#acceptance)。证据目录 `/tmp/travel-system.BdBeBogd/`。只使用专用模拟器 ExpenseTracker_API_36、隔离包 `com.yohaku.expensetracker.travelgsys29` 和合成资料。离线构建使用独立源码副本，Debug 后缀和应用标签 G29 用于与已有安装区分。系统交互走本次 T3 绑定，测试 runner 负责合成夹具、读回与业务核对。
 
+**后续核验**　下文记录原基线。初测未列出的本机日历已在 [E 批回修](travel-batch-e.md#全局回修--m1-与本机日历入口)修复并通过提供方与界面验证。[桌面组件补验](travel-batch-e.md#t13-补验--结束活动后桌面组件自动撤下内容)确认结束活动后自动切换到另一趟旅行，全部结束后清空，点击返回生活页。
+
 ## 权限和本机日历
 
 - `seed.txt` 记录初始权限均未授予。点「附近 → 我的位置」，拒绝定位后有「未获定位，可选其他中心」。继续选小樽運河、500 m，筛选有两条本地结果。设备工具授予定位后再点「我的位置」，中心切到模拟器坐标，精度 ±5 m，500 m 内本地结果 0 条。两次 Google Maps 均显示服务暂停。`loc-after.png`、`loc-center.png`、`loc-granted.png`。

@@ -868,23 +868,88 @@ class TravelRepairTest{
         checkRequest("manual duplicate",req.copy(target=state(b,a).trip),"六花亭本店")
     }
 
+    @Test fun returnedHours()=runTest{b,a,dir->
+        val city=City(b,name="小樽",country="JP",region="北海道",zoneId=zone)
+        val fields=PlaceFields("雪灯工房",address="色内 1",hours="10:00-18:00",closed="周日")
+        val shop=savePlace(b,null,fields,Preference(),Tags(),city=city,addTo=a)
+        val old=savePlace(b,null,PlaceFields("旧店",hours="08:00-09:00"),Preference(),Tags(),
+            city=city.copy(id=newKey(),uid=newKey(),name="札幌"),addTo=a)
+        val stop=Stop(date=day,title="旧店",time="08:10",minutes=20,mode="FLEX",place=old.id,revision=old.currentRevisionId,
+            opens="08:00-09:00",lastEntry="08:55",note="PRIVATE")
+        val s=state(b,a)
+        check(applyPlan(previewPlan(s,s.plan.insert(stop))))
+        val before=state(b,a)
+        val t=before.trip
+        assertTrue(before.plan.times(day).rows.single().issues.isEmpty())
+        val scope=TripScope(fields=mapOf(shop.currentRevisionId to setOf("name"),old.currentRevisionId to emptySet()))
+        val u=outbound(app,TravelRequest(b,t,"安排","排进第三天","PLAN","PLAN","zh",setOf(day),setOf(stop.id),
+            scope=scope,placeVersions=setOf(shop.currentRevisionId)),emptyList(),dir)
+        val c=u.context
+        val sent=c.trip!!.nodes.single().title
+        assertNotEquals(stop.title,sent)
+        assertEquals("name",c.trip.fields.single().path)
+        val context=wire(c)
+        File(out,"hours-context.json").writeBytes(context)
+        for(value in listOf(fields.hours,fields.closed,stop.opens,stop.note))assertFalse(value in context.decodeToString())
+        // The shop is edited after submission. Only the original revision was disclosed.
+        savePlace(b,shop,fields.copy(hours="11:00-19:00",closed=""),Preference(),Tags(),city=city)
+        val ref=JsonPrimitive(shop.currentRevisionId)
+        fun save(id:String,n:SuggestStop)=CommandStep(id,"node.save",1,encoded(n).jsonObject)
+        val steps=listOf(save("swap",SuggestStop(fields.name,day,"08:10",20,uid=stop.id,place=ref)),
+            save("add",SuggestStop(fields.name,day,"10:30",40,place=ref)))
+        val plan=CommandPlan("yohaku.command-plan",1,newKey(),b,c.catalogDigest,c.contextDigest,steps=steps)
+        val answer=TravelAnswer("yohaku.travel-result",1,"PLAN",c.submissionId,"task",1,"hash",b,t.tripUuid,null,
+            c.catalogDigest,c.contextDigest,plan.plan_id,"冬",emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),plan)
+        suspend fun review(edits:TravelEdits)=trialImport(planProposal(TravelAuthorization(c,u.baseline,c.sources),
+            answer,edits,emptyList(),ImportOptions(b,ImportMode.MERGE,state(b,a).trip)))
+        val partial=review(TravelEdits(excluded=setOf("swap")))
+        assertTrue(before.plan.nodes.single() in partial.after.plan.nodes)
+        val echo=review(TravelEdits(excluded=setOf("add"),inputs=mapOf("swap" to
+            encoded(SuggestStop(sent,day,"08:20",20,uid=stop.id)).jsonObject)))
+        assertEquals(before.plan.nodes.single().copy(time="08:20"),echo.after.plan.nodes.single())
+        val all=review(TravelEdits())
+        val record=applyImport(all)
+        val rows=state(b,a).plan.times(day).rows
+        undoExchange(record)
+        assertEquals(before.plan.nodes,state(b,a).plan.nodes)
+        File(out,"hours.txt").writeText(rows.joinToString("\n",postfix="\n"){row->
+            val n=row.stop
+            "${n.time} ${n.title} hours=${n.opens} closed=${n.closed} closes=${n.closes} last=${n.lastEntry} city=${n.area==city.id} "+
+                row.issues.map{it.code}
+        })
+        assertEquals(2,rows.size)
+        for(row in rows){
+            val n=row.stop
+            assertEquals(shop.currentRevisionId,n.revision)
+            assertEquals(fields.hours,n.opens)
+            assertEquals(fields.closed,n.closed)
+            assertTrue(n.closes.isEmpty()&&n.lastEntry.isEmpty())
+            assertEquals(city.id,n.area)
+            assertTrue(row.issues.any{it.code==Problem.CLOSED})
+            if(n.id==stop.id)assertEquals(stop.note,n.note)
+        }
+        assertTrue(all.after.plan.nodes.all{it.opens==fields.hours&&it.closed==fields.closed})
+    }
+
     @Test fun photoPlaceConflict()=runTest{b,a,dir->
         val log=File(out,"photo.txt")
         val first=savePlace(b,null,PlaceFields("甲店"),Preference(),Tags(),addTo=a)
-        val other=savePlace(b,null,PlaceFields("丙店"),Preference(),Tags(),addTo=a)
+        val other=savePlace(b,null,PlaceFields("丙店",hours="10:00-18:00",closed="周日"),Preference(),Tags(),addTo=a)
         val pic=adopt(stageIncoming(dir,newKey(),listOf(MediaSource("private.webp","image/webp"){app.resources.openRawResource(R.drawable.travel_magazine_canal)})),
             FileTarget(b,a,date=day,tripUuid=state(b,a).trip.tripUuid,kind="PHOTO")).single()
-        val x=Stop(date=day,title="甲店",time="09:00",place=first.id,revision=first.currentRevisionId,photos=listOf(pic.id))
+        val x=Stop(date=day,title="甲店",time="09:00",place=first.id,revision=first.currentRevisionId,photos=listOf(pic.id),
+            opens="08:00",closes="09:00",lastEntry="08:55",closed="周一")
         val y=Stop(date=day,title="乙",time="11:00")
         val s=state(b,a)
         check(applyPlan(previewPlan(s,s.plan.insert(x).insert(y))))
         val t=state(b,a).trip
         // The proposed replacement must be explicitly included as a read-only reference.
         val req=TravelRequest(b,t,"冬","改","PLAN","PACKAGE","zh",setOf(day),setOf(x.id,y.id),
-            placeVersions=setOf(other.currentRevisionId))
+            placeVersions=setOf(other.currentRevisionId),scope=TripScope(fields=mapOf(other.currentRevisionId to setOf("name"))))
         val u=outbound(app,req,emptyList(),dir)
         val original=TripArchive.read(u.files.single{it.meta.role=="TRIP"}.file,dir)
         assertTrue(original.work.nodes.all{it.photos.isEmpty()})
+        assertEquals("name",original.header.places.single{it.version==other.currentRevisionId}.fields.single().path)
         val path=File(out,"photo-change.yohaku-trip")
         val fresh=original.work.nodes.map{if(it.id==x.id)it.copy(title="丙店",time="10:00",place=other.id,revision=other.currentRevisionId)else it.copy(time="14:00")}
         TripArchive.write(original.copy(manifest=original.manifest.copy(exportId=newKey(),baseRootHash=original.manifest.rootHash),
@@ -931,7 +996,11 @@ class TravelRepairTest{
             val record=applyImport(r)
             val after=state(b,a).plan.nodes
             assertTrue(after.first().photos.isEmpty()&&after.first().place!=first.id&&after.first().title=="丙店")
-            log.appendText("$mode · reopened after unlink · ${after.map{it.title+it.time}} · photos ${after.first().photos.size}\n")
+            val moved=after.first()
+            assertTrue(moved.closes.isEmpty()&&moved.lastEntry.isEmpty())
+            assertEquals(if(mode=="PACKAGE")"10:00-18:00" else "",moved.opens)
+            assertEquals(if(mode=="PACKAGE")"周日" else "",moved.closed)
+            log.appendText("$mode · reopened after unlink · ${after.map{it.title+it.time}} · photos ${moved.photos.size} · ${moved.opens} ${moved.closed}\n")
             undoExchange(record)
         }
     }

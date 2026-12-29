@@ -207,3 +207,12 @@ print2.log、products1.xml 和 products1/。三模板 1785×2526 分页图片直
 - **交界**　S1 仍由 D 处理。合并后，排期节点中的旧 placeId 与收藏中的保留根可以不同。PlanBoard.kt:197 的待安排判断、MapBoard.kt:147 的收藏星标排除需按别名根比较，不能改写旧修订或改用新地址。未合并两店已实测完整界面，合并后验证到数据库配对与收藏根，不声称上述两处界面已修。待安排架末尾链接竖排仍可见，交给 B 的工具条收尾，未动 B 的 S3/S4。
 - **回归**　最终 `suite.log`、`suite/results.xml`、`registry.xml` 记录 26 项仪器、5 项命令注册表 JVM 通过。覆盖版本、试算、关联、合并、旧包重导、旧授权、回件与撤销。工作台默认样例与九组手机输入各 28 项通过，见 `bridge.log` 和 `checked.log`。`verification.txt` 核对清单 81/81、17 份 schema、协议四份、双交接样例、原始手机文件和工作台回件。git diff --check 通过。同步 README、落地规格、UI 对照、格式说明、能力、schema、交接包与 MANIFEST。收录新 fixtures/travel/reference、计划选区 PNG、新增三份 reference 测试资产及两份格式目录下的 travel-reference-* 示例。
 - **环境**　Gradle 离线串行。设备面板自动启动遇到 SIGSEGV，改为 -gpu host 手工启动并绑定运行实例。未改设置、权限或其他应用。before.txt 与 after.txt 各 20 项一致。仅关闭自建实例，保存快照时日志含 stop: Not implemented，退出 0，复查 booted=false、open 为空。未联网、外发、部署、计费、提版、生成交付包、提交或推送。未验证线上网关、真实 Google、真机或整机尺寸。Android、Gradle、设备与工作台独占已释放。
+
+## 全局第二次复验回修 · T1
+
+基线 `f4d4ae19`。仅处理回件新增、替换站点后的营业提醒。证据目录为 `/tmp/travel-f-t1.Ez0aIrp6/`。
+
+- **修前**　合成北海道行程第三天为 2030-02-10 周日。旧店营业 08:00–09:00，雪灯工房营业 10:00–18:00、周日休。回件把 08:10 的旧店换为雪灯工房，另在 10:30 新增一站。修前 `beforeT1/results.xml` 在营业时段断言处失败。`beforeT1/repair/hours.txt` 可见换店沿用旧时段、最迟入场和城市，新增没有时段，两站都未提示休业。初次探针额外填了重复的关门时刻，换店显示 HOURS。最终用例去除该重复值，先验证原旧店没有警告，独立的关门时刻清除由照片用例检查。
+- **修复**　TravelCommands 使用最终勾选和校正后获准的原修订。TripImport 和 ReturnedPlan 从校验过的 PACKAGE 还原私人基线，按重映射后的地点和修订核对本账本记录。两者共用 returnedSite，在三方合并前带入本机原版营业时间和休息日，清除旧站的关门时刻、最迟入场、区域及营业证据。写入沿用直接添加时的 bind，按修订位置和日期绑定适用的城市和营业证据。仅调整同一地点修订的时间或标题时保留手填资料。新建的同名地点没有原收藏的营业资料。普通旅行包导入未改。
+- **实测**　`final.log`、`final/results.xml` 和 `final/calendar.xml` 记录 8 项仪器测试与 1 项日历单测全部通过。`final/repair/hours-context.json` 只有新店名称这一项地点字段，旧站标题匿名。封存后将新店改为 11:00–19:00、无休息日。`final/repair/hours.txt` 中两站仍是 10:00–18:00、周日休、小樽，均触发 CLOSED。断言覆盖排除换店、匿名标题回显、试算、应用、私人备注保留与撤销恢复。`final/repair/photo.txt` 对照照片保护、解除后新建同名地点和关联原收藏的 PACKAGE。`final/repair/r1.txt` 复验工作台固定回件的版本授权、合并别名和撤销。另跑既有工作台旅行包、跨账本返回、选择删除、离线领取应用撤销和重导别名用例。
+- **边界**　更新 Android README。无出站字段、命令、协议、Room 或界面变动。已核对工作台交接包清单 81 项摘要，见 `manifest.txt`。仅离线合成数据和既有替身，未访问真实工作台、Google 或账本，未重跑整批及视觉矩阵。Gradle 离线串行，隔离包 `.tript1ez0airp6`，`before.txt` 与 `after.txt` 各 20 项且完全相同。设备面板自动启动报 SIGSEGV，改用 -gpu host 启动并绑定。仅关闭自建实例，`emu.log` 保存快照时含 stop: Not implemented，进程退出 0，复查 booted=false、open 为空。已释放 Android、Gradle、设备与工作台独占。未提版、生成交付包、提交或推送。

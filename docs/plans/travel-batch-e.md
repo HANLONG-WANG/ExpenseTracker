@@ -91,3 +91,11 @@ Android 实施基线为 `bc1ad60f5c120aa6366e327a2280c67b1d2f816a`，Room 60 →
 
 - `unit/` 单测 20/20，`accept.xml` 相关仪器 3/3。两次 `looks=all visual=true` 各 2/2，实看 `visual/` 384dp 中日文 37 张与 `narrow/` 320dp 日文 1.3 倍 18 张。均为 TravelTestActivity 窗口资源，未改系统显示设置。云端办理未引入字段，交接包 72 项哈希一致。
 - 隔离包已由 runner 卸载，`before.txt` 与 `after.txt` 20 项一致。面板初启 SIGSEGV 后以 `-gpu host -no-snapshot-save` 自启。退出时模拟器日志含 `stop: Not implemented`，进程返回 0，设备清单确认停机并解绑。无运行中 Gradle 任务。
+
+## T13 补验 · 结束活动后桌面组件自动撤下内容
+
+2026-12-29，`f4d4ae19` 含工作区 F T1、D T2。证据在 `/tmp/travel-e-final.uYsZLLI8/`。API 36 模拟器、小物中文、全新隔离包 `.t13e1929206f76354010`。从旅行设置请求固定，系统 Launcher 确认 3×3。依次点桌面旅行名 → 总览更多操作 → 结束活动 → 确认，直接回桌面。夹具只建合成账本与两趟当日旅行、读取状态，未主动刷新或发送广播。
+
+- 同一组件 ID 3 从「E13 小樽散步 · 小樽运河 · 19:20」自动切至「E13 函馆夜游 · 金森仓库 · 21:15」，点击进入函馆总览。第二趟结束后显示「暂无进行中的旅行」，旅行名、站点、时间、票据和记一笔全部撤下。点空态标题进入生活页，已结束 2 项。实看 `launcher-before.png`、`launcher-next.png`、`launcher-empty.png`、`target-second.png` 和 `target-empty.png`。
+- 首轮点原记账位置也进入生活页，见 `first/target-former-entry.png`。该轮截图后等待时驱动被取消，未计通过。缩短留图等待后完整复跑 1/1，通过记录见 `launcher.txt`、`launcher.xml`、`launcher.log`。未发现功能缺陷，未改生产代码或重跑其他主题和真机。
+- `regression.log` 和 `unit/` 记录离线串行 Debug、androidTest Kotlin 编译及全量 Debug JVM 单测。451 项中 450 通过，未提供 YOHAKU_CSV_SAMPLE 的可选本地样本统计跳过 1 项。临时夹具已移出工程，runner 已卸载隔离包，前后应用清单 20 项一致。模拟器以 GPU host 启动，退出码 0，已核实停机、面板解绑，Gradle 任务结束。

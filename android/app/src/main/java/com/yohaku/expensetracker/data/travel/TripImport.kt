@@ -169,7 +169,7 @@ suspend fun TravelRepository.reviewImport(source:TripPackage,opt:ImportOptions,s
             submitted.plan.nodes.mapNotNull{n->n.revision?.takeIf{rev->masks[rev]?.none{it=="name"||it=="localName"}==true}
                 ?.let{rev->n.id to anonymousTitle(rev)}}.toMap()
         }
-        val suggestion=submitted.proposal(remote,source.edits,titles)
+        val suggestion=packageProposal(b,submitted,remote,source.edits,titles)
         suggestion.copy(plan=suggestion.plan.keepPhotoSites(submitted.plan,before.plan,photoConflicts))
     }
         else remote.copy(plan=remote.plan.inWindow(before.plan)).preservePrivate(before,m.scope)

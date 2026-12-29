@@ -107,6 +107,14 @@ internal class MapSelection {
         return (if(n.revision==null)place(n.place)?.fields else revisions[n.revision]?.fields)?.geo()
     }
     val points=mutableListOf<Pin>()
+    val showingFavorites=!mini && m.panel=="fav"
+    // A stop represents the current favorite only at its current coordinates.
+    // Keep every visit on the map, but focus the first matching pin from the list.
+    val displayed=mutableMapOf<Pair<String,GeoPoint>,Pin>()
+    fun placePin(id:String?,pin:Pin){
+        points.add(pin)
+        if(showingFavorites)s.placeRoot(id)?.let{displayed.putIfAbsent(it to pin.at,pin)}
+    }
     val lines=mutableListOf<Line>()
     val layers=m.layers
     for(n in nodes){
@@ -120,11 +128,11 @@ internal class MapSelection {
         val icon=when{seen->"check";layer=="hotel"->"home";layer=="station"->"pin";category in setOf("restaurant","cafe","餐厅","咖啡")->"meal";category in setOf("tourist_attraction","景点","観光")->"camera";else->null}
         if(layer in layers || seen && "visit" in layers){
             val num=if(dates.size>1)"D"+(dayOf(n)+1)+"·"+number(n) else number(n).toString()
-            if(at!=null)points.add(Pin(n.id,label(n.date)+" · "+n.title,num,at,dayOf(n),icon))
+            if(at!=null)placePin(n.place,Pin(n.id,label(n.date)+" · "+n.title,num,at,dayOf(n),icon))
             if(n.exitPlace!=null && exit!=null){
                 val revision=p.orders.flatMap{it.segments}.find{it.id==n.segment}?.destinationRev
                 val title=if(revision==null)place(n.exitPlace)?.fields?.name else revisions[revision]?.fields?.name
-                points.add(Pin("exit:"+n.id,label(n.date)+" · "+title.orEmpty(),num,exit,dayOf(n),"arrow"))
+                placePin(n.exitPlace,Pin("exit:"+n.id,label(n.date)+" · "+title.orEmpty(),num,exit,dayOf(n),"arrow"))
                 if(at!=null && "line" in layers)lines.add(Line(listOf(at,exit),dayOf(n),"node:"+n.id,
                     arc=p.orders.find{it.id==n.order}?.segments?.find{it.id==n.segment}?.mode==Vehicle.FLIGHT))
             }
@@ -145,9 +153,13 @@ internal class MapSelection {
             lines.add(Line(listOf(start,end),dayOf(b),b.id,arc=move?.mode=="FLIGHT"))
         }
     }
-    if(!mini && ("free" in layers || m.panel=="fav"))for(v in favoritesHere) {
-        if(v.place.id in scheduled)continue
-        v.fields.geo()?.let{points.add(Pin("fav:"+v.place.id,v.fields.name,"☆",it,4))}
+    if(!mini && ("free" in layers || showingFavorites))for(v in favoritesHere) {
+        val id=v.place.id
+        val at=v.fields.geo()?:continue
+        if(showingFavorites){
+            if((id to at) in displayed)continue
+        }else if(id in scheduled)continue
+        placePin(id,Pin("fav:"+id,v.fields.name,"☆",at,4))
     }
     val money=if(!mini && "cost" in layers)totals().points.filter{it.date in dates && it.kind=="ACTUAL"}else emptyList()
     points+=costPins(money)
@@ -268,10 +280,16 @@ internal class MapSelection {
                     if(it=="near"){m.near=active?.let{n->location(n)}?:view.center?:points.firstOrNull()?.at;m.nearRevision=active?.takeIf{location(it)!=null}?.revision;m.searchAfter=active?.id;show("search")}
                     else {m.panel=it;m.fraction=maxOf(m.fraction,.42f)}
                 }
-                key(m.panel){LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=8.dp)){
+                key(m.panel){LazyColumn(state=list,modifier=Modifier.weight(1f).testTag("map-list").padding(horizontal=8.dp)){
                     if(m.panel=="fav"){
                         items(favoritesHere){v->
-                            YListRow(v.fields.name,note=v.fields.address,onClick={view.go(v.fields.geo());show("place",v.place.id)})
+                            val target=v.fields.geo()?.let{displayed[v.place.id to it]}
+                            val note=if(target!=null)v.fields.address else listOf(v.fields.address,word("未定位","位置なし"))
+                                .filter{it.isNotBlank()}.joinToString(" · ")
+                            YListRow(v.fields.name,Modifier.testTag("map-favorite-"+v.place.id),note=note,onClick={
+                                if(target!=null){view.focus=target.key;view.go(target.at)}
+                                show("place",v.place.id)
+                            })
                             ListingBadge(vm,v.place.bookId,v.place.id)
                         }
                         item{YLink(word("全部收藏","保存した場所"),{vm.navigate("places/"+t.bookId+"/"+t.activityId)})}

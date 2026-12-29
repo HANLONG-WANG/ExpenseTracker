@@ -99,6 +99,86 @@ class TravelMapFlowTest {
         return receipt.id
     }
 
+    @Test fun favoritesAcrossMapDays()=withLedger{repo,vm,prefs,_->
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        fun waitFor(tag:String)=ui.waitUntil(10000){
+            check(vm.error.value==null){vm.error.value.toString()}
+            ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && !vm.busy.value
+        }
+        fun openFavorite(place:Place){
+            val tag="map-favorite-"+place.id
+            ui.onNodeWithTag("map-list").performScrollToNode(hasTestTag(tag))
+            tap(tag)
+            waitFor("place-version-"+place.currentRevisionId)
+            tap("sheet-close")
+        }
+        fun centered(tag:String){
+            val map=ui.onNodeWithTag("travel-map").getUnclippedBoundsInRoot()
+            val pin=ui.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            // The map reserves a 50dp strip on the right for controls.
+            assertEquals((map.left.value+map.right.value-50)/2,(pin.left.value+pin.right.value)/2,2f)
+        }
+        for((theme,lang) in testLooks(this@TravelMapFlowTest)){
+            val key="$theme-$lang"
+            val b=repo.createBook("旅",Currency.JPY,theme,lang)
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            repo.setActivityMode(b,true)
+            val d3="2030-02-10"
+            val a=repo.saveActivity(b,if(lang=="ja")"冬の北海道" else "北海道冬季旅行","2030-02-08",d3,null,true)
+            val r=vm.travel
+            check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo"))))
+            suspend fun saved(fields:PlaceFields)=r.savePlace(b,null,fields,Preference(),Tags(),addTo=a)
+            val missing=saved(PlaceFields("駅前広場"))
+            val shop=saved(PlaceFields("雪灯工房",address="小樽市色内 1",latE7=432070000,lngE7=1410020000))
+            val cafeFields=PlaceFields("運河珈琲",address="小樽市港町 2",latE7=431990000,lngE7=1410120000)
+            val cafe=saved(cafeFields)
+            val stop=Stop(date=d3,title="雪灯工房",time="10:00",minutes=40,place=shop.id)
+            val coffee=Stop(date=d3,title="運河珈琲",time="11:00",minutes=40,place=cafe.id)
+            val state=r.state(b,a)
+            check(r.applyPlan(r.previewPlan(state,state.plan.insert(stop).insert(coffee))))
+            suspend fun merge(old:Place,fields:PlaceFields):Place{
+                val root=r.savePlace(b,null,fields,Preference(),Tags())
+                val item=r.places.currentLibrary(b).first().single{it.place.id==root.id}
+                return r.commitMatch(r.previewMatch(item,localOther=old.id),MatchDecision(root.id,old.id))
+            }
+            val moved=merge(shop,PlaceFields("雪灯工房 本店",address="新住所 9",latE7=431925000,lngE7=1409960000))
+            val same=merge(cafe,cafeFields)
+            val shopStar="map-pin-fav:"+moved.id
+            val cafeStar="map-pin-fav:"+same.id
+            prefs.select(b)
+            ui.waitUntil(12000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.navigate("life")}
+            tap("activity-open-$a");tap("nav-map");tap("map-day-1")
+            ui.onNodeWithTag(shopStar).assertDoesNotExist()
+            ui.onNodeWithTag(cafeStar).assertDoesNotExist()
+            tap("geo-tab-fav")
+            shot("$key-d1")
+            ui.onNodeWithTag(shopStar).assertExists()
+            ui.onNodeWithTag(cafeStar).assertExists()
+            ui.onNodeWithTag("map-pin-fav:"+missing.id).assertDoesNotExist()
+            openFavorite(moved)
+            centered(shopStar)
+            tap("map-day-3")
+            waitFor("map-pin-"+stop.id)
+            ui.onNodeWithTag("map-pin-"+coffee.id).assertExists()
+            ui.onNodeWithTag(cafeStar).assertDoesNotExist()
+            ui.onNodeWithTag(shopStar).assertExists()
+            shot("$key-d3")
+            openFavorite(same)
+            centered("map-pin-"+coffee.id)
+            openFavorite(missing)
+            centered("map-pin-"+coffee.id)
+            if(theme=="magazine"){
+                tap("map-layers");tap(if(lang=="ja")"toggle-予定" else "toggle-行程地点");tap("sheet-close")
+                ui.onNodeWithTag("map-pin-"+coffee.id).assertDoesNotExist()
+                ui.onNodeWithTag(cafeStar).assertExists()
+            }
+            tap("geo-tab-plan")
+            ui.onNodeWithTag(shopStar).assertDoesNotExist()
+            ui.runOnIdle{vm.navigate("home")}
+        }
+    }
+
     @Test fun retainedStopAndCorrectedListing()=withLedger{repo,vm,prefs,_->
         val b=repo.createBook("复审",Currency.JPY,"objects","zh")
         repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))

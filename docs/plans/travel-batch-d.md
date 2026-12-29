@@ -196,3 +196,9 @@ Room 60 的两张新表随地点和资料版本级联。旧活动命令不改地
 - **验证**　证据根目录 `/tmp/yohaku-d-review.LtMBlfPg/`。修前 `before.xml`、`before.jpg`，修后 `small.xml` 4/4、`wide.xml` 2/2，`reg.xml` 22/22（部分用例与前两组重复）。后者含 F 的授权与旧版回件、未合并收藏、分享投影、付款与旧站、详情、升级及完整恢复。JVM 旅行与地点汇总 30/30。工作台交接包清单 81/81，`contract.log` 离线合同 28/28。
 - **视觉**　`looks=all visual=true`，TravelTestActivity 384dp 中日文三主题，320dp 日文 1.3 三主题。已查看 `wide/` 与 `small/` 中两条流程 66 + 33 张图，另有修复前后独立探针图。核对页能打开原关联并返回另存，偏好用词、地图两针（窄屏聚合 ×2）、待安排和撤销符合预期。待安排末尾链接竖排仍在，按分工由 B 处理。没有实测真实 Google、计费、真实工作台、整机尺寸或真机。记账建议和预填核对到代码及相关账务回归，未单独点击这两处建议。
 - **资源**　Gradle 离线串行，`before.txt`、`after.txt` 20 行一致，未改权限或系统设置。面板启动 SIGSEGV 后使用 `-gpu host` 自启。关闭本次实例时记录保存快照、`stop: Not implemented`，退出码 1，设备复查 booted=false、open 为空。未提交、部署、提版或产出交付包。
+
+## 定向复验回修 · T2（2026-12-29）
+
+- 基线 `f4d4ae19` 加 F 的 T1 工作区改动。修前 `TravelMapFlowTest.favoritesAcrossMapDays` 复现 D3 安排让 D1 收藏面板漏标。MapBoard 现在按当前日期和图层实际绘出的站点与到达点，用账本内保留根和坐标共同判断能否共用图钉。收藏面板按分组补星，列表定位到同一图钉。无坐标仅看详情，地图中心不变。普通「未安排收藏」图层沿用 S1 的整趟判断。未改地点、办理授权或回件逻辑。
+- 临时证据 `/tmp/yohaku-d-t2.ptLLe1Db/`。修前 `before.xml` 与 `before.jpg`，同例修后 `wide/`、`small/`。使用 `looks=all visual=true`，实看 TravelTestActivity 384dp 中日文三主题 12 张和 320dp 日文 1.3 三主题 6 张。D1 两颗星，D3 同址咖啡店复用站点，工房旧站与新址分别显示。点击核对居中、无坐标保持视野、杂志主题关闭行程图层后恢复星标。窄屏的长图钉标题按现有规则省略，列表显示全名。
+- `reg.xml` 的关联、合并、旧站、R1 封存后合并再回件、T1 营业时段等 5 项通过，`unit/` 6 项通过。仅用离线替身、示意图及新隔离包 `.tripdt2ptlle1db`，未验真实 Google、线上工作台、真机或整机尺寸。Gradle 串行，安装清单前后各 20 行相同，未改系统设置与权限。面板启动 SIGSEGV 后用 `-gpu host` 自启，退出码 0，快照日志含 `stop: Not implemented`，复查设备已关、面板已清。
