@@ -27,11 +27,12 @@ class TripCloudTest {
         private val config=CloudConnectionConfig("test","https://travel.invalid","fixture","fixture","OAI-Sites-Authorization",1)
         override val connection=MutableStateFlow<CloudConnectionInfo?>(CloudConnectionInfo(config.baseUrl,config.id,1,true,false))
         override suspend fun credentials()=config
-        override suspend fun save(config:CloudConnectionConfig)=error("isolated")
+        override suspend fun save(config:CloudConnectionConfig){check(config==this.config)}
         override suspend fun clear()=error("isolated")
-        override suspend fun markBound()=error("isolated")
+        override suspend fun markBound(){connection.value=CloudConnectionInfo(config.baseUrl,config.id,1,true,false)}
         override suspend fun markNeedsReconnect()=error("isolated")
         var remote=CloudTask(remoteId,"general","uploading",0,emptyList(),emptyList(),emptyList())
+        val calls=mutableListOf<String>()
         val files=mutableMapOf<String,ByteArray>()
         var stop=true
         var supported=false
@@ -39,6 +40,7 @@ class TripCloudTest {
         val profile=TravelProfile(1,listOf(1),listOf(1),listOf(1),listOf("ANSWER","PLAN","PACKAGE"),listOf("SOURCE","TRIP","GENERATED"),
             200,100000000,24000000,96,1000000,"24h incomplete uploads",true)
         fun api(config:CloudConnectionConfig)=CloudApi(config.baseUrl,config){url->object:HttpURLConnection(url){
+            init{calls+=url.path.substringAfterLast('/')}
             private val body=ByteArrayOutputStream()
             private val binary=url.path.startsWith("/api/v1/files/")
             private val response by lazy{
@@ -57,10 +59,13 @@ class TripCloudTest {
                             buildJsonObject{put("fileId",key)}
                         }
                         "submit"->{
-                            val r=commandJson.decodeFromString<SealRequest>(body.toString("UTF-8"))
-                            val raw=TravelSeal(remote.id,r.submissionId,r.expectedInputRevision,r.expectedFiles,"")
-                            val seal=raw.copy(inputSetHash=digest(JsonObject(encoded(raw).jsonObject-"inputSetHash")))
-                            remote=remote.copy(status="queued",travelSeal=seal)
+                            if(body.size()==0)remote=remote.copy(status="queued")
+                            else {
+                                val r=commandJson.decodeFromString<SealRequest>(body.toString("UTF-8"))
+                                val raw=TravelSeal(remote.id,r.submissionId,r.expectedInputRevision,r.expectedFiles,"")
+                                val seal=raw.copy(inputSetHash=digest(JsonObject(encoded(raw).jsonObject-"inputSetHash")))
+                                remote=remote.copy(status="queued",travelSeal=seal)
+                            }
                             encoded(remote)
                         }
                         "ack"->{acks++;buildJsonObject{}}

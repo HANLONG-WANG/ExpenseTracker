@@ -154,7 +154,7 @@ class TravelInbox(private val scope:CoroutineScope,private val error:MutableStat
     companion object {
         fun clean(context:Context) {
             val cutoff=System.currentTimeMillis()-24*60*60*1000
-            File(context.cacheDir,"exports/travel").listFiles()?.filter{it.lastModified()<cutoff}?.forEach{it.deleteRecursively()}
+            TravelCopies(context.cacheDir).expire(cutoff)
             File(context.filesDir,"travel-inbox").listFiles()?.filter{it.lastModified()<cutoff && !File(it,"request.json").exists()}?.forEach{it.deleteRecursively()}
         }
     }

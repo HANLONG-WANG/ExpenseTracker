@@ -23,7 +23,12 @@ data class PublicationChoice(val template:String,val ja:Boolean,val days:Set<Str
     val detail:Boolean=false,val purpose:Use=Use.PDF,val checks:Set<String> = emptySet(),val title:String="",val place:String?=null,val fares:Boolean=false,val rooms:Boolean=false,val mediaOrder:List<String> = emptyList())
 internal data class Panel(val type:String,val title:String,val key:String="",val detail:String="",val url:String?=null,
     val image:File?=null,val value:Float?=null,val page:Int=0)
-internal data class Publication(val template:String,val ja:Boolean,val title:String,val stamp:String,val blocks:List<Panel>,val risks:List<String>)
+internal data class CoverNames(val title:String,val purpose:Use,val names:Map<String,List<String>>){
+    val google get()=names.values.any{it.isNotEmpty()}
+}
+internal class CoverReview(val request:CoverNames):IllegalArgumentException("请确认封面中的地点名称 / 表紙の場所名を確認してください")
+internal data class Publication(val template:String,val ja:Boolean,val title:String,val stamp:String,val blocks:List<Panel>,val risks:List<String>,
+    val coverNames:CoverNames?=null)
 
 internal fun Itinerary.chosenOrders(c:PublicationChoice)=orders.filter{o->o.id in c.orders&&o.state!="CANCELLED"&&
     (o.date==null||o.date in c.days||o.stay?.nights?.any{it in c.days}==true||o.stay?.checkOut?.date in c.days||
@@ -43,9 +48,11 @@ internal fun Itinerary.allowedAssets(c:PublicationChoice,rows:List<Asset>,trip:S
     }
 }
 
-internal suspend fun TravelRepository.publishLocal(context:Context,t:Trip,c:PublicationChoice,folder:File):Product=
+internal suspend fun TravelRepository.publishLocal(context:Context,t:Trip,c:PublicationChoice,folder:File,
+    accepted:CoverNames?=null,googleAccepted:Boolean=false):Product=
     ledger.mediaWrites.withLock {
         val publication=db.withTransaction{publication(context,t,c)}
+        publication.coverNames?.let{if(it!=accepted||it.google&&!googleAccepted)throw CoverReview(it)}
         Booklet(publication,folder).draw()
     }
 
@@ -97,7 +104,14 @@ internal suspend fun TravelRepository.publication(context:Context,t:Trip,c:Publi
         return Panel(if(asset.mime=="application/pdf")"pdf" else "photo",asset.date.orEmpty(),detail=asset.attribution.takeUnless{it=="USER"}.orEmpty(),image=file)
     }
     val blocks=mutableListOf<Panel>()
-    val title=if(Chapter.COVER in c.steps)view.checked(c.title)else ""
+    val title=if(Chapter.COVER in c.steps)c.title else ""
+    val names=linkedMapOf<String,List<String>>()
+    view.reviewInput(title){name,_,credits->names[name]=credits}
+    val confirmation=if(names.isEmpty())null else CoverNames(title,c.purpose,names)
+    val selectedNames=fields.values.flatten().filter{it.origin=="GOOGLE_PLACES"&&
+        it.path in setOf("name","localName")&&title.contains(it.value)}
+    val coverCredits=(names.flatMap{(name,credits)->credits.map{"$name · $it"}}+
+        selectedNames.map{it.value+" · "+it.attribution}).distinct()
     for(chapter in c.steps){
         val rows=mutableListOf<Panel>()
         fun add(title:String,key:String="",body:String="",kind:String="row"){
@@ -107,7 +121,7 @@ internal suspend fun TravelRepository.publication(context:Context,t:Trip,c:Publi
             Chapter.COVER->{
                 val photo=images.find{it.id==c.cover&&it.mime.startsWith("image/")}?.let{media(it)}
                 blocks+=Panel("cover",title,if(Chapter.CITY in c.steps)days.joinToString("  ·  "){it.date.takeLast(5)}else "",
-                    photo?.detail.orEmpty(),image=photo?.image)
+                    (listOfNotNull(photo?.detail)+coverCredits).filter(String::isNotBlank).joinToString("\n"),image=photo?.image)
             }
             Chapter.CITY->for(day in days){
                 val city=details.cities.find{it.id==day.city}
@@ -237,8 +251,8 @@ internal suspend fun TravelRepository.publication(context:Context,t:Trip,c:Publi
         }
     }
     require(blocks.isNotEmpty()){"请选择有内容的章节 / 内容のある章を選択してください"}
-    if(images.any{it.origin=="GOOGLE_PLACES"}||fields.values.flatten().any{it.origin=="GOOGLE_PLACES"})risks+="Google Maps"
+    if(coverCredits.isNotEmpty()||images.any{it.origin=="GOOGLE_PLACES"}||fields.values.flatten().any{it.origin=="GOOGLE_PLACES"})risks+="Google Maps"
     val missing=stops.count{view.absent(it.revision)}
     if(missing>0)risks+=tr("$missing 个站点未带名称","名称なしの予定 $missing 件")
-    return Publication(c.template,c.ja,title,LocalDate.now(ledger.clock).toString()+"   /   R"+t.planRev,blocks,risks.toList())
+    return Publication(c.template,c.ja,title,LocalDate.now(ledger.clock).toString()+"   /   R"+t.planRev,blocks,risks.toList(),confirmation)
 }

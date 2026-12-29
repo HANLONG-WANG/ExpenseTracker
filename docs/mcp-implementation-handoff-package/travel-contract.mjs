@@ -60,9 +60,23 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
    const id=crypto.randomUUID(),note=new TextEncoder().encode('追加');
    const next={...ctx.sources[0],sourceUid:id,name:'more.txt',mime:'text/plain',bytes:note.length,sha256:await sha(note)};
    await upload(next.name,note,next.mime);
-   await upload('supplement-'+id+'.json',new TextEncoder().encode(JSON.stringify([next])),'application/json');
+   const body=new TextEncoder().encode('六花亭本店 — Google Maps · Fixture');
+   const credit={...next,sourceUid:crypto.randomUUID(),name:'credits-'+id+'.txt',purpose:'PLACE_ATTRIBUTION',
+    page:null,crop:[],containerUid:null,bytes:body.length,sha256:await sha(body)};
+   await upload(credit.name,body,credit.mime);
+   await upload('supplement-'+id+'.json',new TextEncoder().encode(JSON.stringify([next,credit])),'application/json');
    const revised=await call(url+'/submit',await manifest(id,ctx.submissionId));
    assert.equal(revised.travelSeal.submissionId,id);assert(revised.results[0].stale);
+   const sealed=revised.travelSeal;
+   const file=sealed.files.find(f=>f.name===credit.name&&f.sha256===credit.sha256);
+   assert(file);
+   await call(url+'/status',{status:'analyzing'});
+   const response={...answer,plan,submissionId:id,inputRevision:sealed.inputRevision,inputSetHash:sealed.inputSetHash};
+   const attempt=async data=>(await call(url+'/results',{content:JSON.stringify(data),summary:'試験',inputRevision:sealed.inputRevision})).results[0].validation.errors;
+   const evidence=[{evidenceId:'a',sourceUid:credit.sourceUid,fileId:file.fileId,sha256:file.sha256,locator:'line 1',origin:'SOURCE'}];
+   assert((await attempt({...response,evidence})).includes('证据不在本次授权的输入内'));
+   const steps=[{...plan.steps[0],command:'booking.attach',input:{sourceUid:credit.sourceUid}}];
+   assert((await attempt({...response,plan:{...plan,steps}})).includes('地点署名不能用作凭证'));
    await assert.rejects(svc.publishResult(owner,await task(),r.id));
   });
   await test('Android ZIP → MCP patch → immutable attachments, retry, integrity and independent ZIP',async()=>{

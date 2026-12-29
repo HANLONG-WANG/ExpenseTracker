@@ -168,7 +168,6 @@ internal suspend fun LedgerRepository.writeMedia(bookId:String,eventId:String,me
 /** Keep the media lock across the commit. A failed/rolled-back transaction never deletes bytes. */
 suspend fun LedgerRepository.collectUnusedMedia()=mediaWrites.withLock {
     if(mediaRoot==null)return@withLock
-    if(mediaRoot.name=="attachments")cleanTravelCopies(requireNotNull(mediaRoot.parentFile))
     val known=db.withTransaction {
         unheldFiles(dao.allFiles()).forEach { dao.deleteFile(it.bookId,it.id) }
         dao.allFiles().map{mediaFile(it).canonicalPath}.toSet()
@@ -176,4 +175,5 @@ suspend fun LedgerRepository.collectUnusedMedia()=mediaWrites.withLock {
     mediaRoot.walkTopDown().filter{it.isFile&&it.canonicalPath !in known}.forEach {
         check(it.delete()){ "无法清理未引用的附件 / 未参照ファイルを削除できません" }
     }
+    if(mediaRoot.name=="attachments")cleanTravelCopies(requireNotNull(mediaRoot.parentFile))
 }

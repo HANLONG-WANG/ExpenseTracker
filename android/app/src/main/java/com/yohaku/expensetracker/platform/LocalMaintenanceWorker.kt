@@ -3,7 +3,6 @@ package com.yohaku.expensetracker.platform
 import android.content.Context
 import androidx.work.*
 import com.yohaku.expensetracker.YohakuApplication
-import com.yohaku.expensetracker.data.repository.collectUnusedMedia
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
@@ -14,7 +13,6 @@ class LocalMaintenanceWorker(context:Context,parameters:WorkerParameters):Corout
         val app=applicationContext as YohakuApplication
         return try {
             app.repository.purgeExpired()
-            app.repository.collectUnusedMedia()
             TravelInbox.clean(app)
             app.preferences.pruneBookPreferences(app.repository.books.first().map{it.id}.toSet())
             app.reminders.rebuildSafely(false)

@@ -33,7 +33,7 @@ suspend fun LedgerRepository.previewBookOperation(bookId:String,operation:BookOp
 /** The preview and commit compare the same visible scope; other books never participate. */
 suspend fun LedgerRepository.commitBookOperation(review:BookLifecycleReview):Boolean=mediaWrites.withLock { db.withTransaction {
     commitBookOperationInTransaction(review)
-} }
+} }.also { if(it&&review.operation==BookOperation.PURGE)collectUnusedMedia() }
 
 /** Caller must hold mediaWrites and be inside a database transaction. */
 internal suspend fun LedgerRepository.commitBookOperationInTransaction(review:BookLifecycleReview):Boolean {
@@ -80,7 +80,7 @@ suspend fun LedgerRepository.previewEmptyBookTrash():List<BookLifecycleReview> =
 }
 suspend fun LedgerRepository.commitEmptyBookTrash(reviews:List<BookLifecycleReview>):Boolean=mediaWrites.withLock { db.withTransaction {
     commitEmptyBookTrashInTransaction(reviews)
-} }
+} }.also { if(it)collectUnusedMedia() }
 
 /** Caller must hold mediaWrites and be inside a database transaction. */
 internal suspend fun LedgerRepository.commitEmptyBookTrashInTransaction(reviews:List<BookLifecycleReview>):Boolean {

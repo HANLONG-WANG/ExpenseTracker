@@ -25,7 +25,7 @@ class TravelRepairTest{
     private fun runTest(body:suspend TravelRepository.(String,String,File)->Unit)=runBlocking<Unit>{
         val root=File(app.cacheDir,newKey()).apply{mkdirs()}
         val db=openYohakuDatabase(app,File(root,"travel.db").path)
-        val ledger=LedgerRepository(db,mediaRoot=File(root,"attachments"))
+        val ledger=LedgerRepository(db,mediaRoot=File(root,"attachments"),travelCopies=TravelCopies(root))
         try{
             val b=ledger.createBook("冬",Currency.JPY)
             ledger.setActivityMode(b,true)
@@ -36,6 +36,79 @@ class TravelRepairTest{
             db.verifyTravel()
         }finally{db.close();root.deleteRecursively()}
     }
+    @Test fun ownedPreviewsFollowPermanentDeletion()=runTest{b,a,dir->
+        val copies=ledger.travelCopies!!
+        val log=File(out,"lifecycle.txt")
+        log.writeText("Synthetic originals and previews in isolated storage\n")
+        val second=ledger.saveActivity(b,"第二趟","2030-02-08","2030-02-15",null)
+        check(commit(preview(b,second,TripAction.SAVE,TripSettings(zone))))
+        val otherBook=ledger.createBook("春",Currency.JPY)
+        val unrelated=File(copies.preview(otherBook,null),"keep").apply{writeText("other")}
+        val bookOnly=File(copies.preview(b,null),"places").apply{writeText("pending")}
+        suspend fun render(id:String,label:String):List<File>{
+            val uuid=state(b,id).trip.tripUuid
+            suspend fun attach(kind:String,source:MediaSource):Asset{
+                val input=stageIncoming(dir,newKey(),listOf(source))
+                return adopt(input,FileTarget(b,id,date=day,tripUuid=uuid,kind=kind)).single()
+            }
+            val ticket=attach("TICKET",MediaSource("ticket.txt","text/plain"){"Train $label".byteInputStream()})
+            val photo=attach("PHOTO",MediaSource("canal.webp","image/webp"){app.resources.openRawResource(R.drawable.travel_magazine_canal)})
+            val t=state(b,id).trip
+            val scope=TripScope(assets=setOf(ticket.id,photo.id),originalsConfirmed=true)
+            val file=File(copies.preview(t),"journey.yohaku-trip")
+            writeTrip(t,scope,file,rememberExport=false)
+            val product=publishLocal(app,t,PublicationChoice("magazine",true,setOf(day),emptySet(),emptySet(),
+                listOf(Chapter.COVER,Chapter.PHOTO),scope.copy(assets=setOf(photo.id)),title="運河 $label"),copies.preview(t))
+            val upload=outbound(app,TravelRequest(b,t,"冬","確認","PLAN","PACKAGE","ja",setOf(day),emptySet(),scope=scope),
+                emptyList(),copies.preview(t))
+            val packet=TripArchive.read(upload.files.single{it.meta.role=="TRIP"}.file,copies.preview(t))
+            assertTrue(packet.blobs.values.any{it.length()<64&&it.readText()=="Train $label"})
+            val original=ledger.mediaFile(ledger.dao.file(b,ticket.fileId!!)!!)
+            val files=listOf(file,product.pdf,product.frozen.zip,original)+product.images+upload.files.map{it.file}+packet.blobs.values
+            assertTrue(files.all{it.length()>0})
+            log.appendText("$label · package ${file.length()} B, PDF ${product.pdf.length()} B, ${product.images.size} pages, original ${original.readText()}, shared photo ${photo.fileId}, ${files.size} paths\n")
+            return files
+        }
+        val first=render(a,"A")
+        val keep=render(second,"B")
+        val sharedBlob=ledger.mediaFile(ledger.dao.allFiles().single{it.mime=="image/webp"})
+        val shared=copies.handoff(listOf(first[1])).single()
+        val external=first[0].copyTo(File(dir,"saved.yohaku-trip"))
+        val incoming=TripArchive.read(external,copies.incoming()).blobs.values
+        val unowned=listOf(shared,external,unrelated)+incoming
+        val hashes=(keep+unowned+bookOnly+sharedBlob).associateWith{sha256(it)}
+        fun unchanged(files:List<File>){files.forEach{assertEquals(it.name,hashes[it],sha256(it))}}
+        val stale=preview(b,a,TripAction.PURGE)
+        assertTrue(commit(preview(b,a,TripAction.CLOSE)))
+        assertFalse(commit(stale))
+        ledger.collectUnusedMedia()
+        assertTrue(first.all{it.isFile})
+        assertTrue(commit(preview(b,a,TripAction.PURGE)))
+        assertTrue(first.none{it.exists()})
+        unchanged(keep+unowned+bookOnly+sharedBlob)
+        log.appendText("close and stale review kept A. Purge removed all A paths. B, shared original, unassigned extraction, share and saved package unchanged by SHA-256.\n")
+        assertTrue(ledger.commitBookOperation(ledger.previewBookOperation(b,BookOperation.TRASH)))
+        ledger.collectUnusedMedia()
+        unchanged(keep+unowned+bookOnly+sharedBlob)
+        // A non-directory in place of the owned root simulates a listing failure without changing permissions.
+        val held=File(dir,"held")
+        check(copies.owned.renameTo(held))
+        copies.owned.writeText("blocked")
+        val failure=runCatching{ledger.commitBookOperation(ledger.previewBookOperation(b,BookOperation.PURGE))}.exceptionOrNull()
+        assertTrue(failure?.message?.contains("清理未完成")==true)
+        assertNull(ledger.dao.storedBook(b))
+        assertTrue(copies.owned.delete()&&held.renameTo(copies.owned))
+        ledger.purgeExpired()
+        assertTrue((keep+bookOnly+sharedBlob).none{it.exists()})
+        unchanged(unowned)
+        log.appendText("book trash kept B. Purge committed with visible cleanup failure: ${failure?.message}. Retry reclaimed B and book-only files. Unrelated book, pending extraction, share and external copy retain their hashes.\n")
+        check(shared.parentFile!!.setLastModified(1L))
+        check(copies.owned.setLastModified(1L))
+        copies.expire(1000L)
+        assertFalse(shared.exists())
+        unchanged(unowned-shared)
+    }
+
     @Test fun eightDays()=runTest{b,a,dir->
         val own=listOf("雪灯珈琲店","札幌市時計台","赤れんが庁舎","北一硝子三号館","札幌市資料館と雪景色を眺めながら冬の北海道の歴史をたどる特別展示とガイド付き見学")
             .mapIndexed{i,name->savePlace(b,null,PlaceFields(name,latE7=431123456+i,lngE7=1411123456+i),Preference(),Tags(),addTo=a)}
@@ -85,9 +158,10 @@ class TravelRepairTest{
             val blocks=publication(app,t,choice.copy(scope=mask)).blocks
             val request=TravelRequest(b,t,"冬","確認","PLAN","PLAN","ja",choice.days,choice.items,scope=mask)
             val cloud=outbound(app,request,emptyList(),dir)
-            val explicit=runCatching{outbound(app,request.copy(request="確認 · 小樽運河"),emptyList(),dir)}
-            if(key=="selected")assertEquals("確認 · 小樽運河",explicit.getOrThrow().request)
-            else assertTrue(explicit.exceptionOrNull()?.message?.contains("小樽運河")==true)
+            val explicit=outbound(app,request.copy(request="確認 · 小樽運河"),emptyList(),dir)
+            assertEquals("確認 · 小樽運河",explicit.request)
+            if(key=="selected")assertTrue(explicit.mentions.isEmpty())
+            else assertTrue(runCatching{explicit.requireConsent(explicit.mentions.toSet())}.isFailure)
             for(v in listOf(text,blocks.toString(),cloud.context.toString())){
                 assertEquals(key,key!="excluded","雪灯珈琲店" in v)
                 assertEquals(key,key=="selected","小樽運河" in v)
@@ -376,12 +450,13 @@ class TravelRepairTest{
     @Test fun textDisclosureScope()=runTest{b,a,dir->
         val log=File(out,"mentions.txt")
         val next="2030-02-11"
-        val address="函館市函館山1-1"
+        val building="札幌市中央区北5条西2丁目5"
+        val address="$building JRタワー6F 函館山"
         suspend fun save(name:String,street:String="")=savePlace(b,null,PlaceFields(name,address=street),Preference(),Tags(),addTo=a)
         val food=save("食堂",address)
         val spa=save("登別温泉")
         val station=save("札幌駅")
-        val hill=save("函館山")
+        val hill=save("函館山",building)
         save("六花亭本店")
         savePlace(b,null,PlaceFields("家",latE7=356800000,lngE7=1397600000,phone="0134-555-1234"),Preference(),Tags(),addTo=a)
         val s=state(b,a)
@@ -450,7 +525,97 @@ class TravelRepairTest{
         assertEquals(address,exported)
         assertEquals(address,uploaded)
         publishLocal(app,t,choice,File(out,"address"))
+        val oneDay=choice.copy(title="登別温泉旅行",steps=listOf(Chapter.COVER,Chapter.TIMES))
+        val proof=publication(app,t,oneDay)
+        assertEquals("登別温泉旅行",proof.title)
+        assertTrue(runCatching{publishLocal(app,t,oneDay,File(out,"unconfirmed"))}.exceptionOrNull() is CoverReview)
+        publishLocal(app,t,oneDay,File(out,"one-day"),proof.coverNames)
+        log.appendText("One-day cover after confirmation: ${proof.title}\n")
         log.appendText("Selected address · publication ${published.map{it.detail}} · package $exported · context $uploaded\n")
+    }
+
+    @Test fun googleNameDisclosure()=runTest{b,a,dir->
+        val log=File(out,"google.txt")
+        val food=savePlace(b,null,PlaceFields("食堂"),Preference(),Tags(),addTo=a)
+        suspend fun google(key:String,name:String)=saveFound(b,FoundPlace(key,PlaceFields(name,address="PRIVATE",
+            phone="011-209-5500",latE7=432006000,lngE7=1410010000),PlaceExtra(credits=listOf("Fixture $key"))),state(b,a).trip)
+        val cafe=google("cafe","六花亭本店")
+        val spa=google("spa","登別温泉")
+        val s=state(b,a)
+        val x=Stop(date=day,title="食堂",place=food.id,revision=food.currentRevisionId,time="09:30")
+        val y=Stop(date="2030-02-11",title="登別温泉",place=spa.id,revision=spa.currentRevisionId,time="15:00")
+        check(applyPlan(previewPlan(s,s.plan.insert(x).insert(y))))
+        val t=state(b,a).trip
+        val req=TravelRequest(b,t,"调整","请把六花亭本店安排进这天","PLAN","PLAN","zh",setOf(day),setOf(x.id))
+        val desk=TripCloudTest.Desk("google").apply{supported=true;stop=false}
+        val local=object:android.content.ContextWrapper(app){override fun getFilesDir()=dir}
+        val cloud=CloudRepository(local,ledger,desk,desk::api,{},{})
+        suspend fun prepare(request:TravelRequest,sources:List<TravelSource> = emptyList())=
+            outbound(app,request,sources,File(dir,newKey()).apply{mkdirs()})
+        suspend fun checkRequest(label:String,request:TravelRequest,name:String):TravelUpload{
+            val u=prepare(request)
+            val target=u.context.trip!!
+            assertEquals(listOf(x.id),target.nodes.map{it.uid})
+            assertEquals(listOf("食堂"),target.fields.map{it.value})
+            val m=u.mentions.single()
+            assertEquals(name,m.name)
+            assertTrue(m.credits.single().contains("Google Maps")&&m.credits.single().contains("Fixture"))
+            assertTrue(runCatching{u.requireConsent(emptySet(),true)}.isFailure)
+            assertTrue(runCatching{u.requireConsent(setOf(m))}.isFailure)
+            u.requireConsent(setOf(m),true)
+            val credit=u.files.single{it.meta.purpose==PLACE_CREDITS}.file.readText()
+            assertEquals("$name — "+m.credits.single(),credit)
+            log.appendText("$label · $credit · editable ${target.nodes.map{it.title}} · fields ${target.fields.map{it.path}}\n")
+            return u
+        }
+        val first=checkRequest("PLAN",req,"六花亭本店")
+        checkRequest("PLAN risk only",req.copy(scope=TripScope(risk=true)),"六花亭本店")
+        checkRequest("other day",req.copy(request="登別温泉怎么去"),"登別温泉")
+        checkRequest("PACKAGE risk only",req.copy(mode="PACKAGE",scope=TripScope(risk=true)),"六花亭本店")
+        val pack=checkRequest("PACKAGE",req.copy(mode="PACKAGE"),"六花亭本店")
+        val archive=TripArchive.read(pack.files.single{it.meta.role=="TRIP"}.file,dir)
+        assertFalse(archive.header.places.any{it.fields.any{f->f.origin=="GOOGLE_PLACES"}})
+        val selected=prepare(req.copy(mode="PACKAGE",scope=TripScope(risk=true,fields=mapOf(cafe.currentRevisionId to setOf("name"),
+            spa.currentRevisionId to emptySet()))))
+        assertTrue(selected.mentions.isEmpty())
+        val chosen=TripArchive.read(selected.files.single{it.meta.role=="TRIP"}.file,dir)
+        val field=chosen.header.places.flatMap{it.fields}.single{it.origin=="GOOGLE_PLACES"}
+        assertEquals("六花亭本店",field.value)
+        assertTrue("Fixture cafe" in field.attribution)
+        log.appendText("PACKAGE selected · ${field.value} — ${field.attribution}\n")
+        val cover=PublicationChoice("magazine",false,setOf(day),setOf(x.id),emptySet(),listOf(Chapter.COVER,Chapter.TIMES),title="登別温泉旅行")
+        val confirm=publication(app,t,cover).coverNames!!
+        assertTrue(runCatching{publishLocal(app,t,cover,File(out,"google-cover"),confirm)}.exceptionOrNull() is CoverReview)
+        publishLocal(app,t,cover,File(out,"google-cover"),confirm,true)
+        val drafts=TravelDrafts(local,b)
+        drafts.save(first)
+        val saved=drafts.load().single()
+        val approved=saved.mentions.toSet()
+        assertTrue(runCatching{cloud.prepareTravel(saved,approved)}.isFailure)
+        assertTrue(runCatching{cloud.prepareTravel(saved,emptySet(),true)}.isFailure)
+        assertTrue(desk.files.isEmpty())
+        val job=cloud.prepareTravel(saved,approved,true)
+        cloud.transferPending(job)
+        File(out,"reviewed-context.json").writeBytes(wire(first.context))
+        File(out,"reviewed-credit.txt").writeBytes(desk.files.getValue(desk.remote.files.single{it.name.startsWith("credits-")}.id))
+        val content=desk.files.values.joinToString("\n"){it.decodeToString()}
+        assertTrue("六花亭本店 — Google Maps · Fixture cafe" in content)
+        for(v in listOf("PRIVATE","011-209-5500","432006000","登別温泉",cafe.id,cafe.currentRevisionId))assertFalse(v in content)
+        log.appendText("draft: no consent → no files, confirmed → credited name without address, phone, coordinates, id or other day\n")
+        desk.remote=desk.remote.copy(status="needs_info")
+        fun text(v:String)=listOf(source(File(dir,"more.txt").apply{writeText(v)},"more.txt","text/plain"))
+        val supplement=req.copy(supplement=job)
+        assertTrue(runCatching{prepare(supplement,text("予約 TEL 011-209-5500"))}.exceptionOrNull()?.message?.contains("粘贴")==true)
+        val extra=prepare(supplement,text("登別温泉 15:00"))
+        val old=desk.files.size
+        assertTrue(runCatching{cloud.supplementTravel(extra,extra.mentions.toSet())}.isFailure)
+        assertEquals(old,desk.files.size)
+        cloud.supplementTravel(extra,extra.mentions.toSet(),true)
+        cloud.advance(job)
+        assertTrue(desk.files.values.any{"登別温泉 — Google Maps · Fixture spa" in it.decodeToString()})
+        log.appendText("supplement: telephone blocked, no risk consent → unchanged, confirmed → credited name\n")
+        savePlace(b,null,PlaceFields("六花亭本店"),Preference(),Tags(),addTo=a)
+        checkRequest("manual duplicate",req.copy(target=state(b,a).trip),"六花亭本店")
     }
 
     @Test fun photoPlaceConflict()=runTest{b,a,dir->
@@ -469,7 +634,7 @@ class TravelRepairTest{
         val original=TripArchive.read(u.files.single{it.meta.role=="TRIP"}.file,dir)
         assertTrue(original.work.nodes.all{it.photos.isEmpty()})
         val path=File(out,"photo-change.yohaku-trip")
-        val fresh=original.work.nodes.map{if(it.id==x.id)it.copy(title="丙店",place=other.id,revision=other.currentRevisionId)else it.copy(time="14:00")}
+        val fresh=original.work.nodes.map{if(it.id==x.id)it.copy(title="丙店",time="10:00",place=other.id,revision=other.currentRevisionId)else it.copy(time="14:00")}
         TripArchive.write(original.copy(manifest=original.manifest.copy(exportId=newKey(),baseRootHash=original.manifest.rootHash),
             versions=original.versions.mapValues{(_,v)->v.copy(nodes=fresh)}),path)
         val ids=setOf(x.id,y.id)
@@ -479,8 +644,11 @@ class TravelRepairTest{
         val planInput=outbound(app,req.copy(mode="PLAN"),emptyList(),dir)
         val c=planInput.context
         val steps=listOf(CommandStep("site","place.save",1,encoded(SuggestLocation("丙店")).jsonObject),
-            CommandStep("x","node.save",1,encoded(SuggestStop("丙店",day,x.time,uid=x.id,place=encoded(CommandRef("site","place")))).jsonObject,depends_on=listOf("site")),
-            CommandStep("y","node.save",1,encoded(SuggestStop("乙",day,"14:00",uid=y.id)).jsonObject))
+            CommandStep("x","node.save",1,encoded(SuggestStop("丙店",day,"10:00",uid=x.id,place=encoded(CommandRef("site","place")))).jsonObject,depends_on=listOf("site")),
+            CommandStep("y","node.save",1,encoded(SuggestStop("乙",day,"14:00",uid=y.id)).jsonObject),
+            CommandStep("bus","route.save",1,encoded(SuggestRoute(JsonPrimitive(x.id),JsonPrimitive(y.id),"BUS","快速",
+                minutes=24,fare=TravelPrice(310,"JPY"))).jsonObject),
+            CommandStep("select","route.select",1,encoded(SelectRoute(CommandRef("bus","route"))).jsonObject,depends_on=listOf("bus")))
         val plan=CommandPlan("yohaku.command-plan",1,newKey(),b,c.catalogDigest,c.contextDigest,steps=steps)
         val answer=TravelAnswer("yohaku.travel-result",1,"PLAN",c.submissionId,"task",1,"hash",b,t.tripUuid,null,
             c.catalogDigest,c.contextDigest,plan.plan_id,"冬",emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),plan)
@@ -492,6 +660,10 @@ class TravelRepairTest{
         for(mode in listOf("PLAN","PACKAGE")){
             val r=review(mode)
             assertTrue(r.differences.any{it.protected&&!it.take&&it.conflict})
+            val effects=r.differences.single{it.protected}.photoEffects
+            assertTrue(effects.any{it.kind=="time"&&"10:00" in it.text})
+            if(mode=="PLAN")assertTrue(effects.any{it.kind=="leg"&&"丙店 → 乙" in it.text}&&effects.any{it.kind=="cost"&&"310" in it.text})
+            log.appendText("$mode · skipped $effects\n")
             assertTrue(r.differences.single{it.take}.label.contains("乙"))
             val record=applyImport(r)
             val after=state(b,a).plan.nodes

@@ -14,6 +14,24 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 
 class CloudContractTest {
+    @Test fun reviewKeepsUserTextAndRemovesOnlyGeneratedRules() {
+        val note="  请核对\n- 用户输入\n$COMMAND_TRAILER  "
+        fun shown(type:String,text:String,purpose:String="analysis"):String {
+            val json=cloudJson.encodeToString(mapOf("instructions" to text))
+            return CloudTaskEntity("id","b",type,"T","account",null,"https://example.test","key",json,
+                createdAt=0,updatedAt=0,purpose=purpose).reviewNote()
+        }
+        val prefix="目标账户：account，名称：银行，币种：JPY。仅返回该账户的一份 yohaku.statement v1。"
+        assertEquals(note,shown("statement","$prefix\n$STATEMENT_TASK_RULES\n$note"))
+        assertEquals(note,shown("statement","${prefix}入账日或发生日不明确时必须记入 issues，不得猜测。\n$note"))
+        assertEquals(note,shown("receipt","$RECEIPT_HEADER\n$RECEIPT_TASK_RULES\n$note"))
+        assertEquals(note,shown("general",note+COMMAND_TRAILER,"command"))
+        assertEquals(note,shown("general",GENERAL_HEADER+note))
+        assertEquals(note,shown("general",note,"travel"))
+        assertEquals(note,shown("statement",note))
+        assertEquals("",shown("general",MONTHLY_JA+COMMAND_TRAILER,"monthly-review"))
+    }
+
     private fun config(origin:String="https://example.com") = CloudConnectionConfig("device",origin,"device-test","platform-test","OAI-Sites-Authorization",1)
     @Test fun configurationRequiresSupportedVersionAndOrigin() {
         val valid=cloudJson.encodeToString(config("https://example.com/"))

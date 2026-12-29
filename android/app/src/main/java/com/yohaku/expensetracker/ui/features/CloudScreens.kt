@@ -2,6 +2,8 @@ package com.yohaku.expensetracker.ui.features
 
 import android.content.Intent
 import com.yohaku.expensetracker.ui.features.travel.TravelDesk
+import com.yohaku.expensetracker.ui.features.travel.GoogleTextRisk
+import com.yohaku.expensetracker.ui.features.travel.labelWithSource
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,6 +63,8 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
         val id=supplementFor
         if(id!=null&&uris.isNotEmpty())vm.execute(onSuccess={vm.haptic(Haptic.Done);supplementFor=null;report("已补充资料，正在重新提交 / 資料を追加しました。再提出しています")}){cloud.addSupplement(id,uris)}
     }
+    var uploadReview by remember(s.book.id,connection){mutableStateOf<CloudTaskView?>(null)}
+    uploadReview?.let{TransferReview(vm,cloud,it){uploadReview=null}}
     var travelTask by rememberSaveable{mutableStateOf<String?>(null)}
     if(travelTask!=null)TravelDesk(vm,s.book.id,null,{travelTask=null},travelTask)
     val (completed,remaining)=tasks.partition{it.phase in setOf(CloudPhase.IMPORTED,CloudPhase.ARCHIVED)}
@@ -73,7 +77,10 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
             CloudTaskCard(view,index,busy,canConnect,imported=statementEvidence()?.importedSource(view),focused=view.task.localId==focus,
                 onFocused={vm.cloudTaskFocus.value=null},onConnect={connect=true},
                 location=location,onOpenPeriod={vm.openStatementPeriod(it)},compact=compact,otherSite=view.task.origin.takeIf{connected && connection?.origin!=it},
-                onRetry={vm.execute(onSuccess={vm.haptic(Haptic.Done);report("已重新开始上传 / アップロードを再開しました")}){cloud.enqueue(view.task.localId)}},
+                onRetry={
+                    if(view.task.reviewUpload)uploadReview=view
+                    else vm.execute(onSuccess={vm.haptic(Haptic.Done);report("已重试 / 再試行しました")}){cloud.retryTransfer(view)}
+                },
                 onRefresh={vm.execute{cloud.refresh(view.task.localId)}},
                 onRetryAck={cloud.retryAcknowledgements();report("已安排重发回执 / 受領通知を再送します")},
                 onClaim={if(view.task.purpose=="travel")travelTask=view.task.localId else {var result:CloudReview?=null;var commandId:String?=null
@@ -146,7 +153,7 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
     }
     tasks.find{it.task.localId==discarding}?.let{view->
         val files=view.sources.size
-        val monthly=view.task.missing&&view.task.purpose=="monthly-review"
+        val monthly=(view.task.missing||view.task.reviewUpload)&&view.task.purpose=="monthly-review"
         YSheet(if(monthly)word("删除旧任务，返回提交页？","古いタスクを削除して、送信画面に戻りますか？")
             else if(view.task.missing)word("删除这个找不到的任务？","見つからないこのタスクを削除しますか？")
             else word("删除这个未上传的任务？","この未送信のタスクを削除しますか？"),{if(!busy)discarding=null},danger=true) {
@@ -169,6 +176,106 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
     }
     if(general)CloudGeneralSheet(s,vm,cloud,{general=false},{general=false;report("已开始上传 / アップロードを開始しました")})
     claim?.let{c->CloudClaimReview(s,vm,cloud,c,{claim=null},{message->claim=null;report(message)})}
+}
+
+/** Backups retain the approved input set, but never a running upload permission. */
+@Composable internal fun TransferReview(vm:AppViewModel,cloud:CloudRepository,view:CloudTaskView,close:()->Unit){
+    val task=view.task
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val connection by cloud.connection.collectAsStateWithLifecycle()
+    val connected=connection?.let{it.bound&&!it.needsReconnect&&it.origin==task.origin}==true
+    val context=LocalContext.current
+    val account by produceState<String?>(null,task.accountId){
+        task.accountId?.let{id->vm.repository.dao.account(task.bookId,id)?.let{value=it.name+" · "+it.currency}}
+    }
+    val grant by produceState<TravelAuthorization?>(null,task.localId){
+        if(task.purpose=="travel")value=withContext(Dispatchers.IO){vm.repository.db.exchangeDao().latest(task.localId)?.auth()}
+    }
+    val sources=grant?.sources.orEmpty()
+    val credits by produceState<Map<String,String?>>(emptyMap(),grant){
+        grant?.let{value=withContext(Dispatchers.IO){cloud.verifiedCredits(task,view.transfers,it)}}
+    }
+    val missingCredit=sources.any{it.purpose==PLACE_CREDITS && credits[it.name]==null}
+    var copy by remember(view){mutableStateOf<CloudTransferEntity?>(null)}
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val input=copy
+        copy=null
+        if(uri!=null && input!=null)vm.execute(onSuccess={vm.notifyDone(task.bookId,"已补回原件","元のファイルを復元しました")}){
+            cloud.replaceMonthlyCopy(input,uri)
+        }
+    }
+    var consent by remember(view,connection){mutableStateOf(false)}
+    val google=grant?.requiresGoogleReview==true
+    YSheet(word("核对上传","送信内容を確認"),close,dismissible=!busy){
+        YText(task.title,17,bold=true)
+        YText(task.origin,13)
+        if(task.type=="statement"){
+            account?.let{YText(word("目标账户","対象口座")+" · "+it)}
+            task.statementTarget()?.let{target->
+                val period=listOfNotNull(target.from,target.to).joinToString(" – ").ifBlank{target.month.orEmpty()}
+                if(period.isNotEmpty())YText(period,number=true)
+            }
+        }
+        val note=remember(task){task.reviewNote()}
+        if(note.isNotBlank())YText(note,modifier=Modifier.testTag("restore-user-note"))
+        grant?.context?.trip?.let{trip->
+            YText((listOf(trip.name)+trip.days).joinToString(" · "))
+            trip.nodes.forEach{YText(it.date+" · "+it.title)}
+            trip.orders.forEach{YText(it.title)}
+            trip.fields.forEach{YText(it.labelWithSource())}
+        }
+        for(file in view.transfers){
+            val size=android.text.format.Formatter.formatFileSize(context,file.size)
+            val source=sources.find{it.name==file.name}
+            val label=when {
+                source?.purpose==PLACE_CREDITS->word("地点署名","場所の帰属表示")
+                source?.role=="TRIP"->word("旅行包","旅行ファイル")
+                source!=null->{
+                    val keys=sources.filter{it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}.map{it.containerUid?:it.sourceUid}.distinct()
+                    val n=keys.indexOf(source.containerUid?:source.sourceUid)+1
+                    word("资料 $n","資料 $n")+" · "+file.name.substringAfterLast('.').uppercase()+
+                        (source.page?.let{" · P$it"}?:"")
+                }
+                task.purpose=="travel" && file.picked->word("资料","資料")
+                file.picked->file.name
+                task.type=="statement"->word("账户标识","口座の識別情報")
+                task.type=="receipt"->word("小票包","レシート一式")+" "+(file.position+1)
+                file.supplement->word("补件清单","追加資料の一覧")
+                else->generatedLabel(file)
+            }
+            YText(label+" · "+size+if(file.fileId!=null)word(" · 已上传"," · 送信済み") else "",13)
+            credits[file.name]?.let{YText(it,14)}
+        }
+        if(task.purpose=="monthly-review" && view.transfers.any{it.fileId==null}){
+            var open by remember{mutableStateOf(false)}
+            YDisclosure(word("补回原文件","元のファイルを選び直す"),open,{open=!open}){
+                view.transfers.filter{it.fileId==null}.forEach{item->
+                    YLink(if(item.picked)item.name else generatedLabel(item),{
+                        copy=item;picker.launch(arrayOf("*/*"))
+                    })
+                }
+            }
+        }
+        if(missingCredit)YText(word("无法核对原署名，请重新办理","元の帰属表示を確認できません。再度依頼してください"))
+        if(google&&!missingCredit)GoogleTextRisk(consent){consent=it}
+        if(!connected)YText(word("请连接原站点","元のサイトに接続してください"))
+        YButton(word("确认并继续提交","確認して送信を再開"),{
+            vm.execute(onSuccess={close();vm.notifyDone(task.bookId,"已安排提交","送信を予約しました")}){cloud.retryTransfer(view,consent)}
+        },Modifier.fillMaxWidth().testTag("restore-transfer-confirm"),primary=true,
+            enabled=!busy&&connected&&(task.purpose!="travel"||grant!=null)&&!missingCredit&&(!google||consent))
+        YButton(word("取消","キャンセル"),close,enabled=!busy)
+    }
+}
+
+@Composable private fun generatedLabel(file:CloudTransferEntity)=when(file.name){
+    "yohaku-command-protocol-v1.md"->word("办理说明","依頼の仕様")
+    "yohaku-capabilities-v1.json"->word("可办理事项","対応する操作")
+    "yohaku-command-plan-v1.schema.json"->word("方案格式","プランの形式")
+    "yohaku-travel-context-v1.json"->word("旅行资料与授权","旅の情報と許可範囲")
+    "yohaku-ledger-context-v1.json"->word("账本结构","帳簿の構成")
+    "yohaku-monthly-review-v1.json"->word("月度摘要","月のまとめ")
+    "yohaku-travel-records-v1.json","yohaku-records-v1.json"->word("所选流水","選択した明細")
+    else->file.name
 }
 
 /** Stored task errors keep both languages and the server's own words; only the reason is shown, the rest is in the opened card. */
@@ -399,7 +506,11 @@ private fun CloudPhase.step()=when(this) {
                 YButton(word("领取并预览","受け取って確認"),onClaim,Modifier.fillMaxWidth().testTag("cloud-claim-${task.localId}"),primary=true,enabled=!busy&&connected)
                 if(!connected)ReconnectCloudLink(onConnect)
             }else when(phase) {
-                CloudPhase.BLOCKED->if(task.missing) {
+                CloudPhase.BLOCKED->if(task.reviewUpload){
+                    if(!connected)ReconnectCloudLink(onConnect)
+                    else YButton(word("核对上传","送信内容を確認"),onRetry,Modifier.fillMaxWidth().testTag("cloud-retry-${task.localId}"),primary=true,enabled=!busy)
+                    if(task.purpose!="monthly-review" || task.taskId==null)YLink(word("重新办理","もう一度依頼"),onRedo)
+                }else if(task.missing) {
                     if(!connected)ReconnectCloudLink(onConnect)
                     YActionRow {
                         YButton(word("刷新状态","状態を更新"),onRefresh,Modifier.testTag("cloud-refresh-${task.localId}"),primary=true,enabled=!busy&&connected)

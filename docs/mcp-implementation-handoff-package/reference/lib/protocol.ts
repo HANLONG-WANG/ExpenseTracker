@@ -284,10 +284,11 @@ export function travelResultReview(data:any,ctx:any,seal:any,catalog:any,sources
  fail(data.format==='yohaku.travel-result'&&data.version===1&&data.mode===ctx.mode&&data.book_id===ctx.book_id&&data.catalog_digest===ctx.catalogDigest&&data.context_digest===ctx.contextDigest&&data.tripUuid===(ctx.trip?.tripUuid??null)&&data.baseRootHash===(ctx.baseRootHash??null),'任务授权或摘要不符');
  for(const k of ['submissionId','taskId','inputRevision','inputSetHash'])fail(data[k]===seal[k],'封存输入不符 '+k);
  fail(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(data.plan_id),'无效的 plan_id');
+ const credits=new Set(sources.filter(s=>s.purpose==='PLACE_ATTRIBUTION').map(s=>s.sourceUid));
  const evidence=new Set();
  for(const e of data.evidence){
   const source=sources.find(s=>s.sourceUid===e.sourceUid&&s.sha256===e.sha256);
-  fail(source&&seal.files.some((f:any)=>f.fileId===e.fileId&&f.name===source.name&&f.sha256===e.sha256)&&e.locator.trim()&&!evidence.has(e.evidenceId),'证据不在本次授权的输入内');
+  fail(source&&!credits.has(e.sourceUid)&&seal.files.some((f:any)=>f.fileId===e.fileId&&f.name===source.name&&f.sha256===e.sha256)&&e.locator.trim()&&!evidence.has(e.evidenceId),'证据不在本次授权的输入内');
   evidence.add(e.evidenceId);
  }
  const prior=new Map();
@@ -297,6 +298,7 @@ export function travelResultReview(data:any,ctx:any,seal:any,catalog:any,sources
   fail(p?.format==='yohaku.command-plan'&&p.version===1&&['book_id','plan_id','catalog_digest','context_digest'].every(k=>p[k]===data[k]),'内层方案身份不符');
   fail(data.artifacts.length===0&&p?.steps.length<=500&&(data.mode==='ANSWER')===(p?.steps.length===0),'步骤或结果类型不符');
   for(const s of p?.steps??[]){
+   fail(!credits.has(s.input?.sourceUid),'地点署名不能用作凭证');
    const capability=catalog.commands.find((c:any)=>c.name===s.command);
    fail(capability&&ctx.allowedActions.includes(s.command)&&s.command_version===1&&!s.evidence,'未授权的命令');
    fail(!prior.has(s.id)&&/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(s.id)&&(s.depends_on??[]).every((id:string)=>prior.has(id)),'无效步骤或依赖');

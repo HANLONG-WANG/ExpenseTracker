@@ -267,7 +267,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val financialBillReview=MutableStateFlow<BillConfirmationReview?>(null)
     val financialReviewRefreshed=MutableStateFlow(false)
     val setupDraft=state.mapNotNull{(it as? AppState.Ready)?.firstSetup}.map<SetupDraft,SetupDraft?>{it}.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),null)
-    init { execute { repository.purgeExpired();repository.collectUnusedMedia();preferences.pruneBookPreferences(repository.books.first().map{it.id}.toSet()) } }
+    init { execute { repository.purgeExpired();preferences.pruneBookPreferences(repository.books.first().map{it.id}.toSet()) } }
     fun execute(onSuccess:()->Unit={},onComplete:()->Unit={},action:suspend()->Unit) { viewModelScope.launch {
         writes.withLock {
             writing.value=true
@@ -335,7 +335,7 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
                 bookOperationReview.value=repository.previewBookOperation(review.scope.book.id,review.operation);bookOperationRefreshed.value=true;haptic(Haptic.Warning)
             }else {
                 if(preferences.activeBook.first()==review.scope.book.id&&review.operation in listOf(BookOperation.ARCHIVE,BookOperation.TRASH,BookOperation.PURGE))preferences.clearSelection()
-                repository.collectUnusedMedia()
+                if(review.operation!=BookOperation.PURGE)repository.collectUnusedMedia()
                 preferences.pruneBookPreferences(repository.books.first().map{it.id}.toSet())
                 reminders?.rebuildSafely(false)
             }

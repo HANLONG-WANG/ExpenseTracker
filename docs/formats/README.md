@@ -133,6 +133,8 @@ command-plan schema 由注册表完整生成，含全部命令的 inputSchema、
 
 旅行功能独立协商 `travel-v1`。请先读[协议旅行节](yohaku-command-protocol-v1.md#旅行专用-profile--travel-v1)。当前对照为本地参考工程，未部署。手机不识别外部文件的文字、表格或行程语义。原件保存、本机旅行包读写、整库恢复、云端提取各自确认。协商失败保留未发资料。普通办理能力摘要不包含旅行扩展。
 
+手机对可用于本次用途的 Google 地名逐项核对，并另行确认保存和分发风险。仅在文字中点名时，必要署名作为 SOURCE 中 purpose 为 PLACE_ATTRIBUTION 的 UTF-8 纯文本随本次输入或补件封存，逐行列出名称与来源。不得将署名用作证据、订单凭证或可修改地点。核对勾选与摘录留在手机。该确认不替代来源授权。
+
 | 输入或回件 | 格式与使用条件 |
 | --- | --- |
 | 协商和任务 | [profile](travel-profile.v1.schema.json)、[旅行上下文](travel-context.v1.schema.json)、[来源](travel-source.v1.schema.json)、[本人选中的流水](travel-records.v1.schema.json)。原生包无账本 ID。任务外层绑定账本 |

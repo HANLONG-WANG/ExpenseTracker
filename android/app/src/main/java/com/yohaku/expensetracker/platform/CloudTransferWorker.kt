@@ -7,8 +7,12 @@ import com.yohaku.expensetracker.data.cloud.cloudRetryable
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
+// Untagged jobs predate restore generations. Startup requeues live transfers with the current epoch.
+internal fun Data.currentCloudWork(context:Context)=getString("ledgerEpoch")==context.travelEpoch()
+
 class CloudTransferWorker(context:Context,parameters:WorkerParameters):CoroutineWorker(context,parameters) {
     override suspend fun doWork():Result {
+        if(!inputData.currentCloudWork(applicationContext))return Result.success()
         val localId=inputData.getString("localId") ?: return Result.failure()
         return try {
             (applicationContext as YohakuApplication).cloud.transferPending(localId)
@@ -18,8 +22,9 @@ class CloudTransferWorker(context:Context,parameters:WorkerParameters):Coroutine
     }
     companion object {
         fun enqueue(context:Context,localId:String) {
-            WorkManager.getInstance(context).enqueueUniqueWork("cloud-task-$localId",ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<CloudTransferWorker>().setInputData(workDataOf("localId" to localId))
+            val epoch=context.travelEpoch()
+            WorkManager.getInstance(context).enqueueUniqueWork("cloud-task-$epoch-$localId",ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<CloudTransferWorker>().setInputData(workDataOf("localId" to localId,"ledgerEpoch" to epoch))
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,10,TimeUnit.SECONDS).build())
         }

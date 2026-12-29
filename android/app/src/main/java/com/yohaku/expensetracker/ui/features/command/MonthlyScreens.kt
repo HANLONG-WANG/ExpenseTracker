@@ -1,6 +1,8 @@
 package com.yohaku.expensetracker.ui.features.command
 
 import com.yohaku.expensetracker.ui.haptics.Haptic
+import com.yohaku.expensetracker.data.cloud.MONTHLY_ZH
+import com.yohaku.expensetracker.data.cloud.MONTHLY_JA
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +100,7 @@ import java.time.YearMonth
         MonthlyUpload(ready)
     }
     val title=word("${name}评语","${name}の振り返り")
-    val request=word("请按所附月度汇总、月度计划与账本结构，评估本月情况。评语写入 message，可选建议写入 steps，不得代替用户声明事实。请用中文回复。","添付の月次集計・計画・帳簿構成から今月を振り返ってください。コメントは message、任意の提案は steps に記載し、利用者の事実確認を代行しないでください。日本語で回答してください。")
+    val request=word(MONTHLY_ZH,MONTHLY_JA)
     val connected=cloudReady(vm)
     var connecting by rememberSaveable(s.book.id,month){mutableStateOf(false)}
     if(connecting)CloudConnectSheet(vm,cloud,{connecting=false},{connecting=false})

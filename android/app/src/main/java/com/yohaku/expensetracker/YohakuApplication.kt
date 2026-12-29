@@ -3,7 +3,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import com.yohaku.expensetracker.data.repository.*
 class YohakuApplication:android.app.Application() {
-    val repository by lazy { LedgerRepository(com.yohaku.expensetracker.data.backup.openYohakuDatabase(this),mediaRoot=java.io.File(filesDir,"attachments")) }
+    val repository by lazy { LedgerRepository(com.yohaku.expensetracker.data.backup.openYohakuDatabase(this),mediaRoot=java.io.File(filesDir,"attachments"),
+        travelCopies=com.yohaku.expensetracker.data.travel.TravelCopies(cacheDir)) }
     val travel by lazy { com.yohaku.expensetracker.data.travel.TravelRepository(repository) }
     val cloud by lazy { com.yohaku.expensetracker.data.cloud.CloudRepository(this,repository) }
     private val applicationScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.IO)
@@ -40,7 +41,8 @@ class YohakuApplication:android.app.Application() {
         reminders.stopForRestore()
         desktop.stopForRestore()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            androidx.work.WorkManager.getInstance(this@YohakuApplication).cancelAllWork().result.get()
+            // RestoreActivity stops this process before replacing files. Pending jobs
+            // keep their generation so a rollback can resume them without losing unrelated work.
             repository.db.close()
         }
     }

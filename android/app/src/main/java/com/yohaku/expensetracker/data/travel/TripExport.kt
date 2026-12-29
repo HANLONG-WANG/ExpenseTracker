@@ -98,7 +98,7 @@ suspend fun TravelRepository.writeTrip(t:Trip,scope:TripScope,file:File,purpose:
     writeProjectedTrip(t,scope,file,purpose,rememberExport,null)
 
 internal suspend fun TravelRepository.writeProjectedTrip(t:Trip,scope:TripScope,file:File,purpose:Use,rememberExport:Boolean,
-    review:NameReview?):TripPackage=withContext(Dispatchers.IO){
+    reviewName:NameReview?):TripPackage=withContext(Dispatchers.IO){
     ledger.mediaWrites.withLock {
         val (b,a)=t
         val source=db.withTransaction{
@@ -118,7 +118,7 @@ internal suspend fun TravelRepository.writeProjectedTrip(t:Trip,scope:TripScope,
             val revs=pinned+extra.mapNotNull{places.get(b,it)?.currentRevisionId}.chunked(400).flatMap{places.pinned(b,it)}
             val tags=places.tags(b,a).first()
             val favorites=places.favorites(b,a).first()
-            val view=sharing(revs,scope,purpose,review)
+            val view=sharing(revs,scope,purpose,reviewName)
             val selectedScope=scope.copy(fields=view.masks)
             val required=locations(t,versions.values.toList(),false).map{it.id}.toSet()+extra.mapNotNull{places.get(b,it)?.currentRevisionId}
             val locations=revs.filter{it.id in required||!view.fields[it.id].isNullOrEmpty()}.map{r->

@@ -207,7 +207,11 @@ suspend fun TravelRepository.project(revision:PlaceRevision,request:OutboundSele
             extra.reviews.forEachIndexed{i,r->include("reviews/$i",r.text,"$attribution · "+r.author+" · "+r.url)}
         }
     }
-    TravelProjection.project(values+more,request)
+    val attributed=values.map{f->
+        if(f.origin!="GOOGLE_PLACES"||f.attribution.isBlank()||f.path !in setOf("name","localName")||extra==null)f
+        else f.copy(attribution=(listOf(f.attribution)+extra.credits).filter{it.isNotBlank()}.distinct().joinToString(" · "))
+    }
+    TravelProjection.project(attributed+more,request)
 }
 
 /** Batch operations keep per-place notes and prices. Adding groups never replaces individual tags. */

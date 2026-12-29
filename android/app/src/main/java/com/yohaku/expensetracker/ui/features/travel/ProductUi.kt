@@ -61,6 +61,30 @@ import com.yohaku.expensetracker.platform.TravelPrint
         ProductPreview(vm,result,c.purpose){proof=null}
         return
     }
+    var confirm by remember(c){mutableStateOf<CoverNames?>(null)}
+    fun preview(names:CoverNames?=null,risk:Boolean=false){
+        val request=c
+        vm.execute{
+            try{proof=vm.travel.publishLocal(context,t,request,TravelCopies(context.cacheDir).preview(t),names,risk);confirm=null}
+            catch(e:CoverReview){confirm=e.request}
+        }
+    }
+    confirm?.let{check->
+        var included by remember(check){mutableStateOf(emptySet<String>())}
+        var risk by remember(check){mutableStateOf(false)}
+        YSheet(word("核对封面地名","表紙の場所名を確認"),{confirm=null}){
+            YText(check.title,18,bold=true)
+            check.names.entries.forEachIndexed{i,(name,credits)->
+                if(credits.isNotEmpty())YText(credits.joinToString(" · "),13)
+                YToggle(word("保留「$name」","「$name」を含める"),name in included,
+                    {included=included.toggle(name,it)},Modifier.testTag("cover-name-$i"))
+            }
+            if(check.google)GoogleTextRisk(risk){risk=it}
+            YLink(word("返回编辑标题","タイトルを編集"),{confirm=null})
+            YButton(word("生成预览","プレビューを作成"),{preview(check,risk)},Modifier.testTag("cover-accept"),primary=true,
+                enabled=!busy&&included.containsAll(check.names.keys)&&(!check.google||risk))
+        }
+    }
     val allowed=p.allowedAssets(c,assets,t.activityId)
     fun update(next:PublicationChoice){
         val images=p.allowedAssets(next,assets,t.activityId).map{it.id}.toSet()
@@ -81,7 +105,7 @@ import com.yohaku.expensetracker.platform.TravelPrint
                 YActionChip(names[i],k==c.template,{update(c.copy(template=k))},Modifier.testTag("layout-$k"))
             }
         }
-        if(Chapter.COVER in c.steps)YField(word("封面标题","表紙タイトル"),c.title,{update(c.copy(title=it))})
+        if(Chapter.COVER in c.steps)YField(word("封面标题","表紙タイトル"),c.title,{update(c.copy(title=it))},inputTag="product-title")
         TravelSection("02",word("日期与项目","日付・予定"))
         Fold(word("行程","日程"),c.days.size){
             for(d in p.days){
@@ -150,8 +174,7 @@ import com.yohaku.expensetracker.platform.TravelPrint
             }
         }
         SheetDock{YButton(word("分页预览","ページを確認"),{
-            val request=c
-            vm.execute{proof=vm.travel.publishLocal(context,t,request,context.exportFolder())}
+            preview()
         },Modifier.testTag("product-preview"),primary=true,enabled=!busy&&c.days.isNotEmpty()&&c.steps.isNotEmpty()&&(c.scope.assets.isEmpty()||c.scope.originalsConfirmed))}
     }
 }
@@ -217,17 +240,26 @@ import com.yohaku.expensetracker.platform.TravelPrint
                 YButton(word("全部保存到文件夹","全ページをフォルダに保存"),{tree.launch(null)})
             }
             YButton(word("系统分享","共有"),{
-                val uris=ArrayList(selected.map{FileProvider.getUriForFile(context,context.packageName+".files",it)})
-                val intent=Intent(if(uris.size==1)Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply{
-                    type=mime
-                    if(uris.size==1)putExtra(Intent.EXTRA_STREAM,uris.single())else putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                lateinit var intent:Intent
+                vm.execute({context.startActivity(Intent.createChooser(intent,null))}){
+                    val copies=TravelCopies(context.cacheDir).handoff(selected)
+                    val uris=ArrayList(copies.map{FileProvider.getUriForFile(context,context.packageName+".files",it)})
+                    intent=Intent(if(uris.size==1)Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply{
+                        type=mime
+                        if(uris.size==1)putExtra(Intent.EXTRA_STREAM,uris.single())else putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                 }
-                context.startActivity(Intent.createChooser(intent,null))
             })
             if(pdf)YButton(word("打印","印刷"),{
-                context.getSystemService(android.print.PrintManager::class.java).print("Yohaku",TravelPrint(product),
-                    android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
+                lateinit var adapter:TravelPrint
+                vm.execute({
+                    context.getSystemService(android.print.PrintManager::class.java).print("Yohaku",adapter,
+                        android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
+                }){
+                    val copies=TravelCopies(context.cacheDir).handoff(listOf(product.pdf)+product.images)
+                    adapter=TravelPrint(product.copy(pdf=copies.first(),images=copies.drop(1)))
+                }
             })
         }
     }

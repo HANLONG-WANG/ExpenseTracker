@@ -164,7 +164,7 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
     }else outputs.getValue(commandJson.decodeFromJsonElement<CommandRef>(v).ref)
     fun retain(key:String?):String?{
         if(key==null||key !in edits.keep)return null
-        val meta=auth.sources.single{it.sourceUid==key&&it.role=="SOURCE"}
+        val meta=auth.sources.single{it.sourceUid==key&&it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}
         val f=File(transfers.single{it.name==meta.name&&it.sha256==meta.sha256}.path)
         require(f.isFile&&f.length()==meta.bytes&&com.yohaku.expensetracker.data.cloud.sha256(f)==meta.sha256){"${meta.name} · 资料已变更，请重新补件 / 元の資料を再度追加してください"}
         if(kept.none{it.uid==key})kept+=TripAsset(key,meta.name,meta.mime,meta.bytes,meta.sha256,"TICKET",null,null,

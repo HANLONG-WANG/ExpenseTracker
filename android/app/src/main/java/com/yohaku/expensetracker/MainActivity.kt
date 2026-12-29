@@ -34,6 +34,8 @@ class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         if(savedInstanceState==null)readReminderIntent(intent)
+        if(com.yohaku.expensetracker.data.backup.RestoreFiles.layout(this).journal.exists())
+            model.error.value="恢复已完成，旧文件清理未完成，请重启应用重试 / 復元済みです。古いファイルの削除はアプリの再起動で再試行します"
         model.inbox.restore(this)
         if(savedInstanceState==null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY==0)model.inbox.receive(this,intent)
         enablePaperSystemBars()

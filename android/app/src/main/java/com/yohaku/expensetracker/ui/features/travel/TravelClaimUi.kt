@@ -117,7 +117,7 @@ import kotlinx.serialization.json.*
             }
         }
         if(editable){
-            auth?.sources?.filter{it.role=="SOURCE"}?.forEach{m->
+            auth?.sources?.filter{it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}?.forEach{m->
                 if(plan?.steps?.any{it.input["sourceUid"]==JsonPrimitive(m.sourceUid)}==true)
                     YToggle(word("保留凭证","証明書を保存")+" · "+m.name,m.sourceUid in choices.keep,{update(choices.copy(keep=choices.keep.toggle(m.sourceUid,it)))})
             }

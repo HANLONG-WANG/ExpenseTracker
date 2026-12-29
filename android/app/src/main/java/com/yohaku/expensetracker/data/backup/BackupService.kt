@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.data.backup
 
 import android.content.Context
 import com.yohaku.expensetracker.data.command.*
+import com.yohaku.expensetracker.data.cloud.REVIEW_UPLOAD
 import kotlinx.serialization.json.JsonObject
 import com.yohaku.expensetracker.data.travel.verifyTravel
 import android.database.Cursor
@@ -19,6 +20,22 @@ import kotlinx.serialization.encodeToString
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+
+// Apply to the exported copy and to migrated legacy archives, never to the live ledger.
+// Old BLOCKED lacks the interrupted stage. A sealed submission or a request for more
+// information without any local supplement is read-only, not an upload authorization.
+private fun holdUnfinishedTransfers(exec:(String)->Unit) {
+    exec("""UPDATE cloud_tasks SET stage='SUBMITTED',lastError=NULL
+        WHERE stage='BLOCKED' AND taskId IS NOT NULL AND (
+        remoteStatus IN ('queued','analyzing','review','ready','archived') OR
+        (remoteStatus='needs_info' AND NOT EXISTS (SELECT 1 FROM cloud_transfers f
+          WHERE f.localId=cloud_tasks.localId AND f.supplement=1)) OR
+        (SELECT status FROM travel_submission s WHERE s.localId=cloud_tasks.localId ORDER BY rowid DESC LIMIT 1)='SUBMITTED')""")
+    exec("""UPDATE cloud_tasks SET stage='$REVIEW_UPLOAD',
+        lastError='恢复后请核对上传内容 / 復元後の送信内容を確認してください'
+        WHERE stage='BLOCKED' OR stage IN ('PREPARED','UPLOADING')
+        OR stage GLOB '*:PREPARED' OR stage GLOB '*:UPLOADING'""")
+}
 
 class BackupService(private val context:Context,private val repository:LedgerRepository,private val preferences:AppPreferences) {
     suspend fun export(output:java.io.OutputStream,completedCommandEffectId:String?=null,confirmed:List<MissingAttachment> = emptyList()):BackupManifest=withContext(Dispatchers.IO) {
@@ -54,6 +71,7 @@ class BackupService(private val context:Context,private val repository:LedgerRep
             copy.disableWriteAheadLogging()
             copy.rawQuery("PRAGMA journal_mode=DELETE",null).use{it.moveToFirst()}
             copy.setForeignKeyConstraintsEnabled(true)
+            holdUnfinishedTransfers(copy::execSQL)
             // The basename distinguishes picked originals from generated context files.
             copy.rawQuery("SELECT localId,position,path FROM cloud_transfers",null).use { rows->
                 while(rows.moveToNext())copy.execSQL("UPDATE cloud_transfers SET path=? WHERE localId=? AND position=?",
@@ -177,8 +195,7 @@ suspend fun prepareRestore(context:Context,stage:File,manifest:BackupManifest,cu
                         arrayOf(file.path,task,rows.getInt(1)))
                 }
             }
-            sqlite.execSQL("""UPDATE cloud_tasks SET stage='TRANSFER_ERROR:' || stage,
-                lastError='请核对恢复前的任务 / 復元前のタスクを確認してください' WHERE stage IN ('PREPARED','UPLOADING')""")
+            holdUnfinishedTransfers(sqlite::execSQL)
             sqlite.execSQL("UPDATE command_effects SET status='RETRY',lastError='恢复后请核对 / 復元後に確認してください' WHERE status IN ('RUNNING','PENDING')")
         }
         sqlite.query("PRAGMA wal_checkpoint(TRUNCATE)").use{it.moveToFirst();check(it.getInt(0)==0)}

@@ -32,6 +32,7 @@ import kotlinx.serialization.json.*
 @Composable internal fun TravelDesk(vm:AppViewModel,book:String,target:Trip?,close:()->Unit,focus:String?=null){
     val context=LocalContext.current
     val cloud=vm.cloud
+    var review by remember(book){mutableStateOf<CloudTaskView?>(null)}
     val jobs=if(cloud==null)emptyList()else remember(book){cloud.tasks(book)}.collectAsStateWithLifecycle(emptyList()).value
     var all by remember{mutableStateOf(target==null)}
     var compose by remember{mutableStateOf(false)}
@@ -77,10 +78,11 @@ import kotlinx.serialization.json.*
                     YText(job.task.title,18,bold=true)
                     FactRow(job.phase.label(),"${job.transfers.count{it.fileId!=null}} / ${job.transfers.size}")
                     job.latestEventMessages.firstOrNull()?.let{YText(it)}
-                    job.task.lastError?.let{YText(it)}
+                    job.task.lastError?.let{YText(errorReason(it,LocalLanguage.current)?:it)}
                     WholeChoices(Modifier.fillMaxWidth(),8.dp){
                         if(job.task.taskId!=null)YLink(word("刷新","更新"),{vm.execute{cloud.refresh(id)}})
-                        if(job.phase==CloudPhase.BLOCKED)YLink(word("继续传输","転送を再開"),{cloud.enqueue(id)})
+                        if(job.task.reviewUpload)YLink(word("核对上传","送信内容を確認"),{review=job},Modifier.testTag("travel-retry-$id"))
+                        else if(job.phase==CloudPhase.BLOCKED&&!job.task.missing)YLink(word("继续传输","転送を再開"),{vm.execute{cloud.retryTransfer(job)}})
                         if(job.phase==CloudPhase.NEEDS_INFO)YLink(word("补件","資料を追加"),{supplement=id;compose=true})
                         if(job.claimable!=null&&job.phase!=CloudPhase.IMPORTED)YButton(word("领取结果","結果を受け取る"),{
                             vm.execute{result=cloud.receiveTravel(cloud.claim(id))}
@@ -95,6 +97,7 @@ import kotlinx.serialization.json.*
             YText(word("暂无办理任务","依頼はありません"))
         }
     }
+    if(cloud!=null)review?.let{TransferReview(vm,cloud,it){review=null}}
     if(compose)TravelComposer(vm,book,target,FileTarget(book,target?.activityId,tripUuid=target?.tripUuid),
         supplement=supplement,back={compose=false;supplement=null}){compose=false;supplement=null;reload++}
     if(history)ExchangeHistory(vm,book,target?.tripUuid){history=false}
@@ -110,7 +113,12 @@ import kotlinx.serialization.json.*
     val context=LocalContext.current
     val language=LocalLanguage.current
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val dir=remember{context.exportFolder()}
+    // "All trips" can open a supplement for a different trip than the current page.
+    val directory by produceState<File?>(null,book,target?.tripUuid,supplement){
+        val owner=if(supplement==null)target?.tripUuid else vm.repository.db.exchangeDao().latest(supplement)?.target
+        value=TravelCopies(context.cacheDir).preview(book,owner)
+    }
+    val dir=directory?:return
     val trip by produceState<PlanState?>(null,target){if(target?.enabled==true)value=vm.travel.state(book,target.activityId)}
     val graph by produceState<BookSnapshot?>(null,book){value=vm.repository.snapshot(vm.repository.dao.book(book)!!).first()}
     val assets by remember(target){vm.travel.places.assets(book,target?.activityId)}.collectAsStateWithLifecycle(emptyList())
@@ -288,6 +296,12 @@ import kotlinx.serialization.json.*
     }
 }
 
+@Composable internal fun GoogleTextRisk(accepted:Boolean,change:(Boolean)->Unit){
+    YToggle(word("同意本次署名使用 Google 地名，接受存储和分发可能违反条款的风险",
+        "Google の地名を出典付きで使い、保存・配布が規約に抵触するリスクを了承します"),
+        accepted,change,Modifier.testTag("google-text-risk"))
+}
+
 @Composable private fun ReviewUpload(vm:AppViewModel,u:TravelUpload,saved:Boolean,back:()->Unit,done:()->Unit){
     val context=LocalContext.current
     val c=u.context
@@ -296,7 +310,8 @@ import kotlinx.serialization.json.*
     val connection=cloud?.connection?.collectAsStateWithLifecycle()?.value
     var accepted by remember(u,connection){mutableStateOf(false)}
     var approved by remember(u,connection){mutableStateOf(emptySet<TravelMention>())}
-    val reviewed=approved.containsAll(u.mentions)
+    var googleAccepted by remember(u,connection){mutableStateOf(false)}
+    val reviewed=approved.containsAll(u.mentions)&&(!u.requiresGoogleConsent||googleAccepted)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val visible=if(u.supplement==null)u.files else u.files.filter{it.meta.role=="SOURCE"}
     TravelPage(word("确认发送范围","送信範囲の確認"),back){
@@ -317,10 +332,12 @@ import kotlinx.serialization.json.*
                     }
                     YText(source+" · "+key.third)
                     for((i,mention) in entries){
+                        if(mention.credits.isNotEmpty())YText(mention.credits.joinToString(" · "),13)
                         YToggle(word("照发「${mention.name}」","「${mention.name}」を含める"),mention in approved,
                             {approved=approved.toggle(mention,it)},Modifier.testTag("mention-$i"))
                     }
                 }
+                if(u.requiresGoogleConsent)GoogleTextRisk(googleAccepted){googleAccepted=it}
                 YLink(if(saved)word("返回暂存列表","保留一覧に戻る")else word("返回修改或移除资料","戻って編集・除外"),back,Modifier.testTag("mentions-back"))
             }
         }
@@ -333,7 +350,7 @@ import kotlinx.serialization.json.*
         TravelSection("01",word("实际发送","送信する内容")+" · "+android.text.format.Formatter.formatFileSize(context,visible.sumOf{it.meta.bytes}))
         val tripFile=visible.find{it.meta.role=="TRIP"}
         val packageCheck by produceState<Result<TripPackage>?>(null,tripFile){
-            if(tripFile!=null)value=withContext(Dispatchers.IO){runCatching{TripArchive.read(tripFile.file,context.exportFolder())}}
+            if(tripFile!=null)value=withContext(Dispatchers.IO){runCatching{TripArchive.read(tripFile.file,TravelCopies(context.cacheDir).preview(c.book_id,c.trip?.tripUuid))}}
         }
         val generated=visible.filter{it.meta.role=="GENERATED"}
         generated.find{it.meta.name=="yohaku-travel-records-v1.json"}?.let{records->
@@ -351,7 +368,7 @@ import kotlinx.serialization.json.*
         }
         for((index,item) in visible.filter{it.meta.role!="GENERATED"}.withIndex()){
                 val (file,m)=item
-                val sourceLabel=m.containerUid?.let{key->
+                val sourceLabel=if(m.purpose==PLACE_CREDITS)word("地点署名","場所の帰属表示")else m.containerUid?.let{key->
                     val index=visible.mapNotNull{it.meta.containerUid}.distinct().indexOf(key)+1
                     word("资料","資料")+" "+index+" · "+m.name.substringAfterLast('.').uppercase()
                 }?:if(m.role=="SOURCE")word("资料","資料")+" "+(index+1)+" · "+m.name.substringAfterLast('.').uppercase()
@@ -394,7 +411,7 @@ import kotlinx.serialization.json.*
                 vm.execute(done){
                     val service=requireNotNull(cloud){"请先连接云端 / 先に接続してください"}
                     require(connection!=null&&service.connection.value==connection){"请先连接工作台 / 先に接続してください"}
-                    if(u.supplement!=null)service.supplementTravel(u,approved)else service.prepareTravel(u,approved)
+                    if(u.supplement!=null)service.supplementTravel(u,approved,googleAccepted)else service.prepareTravel(u,approved,googleAccepted)
                     if(saved)drafts.remove(u)
                 }
             },Modifier.testTag("travel-send"),primary=true,enabled=!busy&&accepted&&reviewed&&(tripFile==null||packageCheck?.isSuccess==true))

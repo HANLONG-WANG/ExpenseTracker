@@ -80,6 +80,9 @@ data class CloudTaskView(val task:CloudTaskEntity, val transfers:List<CloudTrans
 
 /** Copied from a file the user chose. Everything else in a task is written by the app. */
 internal val CloudTransferEntity.picked get() = File(path).name=="source-$position"
+// Only a fresh, explicit confirmation can leave this state. It is never a transport error.
+internal const val REVIEW_UPLOAD="REVIEW_UPLOAD"
+internal val CloudTaskEntity.reviewUpload get()=stage==REVIEW_UPLOAD
 // A connection failure can interrupt any operation, including a receipt after submission.
 internal val CloudTaskEntity.connectionBlocked get() = stage.startsWith("CONNECTION:")
 /** The site had no such task when last asked. Everything known about it stays, and the next answer that has it clears the mark. */
@@ -108,6 +111,7 @@ fun cloudTaskView(task:CloudTaskEntity, transfers:List<CloudTransferEntity>, imp
     val imported = result != null && imports.any { it.taskId == remote.id && it.resultId == result.id &&
         it.sha256 == remote.files.find { file -> file.id == result.fileId }?.sha256 }
     val phase = when {
+        task.reviewUpload -> CloudPhase.BLOCKED
         imported -> CloudPhase.IMPORTED
         task.missing -> if (remote?.status == "archived") CloudPhase.ARCHIVED else CloudPhase.BLOCKED
         task.connectionBlocked || task.stage.startsWith("TRANSFER_ERROR:") -> CloudPhase.BLOCKED

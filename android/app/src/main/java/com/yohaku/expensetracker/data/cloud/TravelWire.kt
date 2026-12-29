@@ -54,17 +54,36 @@ data class TravelSource(val file:File,val meta:SourceDescriptor)
     val evidence:List<TravelEvidence> = emptyList(),val issues:List<String> = emptyList(),val questions:List<String> = emptyList(),val removed:List<String> = emptyList())
 @Serializable data class TravelFailure(val code:String,val message:String,val retryable:Boolean)
 @Serializable data class TravelAuthorization(val context:TravelContext,val baseline:TravelWork?,val sources:List<SourceDescriptor>,val profile:TravelProfile?=null,
-    val packageScope:TripScope?=null)
+    val packageScope:TripScope?=null,
+    // Only previously authorized credit lines, never the private excerpts or consent state.
+    val credits:Map<String,String> = emptyMap())
+internal fun TravelUpload.creditText()=files.filter{it.meta.purpose==PLACE_CREDITS}
+    .associate{it.meta.name to mentions.attributions()}
 // Review data stays in local drafts. Consent belongs to one review session, never to the wire.
-@Serializable data class TravelMention(val source:String,val name:String,val excerpt:String,val index:Int=0)
+@Serializable data class TravelMention(val source:String,val name:String,val excerpt:String,val index:Int=0,
+    val credits:List<String> = emptyList())
+
+internal const val PLACE_CREDITS="PLACE_ATTRIBUTION"
+internal fun Collection<TravelMention>.attributions()=filter{it.credits.isNotEmpty()}.flatMap{m->
+    m.credits.map{credit->m.name+" — "+credit}
+}.distinct().joinToString("\n")
 data class TravelUpload(val context:TravelContext,val title:String,val request:String,val baseline:TravelWork?,
     val files:List<TravelSource>,val supplement:String?=null,val mentions:List<TravelMention> = emptyList(),
     val priorSubmission:String?=null,val packageScope:TripScope?=null){
-    fun requireConsent(approved:Set<TravelMention>){
+    val requiresGoogleConsent get()=mentions.any{it.credits.isNotEmpty()}
+    fun requireConsent(approved:Set<TravelMention>,googleAccepted:Boolean=false){
+        if(requiresGoogleConsent){
+            require(googleAccepted){"请先确认 Google 地点的存储与分发风险 / Google の保存・配布に関するリスクを確認してください"}
+            val credit=files.singleOrNull{it.meta.purpose==PLACE_CREDITS}
+            require(credit?.meta?.sha256==com.yohaku.expensetracker.data.command.sha256(mentions.attributions())){
+                "署名不符，请返回重新核对 / 帰属表示が一致しません。戻って確認してください"}
+        }
         require(approved.containsAll(mentions)){"请逐项确认文字中的地点名称 / 文中の場所名を一件ずつ確認してください"}
     }
 }
 
+internal val TravelAuthorization.requiresGoogleReview get()=sources.any{it.purpose==PLACE_CREDITS} ||
+    packageScope?.risk==true || context.trip?.fields.orEmpty().any{it.origin=="GOOGLE_PLACES"}
 internal fun TravelSubmission.auth()=readCommandDocument<TravelAuthorization>(context)
 internal fun TravelContext.digestValue()=digest(JsonObject(encoded(this).jsonObject-"contextDigest"))
 internal fun TravelSeal.validate(request:SealRequest,task:String){
@@ -85,6 +104,9 @@ internal fun TravelAnswer.validate(sub:TravelSubmission,remote:CloudTask){
         taskId==remote.id&&book_id==c.book_id&&tripUuid==c.trip?.tripUuid&&baseRootHash==c.baseRootHash&&
         catalog_digest==c.catalogDigest&&context_digest==c.contextDigest&&c.digestValue()==context_digest&&
         java.util.UUID.fromString(plan_id).toString()==plan_id){"结果与封存输入不符 / 結果が確定した入力と一致しません"}
+    val creditIds=auth.sources.filter{it.purpose==PLACE_CREDITS}.map{it.sourceUid}.toSet()
+    require(evidence.none{it.sourceUid in creditIds}&&plan?.steps.orEmpty().none{it.input["sourceUid"]?.jsonPrimitive?.contentOrNull in creditIds}){
+        "地点署名不能作为订单凭证或行程证据 / 場所の帰属表示は予約の証明や旅程の根拠に使えません"}
     require(evidence.distinctBy{it.evidenceId}==evidence&&evidence.all{e->
         auth.sources.any{s->s.sourceUid==e.sourceUid&&s.sha256==e.sha256&&remote.files.any{it.id==e.fileId&&it.name==s.name&&it.role=="input"&&it.sha256==s.sha256}}&&e.locator.isNotBlank()
     })

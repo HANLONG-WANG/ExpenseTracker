@@ -91,7 +91,11 @@ class BackupArchiveTest {
     @Test fun failedReplacementRollsBackDatabaseAttachmentsAndPreferences() {
         val root=Files.createTempDirectory("backup-rollback").toFile()
         try {
-            val layout=RestoreLayout(File(root,"live/db"),File(root,"live/attachments"),File(root,"live/prefs"),File(root,"journal"))
+            val layout=RestoreLayout(File(root,"live/db"),File(root,"live/attachments"),File(root,"live/prefs"),File(root,"journal"),File(root,"cache/owned"))
+            val preview=File(layout.ownedPreviews,"pdf").apply{parentFile!!.mkdirs();writeText("preview")}
+            val shared=File(root,"cache/shared").apply{writeText("shared")}
+            val pending=File(root,"live/travel-inbox/external/request.json").apply{parentFile!!.mkdirs();writeText("""{"target":null}""")}
+            val bound=File(root,"live/travel-inbox/assigned/request.json").apply{parentFile!!.mkdirs();writeText("""{"target":{"bookId":"old"}}""")}
             layout.database.parentFile!!.mkdirs();layout.database.writeText("old database")
             File(layout.database.path+"-wal").writeText("old wal")
             layout.attachments.mkdirs();File(layout.attachments,"image").writeText("original")
@@ -104,15 +108,27 @@ class BackupArchiveTest {
             assertEquals("original",File(layout.attachments,"image").readText())
             assertEquals("old preferences",layout.preferences.readText())
             assertFalse(layout.journal.exists())
+            assertEquals("preview",preview.readText())
+            assertTrue(pending.exists()&&bound.exists())
             // Simulate process death halfway through rollback: DB already moved back, prefs still old/.
             val old=File(layout.journal,"old").apply{mkdirs()}
             File(layout.journal,"state").writeText("installing")
-            File(layout.journal,"originals").writeText("yohaku.db\nyohaku.db-wal\nattachments\napp.preferences_pb")
+            File(layout.journal,"originals").writeText("yohaku.db\nyohaku.db-wal\nattachments\ntravel-inbox\napp.preferences_pb")
             assertTrue(layout.preferences.renameTo(File(old,"app.preferences_pb")))
             layout.preferences.writeText("new preferences")
             assertTrue(RestoreFiles.recover(layout))
             assertEquals("old database",layout.database.readText())
             assertEquals("old preferences",layout.preferences.readText())
+            assertEquals("preview",preview.readText())
+            File(stage,"ready/yohaku.db").writeText("replaced")
+            File(stage,"ready/app.preferences_pb").writeText("new preferences")
+            RestoreFiles.replace(layout,stage)
+            assertEquals("replaced",layout.database.readText())
+            assertFalse(preview.exists())
+            assertEquals("shared",shared.readText())
+            assertFalse(layout.journal.exists())
+            assertTrue(pending.isFile)
+            assertFalse(bound.exists())
         }finally{root.deleteRecursively()}
     }
 }

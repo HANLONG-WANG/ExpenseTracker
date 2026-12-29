@@ -16,7 +16,8 @@ internal fun TravelWork.pauseNewAlerts(before:TravelWork,zone:String):TravelWork
 }
 
 data class TravelDifference(val key:String,val label:String,val before:String,val local:String,val remote:String,
-    val conflict:Boolean,val take:Boolean,val field:String?=null,val omitted:Boolean=false,val required:Boolean=false,val deletion:Boolean=false,val protected:Boolean=false)
+    val conflict:Boolean,val take:Boolean,val field:String?=null,val omitted:Boolean=false,val required:Boolean=false,val deletion:Boolean=false,val protected:Boolean=false,
+    val photoEffects:List<PhotoEffect> = emptyList())
 data class WorkMerge(val result:TravelWork,val differences:List<TravelDifference>,val baseline:TravelWork=result,val unknown:Set<String> = emptySet())
 
 private val groups=listOf(setOf("time","start","end","mode","zone","date","minutes","earliest","deadline","locked","buffer"),

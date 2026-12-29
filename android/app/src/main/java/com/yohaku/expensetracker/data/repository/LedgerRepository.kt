@@ -7,6 +7,7 @@ import com.yohaku.expensetracker.domain.ledger.exactBaseAmount
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.domain.model.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Clock
@@ -83,7 +84,8 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     fun entryAccounts(kind:EntryKind,preservedId:String?=null)=accounts.filter{(it.active||it.id==preservedId)&&(kind!=EntryKind.INCOME||!AccountType.valueOf(it.type).debt)}
     fun path(id:String?):String { val c=categoryById[id] ?: return ""; return c.parentId?.let{p->categoryById[p]?.name?.plus(" / ")} .orEmpty()+c.name }
 }
-class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val mediaRoot:java.io.File?=null) {
+class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val mediaRoot:java.io.File?=null,
+    val travelCopies:TravelCopies?=null) {
     // Global order: mediaWrites -> database transaction. Inside a transaction that holds the lock,
     // call the *InTransaction cores; this Mutex is not reentrant.
     internal val mediaWrites=kotlinx.coroutines.sync.Mutex()
@@ -296,7 +298,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
     }
     suspend fun deleteEntry(bookId:String,id:String) { commitEntryLifecycle(previewEntryLifecycle(bookId,id,EntryLifecycleOperation.TRASH)).also{check(it)} }
     suspend fun restoreEntry(bookId:String,id:String) { commitEntryLifecycle(previewEntryLifecycle(bookId,id,EntryLifecycleOperation.RESTORE)).also{check(it)} }
-    suspend fun purgeExpired()=db.withTransaction {
+    suspend fun purgeExpired()=mediaWrites.withLock { db.withTransaction {
         val cutoff=clock.millis()-Duration.ofDays(30).toMillis()
         dao.books().first().filter{it.deletedAt?.let{date->date<=cutoff}==true}.forEach{purgeWholeBook(it.id)}
         dao.books().first().forEach{book->
@@ -304,5 +306,5 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
                 if(dao.event(book.id,event.id)!=null)purgeEntryGroup(book.id,event.id)
             }
         }
-    }
+    } }.also { collectUnusedMedia() }
 }

@@ -52,3 +52,19 @@ Android 目录内串行运行 Gradle。API 36 模拟器用 -gpu host。仪器命
 - **S1**　[TravelInbox](../../android/app/src/main/java/com/yohaku/expensetracker/platform/TravelInbox.kt) 同目录写临时清单，文件同步后替换，兼容未知字段。只隔离解码失败的清单并提示重新分享，其他收件继续恢复。读写故障提示重试或复核保存位置，未入库副本沿用暂存清理。TravelIntentTest.unreadableRequestDoesNotBlockOtherDeliveries 用空清单与带未知字段的正常收件共存，确认原件字节、目标及二次启动不重复提示。与冷热分享、地点库共 3 项通过，/tmp/a-end-s24.log。
 - **S2–S4**　[PlacePresentation](../../android/app/src/main/java/com/yohaku/expensetracker/ui/features/travel/PlacePresentation.kt) 杂志多选的文字和标签左右及底部留 8dp。复制地址使用成功勾号。照片和类别占位按各主题容器的实际可用宽度展示。TravelFlowTest.libraryBrowseAndBatchSelection 沿用隔离包及 looks=all、visual=true，复制反馈截整屏，地点页面截应用内容以避开系统剪贴板浮窗。S24 基准 36 张 /tmp/a-end-s24-clean，/tmp/a-end-s24-clean.log 通过，多选对照 /tmp/a-end-s24-clean.jpg。
 - 320dp 大字 900×2340、450、1.3 首轮截图服务断开，重跑通过 /tmp/a-end-320-retry.log。三主题中日文 36 张 /tmp/a-end-320-retry，复看 /tmp/a-end-320-{zh,ja}.jpg 和 /tmp/a-end-s24-details.jpg。设备已恢复 1170×2532、480、1.0，见 /tmp/a-end-reset.txt。原包配置 TravelFoundationTest 2 项及仪器源码编译通过 /tmp/a-end-jvm.log。云端协议、上传与交接内容未变，35 项清单摘要相符。
+
+## G1 · 2026-12-29 整库恢复与云任务
+
+基于 70b2b920 和 F 的未提交 C1、G2。证据根目录 /tmp/travel-g1.psDom67v，均为新包名、合成库及进程内 HTTP 替身。修复前 probe2.log 复现重排 2 项，模拟旧作业共触发建单 3 次、上传 7 次、提交 4 次。
+
+- BackupService.kt、CloudModels.kt 在导出副本和恢复暂存库区分已提交任务与待核对的首次上传、补件，兼容旧 BLOCKED、连接与传输错误。CloudTransferWorker.kt、CloudAckWorker.kt 用已存在的恢复代次隔离输入和唯一作业名。YohakuApplication.kt 恢复不再清空全部作业。沿用 RestoreFiles 的成功换代及失败回滚。
+- CloudRepository.kt、TravelWire.kt 分开后台推进和人工重试。后台仅处理 PREPARED / UPLOADING。人工核对重新检查站点、任务、目标及文件，旅行另验授权与输入摘要，远端文件也要与本次任务匹配。CloudScreens.kt 和 TravelCloudUi.kt 共用核对弹层。根和 Android README、产品与实现规格、UI 对照、两套交接 README 和工作台 MANIFEST 已同步。未改协议、Room 或版本。
+- CloudRestoreTest.kt、TripCloudTest.kt、TravelExchangeFlowTest.kt。串行 --offline --max-workers=2 :app:connectedDebugAndroidTest，见 verified.gradle 与 verified.log，7 项通过。模拟旧库恢复、失败回滚、同源 bind、刷新和旧作业入口，未确认只查能力，无重排或写请求。错站点和缺件拒绝。本人确认后可继续普通与旅行任务，补件只传新增资料与清单。另验正常六件断点续传、文字披露和 Google 授权、两项备份往返。旧作业验证使用真实 WorkManager Data 的代次判定并直接调用传输入口，未运行跨进程真实排队。未接真实工作台。
+- 同一目录的 s24verified/ 和 smallverified/ 留有 XML、windows.txt 及截图，复看 s24verified.jpg、smallverified.jpg。TravelTestActivity 内设 384dp 双语和 320dp 日文 1.3 倍，三主题 looks=all visual=true。普通云端入口取消无重排，旅行办理确认只排当前任务。small.log 窄屏 1 项通过。首次 UI 探针误用单层弹窗定位，改按确认按钮定位后通过。unit.log 为原配置 :app:compileDebugAndroidTestKotlin、BackupArchiveTest 6 项及 CloudContractTest.only* 2 项通过。交接清单 72 项 SHA-256 相符。隔离包已移除，模拟器关闭，未改系统设置。
+
+### G1 补充复审 B1、B2 · 2026-12-29
+
+- **B1**　CloudRepository.verifiedInputs 在认领、上传、提交前后核验任务、账本、手机输入的文件名、长度、摘要与已知 ID。普通任务允许网页端另有输入；同名冲突仍阻止，旅行仍要求双向一致并复核封存。CloudRestoreTest.webInputsAndRestoredCopies 用离线替身跑通手机首次上传、网页新增 PDF、手机补件、三件共存与提交。恢复后模拟回应丢失，先拒绝同名冲突，清单匹配后只查状态，无重复上传。另验旅行多出网页文件时不能上传或提交。
+- **B2**　TransferReview.kt 与 MonthlyScreens.kt 共用已知模板，CloudScreens.kt 只展示目标账户、原文与文件，未知模板保留原文。旅行用资料编号、类型与页码。TravelWire.kt 的本机授权随新提交保留已同意的署名原文，历次补件分别保存。旧授权从原副本核验，无法核对则停办。核对界面不重写任务或原请求，不保存风险勾选。CloudContractTest 覆盖新旧说明和多行用户内容。
+- **三条建议**　确认只忽略任务更新时间，其他变化仍要求重新核对。已有远端任务缺副本时，在用户确认及本地授权检查后只读核实文件，未建单的任务仍须先核齐本机文件。月评按提交时的快照与协议文件仅还原摘要、长度都一致的副本，版本不符或个人补件可从「补回原文件」选择同一内容。补回不提交、不删除历史，不用现账重算。两处 README、产品和实现规格、UI 对照与双方交接说明已同步，72 项交接摘要相符，工作台协议未改。
+- **实测**　/tmp/g1follow.NHBQKstX/。首次 data.log 的月评夹具跳过币种协商，改为正常上传第三件后中断。最终 verified.log、verified.xml 为 CloudRestoreTest、TripCloudTest.selectedPageSealResumeClaimApplyUndo、TravelRepairTest.googleNameDisclosure 共 4 项通过。s24.log 另含 TravelExchangeFlowTest.restoredTaskReview 共 5 项通过，narrow.log 窄屏 1 项通过。TravelTestActivity 内设 384dp 三主题双语和 320dp 日文 1.3，looks=all visual=true，复看 s24-zh.jpg、s24-ja.jpg、narrow.jpg 共 27 张原图，含流水和带图、地名及署名的旅行，确认前后按钮状态。unit.log 三项 JVM 通过，原配置仪器源码编译通过。月评手动补件实测仓储读入合成文件，未操作外部系统文件提供方。每轮全新包名，串行离线运行，无真实外发。模拟器在外观测试结束后退出，最后一轮重启后核对临时包无残留并关闭，未改系统配置。

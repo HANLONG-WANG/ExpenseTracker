@@ -27,7 +27,7 @@ import java.time.*
     stop:()->Unit,done:()->Unit){
     val context=LocalContext.current
     val pkg by produceState<Result<TripPackage>?>(null,file){
-        value=withContext(Dispatchers.IO){runCatching{TripArchive.read(file.path,context.exportFolder())}}
+        value=withContext(Dispatchers.IO){runCatching{TripArchive.read(file.path,TravelCopies(context.cacheDir).incoming())}}
     }
     val parsed=pkg?.getOrNull()
     if(parsed==null){
@@ -198,6 +198,17 @@ import java.time.*
                 if(d.conflict&&!d.deletion)FactRow(word("共同版本","共通の版"),d.before)
                 FactRow(word("本机","端末"),d.local)
                 FactRow(word("来件","受信"),d.remote)
+                if(d.photoEffects.isNotEmpty()){
+                    Flag(word("一并跳过的变更","併せて見送る変更"))
+                    for(effect in d.photoEffects){
+                        val label=when(effect.kind){
+                            "time"->word("时间","日時")
+                            "leg"->word("路段","移動")
+                            else->word("估价","見積もり")
+                        }
+                        FactRow(if(effect.removed)word("删除","削除 · ")+label else label,effect.text)
+                    }
+                }
             }
         }
         p.nodes.filter{it.date.isBlank()}.takeIf{it.isNotEmpty()}?.let{unplaced->

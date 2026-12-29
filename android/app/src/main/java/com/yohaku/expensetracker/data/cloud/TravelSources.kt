@@ -112,8 +112,17 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
     val inputs=files.toMutableList()
     val id=newKey()
     val mentions=linkedMapOf<Triple<String,Int,String>,TravelMention>()
-    fun collect(source:String,index:Int=0):NameReview={name,excerpt->
-        mentions.putIfAbsent(Triple(source,index,name),TravelMention(source,name,excerpt,index))
+    fun collect(source:String,index:Int=0):NameReview={name,excerpt,credits->
+        mentions.putIfAbsent(Triple(source,index,name),TravelMention(source,name,excerpt,index,credits))
+    }
+    fun attachCredits(){
+        val body=mentions.values.attributions()
+        if(body.isEmpty())return
+        // A normal sealed source works for both initial inputs and supplements. Only
+        // literal names and their credits leave the phone, never the local review state.
+        val f=File(dir,"credits-$id.txt").apply{writeText(body)}
+        val credit=source(f,f.name,"text/plain",i=inputs.size)
+        inputs+=credit.copy(meta=credit.meta.copy(purpose=PLACE_CREDITS))
     }
     fun inspectFiles(view:SharedPlaces){
         files.forEachIndexed{i,file->if(file.meta.mime.startsWith("text/")){
@@ -134,7 +143,8 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
             val grants=auth?.packageScope?:TripScope(fields=original?.fields.orEmpty().groupBy{it.version}
                 .mapValues{(_,rows)->rows.map{it.path}.toSet()},risk=original?.fields.orEmpty().any{it.origin=="GOOGLE_PLACES"})
             val revisions=locations(current,listOfNotNull(readWork(current),auth?.baseline?.plan))
-            val limits=revisions.associate{it.id to grants.fields[it.id].orEmpty()}
+            // A previous selection is not permission to send contact or location data again in new text.
+            val limits=revisions.associate{it.id to (grants.fields[it.id].orEmpty()-setOf("phone","coordinates","address"))}
             inspectFiles(sharing(revisions,grants.copy(fields=limits),Use.CLOUD,priorGrants=true))
         }
         // Only the new files and their descriptor are transmitted. Keep an independent id for
@@ -143,8 +153,9 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
             asOfDate=LocalDate.now(ledger.clock).toString(),zoneId=ledger.clock.zone.id,language=r.language,
             submissionId=id,mode=r.mode,goal=r.goal,requestHash="",allowedActions=emptyList(),catalogDigest="",
             generated=emptyMap(),sources=emptyList())
-        val draft=base.copy(submissionId=id,sources=files.map{it.meta},generated=emptyMap())
-        TravelUpload(draft.copy(contextDigest=draft.digestValue()),r.title,"",null,files,r.supplement,mentions.values.toList(),prior?.submissionId)
+        attachCredits()
+        val draft=base.copy(submissionId=id,sources=inputs.map{it.meta},generated=emptyMap())
+        TravelUpload(draft.copy(contextDigest=draft.digestValue()),r.title,"",null,inputs,r.supplement,mentions.values.toList(),prior?.submissionId)
     }
     fun generated(name:String,bytes:ByteArray):TravelSource{
         val f=File(dir,name).apply{writeBytes(bytes)}
@@ -209,6 +220,7 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
                 TravelRecord(it.id,it.date,it.currency,it.amountMinor,it.revision.toLong())
             })))
         }
+        attachCredits()
         val ctx=TravelContext(book_id=b,bookCurrency=s.book.currency,asOfDate=LocalDate.now(ledger.clock).toString(),
             zoneId=t?.defaultZone?:ledger.clock.zone.id,language=r.language,submissionId=id,mode=r.mode,goal=r.goal,
             requestHash=digest(encoded(listOf(title,request))),allowedActions=actions,catalogDigest=registry.catalogDigest,
@@ -265,6 +277,9 @@ class TravelDrafts(context:Context,book:String){
 /** Only erase staged copies after the owning trip/book or travel job has actually gone. */
 internal suspend fun LedgerRepository.cleanTravelCopies(files:File){
     val available=books.first().associateBy{com.yohaku.expensetracker.data.command.sha256(it.id)}
+    travelCopies?.collect(available.mapValues{it.value.id}){b->
+        db.travelDao().observeTrips(b).first().mapTo(mutableSetOf()){it.tripUuid}
+    }
     for(book in File(files,"travel-drafts").listFiles().orEmpty()){
         val owner=available[book.name]
         if(owner==null){

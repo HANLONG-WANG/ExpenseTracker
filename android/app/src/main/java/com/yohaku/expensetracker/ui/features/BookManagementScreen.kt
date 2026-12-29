@@ -65,7 +65,7 @@ import java.time.Instant
         reviews.forEach{YText(it.scope.book.name,15);BookScopeFacts(it.scope)}
         YButton(word("永久删除 ${reviews.size} 本","${reviews.size} 冊を完全に削除"),{vm.execute {
             if(vm.repository.commitEmptyBookTrash(reviews)) {
-                vm.haptic(Haptic.Removed);emptyReview=null;vm.repository.collectUnusedMedia();vm.preferences.pruneBookPreferences(vm.repository.books.first().map{it.id}.toSet());vm.reminders?.rebuildSafely(false)
+                vm.haptic(Haptic.Removed);emptyReview=null;vm.preferences.pruneBookPreferences(vm.repository.books.first().map{it.id}.toSet());vm.reminders?.rebuildSafely(false)
             }else {emptyReview=vm.repository.previewEmptyBookTrash();emptyChanged=true;vm.haptic(Haptic.Warning)}
         }},Modifier.testTag("confirm-empty-book-trash"),primary=true,enabled=!busy,danger=true)
         YButton(word("取消","キャンセル"),{emptyReview=null},Modifier.fillMaxWidth(),enabled=!busy)

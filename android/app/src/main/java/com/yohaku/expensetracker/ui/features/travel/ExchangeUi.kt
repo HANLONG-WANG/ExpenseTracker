@@ -25,7 +25,6 @@ import java.time.*
 
 internal fun ProjectedField.labelWithSource()=if(attribution in setOf("OWNER","USER"))displayValue()else displayValue()+" · "+attribution
 internal fun <T> Set<T>.toggle(item:T,selected:Boolean)=if(selected)this+item else this-item
-internal fun Context.exportFolder()=File(cacheDir,"exports/travel/"+newKey()).apply{check(mkdirs())}
 @Composable internal fun Fold(title:String,count:Int?=null,open:Boolean=false,tag:String?=null,content:@Composable ColumnScope.()->Unit){
     var visible by remember{mutableStateOf(open)}
     TravelGroup{
@@ -95,7 +94,7 @@ internal fun Context.exportFolder()=File(cacheDir,"exports/travel/"+newKey()).ap
                     val google=values.map{(r,list)->
                         val keys=list.filter{it.origin=="GOOGLE_PLACES"}.map{it.path}.toSet()
                         val prior=masks.getValue(r)
-                        r.id to if(on)prior+(keys intersect setOf("name","localName"))else prior-keys
+                        r.id to if(on&&use!=Use.CLOUD)prior+(keys intersect setOf("name","localName"))else prior-keys
                     }.toMap()
                     edit(scope.copy(risk=on,fields=scope.fields+google))
                 },Modifier.testTag("places-risk"))
@@ -181,7 +180,7 @@ internal fun Context.exportFolder()=File(cacheDir,"exports/travel/"+newKey()).ap
                 suggestedName=pkg.header.name.replace('/','_').replace('\\','_').take(60)+".yohaku-trip"){vm.travel.recordExport(t,pkg)}
         }?:SheetDock{
             YButton(word("预览旅行包","内容を確認"),{
-                val file=File(context.exportFolder(),"journey.yohaku-trip")
+                val file=File(TravelCopies(context.cacheDir).preview(t),"journey.yohaku-trip")
                 vm.execute{output=file to vm.travel.writeTrip(t,scope,file,rememberExport=false)}
             },Modifier.testTag("package-preview"),primary=true,enabled=!busy&&(scope.assets.isEmpty()||scope.originalsConfirmed))
         }

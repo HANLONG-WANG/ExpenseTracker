@@ -112,6 +112,7 @@ JPY、VND 使用整数，CNY、USD、THB、SGD、IDR、MYR、PHP 的文件金额
 ## 旅行办理增补（2026-12-29，未部署）
 
 - 在原工程对照迁移 0002_travel.sql。新增封存输入、分片会话、私有对象、回件关联与回执，保留旧表。移动路由为 app/api/v1/[...path]/route.ts 的参考分发函数，仅补交接范围。合入原站时保留原有设备管理与普通任务回执。平台身份必须由受信网关提供。
+- 手机对可用于本次用途的 Google 地名逐项核对，并另行确认保存和分发风险。仅在文字中点名时，必要署名作为 SOURCE 中 purpose 为 PLACE_ATTRIBUTION 的 UTF-8 纯文本随本次输入或补件封存，逐行列出名称与来源。不得将署名用作证据、订单凭证或可修改地点。核对勾选与摘录留在手机。该确认不替代来源授权。
 - types 同步 travel-v1，默认 noCharge=false。仅在真实免费额度、存储传输与人工办理授权核实后才可配置。通用文本任务与旅行专用流程隔离。旅行输入按 expectedFiles 和当前 inputRevision 条件封存，补件传新的 submissionId 与 previousSubmissionId。分析包中 travelSeal 来自当前封存。
 - ANSWER / PLAN 用 submit_analysis_result。PACKAGE 用 revise_travel_package 按 uid 增删、移动、排序与更换已授权地点，调整相邻路段及未付估价，或经工作台授权 POST tasks/{id}/travel-results 声明 TRIP 与 CHANGES、GET 同路径下的 {uploadId} 查询、POST {uploadId}/{artifactId}/{index} 带原始二进制、X-Part-Offset、Content-Length 与 X-Content-SHA256，最后 POST {uploadId}/complete。只允许原 owner 和当前封存修订。最大 96 片，每片至多 1,000,000 B，整包及展开合计上限 24,000,000 B，说明至多 2,000,000 B。过期上传在开始新会话时清理。完成后仍需独立核对并发布领取。
 - 运行上级目录 contract-test.mjs。travel-contract.mjs 仅为内存替身临时打开免费条件，使用 Android 生成的 fixtures/travel，协议文件使用本包 lib/formats 中同字节副本。TRAVEL_TEST_OUTPUT 指向可写目录时额外保存 returned.yohaku-trip 供 Android 读回。全程不接触实际站点。

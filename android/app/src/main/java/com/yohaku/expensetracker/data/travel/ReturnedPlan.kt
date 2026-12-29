@@ -32,6 +32,37 @@ internal fun TravelWork.proposal(incoming:TravelWork,changes:Set<String>?,sentTi
 }
 
 
+data class PhotoEffect(val kind:String,val text:String,val removed:Boolean=false)
+
+private fun Itinerary.photoEffects(base:Itinerary,live:Itinerary,here:Stop,sent:Stop,candidate:Stop)=buildList{
+    fun Stop.clock()=listOfNotNull(date,time,minutes?.let{"$it min"}).joinToString(" · ")
+    if(candidate.clock()!=sent.clock()&&candidate.clock()!=here.clock())add(PhotoEffect("time",candidate.clock()))
+    fun Itinerary.edges()=moves.filter{it.active&&(it.from==here.id||it.to==here.id)}.associateBy{it.id}
+    val old=base.edges()
+    val local=live.edges()
+    val proposed=edges()
+    val titles=(base.nodes+live.nodes+nodes).associate{it.id to it.title}
+    for(id in old.keys+proposed.keys){
+        val next=proposed[id]
+        if(next==old[id]||next==local[id])continue
+        val leg=next?:old.getValue(id)
+        val path=if(next==null)base.nodes.associate{it.id to it.title}else titles
+        val text=listOfNotNull(path[leg.from],path[leg.to]).joinToString(" → ")
+        add(PhotoEffect("leg",listOfNotNull(text,leg.summary.ifBlank{null},leg.ride?.let{"$it min"}).joinToString(" · "),next==null))
+    }
+    val targets=old.keys+proposed.keys+here.id
+    fun Itinerary.estimates()=costs.filter{it.target in targets&&!it.cancelled}.associateBy{it.id}
+    val previous=base.estimates()
+    val current=live.estimates()
+    val quoted=estimates()
+    for(id in previous.keys+quoted.keys){
+        val next=quoted[id]
+        if(next==previous[id]||next==current[id])continue
+        val c=next?:previous.getValue(id)
+        add(PhotoEffect("cost",listOfNotNull(c.title,c.amount?.display()).joinToString(" · "),next==null))
+    }
+}
+
 /** A proposal never owns private photos. Use today's bindings, including removals made
  * after submission. Keep the stop, adjacent routes and their estimates together. */
 internal fun Itinerary.keepPhotoSites(base:Itinerary,live:Itinerary,notices:MutableList<TravelDifference>):Itinerary{
@@ -45,7 +76,7 @@ internal fun Itinerary.keepPhotoSites(base:Itinerary,live:Itinerary,notices:Muta
         if(here.photos.isNotEmpty()&&differs(sent)&&differs(here)){
             held+=here.id
             notices+=TravelDifference("photo/"+here.id,here.date+" · "+here.title,sent.title,here.title,candidate.title,
-                conflict=true,take=false,protected=true)
+                conflict=true,take=false,protected=true,photoEffects=photoEffects(base,live,here,sent,candidate))
             here
         }else candidate.copy(photos=here.photos)
     }

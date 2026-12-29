@@ -1,6 +1,6 @@
 # F 批 · 旅行文件、办理与分享
 
-基线 c73443550b9333e393ba8beb3e7a276ef98bb2ec，Room 61 → 62。手机本机实现和参考工程离线契约已通过[第三次独立复审](travel-batch-f-recheck-3.md)。Google 来源名称 C1 仍需在渠道开放前处理。证据目录 `/tmp/travel-f-q8t74Ghb/`。T18 由后续 G 批验收。
+基线 c73443550b9333e393ba8beb3e7a276ef98bb2ec，Room 61 → 62。手机本机实现和参考工程离线契约已通过[第三次独立复审](travel-batch-f-recheck-3.md)。Google 来源名称 C1 已通过[本机补充复审](travel-batch-g-prereview.md)，真实渠道仍未开放。证据目录 `/tmp/travel-f-q8t74Ghb/`。T18 由后续 G 批验收。
 
 - 已核对活动、资料收件、版本、出站投影、复制和办理边界。复用活动、PlanWriter、Revisit、TravelProjection、私有暂存和 mediaWrites。导入文件不授予外发权限。
 - T15 先落离线容器、可移植投影和合并历史。T16 分开记录手机合成办理、参考工程契约、真实部署三项。T17 分开记录离线成品与托管。
@@ -151,3 +151,27 @@ print2.log、products1.xml 和 products1/。三模板 1785×2526 分页图片直
 - TravelExchangeFlowTest 为 looks=all visual=true。main/travel-f/ 是中日文 384dp 共 126 张，narrowFinal/travel-f/ 是日文 320dp、1.3 倍共 63 张，窗口配置见各自 windows.txt。实看 consent.jpg 及弹层。真实 Compose 页面返回修改后原要求仍在，确认隐私但仅选择一个名称时发送按钮不可用，两个名称均同意才可用。仅点击本机暂存，未按外发按钮。N2 照片冲突的专用界面未单独截图，验证范围为真实数据库中的核对、应用和撤销。
 - 只影响手机本地核对，未改变线上字段、授权命令目录或工作台执行语义。已更新主 README、Android README 和双份交接说明。verification.txt 核对工作台清单 72 条、协议四处、17 份 schema、样例、Word、Android 使用的工作台回件与文件摘要。沿用第二轮的 26 项参考工作台离线契约记录，本轮未重跑该脚本。未连接真实账户、外部服务，不声称已验证部署、收费条件、公开静态托管、真实分享或打印。文字核对只按本机现有字段字面匹配，不做 OCR、别名识别或外部文档语义解析。
 - 设备面板自动启动遇到 SIGSEGV，改用 -gpu host 并重新绑定。仅使用本轮新建的隔离应用和合成数据。before.txt 与 after.txt 各 20 项，diff 为空。设备面板已关闭，复核 booted=false、open 为空，模拟器退出码 0。Gradle 与设备均已释放。未修改版本号、主计划、历史报告或设备系统设置，未生成交付安装包，未提交、推送、发布或部署。
+
+## 本机验收后的 C1 与 G2 补充（已通过本机复审）
+
+基线 70b2b920，证据目录 `/tmp/travel-f-c1.jum5icg5/`，新隔离包 .tripcjum5icg5。仅合成的已保存 Google 来源，不打开在线渠道。复用第三轮 N1、N2 的测试与本机交接。
+
+### C1 的本机核对与成品
+
+- 在 `TravelRepairTest.googleNameDisclosure` 复现未排期的 Google 来源「六花亭本店」、另一天的「登別温泉」、本人又录入同名店、PLAN 与 PACKAGE。逐用途检查投影，能用于本次处理的地名才进入确认列表。普通名称逐项授权，Google 来源再显示来源与作者并要求本人确认保存及分发风险。仅开启风险开关不增加发送字段。自由文字与 Google 收藏同名且没有选中具体来源时，按需要署名处理。按版本明确选择的字段继续用自身来源。既有渠道开关、费用和授权要求不变。
+- `suite/repair/google.txt` 为各分支结果。`reviewed-context.json` 只有「食堂」可改，`reviewed-credit.txt` 是替身实际收到的 47 字节名称与署名，SHA-256 与上下文的 SOURCE 一致。文字的逐项选择、局部摘录、原收藏身份及其电话、坐标、地址不会作为署名发出。草稿重新核对。少风险或名称授权时替身未收到文件。补件少风险授权时替身文件数不变。
+- 新增的署名沿用现有文本来源结构，用 `purpose=PLACE_ATTRIBUTION` 区分。手机和参考工作台均从证据与订单凭证排除，补件随本次清单封存。未增加传输接口、命令或账本授权。`contract.log` 是本轮隔离 SQLite 和对象存储替身 26 项通过，包含署名补件封存与拒作凭证。已同步两份交接包、格式说明、参考工程、清单及应用说明。
+- `suite/repair/mentions.txt` 核对同楼地址前缀、单日标题、私人位置、电话与坐标。对已选营业地址不因另一家店地址为前缀而误拦。受保护的字段仍硬拦。补件中的店铺电话没有可靠的本次公开用途授权，不能从店名推定。错误提示可移除命中文字，或排除原件后只粘贴需要的段落。只检验已知字段的字面匹配，不识别图片、别名或外部表格语义。
+- 单日标题出现其他日期的地名时提供逐项保留、风险确认及返回编辑，其他日期不随标题带出。实看 `cases/repair/{google-cover,one-day,address}.jpg` 所示 PDF 各页和 Google 封面署名。最终 `suite/repair/` 下相应三份 PDF 与已渲染版本逐字节相同。`suite/repair/photo.txt` 为照片保护、解绑后重新核对及应用结果，冲突页按实际差异列出不采用的时间、路线、费用及移除。
+
+### G2 的归属与恢复
+
+- 新的 `TravelCopies` 在 `cacheDir/exports/travel/owned` 中按账本和 tripUuid 摘要标记每个会话。本机包、含解出原件的已选办理包、选区、办理准备、PDF、图片、静态资源归属同一机制。补件读取原提交目标，未指定旅行时只归账本。外来包未定目的地，独立解包，不信任包内自报身份。主动分享或打印只为交给系统的文件留独立短期副本。旧版无归属的随机目录与这类独立副本沿用 24 小时维护，自有会话也逐个过期，不把父目录的修改时间当作整批过期时间。外部另存文件不归应用清理。
+- 关闭、回收、过期核对失败保留暂存。永久清理旅行、永久删除账本、清空回收站与自动过期在数据库提交后按现存账本及旅行身份回收。清理失败显示双语提示，剩余会话仍有归属，下次打开或维护会重试。整库替换把旧预览纳入原有恢复日志，提交前可回滚，提交后保留无目标的待接收件，旧库专属副本清除。日志保留到旧文件清完，失败后下次启动续清。未改任务重连。
+- `suite/repair/lifecycle.txt` 记录 `TravelRepairTest.ownedPreviewsFollowPermanentDeletion`。两趟各生成一份含独占原票与共用照片的包、两页 PDF 和图片、网页包、办理包与解包文件。关闭并拒绝过时提交后 A 仍在。清理 A 后 13 个路径消失，B、共用原件、外部另存包、未归属解包与分享副本摘要相同。回收账本仍保留 B。用普通文件占用目录路径模拟无法枚举，账本已删且提示暂存清理未完成。恢复目录后执行同一维护入口，B 和账本级暂存收回，另一账本、外来解包、系统交接副本及另存包摘要仍一致。最后单独模拟分享会话过期。全程未启动真实分享、打印或账户。JVM 的 `BackupArchiveTest.failedReplacementRollsBackDatabaseAttachmentsAndPreferences` 验证替换失败恢复、旧恢复日志兼容和成功清除、未分配收件及独立分享保留。
+
+### 本轮证据及边界
+
+- `unit3.log` 为 JVM 全组，440 项中 439 通过，跳过依赖本地样本的 CsvParserTest.localSampleStatistics。`suite.log` 与 `suite/results.xml` 为 27 项仪器验证，覆盖 TravelRepairTest、TripCloudTest、TripExchangeTest、TripPrintTest、TravelIntentTest、BookLifecycleStorageTest 及 BackupRoundTripTest 的整库替换往返，均通过。`verification.txt` 核对参考包 72 个摘要、17 份 schema、样例、协议及已交接的 Android 回件样本。git diff --check 通过。
+- TravelExchangeFlowTest 使用 looks=all、visual=true 和 TravelTestActivity 的窗口资源，未改系统尺寸。C1 的 `main/travel-f` 共 144 张，中日文各三主题、384dp。G2 接入后 `narrowFinal/travel-f` 共 72 张，日文三主题、320dp、1.3 倍。实看 `main/travel-f/review.jpg`、`send.jpg`、`narrowFinal/travel-f/review.jpg`、`credits.jpg`，原图同目录的 m-cover、n-risk、9-send、o-related 和 windows.txt 可复核。只按本机暂存，未触发外发。窄屏一次在替换标题后等待确认弹层超时，记录于 `narrowIssue.log`。把测试的移动按钮坐标点击换成检查标题后执行可用的无障碍操作，复跑通过。主尺寸保留之前已通过的 C1 记录。
+- 本次仅合成数据、离线替身，未开启 Google 或真实工作台，未验证实际授权、免费条件、线上服务、公开链接、系统接收方及打印机。未构建交付 APK、修改应用版号、提交、推送或部署。模拟器自动启动遇到 SIGSEGV，改用 -gpu host 启动后重新绑定。只用本轮全新隔离包，`before.txt` 和 `after.txt` 各 20 行且完全相同。已关闭本轮设备，退出码 0，复查 booted=false、open 为空。Gradle 串行执行，无运行中的任务，Android、工作台及设备独占已释放。
