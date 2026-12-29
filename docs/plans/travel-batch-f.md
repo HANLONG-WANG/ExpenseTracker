@@ -47,7 +47,7 @@ print2.log、products1.xml 和 products1/。三模板 1785×2526 分页图片直
 
 1. **手机合成办理**。data/cloud/TravelSources、TravelWire、CloudRepository、两项既有 Worker，data/command/TravelRegistry、TravelCommands、TravelOperations、CommandUndoJournal，及 TravelCloudUi、TravelClaimUi。仅用户指定的日期、站点、字段或记录进入授权上下文。选择整包时会附完整便携行程与清单，允许修改仍限所选日期与站点。原件需另选，已选页重制，不提取文字、表格或路线语义。随后由本人确认发送，未发送的暂存件无自动作业。wireFinal.xml 为旅行与月评 7 项通过，含只读 ANSWER 幂等保存且不可执行，PLAN、PACKAGE 与补件、断点重试、缺件拒绝、撤销和本地清理。finalData.xml 为默认 12 项通过，含 A–E 的收件、迁移、整库恢复和旧命令。unitFinal.log 为 JVM 440 项，439 通过，CsvParserTest.localSampleStatistics 依原条件跳过。
 2. **参考工程与协议**。工作台目录内运行 node contract-test.mjs。contractFinal.log 共 26 项通过。当前 fixtures/travel 取自 wireFinal-wire，去程绿图进入原生包。Android 测试 assets/travel/returned.yohaku-trip 为参考工程按 MCP 修改后真正重打的独立包。协议四处同字节，17 份旅行及单趟 schema、样例、两份 Word 增补、12 条 OpenAPI 路径、7 项 MCP 工具，工作台 MANIFEST.json 核对 71 份文件。web-check/both.jpg 是 React 结果组件用实际源文件与本机缓存依赖编译、静态渲染中日文后经 LibreOffice 分页的内容复核，只包含合成例子，未套用真实站点外壳与 CSS。
-3. **真实工作台**。未签收。仓库缺少实际网关、完整站点工程、部署环境及授权费用证明。未操作账户、连接器或真实服务。参考 profile 保持 noCharge=false。不可将合成合约成功视作线上可发送。需由现有工作台的部署方核对同源身份、设备权限、原有移动路由、对象存储、定时回收、二进制上限和免费条件。未在真实设备或站点跑全链路。
+3. **真实工作台**。F 批验收时仅有参考工程。2026-12-30 已将现有 Sites 工程拉取至项目根目录 `cloud-workbench/`，后续进度见[实施计划](travel-implementation-plan.md#progress)。线上验收仍开放，参考 profile 保持 `noCharge=false`。需核对实际网关、同源身份、设备权限、原有移动路由、对象存储、定时回收、二进制上限和免费条件，再验证真实设备与站点全链路。
 
 首审时旅行目录为独立 29 项，按任务授权缩减。普通 95 项和月评仍用原入口。批量建议以地点、分组、日程、候选订单（含住宿、区间）、票据、费用、清单和提醒等步骤表达。管理、到访与资金关联按单项独立授权核对。未将真实支出及正式往来混入新建旅行批次。首审时 PACKAGE 允许改未锁定且无订单的普通站点标题、日期、时间与停留时长，其他修改走获授权的 PLAN 或本机编辑。工作台不具备自动识别模型，仍由原工作台人工交接。已订改签、真实支付、实际使用票券、系统权限和发布必须在本机另行核实。
 

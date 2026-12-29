@@ -1,4 +1,6 @@
 /.playwright-cli/
+# Private Sites checkout with its own Git history.
+/cloud-workbench/
 /android/verification/
 # Local Google credentials and Android packages that can embed them.
 yohaku-maps-debug.properties

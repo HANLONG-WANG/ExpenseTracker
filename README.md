@@ -135,12 +135,19 @@ android/            Android 应用源码（Gradle 工程）
   app/              应用模块：data / domain / ui / platform / receipt（小票扫描）
   artifacts/        已发布的 APK 与 SHA-256
   tools/            设计稿对照截图、字体处理与本地模拟服务脚本
+cloud-workbench/    余量 · 分析交接台（本机独立的 Sites 源码仓库）
 design/             三套主题的 HTML 高保真设计稿与字体
 docs/               产品规格、实现规格、开发计划与文件协议
   formats/          云端交接 JSON 格式（schema 与示例）
   plans/            各阶段开发计划与验收记录
   screenshots/      本 README 使用的截图
 ```
+
+### 云端办理工作台
+
+修改网站、手机接口和 MCP 工具时，直接在项目根目录下的 `cloud-workbench/` 工作。它保留 Sites 的 Git 历史，主仓库不收录私人站点源码。使用 `git -C cloud-workbench status` 单独检查改动。在新机器上需用 Sites 打开原「余量 · 分析交接台」的源码，放到同一目录。
+
+`docs/mcp-implementation-handoff-package/reference/` 供协议交接与离线测试使用。涉及手机协议时，同时核对 Android、交接包和实际站点。站点本地提交、同步源码与部署是独立操作，发布前先核对远端版本和本地未同步的修改。
 
 ## 文档
 
